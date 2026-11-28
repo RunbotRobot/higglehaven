@@ -805,6 +805,13 @@
       "token_hash": "TEXT|0||1",
       "user_id": "TEXT|1||0"
     },
+    "sign_post_reports": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0"
+    },
     "sign_posts": {
       "author_label": "TEXT|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1523,6 +1530,14 @@
     "index:idx_sessions_user": {
       "tbl": "sessions",
       "sql": "CREATE INDEX idx_sessions_user ON sessions(user_id)"
+    },
+    "index:idx_sign_post_reports_pair": {
+      "tbl": "sign_post_reports",
+      "sql": "CREATE UNIQUE INDEX idx_sign_post_reports_pair ON sign_post_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_sign_post_reports_reported_user": {
+      "tbl": "sign_post_reports",
+      "sql": "CREATE INDEX idx_sign_post_reports_reported_user ON sign_post_reports(reported_user_id, created_at)"
     },
     "index:idx_sign_posts_instance_id": {
       "tbl": "sign_posts",
