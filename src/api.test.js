@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   confirmCard, createInstancesRemote, createVideoGenerationJob, deleteInstancesRemote, deleteLandletLevel, fetchAllAuctions, fetchAllLandlets,
   fetchBundles, fetchCatalog, fetchCreditOrbStanding, fetchCurrentUser, fetchSharedBundles, replaceLandletDraft, submitFeedbackBugReport,
-  markPurchaseShipped, restoreArchivedVersion, setPurchaseTracking, setSessionEndedHandler, uploadModelFile, upsertInstancesRemote,
+  markPurchaseShipped, restoreArchivedVersion, setPurchaseTracking, setSessionEndedHandler, shownErrorMessage, uploadModelFile, upsertInstancesRemote,
 } from './api.js';
 
 // fetchAllLandlets makes real fetch() calls against /api/... — mock the
@@ -704,5 +704,22 @@ describe('shipping details and a version restore travel as JSON', () => {
     const seen = captureRequests();
     await restoreArchivedVersion('v1', 'landlet-1');
     expect(seen[0].options.headers['content-type']).toBe('application/json');
+  });
+});
+
+describe('the message shown for a caught error (#4699)', () => {
+  const plain = "Couldn't reach higglehaven. Check your connection and try again.";
+  it('turns the raw lost-connection wording of the browser into plain words', () => {
+    for (const raw of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
+      expect(shownErrorMessage(new TypeError(raw), 'fallback')).toBe(plain);
+    }
+  });
+  it('keeps an error that already has its own message, and an unrelated TypeError', () => {
+    expect(shownErrorMessage(new Error('Model is too large.'), 'fallback')).toBe('Model is too large.');
+    expect(shownErrorMessage(new TypeError('x is not a function'), 'fallback')).toBe('x is not a function');
+  });
+  it('uses the fallback when there is no message', () => {
+    expect(shownErrorMessage(new Error(''), 'fallback')).toBe('fallback');
+    expect(shownErrorMessage(null, 'fallback')).toBe('fallback');
   });
 });
