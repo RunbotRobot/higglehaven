@@ -116,7 +116,7 @@ machine. A figure without its profile named says little about the owner's phone.
 need a lándlet, a purchase or another person can be taken locally: `--name looker` is a builder and
 seller with a claimed lándlet (twelve items, a bundle, a published version), three products (one
 sold out), an order not yet rated, a notice and a friend request waiting; `--name neighbor` is the
-other account; one more lándlet is always left unclaimed (placed beside the first on the claim map), so any other name signed in locally is a brand-new account with something to claim (#4679). It refuses any address but this machine, is safe to run again (it adds nothing the
+other account; `--name shopper` is a buyer who has paid one basket across both of their products (written into the local D1 the way a finished payment leaves it, #4672: each seller sees only their own line, the buyer one order of two); one more lándlet is always left unclaimed (placed beside the first on the claim map), so any other name signed in locally is a brand-new account with something to claim (#4679). It refuses any address but this machine, is safe to run again (it adds nothing the
 second time; sign-in is limited to ten tries per fifteen minutes), makes `looker` an admin locally
 (the no-card purchase path needs it), and (#4043) sets both accounts ID-verified directly in the local
 D1 (`wrangler d1 execute --local`, no provider call; direct messages, voice between friends and the
