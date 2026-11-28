@@ -240,6 +240,13 @@ function parseStepWithoutBurst(token, command, args) {
       if (!Number.isInteger(n) || n < 1) throw new Error(`step "${token}": product needs a whole number from 1 (which product, left to right)`);
       return { command, args: [n] };
     }
+    case 'upload': {
+      // #4677: upload:<path>[:<selector>]: choose a local file on a file input (default the upload wizard's
+      // model input). The path is the first piece; a selector may contain ":" so the rest is rejoined.
+      need(1);
+      if (args[0] === '') throw new Error(`step "${token}": upload needs a file path (upload:/path/to/model.glb)`);
+      return { command, args: args.length > 1 ? [args[0], args.slice(1).join(':')] : [args[0]] };
+    }
     case 'dragitem': {
       // #4198: dragitem:<n>:<dx>:<dy>: select the n-th placed item on screen in Build and drag it dx, dy pixels.
       need(3);
@@ -387,7 +394,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, drag, nudge, place, key, slow, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, nudge, place, key, slow, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
   }
 }
 

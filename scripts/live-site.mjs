@@ -26,6 +26,7 @@
 //   type:<selector>:<text>                 tap a text box and type into it (the selector holds no ":"; send with a tap step) (#4572)
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
 //   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
+//   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
 //   dragitem:<n>:<dx>:<dy>                Build: select the n-th item, drag it dx,dy px, report where it stood before and after (#4198).
 //                                         n counts EVERY item on screen, other sessions' too: look first (a shot), and move only your own (#4489)
 //   drag:<x>:<y>:<dx>:<dy>                press at a point and drag dx,dy px with a real mouse (a ring, an arrow, an item's body); reports the selected item before and after (#4489)
@@ -698,6 +699,17 @@ async function runStepAction(step, index) {
       await (device.hasTouch ? page.touchscreen.tap(spot.x, spot.y) : page.mouse.click(spot.x, spot.y));
       await page.waitForTimeout(400);
       return spot;
+    }
+    case 'upload': {
+      // #4677: the walk of the Sell upload wizard could not pass its file step: no step chose a file. Local
+      // worlds only: an upload is stored in the world it is made in.
+      if (!isLocal) throw new Error('step "upload": only against a local wrangler dev (--url http://127.0.0.1:8787), it stores a file');
+      const file = String(a ?? '');
+      if (!file) throw new Error('step "upload:<path>[:<selector>]": a file path is needed');
+      const selector = step.args[1] ? String(step.args[1]) : '#upload-file-input';
+      await page.setInputFiles(selector, file);
+      await page.waitForTimeout(600);
+      return null;
     }
     case 'dragitem': {
       // #4198: Build: select the n-th placed item on screen (left to right) with a real tap, then drag it by

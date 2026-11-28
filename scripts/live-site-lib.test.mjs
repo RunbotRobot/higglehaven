@@ -95,6 +95,9 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('drag:150:600:40:-30')).toEqual({ command: 'drag', args: [150, 600, 40, -30] });
     expect(() => parseStep('drag:150:600:40')).toThrow(/needs 4 argument/);
     expect(() => parseStep('drag:a:600:40:1')).toThrow(/drag needs a point/);
+    expect(parseStep('upload:/tmp/a.glb')).toEqual({ command: 'upload', args: ['/tmp/a.glb'] });
+    expect(parseStep('upload:/tmp/a.glb:input[type=file]:first-child')).toEqual({ command: 'upload', args: ['/tmp/a.glb', 'input[type=file]:first-child'] });
+    expect(() => parseStep('upload')).toThrow();
     expect(() => parseStep('dance')).toThrow(/unknown step "dance"/);
   });
 
