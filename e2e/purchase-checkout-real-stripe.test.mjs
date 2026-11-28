@@ -410,9 +410,12 @@ try {
 
 // #4599: a shipped product asks for an address after Buy; fill it in when the form comes up.
 async function fillShippingAddressIfAsked() {
+  // Whichever comes first: the address form (a shipped product) or the payment sheet. A fixed
+  // 4 s wait for the form alone lost the race on a slow CI runner and left the sheet unfilled.
   try {
-    await page.waitForSelector('#shipping-address-modal.visible', { timeout: 4000 });
+    await page.waitForSelector('#shipping-address-modal.visible, #checkout-modal.visible', { timeout: 15000 });
   } catch { return; }
+  if (!(await page.locator('#shipping-address-modal.visible').count())) return;
   await page.fill('#shipping-address-name', 'E2E Buyer');
   await page.fill('#shipping-address-line1', '1 Test Street');
   await page.fill('#shipping-address-city', 'Portland');
