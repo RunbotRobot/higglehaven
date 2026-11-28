@@ -8997,7 +8997,7 @@ POST /api/instances/:instanceId/purchase
 **Shipping address (#4599).** A product that ships (anything that is not a digital
 good, an avatar or an animation) is bought with a `shippingAddress`:
 `{ "name", "line1", "line2"?, "city", "region", "postalCode", "country" }`
-(`country` is an ISO 3166-1 alpha-2 code; `region` is required for `US`; field
+(`country` is an ISO 3166-1 alpha-2 code; `region` is required for `US`, `CA` and `AU`, and the postal code is checked by country, both by the same rule as `/api/addresses` (#4674, `shared/address-rules.js`); field
 lengths are capped at 60/80/60/40/40/20). Without one, or with an incomplete one,
 the purchase is refused with `400` `shipping_address_required` or
 `shipping_address_invalid`; a product whose seller does not ship to the buyer's country (outside the zones in

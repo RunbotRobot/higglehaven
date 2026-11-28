@@ -5,6 +5,7 @@
 // the page is closed, so buying two things does not mean typing it twice.
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { shippingCountryOptions } from './shippingCountries.js';
+import { regionRequired, postalCodeProblem } from '../../shared/address-rules.js';
 import { fetchAddresses, addAddress } from '../api.js';
 import { formFromSaved, savedFromForm, sameAsSaved, savedFittingCountries, startingSaved, savedLabel } from './savedAddressChoice.js';
 
@@ -22,7 +23,7 @@ const FIELDS = {
   region: document.getElementById('shipping-address-region'),
   postalCode: document.getElementById('shipping-address-postal'),
 };
-const LABELS = { name: 'a name', line1: 'a street address', city: 'a city', postalCode: 'a postal code', region: 'a state' };
+const LABELS = { name: 'a name', line1: 'a street address', city: 'a city', postalCode: 'a postal code', region: 'a state or region' };
 
 const savedLabelEl = document.getElementById('shipping-address-saved-label');
 const savedEl = document.getElementById('shipping-address-saved');
@@ -60,7 +61,7 @@ export function missingAddressLine(address) {
   for (const field of ['name', 'line1', 'city', 'postalCode']) {
     if (!address[field]) return field;
   }
-  if (address.country === 'US' && !address.region) return 'region';
+  if (regionRequired(address.country) && !address.region) return 'region';
   return null;
 }
 
@@ -78,6 +79,14 @@ formEl.addEventListener('submit', (event) => {
     errorEl.hidden = false;
     errorEl.textContent = `Add ${LABELS[missing]}.`;
     (missing === 'region' ? FIELDS.region : FIELDS[missing]).focus();
+    return;
+  }
+  // The same postal-code check the server and Settings > Addresses make (shared/address-rules.js), said here, where it is typed.
+  const postalProblem = postalCodeProblem(address.postalCode, address.country);
+  if (postalProblem) {
+    errorEl.hidden = false;
+    errorEl.textContent = `${postalProblem}.`;
+    FIELDS.postalCode.focus();
     return;
   }
   errorEl.hidden = true;

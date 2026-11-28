@@ -114,7 +114,7 @@ describe('a shipped product is bought with an address (#4599)', () => {
     expect(refused.body.error).toContain('ships to United States and Canada');
     expect(refused.body.error).toContain('not charged');
     expect(await orders(templateId)).toBe(0);
-    expect((await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country: 'CA', region: 'ON' } })).response.status).toBe(201);
+    expect((await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country: 'CA', region: 'ON', postalCode: 'M5V 2T6' } })).response.status).toBe(201);
   });
 
   it('asks nothing of a product that ships everywhere: no country list in the quote, no refusal', async () => {
@@ -189,6 +189,24 @@ describe('the card path carries the address from checkout to the order (#4599)',
     });
     const row = await env.DB.prepare('SELECT shipping_address_json FROM purchases WHERE payment_intent_id = ?').bind('pi_shipaddr').first();
     expect(JSON.parse(row.shipping_address_json)).toEqual(TEST_SHIPPING_ADDRESS);
+  });
+});
+
+// #4674: checkout and Settings > Addresses share one rule (shared/address-rules.js), so a postal code or a missing region that
+// one refuses the other refuses too, before any payment.
+describe('the checkout address is checked like a kept one (#4674)', () => {
+  it('refuses a postal code that does not look right for its country, and a Canadian address with no province', async () => {
+    const { seller, instanceId, templateId } = await setup('rules');
+    const badPostal = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, postalCode: 'abc' } });
+    expect(badPostal.response.status).toBe(400);
+    expect(badPostal.body.code).toBe('shipping_address_invalid');
+    expect(badPostal.body.error).toMatch(/postal code does not look right.*You were not charged/);
+    const noProvince = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, region: '', postalCode: 'V6B 1A1', country: 'CA' } });
+    expect(noProvince.response.status).toBe(400);
+    expect(noProvince.body.error).toMatch(/state or region/);
+    expect(await orders(templateId)).toBe(0);
+    const good = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, region: 'BC', postalCode: 'V6B 1A1', country: 'CA' } });
+    expect(good.response.status).toBe(201);
   });
 });
 
