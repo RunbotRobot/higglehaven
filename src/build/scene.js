@@ -6340,14 +6340,6 @@ function renderBuilderIdentityField() {
 // own Stripe Custom-account onboarding form almost verbatim (same
 // fields, different account row) rather than sharing code with it, to
 // avoid touching that already-working, real-money-adjacent flow.
-// #4709: the list of what the higgles are made of, under the redeem field in the same fold.
-async function renderHigglesEarningsFieldFor() {
-  const myToken = settingsRenderToken;
-  if (!builderId && currentAuthUser) setBuilderId(await ensureBuilderIdentity());
-  if (myToken !== settingsRenderToken || !builderId) return;
-  renderHigglesEarningsField(higglesHost(), { isCurrent: () => myToken === settingsRenderToken });
-}
-
 async function renderRedeemHigglesField() {
   const myToken = settingsRenderToken;
   if (!builderId && currentAuthUser) setBuilderId(await ensureBuilderIdentity());
@@ -6369,6 +6361,11 @@ async function renderRedeemHigglesField() {
   statusNote.textContent = 'Loading…';
   statusField.appendChild(statusNote);
   higglesHost().appendChild(statusField);
+  // #4709: what the available figure is made of sits right under it, above the payout-account form (which can be a
+  // dozen fields long for someone who has not set one up).
+  const earningsSlot = document.createElement('div');
+  higglesHost().appendChild(earningsSlot);
+  renderHigglesEarningsField(earningsSlot, { isCurrent: () => myToken === settingsRenderToken });
 
   const formField = document.createElement('div');
   formField.className = 'settings-field';
@@ -6618,7 +6615,6 @@ export function renderBuildSettingsSection() {
   renderBuilderIdentityField();
   renderLandCapField();
   renderRedeemHigglesField();
-  renderHigglesEarningsFieldFor(); // #4709
   renderAuctionSection();
   renderLowStockSection();
   renderSoldOutMarkersSection();
