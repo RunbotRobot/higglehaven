@@ -74,6 +74,18 @@ export class ConnectionError extends TypeError {
   }
 }
 
+// #4699 (found walking #4677): a fetch() outside apiFetch (the upload wizard re-reads the stored model, the model loader
+// reads it for the preview) still rejects with the browser's own TypeError, and the wizard showed `err.message`. This
+// is the message to show for any caught error: the plain-words one for a raw lost-connection TypeError, otherwise the
+// error's own message, otherwise the fallback.
+const RAW_NETWORK_MESSAGE = /^(failed to fetch|load failed|networkerror when attempting to fetch resource\.?)$/i;
+export function shownErrorMessage(err, fallback) {
+  if (err instanceof TypeError && !(err instanceof ConnectionError) && RAW_NETWORK_MESSAGE.test(String(err.message).trim())) {
+    return "Couldn't reach higglehaven. Check your connection and try again.";
+  }
+  return (err && err.message) || fallback;
+}
+
 async function apiFetch(url, options) {
   try {
     return await fetch(url, options);
@@ -2125,12 +2137,23 @@ export async function purchaseInstance(instanceId, { quantity, buyerLabel, expec
 // `purchase` rather than folded into it since it's this ONE checkout's
 // own one-time credential, not a durable field of the purchase record.
 export async function finalizePurchase(paymentIntentId) {
-  const { purchase, deliveryConfirmUrl } = await requestJson('/purchases/finalize', {
+  const { purchase, deliveryConfirmUrl, purchases, deliveryConfirmUrls } = await requestJson('/purchases/finalize', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ paymentIntentId }),
   });
-  return { purchase, deliveryConfirmUrl };
+  // #4666: a basket payment answers `purchases` and one delivery link per physical line instead of `purchase`.
+  return { purchase, deliveryConfirmUrl, purchases, deliveryConfirmUrls };
+}
+
+// #4666 slice 2: starts the one card payment for the whole basket (POST /api/basket/checkout, #4614). `expected` is
+// { <instanceId>: <unitPriceCents> } of what the person last saw; a refusal is a 409 whose body carries `lines`.
+export async function startBasketCheckout({ expected, shippingAddress }) {
+  return requestJson('/basket/checkout', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ expected, ...(shippingAddress ? { shippingAddress } : {}) }),
+  });
 }
 
 // The list is capped at 100 rows server-side (no pagination) — totalCount
@@ -2296,6 +2319,16 @@ export function fetchAssistantQuestion() {
 }
 export function closeAssistantQuestion() {
   return jsonPost('/assistant-chat/question/close');
+}
+
+// #4690: report a product as counterfeit or prohibited. The server holds every rule (one flag per account per listing, the
+// rate limit, the weighting, the auto-hide); the answer is only "recorded" or an error whose message says why.
+export async function reportProduct(templateId, reason) {
+  await requestJson(`/catalog/${encodeURIComponent(templateId)}/flags`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
 }
 
 // #2956: parity with sendVoiceReport below -- mute itself is purely local/
