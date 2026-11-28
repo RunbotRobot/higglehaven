@@ -7,6 +7,7 @@
 // to that country. The client only shows.
 import { HttpError, ERROR_CODES } from './http.js';
 import { isKnownCountryCode } from './country-codes.js';
+import { regionRequired, postalCodeProblem } from '../../shared/address-rules.js';
 import { COUNTRY_CODES, shippingZonesOf, shippingZoneOfCountry, shipsToCountry, shippingPlaces, shippingNote, SHIPPING_ZONE_IDS } from '../../shared/shipping-zones.js';
 
 // Stripe keeps one metadata value to 500 characters, and the card path carries this address there from checkout to
@@ -80,7 +81,9 @@ export function parseShippingAddress(input) {
   }
   if (!isKnownCountryCode(address.country)) throw invalid('Choose the country from the list.');
   // A US address always has a state, and the seller needs it to find the right post office.
-  if (address.country === 'US' && !address.region) throw invalid(`Add ${FIELD_LABELS.region}.`);
+  if (regionRequired(address.country) && !address.region) throw invalid(`Add ${FIELD_LABELS.region}.`);
+  const postalProblem = postalCodeProblem(address.postalCode, address.country);
+  if (postalProblem) throw invalid(`${postalProblem}.`);
   return address;
 }
 

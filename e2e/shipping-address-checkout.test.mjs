@@ -106,6 +106,16 @@ check((await modalOpen()) === 1, 'an incomplete form stays open');
 await shot('empty-refused');
 check(/name/i.test(await page.textContent('#shipping-address-error')), 'it says the first thing missing');
 
+// A postal code that does not look right for the country is said here, before Continue goes anywhere (#4674).
+await page.fill('#shipping-address-name', 'Ship Tester');
+await page.fill('#shipping-address-line1', '12 Orchard Lane');
+await page.fill('#shipping-address-city', 'Portland');
+await page.fill('#shipping-address-region', 'OR');
+await page.fill('#shipping-address-postal', 'abc');
+await page.click('#shipping-address-continue-btn');
+await page.waitForTimeout(200);
+check((await modalOpen()) === 1 && /postal code does not look right/i.test(await page.textContent('#shipping-address-error')), 'a postal code that does not look right is refused on the form, saying what a good one looks like');
+
 // Cancel buys nothing and leaves the card open.
 await page.click('#shipping-address-cancel-btn');
 await page.waitForFunction(() => !document.getElementById('shipping-address-modal').classList.contains('visible'), null, { timeout: 5000 });
