@@ -7220,6 +7220,18 @@ row into `user_content_edit_history` (`source_table: 'sign_posts'`,
 with `action: 'delete'` -- the same retained dispute history product
 reviews and calendar events already keep.
 
+### `POST /api/instances/:instanceId/posts/:postId/reports`
+
+**New in #4722.** A reader's report of a sign-post, the conduct-report shape nearby chat, voice and direct
+messages already have (`sign_post_reports`, migration 0253, `kind: "sign-post-report"`). Body `{ "reason"?: string }`
+(at most 280 characters). Requires a verified session (`401` with none); `404` if the post does not exist on that
+instance; `400` for the author's own post, for a post with no author on record, or a reason over 280 characters.
+Rate-limited per reporting account. It files one row and one Control Room card per reporter and reported author
+(`fileConductReport` in `worker/lib/social.js`): the card's note names the post and quotes it as it read when
+reported, a repeat from the same reporter appends a dated line naming the other post and re-queues a done card,
+and the author is told nothing. A report alone hides or removes nothing; removing a post stays the moderation
+route below. Answers `201 { reportId }`. `worker/sign-post-report.test.js` owns the contract.
+
 ### `DELETE /api/instances/:instanceId/posts/:postId`
 
 Three independent ways in, either sufficient on its own:
