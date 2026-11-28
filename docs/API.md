@@ -13777,6 +13777,26 @@ shows a "Load more" button while `nextCursor` is set.
 { "avatars": [{ "templateId": "avatar-...", "modelUrl": "/uploads/avatar-....glb", "purchasedAt": "2026-09-12T00:00:00.000Z", "...": "..." }], "nextCursor": null }
 ```
 
+### `GET /api/builders/me/higgles-earnings`
+
+(#4709.) What the session-authenticated builder's higgles are made of: the earnings events behind the balance, newest
+first, and the commissions still held. Needs only a signed-in account (like the avatars list above); a builder reads only
+their own.
+
+Cursor-paginated: `?limit=` (1–100, default 100; Settings asks for 20) and `?cursor=` (the previous `nextCursor`, `null` on
+the last page). `holds` (commissions kept back until `releaseAt`, not released and not revoked, soonest first, at most 50)
+comes on the first page only. An event's `source` is `sale` (it has a purchase; `productName` is that order's own record of
+the product), `auction` (an auction's payout), `grant` (an admin grant) or `other`. A sale refunded or clawed back is no
+longer in the list, because its ledger row is removed. Nothing about the buyer is included.
+
+```json
+{
+  "earnings": [{ "eventId": "earnings-…", "amountCents": 5, "createdAt": "2026-11-01T10:00:00.000Z", "source": "sale", "productName": "Oak Bookshelf" }],
+  "nextCursor": null,
+  "holds": [{ "amountCents": 30, "releaseAt": "2026-12-10T00:00:00.000Z", "productName": "Oak Bookshelf" }]
+}
+```
+
 ### `GET /api/builders/me/avatar`
 ### `PUT /api/builders/me/avatar`
 

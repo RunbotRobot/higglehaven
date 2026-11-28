@@ -5427,6 +5427,21 @@
         font-size: var(--text-sm);
         color: rgb(var(--ink-rgb) / var(--alpha-soft));
       }
+      /* #4709: where a builder's higgles came from. Plain selectable lines, no bullets. */
+      .higgles-earnings-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: var(--space-xs);
+        font-size: var(--text-sm);
+        user-select: text;
+      }
+      .higgles-earnings-heading {
+        font-size: var(--text-sm);
+        font-weight: 600;
+      }
+      .higgles-earnings-more { align-self: start; }
       .settings-gesture-list {
         margin: 0;
         padding: 0;
