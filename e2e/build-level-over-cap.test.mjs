@@ -27,6 +27,8 @@ const state = await page.evaluate(() => ({
   buildDisabled: document.getElementById('level-build-btn').disabled,
   digDisabled: document.getElementById('level-dig-btn').disabled,
   note: document.getElementById('level-status').textContent,
+  buildOpacity: getComputedStyle(document.getElementById('level-build-btn')).opacity,
+  digOpacity: getComputedStyle(document.getElementById('level-dig-btn')).opacity,
   noteIsError: document.getElementById('level-status').classList.contains('error'),
 }));
 console.log('both level buttons unavailable at the cap (should be true, true):', state.buildDisabled, state.digDisabled);
@@ -37,7 +39,10 @@ await page.evaluate(() => { document.getElementById('level-build-btn').click(); 
 await page.waitForTimeout(800);
 console.log('level requests sent (should be 0):', levelRequests);
 
-const pass = state.buildDisabled && state.digDisabled
+// #4570: an unavailable button is drawn faded, not like a live one
+const faded = Number(state.buildOpacity) < 0.6 && Number(state.digOpacity) < 0.6;
+console.log('both drawn faded (should be true):', faded);
+const pass = state.buildDisabled && state.digDisabled && faded
   && /A new level takes 1,000m² and you have 0m² left/.test(state.note)
   && /The cap grows as your products earn higgles/.test(state.note)
   && !/\.\d\dm²/.test(state.note)

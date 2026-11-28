@@ -2632,6 +2632,11 @@
         color: var(--ink);
         font: var(--text-md)/var(--leading-normal) var(--font-sans);
       }
+      /* #4570 walk: an unavailable action (no room under the cap, a request in flight) must read as unavailable;
+         these were drawn exactly like the live ones, so the "greyed out" in Help was not true to look at. */
+      #level-build-btn:disabled, #level-dig-btn:disabled, #level-remove-btn:disabled {
+        opacity: 0.4;
+      }
       #level-remove-btn {
         border: 1px solid rgb(var(--danger-rgb) / 0.5);
         background: none;
