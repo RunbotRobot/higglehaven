@@ -48,8 +48,9 @@
     renderProductFlags(listings);
   }
 
-  async function resolveProductFlag(templateId, action, statusEl) {
-    if (action === 'approve' && !(await window.adminConfirm({ title: 'Approve flag', message: 'Approve flag(s) against ' + templateId + '? This permanently removes the listing from sale and adds a strike to the seller.', confirmLabel: 'Approve and remove listing' }))) return;
+  async function resolveProductFlag(templateId, templateName, action, statusEl) {
+    // #4718: the confirmation names the listing the way the admin knows it, not by its id.
+    if (action === 'approve' && !(await window.adminConfirm({ title: 'Approve flag', message: 'Approve flag(s) against ' + (templateName || templateId) + '? This permanently removes the listing from sale and adds a strike to the seller.', confirmLabel: 'Approve and remove listing' }))) return;
     statusEl.textContent = 'Working…';
     statusEl.classList.remove('error');
     try {
@@ -95,9 +96,10 @@
     `;
     pfTableWrap.querySelectorAll('tr[data-template-id]').forEach((row) => {
       const templateId = row.dataset.templateId;
+      const templateName = (listings.find((l) => l.templateId === templateId) || {}).templateName || '';
       const statusEl = row.querySelector('.row-status');
-      row.querySelector('.action-approve').addEventListener('click', () => resolveProductFlag(templateId, 'approve', statusEl));
-      row.querySelector('.action-reject').addEventListener('click', () => resolveProductFlag(templateId, 'reject', statusEl));
+      row.querySelector('.action-approve').addEventListener('click', () => resolveProductFlag(templateId, templateName, 'approve', statusEl));
+      row.querySelector('.action-reject').addEventListener('click', () => resolveProductFlag(templateId, templateName, 'reject', statusEl));
     });
   }
 
