@@ -146,7 +146,10 @@ console.log('live draft instance count after Restore to editor (should be back t
 const restoredCorrectly = instancesAfterRestore.length === 1 && instancesAfterRestore[0].templateId === 'placeholder-tree';
 
 const { versions: versionsAfterRestore } = await fetchJson(`/api/landlets/${myLandlet.landletId}/versions?limit=20`);
-console.log('a 3rd version was auto-created by the restore itself (should be >= 3):', versionsAfterRestore.length);
+console.log('versions after the restore (should be >= 4: the two published, the one kept before restoring, the restored layout):', versionsAfterRestore.length);
+// #4675: what stood in the editor (two items) is kept as a version of its own before it is replaced.
+const keptBefore = versionsAfterRestore.find((v) => /^Before restoring/.test(v.name));
+console.log('the layout that was replaced is kept:', keptBefore ? `${keptBefore.name} (${keptBefore.instanceCount})` : 'missing');
 
 const pass = historyAfterFirstPublish === 1 &&
   firstRowText.includes('1 item') && firstRowText.includes('live') &&
@@ -157,6 +160,7 @@ const pass = historyAfterFirstPublish === 1 &&
   landletAfterSetLive.activeVersionId !== activeVersionIdAfterSecondPublish &&
   liveInstancesAfterSetLive.length === 2 &&
   restoredCorrectly &&
-  versionsAfterRestore.length >= 3 &&
+  versionsAfterRestore.length >= 4 &&
+  keptBefore && keptBefore.instanceCount === 2 &&
   errors.length === 0;
 await finish(browser, { pass, label: 'Publish + Version History (Set Live vs Restore to editor)', errors });

@@ -5075,8 +5075,9 @@ current draft as a new version and activates it in one step (the common
 case); each history row also offers "Set Live" (activate that version alone,
 `POST .../activate`, current draft untouched) and "Restore to Editor"
 (`PUT .../draft` with that version's own `instances`, replacing the live
-draft — confirmed first, since it discards unsaved live edits, though the
-restore itself creates one more version, so it's not actually destructive).
+draft — confirmed first, since it replaces what is in the editor; the client first saves
+that layout as a version of its own (`Before restoring "<name>"`, #4675, because the version the draft
+replacement writes is the restored layout, not the one it replaced), so nothing is lost).
 Shop mode (`loadShopLandletInstances`) renders a landlet's active version
 when `activeVersionId` is set, and falls back to the live draft
 (`GET /api/instances`) when it's `null` — i.e. a landlet that's never been
