@@ -30,7 +30,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
-import { MAX_MODEL_BYTES, modelTooLargeMessage, isUploadableModelName } from '../../shared/model-limits.js';
+import { MAX_MODEL_BYTES, modelTooLargeMessage, isUploadableModelName, dimensionsProblem } from '../../shared/model-limits.js';
 import { optimizeModelFile, rescaleModelFile, convertFbxToGlb } from '../modelOptimizer.js';
 import { createAndUploadModelTiers, rescaleAndUploadModelTiers } from './modelTierUpload.js';
 import { describeAvatarClips, describeNoAnimationsForAvatar, defaultClipPicks, pickClipRole, clipRolesFromPicks } from '../avatarClipNames.js';
@@ -1150,6 +1150,12 @@ async function handleUploadDimensionsStep() {
   const dimensions = currentUploadDimensionsMeters();
   if (!Object.values(dimensions).every((value) => Number.isFinite(value) && value > 0)) {
     setUploadStatus('Enter a positive size for each dimension.', true);
+    return;
+  }
+  // #4702: inside the bounds, with the limit named, before the model is rescaled or uploaded again.
+  const sizeProblem = dimensionsProblem(dimensions);
+  if (sizeProblem) {
+    setUploadStatus(sizeProblem, true);
     return;
   }
   const priceCents = validateUploadPrice();

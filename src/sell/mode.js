@@ -87,6 +87,7 @@ import { recordRenderStateSample } from '../feedback/renderStateBuffer.js';
 import { frameMonitorSample } from '../world/frameMonitor.js';
 import { duplicateName } from './duplicateName.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
+import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
@@ -1059,6 +1060,13 @@ function renderSellerList() {
       };
       if (!Object.values(nextDimensions).every((value) => Number.isFinite(value) && value > 0)) {
         sizeStatus.textContent = 'Enter a positive size for each dimension.';
+        sizeStatus.classList.add('error');
+        return;
+      }
+      // #4702: inside the bounds, with the limit named, before anything is rescaled or uploaded.
+      const sizeProblem = dimensionsProblem(nextDimensions);
+      if (sizeProblem) {
+        sizeStatus.textContent = sizeProblem;
         sizeStatus.classList.add('error');
         return;
       }
