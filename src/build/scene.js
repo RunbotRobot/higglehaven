@@ -7199,7 +7199,8 @@ async function renderAuctionSection() {
     bidInput.type = 'number';
     bidInput.min = '0';
     bidInput.step = '0.01';
-    bidInput.value = '0';
+    // #4734: starts empty, not at 0 -- a $0 start gives the lándlet away if nobody bids, so a person types it on purpose.
+    bidInput.value = '';
     bidLabel.appendChild(bidInput);
     form.appendChild(bidLabel);
     const durationLabel = document.createElement('label');
@@ -7219,6 +7220,11 @@ async function renderAuctionSection() {
     startBtn.addEventListener('click', async () => {
       const dollars = Number(bidInput.value);
       const hours = Number(durationInput.value);
+      if (bidInput.value.trim() === '') {
+        startStatus.textContent = 'Enter a starting bid. Enter 0 to give your lándlet away free if nobody bids.';
+        startStatus.classList.add('error');
+        return;
+      }
       if (!Number.isFinite(dollars) || dollars < 0) {
         startStatus.textContent = 'Starting bid must be zero or more.';
         startStatus.classList.add('error');
@@ -7242,6 +7248,18 @@ async function renderAuctionSection() {
         startStatus.textContent = 'Duration must be 8760 hours (one year) or fewer.';
         startStatus.classList.add('error');
         return;
+      }
+      // #4734: a $0 start gives the lándlet away if nobody bids, so it is confirmed in its own in-app modal first.
+      if (Math.round(dollars * 100) === 0) {
+        const confirmed = await confirmDestructive({
+          title: 'Give your lándlet away if nobody bids?',
+          message: 'A $0 starting bid means that if nobody bids, your lándlet goes to the next person for free. To keep it if it goes unsold, start above $0.',
+          confirmLabel: 'Start at $0',
+          returnFocusEl: startBtn,
+          restoreModalEl: document.getElementById('settings-modal'),
+          restoreCloseFn: closeSettingsModal,
+        });
+        if (!confirmed) return;
       }
       startBtn.disabled = true;
       try {
