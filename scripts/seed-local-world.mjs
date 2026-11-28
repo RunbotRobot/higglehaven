@@ -119,6 +119,14 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
   looker.landletId = await ensureLandlet(looker);
   neighbor.landletId = await ensureLandlet(neighbor);
   const landletId = looker.landletId;
+  // #4679: one lándlet is always left unclaimed, so a walk as a brand-new account (the claim map, what a claim costs,
+  // a first build) has something to claim. Safe to run again: it adds one only while none is free.
+  const spare = (await must('GET', '/landlets?status=greenbelt&limit=1', looker.cookie)).data.landlets;
+  if (spare.length === 0) {
+    const id = `seed-free-${Date.now().toString(36)}`;
+    await must('POST', '/landlets', await adminCookie(), { landletId: id, name: id, areaM2: 1000, status: 'greenbelt', center: { x: 30, y: 10 }, polygon: [{ x: -15, y: -15 }, { x: 15, y: -15 }, { x: 15, y: 15 }, { x: -15, y: 15 }] });
+    log(`Left ${id} free to claim.`);
+  }
 
   // ---- Products: the real models in public/models, so Build and Shop have something to draw ----
   const modelUrls = new Map();

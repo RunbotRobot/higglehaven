@@ -91,7 +91,7 @@ export async function retryMissingBasketTransfers(env, nowMs = Date.now()) {
         WHERE p.basket_order_id = ? AND p.stripe_transfer_id IS NULL AND p.refunded_at IS NULL
       `).bind(basketOrderId).all();
       const paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${found.order.payment_intent_id}`);
-      await transferSellerShares(env, found.order, paymentIntent);
+      const transferError = await transferSellerShares(env, found.order, paymentIntent); // #4703: returns the first failure after trying every seller
       // Tell each seller whose stuck line now has its Transfer, once: after this the line is no longer missing it. A
       // line that was refunded instead (its seller was suspended or closed in the meantime) is not "sent", so it
       // does not count.
@@ -107,6 +107,7 @@ export async function retryMissingBasketTransfers(env, nowMs = Date.now()) {
           await fireNotification(db, target.builder_id, 'The payment for one of your sales has now been sent to your payout account.', null, 'orders'); // #4498
         }
       }
+      if (transferError) throw transferError; // left for the next run, after the sellers that were paid have been told
       retried += 1;
     } catch (error) {
       console.error('retryMissingBasketTransfers: left for the next run', basketOrderId, error?.message || error);

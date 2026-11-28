@@ -185,7 +185,12 @@ export async function transferSellerShares(env, order, paymentIntent) {
     if (!bySeller.has(row.seller_id)) bySeller.set(row.seller_id, []);
     bySeller.get(row.seller_id).push(row);
   }
+  // #4703: a failure for one seller (an account Stripe will not pay) must not stop the others being paid, nor leave a
+  // charged basket looking unpaid. Every seller is tried, the first error is kept, and the caller finishes the order and
+  // then rethrows it, so the webhook is redelivered and only the sellers still without a transfer are retried.
+  let firstError = null;
   for (const [sellerId, rows] of bySeller) {
+    try {
     const seller = await db.prepare('SELECT stripe_account_id, user_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
     const closed = await db.prepare('SELECT 1 AS closed FROM closed_sellers WHERE seller_id = ?').bind(sellerId).first();
     if (closed || !seller || await isUserSuspended(db, seller.user_id)) {
@@ -209,7 +214,12 @@ export async function transferSellerShares(env, order, paymentIntent) {
     await db.prepare(
       `UPDATE purchases SET stripe_transfer_id = ? WHERE basket_order_id = ? AND seller_id = ? AND stripe_transfer_id IS NULL AND refunded_at IS NULL`,
     ).bind(transfer.id, order.basket_order_id, sellerId).run();
+    } catch (error) {
+      console.error('basket: paying a seller failed, the others are still paid', order.basket_order_id, sellerId, error);
+      firstError ??= error;
+    }
   }
+  return firstError;
 }
 
 // The whole price back to the buyer for a line whose seller can no longer be paid: a Stripe refund of the full total
@@ -266,7 +276,7 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent) {
     const { row, deliveryConfirmUrl } = await recordBasketLine(env, order, line, paymentIntent, shippingAddressJson);
     if (deliveryConfirmUrl && row) deliveryConfirmUrls.push({ purchaseId: row.purchase_id, productName: line.product_name, url: deliveryConfirmUrl });
   }
-  await transferSellerShares(env, order, paymentIntent);
+  const transferError = await transferSellerShares(env, order, paymentIntent);
   const firstFinalize = await markBasketOrderPaid(env, order.basket_order_id);
   // What was bought leaves the basket; anything added since stays.
   await db.prepare(`
@@ -277,6 +287,9 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent) {
   if (firstFinalize) {
     try { await sendBasketReceipt(env, order, results); } catch (error) { console.error('basket: receipt email failed', order.basket_order_id, error); }
   }
+  // #4703: the order is finished whatever happened to one seller's Transfer, and the failure is then reported so Stripe
+  // redelivers the webhook (every step above is idempotent, and only a seller still without a transfer is tried again).
+  if (transferError) throw transferError;
   // deliveryConfirmUrls: one per physical line recorded by THIS call (a line recorded earlier by the webhook has its link
   // lost, as for a one-product purchase; the buyer confirms from My purchases).
   return json({ basketOrderId: order.basket_order_id, purchases: results.map(purchaseFromRow), deliveryConfirmUrls });
