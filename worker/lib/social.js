@@ -752,7 +752,8 @@ async function handleNearbyChatReportCreate(request, db) {
 const VOICE_SIGNAL_SEND_RATE_LIMIT_MAX = 300;
 const VOICE_SIGNAL_POLL_RATE_LIMIT_MAX = PRESENCE_REPORT_RATE_LIMIT_MAX;
 const VOICE_SIGNAL_POLL_LIMIT = 50;
-const VOICE_SIGNAL_KINDS = new Set(['offer', 'answer', 'ice-candidate']);
+// #4693: 'restart' asks the other side to rebuild its connection and offer afresh (the polite side made a new peer).
+const VOICE_SIGNAL_KINDS = new Set(['offer', 'answer', 'ice-candidate', 'restart']);
 // SDP offers/answers run a few KB with many codecs listed; ICE candidates
 // are tiny. This is a generous cap against abuse (an oversized payload
 // spamming the table), not a tight validation of real SDP/ICE shape --

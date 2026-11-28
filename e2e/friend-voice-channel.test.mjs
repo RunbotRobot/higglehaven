@@ -401,8 +401,24 @@ const bStillConnectedToA = await waitForConnected(pageB, builderA.builderId, 500
 console.log('A still connected to B after moving B even farther away (should still be connected, not torn down):', aStillConnectedToB);
 console.log('B still connected to A (should still be connected):', bStillConnectedToA);
 
+// #4693: A (the polite side, which waits for B's offer) loses its connection to B the way a stalled handshake's watchdog
+// drops it, while B still holds a connected peer for the dead one. B never offers again by itself (it only rebuilds on
+// failed/closed, which ICE reports tens of seconds later), so before the `restart` signal A sat at `new` for that long.
+// A's own reconcile makes a fresh peer within ~1.2 s and tells B to offer afresh; both must be connected again well
+// inside 20 s. A's entry is gone from the list the moment it is dropped, so a connected entry here is the new one.
+await pageA.evaluate((builderId) => window.__testDropVoicePeer(builderId), builderB.builderId);
+const droppedGone = !(await pageA.evaluate(() => window.__shopVoicePeers)).some((p) => p.builderId === builderB.builderId && p.connectionState === 'connected');
+const aReconnectedToB = await waitForConnected(pageA, builderB.builderId, 20000);
+const bReconnectedToA = await waitForConnected(pageB, builderA.builderId, 20000);
+console.log('A dropped its connection to B (its connected entry should be gone at once):', droppedGone);
+console.log('A connected to B again within 20 s (should be connected):', aReconnectedToB);
+console.log('B connected to A again (should be connected):', bReconnectedToA);
+
 const errors = [...sessionA.errors, ...sessionB.errors];
 const pass =
+  droppedGone &&
+  !!aReconnectedToB &&
+  !!bReconnectedToA &&
   // #4324: a person who has just moved out of range stays listed, flagged `departing`, while their fog
   // plays (#4518); a departing avatar is on its way out, not one A can see nearby.
   !otherAvatarsSeenByA.some((a) => a.builderId === builderB.builderId && !a.departing) &&

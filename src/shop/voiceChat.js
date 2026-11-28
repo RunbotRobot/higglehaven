@@ -195,6 +195,10 @@ function ensureAudioContext() {
   return audioCtx;
 }
 
+// #4693: test-only, like window.__shopVoicePeers below: drops this side's connection to one person the way a stalled
+// handshake's watchdog does, so an e2e test can check the other side recovers without waiting for ICE to give up.
+window.__testDropVoicePeer = (builderId) => teardownPeer(builderId);
+
 function refreshVoicePeersDiagnostic() {
   // Read-only diagnostic for e2e tests, same shape window.__shopOtherAvatars
   // (presenceAndContent.js) already establishes — a real two-peer WebRTC
@@ -619,6 +623,20 @@ async function reportVoicePeer(builderId) {
 // needs this to tag the entry correctly even on that reactive path, not
 // just the proactive one.
 async function handleIncomingSignal(fromBuilderId, kind, payload, channelOwnerBuilderId) {
+  if (kind === 'restart') {
+    // #4693: the polite side has just made a fresh passive peer and is waiting for an offer. If this side still holds a
+    // connection to the one it replaced, it will never offer again (it only rebuilds on failed/closed, which ICE reports
+    // tens of seconds later on a loaded machine), so rebuild now and offer fresh. A peer still negotiating is left
+    // alone: its offer is on its way, and a restart that crosses it must not throw that work away.
+    const current = peers.get(fromBuilderId);
+    if (current && !current.polite && current.pc.connectionState === 'connected') {
+      teardownPeer(fromBuilderId);
+      await getOrCreatePeer(fromBuilderId, channelOwnerBuilderId);
+    } else if (!current) {
+      await getOrCreatePeer(fromBuilderId, channelOwnerBuilderId);
+    }
+    return;
+  }
   const entry = await getOrCreatePeer(fromBuilderId, channelOwnerBuilderId);
   if (kind === 'offer' || kind === 'answer') {
     const description = payload;
@@ -759,6 +777,17 @@ function desiredFriendChannelPeers() {
 // too long -- the same VOICE_NEGOTIATION_TIMEOUT_MS watchdog
 // updateVoicePeersForRange runs for proximity peers, just not keyed off
 // shopOtherAvatars (a far-away friend may never appear there at all).
+// #4693: makes the friend-channel peer, and when this side is the polite one (it waits for the other's offer) tells
+// the other side to offer afresh, see the 'restart' branch of handleIncomingSignal.
+async function createFriendChannelPeer(builderId, ownerBuilderId) {
+  const entry = await getOrCreatePeer(builderId, ownerBuilderId);
+  if (entry.polite) {
+    sendVoiceSignal({
+      toBuilderId: builderId, kind: 'restart', payload: {}, channelOwnerBuilderId: ownerBuilderId || undefined,
+    }).catch(() => {});
+  }
+}
+
 async function reconcileFriendVoiceChannels() {
   try {
     myFriendVoiceChannels = await fetchFriendVoiceChannels();
@@ -771,12 +800,12 @@ async function reconcileFriendVoiceChannels() {
   for (const [builderId, ownerBuilderId] of desired) {
     const existing = peers.get(builderId);
     if (!existing) {
-      getOrCreatePeer(builderId, ownerBuilderId).catch(() => {});
+      createFriendChannelPeer(builderId, ownerBuilderId).catch(() => {});
       continue;
     }
     if (existing.pc.connectionState !== 'connected' && now - existing.createdAt > VOICE_NEGOTIATION_TIMEOUT_MS) {
       teardownPeer(builderId);
-      getOrCreatePeer(builderId, ownerBuilderId).catch(() => {});
+      createFriendChannelPeer(builderId, ownerBuilderId).catch(() => {});
       continue;
     }
     // #2819: a friend-channel peer's gain is otherwise only ever set once

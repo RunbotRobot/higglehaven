@@ -6480,7 +6480,7 @@ people's *current* builder profiles; a signal whose sender has none right now
 is not delivered. `channelOwnerBuilderId` / `channelOwnerUserId` are set only
 for a signal relayed under a friend voice channel (below).
 
-`kind` is one of `"offer"`, `"answer"`, `"ice-candidate"`. `payload` is an
+`kind` is one of `"offer"`, `"answer"`, `"ice-candidate"`, `"restart"` (an empty payload: the sender just made a fresh passive connection, so a recipient still connected to the one it replaced rebuilds and offers afresh, #4693). `payload` is an
 opaque JSON value (an SDP string/object or an ICE candidate object) — the
 server stores and relays it verbatim without inspecting its shape; the
 client-side WebRTC stack is the actual producer/consumer.
