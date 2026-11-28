@@ -4055,6 +4055,38 @@
       #note-modal-status[hidden] {
         display: none;
       }
+      #note-modal-others {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-sm);
+        max-height: 30vh;
+        overflow-y: auto;
+        font-size: var(--text-sm);
+      }
+      #note-modal-others[hidden] {
+        display: none;
+      }
+      #note-modal-others li {
+        display: flex;
+        gap: var(--space-sm);
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      #note-modal-others .note-other-text {
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+      #note-modal-others button {
+        flex: none;
+        border: none;
+        background: none;
+        color: var(--pill-text);
+        text-decoration: underline;
+        font: inherit;
+      }
       #note-modal-actions {
         display: flex;
         justify-content: flex-end;
