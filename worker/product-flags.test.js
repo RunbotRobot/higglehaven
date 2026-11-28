@@ -65,6 +65,8 @@ describe('Counterfeit-flag endpoint and admin review queue (#2017)', () => {
     expect(result.response.status).toBe(201);
     expect(result.body).toEqual({ flagId: expect.any(String) });
     expect((await adminQueueEntry('flag-single-template')).pendingCount).toBe(1);
+    // #4708: the admin queue row carries what the flagger typed, so Approve is decided with the reason in view.
+    expect((await adminQueueEntry('flag-single-template')).reasons).toEqual(['Looks like a counterfeit']);
     expect(await isAutoHidden('flag-single-template')).toBe(false);
   });
 
