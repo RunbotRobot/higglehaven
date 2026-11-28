@@ -1,0 +1,46 @@
+// #4722: the sign-note modal lists other people's notes, each with a Report.
+// Opens the modal directly with stubbed callbacks (the real sign hint needs
+// camera movement). Covers: the list shows only when onReport is given, a
+// report calls back once and the button reads Reported and stays disabled, a
+// refused report shows its message in the modal and the button works again,
+// and the list is gone the next time the modal opens without others.
+import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs';
+
+const LABEL = 'Note Report Tester';
+const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
+await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
+await claimLandlet(page);
+await page.waitForTimeout(500);
+
+await page.evaluate(() => {
+  window.__reports = [];
+  window.__failOnce = true;
+  window.__openTextNoteModal({
+    title: 'Leave a note on this sign',
+    others: [{ postId: 'p1', label: 'Fern', text: 'Hello there' }, { postId: 'p2', label: 'Moss', text: 'Rude words' }],
+    onReport: async (o) => {
+      if (o.postId === 'p2' && window.__failOnce) { window.__failOnce = false; throw new Error('Too many reports. Try again later.'); }
+      window.__reports.push(o.postId);
+    },
+    onSubmit: async () => {},
+  });
+});
+await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
+const shown = await page.$$eval('#note-modal-others li', (lis) => lis.map((li) => li.textContent));
+const buttons = page.locator('#note-modal-others button');
+await buttons.nth(1).click();
+await page.waitForFunction(() => document.getElementById('note-modal-status').textContent.includes('Too many reports'), null, { timeout: 5000 });
+const retryEnabled = await buttons.nth(1).isEnabled();
+await buttons.nth(1).click();
+await page.waitForFunction(() => window.__reports.includes('p2'), null, { timeout: 5000 });
+await buttons.nth(0).click();
+await page.waitForFunction(() => window.__reports.length === 2, null, { timeout: 5000 });
+const labels = await page.$$eval('#note-modal-others button', (bs) => bs.map((b) => `${b.textContent}:${b.disabled}`));
+await page.click('#note-modal-cancel-btn');
+await page.evaluate(() => { window.__openTextNoteModal({ title: 'Leave a note on this sign', onSubmit: async () => {} }); });
+await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
+const hiddenWithout = await page.$eval('#note-modal-others', (el) => el.hidden);
+console.log({ shown, retryEnabled, labels, hiddenWithout });
+const pass = shown.length === 2 && shown[0].startsWith('Fern: Hello there') && retryEnabled &&
+  labels.every((l) => l === 'Reported:true') && hiddenWithout && errors.length === 0;
+await finish(browser, { pass, label: '#4722: other notes on a sign can be reported from the note modal', errors });

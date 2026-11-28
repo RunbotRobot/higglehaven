@@ -226,6 +226,22 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     log('looker bought the avatar "Moss Walker".');
   }
 
+  // ---- A paid basket order (#4672) ----
+  // A basket is one card payment for several purchases, which the local server cannot take (no Stripe), so the
+  // two orders above (a shipped Planter and the Moss Walker avatar, both from neighbor) are recorded as lines 1 and 2
+  // of one paid basket order, the way finalize leaves them. Written straight into this machine's own D1; safe to
+  // run again (only purchases not already in a basket are touched).
+  const lookerUser = "(SELECT user_id FROM users WHERE username = 'looker')";
+  const loose = localSql(`SELECT purchase_id, total_cents FROM purchases WHERE buyer_user_id = ${lookerUser} AND basket_order_id IS NULL ORDER BY rowid LIMIT 2`);
+  if (loose.length === 2 && localSql("SELECT 1 AS x FROM basket_orders WHERE basket_order_id = 'bko_seed'").length === 0) {
+    const total = loose[0].total_cents + loose[1].total_cents;
+    localSql(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, payment_intent_id, status, total_cents, paid_at) VALUES ('bko_seed', ${lookerUser}, (SELECT builder_id FROM builders WHERE user_id = ${lookerUser}), 'pi_seed_basket', 'paid', ${total}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`);
+    loose.forEach((row, i) => {
+      localSql(`UPDATE purchases SET payment_intent_id = 'pi_seed_basket', basket_order_id = 'bko_seed', basket_line_no = ${i + 1}, stripe_transfer_id = 'tr_seed_basket' WHERE purchase_id = '${row.purchase_id}'`);
+    });
+    log('looker\'s two orders are recorded as one paid basket order.');
+  }
+
   // ---- A notice: a seller changes the size of a product looker has placed ----
   if (theirs['Terracotta Planter'].dimensions.width === 0.5) {
     await must('PATCH', `/catalog/${theirs['Terracotta Planter'].templateId}`, neighbor.cookie, { dimensions: { width: 0.6, depth: 0.6, height: 0.6 } });
@@ -253,6 +269,45 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
       log(`No assistant thread seeded (${left.status}: ${left.data.error}).`);
     }
   }
+
+  // ---- One paid basket order, two sellers (#4672) ----
+  // A basket is paid through Stripe, which a local server has no key for, so the order a finished payment leaves is
+  // written straight into the local D1 the way the finalize step writes it: one basket order, one shared payment id, a
+  // line per product (looker's Oak Bookshelf and neighbor's Terracotta Planter), each with its seller's Transfer. The
+  // buyer is a third account, `shopper`, so looker and neighbor each see only their own line in Orders and shopper sees
+  // one order in My purchases. Nothing here is a real charge and no provider is called.
+  const shopper = await account('shopper');
+  const [{ n: basketCount } = { n: 0 }] = localSql("SELECT COUNT(*) AS n FROM basket_orders WHERE payment_intent_id = 'pi_seed_basket_shopper'");
+  if (basketCount === 0) {
+    const oak = (await must('GET', `/instances?landletId=${landletId}`, looker.cookie)).data.instances.find((i) => i.templateId === mine['Oak Bookshelf'].templateId);
+    const planter = (await must('GET', `/instances?landletId=${neighbor.landletId}`, neighbor.cookie)).data.instances.find((i) => i.templateId === theirs['Terracotta Planter'].templateId);
+    const sellerOf = (name) => localSql(`SELECT seller_id FROM sellers WHERE user_id = (SELECT user_id FROM users WHERE username = '${name}')`)[0]?.seller_id;
+    const lines = [
+      { no: 1, instance: oak.instanceId, template: mine['Oak Bookshelf'].templateId, name: 'Oak Bookshelf', seller: sellerOf('looker'), host: looker.builderId, cents: 15900 },
+      { no: 2, instance: planter.instanceId, template: theirs['Terracotta Planter'].templateId, name: 'Terracotta Planter', seller: sellerOf('neighbor'), host: neighbor.builderId, cents: 2400 },
+    ];
+    // The same split a sale makes: 2% commission, half of it the host's share, half the platform's.
+    const split = (cents) => ({ commission: Math.round(cents * 0.02), share: Math.round(cents * 0.01), platform: Math.round(cents * 0.02) - Math.round(cents * 0.01) });
+    const address = JSON.stringify(SEED_SHIPPING_ADDRESS).replaceAll("'", "''");
+    const total = lines.reduce((sum, l) => sum + l.cents, 0);
+    const statements = [
+      `INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, payment_intent_id, status, total_cents, paid_at) VALUES ('bko_seedbasket0001', (SELECT user_id FROM users WHERE username = 'shopper'), '${shopper.builderId}', 'pi_seed_basket_shopper', 'paid', ${total}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+    ];
+    for (const l of lines) {
+      const { commission, share, platform } = split(l.cents);
+      statements.push(
+        `INSERT INTO basket_order_lines (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label, quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents) VALUES ('bko_seedbasket0001', ${l.no}, '${l.instance}', '${l.template}', '${l.seller}', '${l.host}', '${l.name}', 'shopper', 1, ${l.cents}, ${l.cents}, ${commission}, ${share}, ${platform})`,
+        `INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id, unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents, payment_intent_id, is_digital_good, seller_user_id, buyer_user_id, product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, stripe_transfer_id) VALUES ('purchase-seed-basket-${l.no}', '${l.instance}', '${l.template}', '${l.host}', '${l.seller}', 'shopper', '${shopper.builderId}', ${l.cents}, 1, ${l.cents}, ${commission}, ${share}, ${platform}, 'pi_seed_basket_shopper', 0, (SELECT user_id FROM sellers WHERE seller_id = '${l.seller}'), (SELECT user_id FROM users WHERE username = 'shopper'), '${l.name}', (SELECT category FROM catalog_templates WHERE template_id = '${l.template}'), (SELECT label FROM sellers WHERE seller_id = '${l.seller}'), '${address}', 'bko_seedbasket0001', ${l.no}, 'tr_seed_basket_${l.no}')`,
+      );
+    }
+    for (const statement of statements) localSql(statement);
+    log('shopper paid one basket of two lines (Oak Bookshelf from looker, Terracotta Planter from neighbor).');
+  }
+
+  // #4679: `shopper` owns no lándlet, so it has land-cap room to win one, and holds $50 of higgles to bid with: an auction can
+  // be walked end to end (looker starts one, shopper bids, neighbor, who is at the cap, is refused). Set, not added, so a
+  // second run leaves it as it was.
+  localSql(`UPDATE builders SET higgles_balance_cents = 5000 WHERE builder_id = '${shopper.builderId}'`);
 
   return { looker, neighbor, landletId, call, must, repoRoot, readFile, log };
 }

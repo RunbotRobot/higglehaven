@@ -27,7 +27,7 @@ check(first.status === 0, 'the first run succeeds');
 const second = runSeed();
 console.log(second.out);
 check(second.status === 0, 'the second run succeeds');
-const added = second.out.split('\n').filter((line) => /listed|Placed|claimed|saved the bundle|Published|bought|resized|friend request|ID-verified|answered|avatar/.test(line));
+const added = second.out.split('\n').filter((line) => /listed|Placed|claimed|saved the bundle|Published|bought|resized|friend request|ID-verified|answered|avatar|basket/.test(line));
 check(added.length === 0, `the second run adds nothing (${added.join(' | ') || 'nothing added'})`);
 
 async function signIn(name) {
@@ -69,6 +69,14 @@ const { notifications } = await get('/notifications', looker);
 check((notifications ?? []).length >= 2, 'looker has a notice and a friend request notice');
 const { friendships } = await get('/friendships', looker);
 check((friendships ?? []).length === 1 && friendships[0].status === 'pending', 'one friend request is waiting');
+
+// #4672: shopper paid one basket across two sellers; each seller sees only their own line, shopper sees one order.
+const shopper = await signIn('shopper');
+check(Boolean(shopper), 'shopper can sign in');
+const bought = (await get('/purchases/mine', shopper)).purchases ?? [];
+check(bought.length === 2 && new Set(bought.map((p) => p.basketOrderId)).size === 1 && bought[0].basketOrderId, 'shopper has two lines of one basket order');
+const lookerSales = (await get("/purchases?mine=seller", looker)).purchases ?? [];
+check(lookerSales.length === 1 && lookerSales[0].productName === 'Oak Bookshelf', `looker sees only their own basket line (${lookerSales.map((p) => p.productName).join(', ')})`);
 
 console.log(failures.length ? `FAIL: seed-local-world (${failures.length} failed)` : 'PASS: seed-local-world');
 process.exit(failures.length ? 1 : 0);

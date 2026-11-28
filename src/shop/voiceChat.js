@@ -195,6 +195,18 @@ function ensureAudioContext() {
   return audioCtx;
 }
 
+// #4693: a capped, timestamped log of what happened to each connection (created, torn down, every state change, every
+// signal sent or received), read by e2e/friend-voice-channel.test.mjs when it times out, because the failure it chases
+// (one side stuck short of `connected` while the other is connected) cannot be told apart from a lost or a late message
+// by the end state alone. Diagnostic only: nothing reads it to decide anything.
+const VOICE_LOG_MAX = 300;
+const voiceEventLog = [];
+function logVoiceEvent(what, builderId, detail) {
+  voiceEventLog.push({ t: Math.round(performance.now()), what, builderId, detail });
+  if (voiceEventLog.length > VOICE_LOG_MAX) voiceEventLog.shift();
+  window.__shopVoiceLog = voiceEventLog;
+}
+
 function refreshVoicePeersDiagnostic() {
   // Read-only diagnostic for e2e tests, same shape window.__shopOtherAvatars
   // (presenceAndContent.js) already establishes — a real two-peer WebRTC
@@ -429,6 +441,7 @@ async function createPeer(builderId, channelOwnerBuilderId = null) {
     gainNode: null, createdAt: performance.now(), displaySeq: ++voicePeerSeq, channelOwnerBuilderId,
   };
   peers.set(builderId, entry);
+  logVoiceEvent('peer-created', builderId, { polite: entry.polite, friendChannel: !!channelOwnerBuilderId });
 
   pc.onicecandidate = (event) => {
     if (!event.candidate) return;
@@ -454,6 +467,7 @@ async function createPeer(builderId, channelOwnerBuilderId = null) {
       // sendVoiceSignal) silently drops them unless explicitly copied into
       // a plain object first, the same reason RTCIceCandidate's own
       // .toJSON() is called explicitly above rather than passed as-is.
+      logVoiceEvent('signal-out', builderId, 'offer');
       await sendVoiceSignal({
         toBuilderId: builderId, kind: 'offer', payload: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
         channelOwnerBuilderId: entry.channelOwnerBuilderId || undefined,
@@ -466,12 +480,13 @@ async function createPeer(builderId, channelOwnerBuilderId = null) {
     }
   };
   pc.onconnectionstatechange = () => {
+    logVoiceEvent('connection-state', builderId, pc.connectionState);
     refreshVoicePeersDiagnostic();
     renderVoicePeersList(); // #2819: connectionState is this panel's own "connected" filter
     if (pc.connectionState === 'failed' || pc.connectionState === 'closed') teardownPeer(builderId);
   };
-  pc.onsignalingstatechange = refreshVoicePeersDiagnostic;
-  pc.oniceconnectionstatechange = refreshVoicePeersDiagnostic;
+  pc.onsignalingstatechange = () => { logVoiceEvent('signaling-state', builderId, pc.signalingState); refreshVoicePeersDiagnostic(); };
+  pc.oniceconnectionstatechange = () => { logVoiceEvent('ice-state', builderId, pc.iceConnectionState); refreshVoicePeersDiagnostic(); };
 
   // Deliberately NOT symmetric: only the impolite side proactively creates
   // a transceiver here (recvonly, or sendrecv via addTrack if it already
@@ -517,6 +532,7 @@ async function createPeer(builderId, channelOwnerBuilderId = null) {
 function teardownPeer(builderId) {
   const entry = peers.get(builderId);
   if (!entry) return;
+  logVoiceEvent('peer-torn-down', builderId, entry.pc.connectionState);
   entry.stopActivityWatch?.();
   if (entry.holdElement) entry.holdElement.srcObject = null;
   entry.sourceNode?.disconnect();
@@ -619,6 +635,7 @@ async function reportVoicePeer(builderId) {
 // needs this to tag the entry correctly even on that reactive path, not
 // just the proactive one.
 async function handleIncomingSignal(fromBuilderId, kind, payload, channelOwnerBuilderId) {
+  if (kind !== 'ice-candidate') logVoiceEvent('signal-in', fromBuilderId, kind);
   const entry = await getOrCreatePeer(fromBuilderId, channelOwnerBuilderId);
   if (kind === 'offer' || kind === 'answer') {
     const description = payload;
@@ -634,6 +651,7 @@ async function handleIncomingSignal(fromBuilderId, kind, payload, channelOwnerBu
       await entry.pc.setLocalDescription();
       // Same explicit-copy reasoning as the offer send in onnegotiationneeded
       // above.
+      logVoiceEvent('signal-out', fromBuilderId, 'answer');
       await sendVoiceSignal({
         toBuilderId: fromBuilderId, kind: 'answer',
         payload: { type: entry.pc.localDescription.type, sdp: entry.pc.localDescription.sdp },

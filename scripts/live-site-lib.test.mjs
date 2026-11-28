@@ -49,6 +49,11 @@ describe('live-site steps (#3430)', () => {
     expect(() => parseStep('viewport:390:abc')).toThrow(/from 200 to 3000/);
   });
 
+  it('parses rect:<selector>, where an element sits against the viewport, keeping the selector\'s colons (#4674)', () => {
+    expect(parseStep('rect:#settings-address-form label:has-text("Phone") input')).toEqual({ command: 'rect', args: ['#settings-address-form label:has-text("Phone") input'] });
+    expect(() => parseStep('rect')).toThrow(/needs 1 argument/);
+  });
+
   it('parses type: a selector, then the text with its colons kept (#4572)', () => {
     expect(parseStep('type:#dm-input:hello')).toEqual({ command: 'type', args: ['#dm-input', 'hello'] });
     expect(parseStep('type:.box:see you at 5:30')).toEqual({ command: 'type', args: ['.box', 'see you at 5:30'] });

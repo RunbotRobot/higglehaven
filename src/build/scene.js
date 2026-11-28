@@ -6948,13 +6948,19 @@ export function renderBuildSettingsSection() {
       // The restore runs inside it, so a failure is shown where they tapped.
       const restored = await confirmDestructive({
         title: 'Restore this version to the editor?',
-        message: `Replace everything currently placed with "${version.name}"? This saves its own version first, so it's reversible, but everything since your last save will be gone from the live editor.`,
+        message: `Replace everything currently placed with "${version.name}"? What you have now is saved as its own version first, so you can bring it back from this history.`,
         confirmLabel: 'Restore',
         returnFocusEl: restoreBtn,
         restoreModalEl: document.getElementById('settings-modal'),
         restoreCloseFn: closeSettingsModal,
         onConfirm: async () => {
           try {
+            // #4675: the restore replaces the draft, and the version the server writes for it is the restored layout, not
+            // the one it replaced, so what stood in the editor (every edit since the last save) went with no way back.
+            // Keep it first, as a version of its own: nothing of theirs disappears without a path back.
+            const beforeName = `Before restoring "${version.name}"`;
+            await saveLandletVersion(landletId, { name: beforeName.length > 100 ? `${beforeName.slice(0, 99)}…` : beforeName });
+            clearVersionIdempotencyKey(landletId); // the next save is a different save, not a replay of this one
             const full = await fetchLandletVersion(landletId, version.versionId);
             // #2250: each restore wraps the prior name in this same prefix/
             // suffix, so a chain of restores grows versionName past the
