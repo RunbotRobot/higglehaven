@@ -3127,7 +3127,10 @@ Required fields:
 - `dimensions.depth`
 - `dimensions.height`
 
-All dimensions must be numbers greater than zero. `priceCents`, when present,
+All dimensions must be numbers from 0.001 to 1,000 (metres): outside that range the answer is `400` with
+`The <width|depth|height> must be at least 1 mm.` or `... can be at most 1,000 m.` (one definition,
+`shared/model-limits.js`, also read by the Confirm dimensions step and the resize panel; create, resize and copy all
+go through it, #4702). `priceCents`, when present,
 must be a non-negative integer no greater than 100,000,000 (i.e. $1,000,000) —
 same cap `startingBidCents` and a bid's `amountCents` share, ruling out a
 value large enough to lose precision past `Number.isSafeInteger` once
