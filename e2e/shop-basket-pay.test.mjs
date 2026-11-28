@@ -47,6 +47,7 @@ const openLeaf = async () => {
 // A quote with a line that cannot be bought: Pay is drawn, disabled, and its reason is beside it.
 await openLeaf();
 check(await page.isDisabled('#bud-leaf-basket .basket-pay-button'), 'Pay is disabled while a line cannot be bought');
+check((await page.textContent('#bud-leaf-basket .basket-pay-button')).trim() === 'Pay', 'Pay names no amount while a line cannot be bought');
 const reason = await page.textContent('#bud-leaf-basket .basket-pay-reason');
 check(/marked above/i.test(reason), `the reason sits beside Pay (${reason})`);
 await page.keyboard.press('Escape');
