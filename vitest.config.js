@@ -20,7 +20,9 @@ export default defineConfig(async () => {
           // handleAdminBootstrap) without ever configuring a real one —
           // same "test env gets its own deterministic value" reasoning
           // this config already uses for TEST_MIGRATIONS.
-          bindings: { TEST_MIGRATIONS: migrations, ADMIN_BOOTSTRAP_SECRET: 'test-admin-bootstrap-secret' },
+          // #4666: wrangler.jsonc switches paying a basket on for the live Worker; the tests mean "off unless a test sets it"
+          // (the basket files turn it on themselves and put it back), so the suite starts with it off.
+          bindings: { TEST_MIGRATIONS: migrations, ADMIN_BOOTSTRAP_SECRET: 'test-admin-bootstrap-secret', BASKET_CHECKOUT_ENABLED: 'false' },
         },
       }),
     ],

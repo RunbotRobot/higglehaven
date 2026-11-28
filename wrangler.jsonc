@@ -7,6 +7,11 @@
   "build": { "command": "node scripts/generate-migrations-manifest.mjs" },
   "compatibility_date": "2026-07-25",
   "workers_dev": true,
+  // #4666 step 3: paying a whole basket (POST /api/basket/checkout, and Add to basket and the Basket petal that read
+  // GET /api/basket-config) is on while this is the string "true". It is a plain variable so it can be read here and is
+  // switched off by reverting this line. The live Worker has no other plain variable (its secrets are not touched by a
+  // deploy), so a deploy that carries this block drops nothing.
+  "vars": { "BASKET_CHECKOUT_ENABLED": "true" },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
