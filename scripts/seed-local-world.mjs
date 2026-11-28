@@ -226,6 +226,22 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     log('looker bought the avatar "Moss Walker".');
   }
 
+  // ---- A paid basket order (#4672) ----
+  // A basket is one card payment for several purchases, which the local server cannot take (no Stripe), so the
+  // two orders above (a shipped Planter and the Moss Walker avatar, both from neighbor) are recorded as lines 1 and 2
+  // of one paid basket order, the way finalize leaves them. Written straight into this machine's own D1; safe to
+  // run again (only purchases not already in a basket are touched).
+  const lookerUser = "(SELECT user_id FROM users WHERE username = 'looker')";
+  const loose = localSql(`SELECT purchase_id, total_cents FROM purchases WHERE buyer_user_id = ${lookerUser} AND basket_order_id IS NULL ORDER BY rowid LIMIT 2`);
+  if (loose.length === 2 && localSql("SELECT 1 AS x FROM basket_orders WHERE basket_order_id = 'bko_seed'").length === 0) {
+    const total = loose[0].total_cents + loose[1].total_cents;
+    localSql(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, payment_intent_id, status, total_cents, paid_at) VALUES ('bko_seed', ${lookerUser}, (SELECT builder_id FROM builders WHERE user_id = ${lookerUser}), 'pi_seed_basket', 'paid', ${total}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`);
+    loose.forEach((row, i) => {
+      localSql(`UPDATE purchases SET payment_intent_id = 'pi_seed_basket', basket_order_id = 'bko_seed', basket_line_no = ${i + 1}, stripe_transfer_id = 'tr_seed_basket' WHERE purchase_id = '${row.purchase_id}'`);
+    });
+    log('looker\'s two orders are recorded as one paid basket order.');
+  }
+
   // ---- A notice: a seller changes the size of a product looker has placed ----
   if (theirs['Terracotta Planter'].dimensions.width === 0.5) {
     await must('PATCH', `/catalog/${theirs['Terracotta Planter'].templateId}`, neighbor.cookie, { dimensions: { width: 0.6, depth: 0.6, height: 0.6 } });
