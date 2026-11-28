@@ -342,6 +342,13 @@ async function waitForConnected(page, expectedBuilderId, timeoutMs = 60000) {
     await page.waitForTimeout(300);
   }
   console.log('waitForConnected timed out, last seen peers:', peers);
+  // #4693: what happened to each side's connections, in order (page.evaluate on the other page too), so a failure says
+  // which message was late or lost instead of only the end state.
+  for (const [label, p] of [['A', pageA], ['B', pageB]]) {
+    const log = await p.evaluate(() => window.__shopVoiceLog || []).catch(() => null);
+    console.log(`voice event log, ${label} (t in ms since that page loaded; what / person / detail):`);
+    for (const e of log || []) console.log(`  ${e.t}  ${e.what}  ${String(e.builderId).slice(-6)}  ${JSON.stringify(e.detail)}`);
+  }
   return null;
 }
 
@@ -401,8 +408,13 @@ const bStillConnectedToA = await waitForConnected(pageB, builderA.builderId, 500
 console.log('A still connected to B after moving B even farther away (should still be connected, not torn down):', aStillConnectedToB);
 console.log('B still connected to A (should still be connected):', bStillConnectedToA);
 
+// #4693: the event log read on a timeout above must actually exist, or the next failure prints nothing useful.
+const logCounts = await Promise.all([pageA, pageB].map((p) => p.evaluate(() => (window.__shopVoiceLog || []).length)));
+console.log('voice event log entries on A and B (should both be above zero):', logCounts);
+
 const errors = [...sessionA.errors, ...sessionB.errors];
 const pass =
+  logCounts.every((n) => n > 0) &&
   // #4324: a person who has just moved out of range stays listed, flagged `departing`, while their fog
   // plays (#4518); a departing avatar is on its way out, not one A can see nearby.
   !otherAvatarsSeenByA.some((a) => a.builderId === builderB.builderId && !a.departing) &&
