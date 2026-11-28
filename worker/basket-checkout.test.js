@@ -38,7 +38,7 @@ async function world(tag) {
   return { buyer, sellers, instances };
 }
 
-function mockStripe() {
+function mockStripe({ failTransferTo = null } = {}) {
   const calls = [];
   const emails = []; // #4617: what the mail provider was asked to send
   const originalFetch = globalThis.fetch;
@@ -53,6 +53,9 @@ function mockStripe() {
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     calls.push({ path, body: new URLSearchParams(String(init?.body || '')) });
+    if (path === 'transfers' && failTransferTo && new URLSearchParams(String(init?.body || '')).get('destination') === failTransferTo) {
+      return new Response(JSON.stringify({ error: { message: 'This account cannot receive transfers.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+    }
     const body = path === 'payment_intents' ? { id: `pi_bk_${crypto.randomUUID()}`, client_secret: 'cs_bk' } : { id: `tr_${calls.length}` };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
@@ -135,6 +138,26 @@ describe('paying a basket (#4614)', () => {
       expect(stripe.emails[0].subject).toBe('Your higglehaven order');
       expect(stripe.emails[0].text).toContain('Total paid: $35.00.');
       expect(stripe.emails[0].text.match(/From /g)).toHaveLength(2);
+    } finally { stripe.restore(); }
+  });
+
+  it('pays the other sellers, finishes the order and then reports it when one seller\'s Transfer fails (#4703)', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { buyer, sellers } = await world('stuck');
+    const stripe = mockStripe({ failTransferTo: 'acct_0_stuck' });
+    try {
+      const started = await checkout(buyer);
+      const pi = { id: started.body.paymentIntentId, status: 'succeeded', amount: 3500, latest_charge: 'ch_bk', metadata: {
+        basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } };
+      // The failure still reaches the caller (so the webhook is redelivered) ...
+      await expect(finalizeSucceededPaymentIntent(env, pi)).rejects.toBeTruthy();
+      // ... but the second seller was paid, the order is paid, the basket is empty and the receipt went out.
+      const rows = (await env.DB.prepare('SELECT seller_id, stripe_transfer_id FROM purchases WHERE basket_order_id = ?').bind(started.body.basketOrderId).all()).results;
+      expect(rows.find((r) => r.seller_id === sellers[1].sellerId).stripe_transfer_id).toBeTruthy();
+      expect(rows.find((r) => r.seller_id === sellers[0].sellerId).stripe_transfer_id).toBeNull();
+      expect((await env.DB.prepare('SELECT status FROM basket_orders WHERE basket_order_id = ?').bind(started.body.basketOrderId).first()).status).toBe('paid');
+      expect((await api('/basket', buyer.session())).body.lines).toHaveLength(0);
+      expect(stripe.emails).toHaveLength(1);
     } finally { stripe.restore(); }
   });
 
