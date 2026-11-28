@@ -113,7 +113,8 @@ describe('Counterfeit-flag endpoint and admin review queue (#2017)', () => {
     const ownerBuilder = await api('/builders/me', seller.session());
     const { results: notifications } = await env.DB.prepare('SELECT message FROM notifications WHERE builder_id = ?')
       .bind(ownerBuilder.body.builder.builderId).all();
-    expect(notifications.some((n) => /automatically hidden/i.test(n.message))).toBe(true);
+    // #4690 (walk #4678): a seller with several listings is told which one.
+    expect(notifications.some((n) => /automatically hidden/i.test(n.message) && n.message.includes('"Flaggable product flag-threshold-template"'))).toBe(true);
   });
 
   // #2215 (owner decision, 2026-10-31, option 2): migrations/0131's own
@@ -339,7 +340,7 @@ describe('Counterfeit-flag endpoint and admin review queue (#2017)', () => {
     const ownerBuilder = await api('/builders/me', seller.session());
     const { results: notifications } = await env.DB.prepare('SELECT message FROM notifications WHERE builder_id = ?')
       .bind(ownerBuilder.body.builder.builderId).all();
-    expect(notifications.some((n) => /strike/i.test(n.message))).toBe(true);
+    expect(notifications.some((n) => /strike/i.test(n.message) && n.message.includes('"Flaggable product flag-approve-template"'))).toBe(true);
 
     const { results: logEntries } = await env.DB.prepare(
       "SELECT * FROM admin_action_log WHERE target_id = ? AND action_type = 'approved_product_flags'",
@@ -563,7 +564,7 @@ describe('Counterfeit-flag endpoint and admin review queue (#2017)', () => {
 
       const { results: notifications } = await env.DB.prepare('SELECT message FROM notifications WHERE builder_id = ?')
         .bind(ownerBuilderId).all();
-      expect(notifications.some((n) => /warning/i.test(n.message))).toBe(true);
+      expect(notifications.some((n) => /warning/i.test(n.message) && n.message.includes('"Flaggable product strike-ladder-warn-1"'))).toBe(true);
     });
 
     it('2nd violation suspends the account for 7 days', async () => {
