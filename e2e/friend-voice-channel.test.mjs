@@ -230,6 +230,42 @@ const sessionB = await launchVoicePage(LABEL_B);
 const pageA = sessionA.page;
 const pageB = sessionB.page;
 
+// #4693: evidence for the intermittent "A never sees B connected within 60 s" failure (it failed both attempts on
+// unrelated PRs; the cause is not known). From here on each page logs what its own voice peers do (every change of
+// connection, ICE or signalling state, with the time since this point) and every voice signal it sends or receives
+// (kind only, no payload). Nothing is printed unless waitForConnected times out, so a passing run stays quiet; a
+// failing run prints both sides' timelines side by side, so the next failure shows which signal went missing.
+const voiceTimeline = [];
+const voiceT0 = Date.now();
+function watchVoice(page, who) {
+  const note = (what) => voiceTimeline.push(`${String(Date.now() - voiceT0).padStart(6)} ms ${who} ${what}`);
+  page.on('request', (request) => {
+    if (request.method() !== 'POST' || !request.url().includes('/api/voice/signal')) return;
+    try {
+      const body = JSON.parse(request.postData() || '{}');
+      note(`sent ${body.kind} -> ${String(body.toBuilderId).slice(0, 8)}`);
+    } catch { note('sent (unreadable)'); }
+  });
+  page.on('response', async (response) => {
+    const request = response.request();
+    if (request.method() !== 'GET' || !response.url().includes('/api/voice/signal')) return;
+    try {
+      const messages = (await response.json()).messages ?? [];
+      for (const m of messages) note(`received ${m.kind} <- ${String(m.fromBuilderId).slice(0, 8)}`);
+    } catch { /* a navigation or a closed page: nothing to log */ }
+  });
+  let last = '';
+  setInterval(async () => {
+    try {
+      const peers = await page.evaluate(() => window.__shopVoicePeers ?? []);
+      const line = peers.map((p) => `${String(p.builderId).slice(0, 8)}:${p.connectionState}/${p.iceConnectionState}/${p.signalingState}`).join(' ');
+      if (line !== last) { last = line; note(`peers ${line || '(none)'}`); }
+    } catch { /* the page is mid-navigation or closed */ }
+  }, 250).unref();
+}
+watchVoice(pageA, 'A');
+watchVoice(pageB, 'B');
+
 // Build mode, real signup through the real credit-card floor, real landlet
 // claim -- nothing patched yet (see this file's own header comment on why
 // that order matters).
@@ -342,6 +378,7 @@ async function waitForConnected(page, expectedBuilderId, timeoutMs = 60000) {
     await page.waitForTimeout(300);
   }
   console.log('waitForConnected timed out, last seen peers:', peers);
+  console.log('voice timeline (#4693), both sides:\n' + voiceTimeline.join('\n'));
   return null;
 }
 
