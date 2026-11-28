@@ -15,7 +15,7 @@ import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { priceBasket } from './basket-quote.js';
-import { shippingAddressForPurchase } from './shipping-address.js';
+import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { createBasketOrder, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
   resolvePurchaseTarget, computePurchaseAmounts, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
@@ -88,7 +88,7 @@ export async function handleBasketCheckout(request, env) {
       commissionCents: amounts.commissionCents,
       builderShareCents: amounts.builderShareCents,
       platformShareCents: amounts.platformShareCents,
-      isDigitalGood: !!JSON.parse(template.metadata_json || '{}').digitalGoodDisclaimer,
+      isDigitalGood: isDigitalGoodTemplate(template), // #4739
       isAvatarCategory: template.category === 'avatar',
       isAnimationCategory: template.category === 'animation',
     });

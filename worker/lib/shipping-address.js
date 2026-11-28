@@ -26,6 +26,11 @@ const FIELD_LABELS = Object.freeze({
 
 // A product is shipped unless it is a digital good: the seller marked it one (the disclaimer), or it is an avatar or an
 // animation, which are granted to the buyer's owned list with nothing to send.
+// #4739: the same question answers whether a sale is a digital good (nothing to ship, so its payout is not held for a
+// shipping step that never happens): one definition for the address step and for purchases.is_digital_good.
+export function isDigitalGoodTemplate(template) {
+  return !requiresShippingAddress(template);
+}
 export function requiresShippingAddress(template) {
   let metadata = {};
   try { metadata = JSON.parse(template.metadata_json || '{}'); } catch { metadata = {}; }
