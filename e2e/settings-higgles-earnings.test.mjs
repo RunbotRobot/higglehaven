@@ -1,7 +1,7 @@
 // #4709: Settings > Build > Higgles and auctions lists where a builder's higgles came from. A builder who has been granted
 // higgles (the same admin escape hatch redeem-higgles-settings.test.mjs uses) sees one line for it, with the amount, the
 // day and where it came from; a builder with nothing yet is told plainly, in the same place.
-import { launchPage, chooseIdentity, claimLandlet, grantHigglesAsAdmin, openAccountMenu, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, grantLandCapHeadroomAsAdmin, openAccountMenu, finish } from './helpers.mjs';
 
 const LABEL = 'Higgles Earnings List Tester';
 const GRANT_CENTS = 4200;
@@ -30,11 +30,16 @@ const emptyText = await field.textContent();
 console.log('Empty list says:', emptyText);
 
 // After a grant: the line, with its amount and source.
-await grantHigglesAsAdmin(builder.builderId, GRANT_CENTS);
+await grantLandCapHeadroomAsAdmin(builder.builderId, GRANT_CENTS); // the grant that writes an earnings event (higgles-grants only tops up the balance)
 await page.click('#settings-close-btn');
 await page.waitForSelector('#settings-modal.visible', { state: 'hidden', timeout: 5000 });
 field = await openBuildSettings();
-await page.waitForFunction(() => document.querySelector('.higgles-earnings-list li'), null, { timeout: 60000 });
+try {
+  await page.waitForFunction(() => document.querySelector('.higgles-earnings-list li'), null, { timeout: 30000 });
+} catch (error) {
+  console.log('No line appeared. The field reads:', await page.locator('.higgles-earnings-field').allTextContents());
+  throw error;
+}
 const lineText = await field.locator('.higgles-earnings-list li').first().textContent();
 console.log('First line says:', lineText);
 
