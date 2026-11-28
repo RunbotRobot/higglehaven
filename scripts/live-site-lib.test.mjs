@@ -56,6 +56,8 @@ describe('live-site steps (#3430)', () => {
 
   it('parses type: a selector, then the text with its colons kept (#4572)', () => {
     expect(parseStep('type:#dm-input:hello')).toEqual({ command: 'type', args: ['#dm-input', 'hello'] });
+    expect(parseStep('upload:#upload-file-input:public/models/x.glb')).toEqual({ command: 'upload', args: ['#upload-file-input', 'public/models/x.glb'] });
+    expect(() => parseStep('upload:#a')).toThrow();
     expect(parseStep('type:.box:see you at 5:30')).toEqual({ command: 'type', args: ['.box', 'see you at 5:30'] });
     expect(() => parseStep('type:#dm-input')).toThrow();
     expect(() => parseStep('type::text')).toThrow(/selector/);

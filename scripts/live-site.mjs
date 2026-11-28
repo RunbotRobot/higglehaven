@@ -24,6 +24,7 @@
 //   tap:<x>:<y> | tap:<css selector>      tap a point or a named control (the first visible match;
 //                                         `tap:text=Orders` works on a label too)
 //   type:<selector>:<text>                 tap a text box and type into it (the selector holds no ":"; send with a tap step) (#4572)
+//   upload:<selector>:<path>              choose a local file in a file input, e.g. upload:#upload-file-input:e2e/fixtures/test-rigged-avatar.glb (#4677)
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
 //   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
 //   dragitem:<n>:<dx>:<dy>                Build: select the n-th item, drag it dx,dy px, report where it stood before and after (#4198).
@@ -843,6 +844,12 @@ async function runStepAction(step, index) {
       await press(box);
       await page.keyboard.type(String(b), { delay: 20 });
       await page.waitForTimeout(300);
+      return null;
+    }
+    case 'upload': {
+      // #4677: put a local file into a file input, the way a person's choice in the file picker would.
+      await page.setInputFiles(String(a), String(b), { timeout: 10000 });
+      await page.waitForTimeout(500);
       return null;
     }
     case 'key':

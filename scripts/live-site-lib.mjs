@@ -328,6 +328,13 @@ function parseStepWithoutBurst(token, command, args) {
       if (!args[0]) throw new Error(`step "${token}": type needs a selector, then the text (type:#dm-input:hello)`);
       return { command, args: [args[0], args.slice(1).join(':')] };
     }
+    case 'upload': {
+      // #4677: upload:<selector>:<path>: choose a local file in a file input (the upload wizard's #upload-file-input),
+      // so a walk can reach the steps after the file. The selector holds no ":"; everything after it is the path.
+      need(2);
+      if (!args[0]) throw new Error(`step "${token}": upload needs a selector, then a file path (upload:#upload-file-input:e2e/fixtures/test-rigged-avatar.glb)`);
+      return { command, args: [args[0], args.slice(1).join(':')] };
+    }
     case 'shot':
       return { command, args: [args[0] || ''] };
     case 'burst': {
