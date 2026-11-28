@@ -304,6 +304,11 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     log('shopper paid one basket of two lines (Oak Bookshelf from looker, Terracotta Planter from neighbor).');
   }
 
+  // #4679: `shopper` owns no lándlet, so it has land-cap room to win one, and holds $50 of higgles to bid with: an auction can
+  // be walked end to end (looker starts one, shopper bids, neighbor, who is at the cap, is refused). Set, not added, so a
+  // second run leaves it as it was.
+  localSql(`UPDATE builders SET higgles_balance_cents = 5000 WHERE builder_id = '${shopper.builderId}'`);
+
   return { looker, neighbor, landletId, call, must, repoRoot, readFile, log };
 }
 

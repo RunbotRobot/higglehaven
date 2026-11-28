@@ -198,6 +198,12 @@ function uploadShippingProblem() {
   uploadShippingDetailsEl.open = true;
   return 'Choose at least one place this ships to.';
 }
+// #4732: what a digital good delivers is a required choice that starts empty and is checked on this step: the
+// answer becomes the line shoppers read about it, so a first option left in place would publish the wrong one.
+function uploadDigitalGoodProblem() {
+  if (!uploadDigitalGoodCheckbox.checked || uploadDigitalGoodDisclaimerSelect.value) return null;
+  return 'Choose what is delivered.';
+}
 // N50: reformat to "$123.45" once the seller leaves the field — leave a
 // blank or not-yet-valid value alone so the submit-time check below still
 // catches it and reports the same error message.
@@ -460,7 +466,7 @@ function openUploadModal() {
   uploadPriceInput.value = '';
   uploadDigitalGoodCheckbox.checked = false;
   uploadDigitalGoodDisclaimerLabel.hidden = true;
-  uploadDigitalGoodDisclaimerSelect.value = 'gift-card';
+  uploadDigitalGoodDisclaimerSelect.value = ''; // #4732: no pre-chosen answer; the choice is made on this step
   resetUploadShipping();
   uploadFileInput.value = '';
   uploadVideoInput.value = '';
@@ -810,7 +816,7 @@ async function handleUploadFileStep() {
     return;
   }
   if (validateUploadPrice() === null) return;
-  const shippingProblem = uploadShippingProblem();
+  const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
   if (shippingProblem) {
     setUploadStatus(shippingProblem, true);
     return;
@@ -1098,7 +1104,7 @@ async function handleUploadVideoStep() {
     return;
   }
   if (validateUploadPrice() === null) return;
-  const shippingProblem = uploadShippingProblem();
+  const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
   if (shippingProblem) {
     setUploadStatus(shippingProblem, true);
     return;
