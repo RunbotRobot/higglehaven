@@ -7556,6 +7556,7 @@
       .seller-review-toggle {
         margin-top: var(--space-sm);
       }
+      .seller-review-panel[hidden] { display: none; } /* display:flex below outranks [hidden]: a closed panel showed its empty line ("No sales yet.") on a product with sales */
       .seller-review-panel {
         margin-top: var(--space-sm);
         display: flex;
@@ -7619,6 +7620,7 @@
       .seller-sales-toggle {
         margin-top: var(--space-sm);
       }
+      .seller-sales-panel[hidden] { display: none; } /* display:flex below outranks [hidden]: a closed panel showed its empty line ("No sales yet.") on a product with sales */
       .seller-sales-panel {
         margin-top: var(--space-sm);
         display: flex;
