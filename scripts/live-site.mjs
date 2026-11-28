@@ -864,6 +864,28 @@ async function runStepAction(step, index) {
       const selector = step.args[0] || 'body';
       return page.locator(selector).first().ariaSnapshot({ timeout: 10000 });
     }
+    case 'rect': {
+      // #4674: the first match's box in CSS pixels, the viewport, whether the whole box is in view (inside the part of the page that scrolls it), and whether it has focus.
+      const selector = step.args[0];
+      return page.locator(selector).first().evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const view = { width: window.innerWidth, height: window.innerHeight };
+        // The part of the page that scrolls it (the nearest ancestor that scrolls), because a field inside a card can be
+        // far below the fold and still be exactly where a person sees it once the card has scrolled to it.
+        let scroller = el.parentElement;
+        while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        const frame = scroller ? scroller.getBoundingClientRect() : { top: 0, left: 0, bottom: view.height, right: view.width };
+        const top = Math.max(0, frame.top);
+        const bottom = Math.min(view.height, frame.bottom);
+        return {
+          box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) },
+          viewport: view,
+          inView: box.top >= top && box.bottom <= bottom && box.left >= 0 && box.right <= view.width,
+          scrollerBox: scroller ? { top: Math.round(top), bottom: Math.round(bottom) } : null,
+          focused: document.activeElement === el,
+        };
+      }, null, { timeout: 10000 });
+    }
     case 'stats':
       return frameStats();
     case 'lap': {
@@ -1009,7 +1031,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;

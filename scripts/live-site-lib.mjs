@@ -372,6 +372,11 @@ function parseStepWithoutBurst(token, command, args) {
     case 'aria':
       // aria[:<selector>] (#4574): the accessibility tree of the first match, or of the whole page.
       return { command, args: [args.join(':')] };
+    case 'rect':
+      // rect:<selector> (#4674): where the first match sits against the viewport, and whether it holds focus (a field
+      // under an on-screen keyboard is only a field a person can type into if it is in view).
+      need(1);
+      return { command, args: [args.join(':')] };
     case 'menu':
     case 'pushpeer':
     case 'land':

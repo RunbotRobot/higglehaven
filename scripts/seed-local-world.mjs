@@ -270,6 +270,40 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     }
   }
 
+  // ---- One paid basket order, two sellers (#4672) ----
+  // A basket is paid through Stripe, which a local server has no key for, so the order a finished payment leaves is
+  // written straight into the local D1 the way the finalize step writes it: one basket order, one shared payment id, a
+  // line per product (looker's Oak Bookshelf and neighbor's Terracotta Planter), each with its seller's Transfer. The
+  // buyer is a third account, `shopper`, so looker and neighbor each see only their own line in Orders and shopper sees
+  // one order in My purchases. Nothing here is a real charge and no provider is called.
+  const shopper = await account('shopper');
+  const [{ n: basketCount } = { n: 0 }] = localSql("SELECT COUNT(*) AS n FROM basket_orders WHERE payment_intent_id = 'pi_seed_basket_shopper'");
+  if (basketCount === 0) {
+    const oak = (await must('GET', `/instances?landletId=${landletId}`, looker.cookie)).data.instances.find((i) => i.templateId === mine['Oak Bookshelf'].templateId);
+    const planter = (await must('GET', `/instances?landletId=${neighbor.landletId}`, neighbor.cookie)).data.instances.find((i) => i.templateId === theirs['Terracotta Planter'].templateId);
+    const sellerOf = (name) => localSql(`SELECT seller_id FROM sellers WHERE user_id = (SELECT user_id FROM users WHERE username = '${name}')`)[0]?.seller_id;
+    const lines = [
+      { no: 1, instance: oak.instanceId, template: mine['Oak Bookshelf'].templateId, name: 'Oak Bookshelf', seller: sellerOf('looker'), host: looker.builderId, cents: 15900 },
+      { no: 2, instance: planter.instanceId, template: theirs['Terracotta Planter'].templateId, name: 'Terracotta Planter', seller: sellerOf('neighbor'), host: neighbor.builderId, cents: 2400 },
+    ];
+    // The same split a sale makes: 2% commission, half of it the host's share, half the platform's.
+    const split = (cents) => ({ commission: Math.round(cents * 0.02), share: Math.round(cents * 0.01), platform: Math.round(cents * 0.02) - Math.round(cents * 0.01) });
+    const address = JSON.stringify(SEED_SHIPPING_ADDRESS).replaceAll("'", "''");
+    const total = lines.reduce((sum, l) => sum + l.cents, 0);
+    const statements = [
+      `INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, payment_intent_id, status, total_cents, paid_at) VALUES ('bko_seedbasket0001', (SELECT user_id FROM users WHERE username = 'shopper'), '${shopper.builderId}', 'pi_seed_basket_shopper', 'paid', ${total}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+    ];
+    for (const l of lines) {
+      const { commission, share, platform } = split(l.cents);
+      statements.push(
+        `INSERT INTO basket_order_lines (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label, quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents) VALUES ('bko_seedbasket0001', ${l.no}, '${l.instance}', '${l.template}', '${l.seller}', '${l.host}', '${l.name}', 'shopper', 1, ${l.cents}, ${l.cents}, ${commission}, ${share}, ${platform})`,
+        `INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id, unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents, payment_intent_id, is_digital_good, seller_user_id, buyer_user_id, product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, stripe_transfer_id) VALUES ('purchase-seed-basket-${l.no}', '${l.instance}', '${l.template}', '${l.host}', '${l.seller}', 'shopper', '${shopper.builderId}', ${l.cents}, 1, ${l.cents}, ${commission}, ${share}, ${platform}, 'pi_seed_basket_shopper', 0, (SELECT user_id FROM sellers WHERE seller_id = '${l.seller}'), (SELECT user_id FROM users WHERE username = 'shopper'), '${l.name}', (SELECT category FROM catalog_templates WHERE template_id = '${l.template}'), (SELECT label FROM sellers WHERE seller_id = '${l.seller}'), '${address}', 'bko_seedbasket0001', ${l.no}, 'tr_seed_basket_${l.no}')`,
+      );
+    }
+    for (const statement of statements) localSql(statement);
+    log('shopper paid one basket of two lines (Oak Bookshelf from looker, Terracotta Planter from neighbor).');
+  }
+
   return { looker, neighbor, landletId, call, must, repoRoot, readFile, log };
 }
 
