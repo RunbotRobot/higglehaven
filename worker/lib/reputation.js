@@ -892,7 +892,21 @@ export async function handleProductFlagsList(request, db, url) {
   const total = await db.prepare(`
     SELECT COUNT(DISTINCT template_id) AS count FROM product_flags WHERE status = 'pending'
   `).first();
-  return json({ listings: results, totalCount: total.count });
+  // #4708: the reason a flagger typed (up to 280 characters, optional) is what an admin needs to read before an Approve
+  // that removes the listing for good, so each row carries up to five of the most recent non-empty ones. One query for
+  // the whole page, grouped here, so it does not grow with the number of rows.
+  const { results: reasonRows } = await db.prepare(`
+    SELECT template_id AS templateId, reason FROM product_flags
+    WHERE status = 'pending' AND reason IS NOT NULL AND reason != ''
+    ORDER BY created_at DESC
+    LIMIT 1000
+  `).all();
+  const reasonsByTemplate = new Map();
+  for (const { templateId, reason } of reasonRows) {
+    const list = reasonsByTemplate.get(templateId) ?? [];
+    if (list.length < 5) { list.push(reason); reasonsByTemplate.set(templateId, list); }
+  }
+  return json({ listings: results.map((row) => ({ ...row, reasons: reasonsByTemplate.get(row.templateId) ?? [] })), totalCount: total.count });
 }
 
 // Issue #1096 (owner decision via Control Room, 2026-10-01): distinct from
