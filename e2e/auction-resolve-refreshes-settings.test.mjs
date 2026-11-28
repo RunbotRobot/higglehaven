@@ -82,6 +82,9 @@ await startForm.waitFor({ timeout: 10000 });
 await startForm.locator('input').nth(0).fill('0');
 await startForm.locator('input').nth(1).fill('1');
 await page.click('.auction-start-btn');
+// #4734: a $0 start is confirmed in the in-app modal first.
+await page.waitForSelector('#confirm-modal.visible', { timeout: 10000 });
+await page.click('#confirm-modal-confirm-btn');
 await page.waitForFunction(
   () => document.querySelector('.settings-field .auction-row')?.textContent.includes('Your auction is live'),
   null,
