@@ -74,6 +74,18 @@ export class ConnectionError extends TypeError {
   }
 }
 
+// #4699 (found walking #4677): a fetch() outside apiFetch (the upload wizard re-reads the stored model, the model loader
+// reads it for the preview) still rejects with the browser's own TypeError, and the wizard showed `err.message`. This
+// is the message to show for any caught error: the plain-words one for a raw lost-connection TypeError, otherwise the
+// error's own message, otherwise the fallback.
+const RAW_NETWORK_MESSAGE = /^(failed to fetch|load failed|networkerror when attempting to fetch resource\.?)$/i;
+export function shownErrorMessage(err, fallback) {
+  if (err instanceof TypeError && !(err instanceof ConnectionError) && RAW_NETWORK_MESSAGE.test(String(err.message).trim())) {
+    return "Couldn't reach higglehaven. Check your connection and try again.";
+  }
+  return (err && err.message) || fallback;
+}
+
 async function apiFetch(url, options) {
   try {
     return await fetch(url, options);
