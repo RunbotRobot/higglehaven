@@ -83,7 +83,8 @@ function deliveryLinksText(links) {
 function payControl(quote, repaint) {
   const wrap = document.createElement('div');
   wrap.className = 'basket-pay';
-  const pay = button(`Pay ${formatPriceCents(quote.totals.totalCents)}`, `Pay ${formatPriceCents(quote.totals.totalCents)} for your basket`, () => run());
+  const payLabel = quote.payable ? `Pay ${formatPriceCents(quote.totals.totalCents)}` : 'Pay';
+  const pay = button(payLabel, `${payLabel} for your basket`, () => run());
   pay.classList.add('basket-pay-button');
   pay.disabled = !quote.payable;
   wrap.append(pay);
@@ -195,10 +196,14 @@ export function openBasketLeaf() {
       failed.textContent = quoteError;
       list.prepend(failed);
     } else if (quote?.totals) {
-      const total = document.createElement('p');
-      total.className = 'orders-note basket-total';
-      total.textContent = `Total ${formatPriceCents(quote.totals.totalCents)}`;
-      list.append(total);
+      // #4710: nothing buyable is not a free basket. A zero total is not drawn, and Pay names an amount only when the
+      // whole basket can be paid (a payable subset cannot be paid on its own).
+      if (quote.payable || quote.totals.totalCents > 0) {
+        const total = document.createElement('p');
+        total.className = 'orders-note basket-total';
+        total.textContent = `Total ${formatPriceCents(quote.totals.totalCents)}`;
+        list.append(total);
+      }
       list.append(payControl(quote, () => paint(body)));
     }
     body.replaceChildren(list);
