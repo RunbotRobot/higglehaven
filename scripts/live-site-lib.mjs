@@ -377,6 +377,18 @@ function parseStepWithoutBurst(token, command, args) {
       // under an on-screen keyboard is only a field a person can type into if it is in view).
       need(1);
       return { command, args: [args.join(':')] };
+    case 'upload': {
+      // #4677: upload:<path>[@<selector>]: give a file input the file at <path> (the model input of the upload wizard,
+      // #upload-file-input, unless a selector follows the last "@"), as a person's file chooser would. The path is read
+      // on this machine; the page sees only its bytes and name.
+      need(1);
+      const spec = args.join(':');
+      const at = spec.lastIndexOf('@');
+      const path = at > 0 ? spec.slice(0, at) : spec;
+      const selector = at > 0 ? spec.slice(at + 1) : '#upload-file-input';
+      if (!path || !selector) throw new Error(`step "${token}": upload needs a file path, and after @ an optional selector (upload:/tmp/chair.glb@#upload-video-input)`);
+      return { command, args: [path, selector] };
+    }
     case 'menu':
     case 'pushpeer':
     case 'land':
@@ -392,7 +404,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, drag, nudge, place, key, slow, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, drag, nudge, place, upload, key, slow, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
   }
 }
 

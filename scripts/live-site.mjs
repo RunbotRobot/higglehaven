@@ -33,6 +33,7 @@
 //                                         reports for it, and say where the item stood before and after (the sign is the end of the axis in the gizmo's own frame)
 //   place:<tile>:<x>:<y>                  Build: open Add item, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
 //                                         Adds an item: use the fleet's lándlet or a local world, and Undo after
+//   upload:<path>[@<selector>]            give a file input the file at <path> (default #upload-file-input, the upload wizard's model input; @#upload-video-input for the video one) (#4677)
 //   mode:<shop|build|sell>                switch mode
 //   fly                                   double-tap the world: takes off or lands
 //   menu                                  open the flower: the petals, the current place's menu and the top row (does nothing if it is open)
@@ -863,6 +864,13 @@ async function runStepAction(step, index) {
       // order), for the first element matching the selector (colons allowed: `aria:#item-card`). `aria` alone is the whole page.
       const selector = step.args[0] || 'body';
       return page.locator(selector).first().ariaSnapshot({ timeout: 10000 });
+    }
+    case 'upload': {
+      // #4677: hand a file to a file input the way a file chooser does (the wizard hides some inputs, so no click is needed).
+      const [filePath, selector] = step.args;
+      await page.locator(selector).first().setInputFiles(filePath, { timeout: 15000 });
+      await page.waitForTimeout(800);
+      return null;
     }
     case 'rect': {
       // #4674: the first match's box in CSS pixels, the viewport, whether the whole box is in view (inside the part of the page that scrolls it), and whether it has focus.

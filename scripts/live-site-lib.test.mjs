@@ -49,6 +49,12 @@ describe('live-site steps (#3430)', () => {
     expect(() => parseStep('viewport:390:abc')).toThrow(/from 200 to 3000/);
   });
 
+  it('parses upload:<path>[@<selector>] (#4677)', () => {
+    expect(parseStep('upload:/tmp/chair.glb')).toEqual({ command: 'upload', args: ['/tmp/chair.glb', '#upload-file-input'] });
+    expect(parseStep('upload:/tmp/a:b.glb@#upload-video-input')).toEqual({ command: 'upload', args: ['/tmp/a:b.glb', '#upload-video-input'] });
+    expect(() => parseStep('upload')).toThrow(/needs 1 argument/);
+  });
+
   it('parses rect:<selector>, where an element sits against the viewport, keeping the selector\'s colons (#4674)', () => {
     expect(parseStep('rect:#settings-address-form label:has-text("Phone") input')).toEqual({ command: 'rect', args: ['#settings-address-form label:has-text("Phone") input'] });
     expect(() => parseStep('rect')).toThrow(/needs 1 argument/);
