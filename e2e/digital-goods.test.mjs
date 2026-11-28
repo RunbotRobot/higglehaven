@@ -52,6 +52,13 @@ console.log('disclaimer picker hidden before the checkbox is checked (should be 
 await page.check('#upload-digital-good-checkbox');
 const disclaimerLabelVisibleAfterCheck = await page.locator('#upload-digital-good-disclaimer-label').isVisible();
 console.log('disclaimer picker visible once the checkbox is checked (should be true):', disclaimerLabelVisibleAfterCheck);
+// #4732: what a digital good delivers starts empty and is checked on this step; no first option is left in place.
+const disclaimerStartsEmpty = (await page.locator('#upload-digital-good-disclaimer-select').inputValue()) === '';
+await page.setInputFiles('#upload-file-input', CRATE_MODEL_PATH);
+await page.click('#upload-submit-btn');
+await page.waitForTimeout(400);
+const refusedWithoutChoice = (await page.textContent('#upload-status')).trim() === 'Choose what is delivered.';
+console.log('digital-good delivery starts empty / refused with a sentence until chosen (should be true, true):', disclaimerStartsEmpty, refusedWithoutChoice);
 await page.selectOption('#upload-digital-good-disclaimer-select', 'gift-card');
 await page.setInputFiles('#upload-file-input', CRATE_MODEL_PATH);
 await page.click('#upload-submit-btn');
@@ -150,7 +157,7 @@ console.log('after the cross-panel race, metadata.noReturns (should be true — 
 console.log('after the cross-panel race, metadata.digitalGoodDisclaimer (should be "gift-card"):', raceTemplate?.metadata?.digitalGoodDisclaimer);
 
 const pass = shippingHiddenForDigital && shippingBackAfterClear && !disclaimerLabelVisibleBeforeCheck &&
-  disclaimerLabelVisibleAfterCheck &&
+  disclaimerLabelVisibleAfterCheck && disclaimerStartsEmpty && refusedWithoutChoice &&
   digitalGoodRowText.includes('Digital good') && digitalGoodRowText.toLowerCase().includes('gift') &&
   digitalTemplate?.metadata?.digitalGoodDisclaimer === 'gift-card' &&
   checkboxCheckedInPanel &&
