@@ -2505,6 +2505,10 @@ full refund/dispute also now stamps `refunded_amount_cents = total_cents`
 in the same guarded update that sets `refunded_at`, so the column stays
 a complete record across every reversal path, not just the partial one.
 
+### `GET /api/builders/me/higgles-earnings`
+
+#4709: the signed-in builder's own higgles earnings, read-only and newest first: `{ events: [{ eventId, kind, amountCents, createdAt, productName, refunded }], nextCursor }`. `kind` is `sale` (a commission on a purchase; `productName` is the order's own copy of the product's name), `auction` (a lándlet sold at auction), `grant` (an admin grant) or `other`. `refunded` is true for a sale whose order was refunded; the line stays listed. `?limit=` (1 to 100, default 20) and `?cursor=` page it. Reads the existing `higgles_earnings_events` ledger and writes nothing; any other method answers `405`. Shown in Settings > Build > Higgles and auctions under "Earnings".
+
 ### `GET /api/builders/me/redeem`
 ### `POST /api/builders/me/redeem`
 

@@ -557,6 +557,11 @@ export async function fetchBuilderRedeemStatus() {
   return requestJson('/builders/me/redeem');
 }
 
+// #4709: the builder's own earnings behind the redeem figure, newest first, 20 a page.
+export async function fetchMyHigglesEarnings(cursor = null) {
+  return requestJson(`/builders/me/higgles-earnings?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+}
+
 export async function redeemHiggles(amountCents) {
   return requestJson('/builders/me/redeem', {
     method: 'POST',

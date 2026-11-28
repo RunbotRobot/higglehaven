@@ -1,4 +1,5 @@
 import { withNotFoundPage } from './lib/not-found-page.js';
+import { handleMyHigglesEarnings } from './lib/higgles-earnings.js';
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './lib/username-rules.js';
 import { ensureUsernameSkeletons } from './lib/username-store.js';
@@ -1373,6 +1374,10 @@ async function handleBuilders(request, env, db, route, url) {
   // resource under its owner's own /me path while also exposing a
   // single-item route for it, so there's no existing split-route
   // precedent to match either way.
+  // #4709: the builder's own higgles earnings list (read-only).
+  if (route.length === 3 && route[1] === 'me' && route[2] === 'higgles-earnings') {
+    return handleMyHigglesEarnings(request, db, url);
+  }
   if (request.method === 'GET' && route.length === 3 && route[1] === 'me' && route[2] === 'saved-layouts') {
     return handleListSavedLayouts(request, db, url);
   }

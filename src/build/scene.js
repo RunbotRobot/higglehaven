@@ -70,7 +70,7 @@ import {
   fetchLandlets, fetchLandlet, fetchLandletLevels, addLandletLevel, deleteLandletLevel,
   groupInstancesRemote, ungroupInstancesRemote,
   fetchMyBuilder, renameBuilder, deleteBuilder,
-  fetchBuilderRedeemStatus, submitBuilderStripeAccount, redeemHiggles, refreshBuilderStripeAccount,
+  fetchBuilderRedeemStatus, fetchMyHigglesEarnings, submitBuilderStripeAccount, redeemHiggles, refreshBuilderStripeAccount,
   fetchAllLandlets, startAuction, fetchAuctions, fetchAllAuctions, fetchAuction,
   fetchAuctionBids, fetchBuildersByIds, placeBid, resolveAuctionNow,
   fetchLowStock, fetchSoldOutMarkers, dismissSoldOutMarker,
@@ -6339,6 +6339,59 @@ function renderBuilderIdentityField() {
 // own Stripe Custom-account onboarding form almost verbatim (same
 // fields, different account row) rather than sharing code with it, to
 // avoid touching that already-working, real-money-adjacent flow.
+// #4709: what the "Available to redeem" figure is made of: each credit, newest first, with a sale's product name.
+// Read-only; a refunded sale stays listed and says so. Twenty a page, "Show more" for the rest.
+const EARNING_KIND_LABEL = { sale: 'Sale', auction: 'Lándlet auction', grant: 'Grant', other: 'Credit' };
+function renderHigglesEarningsList(myToken) {
+  const field = document.createElement('div');
+  field.className = 'settings-field';
+  field.id = 'higgles-earnings';
+  const heading = document.createElement('span');
+  heading.textContent = 'Earnings';
+  field.appendChild(heading);
+  const list = document.createElement('ul');
+  list.className = 'settings-earnings-list';
+  field.appendChild(list);
+  const note = document.createElement('div');
+  note.className = 'settings-empty-note';
+  note.setAttribute('role', 'status');
+  note.textContent = 'Loading…';
+  field.appendChild(note);
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.textContent = 'Show more';
+  more.hidden = true;
+  field.appendChild(more);
+  higglesHost().appendChild(field);
+  let cursor = null;
+  async function load() {
+    more.disabled = true;
+    try {
+      const page = await fetchMyHigglesEarnings(cursor);
+      if (myToken !== settingsRenderToken) return;
+      for (const event of page.events) {
+        const li = document.createElement('li');
+        const what = event.kind === 'sale' && event.productName ? `Sale of ${event.productName}` : (EARNING_KIND_LABEL[event.kind] ?? 'Credit');
+        li.textContent = `${formatHiggles(event.amountCents)} — ${what}${event.refunded ? ' (refunded)' : ''} — ${new Date(event.createdAt).toLocaleDateString()}`;
+        list.appendChild(li);
+      }
+      note.textContent = list.children.length === 0 ? 'Nothing earned yet.' : '';
+      note.hidden = list.children.length > 0;
+      cursor = page.nextCursor;
+      more.hidden = !cursor;
+    } catch (error) {
+      if (myToken !== settingsRenderToken) return;
+      note.hidden = false;
+      note.classList.add('error');
+      note.textContent = `Could not load your earnings: ${error?.message || 'try again'}.`;
+    } finally {
+      more.disabled = false;
+    }
+  }
+  more.addEventListener('click', load);
+  load();
+}
+
 async function renderRedeemHigglesField() {
   const myToken = settingsRenderToken;
   if (!builderId && currentAuthUser) setBuilderId(await ensureBuilderIdentity());
@@ -6360,6 +6413,7 @@ async function renderRedeemHigglesField() {
   statusNote.textContent = 'Loading…';
   statusField.appendChild(statusNote);
   higglesHost().appendChild(statusField);
+  renderHigglesEarningsList(myToken);
 
   const formField = document.createElement('div');
   formField.className = 'settings-field';
