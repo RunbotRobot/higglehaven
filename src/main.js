@@ -92,6 +92,7 @@ import {
   createSignPost,
   deleteSignPost,
   editSignPost,
+  reportSignPost,
   fetchCalendarEvents,
   createCalendarEvent,
   deleteCalendarEvent,
@@ -1872,6 +1873,11 @@ shopSignHintEl.addEventListener('click', async () => {
       deleteTitle: 'Delete your note?',
       deleteMessage: 'Your note will be removed from this sign.',
       returnFocusEl: shopSignHintEl,
+      others: sign.posts
+        .filter((post) => post.userId && post.userId !== currentAuthUser?.userId)
+        .slice(-5)
+        .map((post) => ({ postId: post.postId, label: post.authorLabel, text: post.text })),
+      onReport: (other) => reportSignPost(sign.instanceId, other.postId),
       onSubmit: async ({ text }) => {
         if (!myPost) {
           const post = await createSignPost(sign.instanceId, { text });

@@ -1704,6 +1704,15 @@ export async function deleteSignPost(instanceId, postId, { category } = {}) {
   });
 }
 
+// #4722: report another person's sign note to the team (silent to its author).
+export async function reportSignPost(instanceId, postId) {
+  await requestJson(`/instances/${encodeURIComponent(instanceId)}/posts/${encodeURIComponent(postId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+}
+
 // #1830: lets a shopper edit their own previously-posted note (gated
 // author-only server-side — see handleSignPosts' own PATCH branch).
 export async function editSignPost(instanceId, postId, { text }) {
