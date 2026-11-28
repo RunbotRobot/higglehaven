@@ -9965,11 +9965,15 @@ flagged first (capped at 200):
       "pendingCount": 2,
       "pendingWeight": 1.5,
       "firstFlaggedAt": "...",
-      "lastFlaggedAt": "..."
+      "lastFlaggedAt": "...",
+      "reasons": ["Looks like a counterfeit"]
     }
   ]
 }
 ```
+
+`reasons` (#4708) is up to five of the most recent non-empty reasons flaggers typed (each at most 280 characters), so an
+admin reads why before approving; empty when none was given.
 
 `worker/product-flags.test.js` covers both endpoints: auth/admin
 requirements, the duplicate-flagger `409`, the auto-hide threshold firing
