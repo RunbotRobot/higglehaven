@@ -40,6 +40,7 @@ import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } from './validation.js';
 import { assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
+import { productSizeProblem } from '../../shared/model-limits.js';
 import { shippingZonesProblem } from '../../shared/shipping-zones.js';
 import { fireNotifications } from './notifications.js';
 import {
@@ -207,6 +208,14 @@ function assertValidLeanTarget(metadata, dimensions) {
 }
 
 
+// #4702: positive, finite and inside the bounds of shared/model-limits.js, with the limit in the refusal.
+function boundedSide(value, axis) {
+  const number = positiveNumber(value, `dimensions.${axis}`);
+  const problem = productSizeProblem(number, axis);
+  if (problem) throw new HttpError(problem, 400);
+  return number;
+}
+
 function validateTemplate(input, fallbackId) {
   const dimensions = input.dimensions || {};
   const template = {
@@ -216,9 +225,9 @@ function validateTemplate(input, fallbackId) {
     subcategory: optionalLabelValue(input.subcategory, 'subcategory'),
     color: labelValue(input.color, 'color'),
     dimensions: {
-      width: positiveNumber(dimensions.width, 'dimensions.width'),
-      depth: positiveNumber(dimensions.depth, 'dimensions.depth'),
-      height: positiveNumber(dimensions.height, 'dimensions.height'),
+      width: boundedSide(dimensions.width, 'width'),
+      depth: boundedSide(dimensions.depth, 'depth'),
+      height: boundedSide(dimensions.height, 'height'),
     },
     priceCents: optionalInteger(input.priceCents, 'priceCents'),
     // #1948: NULL (the default, unless a seller opts in) means unlimited --
