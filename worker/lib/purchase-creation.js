@@ -1476,6 +1476,6 @@ export function purchaseFromRow(row) {
     paidOutAt: row.paid_out_at,
     // #4340: what a refund of this order sends back (a real-money order returns 99%, see purchase-record.js); null
     // for an order with no card payment, where nothing goes to Stripe.
-    refundCents: row.payment_intent_id ? refundAmountCents(row.total_cents) : null,
+    refundCents: row.payment_intent_id ? refundAmountCents(row.total_cents, row.shipping_cents) : null,
   };
 }

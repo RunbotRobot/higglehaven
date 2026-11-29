@@ -862,7 +862,7 @@ export async function finalizeRefundReversal(env, purchase) {
       await db.prepare('UPDATE purchases SET refunded_at = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
       throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
     }
-    const refundCents = refundAmountCents(purchase.total_cents);
+    const refundCents = refundAmountCents(purchase.total_cents, purchase.shipping_cents);
     try {
       if (purchase.basket_order_id) {
         // #4616: a line of a basket was paid by one charge on the platform's own account (no destination, no
@@ -910,7 +910,7 @@ export function platformRefundIdempotencyKey(purchaseId) {
 }
 export async function finalizePlatformRefund(env, purchase) {
   const db = env.DB;
-  const refundCents = refundAmountCents(purchase.total_cents);
+  const refundCents = refundAmountCents(purchase.total_cents, purchase.shipping_cents);
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), platform_refund_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NOT NULL AND refunded_amount_cents = 0`,
@@ -1038,7 +1038,7 @@ async function handlePurchaseRefund(request, env, purchaseId) {
   // than drifting out of sync with it over time.
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents, purchase.shipping_cents) : null });
 
   // Logged last, only once every step above (including the real Stripe
   // reversal) has actually completed — not batched with any of them, since
@@ -1149,7 +1149,7 @@ async function handlePurchaseDispute(request, env, purchaseId) {
   }
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents, purchase.shipping_cents) : null });
   // null adminUserId, same convention adminActionLogStatement's own video-
   // generation-sweep caller uses for a system/automated action with no
   // human admin in the loop — this is exactly that: nobody reviewed it.

@@ -12902,8 +12902,14 @@ never charged while it is off), a single card purchase charges `chargeCents` = g
 address's country zone. `purchases.total_cents` stays the goods alone (commission, builder share, caps and reputation
 read it unchanged); `purchases.shipping_cents` (migration 0259, default 0) holds the shipping, the PaymentIntent
 metadata carries `shippingCents`, the platform's application fee is on the goods only so the seller's transfer carries
-the shipping whole, and `/purchases/mine` returns `shippingCents`. Not yet carried: refunds, dispute and payout
-proportions, 1099-K gross, and the basket (slices 3c and 3d); the switch must stay off until they are.
+the shipping whole, and `/purchases/mine` returns `shippingCents`. Refunds (slice 3c): `refundAmountCents(total,
+shipping)` is 99% of the goods plus all of the shipping, used by every refund path (the seller's, the counterfeit and
+suspended-seller buyer refunds, the platform-funded line) and shown in the owner's count first. The builder's
+clawback proportions stay on the goods (`refunded_amount_cents` is goods-denominated for a full refund).
+`purchaseSellerShareCents` adds the shipping (dropped with a full refund) and the yearly gross
+(`purchaseGrossCents`, and the SQL sums beside it) counts shipping the same way. Not yet carried: a partial refund
+typed in Stripe's dashboard (it records Stripe's amount against the goods), and the basket (slice 3d); the switch must
+stay off until the basket is done.
 
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that

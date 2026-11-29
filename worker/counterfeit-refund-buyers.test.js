@@ -235,6 +235,20 @@ describe('higglehaven covers buyers whose seller was already paid (#4422, owner 
     expect(JSON.parse(log.detail_json)).toMatchObject({ refunded: 1, platformFundedCents: 990, remaining: 0 });
   });
 
+  it('sends a shipped order\'s shipping back whole with the goods\' 99%, in the count shown first and in the Stripe amount (#4812)', async () => {
+    const seller = await signupSeller('cfr-seller-ship');
+    await makeListing('cfr-ship', seller);
+    await paidOutCard('cfr-ship', 1, 1000);
+    await env.DB.prepare("UPDATE purchases SET shipping_cents = 500 WHERE purchase_id = 'cfr-ship-p1'").run();
+    await approveFlag('cfr-ship');
+    await withStripe(async (calls) => {
+      expect((await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 990 })).response.status).toBe(409); // goods alone is the wrong total now
+      const done = await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 1490 });
+      expect(done.body).toMatchObject({ refunded: 1, refundedCents: 1490, failed: 0 });
+      expect(calls[0].body).toContain('amount=1490');
+    });
+  });
+
   it('stops at the first refusal, says why, refunds no one it could not, and can be pressed again', async () => {
     const seller = await signupSeller('cfr-seller-i');
     await makeListing('cfr-i', seller);
