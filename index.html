@@ -272,6 +272,10 @@
       <div id="report-reason-modal-content">
         <button id="report-reason-cancel-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
         <h2 id="report-reason-modal-title">Report</h2>
+        <!-- #4767: which of several things to report (the reviews on a product); hidden when there is only the one thing. -->
+        <fieldset id="report-reason-choices" hidden>
+          <legend class="visually-hidden">Which one</legend>
+        </fieldset>
         <label>
           Why? (optional, up to 280 characters)
           <textarea id="report-reason-input" maxlength="280" rows="3"></textarea>
@@ -898,6 +902,7 @@
         <button id="product-card-review-btn" type="button">Rate this product</button>
         <button id="product-card-return-policy-btn" type="button">Return policy</button>
         <button id="product-card-report-btn" type="button">Report this product</button>
+        <button id="product-card-report-review-btn" type="button">Report a review</button>
       </div>
       <button id="product-card-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
     </div>

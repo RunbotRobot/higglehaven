@@ -2348,6 +2348,16 @@ export async function reportProduct(templateId, reason) {
   });
 }
 
+// #4767: report one product review (invisible to its author; nothing is hidden by a report alone). The server holds the
+// rules (verified account, one report per account and author, the rate limit) and says why in its own words.
+export async function reportProductReview(templateId, reviewId, reason) {
+  await requestJson(`/catalog/${encodeURIComponent(templateId)}/reviews/${encodeURIComponent(reviewId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
 // #2956: parity with sendVoiceReport below -- mute itself is purely local/
 // client-side (src/shop/nearbyChat.js) and never calls the server at all.
 export async function sendNearbyChatReport({ reportedBuilderId, reason }) {
