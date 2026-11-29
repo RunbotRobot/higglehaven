@@ -141,10 +141,11 @@ describe('Direct messages keyed on the account (#3146)', () => {
     }));
     expect(deletion.response.status).toBe(200);
 
-    // Both rows are still stored and Alice still receives hers.
+    // Both rows are still stored (and in Alice's export below).
     expect((await env.DB.prepare('SELECT COUNT(*) AS c FROM direct_messages WHERE sender_user_id = ? OR recipient_user_id = ?')
       .bind(bobUserId, bobUserId).first()).c).toBe(2);
-    expect((await api('/direct-messages/unread-count', alice.session())).body.count).toBe(1);
+    // #4836: but Bob's unread message is not counted on Alice's badge: its thread cannot be opened, so it could never be read to clear it.
+    expect((await api('/direct-messages/unread-count', alice.session())).body.count).toBe(0);
     // A thread opened with Bob's old builder id (which names no one now)
     // reads as empty rather than erroring.
     const thread = await api(`/direct-messages?withBuilderId=${bob.builderId}`, alice.session());

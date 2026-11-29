@@ -18,18 +18,20 @@ import { dateText, dateTimeText } from '../dateText.js';
 function buildTrackingBoxes(carrier, trackingNumber) {
   const box = document.createElement('div');
   box.className = 'product-sale-row-tracking';
-  const make = (label, value, max) => {
+  // #4815: the box is about 170px wide beside Refund on a 320px phone, where "Tracking number (optional)" showed as
+  // "Tracking number (op"; the box says the short words, the accessible name keeps "(optional)".
+  const make = (label, value, max, shortWords) => {
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'product-sale-row-tracking-input';
     input.maxLength = max;
-    input.placeholder = label;
+    input.placeholder = shortWords;
     input.setAttribute('aria-label', label);
     input.value = value || '';
     return input;
   };
-  const carrierInput = make('Carrier (optional)', carrier, 40);
-  const numberInput = make('Tracking number (optional)', trackingNumber, 64);
+  const carrierInput = make('Carrier (optional)', carrier, 40, 'Carrier');
+  const numberInput = make('Tracking number (optional)', trackingNumber, 64, 'Tracking number');
   box.append(carrierInput, numberInput);
   return { box, values: () => ({ carrier: carrierInput.value, trackingNumber: numberInput.value }) };
 }
@@ -149,6 +151,10 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           // #3249: in the row, not alert() (a suppressed dialog is silent).
           showInlineActionStatus(shipping, err.message || 'Couldn\'t mark this purchase shipped.');
           shipBtn.disabled = false;
+          // #4816: a 409 means the order changed since this row was drawn (marked shipped from another device). The row
+          // reads the order again, so it shows what is true now (shipped, with the tracking the other device entered)
+          // instead of offering a button that can only refuse again.
+          if (err.status === 409) await onChanged();
         }
       });
       shipping.appendChild(shipBtn);
@@ -183,6 +189,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
     refundBtn.type = 'button';
     refundBtn.textContent = 'Refund';
     refundBtn.addEventListener('click', async () => {
+      let changedElsewhere = false;
       showInlineActionStatus(body, '');
       // Giving a buyer their money back cannot be taken back, so it is confirmed in the app's own modal (owner
       // decision "A destructive action is confirmed in its own in-app modal"); a refusal shows in that modal.
@@ -196,11 +203,14 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           try {
             await refundPurchase(purchase.purchaseId);
           } catch (err) {
+            // #4816: a 409 is the order having changed since this row was drawn (refunded or paid out from another device).
+            if (err.status === 409) changedElsewhere = true;
             throw new Error(err.message || 'Couldn\'t refund this purchase.');
           }
         },
       });
-      if (confirmed) await onChanged();
+      // After the person has read the refusal and closed the dialog, the row reads the order again.
+      if (confirmed || changedElsewhere) await onChanged();
     });
     saleRow.appendChild(refundBtn);
   }

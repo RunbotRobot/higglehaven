@@ -1565,7 +1565,7 @@ describe('Simulated purchases', () => {
       const blocked = await api(`/sellers/${seller.sellerId}`, seller.session({ method: 'DELETE' }));
       expect(blocked.response.status).toBe(409);
       expect(blocked.body).toEqual({
-        error: "Cannot delete this seller while a real-money purchase's proceeds are still unpaid — request a payout first",
+        error: 'Cannot delete this seller while the money from a real-money sale is still unpaid. Cash out what is available in Payouts first; money still held is released once the buyer confirms delivery, or 7 days after you mark the order shipped.',
       });
       const stillThere = await env.DB.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?')
         .bind(seller.sellerId).first();

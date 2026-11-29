@@ -682,7 +682,12 @@ own connected Stripe account (if any) is snapshotted into
 `retained_stripe_accounts` exactly as the builder/seller DELETE endpoints
 already do, never touched directly.
 
-On success: the `email` and `username` are rewritten to a placeholder
+A `409` for unpaid sales says what releases the money, with the hold length from the server (#4835): cash out what is available in
+Payouts first; money still held is released once the buyer confirms delivery, or `holdDays` (7) after the order is marked shipped.
+
+On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
+are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
+The `email` and `username` are rewritten to a placeholder
 unique to that account (`deleted-<last 8 chars of userId>@deleted.invalid`
 / `deleted-<same suffix>`) — freed rather than retained, so the real
 address/handle are available again for a brand-new signup immediately,
@@ -1465,7 +1470,7 @@ cannot be deleted, or `null`. The POST takes `{ userId, confirmUsername, include
 `cascadeDeleteAccount` a person's own deletion runs, and answers `{ accountDeleted: true, userId }`.
 Refused with `409` and a reason: the caller's own account, any admin, an already deleted account, an
 account that still owns a lándlet, a fleet account or assistant unless `includeFleet` is `true`, and
-money still owed (the cascade's own guards). `400` when `confirmUsername` is not the exact username.
+money still owed (the cascade's own guards, worded for the admin: "Cannot delete this account while …", #4847, where the person's own deletion says "your account"). `400` when `confirmUsername` is not the exact username.
 Recorded in the admin action log as `delete_account` (username, email, kind and the counts) after it succeeds.
 
 ### `POST /api/auth/admin-rename-account` (#4407)
@@ -6019,7 +6024,8 @@ client loaded it) returns an empty thread, not an error.
 
 Requires an ID-verified session. Returns `{ "count": N }`, the number of
 the caller's own received messages with `readAt` still `null` — the
-badge count behind `#dm-badge` (#1661).
+badge count behind `#dm-badge` (#1661). A message whose sender's account was deleted is not counted
+(#4836): it stays in the history but its thread can no longer be opened, so it could never be read to clear the badge.
 
 ### `POST /api/direct-messages`
 
@@ -6262,6 +6268,8 @@ throws so the webhook is redelivered. The call that marks the order `paid` (once
 the buyer one receipt email, a part per seller and the total, best effort: a mail failure never fails the payment (#4617).
 `GET /api/purchases/mine` carries `basketOrderId` on each line of a basket order (null otherwise), so My purchases shows
 the lines as one order.
+
+`GET /api/purchases/mine` also carries `sellerCannotShip` on each order (#4823): true for a paid, unshipped, unrefunded, physical order whose seller has an unlifted suspension, so My purchases can say "The seller cannot ship it right now" in plain words (no reason, never the word suspended); it clears by itself when the suspension is lifted.
 
 Refunds and disputes (#4616) work per line. `POST /api/purchases/:id/refund` on a basket line refunds the buyer's 99% from
 the shared payment and pulls that line's seller part (price minus commission) back out of the order's Transfer; the
@@ -10102,6 +10110,35 @@ POST /api/product-flags/:templateId/refund-buyers   { line?: "seller"|"platform"
   Recovering the money from the seller's later payouts (option C) is not built.
 - One `counterfeit_refund_buyers` row per call in the admin action log; the platform line writes `counterfeit_refund_platform`
   with `platformFundedCents`, so what higglehaven covered can be totalled.
+
+### Refund open orders on a suspended seller (#4823)
+
+A seller under an unlifted suspension cannot ship (every seller route answers `403`), so a buyer's paid, unshipped,
+physical order stands still. Refunding them is the same shape as "Refund buyers" above ("Money that goes back to people
+after a wrong is sent by the owner's own tap", #4376; the platform line, #4422) and shares its batch of refunds
+(`refundPurchaseBatch` in `worker/lib/counterfeit-refunds.js`).
+
+```
+GET  /api/suspensions/:userId/refund-open-orders   -> { refundOpenOrders: { userId, sellerName, refundCount, refundCents, orderTotalCents, platformCount, platformRefundCents, platformOrderTotalCents, notRefundableCount, notRefundableCents } }
+POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform", expectedCount, expectedRefundCents } -> { refunded, refundedCents, failed, firstError, refundOpenOrders }
+```
+
+- `GET /api/suspensions/refund-open-orders` (a full admin or a look-only admin) lists the suspended sellers that have at
+  least one such order: `{ sellers: [{ userId, sellerName, openOrders, suspendedAt }] }`, oldest suspension first, no
+  amounts (those come from the per-seller GET). The dashboard's Trust & safety tab lists them under "Suspended sellers:
+  refund open orders" and opens the same confirmation dialog as Refund buyers (`e2e/admin-refund-open-orders.test.mjs`).
+- `:userId` is the suspended seller's account. `404` if it has no seller profile; `409` unless the account has an
+  active (not lifted, not escalated) suspension. GET takes a full admin or a look-only admin; POST a full admin only.
+- An open order is a paid (`total_cents > 0`), unshipped, unrefunded, physical order of that seller with no delivery
+  confirmed. Digital goods and shipped or refunded orders are never listed. Two lines, each confirmed on its own: the orders
+  the seller's money still backs (refunded at 99%, the seller's transfer reversed), and `platform*`, the orders whose seller
+  was already paid out (refunded from higglehaven's own balance, the seller's earnings left as paid). An order already
+  partly refunded is left alone and counted in `notRefundable*`.
+- POST refunds only if `expectedCount` and `expectedRefundCents` still match what a GET would say for the line named,
+  otherwise `409` and nothing moves; at most 8 orders a call (press again until `remaining` is 0). Each buyer is told
+  "It was refunded because the seller could not ship it." through the existing refund notice; no one is refunded twice.
+- Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
+  `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
 ### Self-dealing flags (#2019, sub-issue of #1212)
 
