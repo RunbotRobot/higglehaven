@@ -7735,12 +7735,14 @@
       }
       .product-sale-row {
         display: flex;
+        flex-wrap: wrap; /* #4815: with large text or a 320px screen Refund drops under the text instead of squeezing it to a word a line */
         align-items: flex-start;
         justify-content: space-between;
         gap: var(--space-md);
       }
       .product-sale-row-body {
         min-width: 0;
+        flex: 1 1 10rem;
       }
       /* #3704: the Orders leaf names the product on each row; its list is the same row stack. */
       .product-sale-row-product { font-weight: 600; }
