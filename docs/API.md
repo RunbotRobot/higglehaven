@@ -12911,6 +12911,12 @@ clawback proportions stay on the goods (`refunded_amount_cents` is goods-denomin
 typed in Stripe's dashboard (it records Stripe's amount against the goods), and the basket (slice 3d); the switch must
 stay off until the basket is done.
 
+**Per item, and the basket quote (#4812, slice 3d-1).** Shipping is the zone's cost for each item (a quantity of 3 is three
+times it; the "each additional item" amount in #4604's design has no stored field yet). `GET /api/basket/quote` takes an
+optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
+`combinedShippingCents`; with the switch off or no country the shipping stays 0. The basket's charge, its order snapshot
+and the per-seller transfers do not carry shipping yet (slice 3d-2), so the switch stays off.
+
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that
 row's "Edit Returns Policy" panel) — `.seller-domestic-only-toggle`/
