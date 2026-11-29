@@ -164,7 +164,7 @@ import {
 // what deliberately stayed here instead (handleAuth itself, handleExportData,
 // and the handful of helpers auth-routes.js imports back).
 import {
-  handleSignup, handleLogin, handleLogout, handleDeleteAccount, handleChangePassword, handleMe,
+  handleSignup, handleLogin, handleLogout, handleDeleteAccount, handleChangePassword, handleSignOutOtherDevices, handleMe,
   handleVerifyEmail, handleRequestPasswordReset, handleResetPassword, handleResendVerification,
   handleChangeEmail, handleAgeAttest, handleLoadingTips, handleFirstHints,
 } from './lib/auth-routes.js';
@@ -3262,6 +3262,9 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'POST' && route.length === 2 && route[1] === 'change-password') {
     return handleChangePassword(request, db);
   }
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'sign-out-other-devices') {
+    return handleSignOutOtherDevices(request, db);
+  }
   if (request.method === 'GET' && route.length === 2 && route[1] === 'me') return handleMe(request, db);
   if (request.method === 'GET' && route.length === 2 && route[1] === 'export-data') return handleExportData(request, db);
   if (request.method === 'POST' && route.length === 2 && route[1] === 'verify-email') return handleVerifyEmail(request, db);
@@ -3510,7 +3513,7 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
   // reports the account filed (a deleted reporter's own reports have no
   // durable evidentiary role; the reported side is kept by user id, #3121).
   // Gated like the statements around it.
-  for (const reportsTable of ['voice_conduct_reports', 'nearby_chat_reports', 'direct_message_reports', 'sign_post_reports', 'product_review_reports', 'calendar_event_reports']) {
+  for (const reportsTable of ['voice_conduct_reports', 'nearby_chat_reports', 'direct_message_reports', 'sign_post_reports', 'product_review_reports', 'calendar_event_reports', 'bundle_reports']) {
     statements.push(db.prepare(`
       DELETE FROM ${reportsTable}
       WHERE reporter_user_id = ? AND ${builderOkClause} AND ${sellerOkClause}

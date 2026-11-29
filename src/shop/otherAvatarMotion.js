@@ -90,6 +90,14 @@ export const OTHER_IDLE_HEAD_TURN_EASE_PER_S = 1.5;
 export const OTHER_IDLE_BLEND_IN_PER_S = 0.6;
 export const OTHER_IDLE_BLEND_OUT_PER_S = 4;
 
+// #4390: "engaged" (the person has had a product's card open for a few seconds), shown the way
+// docs/DESIGN.md and "a person's state is shown by the avatar itself" say: the body leans a little
+// toward what it faces and the head bows, then eases back when the card closes. Never a label, and
+// presence carries no more than this one bit (which product is never sent).
+export const OTHER_ENGAGED_LEAN_RAD = 0.1;
+export const OTHER_ENGAGED_HEAD_PITCH_RAD = 0.3;
+export const OTHER_ENGAGED_BLEND_PER_S = 3;
+
 const TAU = Math.PI * 2;
 
 // xorshift32: a state in, the next state out; `unit` turns it into [0, 1).
@@ -131,6 +139,9 @@ export function createOtherIdleMotion(seed) {
     yawRad: 0, // whole-body weight shift, about local Z
     armRad: 0, // added to the left arm's pivot, taken from the right's
     headOutRad: 0, // the head's turn about local Z, as read by the caller
+    engagedBlend: 0, // 0..1, how much of the engaged pose is showing (#4390)
+    leanRad: 0, // whole-body lean about local X while engaged
+    headPitchRad: 0, // the head's bow about local X while engaged
   };
   motion.seed = nextSeed(motion.seed);
   motion.phase = unit(motion.seed) * TAU; // two people never start in step
@@ -141,15 +152,20 @@ export function createOtherIdleMotion(seed) {
 
 // Whether there is anything to draw or to advance: the fidget is showing, or it
 // is about to start. Lets the caller skip an avatar that is standing normally.
-export function otherIdleActive(motion, away) {
-  return away === true || motion.blend > 0.0005 || Math.abs(motion.headRad) > 0.0005;
+export function otherIdleActive(motion, away, engaged = false) {
+  return away === true || engaged === true || motion.engagedBlend > 0.0005 || motion.blend > 0.0005 || Math.abs(motion.headRad) > 0.0005;
 }
 
 // Advances one frame. `away` is whether the person is away now and still (a
 // walking person is not fidgeting). Fills yawRad, armRad and headOutRad (radians)
 // on `motion` and returns it.
-export function stepOtherIdleMotion(motion, dt, away) {
+export function stepOtherIdleMotion(motion, dt, away, engaged = false) {
   const step = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;
+  // #4390: the engaged pose eases in and out on its own blend, independent of the away fidget.
+  motion.engagedBlend += ((engaged === true ? 1 : 0) - motion.engagedBlend) * Math.min(1, OTHER_ENGAGED_BLEND_PER_S * step);
+  if (engaged !== true && motion.engagedBlend < 0.0005) motion.engagedBlend = 0;
+  motion.leanRad = OTHER_ENGAGED_LEAN_RAD * motion.engagedBlend;
+  motion.headPitchRad = OTHER_ENGAGED_HEAD_PITCH_RAD * motion.engagedBlend;
   const target = away ? 1 : 0;
   const rate = away ? OTHER_IDLE_BLEND_IN_PER_S : OTHER_IDLE_BLEND_OUT_PER_S;
   motion.blend += (target - motion.blend) * Math.min(1, rate * step);

@@ -1170,6 +1170,23 @@
             <button type="button" id="auth-change-password-cancel-btn" class="auth-link-btn">Cancel</button>
           </form>
 
+          <!-- #4830: end every other session without changing the password (a lost phone, a borrowed laptop). Same
+               collapsed shape and password bar as Change password above; it keeps this device signed in. -->
+          <button id="auth-sign-out-others-btn" type="button">Sign out my other devices</button>
+          <form id="auth-sign-out-others-form" class="auth-form" hidden>
+            <div class="auth-hint">
+              This signs you out everywhere except this device. Your password stays the same.
+            </div>
+            <label>Current password
+              <div class="auth-password-field">
+                <input type="password" id="auth-sign-out-others-password" required autocomplete="current-password" />
+                <button type="button" id="auth-sign-out-others-toggle" class="auth-password-toggle-btn"></button>
+              </div>
+            </label>
+            <button type="submit">Sign out my other devices</button>
+            <button type="button" id="auth-sign-out-others-cancel-btn" class="auth-link-btn">Cancel</button>
+          </form>
+
           <!-- #1987 (sub-issue of #1983): GDPR/CCPA "right to access" --
                triggers a browser download of the GET /auth/export-data
                JSON bundle. Read-only and immediate, unlike Change

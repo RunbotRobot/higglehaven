@@ -43,7 +43,26 @@ try {
 const lineText = await field.locator('.higgles-earnings-list li').first().textContent();
 console.log('First line says:', lineText);
 
-const pass = emptyText.includes('Nothing yet.')
+// #4750: Show more keeps a keyboard user's place. The server's pages are stubbed so a second page exists.
+await page.click('#settings-close-btn');
+await page.waitForSelector('#settings-modal.visible', { state: 'hidden', timeout: 5000 });
+const ev = (n) => ({ source: 'sale', productName: `Stub ${n}`, amountCents: 100, createdAt: '2026-11-01T00:00:00.000Z' });
+await page.route('**/api/builders/me/higgles-earnings*', (route) => {
+  const url = new URL(route.request().url());
+  const second = url.searchParams.get('cursor') === 'c2';
+  route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ earnings: second ? [ev(3), ev(4)] : [ev(1), ev(2)], nextCursor: second ? null : 'c2', holds: [] }),
+  });
+});
+field = await openBuildSettings();
+await field.locator('.higgles-earnings-more').click();
+await page.waitForFunction(() => document.querySelectorAll('.higgles-earnings-list li').length === 4, null, { timeout: 10000 });
+const moreFocus = await page.evaluate(() => document.activeElement?.textContent ?? '');
+const moreSaid = await page.locator('.higgles-earnings-field [role="status"]').last().innerText();
+console.log('After Show more, focus is on:', moreFocus, '| said:', moreSaid);
+
+const pass = /Stub 3/.test(moreFocus) && moreSaid.includes('2 more shown.') && emptyText.includes('Nothing yet.')
   && lineText.includes('Added by higglehaven') && lineText.includes(`$${(GRANT_CENTS / 100).toFixed(2)}`)
   && errors.filter((e) => !e.includes('Failed to load resource')).length === 0;
 await finish(browser, { pass, label: 'Settings > Build lists where the higgles came from, and says plainly when there is nothing yet (#4709)', errors });

@@ -996,6 +996,20 @@ friction, not a real security improvement — the actual risk being closed
 (an old password still working on some other device/session) is the same
 either way. Returns `{ "changed": true }`.
 
+### `POST /api/auth/sign-out-other-devices`
+
+```json
+{ "password": "correct horse battery staple" }
+```
+
+#4830: ends every *other* session of the account and keeps the one making the request, without changing the password (a lost
+phone, a borrowed laptop; `change-password` above did this as a side effect and was the only way). Session-gated (`401`
+without one), and requires re-entering the current password (`401 "Incorrect password"` on a mismatch, nothing changed), the
+same bar as `change-password`. Rate-limited per account (5 attempts per 15 minutes). A fleet account is refused (`403`): up
+to twelve sessions share one, and ending their sessions from underneath them is exactly what its "never change that
+account's password" rule guards against. Returns `{ "signedOut": <how many other sessions were ended> }`; `0` when there was
+no other session.
+
 ### `POST /api/auth/resend-verification`
 
 No body — requires a valid session cookie (`401` without one). `400` if
@@ -1309,6 +1323,13 @@ is set (there's no matching `catalog_templates` row for a suspension
 notice). A pre-#1092 free-text builder with no linked `user_id` has no
 builder row to notify and is silently skipped — the same existing
 FK-swallow `fireNotification` already relies on elsewhere.
+
+**Buyers with an open order (#4823).** Each buyer with a paid, unshipped, unrefunded, physical order from the suspended
+seller gets one notice (one per buyer, however many orders): `The seller of "<product>" cannot ship it right now. We will
+tell you what happens next.` for one order, `The seller cannot ship <n> of your orders right now. ...` for several. It
+gives no reason and never says suspended. `POST /api/auth/unsuspend-account` sends the same buyers (orders still open)
+`The seller of "<product>" can ship it again.` Digital goods, shipped and refunded orders get nothing. What happens to
+the money is not decided here (refunds of open orders are #4823's second slice).
 
 An optional `"removeContent": true` in the request body (#2032) also
 removes every sign post and calendar event the suspended user themselves
@@ -2650,7 +2671,8 @@ is actually allowed to request payout of it, since a Custom account
 doesn't get Stripe's own automatic payout scheduling.
 
 Hold policy (owner-confirmed): a digital good (`metadata.digitalGoodDisclaimer`
-set) pays out instantly, no hold at all — it's delivered the moment it's
+set, or a product in the `avatar` or `animation` category: one rule,
+`isDigitalGoodTemplate`, #4739, also the rule for not asking an address) pays out instantly, no hold at all — it's delivered the moment it's
 bought, so there's no chargeback window where non-delivery is plausible. A
 physical good holds until whichever comes first: the buyer confirms
 delivery (see "Purchase delivery confirmation" below), or 7 days after the
@@ -6223,6 +6245,14 @@ as the basket quote; if any line cannot be bought, or one cannot be paid by card
 (`transfer_group` = the order id; its metadata is only `basketOrderId` and the address) and the answer is
 `{ requiresPayment, basketOrderId, totalCents, clientSecret, paymentIntentId, publishableKey }`.
 
+**A repeat is handed the same payment (#4789).** If this person already has a `pending` order, started in the last 15
+minutes, for exactly the same lines (same products, quantities and line totals, in order) and the same address, and its
+PaymentIntent is still payable at Stripe (`requires_payment_method`, `requires_confirmation` or `requires_action`, for the
+same amount), the answer is that order's own fields (same `basketOrderId`, `paymentIntentId` and `clientSecret`) and no
+second order or PaymentIntent is made. A double tap, or a retry after a response that never arrived, therefore cannot leave
+two payments the person could confirm. Any trouble finding or reading the earlier payment starts a new one, as before.
+Two requests that arrive at the same instant, before the first has its PaymentIntent, can still make two orders.
+
 Finalize is the existing `POST /api/purchases/finalize` and the `payment_intent.succeeded` webhook (both reach
 `finalizeSucceededPaymentIntent`, which branches on `metadata.basketOrderId`). It records each line as an ordinary
 purchase (`purchases.basket_order_id`, `basket_line_no`), once per line however often it runs, then makes one Stripe
@@ -6777,6 +6807,7 @@ returned by `GET /api/presence`.
   "heading": 1.57,
   "flying": false,
   "afk": false,
+  "engaged": false,
   "updatedAt": "2026-10-01T00:00:00.000Z"
 }
 ```
@@ -6887,8 +6918,12 @@ Request body:
   person has stepped away (#4441: no label is drawn for it any more; it is the state behind the idle pose). It rides every nearby row so the
   other avatar can idle too; where someone is looking is not carried. The
   client reports a change of it at once (a person standing still sends nothing else).
+- `engaged` is optional (#4390), defaults to `false`, same literal-`true` rule: whether the person has had a
+  product's card open for a few seconds. One bit: **which product is never sent, stored or returned**, so an
+  onlooker learns only that they are looking at something. It rides every nearby row and is drawn as a pose
+  on the other avatar (a lean and a bowed head), never a label.
 
-Response: `{ "presence": { "landletId", "x", "y", "z", "heading", "flying", "afk",
+Response: `{ "presence": { "landletId", "x", "y", "z", "heading", "flying", "afk", "engaged",
 "updatedAt" } }` — the row as stored, after the upsert.
 
 Rate-limited server-side (`presence-report:<userId>`, 1500 per the
@@ -7062,6 +7097,21 @@ again:
 **#921:** a
 `name` in the body gets the same prohibited-content check as `POST` (a
 request that omits `name` is not re-checked).
+
+### `POST /api/bundles/:bundleId/reports`
+
+**New in #4769.** A reader's report of another builder's shared bundle, by its name (the one piece of free text a
+saved bundle shows the community): the conduct-report shape sign-posts, nearby chat, voice and direct messages
+already have (`bundle_reports`, migration 0257, `kind: "bundle-report"`). Body `{ "reason"?: string }` (at most
+280 characters). Requires a verified session (`401` with none); `404` if the bundle does not exist or is not
+shared and the caller is not its author (a bundle a reader cannot see does not exist for them); `400` for the
+caller's own bundle, for a bundle whose author is not on record, or a reason over 280 characters.
+Rate-limited per reporting account (20 per window). It files one row and one Control Room card per reporter and
+reported author (`fileConductReport` in `worker/lib/social.js`): the card's note names the bundle and quotes its
+name as it read when reported, a repeat from the same reporter appends a dated line naming the other bundle and
+re-queues a done card, and the author is told nothing. A report alone hides or removes nothing (whether a
+weighted threshold should ever hide a bundle is undecided); removing a bundle stays the admin route below.
+Answers `201 { reportId }`. `worker/bundle-report.test.js` owns the contract.
 
 ### `DELETE /api/bundles/:bundleId`
 
@@ -12680,8 +12730,10 @@ writes made through the API.
 
 ### Digital goods
 
-There is no separate `isDigitalGood` boolean — a catalog template *is* a
-digital good exactly when `metadata.digitalGoodDisclaimer` is set, the
+There is no separate `isDigitalGood` boolean on the template — a catalog template *is* a
+digital good exactly when `metadata.digitalGoodDisclaimer` is set, or (for what a
+sale is stored as, `purchases.is_digital_good`, and so for its payout hold and the
+address step) when its category is `avatar` or `animation` (#4739), the
 same single-flag-in-metadata simplicity flooring (`migrations/0035`) and
 extensibility already use. The value is one of a small, platform-controlled
 set of keys — never freeform seller text, matching the spec's own "clear

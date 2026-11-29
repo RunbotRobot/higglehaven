@@ -39,11 +39,21 @@ const SEED_SHIPPING_ADDRESS = { name: 'Looker', line1: '1 Seed Street', line2: '
 export async function seedLocalWorld(baseUrl, log = console.log) {
   async function call(method, route, cookie, body) {
     const isForm = body instanceof FormData;
-    const response = await fetch(`${baseUrl}/api${route}`, {
+    const init = {
       method,
       headers: { ...(body && !isForm ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
       body: body === undefined ? undefined : (isForm ? body : JSON.stringify(body)),
-    });
+    };
+    // The seed's direct database writes (wrangler d1 execute, a few seconds each) can leave a kept-alive connection idle
+    // long enough for the dev server to close it; the next request then fails with a socket error before anything is
+    // sent. One retry on a fresh connection is safe and keeps the seed from dying half way (#4570 walk).
+    let response;
+    try {
+      response = await fetch(`${baseUrl}/api${route}`, init);
+    } catch (error) {
+      if (error?.cause?.code !== 'UND_ERR_SOCKET') throw error;
+      response = await fetch(`${baseUrl}/api${route}`, init);
+    }
     const data = await response.json().catch(() => ({}));
     return { status: response.status, ok: response.ok, data, response };
   }

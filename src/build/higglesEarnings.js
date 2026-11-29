@@ -87,17 +87,27 @@ export async function renderHigglesEarningsField(host, { fetchPage = fetchMyHigg
         status.classList.remove('error');
         try {
           const page = await fetchPage({ cursor });
+          let firstNew = null;
           for (const event of page.earnings) {
             const item = document.createElement('li');
             item.textContent = earningLineText(event);
             list.appendChild(item);
+            firstNew ??= item;
           }
           cursor = page.nextCursor;
           if (cursor) more.disabled = false; else more.remove();
+          // #4750: pressing Show more disabled the button, which dropped keyboard focus; it goes to the first new line
+          // (so reading continues from there) and the result is said.
+          if (firstNew) {
+            firstNew.tabIndex = -1;
+            firstNew.focus();
+          }
+          status.textContent = page.earnings.length ? `${page.earnings.length} more shown.` : 'Nothing more to show.';
         } catch (error) {
           status.textContent = error?.message || 'Couldn\'t load more.';
           status.classList.add('error');
           more.disabled = false;
+          more.focus();
         }
       });
       field.append(more, status);

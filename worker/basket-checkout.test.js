@@ -40,6 +40,8 @@ async function world(tag) {
 
 function mockStripe({ failTransferTo = null } = {}) {
   const calls = [];
+  const intents = new Map(); // #4789: what was created, so a GET can read it back
+  const behaviour = { intentStatus: 'requires_payment_method', failIntentRead: false };
   const emails = []; // #4617: what the mail provider was asked to send
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
@@ -52,14 +54,24 @@ function mockStripe({ failTransferTo = null } = {}) {
     }
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
-    calls.push({ path, body: new URLSearchParams(String(init?.body || '')) });
+    calls.push({ path, method: init?.method, body: new URLSearchParams(String(init?.body || '')) });
+    if (init?.method === 'GET' && path.startsWith('payment_intents/')) {
+      const intent = intents.get(path.split('/')[1]);
+      if (behaviour.failIntentRead || !intent) return new Response('{}', { status: 500 });
+      return new Response(JSON.stringify({ ...intent, status: behaviour.intentStatus }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     if (path === 'transfers' && failTransferTo && new URLSearchParams(String(init?.body || '')).get('destination') === failTransferTo) {
       return new Response(JSON.stringify({ error: { message: 'This account cannot receive transfers.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
     }
-    const body = path === 'payment_intents' ? { id: `pi_bk_${crypto.randomUUID()}`, client_secret: 'cs_bk' } : { id: `tr_${calls.length}` };
+    let body = { id: `tr_${calls.length}` };
+    if (path === 'payment_intents') {
+      const form = new URLSearchParams(String(init?.body || ''));
+      body = { id: `pi_bk_${crypto.randomUUID()}`, client_secret: 'cs_bk', amount: Number(form.get('amount')), metadata: { basketOrderId: form.get('metadata[basketOrderId]'), shippingAddress: form.get('metadata[shippingAddress]') ?? '' } };
+      intents.set(body.id, body);
+    }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
-  return { calls, emails, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; env.RESEND_API_KEY = undefined; } };
+  return { calls, emails, behaviour, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; env.RESEND_API_KEY = undefined; } };
 }
 
 const checkout = (who, body = { shippingAddress: TEST_SHIPPING_ADDRESS }) =>
@@ -88,6 +100,44 @@ describe('paying a basket (#4614)', () => {
       expect(order).toMatchObject({ status: 'pending', total_cents: 3500 });
       expect(order.payment_intent_id).toBe(started.body.paymentIntentId);
       expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM purchases WHERE basket_order_id = ?').bind(order.basket_order_id).first()).n).toBe(0);
+    } finally { stripe.restore(); }
+  });
+
+  it('hands a double tap or a retry the payment it already started, not a second one (#4789)', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { buyer } = await world('retry');
+    const stripe = mockStripe();
+    try {
+      const first = await checkout(buyer);
+      const second = await checkout(buyer);
+      expect(first.response.status, JSON.stringify(first.body)).toBe(200);
+      expect(second.body.basketOrderId).toBe(first.body.basketOrderId);
+      expect(second.body.paymentIntentId).toBe(first.body.paymentIntentId);
+      expect(second.body.clientSecret).toBe('cs_bk');
+      expect(stripe.calls.filter((c) => c.path === 'payment_intents')).toHaveLength(1);
+      expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM basket_orders WHERE user_id = (SELECT user_id FROM basket_orders WHERE basket_order_id = ?)").bind(first.body.basketOrderId).first()).n).toBe(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('starts a new payment when the first can no longer be paid, was for another address, or cannot be read (#4789)', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { buyer } = await world('norepeat');
+    const stripe = mockStripe();
+    try {
+      const first = await checkout(buyer);
+      // Already paid or cancelled on Stripe's side: a fresh order, never the dead intent.
+      stripe.behaviour.intentStatus = 'succeeded';
+      const afterPaid = await checkout(buyer);
+      expect(afterPaid.body.basketOrderId).not.toBe(first.body.basketOrderId);
+      // Another address is another order.
+      stripe.behaviour.intentStatus = 'requires_payment_method';
+      const elsewhere = await checkout(buyer, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, line1: '9 Another Road' } });
+      expect(elsewhere.body.basketOrderId).not.toBe(afterPaid.body.basketOrderId);
+      // Stripe unreachable when reading it back: start a new one as before.
+      stripe.behaviour.failIntentRead = true;
+      const unreadable = await checkout(buyer, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, line1: '9 Another Road' } });
+      expect(unreadable.response.status).toBe(200);
+      expect(unreadable.body.basketOrderId).not.toBe(elsewhere.body.basketOrderId);
     } finally { stripe.restore(); }
   });
 

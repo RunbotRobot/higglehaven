@@ -238,5 +238,7 @@
   "0253_sign_post_reports.sql": "939097b5495b822ed13b9dd609987305f55c07c56fd7bd7c0e5bd5da38e6387a",
   "0254_avatar_animation_sales_are_digital.sql": "538014f59796a5ff60333f8862ac89609d6d52e5370ef5c754aeba8285431583",
   "0255_product_review_reports.sql": "478135227204332b25aa801867dd916418437f06cd09b953a073eabca5d07a66",
-  "0256_calendar_event_reports.sql": "4db2e71dec30e337363854b7653f004a84b48f33f2bec532c48ed52842d0545a"
+  "0256_calendar_event_reports.sql": "4db2e71dec30e337363854b7653f004a84b48f33f2bec532c48ed52842d0545a",
+  "0257_bundle_reports.sql": "a0d484f26f5728dfbfb45eab318272cc640351504e3d0a9ddeeb819f92d5ae33",
+  "0258_avatar_presence_engaged.sql": "9c2c160ed2ab5ef3616626830e1a6af9e0453eb1c64b0fc5ef5a0024cbb2d90c"
 }

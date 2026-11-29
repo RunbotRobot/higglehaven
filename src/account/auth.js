@@ -15,7 +15,7 @@
 //   setAccountSessionEnding() import from shop/presenceAndContent.js.
 // Zero behavior change otherwise.
 import {
-  signUp, logIn, logOut, deleteAccount, exportMyData, changePassword,
+  signUp, logIn, logOut, deleteAccount, exportMyData, changePassword, signOutOtherDevices,
   fetchCurrentUser, fetchShippingDestination, requestPasswordReset, resetPassword, verifyEmail,
   resendVerificationEmail, changeEmail, ageAttest, cardSetupIntent,
   confirmCard, reportCardRefusal, startDiditVerification, fetchDiditVerificationStatus,
@@ -1135,6 +1135,57 @@ authChangePasswordForm.addEventListener('submit', async (event) => {
   submitBtn.disabled = false;
   closeChangePasswordForm();
   setAuthStatus('Your password has been changed. You have been signed out of your other devices.', 'success');
+});
+
+// #4830: end every other session of this account and keep this one, behind the same collapsed trigger and password bar as
+// Change password above.
+const authSignOutOthersBtn = document.getElementById('auth-sign-out-others-btn');
+const authSignOutOthersForm = document.getElementById('auth-sign-out-others-form');
+const authSignOutOthersPasswordInput = document.getElementById('auth-sign-out-others-password');
+const authSignOutOthersToggleBtn = document.getElementById('auth-sign-out-others-toggle');
+const authSignOutOthersCancelBtn = document.getElementById('auth-sign-out-others-cancel-btn');
+bindPasswordToggle(authSignOutOthersPasswordInput, authSignOutOthersToggleBtn);
+
+function closeSignOutOthersForm() {
+  authSignOutOthersForm.hidden = true;
+  authSignOutOthersBtn.hidden = false;
+  authSignOutOthersForm.reset();
+  setPasswordToggleState(authSignOutOthersPasswordInput, authSignOutOthersToggleBtn, false);
+}
+
+authSignOutOthersBtn.addEventListener('click', () => {
+  setAuthStatus('');
+  authSignOutOthersBtn.hidden = true;
+  authSignOutOthersForm.hidden = false;
+  authSignOutOthersPasswordInput.focus();
+});
+authSignOutOthersCancelBtn.addEventListener('click', () => {
+  closeSignOutOthersForm();
+  setAuthStatus('');
+});
+
+authSignOutOthersForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  flashSubmitPressed(authSignOutOthersForm);
+  const submitBtn = authSignOutOthersForm.querySelector('button[type="submit"]');
+  submitBtn.disabled = true;
+  setAuthStatus('Signing out your other devices…');
+  let ended;
+  try {
+    ended = await signOutOtherDevices(authSignOutOthersPasswordInput.value);
+  } catch (err) {
+    submitBtn.disabled = false;
+    setAuthStatus(err.message || 'Couldn\'t sign out your other devices.', 'error');
+    return;
+  }
+  submitBtn.disabled = false;
+  closeSignOutOthersForm();
+  setAuthStatus(
+    ended > 0
+      ? 'You have been signed out of your other devices. This one is still signed in.'
+      : 'No other device was signed in. This one is still signed in.',
+    'success',
+  );
 });
 
 // A verify-email or reset-password link (see issueEmailVerification/

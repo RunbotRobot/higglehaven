@@ -394,6 +394,28 @@ export async function handleChangePassword(request, db) {
   return json({ changed: true });
 }
 
+const SIGN_OUT_OTHER_DEVICES_RATE_LIMIT_MAX = 5;
+
+// #4830: end every OTHER session of the account and keep this one, without changing the password. A person who lost a
+// phone, or signed in on a borrowed laptop, had only change-password to do this. Same bar as change-password: a session, and
+// the current password re-entered. A fleet account refuses it: twelve sessions share the one account, and "never change that
+// account's password" would be undone by ending their sessions from underneath them.
+export async function handleSignOutOtherDevices(request, db) {
+  const user = await requireCurrentUser(request, db);
+  // (not assertNotFleetAccount: fleet.js imports this module, so it would be a cycle)
+  if (user.is_fleet === 1) throw new HttpError('A fleet account cannot sign out its other devices.', 403);
+  await checkRateLimit(db, `sign-out-other-devices:${user.user_id}`, SIGN_OUT_OTHER_DEVICES_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const password = typeof input.password === 'string' ? input.password : '';
+  if (!(await verifyPassword(password, user.password_hash))) {
+    throw new HttpError('Incorrect password', 401);
+  }
+  const cookies = parseCookies(request.headers.get('cookie'));
+  const currentTokenHash = await sha256Hex(cookies[SESSION_COOKIE_NAME]);
+  const ended = await db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(user.user_id, currentTokenHash).run();
+  return json({ signedOut: ended.meta?.changes ?? 0 });
+}
+
 export async function handleMe(request, db) {
   const user = await currentUser(request, db);
   if (!user) return json({ user: null });

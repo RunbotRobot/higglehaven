@@ -87,6 +87,10 @@ await pageB.waitForTimeout(2500); // past SHOP_FLIGHT_LANDING_DURATION_S (2s) --
 await pageA.waitForTimeout(3000);
 await pageB.waitForTimeout(500);
 
+// A's presence poll (every 1000 ms) can take longer than the fixed waits above to pick B up on a loaded CI runner: twice in one
+// day of runs this read found nothing (B's position undefined) on the first attempt and passed on the retry. Wait for B to be
+// there (up to 30 s) instead of assuming the two cycles were enough; a B that never arrives still fails on the lines below.
+await pageA.waitForFunction((id) => (window.__shopOtherAvatars || []).some((a) => a.builderId === id), builderB.builderId, { timeout: 30000 }).catch(() => {});
 const bOthersSeenByA = await pageA.evaluate(() => window.__shopOtherAvatars);
 const bEntryInA = bOthersSeenByA?.find((a) => a.builderId === builderB.builderId);
 console.log('B\'s position as rendered in A\'s own scene (should be a real {x, y, ...}):', bEntryInA);

@@ -175,12 +175,19 @@ check((quoted.prices === 1 && quoted.total !== null) || (quoted.refusal && quote
 
 await page.click('#bud-leaf-basket button[aria-label^="One fewer"]');
 await page.waitForFunction(() => document.querySelector('#bud-leaf-basket .basket-quantity')?.textContent.trim() === '1', null, { timeout: 8000 });
+// #4750: a redraw does not drop a keyboard user's place; the minus is now disabled, so focus lands on the plus beside it.
+const focusAfterFewer = await page.evaluate(() => document.activeElement?.dataset?.action ?? document.activeElement?.tagName);
+check(focusAfterFewer === 'more', `focus stays in the row after a change (${focusAfterFewer})`);
 await page.click('#bud-leaf-basket button[aria-label^="One more"]');
 await page.waitForFunction(() => document.querySelector('#bud-leaf-basket .basket-quantity')?.textContent.trim() === '2', null, { timeout: 8000 });
+const focusAfterMore = await page.evaluate(() => document.activeElement?.dataset?.action ?? document.activeElement?.tagName);
+check(focusAfterMore === 'more', `focus stays on the plus after pressing it (${focusAfterMore})`);
 check(await page.isDisabled('#bud-leaf-basket button[aria-label^="One fewer"]') === false, 'the minus is usable at two');
 
 await page.click('#bud-leaf-basket button[aria-label^="Remove"]');
 await page.waitForFunction(() => document.querySelector('#bud-leaf-basket .empty-state'), null, { timeout: 8000 });
+const focusAfterEmpty = await page.evaluate(() => document.activeElement?.className ?? '');
+check(/bud-leaf-close/.test(focusAfterEmpty), `focus goes to the leaf's close control when the basket empties (${focusAfterEmpty})`);
 const emptied = await leaf();
 check(emptied.text.startsWith('Your basket is empty.'), `an empty basket says so (${emptied.text})`);
 

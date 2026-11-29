@@ -210,6 +210,17 @@ export async function changePassword(currentPassword, newPassword) {
   });
 }
 
+// #4830: end every other session of this account and keep this one (worker/lib/auth-routes.js handleSignOutOtherDevices).
+// Resolves to how many other sessions were ended.
+export async function signOutOtherDevices(password) {
+  const body = await requestJson('/auth/sign-out-other-devices', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  return body.signedOut ?? 0;
+}
+
 export async function requestPasswordReset(email) {
   return requestJson('/auth/request-password-reset', {
     method: 'POST',
@@ -1617,6 +1628,15 @@ export async function updateBundle(bundleId, patch) {
   return bundle;
 }
 
+// #4769: report another builder's shared bundle to the team (silent to its author).
+export async function reportBundle(bundleId, reason) {
+  await requestJson(`/bundles/${encodeURIComponent(bundleId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
+  });
+}
+
 // The community tab: every builder's shared bundles, not just one
 // builder's — a separate listing from fetchBundles(builderId), not a
 // filtered version of it (see the worker's own GET handler). Paginated
@@ -1705,20 +1725,20 @@ export async function deleteSignPost(instanceId, postId, { category } = {}) {
 }
 
 // #4722: report another person's sign note to the team (silent to its author).
-export async function reportSignPost(instanceId, postId) {
+export async function reportSignPost(instanceId, postId, reason) {
   await requestJson(`/instances/${encodeURIComponent(instanceId)}/posts/${encodeURIComponent(postId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
   });
 }
 
 // #4768: report another person's calendar event to the team (silent to its organiser).
-export async function reportCalendarEvent(instanceId, eventId) {
+export async function reportCalendarEvent(instanceId, eventId, reason) {
   await requestJson(`/instances/${encodeURIComponent(instanceId)}/events/${encodeURIComponent(eventId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
   });
 }
 
@@ -2261,11 +2281,11 @@ export async function deleteSavedLayout(savedLayoutId) {
 // own live position. Server-side rate-limited — #1100's own client loop is
 // what keeps calls to this infrequent in practice, this is just the plain
 // request.
-export async function reportPresence({ x, y, z, heading, landletId, flying, afk }) {
+export async function reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }) {
   const { presence } = await requestJson('/presence', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk }),
+    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged }),
   });
   return presence;
 }

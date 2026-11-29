@@ -238,6 +238,25 @@ describe('Bundles', () => {
     expect(unedited.body.bundle.bundleId).toBe(first.body.bundle.bundleId);
   });
 
+  it('hides a suspended builder\'s shared bundles from the Community list until the suspension is lifted (#4769)', async () => {
+    const carol = await signupBuilder('bundle-suspended-carol');
+    const dave = await signupBuilder('bundle-suspended-dave');
+    const carolBundle = await api('/bundles', carol.session({ method: 'POST', body: JSON.stringify(bundleBody({ name: 'Carol shared', shared: true })) }));
+    const daveBundle = await api('/bundles', dave.session({ method: 'POST', body: JSON.stringify(bundleBody({ name: 'Dave shared', shared: true })) }));
+    const suspensionId = `susp-${crypto.randomUUID()}`;
+    await env.DB.prepare(`
+      INSERT INTO account_suspensions (suspension_id, user_id, admin_user_id, reason, grace_period_ends_at)
+      SELECT ?, user_id, 'admin-test', 'test', '2099-01-01T00:00:00Z' FROM builders WHERE builder_id = ?
+    `).bind(suspensionId, carol.builderId).run();
+    const during = await api('/bundles?shared=true');
+    const duringIds = during.body.bundles.map((b) => b.bundleId);
+    expect(duringIds).not.toContain(carolBundle.body.bundle.bundleId);
+    expect(duringIds).toContain(daveBundle.body.bundle.bundleId);
+    await env.DB.prepare('UPDATE account_suspensions SET lifted_at = ? WHERE suspension_id = ?').bind('2026-11-29T00:00:00Z', suspensionId).run();
+    const after = await api('/bundles?shared=true');
+    expect(after.body.bundles.map((b) => b.bundleId)).toContain(carolBundle.body.bundle.bundleId);
+  });
+
   it('lists only the session builder\'s own bundles by default, defaulting builderId to the session', async () => {
     const owner = await signupBuilder('bundle-list-owner');
     const other = await signupBuilder('bundle-list-other');

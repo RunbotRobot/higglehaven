@@ -32,7 +32,8 @@ import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { promptBundleName } from '../ui/bundleNameModal.js';
-import { generateConceptImage, searchCatalogBySimilarity, fetchBundles, fetchSharedBundles, updateBundle, deleteBundle } from '../api.js';
+import { promptReportReason } from '../ui/reportReasonModal.js';
+import { generateConceptImage, searchCatalogBySimilarity, fetchBundles, fetchSharedBundles, updateBundle, deleteBundle, reportBundle } from '../api.js';
 import {
   activeCatalog, myBundles, setMyBundles, communityBundles, setCommunityBundles, builderId,
 } from '../world/state.js';
@@ -417,6 +418,9 @@ export function bumpBundlePickerLoadToken() {
 // picker asks again by itself.
 let bundlesLoadFailed = false;
 
+// #4769: bundles the person has reported in this page's life, so a redraw of the picker keeps their button on Reported.
+const reportedBundleIds = new Set();
+
 // Fetches the builder's own and the shared bundles and redraws the picker. Shares bundlePickerLoadToken with Save
 // bundle and the rename/share/delete handlers: a newer action that bumped the token owns the picker, and this
 // (slower, stale) answer is dropped.
@@ -502,6 +506,37 @@ export function renderBundlePicker() {
       focusWorldForPlacement(); // #4163
     });
     tile.appendChild(placeBtn);
+
+    if (!owned) {
+      // #4769: another builder's shared bundle can be reported by its name. Silent to its author, hides nothing;
+      // the button says it was sent, and a refusal is said on the tile and kept until the next try.
+      const reportBtn = document.createElement('button');
+      reportBtn.type = 'button';
+      reportBtn.className = 'bundle-tile-report';
+      // A re-render of the picker (a tab switch, a rename elsewhere) must not offer a second report of the same bundle.
+      const alreadyReported = reportedBundleIds.has(bundle.bundleId);
+      reportBtn.textContent = alreadyReported ? 'Reported' : 'Report';
+      reportBtn.disabled = alreadyReported;
+      reportBtn.setAttribute('aria-label', `Report the bundle "${bundle.name}"`);
+      reportBtn.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        reportBtn.disabled = true;
+        showInlineActionStatus(tile, '');
+        // #4769: the same optional reason every other report asks for, in the in-app modal; Cancel sends nothing.
+        const answer = await promptReportReason({ title: `Report the bundle "${bundle.name}" for inappropriate conduct?` });
+        if (answer === null) { reportBtn.disabled = false; reportBtn.focus(); return; }
+        try {
+          await reportBundle(bundle.bundleId, answer.reason || undefined);
+          reportedBundleIds.add(bundle.bundleId);
+          reportBtn.textContent = 'Reported';
+        } catch (err) {
+          reportBtn.disabled = false;
+          reportBtn.focus(); // the disabled button gave up focus; keep it on the control that was tapped
+          showInlineActionStatus(tile, err.message || "Couldn't send that report. Try again.");
+        }
+      });
+      tile.appendChild(reportBtn);
+    }
 
     if (owned) {
       const renameBtn = document.createElement('button');

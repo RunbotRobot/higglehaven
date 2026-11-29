@@ -17,9 +17,10 @@ import { runBasketCheckoutFlow } from './productCheckout.js';
 import { showNotice } from '../ui/noticeModal.js';
 import { refreshOwnedAfterPurchase } from './productCard.js';
 
-function button(label, ariaLabel, onClick) {
+function button(label, ariaLabel, onClick, action) {
   const btn = document.createElement('button');
   btn.type = 'button';
+  if (action) btn.dataset.action = action;
   btn.className = 'basket-action';
   btn.textContent = label;
   btn.setAttribute('aria-label', ariaLabel);
@@ -44,28 +45,28 @@ function lineRow(line, { maxQuantity, onChange, quoteLine, onAccept }) {
     note.textContent = sentence || `${formatPriceCents(quoteLine.unitPriceCents)} each · ${formatPriceCents(quoteLine.lineTotalCents)}`;
     notes.push(note);
     if (quoteLine.status === 'price_changed') {
-      notes.push(button('Accept new price', `Accept the new price for ${line.productName || 'this'}`, () => onAccept(line.instanceId, quoteLine.unitPriceCents)));
+      notes.push(button('Accept new price', `Accept the new price for ${line.productName || 'this'}`, () => onAccept(line.instanceId, quoteLine.unitPriceCents), 'accept'));
     }
   }
   const quantity = document.createElement('span');
   quantity.className = 'basket-quantity';
   quantity.textContent = String(line.quantity);
   quantity.setAttribute('role', 'status');
-  const act = async (task) => {
+  const act = async (task, action) => {
     for (const btn of controls.querySelectorAll('button')) btn.disabled = true;
     try {
       await task();
-      await onChange();
+      await onChange({ instanceId: line.instanceId, action });
     } catch (err) {
       for (const btn of controls.querySelectorAll('button')) btn.disabled = false;
       showInlineActionStatus(row, err.message || 'That did not work. Try again.');
     }
   };
-  const less = button('−', `One fewer ${line.productName || 'of this'}`, () => act(() => setBasketQuantity(line.instanceId, line.quantity - 1)));
+  const less = button('−', `One fewer ${line.productName || 'of this'}`, () => act(() => setBasketQuantity(line.instanceId, line.quantity - 1), 'less'), 'less');
   less.disabled = line.quantity <= 1;
-  const more = button('+', `One more ${line.productName || 'of this'}`, () => act(() => setBasketQuantity(line.instanceId, line.quantity + 1)));
+  const more = button('+', `One more ${line.productName || 'of this'}`, () => act(() => setBasketQuantity(line.instanceId, line.quantity + 1), 'more'), 'more');
   more.disabled = line.quantity >= maxQuantity;
-  const remove = button('Remove', `Remove ${line.productName || 'this'} from your basket`, () => act(() => removeFromBasket(line.instanceId)));
+  const remove = button('Remove', `Remove ${line.productName || 'this'} from your basket`, () => act(() => removeFromBasket(line.instanceId), 'remove'), 'remove');
   controls.append(less, quantity, more, remove);
   row.append(name, ...notes, controls);
   return row;
@@ -84,7 +85,7 @@ function payControl(quote, repaint) {
   const wrap = document.createElement('div');
   wrap.className = 'basket-pay';
   const payLabel = quote.payable ? `Pay ${formatPriceCents(quote.totals.totalCents)}` : 'Pay';
-  const pay = button(payLabel, `${payLabel} for your basket`, () => run());
+  const pay = button(payLabel, `${payLabel} for your basket`, () => run(), 'pay');
   pay.classList.add('basket-pay-button');
   pay.disabled = !quote.payable;
   wrap.append(pay);
@@ -129,7 +130,7 @@ function payControl(quote, repaint) {
       }
     } finally {
       pay.disabled = false;
-      repaint();
+      repaint({ action: 'pay' });
     }
   }
   return wrap;
@@ -139,7 +140,21 @@ export function openBasketLeaf() {
   let token = 0;
   let lastQuote = null;
   const accepted = new Map();
-  async function paint(body) {
+  // #4750: every change redraws the whole basket, which used to drop a keyboard user's place onto the page behind it.
+  // `focusOn` names the control that was pressed ({ instanceId, action }, or just { action: 'pay' }); it gets focus back
+  // on the redrawn basket, or the nearest control still enabled in its row, or the first one.
+  function restoreFocus(body, focusOn) {
+    if (!focusOn) return;
+    const row = focusOn.instanceId && [...body.querySelectorAll('.basket-row')].find((r) => r.dataset.instanceId === focusOn.instanceId);
+    const scope = row || body;
+    const enabled = (el) => el && !el.disabled;
+    const exact = scope.querySelector(`[data-action="${focusOn.action}"]`);
+    const target = (enabled(exact) && exact)
+      || [...scope.querySelectorAll('button')].find(enabled)
+      || [...body.querySelectorAll('button')].find(enabled);
+    target?.focus();
+  }
+  async function paint(body, focusOn) {
     const mine = ++token;
     let result;
     let quote = null;
@@ -151,13 +166,14 @@ export function openBasketLeaf() {
       const failed = document.createElement('p');
       failed.className = 'orders-note error';
       failed.textContent = err.message || "Couldn't load your basket.";
-      const retry = button('Try again', 'Try loading your basket again', () => paint(body));
+      const retry = button('Try again', 'Try loading your basket again', () => paint(body, { action: 'retry' }), 'retry');
       body.replaceChildren(failed, retry);
       return;
     }
     if (mine !== token) return;
     if (!result.lines.length) {
       body.replaceChildren(emptyState(EMPTY_COPY.basket));
+      if (focusOn) document.querySelector('.bud-leaf-close')?.focus();
       return;
     }
     try {
@@ -168,7 +184,7 @@ export function openBasketLeaf() {
     }
     if (mine !== token) return;
     const quoted = quoteLinesByInstance(quote);
-    const onAccept = (instanceId, cents) => { accepted.set(instanceId, cents); paint(body); };
+    const onAccept = (instanceId, cents) => { accepted.set(instanceId, cents); paint(body, { instanceId, action: 'accept' }); };
     const list = document.createElement('div');
     list.className = 'basket-list';
     for (const group of groupBasketLines(result.lines)) {
@@ -179,7 +195,7 @@ export function openBasketLeaf() {
       heading.textContent = group.sellerName;
       section.append(heading);
       for (const line of group.lines) {
-        section.append(lineRow(line, { maxQuantity: result.maxQuantity, onChange: () => paint(body), quoteLine: quoted.get(line.instanceId), onAccept }));
+        section.append(lineRow(line, { maxQuantity: result.maxQuantity, onChange: (focusOn) => paint(body, focusOn), quoteLine: quoted.get(line.instanceId), onAccept }));
       }
       const totals = sellerTotals(quote, group.lines[0].sellerId);
       if (totals && totals.shippingCents > 0) {
@@ -204,9 +220,10 @@ export function openBasketLeaf() {
         total.textContent = `Total ${formatPriceCents(quote.totals.totalCents)}`;
         list.append(total);
       }
-      list.append(payControl(quote, () => paint(body)));
+      list.append(payControl(quote, (focusOn) => paint(body, focusOn)));
     }
     body.replaceChildren(list);
+    restoreFocus(body, focusOn);
   }
   openLeaf({
     id: 'basket',

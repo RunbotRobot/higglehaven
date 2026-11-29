@@ -117,6 +117,10 @@ jobs:
   #    than finish sooner.
   # Re-measure (scripts/update-shard-weights.mjs <run_id>) when the file
   # count has grown by about a third, and redo the sum above.
+  # #4808 (2026-11-29): re-measured from run 46251746291: 487 files (329 had a weight, the other 158 were
+  # guessed at the median), ~277 min of test time in total. Eight shards come out at ~34 min each (the
+  # stale weights packed them from 28 to 44 min, so the slowest was ~44); each shard is ~37 min with its
+  # ~3 min of set-up. The sum above still holds: shard-limited up to about five PRs in flight.
   discover-e2e-files:
     needs: already-tested
     if: needs.already-tested.outputs.skip != 'true'
