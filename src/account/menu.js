@@ -175,6 +175,8 @@ const NOTICE_DESTINATIONS = {
   products: () => { import('../sell/mode.js').then((m) => m.openSellerModal()).catch((err) => console.warn('Could not open My products:', err)); },
   // An auction bid, outbid or result is read where auctions live: Settings, Build tab.
   auctions: () => { import('../settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open auctions:', err)); },
+  // A lándlet reassigned to a person, or taken from them, is read where their lándlets are listed: Settings, Build tab.
+  landlets: () => { import('../settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open lándlets:', err)); },
   assistant: () => { import('../shop/assistantChat.js').then((m) => m.openAssistantQuestions()).catch((err) => console.warn('Could not open the assistant:', err)); },
 };
 

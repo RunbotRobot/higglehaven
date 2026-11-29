@@ -1181,12 +1181,14 @@ export async function handleLandlets(request, db, route, url) {
       { builderId: existing.owner_builder_id,
         message: auctionToCancel
           ? `Your lándlet ${route[1]} was reassigned to another builder by an admin, and your active auction on it was cancelled.`
-          : `Your lándlet ${route[1]} was reassigned to another builder by an admin.` },
+          : `Your lándlet ${route[1]} was reassigned to another builder by an admin.`,
+        kind: 'landlets' }, // #4498: a tap opens Settings > Build, where a person's lándlets are listed
       { builderId: newOwnerBuilderId,
-        message: `A lándlet (${route[1]}) was reassigned to you by an admin. It's yours to build on now.` },
+        message: `A lándlet (${route[1]}) was reassigned to you by an admin. It's yours to build on now.`, kind: 'landlets' },
       ...cancelledAuctionBidderIds.map((bidderBuilderId) => ({
         builderId: bidderBuilderId,
         message: `Your bid on ${route[1]} was cancelled — the lándlet was reassigned by an admin and the auction ended with no winner.`,
+        kind: 'auctions',
       })),
     ]);
     const updated = await requireLandlet(db, route[1]);
@@ -1283,6 +1285,7 @@ export async function handleLandlets(request, db, route, url) {
       message: savedLayoutId
         ? `Your lándlet ${existing.name} was returned to the greenbelt by an admin. Everything you built there is kept in your saved layouts.`
         : `Your lándlet ${existing.name} was returned to the greenbelt by an admin.`,
+      kind: 'landlets',
     }]);
     const updated = await requireLandlet(db, route[1]);
     return json({ landlet: landletFromRow(updated), savedLayoutId, savedInstanceCount: instances.length });
