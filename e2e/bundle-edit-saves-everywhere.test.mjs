@@ -48,7 +48,8 @@ await other.waitForTimeout(500);
 await other.locator('.bundle-tile').filter({ hasText: OWNER }).locator('.bundle-tile-place').click();
 await other.waitForTimeout(300);
 await other.mouse.click(210, 500);
-await other.waitForFunction(() => document.getElementById('item-card-name').textContent === 'Bundle', null, { timeout: 60000 });
+// #4859: another builder's shared bundle is titled with its saved name too.
+await other.waitForFunction((name) => document.getElementById('item-card-name').textContent === name, OWNER, { timeout: 60000 });
 await other.waitForTimeout(800);
 
 const bundleItems = () => page.evaluate(async () => {

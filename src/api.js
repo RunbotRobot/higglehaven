@@ -1665,6 +1665,8 @@ export async function fetchSharedBundles() {
     if (cursor) query.set('cursor', cursor);
     const { bundles, nextCursor } = await requestJson(`/bundles?${query.toString()}`);
     all.push(...bundles);
+    // #4859: another builder's shared bundle placed here is titled by its name too.
+    for (const b of bundles) savedBundleNames.set(b.bundleId, b.name);
     if (!nextCursor) return all;
     cursor = nextCursor;
   }
