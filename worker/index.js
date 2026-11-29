@@ -2303,9 +2303,9 @@ function buildAuctionWinnerSettlementStatements(db, auction, winner) {
 function auctionWinnerNotifications(auction, winner) {
   return [
     { builderId: auction.seller_builder_id,
-      message: `Your auction for ${auction.landlet_id} sold for ${formatCents(winner.amount_cents)} — credited to your higgles balance.` },
+      message: `Your auction for ${auction.landlet_id} sold for ${formatCents(winner.amount_cents)} — credited to your higgles balance.`, kind: 'auctions' },
     { builderId: winner.bidder_builder_id,
-      message: `You won the auction for ${auction.landlet_id} at ${formatCents(winner.amount_cents)}! It's yours to build on now.` },
+      message: `You won the auction for ${auction.landlet_id} at ${formatCents(winner.amount_cents)}! It's yours to build on now.`, kind: 'auctions' },
   ];
 }
 
