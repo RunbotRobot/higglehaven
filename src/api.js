@@ -1617,6 +1617,15 @@ export async function updateBundle(bundleId, patch) {
   return bundle;
 }
 
+// #4769: report another builder's shared bundle to the team (silent to its author).
+export async function reportBundle(bundleId) {
+  await requestJson(`/bundles/${encodeURIComponent(bundleId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+}
+
 // The community tab: every builder's shared bundles, not just one
 // builder's — a separate listing from fetchBundles(builderId), not a
 // filtered version of it (see the worker's own GET handler). Paginated

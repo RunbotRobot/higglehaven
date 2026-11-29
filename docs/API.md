@@ -7063,6 +7063,21 @@ again:
 `name` in the body gets the same prohibited-content check as `POST` (a
 request that omits `name` is not re-checked).
 
+### `POST /api/bundles/:bundleId/reports`
+
+**New in #4769.** A reader's report of another builder's shared bundle, by its name (the one piece of free text a
+saved bundle shows the community): the conduct-report shape sign-posts, nearby chat, voice and direct messages
+already have (`bundle_reports`, migration 0255, `kind: "bundle-report"`). Body `{ "reason"?: string }` (at most
+280 characters). Requires a verified session (`401` with none); `404` if the bundle does not exist or is not
+shared and the caller is not its author (a bundle a reader cannot see does not exist for them); `400` for the
+caller's own bundle, for a bundle whose author is not on record, or a reason over 280 characters.
+Rate-limited per reporting account (20 per window). It files one row and one Control Room card per reporter and
+reported author (`fileConductReport` in `worker/lib/social.js`): the card's note names the bundle and quotes its
+name as it read when reported, a repeat from the same reporter appends a dated line naming the other bundle and
+re-queues a done card, and the author is told nothing. A report alone hides or removes nothing (whether a
+weighted threshold should ever hide a bundle is undecided); removing a bundle stays the admin route below.
+Answers `201 { reportId }`. `worker/bundle-report.test.js` owns the contract.
+
 ### `DELETE /api/bundles/:bundleId`
 
 Requires a session logged in as the bundle's own builder (`403`

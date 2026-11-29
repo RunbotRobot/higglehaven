@@ -32,7 +32,7 @@ import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { promptBundleName } from '../ui/bundleNameModal.js';
-import { generateConceptImage, searchCatalogBySimilarity, fetchBundles, fetchSharedBundles, updateBundle, deleteBundle } from '../api.js';
+import { generateConceptImage, searchCatalogBySimilarity, fetchBundles, fetchSharedBundles, updateBundle, deleteBundle, reportBundle } from '../api.js';
 import {
   activeCatalog, myBundles, setMyBundles, communityBundles, setCommunityBundles, builderId,
 } from '../world/state.js';
@@ -502,6 +502,29 @@ export function renderBundlePicker() {
       focusWorldForPlacement(); // #4163
     });
     tile.appendChild(placeBtn);
+
+    if (!owned) {
+      // #4769: another builder's shared bundle can be reported by its name. Silent to its author, hides nothing;
+      // the button says it was sent, and a refusal is said on the tile and kept until the next try.
+      const reportBtn = document.createElement('button');
+      reportBtn.type = 'button';
+      reportBtn.className = 'bundle-tile-report';
+      reportBtn.textContent = 'Report';
+      reportBtn.setAttribute('aria-label', `Report the bundle "${bundle.name}"`);
+      reportBtn.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        reportBtn.disabled = true;
+        showInlineActionStatus(tile, '');
+        try {
+          await reportBundle(bundle.bundleId);
+          reportBtn.textContent = 'Reported';
+        } catch (err) {
+          reportBtn.disabled = false;
+          showInlineActionStatus(tile, err.message || "Couldn't send that report. Try again.");
+        }
+      });
+      tile.appendChild(reportBtn);
+    }
 
     if (owned) {
       const renameBtn = document.createElement('button');
