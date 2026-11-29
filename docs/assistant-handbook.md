@@ -665,7 +665,13 @@ your messages when you tap "Message". Until then the panel says "No friends yet.
   not told. For anything worse, use the runbook's hand-off.
 - Like chat and voice, messages are only for people whose age and identity the app
   has checked.
-- "Show map" in the Friends panel shows where friends are.
+- "Show map" in the Friends panel draws a picture of the whole world: a green dot marked "You"
+  and a blue dot with the name of each friend, for every friend who has claimed a lándlet. It
+  is a picture only: tapping a dot does nothing, so to get to a friend, read the line under
+  their name in the Friends panel. It says their lándlet and how far and which way from where
+  you are looking, like "Moss lándlet · 340 m, ahead and to the left". With no friends
+  who have a lándlet, the map says: None of your friends have claimed a lándlet yet. There is no way
+  yet to search for a lándlet, a builder or a product by name; Nearby lists only products close by.
 
 ```controls any
 #account-menu-toggle | Account menu
