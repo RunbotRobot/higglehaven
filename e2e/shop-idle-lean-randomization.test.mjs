@@ -112,6 +112,10 @@ await page.evaluate(([x, y]) => {
   window.__testForceShopProximityCheck();
 }, [AVATAR_X, AVATAR_Y]);
 await page.waitForTimeout(500); // lets the just-forced landlet instance load actually finish
+// #4802: the fixed 500 ms is a guess at the load, and the wall can stream in later (seen on CI and on a loaded machine; the
+// sibling shop-idle-lean-pose.test.mjs hit the same thing in #4176). Wait until the wall is really findable from here
+// before the first episode, so an episode never starts before it exists.
+await page.waitForFunction(([x, y]) => window.__testFindShopIdleInteractionTarget(x, y)?.kind === 'lean', [AVATAR_X, AVATAR_Y], { timeout: 60000 });
 
 // Drives several real idle episodes in a row (deflect to end one episode
 // and re-arm the idle timer, wait out the idle delay plus a margin, read
