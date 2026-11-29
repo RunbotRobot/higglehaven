@@ -288,9 +288,19 @@
   // handleVoiceReportCreate) -- reuses the same pill styling as bug-report
   // (just its own label/color below) rather than inventing a new visual
   // language for "a trust-and-safety item that needs a human look."
+  const CONDUCT_REPORT_LABELS = {
+    'nearby-chat-report': 'Nearby chat report',
+    'direct-message-report': 'Direct message report',
+    'sign-post-report': 'Sign-post report',
+    'product-review-report': 'Review report',
+  };
+
   function kindBadge(task) {
     if (task.kind === 'bug-report') return '<span class="pill pill-bug-report">Bug report</span>';
     if (task.kind === 'voice-report') return '<span class="pill pill-voice-report">Voice report</span>';
+    // #4783: every other conduct report the same, with its own label (they read as owner notes before).
+    const conduct = CONDUCT_REPORT_LABELS[task.kind];
+    if (conduct) return `<span class="pill pill-voice-report">${conduct}</span>`;
     return '';
   }
 
