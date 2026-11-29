@@ -1400,6 +1400,11 @@
         body[data-bud="on"] #bud-modes .mode-nav-btn:hover,
         body[data-bud="on"] #bud-note:hover,
         .help-row:hover { filter: brightness(0.96); }
+      /* #4829: with a mouse, any enabled button answers the pointer the way the menu's buttons already do. Not on a touch
+         screen (no hover there), and not on the head, whose own look breathes and pulses. */
+      @media (hover: hover) {
+        button:not(:disabled):not(#account-menu-toggle):hover { filter: brightness(0.96); }
+      }
       }
       /* The "?" leaf (#3762): a short list of pages, each page a few questions that open to their steps. */
       .help-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
