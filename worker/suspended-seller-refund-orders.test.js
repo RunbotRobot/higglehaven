@@ -106,4 +106,23 @@ describe('Refund open orders on a suspended seller (#4823)', () => {
     await api('/auth/unsuspend-account', admin.session({ method: 'POST', body: JSON.stringify({ email: seller.email }) }));
     expect((await post(userId, { expectedCount: 1, expectedRefundCents: 990 })).response.status).toBe(409);
   });
+
+  it('lists the suspended sellers that have open orders, to a full or look-only admin only', async () => {
+    const seller = await signupSeller('sro-seller-e');
+    const quiet = await signupSeller('sro-seller-e-quiet');
+    const buyer = await signupBuilder('sro-buyer-e');
+    await order('sro-e-1', seller, buyer);
+    await order('sro-e-2', seller, buyer);
+    await order('sro-e-shipped', quiet, buyer, { shipped: true });
+    await order('sro-e-notsusp', await signupSeller('sro-seller-e-free'), buyer);
+    await suspend(seller);
+    await suspend(quiet);
+    const list = await api('/suspensions/refund-open-orders', admin.session());
+    expect(list.response.status).toBe(200);
+    const mine = list.body.sellers.filter((x) => x.sellerName.startsWith('sro-seller-e'));
+    expect(mine).toHaveLength(1); // not the one with nothing open, not the one who is not suspended
+    expect(mine[0]).toMatchObject({ sellerName: 'sro-seller-e', openOrders: 2, userId: await userIdOf(seller.email) });
+    expect((await api('/suspensions/refund-open-orders', viewer.session())).response.status).toBe(200);
+    expect((await api('/suspensions/refund-open-orders', (await signupBuilder('sro-person-e')).session())).response.status).toBe(403);
+  });
 });

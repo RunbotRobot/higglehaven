@@ -10123,6 +10123,10 @@ GET  /api/suspensions/:userId/refund-open-orders   -> { refundOpenOrders: { user
 POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform", expectedCount, expectedRefundCents } -> { refunded, refundedCents, failed, firstError, refundOpenOrders }
 ```
 
+- `GET /api/suspensions/refund-open-orders` (a full admin or a look-only admin) lists the suspended sellers that have at
+  least one such order: `{ sellers: [{ userId, sellerName, openOrders, suspendedAt }] }`, oldest suspension first, no
+  amounts (those come from the per-seller GET). The dashboard's Trust & safety tab lists them under "Suspended sellers:
+  refund open orders" and opens the same confirmation dialog as Refund buyers (`e2e/admin-refund-open-orders.test.mjs`).
 - `:userId` is the suspended seller's account. `404` if it has no seller profile; `409` unless the account has an
   active (not lifted, not escalated) suspension. GET takes a full admin or a look-only admin; POST a full admin only.
 - An open order is a paid (`total_cents > 0`), unshipped, unrefunded, physical order of that seller with no delivery
@@ -10134,7 +10138,7 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
   otherwise `409` and nothing moves; at most 8 orders a call (press again until `remaining` is 0). Each buyer is told
   "It was refunded because the seller could not ship it." through the existing refund notice; no one is refunded twice.
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
-  `worker/suspended-seller-refund-orders.test.js` owns the contract. The admin dashboard button is a separate slice.
+  `worker/suspended-seller-refund-orders.test.js` owns the contract. 
 
 ### Self-dealing flags (#2019, sub-issue of #1212)
 

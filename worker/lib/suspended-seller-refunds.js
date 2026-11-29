@@ -62,6 +62,24 @@ async function loadPlan(db, userId) {
   };
 }
 
+// The suspended sellers that have orders to refund, for the dashboard's list: GET /api/suspensions/refund-open-orders
+// (a full admin or a look-only admin; it carries no money amounts, those come from the per-seller GET).
+export async function handleSuspendedSellerRefundList(request, env) {
+  const db = env.DB;
+  if (request.method !== 'GET') return json({ error: 'Not found' }, 404);
+  await requireAdminOrViewer(request, db);
+  const { results } = await db.prepare(`
+    SELECT s.user_id AS user_id, s.label AS label, COUNT(p.purchase_id) AS open_orders, MIN(a.suspended_at) AS suspended_at
+    FROM sellers s
+    JOIN account_suspensions a ON a.user_id = s.user_id AND a.lifted_at IS NULL AND a.escalated_at IS NULL
+    JOIN purchases p ON p.seller_id = s.seller_id AND p.shipped_at IS NULL AND p.refunded_at IS NULL AND p.is_digital_good = 0
+      AND p.delivery_confirmed_at IS NULL AND p.total_cents > 0
+    GROUP BY s.user_id, s.label
+    ORDER BY MIN(a.suspended_at)
+  `).all();
+  return json({ sellers: results.map((r) => ({ userId: r.user_id, sellerName: r.label, openOrders: r.open_orders, suspendedAt: r.suspended_at })) });
+}
+
 export async function handleSuspendedSellerRefunds(request, env, route) {
   const db = env.DB;
   const userId = route[1];

@@ -145,7 +145,7 @@ import {
   handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete, handleSellerFeedbackList,
 } from './lib/reputation.js';
 import { handleCounterfeitRefundBuyers } from './lib/counterfeit-refunds.js';
-import { handleSuspendedSellerRefunds } from './lib/suspended-seller-refunds.js';
+import { handleSuspendedSellerRefunds, handleSuspendedSellerRefundList } from './lib/suspended-seller-refunds.js';
 // #2619 (leaf of #2536): seller-payout claim/resume, builder
 // higgles-redemption, W-9/W-8BEN tax-ID collection, and 1099
 // tax-reporting/e-filing handlers, extracted into
@@ -963,6 +963,9 @@ async function handleApi(request, env, url, ctx) {
   }
 
   // #4823: Refund open orders, on a suspended seller (the same shape as Refund buyers just above).
+  if (route.length === 2 && route[0] === 'suspensions' && route[1] === 'refund-open-orders') {
+    return handleSuspendedSellerRefundList(request, env);
+  }
   if (route.length === 3 && route[0] === 'suspensions' && route[2] === 'refund-open-orders') {
     return handleSuspendedSellerRefunds(request, env, route);
   }
