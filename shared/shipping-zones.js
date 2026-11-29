@@ -94,3 +94,29 @@ export function shippingNote(metadata) {
   if (zones.length === 0) return 'does not ship';
   return `ships to ${shippingPlaces(metadata)}`;
 }
+
+// #4812 (part of #4394, shipping 6/8): what it costs to send a product to each zone, in cents, kept beside the zones in
+// `metadata.shippingZoneCosts` ({ zoneId: cents }). A zone with no entry costs nothing (the default today, so nothing a
+// shopper sees changes until a seller sets one and the display is switched on). Only zones the product ships to may carry a cost.
+export const MAX_SHIPPING_ZONE_COST_CENTS = 1000000;
+
+export function shippingZoneCostsProblem(value, metadata) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'metadata.shippingZoneCosts must be an object of zone costs';
+  const ships = shippingZonesOf(metadata);
+  for (const [zone, cents] of Object.entries(value)) {
+    if (!isShippingZoneId(zone)) return `metadata.shippingZoneCosts may only hold: ${SHIPPING_ZONE_IDS.join(', ')}`;
+    if (!ships.includes(zone)) return `metadata.shippingZoneCosts names a zone this product does not ship to: ${zone}`;
+    if (!Number.isInteger(cents) || cents < 0 || cents > MAX_SHIPPING_ZONE_COST_CENTS) {
+      return `metadata.shippingZoneCosts.${zone} must be a whole number of cents from 0 to ${MAX_SHIPPING_ZONE_COST_CENTS}`;
+    }
+  }
+  return null;
+}
+
+// The cost in cents of sending this product to a destination country: the zone's stored cost, or 0 when none is set
+// (or the country is not a known one; whether it can be shipped to at all is shipsToCountry's question).
+export function shippingCostCents(metadata, countryCode) {
+  const zone = shippingZoneOfCountry(countryCode);
+  const cents = zone === null ? undefined : metadata?.shippingZoneCosts?.[zone];
+  return Number.isInteger(cents) && cents > 0 ? cents : 0;
+}

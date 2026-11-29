@@ -851,6 +851,28 @@ describe('Shipping', () => {
     }
   });
 
+  it('accepts metadata.shippingZoneCosts (#4812) for shipped zones, and refuses anything else', async () => {
+    const post = (templateId, metadata) => api('/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ templateId, name: 'Costed product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, metadata }),
+    });
+    const ok = await post('shipping-costs-ok', { shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 } });
+    expect(ok.response.status).toBe(201);
+    expect((await api('/catalog/shipping-costs-ok')).body.template.metadata.shippingZoneCosts).toEqual({ us: 500, ca: 1250 });
+    const bads = [
+      ['a', { shippingZones: ['us'], shippingZoneCosts: { ca: 100 } }],
+      ['b', { shippingZones: ['us'], shippingZoneCosts: { us: 1.5 } }],
+      ['c', { shippingZones: ['us'], shippingZoneCosts: { us: -1 } }],
+      ['d', { shippingZones: ['us'], shippingZoneCosts: { mars: 1 } }],
+      ['e', { shippingZones: ['us'], shippingZoneCosts: [] }],
+    ];
+    for (const [tag, metadata] of bads) {
+      const rejected = await post(`shipping-costs-bad-${tag}`, metadata);
+      expect(rejected.response.status).toBe(400);
+      expect(rejected.body.error).toMatch(/shippingZoneCosts/);
+    }
+  });
+
   it('defaults to shipping internationally when metadata.domesticOnly is absent', async () => {
     const created = await api('/catalog', {
       method: 'POST',

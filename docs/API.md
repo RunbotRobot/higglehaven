@@ -12883,6 +12883,12 @@ reader (`domesticOnly: true` is `["us"]`, absent or false is every zone), so not
 its seller edits shipping. The Sell panel, the card's note and the purchase check move to the zones in the
 following pieces.
 
+**Cost per zone (#4812, part of #4394).** `metadata.shippingZoneCosts` is `{ zoneId: cents }`: whole cents from 0 to
+1,000,000, only for zones the product ships to (`400` naming the key otherwise). A zone with no entry costs nothing, so
+nothing a shopper pays or sees changes yet; `shippingCostCents(metadata, countryCode)` in `shared/shipping-zones.js` is
+the one reader. The seller's fields, the quote and the charge taking a destination, and the two displays (Included and
+Separate, behind one switch that is off) follow in later pieces.
+
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that
 row's "Edit Returns Policy" panel) — `.seller-domestic-only-toggle`/
