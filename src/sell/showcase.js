@@ -15,6 +15,7 @@ import {
 } from '../world/models.js';
 import { computeSellerShowcasePages, layoutSellerShowcasePage } from '../sellerShowcase.js';
 import { myProducts } from '../sell/mode.js';
+import { createBuildArrival } from '../build/arrival.js';
 
 // Separate array from productMeshes (a genuine builder-owned landlet's
 // content, driven by persistLayout/sync) since these are read-only,
@@ -52,7 +53,27 @@ const sellerShowcaseNextBtn = document.getElementById('seller-showcase-next-btn'
 // after it had been closed is gone; the My products petal of the bud (src/sell/mode.js) is the
 // one way back to it.
 
+// #4841: a page that has just been turned to resolves out of soft fog instead of appearing in one frame
+// ("Things arrive in the world through fog; nothing pops in"). This is the same helper Build's first
+// draw uses (src/build/arrival.js over src/shop/arrivalFog.js), not a second one: one fog per cluster of
+// products, capped, a plain short fade under reduced motion. The page is centred on the origin, so the
+// products nearest it are the ones dissolved first.
+const showcaseArrival = createBuildArrival({ parent: scene });
+// Driven by this file's own frame loop for as long as something is arriving (and not at all after), so a
+// page can never be left half-dissolved whatever view is mounted.
+let showcaseArrivalFrame = 0;
+function pumpShowcaseArrival() {
+  showcaseArrivalFrame = 0;
+  showcaseArrival.update();
+  if (showcaseArrival.arrivingCount() > 0) showcaseArrivalFrame = requestAnimationFrame(pumpShowcaseArrival);
+}
+// e2e-only: how many of the page's products are still dissolving in, and how many fogs stand over them.
+window.__sellerShowcaseArrival = () => ({ arriving: showcaseArrival.arrivingCount(), fogs: showcaseArrival.fogCount() });
+
 function disposeSellerShowcaseMeshes() {
+  showcaseArrival.dispose();
+  if (showcaseArrivalFrame) { cancelAnimationFrame(showcaseArrivalFrame); showcaseArrivalFrame = 0; }
+  // every fog goes and every original material is back before the meshes go
   for (const mesh of sellerShowcaseMeshes) {
     scene.remove(mesh);
     disposeObject(mesh);
@@ -172,12 +193,18 @@ export async function loadSellerShowcasePage(pageIndex) {
     scene.add(mesh);
     sellerShowcaseMeshes.push(mesh);
   }
+  // The page's products arrive through fog; each one's size (half its declared diagonal) is what the cluster
+  // and its fog are measured from.
+  placements.forEach(({ template }, index) => {
+    const mesh = meshes[index];
+    if (!mesh) return;
+    const d = template.dimensions;
+    mesh.userData.lodRadiusM = Math.max(0.3, 0.5 * Math.hypot(d.width ?? 1, d.depth ?? 1, d.height ?? 1));
+  });
+  showcaseArrival.start(sellerShowcaseMeshes.filter(Boolean));
+  if (showcaseArrival.arrivingCount() > 0 && !showcaseArrivalFrame) showcaseArrivalFrame = requestAnimationFrame(pumpShowcaseArrival);
   sellerShowcasePageLoadedListener?.();
 }
-
-// #4841: e2e-only, same convention as __sellerShowcaseDisposedMeshCount above: how many of the page's products
-// are standing in the scene right now, so a test can see that turning the page never leaves the ground empty.
-window.__sellerShowcaseMeshCount = () => sellerShowcaseMeshes.length;
 
 sellerShowcasePrevBtn.addEventListener('click', () => {
   if (sellerShowcasePageIndex > 0) loadSellerShowcasePage(sellerShowcasePageIndex - 1);
