@@ -8,7 +8,8 @@
 //             and a seller with three products, one of them sold out
 //   neighbor  a second account: a pending friend request to looker, and a seller whose
 //             product looker has bought once (an order not yet rated)
-//   looker    also has a notice (a seller changed the size of a placed product) and has
+//   looker    also has a notice (a seller changed the size of a placed product), one of every kind a tap
+//             opens (#4756), and has
 //             left a question for an assistant
 //
 // Sign in as either with scripts/live-site.mjs's local login, which uses exactly these
@@ -247,6 +248,22 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     await must('PATCH', `/catalog/${theirs['Terracotta Planter'].templateId}`, neighbor.cookie, { dimensions: { width: 0.6, depth: 0.6, height: 0.6 } });
     log('neighbor resized the Terracotta Planter, so looker has a notice.');
   }
+
+  // ---- One notice of every kind a tap can open, and one that opens nothing (#4756, #4680) ----
+  // The size-change notice above has no kind. These carry each kind NOTICE_DESTINATIONS (src/account/menu.js) knows,
+  // so a walk can tap each one and see where it goes. Fixed ids, so running the seed again adds nothing.
+  const noticeKinds = [
+    ['friends', 'neighbor accepted your friend request.'],
+    ['messages', 'neighbor sent you a message.'],
+    ['purchases', 'Your order has shipped.'],
+    ['payouts', 'Your payout account needs a detail before payouts can continue. Open Payouts to finish.'],
+    ['orders', 'A buyer confirmed delivery of one of your products.'],
+    ['assistant', 'An assistant replied to your question.'],
+  ];
+  for (const [kind, message] of noticeKinds) {
+    localSql(`INSERT OR IGNORE INTO notifications (notification_id, builder_id, message, kind) VALUES ('notification-seed-${kind}', '${looker.builderId}', '${message.replace(/'/g, "''")}', '${kind}')`);
+  }
+  log('looker has one notice of every kind a tap opens.');
 
   // ---- A pending friend request, neighbor to looker ----
   const friendships = (await must('GET', '/friendships', looker.cookie)).data.friendships ?? [];
