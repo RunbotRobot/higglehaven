@@ -4320,6 +4320,8 @@ async function autoAuctionInactiveLandlets(db) {
   // cascading to the rest.
   for (const row of inserted.results) {
     try {
+      // The person reads the lándlet's name, never its internal id.
+      const landletName = (await db.prepare('SELECT name FROM landlets WHERE landlet_id = ?').bind(row.landlet_id).first())?.name;
       await fireNotification(
         db,
         row.seller_builder_id,
@@ -4328,7 +4330,7 @@ async function autoAuctionInactiveLandlets(db) {
         // means the owner loses the land to a bidder or to greenbelt either
         // way once it resolves (resolveAuction's own no-bid/winner branches),
         // never back to themselves. Purely informational.
-        `Your lándlet at ${row.landlet_id} has been inactive for ${INACTIVITY_AUCTION_DAYS}+ days and was automatically put up for a $0 starting-bid auction — it will go to a bidder, or revert to greenbelt, once the auction resolves.`,
+        `Your lándlet ${landletName ? `"${landletName}" ` : ''}has been inactive for ${INACTIVITY_AUCTION_DAYS}+ days and was automatically put up for a $0 starting-bid auction — it will go to a bidder, or revert to greenbelt, once the auction resolves.`,
       );
     } catch (err) {
       console.error('autoAuctionInactiveLandlets: failed to notify', row.seller_builder_id, err);

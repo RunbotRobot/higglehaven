@@ -789,7 +789,7 @@ export async function tellShopperWhatBecameOfCard(db, cardId, line) {
   if (!claimed) return false;
   const builderId = await builderIdForUser(db, claimed.shopper_user_id);
   if (!builderId) return false;
-  await fireNotification(db, builderId, `About what you passed on: ${line}`);
+  await fireNotification(db, builderId, `About what you passed on: ${line}`, null, 'assistant'); // #4756: a tap opens the assistant window
   return true;
 }
 
