@@ -1156,7 +1156,19 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
       window.__testTeleportShopAvatar(px, py, 0);
       window.__testForceShopProximityCheck();
     }, [x, y]);
-    const picked = await page.waitForFunction((k) => window.__testShopIdleInteractionTarget()?.kind === k, kind, { timeout: waitMs })
+    // #4802 (again): the idle delay is counted in frames, each at most 0.1 s of simulated time, so a runner drawing a few
+    // frames a second needs more than the real wait below to cross it (the lean-randomization test failed all six tries on
+    // CI after its wall was findable). Wait until the target can be found where the avatar now stands (the landlet's items
+    // arrive over several frames), then run the idle clock forward in test time (#3016), in steps of 0.1 s that stop the
+    // moment the episode has its target, so a test reading the settle clock right after selection finds it unspent.
+    const found = await page.waitForFunction(([k, px, py]) => window.__testFindShopIdleInteractionTarget(px, py)?.kind === k, [kind, x, y], { timeout: waitMs })
+      .then(() => true, () => false);
+    if (found) {
+      await page.evaluate((k) => {
+        for (let i = 0; i < 80 && window.__testShopIdleInteractionTarget()?.kind !== k; i += 1) window.__testAdvanceShopIdle(0.1);
+      }, kind);
+    }
+    const picked = found && await page.waitForFunction((k) => window.__testShopIdleInteractionTarget()?.kind === k, kind, { timeout: waitMs })
       .then(() => true, () => false);
     if (picked) return true;
   }
