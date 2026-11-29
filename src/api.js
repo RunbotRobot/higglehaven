@@ -1140,6 +1140,13 @@ export async function createCatalogTemplate(template) {
   return created;
 }
 
+// #4816: one product as the server holds it now (GET /api/catalog/:id), so a save can start from the live record and not from
+// what a page read earlier.
+export async function fetchCatalogTemplate(templateId) {
+  const { template } = await requestJson(`/catalog/${encodeURIComponent(templateId)}`);
+  return template;
+}
+
 export async function updateCatalogTemplate(templateId, patch) {
   const { template: updated } = await requestJson(`/catalog/${encodeURIComponent(templateId)}`, {
     method: 'PATCH',
