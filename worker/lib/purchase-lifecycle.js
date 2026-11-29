@@ -120,7 +120,11 @@ async function handleMyPurchases(request, env, url) {
     SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.is_digital_good,
            p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
            p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name,
-           p.template_id, t.name AS live_name, s.label AS live_seller_name,
+           p.template_id, p.delivery_confirmed_at, t.name AS live_name, s.label AS live_seller_name,
+           EXISTS (
+             SELECT 1 FROM sellers su_s JOIN account_suspensions su ON su.user_id = su_s.user_id
+             WHERE su_s.seller_id = p.seller_id AND su.lifted_at IS NULL AND su.escalated_at IS NULL
+           ) AS seller_suspended,
            f.rating AS feedback_rating, f.text AS feedback_text,
            pr.review_id AS product_review_id, pr.rating AS product_review_rating, pr.text AS product_review_text
     FROM purchases p
@@ -156,6 +160,10 @@ async function handleMyPurchases(request, env, url) {
         // ordinary one-product purchase). Each line is still its own order for confirming, rating and refunding.
         basketOrderId: row.basket_order_id || null,
         shippedAt: row.shipped_at,
+        // #4823: a paid, unshipped, unrefunded physical order whose seller is suspended cannot move until the suspension
+        // ends; My purchases says so in plain words (never why, never the word suspended), the same condition the buyer's
+        // notice uses. The flag clears by itself when the suspension is lifted.
+        sellerCannotShip: !!row.seller_suspended && !row.shipped_at && !row.refunded_at && !row.is_digital_good && !row.delivery_confirmed_at,
         shippingCarrier: row.shipping_carrier, // #4600
         trackingNumber: row.tracking_number,
         refundedAt: row.refunded_at,

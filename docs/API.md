@@ -682,7 +682,12 @@ own connected Stripe account (if any) is snapshotted into
 `retained_stripe_accounts` exactly as the builder/seller DELETE endpoints
 already do, never touched directly.
 
-On success: the `email` and `username` are rewritten to a placeholder
+A `409` for unpaid sales says what releases the money, with the hold length from the server (#4835): cash out what is available in
+Payouts first; money still held is released once the buyer confirms delivery, or `holdDays` (7) after the order is marked shipped.
+
+On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
+are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
+The `email` and `username` are rewritten to a placeholder
 unique to that account (`deleted-<last 8 chars of userId>@deleted.invalid`
 / `deleted-<same suffix>`) — freed rather than retained, so the real
 address/handle are available again for a brand-new signup immediately,
@@ -995,6 +1000,20 @@ ago, so signing them out of their own in-progress action would be pure
 friction, not a real security improvement — the actual risk being closed
 (an old password still working on some other device/session) is the same
 either way. Returns `{ "changed": true }`.
+
+### `POST /api/auth/sign-out-other-devices`
+
+```json
+{ "password": "correct horse battery staple" }
+```
+
+#4830: ends every *other* session of the account and keeps the one making the request, without changing the password (a lost
+phone, a borrowed laptop; `change-password` above did this as a side effect and was the only way). Session-gated (`401`
+without one), and requires re-entering the current password (`401 "Incorrect password"` on a mismatch, nothing changed), the
+same bar as `change-password`. Rate-limited per account (5 attempts per 15 minutes). A fleet account is refused (`403`): up
+to twelve sessions share one, and ending their sessions from underneath them is exactly what its "never change that
+account's password" rule guards against. Returns `{ "signedOut": <how many other sessions were ended> }`; `0` when there was
+no other session.
 
 ### `POST /api/auth/resend-verification`
 
@@ -6005,7 +6024,8 @@ client loaded it) returns an empty thread, not an error.
 
 Requires an ID-verified session. Returns `{ "count": N }`, the number of
 the caller's own received messages with `readAt` still `null` — the
-badge count behind `#dm-badge` (#1661).
+badge count behind `#dm-badge` (#1661). A message whose sender's account was deleted is not counted
+(#4836): it stays in the history but its thread can no longer be opened, so it could never be read to clear the badge.
 
 ### `POST /api/direct-messages`
 
@@ -6248,6 +6268,8 @@ throws so the webhook is redelivered. The call that marks the order `paid` (once
 the buyer one receipt email, a part per seller and the total, best effort: a mail failure never fails the payment (#4617).
 `GET /api/purchases/mine` carries `basketOrderId` on each line of a basket order (null otherwise), so My purchases shows
 the lines as one order.
+
+`GET /api/purchases/mine` also carries `sellerCannotShip` on each order (#4823): true for a paid, unshipped, unrefunded, physical order whose seller has an unlifted suspension, so My purchases can say "The seller cannot ship it right now" in plain words (no reason, never the word suspended); it clears by itself when the suspension is lifted.
 
 Refunds and disputes (#4616) work per line. `POST /api/purchases/:id/refund` on a basket line refunds the buyer's 99% from
 the shared payment and pulls that line's seller part (price minus commission) back out of the order's Transfer; the

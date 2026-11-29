@@ -52,4 +52,20 @@ describe('buyers of a suspended seller\'s open orders (#4823)', () => {
     expect(await noticesOf(buyer)).toEqual(['The seller cannot ship 2 of your orders right now. We will tell you what happens next.']);
     expect(await noticesOf(quiet)).toEqual([]);
   });
+
+  it('marks the open order on My purchases while the suspension stands, and only that one (#4823)', async () => {
+    const seller = await signupSeller('oo-seller-line');
+    const buyer = await signupBuilder('oo-buyer-line');
+    await insertPurchase('oo-l-open', { buyer, seller, name: 'Open' });
+    await insertPurchase('oo-l-shipped', { buyer, seller, name: 'Shipped', shippedAt: '2026-11-01T00:00:00.000Z' });
+    await insertPurchase('oo-l-digital', { buyer, seller, name: 'Digital', digital: 1 });
+    await env.DB.prepare('UPDATE purchases SET buyer_user_id = (SELECT user_id FROM builders WHERE builder_id = ?) WHERE buyer_builder_id = ?')
+      .bind(buyer.builderId, buyer.builderId).run();
+    const flags = async () => Object.fromEntries((await api('/purchases/mine', buyer.session())).body.purchases.map((p) => [p.productName, p.sellerCannotShip]));
+    expect(await flags()).toEqual({ Open: false, Shipped: false, Digital: false });
+    await api('/auth/suspend-account', adminSession({ method: 'POST', body: JSON.stringify({ email: seller.email, reason: 'r' }) }));
+    expect(await flags()).toEqual({ Open: true, Shipped: false, Digital: false });
+    await api('/auth/unsuspend-account', adminSession({ method: 'POST', body: JSON.stringify({ email: seller.email }) }));
+    expect(await flags()).toEqual({ Open: false, Shipped: false, Digital: false });
+  });
 });
