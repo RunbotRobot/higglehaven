@@ -27,7 +27,7 @@
 // handleSoldOutMarkers does, which stayed behind per the paragraph above),
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
-import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase } from './shipping-address.js'; // #4599
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -378,7 +378,13 @@ export async function handleInstancePurchase(request, env, instanceId) {
 // review-eligibility check (requires an exact buyer_label match) then
 // rejects every real reviewer unconditionally. input.buyerLabel still wins
 // when a caller does supply one (e.g. a test exercising a specific label).
-export function computePurchaseAmounts(template, input, fallbackBuyerLabel) {
+// #4812 (shipping 6/8, slice 3a): `shipping` = { destinationCountry, enabled } adds the product's cost for the buyer's zone.
+// `totalCents` stays the goods only, so the commission, the builder's share and every cap read exactly what they read
+// today; `shippingCents` is carried apart and `chargeCents` is what the buyer pays (goods plus shipping). Shipping goes to the
+// seller whole: no commission, no platform share, no builder share (the owner's rule on whether the platform takes a share of
+// shipping is not made, #4603, so the default is none and it is one line to change here). Nothing passes `shipping` yet, and
+// `enabled` is false until the switch is turned on, so a stored cost can never be charged before the display exists.
+export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing
   // an absurd totalCents (and the higgles-balance/land-cap credit that
@@ -412,7 +418,12 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel) {
   // itself (only possible on an unusually low commission rate), the
   // platform's own share is 0, never negative.
   const platformShareCents = Math.max(commissionCents - builderShareCents, 0);
-  return { quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents };
+  const shippingCents = shipping?.enabled ? shippingCostCentsOf(template, shipping.destinationCountry) : 0;
+  if (totalCents + shippingCents > MAX_MONEY_CENTS) throw new HttpError(`total price must be ${MAX_MONEY_CENTS} cents or fewer`, 400);
+  return {
+    quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents,
+    shippingCents, chargeCents: totalCents + shippingCents,
+  };
 }
 
 // #453: creates a real Stripe PaymentIntent instead of immediately
