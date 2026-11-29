@@ -33,6 +33,7 @@
 // catalog-thumbnail pipeline) -- stay in main.js, imported back.
 // updateSelectionUI moved to src/build/scene.js (#2559, landed after this
 // leaf's own work started) -- imported from there directly.
+import { digitalNoticeText } from '../shop/digitalNotice.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
@@ -706,8 +707,9 @@ function renderSellerList() {
     const digitalGoodText = document.createElement('div');
     digitalGoodText.className = 'seller-row-digital-good';
     const refreshDigitalGoodText = () => {
-      const key = template.metadata?.digitalGoodDisclaimer;
-      digitalGoodText.textContent = key ? `Digital good: ${DIGITAL_GOOD_DISCLAIMER_TEXT[key]}` : 'Not a digital good';
+      // #4803: an avatar or an animation is a digital good whether or not a disclaimer was chosen.
+      const notice = digitalNoticeText(template, DIGITAL_GOOD_DISCLAIMER_TEXT);
+      digitalGoodText.textContent = notice ? `Digital good: ${notice}` : 'Not a digital good';
     };
     refreshDigitalGoodText();
     details.appendChild(digitalGoodText);
