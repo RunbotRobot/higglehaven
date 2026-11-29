@@ -50,13 +50,17 @@ const LARGE_MESH_VERTEX_WARNING_THRESHOLD = 150000;
 const gltfLoader = new GLTFLoader();
 const gltfExporter = new GLTFExporter();
 
-// #4813: GLTFExporter writes every texture as PNG unless the texture says otherwise, and a model's colour maps are 83 to 93%
-// of its bytes (measured on the live catalog; a phone standing in the fleet's lándlet downloads 14.8 MB of models, 12 MB of
-// it three-to-four-megabyte textured fulls). A fully opaque colour map is several times smaller as JPEG at the exporter's
-// own quality (0.92). Only colour maps (map, emissiveMap) of opaque materials, never a normal or data map (JPEG's loss would
-// bend a normal), never a texture that carries any alpha, and never an image another map also reads as data.
-const DATA_MAP_KEYS = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'alphaMap', 'lightMap', 'displacementMap'];
+// #4813: GLTFExporter writes every texture as PNG unless the texture says otherwise, and a model's maps are 83 to 93% of its
+// bytes (measured on the live catalog; a phone standing in the fleet's lándlet downloads 14.8 MB of models, 12 MB of it
+// three-to-four-megabyte textured fulls). A fully opaque map is several times smaller as JPEG at the exporter's own quality
+// (0.92). Two kinds go: colour maps (map, emissiveMap), and occlusion/roughness/metalness maps (measured on the real "Wall -
+// White": 0.25% mean error, and a lit render of the wall at close range and at a grazing light differs by at most 1.2%, far
+// inside the version generator's own limits). A normal map does NOT (3 degrees mean and 10 degrees at the 99th percentile
+// of surface direction error would show as blocky shading), and neither do bump, alpha, light or displacement maps, any
+// texture that carries a transparent pixel, or an image one of those also reads.
+const KEEP_PNG_MAP_KEYS = ['normalMap', 'bumpMap', 'alphaMap', 'lightMap', 'displacementMap'];
 const COLOUR_MAP_KEYS = ['map', 'emissiveMap'];
+const PACKED_DATA_MAP_KEYS = ['roughnessMap', 'metalnessMap', 'aoMap'];
 const MAX_OPAQUE_SCAN_PIXELS = 16 * 1024 * 1024;
 
 function imageIsFullyOpaque(image) {
@@ -77,15 +81,17 @@ function imageIsFullyOpaque(image) {
   }
 }
 
-// Returns how many colour-map textures were marked for JPEG.
+// Returns how many textures were marked for JPEG.
 export function markOpaqueColourMapsAsJpeg(scene) {
-  const dataImages = new Set();
+  const keepPngImages = new Set();
   const candidates = new Set();
   scene.traverse((child) => {
     if (!child.isMesh) return;
     for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
       if (!material) continue;
-      for (const key of DATA_MAP_KEYS) if (material[key]?.image) dataImages.add(material[key].image);
+      for (const key of KEEP_PNG_MAP_KEYS) if (material[key]?.image) keepPngImages.add(material[key].image);
+      for (const key of PACKED_DATA_MAP_KEYS) if (material[key]?.image) candidates.add(material[key]);
+      // A colour map of a transparent or cut-out material may be read for its alpha: leave those alone.
       if (material.transparent || material.alphaTest > 0) continue;
       for (const key of COLOUR_MAP_KEYS) if (material[key]?.image) candidates.add(material[key]);
     }
@@ -94,7 +100,7 @@ export function markOpaqueColourMapsAsJpeg(scene) {
   let marked = 0;
   for (const texture of candidates) {
     const image = texture.image;
-    if (dataImages.has(image) || texture.isCompressedTexture || texture.isDataTexture) continue;
+    if (keepPngImages.has(image) || texture.isCompressedTexture || texture.isDataTexture) continue;
     if (!opacityByImage.has(image)) opacityByImage.set(image, imageIsFullyOpaque(image));
     if (!opacityByImage.get(image)) continue;
     texture.userData = { ...texture.userData, mimeType: 'image/jpeg' };
