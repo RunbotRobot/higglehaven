@@ -203,8 +203,6 @@ const errors = [...sellerASession.errors, ...sellerBSession.errors, ...bidderSes
 const pass = finalText.includes('high bid $15.00') &&
   finalText.includes('high bid $25.00') &&
   !finalText.includes('no bids yet, starts at $20.00') &&
-  // #4742: the bidder reads other people's auctions from their own side, never "stays yours".
-  !finalText.includes('stays yours') && finalText.includes('the seller keeps it at') &&
   errors.length === 0;
 await finish(bidderSession.browser, {
   pass,

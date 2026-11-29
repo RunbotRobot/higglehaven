@@ -7088,17 +7088,13 @@ function formatAuctionTimeRemaining(isoString) {
   return hours >= 1 ? `${hours}h ${minutes}m left` : `${minutes}m left`;
 }
 
-// #4742: `mine` is true on the seller's own row. The outcome is written from the reader's side: a bidder is not told
-// the lándlet "stays yours".
-function formatAuctionSummary(auction, { mine = true } = {}) {
+function formatAuctionSummary(auction) {
   const bidText = auction.highestBidCents !== null
     ? `high bid ${formatHiggles(auction.highestBidCents)} (${auction.bidCount} bid${auction.bidCount === 1 ? '' : 's'})`
     : `no bids yet, starts at ${formatHiggles(auction.startingBidCents)}`;
   const outcomeText = auction.startingBidCents === 0
     ? 'free to the highest bidder, or released if unsold'
-    : (mine
-      ? `stays yours at ${formatHiggles(auction.startingBidCents)} if unsold`
-      : `the seller keeps it at ${formatHiggles(auction.startingBidCents)} if unsold`);
+    : `stays yours at ${formatHiggles(auction.startingBidCents)} if unsold`;
   return `${auction.landletId} — ${bidText} — ${formatAuctionTimeRemaining(auction.endsAt)} — ${outcomeText}`;
 }
 
@@ -7389,7 +7385,7 @@ async function renderAuctionSection() {
     row.className = 'auction-row';
     const info = document.createElement('div');
     info.className = 'auction-row-info';
-    info.textContent = formatAuctionSummary(auction, { mine: auction.sellerBuilderId === builderId });
+    info.textContent = formatAuctionSummary(auction);
     row.appendChild(info);
 
     // Single-auction detail refetch (fetchAuction, #733) — a per-row
