@@ -90,6 +90,7 @@ import { duplicateName } from './duplicateName.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
+import { shippingCostDisplay, shippingCostCentsFromInput } from '../catalog/shippingCostSwitch.js';
 import { dateTimeText } from '../dateText.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
@@ -919,6 +920,7 @@ function renderSellerList() {
     details.appendChild(domesticOnlyPanel);
 
     const zoneCheckboxes = new Map();
+    const zoneCostInputs = new Map(); // #4812: a cost per zone, drawn only while the shipping-cost switch is on
     for (const zone of SHIPPING_ZONES) {
       const zoneLabel = document.createElement('label');
       zoneLabel.className = 'seller-domestic-only-checkbox-label seller-shipping-zone-label';
@@ -928,11 +930,25 @@ function renderSellerList() {
       zoneCheckboxes.set(zone.id, zoneCheckbox);
       zoneLabel.appendChild(zoneCheckbox);
       zoneLabel.appendChild(document.createTextNode(zone.label));
+      if (shippingCostDisplay()) {
+        const costInput = document.createElement('input');
+        costInput.type = 'text';
+        costInput.inputMode = 'decimal';
+        costInput.className = 'upload-shipping-cost';
+        costInput.placeholder = 'Shipping cost, $';
+        costInput.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
+        zoneLabel.appendChild(costInput);
+        zoneCostInputs.set(zone.id, costInput);
+      }
       domesticOnlyPanel.appendChild(zoneLabel);
     }
     const syncZoneCheckboxes = () => {
       const zones = shippingZonesOf(template.metadata);
       for (const [id, box] of zoneCheckboxes) box.checked = zones.includes(id);
+      for (const [id, input] of zoneCostInputs) {
+        const cents = template.metadata?.shippingZoneCosts?.[id];
+        input.value = Number.isInteger(cents) && cents > 0 ? (cents / 100).toFixed(2) : '';
+      }
     };
 
     const domesticOnlyStatus = document.createElement('div');
@@ -953,8 +969,24 @@ function renderSellerList() {
         domesticOnlyStatus.classList.add('error');
         return;
       }
+      const costs = {};
+      for (const [id, input] of zoneCostInputs) {
+        if (!chosen.includes(id)) continue; // a cost only for a zone it ships to
+        const cents = shippingCostCentsFromInput(input.value);
+        if (Number.isNaN(cents)) {
+          domesticOnlyStatus.textContent = 'Enter the shipping cost as dollars, like 12.50, or leave it empty for none.';
+          domesticOnlyStatus.classList.add('error');
+          input.focus();
+          return;
+        }
+        if (cents > 0) costs[id] = cents;
+      }
       const nextMetadata = await freshMetadata(template);
       delete nextMetadata.domesticOnly; // the one model is shippingZones now
+      if (zoneCostInputs.size > 0) { // with the switch off, costs a seller set elsewhere are left as they are
+        if (Object.keys(costs).length > 0) nextMetadata.shippingZoneCosts = costs;
+        else delete nextMetadata.shippingZoneCosts;
+      }
       if (chosen.length === SHIPPING_ZONES.length) {
         delete nextMetadata.shippingZones;
       } else {
