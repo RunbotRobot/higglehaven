@@ -48,7 +48,26 @@ const { templates } = await page.evaluate(async () => (await fetch('/api/catalog
 const stored = templates.find((t) => t.name === PRODUCT);
 console.log('stored costs (should be {"us":450,"ca":1200}):', JSON.stringify(stored?.metadata?.shippingZoneCosts));
 
-const pass = costFields === 8 && /dollars/.test(refusal ?? '')
+// The same product's Edit shipping panel opens on the stored costs, and a changed cost is saved.
+const row = () => page.locator('.seller-row').filter({ hasText: PRODUCT });
+await row().locator('.seller-row-toggle').click();
+await page.waitForTimeout(300);
+await row().locator('.seller-more-settings-toggle').click();
+await row().locator('button', { hasText: 'Edit shipping' }).click();
+await page.waitForTimeout(300);
+const shown = await row().locator('.seller-shipping-zone-label .upload-shipping-cost').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+console.log('the panel opens on the stored costs (should be ["4.50","12.00"]):', JSON.stringify(shown));
+await row().locator('.seller-shipping-zone-label').filter({ hasText: 'Canada' }).locator('.upload-shipping-cost').fill('9.99');
+await row().locator('button', { hasText: 'Save shipping' }).click();
+await page.waitForFunction(
+  () => Array.from(document.querySelectorAll('.seller-domestic-only-status')).some((el) => el.textContent === 'Saved.'),
+  null,
+  { timeout: 30000 },
+);
+const after = (await page.evaluate(async () => (await fetch('/api/catalog?limit=100')).json())).templates.find((t) => t.name === PRODUCT);
+console.log('the changed cost is stored (should be {"us":450,"ca":999}):', JSON.stringify(after?.metadata?.shippingZoneCosts));
+
+const pass = JSON.stringify(shown) === '["4.50","12.00"]' && JSON.stringify(after?.metadata?.shippingZoneCosts) === '{"us":450,"ca":999}' && costFields === 8 && /dollars/.test(refusal ?? '')
   && JSON.stringify(stored?.metadata?.shippingZoneCosts) === '{"us":450,"ca":1200}'
   && JSON.stringify(stored?.metadata?.shippingZones) === '["us","ca"]'
   && errors.length === 0;
