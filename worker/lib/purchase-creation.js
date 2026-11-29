@@ -1385,15 +1385,14 @@ async function sweepSoldOutTemplateInstances(env, db, template) {
     for (const p of preferences) preferenceByBuilder.set(p.builderId, p);
   }
   for (const [builderId, count] of deletedCountByBuilder) {
-    const plural = count === 1 ? 'instance has' : 'instances have';
-    await fireNotification(db, builderId,
-      `"${template.name}" just sold out — ${count} placed ${plural} been removed from your lándlet.`);
+    // #4756: the notice and the email read from one function, so their wording cannot drift apart.
+    const { line, ...message } = soldOutMessage(template.name, count);
+    await fireNotification(db, builderId, line);
     const preference = preferenceByBuilder.get(builderId);
     if (preference?.notifySoldOutEmail && preference.builderEmail) {
       // #2212: template.name is free-text/seller-supplied; renderEmail escapes every
       // string it puts in the html body (#3877), the plain-text body and the subject
       // line, neither of which render as markup, are unaffected.
-      const { line: _line, ...message } = soldOutMessage(template.name, count);
       await sendEmail(env, { to: preference.builderEmail, ...message });
     }
   }
