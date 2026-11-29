@@ -841,11 +841,11 @@ async function requireAuction(db, auctionId) {
 async function notifyOfNewBid(db, auction, amountCents, bidderBuilderId, previousHighest) {
   const notifications = [
     { builderId: auction.seller_builder_id,
-      message: `New bid of ${formatCents(amountCents)} on your auction for ${auction.landlet_id}.` },
+      message: `New bid of ${formatCents(amountCents)} on your auction for ${auction.landlet_id}.`, kind: 'auctions' },
   ];
   if (previousHighest && previousHighest.bidder_builder_id !== bidderBuilderId) {
     notifications.push({ builderId: previousHighest.bidder_builder_id,
-      message: `You've been outbid on ${auction.landlet_id} — new high bid ${formatCents(amountCents)}.` });
+      message: `You've been outbid on ${auction.landlet_id} — new high bid ${formatCents(amountCents)}.`, kind: 'auctions' });
   }
   await fireNotifications(db, notifications);
 }

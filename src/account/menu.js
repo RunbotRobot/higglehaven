@@ -173,6 +173,8 @@ const NOTICE_DESTINATIONS = {
   orders: () => { import('../sell/ordersLeaf.js').then((m) => m.openOrdersLeaf()).catch((err) => console.warn('Could not open Orders:', err)); },
   // A buyer's review of a product, or their feedback on a purchase, is read in My products (the feedback summary on top, a product's reviews on its row).
   products: () => { import('../sell/mode.js').then((m) => m.openSellerModal()).catch((err) => console.warn('Could not open My products:', err)); },
+  // An auction bid, outbid or result is read where auctions live: Settings, Build tab.
+  auctions: () => { import('../settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open auctions:', err)); },
   assistant: () => { import('../shop/assistantChat.js').then((m) => m.openAssistantQuestions()).catch((err) => console.warn('Could not open the assistant:', err)); },
 };
 

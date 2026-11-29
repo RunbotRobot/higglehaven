@@ -739,6 +739,12 @@ export function closeSettingsModal() {
   settingsModalEl.classList.remove('visible');
   closeModalA11y(settingsModalEl);
 }
+// #4498: a tap on an auction notice opens Settings on the Build tab, where Active Auctions and bidding live.
+export function openSettingsOnBuildTab() {
+  openSettingsModal();
+  activeSettingsTab = 'build';
+  renderSettingsSection();
+}
 settingsBtn.addEventListener('click', openSettingsModal);
 // #3302: Send feedback, in every mode. Opens the Submit feedback modal over
 // Settings; closing it returns to Settings (see openFeedbackModal's returnTo).
