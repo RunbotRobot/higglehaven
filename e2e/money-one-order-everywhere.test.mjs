@@ -5,6 +5,8 @@
 // so a surface that prints a different NUMBER would still be caught. (The product card in the world and the receipt email are
 // not here: the card is covered by e2e/shipping-address-checkout.test.mjs reading its own price, and the basket email by
 // worker/basket-checkout.test.js.)
+// #4754: the same order's DATE is read in the same places, from src/dateText.js, so a surface that formats it by hand (or
+// shows "Invalid Date") would be caught too: the sale row reads the date and time, My purchases the date, both in this browser's zone.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin, openAddProductLeaf, openAccountMenu } from './helpers.mjs';
@@ -69,6 +71,12 @@ check(saleText.includes(PRICE), `the seller's sale row reads ${PRICE} (got: ${sa
 // amount in this row is the builder's own, smaller share and rightly differs.)
 
 // 3. The buyer's own row in My purchases (this account is both).
+// #4754: the order's own moment, from the server, as this browser writes it. The sale row says date and time, My purchases the date.
+const mine = (await fetchJson('/api/purchases/mine')).body.purchases?.[0];
+check(Boolean(mine?.createdAt), `the order carries its time (got: ${JSON.stringify(mine)?.slice(0, 120)})`);
+const expected = await page.evaluate((iso) => ({ day: new Date(iso).toLocaleDateString(), dayTime: new Date(iso).toLocaleString() }), mine?.createdAt);
+check(saleText.includes(expected.dayTime), `the seller's sale row reads ${expected.dayTime} (got: ${saleText.replace(/\s+/g, ' ')})`);
+check(!/Invalid Date|1970/.test(saleText), `the sale row never reads Invalid Date or 1970 (got: ${saleText.replace(/\s+/g, ' ')})`);
 await page.click('#seller-close-btn');
 await page.waitForTimeout(300);
 await openAccountMenu(page);
@@ -76,5 +84,7 @@ await page.click('#my-purchases-btn');
 await page.waitForSelector('#my-purchases-modal.visible #my-purchases-list .my-purchase-row', { timeout: 10000 });
 const mineText = await page.locator('#my-purchases-list .my-purchase-row').first().textContent();
 check(mineText.includes(PRICE), `My purchases reads ${PRICE} (got: ${mineText.replace(/\s+/g, ' ')})`);
+check(mineText.includes(expected.day), `My purchases reads the order's date ${expected.day} (got: ${mineText.replace(/\s+/g, ' ')})`);
+check(!/Invalid Date|1970/.test(mineText), `My purchases never reads Invalid Date or 1970 (got: ${mineText.replace(/\s+/g, ' ')})`);
 
-await finish(browser, { pass: pass && errors.length === 0, label: '#4681: one order reads the same in Sell, the sale row and My purchases', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#4681/#4754: one order reads the same in Sell, the sale row and My purchases (money and date)', errors });
