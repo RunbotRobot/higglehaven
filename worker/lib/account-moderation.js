@@ -290,6 +290,38 @@ async function notifyBuildersOfSuspendedSellerItems(db, countByBuilder, messageF
 
 const itemPhrase = (count) => (count === 1 ? '1 item' : `${count} items`);
 
+// #4823: a buyer with a paid, unshipped, physical order from a seller who is then suspended could not ship-to or be
+// refunded and was told nothing, so the order stood still looking exactly as before. They get one neutral notice per
+// suspension (grouped per buyer, like the builder notice above): it says what the buyer can act on (the seller cannot ship
+// right now) and promises word on what happens next, and never says why or names the moderation action. Lifting the
+// suspension tells the same buyers the seller can ship again. Best-effort, called after the suspension has landed.
+async function notifyBuyersOfOpenOrders(db, sellerId, messageFor) {
+  const { results } = await db.prepare(`
+    SELECT buyer_builder_id, COUNT(*) AS n, MIN(product_name) AS only_name
+    FROM purchases
+    WHERE seller_id = ? AND shipped_at IS NULL AND refunded_at IS NULL AND is_digital_good = 0
+      AND delivery_confirmed_at IS NULL AND buyer_builder_id IS NOT NULL
+    GROUP BY buyer_builder_id
+  `).bind(sellerId).all();
+  for (const row of results) await fireNotification(db, row.buyer_builder_id, messageFor(row.n, row.only_name));
+}
+
+export async function notifyBuyersOfSuspendedSellerOpenOrders(db, suspendedUserId) {
+  const seller = await db.prepare('SELECT seller_id FROM sellers WHERE user_id = ?').bind(suspendedUserId).first();
+  if (!seller) return;
+  await notifyBuyersOfOpenOrders(db, seller.seller_id, (n, name) => n === 1
+    ? `The seller of "${name || 'your order'}" cannot ship it right now. We will tell you what happens next.`
+    : `The seller cannot ship ${n} of your orders right now. We will tell you what happens next.`);
+}
+
+export async function notifyBuyersOfReinstatedSellerOpenOrders(db, reinstatedUserId) {
+  const seller = await db.prepare('SELECT seller_id FROM sellers WHERE user_id = ?').bind(reinstatedUserId).first();
+  if (!seller) return;
+  await notifyBuyersOfOpenOrders(db, seller.seller_id, (n, name) => n === 1
+    ? `The seller of "${name || 'your order'}" can ship it again.`
+    : `The seller can ship ${n} of your orders again.`);
+}
+
 export async function removeSuspendedSellerPlacedInstances(db, suspendedUserId) {
   const seller = await db.prepare('SELECT seller_id FROM sellers WHERE user_id = ?').bind(suspendedUserId).first();
   if (!seller) return { instancesRemoved: 0 };
@@ -669,6 +701,7 @@ export async function handleSuspendAccount(request, db) {
   // #2986: unconditional, unlike removedContent above -- see that
   // function's own comment for why.
   const { instancesRemoved } = await removeSuspendedSellerPlacedInstances(db, row.user_id);
+  await notifyBuyersOfSuspendedSellerOpenOrders(db, row.user_id); // #4823
   await invalidateFarPlacementCenters(farCenters);
 
   return json({
@@ -727,6 +760,7 @@ export async function handleUnsuspendAccount(request, db) {
     ? await restoreSuspendedSellerPlacedInstances(db, unsuspendedSeller.seller_id)
     : { instancesRestored: 0 };
   await invalidateFarPlacementsForUser(db, row.user_id); // #4147: what the suspension hid is back in the far view
+  await notifyBuyersOfReinstatedSellerOpenOrders(db, row.user_id); // #4823
 
   return json({ suspension: { suspensionId: suspension.suspension_id, userId: row.user_id, liftedAt }, instancesRestored });
 }

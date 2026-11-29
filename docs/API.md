@@ -1310,6 +1310,13 @@ notice). A pre-#1092 free-text builder with no linked `user_id` has no
 builder row to notify and is silently skipped — the same existing
 FK-swallow `fireNotification` already relies on elsewhere.
 
+**Buyers with an open order (#4823).** Each buyer with a paid, unshipped, unrefunded, physical order from the suspended
+seller gets one notice (one per buyer, however many orders): `The seller of "<product>" cannot ship it right now. We will
+tell you what happens next.` for one order, `The seller cannot ship <n> of your orders right now. ...` for several. It
+gives no reason and never says suspended. `POST /api/auth/unsuspend-account` sends the same buyers (orders still open)
+`The seller of "<product>" can ship it again.` Digital goods, shipped and refunded orders get nothing. What happens to
+the money is not decided here (refunds of open orders are #4823's second slice).
+
 An optional `"removeContent": true` in the request body (#2032) also
 removes every sign post and calendar event the suspended user themselves
 authored, across every landlet/instance — not just the one, if any, the
