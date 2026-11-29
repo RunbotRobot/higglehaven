@@ -57,6 +57,7 @@ import {
 } from '../main.js';
 import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
+import { shippingCostDisplay, shippingCostCentsFromInput } from './shippingCostSwitch.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -167,6 +168,8 @@ const uploadShippingDetailsEl = document.getElementById('upload-shipping-details
 const uploadShippingSummaryEl = document.getElementById('upload-shipping-summary');
 const uploadShippingZonesEl = document.getElementById('upload-shipping-zones');
 const uploadShippingBoxes = new Map();
+// #4812: a cost per zone, drawn only while the shipping-cost switch is on (src/catalog/shippingCostSwitch.js).
+const uploadShippingCostInputs = new Map();
 for (const zone of SHIPPING_ZONES) {
   const label = document.createElement('label');
   label.className = 'upload-shipping-zone';
@@ -176,6 +179,16 @@ for (const zone of SHIPPING_ZONES) {
   box.checked = zone.id === 'us';
   box.addEventListener('change', refreshUploadShippingSummary);
   label.append(box, document.createTextNode(zone.label));
+  if (shippingCostDisplay()) {
+    const cost = document.createElement('input');
+    cost.type = 'text';
+    cost.inputMode = 'decimal';
+    cost.className = 'upload-shipping-cost';
+    cost.placeholder = 'Shipping cost, $';
+    cost.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
+    label.append(cost);
+    uploadShippingCostInputs.set(zone.id, cost);
+  }
   uploadShippingZonesEl.appendChild(label);
   uploadShippingBoxes.set(zone.id, box);
 }
@@ -188,13 +201,23 @@ function refreshUploadShippingSummary() {
 }
 function resetUploadShipping() {
   for (const [id, box] of uploadShippingBoxes) box.checked = id === 'us';
+  for (const input of uploadShippingCostInputs.values()) input.value = '';
   uploadShippingDetailsEl.open = false;
   uploadShippingDetailsEl.hidden = false;
   refreshUploadShippingSummary();
 }
 // The refusal, on the step that holds the choice (null when fine): a physical product ships somewhere.
 function uploadShippingProblem() {
-  if (uploadDigitalGoodCheckbox.checked || chosenUploadShippingZones().length > 0) return null;
+  if (uploadDigitalGoodCheckbox.checked) return null;
+  for (const id of chosenUploadShippingZones()) {
+    const input = uploadShippingCostInputs.get(id);
+    if (input && Number.isNaN(shippingCostCentsFromInput(input.value))) {
+      uploadShippingDetailsEl.open = true;
+      input.focus();
+      return 'Enter the shipping cost as dollars, like 12.50, or leave it empty for none.';
+    }
+  }
+  if (chosenUploadShippingZones().length > 0) return null;
   uploadShippingDetailsEl.open = true;
   return 'Choose at least one place this ships to.';
 }
@@ -1270,6 +1293,13 @@ async function handleUploadDimensionsStep() {
       // #4601: all zones ticked is stored as nothing; an avatar or an animation is digital and has no shipping.
       const zones = chosenUploadShippingZones();
       if (zones.length < SHIPPING_ZONES.length) metadata.shippingZones = zones;
+      // #4812: only a zone that has a cost is stored (no entry is no cost), and only for a zone ticked.
+      const costs = {};
+      for (const id of zones) {
+        const cents = uploadShippingCostInputs.has(id) ? shippingCostCentsFromInput(uploadShippingCostInputs.get(id).value) : 0;
+        if (cents > 0) costs[id] = cents;
+      }
+      if (Object.keys(costs).length > 0) metadata.shippingZoneCosts = costs;
     }
     const template = await createCatalogTemplate({
       name,

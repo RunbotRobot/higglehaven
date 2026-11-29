@@ -1,0 +1,55 @@
+// #4812 (part of #4394): a cost per shipping zone in the upload wizard, drawn and stored only while the shipping-cost switch
+// (`?shipcost=separate`) is on. Off, the wizard has no cost field at all (covered by upload-shipping-zones.test.mjs).
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchPage, chooseIdentity, claimLandlet, finish, openAddProductLeaf } from './helpers.mjs';
+const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CRATE_MODEL_PATH = path.join(REPO_ROOT, 'public', 'models', 'crate.glb');
+const LABEL = 'Upload Costs Tester';
+const PRODUCT = 'Costed Crate';
+
+const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
+await page.goto(`${BASE_URL}/?shipcost=separate`, { waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
+await claimLandlet(page);
+await chooseIdentity(page, { mode: 'sell', label: LABEL, isNew: true });
+await page.waitForSelector('#seller-modal.visible', { timeout: 30000 });
+await page.waitForTimeout(300);
+
+await openAddProductLeaf(page);
+await page.waitForSelector('#upload-modal.visible', { timeout: 10000 });
+await page.fill('#upload-name', PRODUCT);
+await page.fill('#upload-price', '5');
+await page.click('#upload-shipping-summary');
+const costFields = await page.locator('#upload-shipping-zones .upload-shipping-cost').count();
+console.log('one cost field per zone while the switch is on (should be 8):', costFields);
+await page.setInputFiles('#upload-file-input', CRATE_MODEL_PATH);
+
+// Not an amount: refused on this step, naming the format.
+await page.locator('.upload-shipping-zone', { hasText: 'United States' }).first().locator('.upload-shipping-cost').fill('abc');
+await page.click('#upload-submit-btn');
+await page.waitForTimeout(500);
+const refusal = (await page.locator('#upload-status').textContent())?.trim();
+console.log('a non-amount is refused (should mention dollars):', refusal);
+
+await page.locator('.upload-shipping-zone', { hasText: 'United States' }).first().locator('.upload-shipping-cost').fill('4.50');
+await page.check('#upload-shipping-zones input[value="ca"]');
+await page.locator('.upload-shipping-zone', { hasText: 'Canada' }).locator('.upload-shipping-cost').fill('12');
+await page.click('#upload-submit-btn');
+await page.waitForFunction(() => !document.getElementById('upload-step-dimensions').hidden, null, { timeout: 45000 });
+await page.waitForTimeout(300);
+await page.click('#upload-submit-btn');
+await page.waitForFunction(() => !document.getElementById('upload-modal').classList.contains('visible'), null, { timeout: 45000 });
+await page.waitForTimeout(500);
+const { templates } = await page.evaluate(async () => (await fetch('/api/catalog?limit=100')).json());
+const stored = templates.find((t) => t.name === PRODUCT);
+console.log('stored costs (should be {"us":450,"ca":1200}):', JSON.stringify(stored?.metadata?.shippingZoneCosts));
+
+const pass = costFields === 8 && /dollars/.test(refusal ?? '')
+  && JSON.stringify(stored?.metadata?.shippingZoneCosts) === '{"us":450,"ca":1200}'
+  && JSON.stringify(stored?.metadata?.shippingZones) === '["us","ca"]'
+  && errors.length === 0;
+await finish(browser, { pass, label: '#4812: the upload wizard stores a shipping cost per ticked zone behind the switch', errors });
