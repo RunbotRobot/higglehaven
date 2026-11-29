@@ -5001,6 +5001,7 @@
       /* #3589: the Edit/More/Reviews/Sales links are tap targets, so they are 44px tall (the
          padding is invisible, the underline stays on the words) and read in full ink: ink at 60%
          on the expanded row's green is about 4.0, under the 4.5 floor. */
+      .seller-extensibility-toggle[hidden] { display: none; } /* #4804: display below outranks [hidden], so Edit shipping stayed drawn on a digital good */
       .seller-extensibility-toggle {
         align-self: flex-start;
         display: inline-flex;

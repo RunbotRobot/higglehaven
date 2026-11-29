@@ -75,7 +75,8 @@ const digitalGoodRowText = await digitalRow().locator('.seller-row-digital-good'
 console.log('digital-good row text right after upload (should mention "Digital good" and "gift"):', digitalGoodRowText);
 
 // #4601: a digital good has no shipping settings at all.
-const shippingHiddenForDigital = await digitalRow().locator('.seller-domestic-only-toggle').evaluate((el) => el.hidden);
+// #4804: the property alone passed while display:inline-flex kept the toggle drawn, so check what is drawn too.
+const shippingHiddenForDigital = await digitalRow().locator('.seller-domestic-only-toggle').evaluate((el) => el.hidden && getComputedStyle(el).display === 'none');
 console.log('a digital good row has no shipping control (should be true):', shippingHiddenForDigital);
 
 // Persisted server-side as the raw key, not the display text.

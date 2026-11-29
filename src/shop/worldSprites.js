@@ -52,6 +52,7 @@
 // (#2565) -- imported from there instead now; a circular import with that
 // module (which itself imports several things back from this one), same
 // shape every other extracted leaf here already uses.
+import { digitalNoticeText } from './digitalNotice.js';
 import { loadWhileInScene } from './loadWhileInScene.js';
 import { SHIPPING_ZONE_IDS, shippingNote, shippingZonesOf } from '../../shared/shipping-zones.js';
 import * as THREE from 'three';
@@ -520,8 +521,9 @@ export function productInfoParts(template) {
   // The "clear higglehaven-controlled disclaimer" digital goods require
   // (docs/SPEC.md §4) — shown to the shopper right where they'd otherwise
   // assume every placed item is a physical one.
-  const disclaimerKey = metadata?.digitalGoodDisclaimer;
-  if (disclaimerKey) notes.push(DIGITAL_GOOD_DISCLAIMER_TEXT[disclaimerKey]);
+  // #4803: an avatar or an animation carries the notice for its category when the seller chose none.
+  const digitalNotice = digitalNoticeText(template, DIGITAL_GOOD_DISCLAIMER_TEXT);
+  if (digitalNotice) notes.push(digitalNotice);
   // docs/SPEC.md §5's shipping disclosure ("ships to United States only")
   // — same tap-to-inspect treatment as the digital-goods disclaimer above,
   // shown right where a shopper would otherwise assume every item ships
