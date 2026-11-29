@@ -71,6 +71,9 @@ await rowOf('rated').getByLabel('Product rating').selectOption('5');
 await rowOf('rated').getByRole('button', { name: 'Save product rating' }).click();
 await page.waitForFunction(() => document.querySelector('[data-purchase-id="rated"] .my-purchase-product-rating .my-purchase-feedback-summary')?.textContent.includes('★★★★★'), null, { timeout: 5000 });
 await rowOf('rated').getByRole('button', { name: 'Delete product rating' }).click();
+// #4758: deleting asks first, in the in-app modal.
+await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
+await page.click('#confirm-modal-confirm-btn');
 await rowOf('rated').getByRole('button', { name: 'Rate this product' }).waitFor({ timeout: 5000 });
 
 check(calls.join(',') === 'POST open for open,PATCH rated,DELETE rated', `calls: ${calls.join(',')}`);
