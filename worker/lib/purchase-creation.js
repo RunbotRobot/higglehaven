@@ -354,7 +354,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
     // gap here between reading template and writing the purchase — template
     // is already fresh in this same request, so deriving isAvatarCategory
     // from it directly (rather than a locked-in snapshot) is correct here.
-    simulatedPaymentIntentId, false, buyerBuilder.builder_id, template.category === 'avatar',
+    simulatedPaymentIntentId, isDigitalGoodTemplate(template), buyerBuilder.builder_id, template.category === 'avatar', // #4739: the same digital-good rule as the card path
     // #877: the client already mints and sends this (see purchaseInstance
     // in src/api.js) for the real-money path's own idempotency needs —
     // was silently never threaded through to this simulated path's write.
