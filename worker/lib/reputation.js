@@ -286,7 +286,7 @@ export async function handleProductReviews(request, db, route) {
       `).bind(template.seller_id).first();
       if (owner) {
         await fireNotification(db, owner.builder_id,
-          `"${authorLabel}" left a ${rating}-star review on "${template.name}".`);
+          `"${authorLabel}" left a ${rating}-star review on "${template.name}".`, null, 'products'); // #4756: a tap opens My products, where reviews are read
       }
     }
     const row = await db.prepare('SELECT * FROM product_reviews WHERE review_id = ?').bind(reviewId).first();
@@ -1063,7 +1063,7 @@ export async function handleSellerFeedbackCreate(request, env, purchaseId) {
   `).bind(purchase.seller_id).first();
   if (owner) {
     await fireNotification(db, owner.builder_id,
-      `"${authorLabel}" left ${rating}-star feedback on a purchase from you.`);
+      `"${authorLabel}" left ${rating}-star feedback on a purchase from you.`, null, 'products'); // #4756: a tap opens My products, where feedback is read
   }
   const row = await db.prepare(`${SELLER_FEEDBACK_SELECT_WITH_BUYER} WHERE f.feedback_id = ?`).bind(feedbackId).first();
   // #2429: same re-SELECT race #2364 fixed for this resource's PATCH
