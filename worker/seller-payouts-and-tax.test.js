@@ -170,6 +170,7 @@ describe('Seller payouts (#454)', () => {
     expect(heldSummary.body.availableCents).toBe(0);
     expect(heldSummary.body.heldCents).toBe(4900);
     expect(heldSummary.body.nextEligibleAt).toBeNull(); // not shipped yet — no countdown started
+    expect(heldSummary.body.holdDays).toBe(7); // #4745: the Payouts leaf reads the hold length from here
 
     const unauthenticated = await api(`/purchases/${purchaseId}/mark-shipped`, { method: 'POST' });
     expect(unauthenticated.response.status).toBe(401);

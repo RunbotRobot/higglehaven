@@ -567,6 +567,7 @@ async function sellerPayoutSummaryJson(env, db, sessionSeller) {
     ...stripeAccountStatusJson(env, sessionSeller),
     availableCents,
     heldCents,
+    holdDays: PHYSICAL_GOOD_HOLD_DAYS, // #4745: so the Payouts leaf can say when held money is released, from the one constant
     nextEligibleAt: nextEligibleAt === null ? null : new Date(nextEligibleAt).toISOString(),
   };
 }
