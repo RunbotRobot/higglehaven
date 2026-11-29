@@ -70,6 +70,8 @@ import {
   fetchFriendVoiceChannels,
 } from '../api.js';
 import { dateTimeText } from '../dateText.js';
+import { camera } from '../world/scene.js';
+import { friendWhereWords } from './friendWhere.js';
 
 // Builder-facing notifications (see migrations/0038_notifications.sql) —
 // currently only ever produced by a seller changing a placed product's
@@ -734,10 +736,24 @@ export async function refreshDmBadge() {
 // need its own renderer/camera the way the claim flyover does (a full
 // WebGL scene, not something to spin up just for a small modal list) —
 // this ships the underlying "where do my friends live" data first.
+// #4794: where the person is and which way they face, from the camera (the same point Nearby measures from). Not in Sell, whose
+// showroom is not a real place on the map.
+function myPlace() {
+  if (currentMode === 'sell' || !camera) return null;
+  const e = camera.matrixWorld.elements;
+  return { me: { x: camera.position.x, y: camera.position.y }, forward: { x: -e[8], y: -e[9] } };
+}
+
+function friendWhere(friendship) {
+  const place = myPlace();
+  return place ? friendWhereWords(place.me, place.forward, friendship.otherLandlet.center) : '';
+}
+
 function friendLocationText(friendship) {
   if (!friendship.otherLandlet) return "Hasn't claimed a lándlet yet";
-  const { name, center } = friendship.otherLandlet;
-  return `${name} (${center.x.toFixed(0)}, ${center.y.toFixed(0)})`;
+  // #4794: how far and which way from here, in Nearby's words, in place of the lándlet's raw (x, y) in metres.
+  const where = friendWhere(friendship);
+  return where ? `${friendship.otherLandlet.name} · ${where}` : friendship.otherLandlet.name;
 }
 
 function friendLabelByBuilderId(otherBuilderId, accepted) {
@@ -1145,6 +1161,7 @@ async function drawFriendsMap() {
   // longer located.
   friendsMapCanvas.getContext('2d').clearRect(0, 0, friendsMapCanvas.width, friendsMapCanvas.height);
   window.__friendsMapPoints = [];
+  window.__friendsMapMe = null; // #4794: the person's own mark goes with the rest of a cleared map
   if (located.length === 0) return;
 
   // Matches the canvas's own CSS size (width: 100%, aspect-ratio: 1) in
@@ -1182,6 +1199,28 @@ async function drawFriendsMap() {
   // canvas pixel content isn't otherwise inspectable from an e2e test
   // without reading back raw ImageData.
   window.__friendsMapPoints = [];
+  // #4794: a mark for the person themselves, so a friend's dot is somewhere relative to them.
+  const place = myPlace();
+  if (place) {
+    const mine = worldToCanvas(place.me.x, place.me.y);
+    ctx.fillStyle = '#4c9a2a';
+    ctx.beginPath();
+    ctx.arc(mine.x, mine.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = labelColor;
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('You', mine.x, mine.y + 20);
+    window.__friendsMapMe = { x: mine.x, y: mine.y };
+  } else {
+    window.__friendsMapMe = null;
+  }
+  // The canvas is a picture, so a screen reader hears the same thing as text.
+  friendsMapCanvas.setAttribute('role', 'img');
+  friendsMapCanvas.setAttribute('aria-label', 'Friends map. ' + located.map((f) => `${f.otherLabel ?? 'A friend'}: ${friendLocationText(f)}`).join('. '));
   for (const friendship of located) {
     const { x, y } = worldToCanvas(friendship.otherLandlet.center.x, friendship.otherLandlet.center.y);
     ctx.fillStyle = '#2f7de1';

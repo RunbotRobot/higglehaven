@@ -74,6 +74,12 @@ const emptyMessageHidden = await alicePage.locator('#friends-map-empty').isHidde
 console.log('"no friends located" message hidden once a point exists (should be true):', emptyMessageHidden);
 
 const bobPoints = points.filter((p) => p.builderId === bobBuilder.builderId);
+// #4794: the person's own mark is on the map, and a screen reader hears each friend with how far they are (the dot itself is a
+// picture): "Friends map. <name>: <lándlet> · 12 m, ahead".
+const me = await alicePage.evaluate(() => window.__friendsMapMe);
+console.log('Alice\'s own mark is on the map (should be numbers):', me);
+const mapLabel = await alicePage.getAttribute('#friends-map-canvas', 'aria-label');
+console.log('the map is described in words with a distance (should name Bob and read "<n> m" or "Here"):', mapLabel);
 
 await alicePage.click('#friends-map-close-btn');
 await alicePage.waitForSelector('#friends-modal.visible', { timeout: 5000 });
@@ -124,9 +130,12 @@ const pass =
   bobPoints[0].label === BOB &&
   typeof bobPoints[0].x === 'number' && typeof bobPoints[0].y === 'number' &&
   emptyMessageHidden &&
+  me && typeof me.x === 'number' && typeof me.y === 'number' &&
+  typeof mapLabel === 'string' && mapLabel.includes(BOB) && /(\d+(\.\d)? (m|km)|Here)/.test(mapLabel) &&
   mapHiddenAfterClose &&
   (removed.status === 200 || removed.status === 204) &&
   pointsAfterRemoval.length === 0 &&
+  (await alicePage.evaluate(() => window.__friendsMapMe)) === null &&
   emptyMessageShownAfterRemoval &&
   bobOldPixelCleared &&
   errors.length === 0;
