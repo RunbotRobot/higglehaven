@@ -522,10 +522,21 @@ export function unpaidProceedsBlockMessage(subject) {
 // a real refunded_amount_cents, so this branch shouldn't be reachable with
 // a non-zero one in practice) -- a 0/0 division would otherwise be NaN.
 export function purchaseSellerShareCents(purchase) {
+  // #4812: shipping the buyer paid goes to the seller whole (no commission on it) and is kept unless the order is refunded
+  // in full, when it goes back to the buyer with the goods.
+  const shippingCents = (purchase.refunded_amount_cents || 0) >= purchase.total_cents && purchase.total_cents > 0 ? 0 : (purchase.shipping_cents || 0);
   const grossShareCents = purchase.total_cents - purchase.commission_cents;
-  if (!purchase.refunded_amount_cents || purchase.total_cents <= 0) return grossShareCents;
-  return Math.round((grossShareCents * (purchase.total_cents - purchase.refunded_amount_cents)) / purchase.total_cents);
+  if (!purchase.refunded_amount_cents || purchase.total_cents <= 0) return grossShareCents + shippingCents;
+  return Math.round((grossShareCents * (purchase.total_cents - purchase.refunded_amount_cents)) / purchase.total_cents) + shippingCents;
 }
+
+// #4812: what a purchase counts for toward the seller's yearly gross (1099-K): the card money collected for it, goods and
+// shipping, less what was refunded (shipping goes back only with a full refund).
+export function purchaseGrossCents(purchase) {
+  const refunded = purchase.refunded_amount_cents || 0;
+  return purchase.total_cents - refunded + (refunded >= purchase.total_cents && purchase.total_cents > 0 ? 0 : (purchase.shipping_cents || 0));
+}
+const GROSS_SQL = (a = '') => `(${a}total_cents - ${a}refunded_amount_cents + CASE WHEN ${a}refunded_amount_cents >= ${a}total_cents THEN 0 ELSE ${a}shipping_cents END)`;
 
 function isPurchaseEligibleForPayout(purchase) {
   if (!purchase.payment_intent_id) return false; // simulated — no real Stripe balance to release
@@ -638,7 +649,7 @@ export function selectPurchasesForPayout(eligible, { payoutCapCents, taxBudgetCe
     // aware reduction annualGrossIncome/generateTax1099Drafts use, or this
     // budget check would wrongly reserve headroom for income that was
     // already (partially) given back.
-    const grossCents = purchase.total_cents - (purchase.refunded_amount_cents || 0);
+    const grossCents = purchaseGrossCents(purchase);
     const countsTowardTaxYear = purchase.created_at >= yearStart && purchase.created_at < yearEnd;
     if (countsTowardTaxYear && grossIncludedCents + grossCents > taxBudgetCents) {
       skippedForTax = true;
@@ -802,7 +813,7 @@ export async function handleSellerPayouts(request, env, db) {
     const yearEnd = `${taxYear + 1}-01-01T00:00:00.000Z`;
     const eligibleGrossCents = eligible
       .filter((p) => p.created_at >= yearStart && p.created_at < yearEnd)
-      .reduce((sum, p) => sum + p.total_cents, 0);
+      .reduce((sum, p) => sum + purchaseGrossCents({ ...p, refunded_amount_cents: 0 }), 0);
     const otherEarnedCents = grossIncome.totalCents - eligibleGrossCents;
     const taxBudgetCents = hasTaxPaperworkOnFile
       ? Infinity
@@ -976,7 +987,7 @@ async function annualGrossIncome(db, { builderId, sellerId }, year) {
       // refunded purchase entirely (unchanged), this only matters for one
       // still mid-way through a partial refund.
       ? db.prepare(`
-          SELECT COALESCE(SUM(total_cents - refunded_amount_cents), 0) AS total FROM purchases
+          SELECT COALESCE(SUM(${GROSS_SQL()}), 0) AS total FROM purchases
           WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND (refunded_at IS NULL OR platform_refund_cents IS NOT NULL)
             AND created_at >= ? AND created_at < ?
         `).bind(sellerId, yearStart, yearEnd).first()
@@ -1051,7 +1062,7 @@ async function generateTax1099Drafts(db, year) {
     db.prepare(`
       -- #835: p.seller_user_id survives the seller row being deleted; the
       -- sellers join only covers rows written before that column existed.
-      SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(p.total_cents - p.refunded_amount_cents) AS total
+      SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(${GROSS_SQL('p.')}) AS total
       FROM purchases p LEFT JOIN sellers s ON s.seller_id = p.seller_id
       WHERE COALESCE(p.seller_user_id, s.user_id) IS NOT NULL AND p.payment_intent_id IS NOT NULL AND (p.refunded_at IS NULL OR p.platform_refund_cents IS NOT NULL)
         AND p.created_at >= ? AND p.created_at < ?
@@ -1104,7 +1115,7 @@ async function pruneStaleTax1099Drafts(db, year, yearStart, yearEnd) {
     db.prepare(`
       SELECT f.form_id FROM tax_1099_forms f
       LEFT JOIN (
-        SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(p.total_cents - p.refunded_amount_cents) AS total
+        SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(${GROSS_SQL('p.')}) AS total
         FROM purchases p LEFT JOIN sellers s ON s.seller_id = p.seller_id
         WHERE COALESCE(p.seller_user_id, s.user_id) IS NOT NULL AND p.payment_intent_id IS NOT NULL AND (p.refunded_at IS NULL OR p.platform_refund_cents IS NOT NULL)
           AND p.created_at >= ? AND p.created_at < ?

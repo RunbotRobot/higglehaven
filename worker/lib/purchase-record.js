@@ -25,6 +25,8 @@ export async function purchaseProductName(db, purchase) {
 // (see purchase-lifecycle.js) keeps 1% back so a refund can never reverse a cashed-out commission in full, so
 // the figure shown to the seller has to be this one, from one definition, not the order's total.
 export const REFUND_PAYOUT_RATE = 0.99;
-export function refundAmountCents(totalCents) {
-  return Math.round(totalCents * REFUND_PAYOUT_RATE);
+// #4812: shipping the buyer paid on top of the goods is sent back whole (the 1% kept back protects the commission, and
+// shipping carries none), so the refund is 99% of the goods plus all of the shipping.
+export function refundAmountCents(totalCents, shippingCents = 0) {
+  return Math.round(totalCents * REFUND_PAYOUT_RATE) + (shippingCents || 0);
 }
