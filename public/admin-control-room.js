@@ -293,6 +293,7 @@
     'direct-message-report': 'Direct message report',
     'sign-post-report': 'Sign-post report',
     'product-review-report': 'Review report',
+    'bundle-report': 'Bundle report',
   };
 
   function kindBadge(task) {

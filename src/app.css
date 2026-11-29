@@ -3099,6 +3099,15 @@
         font-size: var(--text-md);
         line-height: 1;
       }
+      /* #4769: Report on another builder's shared bundle, a quiet text button like the sign-note one. */
+      .bundle-tile-report {
+        flex-shrink: 0;
+        border: none;
+        background: none;
+        color: var(--pill-text);
+        text-decoration: underline;
+        font: var(--text-xs)/var(--leading-tight) var(--font-sans);
+      }
       /* #3942: the Tools leaf's toggles, Paste and Removed items (#4201) are quiet buttons; a toggle that is on fills green. */
       #toggle-multiselect,
       #toggle-measure,

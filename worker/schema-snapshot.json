@@ -227,6 +227,13 @@
       "user_id": "TEXT|0||0",
       "video_generation_credits": "INTEGER|1|0|0"
     },
+    "bundle_reports": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0"
+    },
     "bundles": {
       "builder_id": "TEXT|1||0",
       "bundle_id": "TEXT|0||1",
@@ -1136,6 +1143,14 @@
     "index:idx_builders_user_id": {
       "tbl": "builders",
       "sql": "CREATE UNIQUE INDEX idx_builders_user_id ON builders(user_id) WHERE user_id IS NOT NULL"
+    },
+    "index:idx_bundle_reports_pair": {
+      "tbl": "bundle_reports",
+      "sql": "CREATE UNIQUE INDEX idx_bundle_reports_pair ON bundle_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_bundle_reports_reported_user": {
+      "tbl": "bundle_reports",
+      "sql": "CREATE INDEX idx_bundle_reports_reported_user ON bundle_reports(reported_user_id, created_at)"
     },
     "index:idx_bundles_builder_created": {
       "tbl": "bundles",
