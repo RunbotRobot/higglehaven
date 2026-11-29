@@ -78,7 +78,7 @@
         <td>${escapeHtml(l.templateId)}</td>
         <td>${escapeHtml(l.sellerId)}</td>
         <td>${l.pendingCount}</td>
-        <td>${escapeHtml(l.lastFlaggedAt)}</td>
+        <td>${escapeHtml(window.hhDateTime(l.lastFlaggedAt) || '—')}</td>
         <td>
           <button class="danger action-approve">Approve (remove)</button>
           <button class="secondary action-reject">Reject</button>
@@ -133,7 +133,7 @@
       return;
     }
     rbTableWrap.innerHTML = '<table><thead><tr><th>Listing</th><th>Seller id</th><th>Approved</th><th>Orders to repay</th><th>Action</th></tr></thead><tbody>'
-      + listings.map((l) => `<tr data-template-id="${escapeHtml(l.templateId)}"><td>${escapeHtml(l.templateName)}<br><small>${escapeHtml(l.templateId)}</small></td><td>${escapeHtml(l.sellerId)}</td><td>${escapeHtml(l.resolvedAt)}</td><td>${l.openOrders}</td><td><button class="danger action-refund-buyers">Refund buyers…</button></td></tr>`).join('')
+      + listings.map((l) => `<tr data-template-id="${escapeHtml(l.templateId)}"><td>${escapeHtml(l.templateName)}<br><small>${escapeHtml(l.templateId)}</small></td><td>${escapeHtml(l.sellerId)}</td><td>${escapeHtml(window.hhDateTime(l.resolvedAt) || '—')}</td><td>${l.openOrders}</td><td><button class="danger action-refund-buyers">Refund buyers…</button></td></tr>`).join('')
       + '</tbody></table>';
     rbTableWrap.querySelectorAll('tr[data-template-id]').forEach((row) => {
       row.querySelector('.action-refund-buyers').addEventListener('click', () => openRefundBuyers(row.dataset.templateId));
@@ -288,7 +288,7 @@
     }
     const rows = flags.map((f) => `
       <tr data-flag-id="${escapeHtml(f.flagId)}">
-        <td>${escapeHtml(f.createdAt)}</td>
+        <td>${escapeHtml(window.hhDateTime(f.createdAt) || '—')}</td>
         <td>${escapeHtml(f.purchaseId)}</td>
         <td>${escapeHtml(f.templateId)}</td>
         <td>${escapeHtml(f.buyerBuilderId)}</td>

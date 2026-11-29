@@ -152,7 +152,7 @@
       <tr>
         <td>${escapeHtml(admin.email)}</td>
         <td>${escapeHtml(admin.username || '—')}</td>
-        <td>${escapeHtml(admin.adminGrantedAt || admin.createdAt)}</td>
+        <td>${escapeHtml(window.hhDateTime(admin.adminGrantedAt || admin.createdAt) || '—')}</td>
         <td><button class="secondary revoke-btn" data-email="${escapeHtml(admin.email)}">Revoke</button></td>
       </tr>
     `).join('');
@@ -564,7 +564,7 @@
         <td>${escapeHtml(candidate.landClass)}</td>
         <td>${escapeHtml(candidate.landType)}</td>
         <td>${escapeHtml(candidate.ringId || '—')}</td>
-        <td>${escapeHtml(candidate.materializedAt || '—')}</td>
+        <td>${escapeHtml(window.hhDateTime(candidate.materializedAt) || '—')}</td>
         <td>
           <button class="secondary candidate-edit-btn" data-id="${escapeHtml(candidate.landletId)}">Edit</button>
           <button class="secondary candidate-delete-btn" data-id="${escapeHtml(candidate.landletId)}">Delete</button>

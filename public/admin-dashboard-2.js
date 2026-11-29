@@ -84,7 +84,7 @@
       btn.addEventListener('click', () => setReviewed(btn.dataset.id, btn.dataset.reviewed !== '1'));
     });
     tableWrap.querySelectorAll('.delete-btn').forEach((btn) => {
-      btn.addEventListener('click', () => deleteEntry(btn.dataset.id));
+      btn.addEventListener('click', () => deleteEntry(btn.dataset.id, entries.find((e) => e.id === btn.dataset.id)));
     });
   }
 
@@ -146,8 +146,10 @@
     loadEntries();
   }
 
-  async function deleteEntry(id) {
-    if (!(await window.adminConfirm({ title: 'Delete entry', message: 'Delete this entry?', confirmLabel: 'Delete' }))) return;
+  async function deleteEntry(id, entry) {
+    // #4757: the dialog names what goes (its jurisdiction and title), so a mis-tap on the wrong row is seen before it is confirmed.
+    const named = entry ? (entry.countryCode + (entry.stateCode ? '-' + entry.stateCode : '') + ' "' + entry.title + '"') : 'this entry';
+    if (!(await window.adminConfirm({ title: 'Delete entry', message: 'Delete the tax education entry ' + named + '? This cannot be undone.', confirmLabel: 'Delete' }))) return;
     clearError();
     try {
       await apiFetch('/api/tax-education/' + encodeURIComponent(id), { method: 'DELETE' });
