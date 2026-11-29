@@ -37,10 +37,23 @@ await buttons.nth(0).click();
 await page.waitForFunction(() => window.__reports.length === 2, null, { timeout: 5000 });
 const labels = await page.$$eval('#note-modal-others button', (bs) => bs.map((b) => `${b.textContent}:${b.disabled}`));
 await page.click('#note-modal-cancel-btn');
+// #4768: the calendar's own wording for the same list.
+await page.evaluate(() => {
+  window.__openTextNoteModal({
+    title: 'Add an event', othersLabel: 'Other events on this calendar', reportNoun: 'event',
+    others: [{ postId: 'e1', label: 'Fern', text: 'Market' }], onReport: async () => {}, onSubmit: async () => {},
+  });
+});
+await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
+const calendarWords = await page.evaluate(() => [
+  document.getElementById('note-modal-others').getAttribute('aria-label'),
+  document.querySelector('#note-modal-others button').getAttribute('aria-label'),
+]);
+await page.click('#note-modal-cancel-btn');
 await page.evaluate(() => { window.__openTextNoteModal({ title: 'Leave a note on this sign', onSubmit: async () => {} }); });
 await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
 const hiddenWithout = await page.$eval('#note-modal-others', (el) => el.hidden);
-console.log({ shown, retryEnabled, labels, hiddenWithout });
-const pass = shown.length === 2 && shown[0].startsWith('Fern: Hello there') && retryEnabled &&
+console.log({ calendarWords, shown, retryEnabled, labels, hiddenWithout });
+const pass = calendarWords[0] === 'Other events on this calendar' && calendarWords[1] === 'Report the event by Fern' && shown.length === 2 && shown[0].startsWith('Fern: Hello there') && retryEnabled &&
   labels.every((l) => l === 'Reported:true') && hiddenWithout && errors.length === 0;
 await finish(browser, { pass, label: '#4722: other notes on a sign can be reported from the note modal', errors });
