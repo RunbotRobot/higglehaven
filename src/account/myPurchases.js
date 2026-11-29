@@ -13,6 +13,25 @@ import { formatCents as money } from '../../shared/money.js'; // #4681
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
+// #4772: a rating is a choice with consequences for the seller and the next shopper, so a new one starts with nothing
+// chosen and Save refuses until it is; an existing rating being edited keeps its own value.
+const RATING_CHOICE_NEEDED = 'Choose a rating.';
+function fillRatingOptions(select, existingRating) {
+  if (existingRating == null) {
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'Choose a rating';
+    select.appendChild(none);
+  }
+  for (let n = 5; n >= 1; n -= 1) {
+    const option = document.createElement('option');
+    option.value = String(n);
+    option.textContent = `${n} ${n === 1 ? 'star' : 'stars'}`;
+    select.appendChild(option);
+  }
+  select.value = existingRating == null ? '' : String(existingRating);
+}
+
 export function basketHeadText(purchases) {
   const count = purchases.length;
   const total = purchases.reduce((sum, p) => sum + (p.totalCents || 0), 0);
@@ -161,13 +180,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     const select = document.createElement('select');
     select.name = 'rating';
     select.setAttribute('aria-label', 'Rating');
-    for (let n = 5; n >= 1; n -= 1) {
-      const option = document.createElement('option');
-      option.value = String(n);
-      option.textContent = `${n} ${n === 1 ? 'star' : 'stars'}`;
-      select.appendChild(option);
-    }
-    select.value = String(purchase.feedback ? purchase.feedback.rating : 5);
+    fillRatingOptions(select, purchase.feedback ? purchase.feedback.rating : null);
     label.appendChild(select);
     const text = document.createElement('textarea');
     text.name = 'text';
@@ -187,6 +200,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       status.textContent = '';
+      if (!select.value) { status.textContent = RATING_CHOICE_NEEDED; return; } // #4772
       save.disabled = true;
       const input = { rating: Number(select.value), text: text.value.trim() };
       try {
@@ -260,13 +274,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     const select = document.createElement('select');
     select.name = 'rating';
     select.setAttribute('aria-label', 'Product rating');
-    for (let n = 5; n >= 1; n -= 1) {
-      const option = document.createElement('option');
-      option.value = String(n);
-      option.textContent = `${n} ${n === 1 ? 'star' : 'stars'}`;
-      select.appendChild(option);
-    }
-    select.value = String(purchase.productReview ? purchase.productReview.rating : 5);
+    fillRatingOptions(select, purchase.productReview ? purchase.productReview.rating : null);
     label.appendChild(select);
     const text = document.createElement('textarea');
     text.name = 'text';
@@ -286,6 +294,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       productStatus.textContent = '';
+      if (!select.value) { productStatus.textContent = RATING_CHOICE_NEEDED; return; } // #4772
       save.disabled = true;
       const input = { rating: Number(select.value), text: text.value.trim() };
       try {

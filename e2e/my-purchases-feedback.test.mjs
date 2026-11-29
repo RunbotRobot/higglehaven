@@ -63,6 +63,10 @@ check((await rowOf('refunded').locator('.my-purchase-action').count()) === 0, 'r
 
 // Leave feedback.
 await rowOf('open').getByRole('button', { name: 'Rate this seller' }).click();
+// #4772: a new rating starts with nothing chosen, and Save says so instead of posting a 5.
+check((await rowOf('open').getByLabel('Rating').inputValue()) === '', 'a new seller rating starts with nothing chosen');
+await rowOf('open').getByRole('button', { name: 'Save feedback' }).click();
+check((await rowOf('open').getByText('Choose a rating.').count()) === 1, 'Save with no rating asks for one');
 await rowOf('open').getByLabel('Rating').selectOption('4');
 await rowOf('open').getByLabel('Comment').fill('Great');
 await rowOf('open').getByRole('button', { name: 'Save feedback' }).click();

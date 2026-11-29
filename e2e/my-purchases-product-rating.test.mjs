@@ -57,6 +57,10 @@ check((await rowOf('rated').locator('.my-purchase-product-rating .my-purchase-fe
 
 // Rate it: the rating is recorded against this very order.
 await rowOf('open').getByRole('button', { name: 'Rate this product' }).click();
+// #4772: a new rating starts with nothing chosen, and Save says so instead of posting a 5.
+check((await rowOf('open').getByLabel('Product rating').inputValue()) === '', 'a new product rating starts with nothing chosen');
+await rowOf('open').getByRole('button', { name: 'Save product rating' }).click();
+check((await rowOf('open').getByText('Choose a rating.').count()) === 1, 'Save with no rating asks for one');
 await rowOf('open').getByLabel('Product rating').selectOption('4');
 await rowOf('open').getByLabel('Product comment').fill('Sturdy');
 await rowOf('open').getByRole('button', { name: 'Save product rating' }).click();
