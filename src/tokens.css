@@ -96,13 +96,15 @@
      platform's own sans-serif, as the app always has. */
   --font-sans: sans-serif;
   --font-mono: monospace;
-  --text-2xs: 11px;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --text-2xl: 20px;
+  /* #4815: in rem, so the browser's own text size reaches every line. At the default 16px they are the same 11 to 20px
+     they always were. */
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.25rem;
   --leading-none: 1;
   --leading-tight: 1.3;
   --leading-normal: 1.4;
