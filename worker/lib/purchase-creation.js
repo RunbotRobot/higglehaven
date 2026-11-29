@@ -384,6 +384,12 @@ export async function handleInstancePurchase(request, env, instanceId) {
 // seller whole: no commission, no platform share, no builder share (the owner's rule on whether the platform takes a share of
 // shipping is not made, #4603, so the default is none and it is one line to change here). Nothing passes `shipping` yet, and
 // `enabled` is false until the switch is turned on, so a stored cost can never be charged before the display exists.
+// #4812: the one server switch for charging a stored shipping cost. Off (the default), a cost a seller stored is never charged;
+// it is turned on only after the shipping display exists and refunds and payouts carry shipping (slices 3c and 4).
+export function shippingCostsEnabled(env) {
+  return env?.SHIPPING_COSTS_ENABLED === 'true';
+}
+
 export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing
@@ -467,7 +473,8 @@ function purchaseIdempotencyKey(instanceId, buyerBuilderId, rawKey) {
 }
 
 async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null) {
-  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel);
+  // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
+  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country });
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has
@@ -494,7 +501,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // #4459: nothing has been charged when creating the payment fails, so the buyer is told so in plain words (the
   // provider's own sentence stays in the log, never on the screen).
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
-    amount: amounts.totalCents,
+    amount: amounts.chargeCents, // goods plus shipping; the platform's fee is on the goods alone, so shipping reaches the seller whole
     currency: 'usd',
     application_fee_amount: amounts.commissionCents,
     transfer_data: { destination: seller.stripe_account_id },
@@ -507,6 +514,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       buyerLabel: amounts.buyerLabel || '',
       unitPriceCents: String(amounts.unitPriceCents),
       totalCents: String(amounts.totalCents),
+      shippingCents: String(amounts.shippingCents), // #4812
       commissionCents: String(amounts.commissionCents),
       builderShareCents: String(amounts.builderShareCents),
       platformShareCents: String(amounts.platformShareCents),
@@ -669,6 +677,7 @@ async function writeFinalizedPurchase(env, paymentIntent) {
     commissionCents: Number(meta.commissionCents),
     builderShareCents: Number(meta.builderShareCents),
     platformShareCents: Number(meta.platformShareCents),
+    shippingCents: Number(meta.shippingCents) || 0, // #4812: locked in at checkout, absent on an older payment
   };
   const isDigitalGood = meta.isDigitalGood === 'true';
   const buyerBuilderId = meta.buyerBuilderId || null;
@@ -877,7 +886,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -893,13 +902,15 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         -- #4599: the address this order was bought for, its own copy.
         ?,
         -- #4614: the basket order and line this charge belonged to (NULL outside a basket).
-        ?, ?)
+        ?, ?,
+        -- #4812: what the buyer paid for shipping, apart from total_cents (the goods).
+        ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, sellerId, buyerBuilderStillExists ? meta.buyerBuilderId : null,
       meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
-      basket?.basketOrderId ?? null, basket?.lineNo ?? null),
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- commissionCreditClaimStatement's own live subquery
@@ -1139,7 +1150,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1155,13 +1166,15 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         -- #4599: the address this order was bought for, its own copy.
         ?,
         -- #4614: the basket order and line this purchase came from (NULL outside a basket).
-        ?, ?)
+        ?, ?,
+        -- #4812: what the buyer paid for shipping, apart from total_cents (the goods).
+        ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, template.seller_id, buyerBuilderStillExists ? buyerBuilderId : null,
       template.template_id, template.template_id, template.seller_id, shippingAddressJson,
-      basket?.basketOrderId ?? null, basket?.lineNo ?? null),
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
@@ -1443,6 +1456,7 @@ export function purchaseFromRow(row) {
     unitPriceCents: row.unit_price_cents,
     quantity: row.quantity,
     totalCents: row.total_cents,
+    shippingCents: row.shipping_cents ?? 0, // #4812: the shipping paid on top of totalCents
     commissionCents: row.commission_cents,
     builderShareCents: row.builder_share_cents,
     platformShareCents: row.platform_share_cents,
