@@ -62,7 +62,16 @@ const { templates } = (await fetchJson('/api/catalog?limit=100')).body;
 const created = templates.find((t) => t.name === PRODUCT_NAME);
 console.log('uploaded product has animation category (should be true):', created?.category === 'animation');
 
+// #4746: My products says what kind it is; the row of an animation reads "Animation" under its price, and it is
+// visible (hidden only for the ordinary product).
+const kindRow = page.locator('.seller-row', { hasText: PRODUCT_NAME }).locator('.seller-row-kind');
+const kindText = ((await kindRow.textContent().catch(() => '')) || '').trim();
+const kindShown = await kindRow.isVisible().catch(() => false) || (await kindRow.evaluate((el) => !el.hidden).catch(() => false));
+console.log('the My products row says "Animation" (should be Animation, shown):', kindText, kindShown);
+
 const pass =
+  kindText === 'Animation' &&
+  kindShown &&
   !avatarCheckedAfterAnimation &&
   !animationCheckedAfterAvatar &&
   created?.category === 'animation' &&

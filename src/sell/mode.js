@@ -692,6 +692,14 @@ function renderSellerList() {
     refreshPriceText();
     details.appendChild(priceText);
 
+    // #4746: an avatar or an animation reads as a prop in this list unless it says so; one plain line under the
+    // price, only for those two kinds (a placeholder product is the ordinary case and says nothing).
+    const kindText = document.createElement('div');
+    kindText.className = 'seller-row-kind';
+    kindText.textContent = template.category === 'avatar' ? 'Avatar' : template.category === 'animation' ? 'Animation' : '';
+    kindText.hidden = !kindText.textContent;
+    details.appendChild(kindText);
+
     // Digital good disclosure (docs/SPEC.md §4) — shown right under price
     // when set, same "Not X" convention as price's own "Not priced".
     const digitalGoodText = document.createElement('div');

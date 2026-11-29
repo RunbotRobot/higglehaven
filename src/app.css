@@ -5124,6 +5124,11 @@
         font-size: var(--text-sm);
         color: var(--pill-text);
       }
+      /* #4746: "Avatar" / "Animation" under the price. */
+      .seller-row-kind {
+        font-size: var(--text-sm);
+        color: var(--pill-text);
+      }
       .seller-price-panel {
         display: flex;
         flex-direction: column;
