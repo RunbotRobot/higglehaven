@@ -251,6 +251,34 @@ await page.click('#report-reason-submit-btn');
 await page.waitForFunction(() => /already reported/.test(document.getElementById('product-card-state')?.textContent || ''), null, { timeout: 10000 });
 check(true, 'a second report from the same account says it was already reported');
 
+// #4767: Report a review sits in More beside it. The reviews other people wrote are listed in the same dialog, none chosen,
+// Report waits for one, and the report names that review. (Reviews and the report route are served from fixtures here; the
+// route itself is covered by worker/product-review-report.test.js.)
+const reviewReports = [];
+await page.route('**/api/catalog/*/reviews', (route) => (route.request().method() === 'GET'
+  ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reviews: [
+    { reviewId: 'rv1', authorLabel: 'Fern', rating: 5, text: 'Lovely', userId: 'user-other-1' },
+    { reviewId: 'rv2', authorLabel: 'Moss', rating: 1, text: 'Rude words', userId: 'user-other-2' },
+  ], averageRating: 3, count: 2 }) })
+  : route.continue()));
+await page.route('**/api/catalog/*/reviews/*/reports', (route) => {
+  reviewReports.push({ url: route.request().url(), body: route.request().postDataJSON() });
+  return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ reportId: 'r1' }) });
+});
+check(await page.locator('#product-card-report-review-btn').isVisible(), 'More offers Report a review');
+await page.click('#product-card-report-review-btn');
+await page.waitForSelector('#report-reason-modal.visible', { timeout: 5000 });
+check((await page.locator('#report-reason-choices input[type=radio]').count()) === 2, 'the dialog lists the reviews by other people');
+check((await page.locator('#report-reason-choices input:checked').count()) === 0, 'none is chosen to begin with');
+await page.click('#report-reason-submit-btn');
+check(await page.locator('#report-reason-modal.visible').count() === 1 && reviewReports.length === 0, 'Report waits until a review is chosen and sends nothing');
+await page.check('#report-reason-choices input[value="rv2"]');
+await page.fill('#report-reason-input', 'Abusive');
+await page.click('#report-reason-submit-btn');
+await page.waitForFunction(() => /Report sent/.test(document.getElementById('product-card-state')?.textContent || ''), null, { timeout: 10000 });
+check(reviewReports.length === 1 && /reviews\/rv2\/reports$/.test(reviewReports[0].url) && reviewReports[0].body.reason === 'Abusive', 'the report names the chosen review and carries the reason');
+check(await cardOpen(), 'reporting a review leaves the card open');
+
 // #3946: Buy asks the server first what the purchase will do. This product's seller has no real
 // payments set up and the shopper is not an admin, so the answer is a refusal: the reason comes up at
 // once in the notice, with no "Buy this item?" confirm and no payment sheet, and the card stays open.

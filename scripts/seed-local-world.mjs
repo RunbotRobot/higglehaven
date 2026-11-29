@@ -248,6 +248,24 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     log('neighbor resized the Terracotta Planter, so looker has a notice.');
   }
 
+  // ---- One notice of every kind a tap can open, plus one with nothing to open (#4756, #4680) ----
+  // Written straight into the table (fixed ids, so a second run adds nothing) because most of these come from
+  // money, moderation or another person's act that a seed should not stage for real. The kinds are the ones
+  // NOTICE_DESTINATIONS in src/account/menu.js opens; the last has none and a tap only marks it read.
+  const sampleNotices = [
+    ['friends', 'neighbor sent you a friend request.'],
+    ['messages', 'neighbor sent you a message.'],
+    ['purchases', '"Terracotta Planter" has shipped!'],
+    ['orders', '"Warm Glow Floor Lamp" sold (1x, $59.00 total) — you earned $5.90 in higgles.'],
+    ['payouts', 'Stripe needs more information before it can pay you out. Open Payouts to finish.'],
+    ['assistant', 'About what you passed on: the team has fixed it.'],
+    [null, 'Your account suspension has been lifted. You can use higglehaven again.'],
+  ];
+  for (const [kind, message] of sampleNotices) {
+    localSql(`INSERT OR IGNORE INTO notifications (notification_id, builder_id, message, kind) VALUES ('notification-seed-${kind ?? 'plain'}', '${looker.builderId}', '${message.replace(/'/g, "''")}', ${kind ? `'${kind}'` : 'NULL'})`);
+  }
+  log('looker has one notice of every kind.');
+
   // ---- A pending friend request, neighbor to looker ----
   const friendships = (await must('GET', '/friendships', looker.cookie)).data.friendships ?? [];
   if (friendships.length === 0) {

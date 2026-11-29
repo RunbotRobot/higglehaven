@@ -67,6 +67,7 @@ const state = await get('/assistant-chat/current', looker);
 check((state.history ?? []).some((m) => m.sender === 'assistant') && (state.history ?? []).some((m) => m.sender === 'shopper'), 'the assistant thread holds a question and its answer');
 const { notifications } = await get('/notifications', looker);
 check((notifications ?? []).length >= 2, 'looker has a notice and a friend request notice');
+check(['friends', 'messages', 'purchases', 'orders', 'payouts', 'assistant'].every((kind) => (notifications ?? []).some((n) => n.kind === kind)) && (notifications ?? []).some((n) => !n.kind), 'looker has one notice of every kind (#4756)');
 const { friendships } = await get('/friendships', looker);
 check((friendships ?? []).length === 1 && friendships[0].status === 'pending', 'one friend request is waiting');
 

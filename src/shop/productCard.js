@@ -33,7 +33,7 @@ import { productCardState, sellerLine } from './productCardLayout.js';
 import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket } from './basketLeaf.js';
 import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
-import { fetchSellerSummaries, fetchShippingDestination, reportProduct } from '../api.js';
+import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview } from '../api.js';
 import { promptReportReason } from '../ui/reportReasonModal.js';
 import { loadShippingDestination, doesNotShipToMe, onShippingDestinationChange } from './shippingDestination.js';
 import { loadOwnedProducts, isOwnedProduct } from './ownedProducts.js';
@@ -52,6 +52,7 @@ const moreEl = document.getElementById('product-card-more');
 const reviewBtn = document.getElementById('product-card-review-btn');
 const returnPolicyBtn = document.getElementById('product-card-return-policy-btn');
 const reportBtn = document.getElementById('product-card-report-btn'); // #4690
+const reportReviewBtn = document.getElementById('product-card-report-review-btn'); // #4767
 const closeBtn = document.getElementById('product-card-close-btn');
 
 // The projection, the placement writes and the bloom are the shared world-card
@@ -179,12 +180,9 @@ export function syncProductCardActions(review, inRange) {
   basketBtn.classList.toggle('visible', !!state.canAddToBasket);
   reviewBtn.classList.toggle('visible', state.canReview);
   returnPolicyBtn.classList.toggle('visible', state.canReturnPolicy);
-  // Nothing in More to open when neither petal in it applies (Report this product sits in it whenever it is open, #4690).
-  moreBtn.hidden = !(state.canReview || state.canReturnPolicy);
-  if (moreBtn.hidden) {
-    moreEl.hidden = true;
-    moreBtn.setAttribute('aria-expanded', 'false');
-  }
+  // More is always there: Report this product (#4690) and Report a review (#4767) sit in it whatever else applies, so
+  // hiding it when neither Rate nor Return policy applied left the reports out of reach.
+  moreBtn.hidden = false;
   stateEl.textContent = state.stateText || (review === justBoughtReview ? 'Yours now.' : '');
   card.markDirty();
 }
@@ -329,6 +327,45 @@ reportBtn.addEventListener('click', async () => {
     line = err?.status === 409 ? 'You have already reported this product.' : `Couldn't send the report. ${err?.message || 'Try again.'}`;
   } finally {
     reportBtn.disabled = false;
+  }
+  if (review === openReview) {
+    stateEl.textContent = line;
+    card.markDirty();
+  }
+});
+// #4767: Report a review. The reviews other people wrote on this product (the newest five) are listed in the report dialog,
+// none chosen; the outcome is said on the card's own line and never tells the author or says anything was hidden.
+reportReviewBtn.addEventListener('click', async () => {
+  const review = openReview;
+  const templateId = review?.mesh.userData.template?.templateId;
+  if (!templateId) return;
+  if (!currentAuthUser && !(await requireLogin('signup', 'Log in or sign up to report a review.'))) return;
+  reportReviewBtn.disabled = true;
+  let others = [];
+  let line = '';
+  try {
+    const { reviews } = await fetchProductReviews(templateId);
+    others = reviews.filter((entry) => entry.userId && entry.userId !== currentAuthUser?.userId).slice(-5).reverse();
+    if (!others.length) line = 'There are no reviews by other people to report.';
+  } catch (err) {
+    line = `Couldn't load the reviews. ${err?.message || 'Try again.'}`;
+  }
+  reportReviewBtn.disabled = false;
+  if (!line) {
+    const answer = await promptReportReason({
+      title: 'Which review do you want to report?',
+      choices: others.map((entry) => ({ id: entry.reviewId, label: `${entry.authorLabel}, ${entry.rating} ${entry.rating === 1 ? 'star' : 'stars'}${entry.text ? `: ${entry.text}` : ''}` })),
+    });
+    if (answer === null) return;
+    reportReviewBtn.disabled = true;
+    try {
+      await reportProductReview(templateId, answer.choice, answer.reason);
+      line = 'Report sent. Thank you.';
+    } catch (err) {
+      line = `Couldn't send the report. ${err?.message || 'Try again.'}`;
+    } finally {
+      reportReviewBtn.disabled = false;
+    }
   }
   if (review === openReview) {
     stateEl.textContent = line;

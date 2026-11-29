@@ -7067,7 +7067,7 @@ request that omits `name` is not re-checked).
 
 **New in #4769.** A reader's report of another builder's shared bundle, by its name (the one piece of free text a
 saved bundle shows the community): the conduct-report shape sign-posts, nearby chat, voice and direct messages
-already have (`bundle_reports`, migration 0256, `kind: "bundle-report"`). Body `{ "reason"?: string }` (at most
+already have (`bundle_reports`, migration 0257, `kind: "bundle-report"`). Body `{ "reason"?: string }` (at most
 280 characters). Requires a verified session (`401` with none); `404` if the bundle does not exist or is not
 shared and the caller is not its author (a bundle a reader cannot see does not exist for them); `400` for the
 caller's own bundle, for a bundle whose author is not on record, or a reason over 280 characters.
@@ -7260,6 +7260,18 @@ Rate-limited per reporting account. One row and one Control Room card per report
 (`fileConductReport`): the card's note names the review and quotes it as it read when reported, a repeat appends a
 dated line, and the author is told nothing. A report alone hides or removes nothing; removal stays the moderation
 route in "Product reviews". Answers `201 { reportId }`. `worker/product-review-report.test.js` owns the contract.
+
+### `POST /api/instances/:instanceId/events/:eventId/reports`
+
+**New in #4768.** A reader's report of a community calendar event, the same conduct-report shape as the sign-post
+report above (`calendar_event_reports`, migration 0256, `kind: "calendar-event-report"`). Body `{ "reason"?: string }`
+(at most 280 characters). Requires a verified session (`401` with none); `404` if the event does not exist on that
+instance; `400` for the organiser's own event, for an event with no organiser on record, or a reason over 280
+characters. Rate-limited per reporting account. It files one row and one Control Room card per reporter and reported
+organiser (`fileConductReport` in `worker/lib/social.js`): the card's note names the event and quotes it as it read
+when reported, a repeat from the same reporter appends a dated line naming the other event and re-queues a done card,
+and the organiser is told nothing. A report alone hides or removes nothing. Answers `201 { reportId }`.
+`worker/calendar-event-report.test.js` owns the contract.
 
 ### `DELETE /api/instances/:instanceId/posts/:postId`
 

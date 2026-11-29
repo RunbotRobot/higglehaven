@@ -1722,6 +1722,15 @@ export async function reportSignPost(instanceId, postId) {
   });
 }
 
+// #4768: report another person's calendar event to the team (silent to its organiser).
+export async function reportCalendarEvent(instanceId, eventId) {
+  await requestJson(`/instances/${encodeURIComponent(instanceId)}/events/${encodeURIComponent(eventId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+}
+
 // #1830: lets a shopper edit their own previously-posted note (gated
 // author-only server-side — see handleSignPosts' own PATCH branch).
 export async function editSignPost(instanceId, postId, { text }) {
@@ -2351,6 +2360,16 @@ export function closeAssistantQuestion() {
 // rate limit, the weighting, the auto-hide); the answer is only "recorded" or an error whose message says why.
 export async function reportProduct(templateId, reason) {
   await requestJson(`/catalog/${encodeURIComponent(templateId)}/flags`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+// #4767: report one product review (invisible to its author; nothing is hidden by a report alone). The server holds the
+// rules (verified account, one report per account and author, the rate limit) and says why in its own words.
+export async function reportProductReview(templateId, reviewId, reason) {
+  await requestJson(`/catalog/${encodeURIComponent(templateId)}/reviews/${encodeURIComponent(reviewId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(reason ? { reason } : {}),
