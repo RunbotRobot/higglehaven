@@ -73,6 +73,8 @@ await fetch(`${BASE_URL}/api/auth/signup`, {
 });
 await page.fill('#grantEmailInput', grantEmail);
 await page.click('#grantBtn');
+await page.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 const grantedRow = page.locator('#rosterTableWrap tr', { has: page.locator('td', { hasText: grantEmail }) });
 await grantedRow.waitFor({ timeout: 10000 });
 const grantedRowVisible = await grantedRow.isVisible();
@@ -119,6 +121,8 @@ await page.click('#rosterRefreshBtn'); // triggers the delayed, stale call
 await page.waitForTimeout(300); // let it actually start before granting
 await page.fill('#grantEmailInput', raceGrantEmail);
 await page.click('#grantBtn'); // triggers a second, undelayed call
+await page.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 const raceGrantedRow = page.locator('#rosterTableWrap tr', { has: page.locator('td', { hasText: raceGrantEmail }) });
 await raceGrantedRow.waitFor({ timeout: 10000 });
 const raceGrantedRowVisibleBeforeStaleResponse = await raceGrantedRow.isVisible();
