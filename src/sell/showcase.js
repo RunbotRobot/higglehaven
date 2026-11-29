@@ -102,12 +102,13 @@ export function sellerShowcaseMaxHalfDiagonalM() {
 // after setSellerShowcasePages (below).
 export async function loadSellerShowcasePage(pageIndex) {
   const myToken = ++sellerShowcaseLoadToken;
-  disposeSellerShowcaseMeshes();
+  // The pager answers the tap at once; the page itself waits (below).
   sellerShowcasePageIndex = pageIndex;
   updateSellerShowcasePagerUI();
 
   const templates = sellerShowcasePages[pageIndex] || [];
   if (templates.length === 0) {
+    disposeSellerShowcaseMeshes();
     // Nothing to show — leave the ground as whatever plain placeholder
     // square it already was rather than building a zero-size shape.
     sellerShowcasePageLoadedListener?.();
@@ -115,18 +116,9 @@ export async function loadSellerShowcasePage(pageIndex) {
   }
   const { groundWidth, groundDepth, placements } = layoutSellerShowcasePage(templates);
 
-  const oldGeometry = landlet.geometry;
-  const groundShape = new THREE.Shape([
-    new THREE.Vector2(-groundWidth / 2, -groundDepth / 2),
-    new THREE.Vector2(groundWidth / 2, -groundDepth / 2),
-    new THREE.Vector2(groundWidth / 2, groundDepth / 2),
-    new THREE.Vector2(-groundWidth / 2, groundDepth / 2),
-  ]);
-  landlet.geometry = new THREE.ShapeGeometry(groundShape);
-  normalizeGroundShapeUVs(landlet.geometry);
-  curveGroundGeometry(landlet.geometry);
-  oldGeometry.dispose();
-
+  // #4841: the old page stays standing, ground and products, until every model of the new page is built,
+  // so turning the page never shows an empty ground ("nothing that was built is ever left out"); the swap
+  // below is one step. Nothing of the old page is disposed before then.
   const meshes = await Promise.all(placements.map(({ template, x, y }) => createMeshForInstance({
     instanceId: `sell-showcase-${template.templateId}`,
     templateId: template.templateId,
@@ -162,6 +154,19 @@ export async function loadSellerShowcasePage(pageIndex) {
     return;
   }
 
+  // The swap: the old page's products and ground go, the new page's come in, in the same step.
+  disposeSellerShowcaseMeshes();
+  const oldGeometry = landlet.geometry;
+  const groundShape = new THREE.Shape([
+    new THREE.Vector2(-groundWidth / 2, -groundDepth / 2),
+    new THREE.Vector2(groundWidth / 2, -groundDepth / 2),
+    new THREE.Vector2(groundWidth / 2, groundDepth / 2),
+    new THREE.Vector2(-groundWidth / 2, groundDepth / 2),
+  ]);
+  landlet.geometry = new THREE.ShapeGeometry(groundShape);
+  normalizeGroundShapeUVs(landlet.geometry);
+  curveGroundGeometry(landlet.geometry);
+  oldGeometry.dispose();
   for (const mesh of meshes) {
     if (!mesh) continue;
     scene.add(mesh);
@@ -169,6 +174,10 @@ export async function loadSellerShowcasePage(pageIndex) {
   }
   sellerShowcasePageLoadedListener?.();
 }
+
+// #4841: e2e-only, same convention as __sellerShowcaseDisposedMeshCount above: how many of the page's products
+// are standing in the scene right now, so a test can see that turning the page never leaves the ground empty.
+window.__sellerShowcaseMeshCount = () => sellerShowcaseMeshes.length;
 
 sellerShowcasePrevBtn.addEventListener('click', () => {
   if (sellerShowcasePageIndex > 0) loadSellerShowcasePage(sellerShowcasePageIndex - 1);
