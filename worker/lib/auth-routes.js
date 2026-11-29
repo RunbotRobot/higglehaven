@@ -56,7 +56,7 @@ import { turnstileConfigured, verifyTurnstileToken } from './turnstile.js';
 import { isReservedUsername } from './fleet-agents.js';
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './username-rules.js';
 import { ensureUsernameSkeletons } from './username-store.js';
-import { verifyEmailMessage, passwordResetMessage, emailChangedNotice, passwordChangedNotice } from './email-layout.js'; // #3877, #4830
+import { verifyEmailMessage, passwordResetMessage, emailChangedNotice, passwordChangedNotice, passwordWasResetNotice } from './email-layout.js'; // #3877, #4830, #4866
 import {
   SESSION_COOKIE_NAME, parseCookies, sha256Hex, currentUser, requireCurrentUser,
 } from './auth.js';
@@ -576,7 +576,7 @@ export async function handleRequestPasswordReset(request, env, db, ctx) {
 
 const PASSWORD_RESET_CONSUME_RATE_LIMIT_MAX = 20;
 
-export async function handleResetPassword(request, db) {
+export async function handleResetPassword(request, db, env = {}) {
   await checkRateLimit(db, `password-reset-consume:${clientIp(request)}`, PASSWORD_RESET_CONSUME_RATE_LIMIT_MAX);
   const input = await readJson(request);
   const token = stringValue(input.token, 'token');
@@ -605,5 +605,8 @@ export async function handleResetPassword(request, db) {
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.user_id),
     db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').bind(row.user_id),
   ]);
+  // #4866: the account's address is told, best-effort (a failed send never undoes the reset). A fleet account's address is not a mailbox.
+  const account = await db.prepare('SELECT email, is_fleet FROM users WHERE user_id = ?').bind(row.user_id).first();
+  if (account && account.is_fleet !== 1) await sendEmail(env, { to: account.email, ...passwordWasResetNotice() });
   return json({ reset: true });
 }

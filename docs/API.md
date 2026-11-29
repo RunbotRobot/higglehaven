@@ -970,7 +970,9 @@ verification's 24 hours, since a leaked reset link is higher-stakes).
 updates the password, clears any lockout, marks the token consumed, and —
 deliberately — deletes every existing session for that account, signing
 out every device. If the reset was prompted by a compromised password, an
-attacker riding an existing session loses it too. `429` after 20 attempts
+attacker riding an existing session loses it too. #4866: a notice then goes to the account's email saying the
+password was reset and every device was signed out (best-effort, never undoes the reset; none for a fleet account),
+the same notice `change-password` already sends. `429` after 20 attempts
 from the same IP within 15 minutes (#1323), the same resource-exhaustion
 guard as `verify-email` above.
 
