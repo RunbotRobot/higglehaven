@@ -78,6 +78,22 @@ const VOICE_SPEAKING_RMS_THRESHOLD = 0.03;
 // (#3835: the wait was 20s, room for one retry, and a loaded CI runner can
 // stall the retry as well).
 const VOICE_NEGOTIATION_TIMEOUT_MS = 8000;
+// #4693: on a loaded runner (or a slow phone) a connection can drop once and every fresh retry then needs
+// more than 8 s of ICE checking, so a fixed window tears each one down just before it would have won (the
+// #4728 logs showed ten such retries in a row). Each consecutive stall of the same person widens the next
+// window by one more base step, up to four steps (32 s); a connection that reaches 'connected' resets it.
+const VOICE_NEGOTIATION_MAX_STEPS = 4;
+const negotiationStalls = new Map();
+function negotiationStalled(builderId, entry, now) {
+  if (entry.pc.connectionState === 'connected') {
+    negotiationStalls.delete(builderId);
+    return false;
+  }
+  const steps = Math.min(VOICE_NEGOTIATION_MAX_STEPS, 1 + (negotiationStalls.get(builderId) || 0));
+  if (now - entry.createdAt <= VOICE_NEGOTIATION_TIMEOUT_MS * steps) return false;
+  negotiationStalls.set(builderId, steps);
+  return true;
+}
 
 // #2781 (sub-issue of #2777): "Group voice channels for friends regardless
 // of proximity" (docs/SPEC.md §2) -- extends this module's own
@@ -719,7 +735,7 @@ function updateVoicePeersForRange(now) {
       teardownPeer(builderId);
       continue;
     }
-    if (peerEntry.pc.connectionState !== 'connected' && now - peerEntry.createdAt > VOICE_NEGOTIATION_TIMEOUT_MS) {
+    if (negotiationStalled(builderId, peerEntry, now)) {
       // Stuck negotiation -- see VOICE_NEGOTIATION_TIMEOUT_MS's own comment.
       // Still within range and still in shopOtherAvatars, so the next call
       // to this same function (getOrCreatePeer, above) retries fresh.
@@ -792,7 +808,7 @@ async function reconcileFriendVoiceChannels() {
       getOrCreatePeer(builderId, ownerBuilderId).catch(() => {});
       continue;
     }
-    if (existing.pc.connectionState !== 'connected' && now - existing.createdAt > VOICE_NEGOTIATION_TIMEOUT_MS) {
+    if (negotiationStalled(builderId, existing, now)) {
       teardownPeer(builderId);
       getOrCreatePeer(builderId, ownerBuilderId).catch(() => {});
       continue;
