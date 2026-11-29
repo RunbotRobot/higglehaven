@@ -56,7 +56,7 @@ import { turnstileConfigured, verifyTurnstileToken } from './turnstile.js';
 import { isReservedUsername } from './fleet-agents.js';
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './username-rules.js';
 import { ensureUsernameSkeletons } from './username-store.js';
-import { verifyEmailMessage, passwordResetMessage } from './email-layout.js'; // #3877
+import { verifyEmailMessage, passwordResetMessage, emailChangedNotice, passwordChangedNotice } from './email-layout.js'; // #3877, #4830
 import {
   SESSION_COOKIE_NAME, parseCookies, sha256Hex, currentUser, requireCurrentUser,
 } from './auth.js';
@@ -273,6 +273,9 @@ export async function handleChangeEmail(request, env, db) {
       AND NOT EXISTS (SELECT 1 FROM users WHERE (email = ? OR email_canonical = ?) AND user_id != ?)
   `).bind(email, emailCanonical, user.user_id, email, emailCanonical, user.user_id).run();
   if (result.meta.changes === 0) throw new HttpError('Email is already registered', 409);
+  // #4830 follow-up: the address the account had until now is told, best-effort (a failed send never undoes the change). A
+  // fleet account's address is not a real mailbox.
+  if (user.is_fleet !== 1) await sendEmail(env, { to: user.email, ...emailChangedNotice(email) });
   const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, user.user_id, email);
   const row = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(user.user_id).first();
   if (!row) return json({ error: 'Account no longer exists' }, 404);
@@ -367,7 +370,7 @@ export async function handleDeleteAccount(request, db, url, env = null) {
 
 const CHANGE_PASSWORD_RATE_LIMIT_MAX = 5;
 
-export async function handleChangePassword(request, db) {
+export async function handleChangePassword(request, db, env = {}) {
   const user = await requireCurrentUser(request, db);
   await checkRateLimit(db, `change-password:${user.user_id}`, CHANGE_PASSWORD_RATE_LIMIT_MAX);
   const input = await readJson(request);
@@ -391,6 +394,8 @@ export async function handleChangePassword(request, db) {
     db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(user.user_id, currentTokenHash),
     db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').bind(user.user_id),
   ]);
+  // #4830 follow-up: the account's address is told, best-effort (a failed send never undoes the change).
+  if (user.is_fleet !== 1) await sendEmail(env, { to: user.email, ...passwordChangedNotice() });
   return json({ changed: true });
 }
 

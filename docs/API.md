@@ -999,7 +999,8 @@ preserve). Here the caller just re-typed their current password a moment
 ago, so signing them out of their own in-progress action would be pure
 friction, not a real security improvement — the actual risk being closed
 (an old password still working on some other device/session) is the same
-either way. Returns `{ "changed": true }`.
+either way. #4830 follow-up: a notice goes to the account's email saying the password was changed and the other devices were signed out
+(best-effort: a failed send never undoes the change; never for a fleet account). Returns `{ "changed": true }`.
 
 ### `POST /api/auth/sign-out-other-devices`
 
@@ -1038,6 +1039,11 @@ verification email goes to the new address; the answer is
 `{ "user", "verificationEmailSent", "devVerifyUrl"? }`, the same shape
 signup and `resend-verification` use. Rate-limited per account (5 attempts
 per 15 minutes, the `change-password` bucket shape).
+
+#4830 follow-up: the address the account had until now also gets a notice that the email was changed (the new one named with
+the middle of its name hidden, `j***@example.org`), so a change the owner did not make is seen by the owner. Best-effort: a
+failed send never undoes the change; never for a fleet account. The other sessions stay signed in (see
+`sign-out-other-devices` and `change-password`).
 
 ### `POST /api/auth/card-refusal`
 
