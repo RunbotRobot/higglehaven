@@ -180,7 +180,7 @@ await bidderPage.waitForFunction(
   null,
   { timeout: 30000 },
 );
-// Note: formatAuctionSummary's own "stays yours at $X if unsold" outcome
+// Note: formatAuctionSummary's own unsold outcome ("the seller keeps it at $X if unsold" for a bidder)
 // text always echoes each auction's *starting* bid (startingBidCents),
 // never the current highest bid -- so auction B's row legitimately keeps
 // saying "$20.00" in that clause forever, bid or no bid. The staleness
@@ -203,6 +203,8 @@ const errors = [...sellerASession.errors, ...sellerBSession.errors, ...bidderSes
 const pass = finalText.includes('high bid $15.00') &&
   finalText.includes('high bid $25.00') &&
   !finalText.includes('no bids yet, starts at $20.00') &&
+  // #4742: the bidder is not the seller, so the unsold outcome is the seller's, never "stays yours".
+  finalText.includes('the seller keeps it at $20.00 if unsold') && !finalText.includes('stays yours') &&
   errors.length === 0;
 await finish(bidderSession.browser, {
   pass,
