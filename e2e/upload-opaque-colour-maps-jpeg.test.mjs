@@ -1,6 +1,7 @@
 // #4813: textures are 83 to 93% of a textured model's bytes and the upload optimiser wrote every one as PNG. An opaque
-// colour map is now re-encoded as JPEG; a colour map with any transparent pixel, and a normal map, stay PNG.
-// Builds a tiny GLB by hand in Node (three meshes, four images), runs it through window.__optimizeModelFileForTests
+// colour map, and an opaque occlusion/roughness/metalness map, are now re-encoded as JPEG; a colour map with any transparent
+// pixel, and a normal map, stay PNG.
+// Builds a tiny GLB by hand in Node (three meshes, five images), runs it through window.__optimizeModelFileForTests
 // (src/modelOptimizer.js), and reads which image type each material's textures came out as.
 import zlib from 'node:zlib';
 import { launchPage, finish } from './helpers.mjs';
@@ -53,7 +54,7 @@ const positions = Buffer.alloc(36);
 [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((v, i) => positions.writeFloatLE(v, i * 4));
 const uvs = Buffer.alloc(24);
 [0, 0, 1, 0, 0, 1].forEach((v, i) => uvs.writeFloatLE(v, i * 4));
-const images = [png(64, 64, false), png(64, 64, true, true), png(64, 64, false), png(64, 64, false)];
+const images = [png(64, 64, false), png(64, 64, true, true), png(64, 64, false), png(64, 64, false), png(64, 64, false)];
 const parts = [positions, uvs, ...images.map((b) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]))];
 const offsets = [];
 let at = 0;
@@ -68,10 +69,10 @@ const json = {
   materials: [
     { name: 'opaque', pbrMetallicRoughness: { baseColorTexture: { index: 0 } } },
     { name: 'alpha', pbrMetallicRoughness: { baseColorTexture: { index: 1 } } },
-    { name: 'colourAndNormal', pbrMetallicRoughness: { baseColorTexture: { index: 2 } }, normalTexture: { index: 3 } },
+    { name: 'colourAndNormal', pbrMetallicRoughness: { baseColorTexture: { index: 2 }, metallicRoughnessTexture: { index: 4 } }, normalTexture: { index: 3 } },
   ],
-  textures: [0, 1, 2, 3].map((source) => ({ source })),
-  images: [0, 1, 2, 3].map((i) => ({ bufferView: 2 + i, mimeType: 'image/png' })),
+  textures: [0, 1, 2, 3, 4].map((source) => ({ source })),
+  images: [0, 1, 2, 3, 4].map((i) => ({ bufferView: 2 + i, mimeType: 'image/png' })),
   accessors: [
     { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
     { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' },
@@ -105,10 +106,11 @@ const opaqueType = typeOf(byName.opaque.pbrMetallicRoughness.baseColorTexture.in
 const alphaType = typeOf(byName.alpha.pbrMetallicRoughness.baseColorTexture.index);
 const colourType = typeOf(byName.colourAndNormal.pbrMetallicRoughness.baseColorTexture.index);
 const normalType = typeOf(byName.colourAndNormal.normalTexture.index);
-console.log('output image types (opaque colour, colour with a transparent pixel, colour beside a normal map, the normal map):', opaqueType, alphaType, colourType, normalType);
+const packedType = typeOf(byName.colourAndNormal.pbrMetallicRoughness.metallicRoughnessTexture.index);
+console.log('output image types (opaque colour, colour with a transparent pixel, colour beside a normal map, the normal map, the roughness/metalness map):', opaqueType, alphaType, colourType, normalType, packedType);
 
 await finish(browser, {
-  pass: opaqueType === 'image/jpeg' && alphaType === 'image/png' && colourType === 'image/jpeg' && normalType === 'image/png' && errors.length === 0,
-  label: 'The upload optimiser writes opaque colour maps as JPEG and keeps alpha and normal maps as PNG (#4813)',
+  pass: opaqueType === 'image/jpeg' && alphaType === 'image/png' && colourType === 'image/jpeg' && normalType === 'image/png' && packedType === 'image/jpeg' && errors.length === 0,
+  label: 'The upload optimiser writes opaque colour and roughness/metalness maps as JPEG and keeps alpha and normal maps as PNG (#4813)',
   errors,
 });
