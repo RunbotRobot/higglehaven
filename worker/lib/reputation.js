@@ -24,8 +24,9 @@ import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue } from './validation.js';
 import { fireNotification } from './notifications.js';
 import {
-  currentUser, requireAdmin, assertOwner, requireSessionBuilder, adminInGoodStanding,
+  currentUser, requireAdmin, assertOwner, requireSessionBuilder, requireVerifiedSession, adminInGoodStanding,
 } from './auth.js';
+import { fileConductReport } from './social.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { sessionIsPurchaseBuyer, purchaseBuyerUserIdSql } from './purchase-buyer.js';
 import { assertNotFleetAccount } from './fleet.js';
@@ -82,8 +83,53 @@ function productReviewIdempotencyKey(templateId, builderId, rawKey) {
   return `review:${templateId}:${builderId}:${rawKey}`;
 }
 
+// #4767: a shopper reports a product review they read, the report sign-posts got in #4722. A conduct-style report against
+// the author's account: one row and one Control Room card per reporter and author, the card's note naming the review and
+// quoting it as it read when reported, invisible to the author. An admin decides (the review removal routes below);
+// nothing is hidden by a report alone.
+const PRODUCT_REVIEW_REPORT_CREATE_RATE_LIMIT_MAX = 20;
+
+async function handleProductReviewReportCreate(request, db, templateId, reviewId) {
+  const user = await requireVerifiedSession(request, db);
+  await checkRateLimit(db, `product-review-report-create:${user.user_id}`, PRODUCT_REVIEW_REPORT_CREATE_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const reason = input.reason === undefined || input.reason === null || input.reason === ''
+    ? null
+    : stringValue(input.reason, 'reason');
+  if (reason && reason.length > 280) throw new HttpError('reason must be 280 characters or fewer', 400);
+  const review = await db.prepare(`
+    SELECT r.review_id, r.text, r.rating, r.user_id, r.author_label, u.username AS current_author_label
+    FROM product_reviews r LEFT JOIN users u ON u.user_id = r.user_id
+    WHERE r.review_id = ? AND r.template_id = ?
+  `).bind(reviewId, templateId).first();
+  if (!review) return json({ error: 'Review not found' }, 404);
+  if (!review.user_id) throw new HttpError('This review has no author on record to report', 400);
+  if (review.user_id === user.user_id) throw new HttpError('You cannot report your own review', 400);
+  const label = review.current_author_label ?? review.author_label;
+  const excerpt = review.text ? String(review.text).slice(0, 280) : '(no text)';
+  const reportId = `product-review-report-${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const noteLines = [
+    `Reported account: ${review.user_id} — "${label}"`,
+    `Review ${reviewId} of product ${templateId} (${review.rating} stars), as it read when reported: "${excerpt}"`,
+  ];
+  if (reason) noteLines.push(`Reason: ${reason}`);
+  noteLines.push('Reported from a product card. Removing a review is the review moderation route; a report alone hides nothing.');
+  const storedReportId = await fileConductReport(db, {
+    table: 'product_review_reports', kind: 'product-review-report', reportId,
+    reporterUserId: user.user_id, reportedUserId: review.user_id, reason,
+    title: `Product-review conduct report against "${label}"`, noteLines, now,
+    repeatDetail: `Review ${reviewId}: "${excerpt}"`,
+  });
+  return json({ reportId: storedReportId }, 201);
+}
+
 export async function handleProductReviews(request, db, route) {
   const templateId = route[1];
+
+  if (request.method === 'POST' && route.length === 5 && route[4] === 'reports') {
+    return handleProductReviewReportCreate(request, db, templateId, route[3]);
+  }
 
   if (request.method === 'GET' && route.length === 3) {
     const template = await db.prepare('SELECT template_id FROM catalog_templates WHERE template_id = ?').bind(templateId).first();

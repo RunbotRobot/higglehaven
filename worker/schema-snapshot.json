@@ -619,6 +619,13 @@
       "template_id": "TEXT|1||0",
       "weight": "REAL|1|1|0"
     },
+    "product_review_reports": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0"
+    },
     "product_reviews": {
       "author_label": "TEXT|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1442,6 +1449,14 @@
     "index:idx_product_flags_template_status": {
       "tbl": "product_flags",
       "sql": "CREATE INDEX idx_product_flags_template_status ON product_flags(template_id, status)"
+    },
+    "index:idx_product_review_reports_pair": {
+      "tbl": "product_review_reports",
+      "sql": "CREATE UNIQUE INDEX idx_product_review_reports_pair ON product_review_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_product_review_reports_reported_user": {
+      "tbl": "product_review_reports",
+      "sql": "CREATE INDEX idx_product_review_reports_reported_user ON product_review_reports(reported_user_id, created_at)"
     },
     "index:idx_product_reviews_purchase_id": {
       "tbl": "product_reviews",
