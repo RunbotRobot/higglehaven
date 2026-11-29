@@ -14,7 +14,7 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildModelTiers, MID_TEXTURE_MAX_SIZE } from '../modelTiers.js';
-import { rescaleModelFile } from '../modelOptimizer.js';
+import { rescaleModelFile, markOpaqueColourMapsAsJpeg } from '../modelOptimizer.js';
 import { uploadModelFile } from '../api.js';
 
 const GLB_TYPE = 'model/gltf-binary';
@@ -33,6 +33,7 @@ const defaultDeps = {
     return gltf.scene;
   },
   async exportGlb(object, options) {
+    markOpaqueColourMapsAsJpeg(object); // #4813: the mid version's 256px colour maps were PNG too
     const buffer = await new GLTFExporter().parseAsync(object, { binary: true, ...options });
     return new Blob([buffer], { type: GLB_TYPE });
   },
