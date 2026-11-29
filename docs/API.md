@@ -10138,7 +10138,7 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
   otherwise `409` and nothing moves; at most 8 orders a call (press again until `remaining` is 0). Each buyer is told
   "It was refunded because the seller could not ship it." through the existing refund notice; no one is refunded twice.
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
-  `worker/suspended-seller-refund-orders.test.js` owns the contract. 
+  `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
 ### Self-dealing flags (#2019, sub-issue of #1212)
 
