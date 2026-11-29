@@ -6223,6 +6223,14 @@ as the basket quote; if any line cannot be bought, or one cannot be paid by card
 (`transfer_group` = the order id; its metadata is only `basketOrderId` and the address) and the answer is
 `{ requiresPayment, basketOrderId, totalCents, clientSecret, paymentIntentId, publishableKey }`.
 
+**A repeat is handed the same payment (#4789).** If this person already has a `pending` order, started in the last 15
+minutes, for exactly the same lines (same products, quantities and line totals, in order) and the same address, and its
+PaymentIntent is still payable at Stripe (`requires_payment_method`, `requires_confirmation` or `requires_action`, for the
+same amount), the answer is that order's own fields (same `basketOrderId`, `paymentIntentId` and `clientSecret`) and no
+second order or PaymentIntent is made. A double tap, or a retry after a response that never arrived, therefore cannot leave
+two payments the person could confirm. Any trouble finding or reading the earlier payment starts a new one, as before.
+Two requests that arrive at the same instant, before the first has its PaymentIntent, can still make two orders.
+
 Finalize is the existing `POST /api/purchases/finalize` and the `payment_intent.succeeded` webhook (both reach
 `finalizeSucceededPaymentIntent`, which branches on `metadata.basketOrderId`). It records each line as an ordinary
 purchase (`purchases.basket_order_id`, `basket_line_no`), once per line however often it runs, then makes one Stripe

@@ -16,7 +16,7 @@ import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { priceBasket } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
-import { createBasketOrder, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
+import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
   resolvePurchaseTarget, computePurchaseAmounts, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow,
@@ -93,12 +93,32 @@ export async function handleBasketCheckout(request, env) {
       isAnimationCategory: template.category === 'animation',
     });
   }
+  // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
+  // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
+  // reading it falls through to starting a new one, exactly as before.
+  const shippingJson = shippingAddress ? JSON.stringify(shippingAddress) : '';
+  const existing = await findPendingBasketOrderForLines(env, { userId: user.user_id, lines }).catch(() => null);
+  if (existing) {
+    const reusable = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(existing.paymentIntentId)}`).catch(() => null);
+    if (reusable && reusable.client_secret && reusable.amount === existing.totalCents
+      && ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(reusable.status)
+      && (reusable.metadata?.shippingAddress ?? '') === shippingJson) {
+      return json({
+        requiresPayment: true,
+        basketOrderId: existing.basketOrderId,
+        totalCents: existing.totalCents,
+        clientSecret: reusable.client_secret,
+        paymentIntentId: reusable.id,
+        publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+      });
+    }
+  }
   const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines });
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: totalCents,
     currency: 'usd',
     transfer_group: basketOrderId,
-    metadata: { basketOrderId, shippingAddress: shippingAddress ? JSON.stringify(shippingAddress) : '' },
+    metadata: { basketOrderId, shippingAddress: shippingJson },
   }, `basket:${basketOrderId}`).catch((err) => {
     if (err instanceof HttpError && !err.code) {
       console.error('basket payment creation failed', err.message);
