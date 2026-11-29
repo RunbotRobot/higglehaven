@@ -66,7 +66,7 @@
         <div class="stat"><div class="n">${escapeHtml(landlet.status)}</div><div class="l">status</div></div>
         <div class="stat"><div class="n mono">${escapeHtml(landlet.ownerBuilderId || '—')}</div><div class="l">owner</div></div>
         <div class="stat"><div class="n">${escapeHtml(landlet.areaM2)}</div><div class="l">area m²</div></div>
-        <div class="stat"><div class="n">${escapeHtml(landlet.generatedAt || '—')}</div><div class="l">generated</div></div>
+        <div class="stat"><div class="n">${escapeHtml(window.hhDateTime(landlet.generatedAt) || '—')}</div><div class="l">generated</div></div>
       `;
       detailWrap.hidden = false;
       forceCompleteWrap.hidden = landlet.status !== 'generating';

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toDateOrNull, dateText, dateTimeText, untilText } from './dateText.js';
+import adminDatesSource from '../public/admin-dates.js?raw';
 
 describe('dateText / dateTimeText (#4754)', () => {
   it('shows a real moment and nothing for a bad or missing one', () => {
@@ -47,5 +48,15 @@ describe('untilText (#4754)', () => {
   it('is blank for a bad value', () => {
     expect(untilText(null, now)).toBe('');
     expect(untilText('nope', now)).toBe('');
+  });
+});
+
+describe("the admin pages' copy (public/admin-dates.js, #4754)", () => {
+  it('reads every value the same as dateTimeText', () => {
+    const window = {};
+    new Function('window', adminDatesSource)(window);
+    expect(typeof window.hhDateTime).toBe('function');
+    const values = [null, undefined, '', 'nope', NaN, {}, new Date('x'), 0, '2026-11-29T03:04:05Z', '2026-02-28T23:59:59.999Z', new Date(Date.UTC(2028, 1, 29, 12)), Date.UTC(2026, 11, 31)];
+    for (const v of values) expect(window.hhDateTime(v), String(v)).toBe(dateTimeText(v));
   });
 });
