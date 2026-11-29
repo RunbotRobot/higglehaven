@@ -10111,6 +10111,31 @@ POST /api/product-flags/:templateId/refund-buyers   { line?: "seller"|"platform"
 - One `counterfeit_refund_buyers` row per call in the admin action log; the platform line writes `counterfeit_refund_platform`
   with `platformFundedCents`, so what higglehaven covered can be totalled.
 
+### Refund open orders on a suspended seller (#4823)
+
+A seller under an unlifted suspension cannot ship (every seller route answers `403`), so a buyer's paid, unshipped,
+physical order stands still. Refunding them is the same shape as "Refund buyers" above ("Money that goes back to people
+after a wrong is sent by the owner's own tap", #4376; the platform line, #4422) and shares its batch of refunds
+(`refundPurchaseBatch` in `worker/lib/counterfeit-refunds.js`).
+
+```
+GET  /api/suspensions/:userId/refund-open-orders   -> { refundOpenOrders: { userId, sellerName, refundCount, refundCents, orderTotalCents, platformCount, platformRefundCents, platformOrderTotalCents, notRefundableCount, notRefundableCents } }
+POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform", expectedCount, expectedRefundCents } -> { refunded, refundedCents, failed, firstError, refundOpenOrders }
+```
+
+- `:userId` is the suspended seller's account. `404` if it has no seller profile; `409` unless the account has an
+  active (not lifted, not escalated) suspension. GET takes a full admin or a look-only admin; POST a full admin only.
+- An open order is a paid (`total_cents > 0`), unshipped, unrefunded, physical order of that seller with no delivery
+  confirmed. Digital goods and shipped or refunded orders are never listed. Two lines, each confirmed on its own: the orders
+  the seller's money still backs (refunded at 99%, the seller's transfer reversed), and `platform*`, the orders whose seller
+  was already paid out (refunded from higglehaven's own balance, the seller's earnings left as paid). An order already
+  partly refunded is left alone and counted in `notRefundable*`.
+- POST refunds only if `expectedCount` and `expectedRefundCents` still match what a GET would say for the line named,
+  otherwise `409` and nothing moves; at most 8 orders a call (press again until `remaining` is 0). Each buyer is told
+  "It was refunded because the seller could not ship it." through the existing refund notice; no one is refunded twice.
+- Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
+  `worker/suspended-seller-refund-orders.test.js` owns the contract. The admin dashboard button is a separate slice.
+
 ### Self-dealing flags (#2019, sub-issue of #1212)
 
 A lighter, non-fingerprinting self-dealing signal: every real purchase
