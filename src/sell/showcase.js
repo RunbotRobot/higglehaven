@@ -102,7 +102,6 @@ export function sellerShowcaseMaxHalfDiagonalM() {
 // after setSellerShowcasePages (below).
 export async function loadSellerShowcasePage(pageIndex) {
   const myToken = ++sellerShowcaseLoadToken;
-  disposeSellerShowcaseMeshes();
   sellerShowcasePageIndex = pageIndex;
   updateSellerShowcasePagerUI();
 
@@ -110,23 +109,15 @@ export async function loadSellerShowcasePage(pageIndex) {
   if (templates.length === 0) {
     // Nothing to show — leave the ground as whatever plain placeholder
     // square it already was rather than building a zero-size shape.
+    disposeSellerShowcaseMeshes();
     sellerShowcasePageLoadedListener?.();
     return;
   }
   const { groundWidth, groundDepth, placements } = layoutSellerShowcasePage(templates);
 
-  const oldGeometry = landlet.geometry;
-  const groundShape = new THREE.Shape([
-    new THREE.Vector2(-groundWidth / 2, -groundDepth / 2),
-    new THREE.Vector2(groundWidth / 2, -groundDepth / 2),
-    new THREE.Vector2(groundWidth / 2, groundDepth / 2),
-    new THREE.Vector2(-groundWidth / 2, groundDepth / 2),
-  ]);
-  landlet.geometry = new THREE.ShapeGeometry(groundShape);
-  normalizeGroundShapeUVs(landlet.geometry);
-  curveGroundGeometry(landlet.geometry);
-  oldGeometry.dispose();
-
+  // #4841: the page being left stays standing (ground and products) until the next page's models are built, then
+  // the two swap in one step. It used to be disposed first, so the showroom showed an empty ground for as long as
+  // twelve models took to build, which on a phone reads as lost products.
   const meshes = await Promise.all(placements.map(({ template, x, y }) => createMeshForInstance({
     instanceId: `sell-showcase-${template.templateId}`,
     templateId: template.templateId,
@@ -162,6 +153,18 @@ export async function loadSellerShowcasePage(pageIndex) {
     return;
   }
 
+  disposeSellerShowcaseMeshes();
+  const oldGeometry = landlet.geometry;
+  const groundShape = new THREE.Shape([
+    new THREE.Vector2(-groundWidth / 2, -groundDepth / 2),
+    new THREE.Vector2(groundWidth / 2, -groundDepth / 2),
+    new THREE.Vector2(groundWidth / 2, groundDepth / 2),
+    new THREE.Vector2(-groundWidth / 2, groundDepth / 2),
+  ]);
+  landlet.geometry = new THREE.ShapeGeometry(groundShape);
+  normalizeGroundShapeUVs(landlet.geometry);
+  curveGroundGeometry(landlet.geometry);
+  oldGeometry.dispose();
   for (const mesh of meshes) {
     if (!mesh) continue;
     scene.add(mesh);

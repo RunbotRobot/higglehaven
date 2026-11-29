@@ -240,10 +240,16 @@ await page.route('**/uploads/**', async (route) => {
 // to resolve — exactly the supersede race #1427 describes. #4445: both clicks are made in one in-page call, because
 // two separate Playwright clicks each wait for the button to be stable (two frames), which on a slow frame can take
 // longer than the 600 ms fetch delay, so the page-2 load finished before Prev and nothing was ever superseded.
-await page.evaluate(() => {
+const standingBeforeRace = await page.evaluate(() => window.__testSellerShowcaseCount());
+// #4841: the moment Next is pressed (read synchronously, before any model has had time to build) the page being left is
+// still standing, not an empty ground; Prev follows in the same call so the supersede race below is unchanged.
+const standingDuringLoad = await page.evaluate(() => {
   document.getElementById('seller-showcase-next-btn').click();
+  const count = window.__testSellerShowcaseCount();
   document.getElementById('seller-showcase-prev-btn').click();
+  return count;
 });
+console.log('the page being left stays standing while the next one loads (should be true):', standingBeforeRace > 0 && standingDuringLoad === standingBeforeRace, standingBeforeRace, standingDuringLoad);
 
 // Comfortably past the artificial delay on both of the resulting in-flight
 // loads, plus normal mesh-build margin.
@@ -258,6 +264,7 @@ const pageLabelAfterRace = await page.textContent('#seller-showcase-page-label')
 console.log('page label settles back on page 1 after Next-then-Prev (should be "Page 1 of ..."):', pageLabelAfterRace);
 
 const raceSectionPass = multiPage && disposedCountAfterRace > disposedCountBeforeRace &&
+  standingBeforeRace > 0 && standingDuringLoad === standingBeforeRace &&
   (pageLabelAfterRace || '').startsWith('Page 1 of');
 
 const pass = firstSectionPass && raceSectionPass && errors.length === 0;
