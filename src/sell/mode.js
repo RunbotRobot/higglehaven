@@ -62,7 +62,7 @@ import { rescaleModelFile } from '../modelOptimizer.js';
 import {
   createCatalogListing, createCatalogTemplate, deleteCatalogTemplate, deleteProductReview,
   fetchProductReviews, fetchPurchases, fetchSellerFeedback,
-  updateCatalogTemplate, uploadModelFile,
+  updateCatalogTemplate, fetchCatalogTemplate, uploadModelFile,
   fetchMySeller, renameSeller, deleteSeller,
 } from '../api.js';
 import { buildCatalogPickerButtons } from '../catalog/picker.js';
@@ -137,6 +137,21 @@ export function hasDuplicateProductName(name, excludeTemplateId) {
 // differently-cased templates for what the server treats as one category
 // don't splinter into separate filter options that only ever show their
 // own casing's listings.
+// #4816: a product's settings (shipping zones, returns policy, digital good, flooring, extensible axes, sit and lean targets) are
+// one metadata object, and every Save sends the whole object it built. Built from the page's copy, a save from a page that had been
+// open since before another device changed some other setting put that setting back (a silent loss). So each save starts from the
+// product as the server holds it now; the page's copy is brought up to date with it. If the read fails the save goes on from the
+// copy this page has, as it always did.
+async function freshMetadata(template) {
+  try {
+    const live = await fetchCatalogTemplate(template.templateId);
+    if (live?.metadata) template.metadata = live.metadata;
+  } catch (err) {
+    console.warn('Could not read the product before saving its settings:', err);
+  }
+  return { ...template.metadata };
+}
+
 function populateSellerCategoryFilterOptions(templates) {
   const categoriesByKey = new Map();
   for (const t of templates) {
@@ -766,7 +781,7 @@ function renderSellerList() {
       if (isMetadataSaveBusy()) return;
       digitalGoodStatus.textContent = '';
       digitalGoodStatus.classList.remove('error');
-      const nextMetadata = { ...template.metadata };
+      const nextMetadata = await freshMetadata(template);
       if (digitalGoodCheckbox.checked) {
         nextMetadata.digitalGoodDisclaimer = digitalGoodSelect.value;
         // #4601: a digital good has no shipping settings; none are kept.
@@ -851,7 +866,7 @@ function renderSellerList() {
       if (isMetadataSaveBusy()) return;
       noReturnsStatus.textContent = '';
       noReturnsStatus.classList.remove('error');
-      const nextMetadata = { ...template.metadata };
+      const nextMetadata = await freshMetadata(template);
       if (noReturnsCheckbox.checked) {
         nextMetadata.noReturns = true;
       } else {
@@ -938,7 +953,7 @@ function renderSellerList() {
         domesticOnlyStatus.classList.add('error');
         return;
       }
-      const nextMetadata = { ...template.metadata };
+      const nextMetadata = await freshMetadata(template);
       delete nextMetadata.domesticOnly; // the one model is shippingZones now
       if (chosen.length === SHIPPING_ZONES.length) {
         delete nextMetadata.shippingZones;
@@ -1387,7 +1402,8 @@ function renderSellerList() {
       setMetadataSaveBusy(true);
       for (const btn of metadataSaveButtons) btn.disabled = true;
       try {
-        const nextMetadata = { ...template.metadata, flooring: !isFlooringTemplate(template) };
+        const wantFlooring = !isFlooringTemplate(template); // flipped from what the seller sees, not from the refreshed record
+        const nextMetadata = { ...(await freshMetadata(template)), flooring: wantFlooring };
         if (!nextMetadata.flooring) delete nextMetadata.flooring;
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
@@ -1509,7 +1525,7 @@ function renderSellerList() {
         // new metadata, so any OTHER keys already there (like
         // placeholder: true) have to be carried through here rather than
         // just sending the one key this form actually edits.
-        const nextMetadata = { ...template.metadata };
+        const nextMetadata = await freshMetadata(template);
         if (Object.keys(nextExtensible).length > 0) {
           nextMetadata.extensible = nextExtensible;
         } else {
@@ -1674,7 +1690,7 @@ function renderSellerList() {
       try {
         // A full replace, not a merge -- same reasoning as Extensibility's
         // own save handler above.
-        const nextMetadata = { ...template.metadata };
+        const nextMetadata = await freshMetadata(template);
         for (const { key } of SIT_LEAN_TARGETS) {
           if (nextTargets[key]) nextMetadata[key] = nextTargets[key];
           else delete nextMetadata[key];
