@@ -6799,6 +6799,7 @@ returned by `GET /api/presence`.
   "heading": 1.57,
   "flying": false,
   "afk": false,
+  "engaged": false,
   "updatedAt": "2026-10-01T00:00:00.000Z"
 }
 ```
@@ -6909,8 +6910,12 @@ Request body:
   person has stepped away (#4441: no label is drawn for it any more; it is the state behind the idle pose). It rides every nearby row so the
   other avatar can idle too; where someone is looking is not carried. The
   client reports a change of it at once (a person standing still sends nothing else).
+- `engaged` is optional (#4390), defaults to `false`, same literal-`true` rule: whether the person has had a
+  product's card open for a few seconds. One bit: **which product is never sent, stored or returned**, so an
+  onlooker learns only that they are looking at something. It rides every nearby row and is drawn as a pose
+  on the other avatar (a lean and a bowed head), never a label.
 
-Response: `{ "presence": { "landletId", "x", "y", "z", "heading", "flying", "afk",
+Response: `{ "presence": { "landletId", "x", "y", "z", "heading", "flying", "afk", "engaged",
 "updatedAt" } }` — the row as stored, after the upsert.
 
 Rate-limited server-side (`presence-report:<userId>`, 1500 per the
