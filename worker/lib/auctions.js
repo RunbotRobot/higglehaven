@@ -104,7 +104,13 @@ export async function handleBundles(request, db, route, url) {
     // builder owns, shared or not) — a builder's own shared bundles should
     // keep showing in their own private list too, not move out of it.
     if (url.searchParams.get('shared') === 'true') {
-      const conditions = ['shared = 1'];
+      // #4769: a suspended builder's shared bundles leave the Community list while the suspension stands ("Nothing that
+      // isn't actively for sale is visible to shoppers or builders" applied to builder content; "Suspension is a hard
+      // removal from the world"), and come back when it is lifted. Their own list is untouched.
+      const conditions = ['shared = 1', `NOT EXISTS (
+        SELECT 1 FROM builders b JOIN account_suspensions s ON s.user_id = b.user_id
+        WHERE b.builder_id = bundles.builder_id AND s.lifted_at IS NULL AND s.escalated_at IS NULL
+      )`];
       const bindings = [];
       // Newest-first, same tiebreak-on-id shape GET /api/notifications
       // already uses for its own DESC cursor pagination.
