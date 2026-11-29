@@ -692,6 +692,14 @@ function renderSellerList() {
     refreshPriceText();
     details.appendChild(priceText);
 
+    // #4746: an avatar or an animation says so on its card; nothing else did, so once listed it read as a prop.
+    if (template.category === 'avatar' || template.category === 'animation') {
+      const kindText = document.createElement('div');
+      kindText.className = 'seller-row-kind';
+      kindText.textContent = template.category === 'avatar' ? 'Avatar' : 'Animation';
+      details.appendChild(kindText);
+    }
+
     // Digital good disclosure (docs/SPEC.md §4) — shown right under price
     // when set, same "Not X" convention as price's own "Not priced".
     const digitalGoodText = document.createElement('div');

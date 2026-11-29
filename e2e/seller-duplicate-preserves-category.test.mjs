@@ -49,6 +49,9 @@ console.log('uploaded product has avatar category (should be true):', original?.
 const row = page.locator('.seller-row').filter({ hasText: PRODUCT_NAME });
 await row.locator('.seller-row-toggle').click();
 await page.waitForTimeout(300);
+// #4746: the card of an avatar says it is an avatar.
+const kindLine = await row.locator('.seller-row-kind').textContent();
+console.log('card kind line (should be Avatar):', kindLine);
 await row.locator('.seller-row-action-btn', { hasText: 'Duplicate' }).click();
 await page.waitForTimeout(500);
 
@@ -58,5 +61,5 @@ console.log('duplicate exists (should be true):', Boolean(copy));
 console.log('duplicate kept avatar category (should be true, was the #1045 bug):', copy?.category === 'avatar');
 console.log('duplicate category value:', copy?.category);
 
-const pass = original?.category === 'avatar' && Boolean(copy) && copy?.category === 'avatar' && errors.length === 0;
+const pass = kindLine === 'Avatar' && original?.category === 'avatar' && Boolean(copy) && copy?.category === 'avatar' && errors.length === 0;
 await finish(browser, { pass, label: 'Duplicate button preserves avatar category (#1045)', errors });
