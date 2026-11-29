@@ -8015,3 +8015,6 @@
   max-height: 100%;
   overflow-y: auto;
 }
+
+/* #4812: a zone's shipping cost beside its tick, drawn only while the shipping-cost switch is on. */
+.upload-shipping-cost { margin-left: 8px; width: 9em; max-width: 45%; }
