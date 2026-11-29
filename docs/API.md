@@ -2681,12 +2681,14 @@ plus the payout-specific ones:
   "updatedAt": "2026-01-01T00:00:00.000Z",
   "availableCents": 4900,
   "heldCents": 9800,
+  "holdDays": 7,
   "nextEligibleAt": "2026-01-08T00:00:00.000Z"
 }
 ```
 
 `availableCents` is what a `POST` here would currently try to cash out;
-`heldCents` is everything else still on hold. `nextEligibleAt` is the
+`heldCents` is everything else still on hold, and `holdDays` is how long after shipping a physical sale is held when
+the buyer does not confirm delivery sooner (the Payouts leaf says so beside the held amount). `nextEligibleAt` is the
 earliest a currently-held, already-shipped purchase becomes eligible via
 the 7-day fallback (`null` if nothing held has shipped yet, or nothing is
 held at all) — informational only, since a buyer confirming delivery
