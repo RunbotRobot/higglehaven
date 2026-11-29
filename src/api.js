@@ -2270,11 +2270,11 @@ export async function deleteSavedLayout(savedLayoutId) {
 // own live position. Server-side rate-limited — #1100's own client loop is
 // what keeps calls to this infrequent in practice, this is just the plain
 // request.
-export async function reportPresence({ x, y, z, heading, landletId, flying, afk }) {
+export async function reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }) {
   const { presence } = await requestJson('/presence', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk }),
+    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged }),
   });
   return presence;
 }

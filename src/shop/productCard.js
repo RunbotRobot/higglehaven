@@ -32,6 +32,7 @@ import { turnViewToward } from './viewTurn.js';
 import { productCardState, sellerLine } from './productCardLayout.js';
 import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket } from './basketLeaf.js';
+import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
 import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
 import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview } from '../api.js';
 import { promptReportReason } from '../ui/reportReasonModal.js';
@@ -191,6 +192,7 @@ export function openProductCard(review) {
   const reopened = review === openReview;
   openReview = review;
   if (!reopened) {
+    noteProductCardOpened(performance.now());
     fillCard(review);
     card.resetPlacement();
     // Place it before it is shown, so it never flashes at the corner.
@@ -204,6 +206,7 @@ export function openProductCard(review) {
 export function closeProductCard() {
   if (openReview === null && cardEl.hidden) return;
   openReview = null;
+  noteProductCardClosed();
   justBoughtReview = null;
   card.close();
 }

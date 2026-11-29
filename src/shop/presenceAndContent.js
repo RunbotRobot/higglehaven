@@ -94,6 +94,7 @@ import {
   createOtherLimbMotion, stepOtherLimbMotion, shouldAnimateOtherAvatar, OTHER_AVATAR_WALK_MAGNITUDE,
   createOtherIdleMotion, stepOtherIdleMotion, otherIdleActive, idleSeedFor,
 } from './otherAvatarMotion.js';
+import { isEngagedOnProductCard } from './cardAttention.js'; // #4390
 import { creditOrbContact, creditOrbRefusalKind, creditOrbMayRetry, CREDIT_ORB_RETRY_INTERVAL_MS } from './creditOrbCollect.js';
 import {
   normalizeEquippedAvatar, normalizeEquippedAnimation, chooseAllowedTemplateIds, desiredAvatarFor, otherAvatarBodyAction, isTemporarilyFailed,
@@ -284,6 +285,7 @@ let shopLastReportedPosition = null; // { x, y, z }, whatever was last actually 
 let shopLastReportedHeading = null;
 let shopLastReportedLandletId; // undefined until the first report ever goes out — see reportOwnPresenceIfNeeded
 let shopLastReportedAfk; // #4390: same undefined-until-first-report shape
+let shopLastReportedEngaged; // #4390: same shape; one bit, never which product
 let shopLastReportedFlying; // #2043: same undefined-until-first-report shape as shopLastReportedLandletId above
 // #1100: the other-avatars poll loop's own throttle state and live set —
 // see pollNearbyPresenceIfNeeded/updateOtherShopAvatars. builderId -> {
@@ -1205,6 +1207,9 @@ export function reportOwnPresenceIfNeeded(now) {
   // #4390: a person standing still sends nothing else, so stepping away (or coming back) is itself a reason to report.
   const afk = isShopAvatarAfk();
   const afkChanged = shopLastReportedAfk === undefined || afk !== shopLastReportedAfk;
+  // #4390: a product card held open for a few seconds; a change of it is itself a reason to report.
+  const engaged = isEngagedOnProductCard(now);
+  const engagedChanged = shopLastReportedEngaged === undefined || engaged !== shopLastReportedEngaged;
   // shopLandlets is only populated once enterShopMode's own fetchAllLandlets
   // resolves, which races against this function's very first eligible
   // tick -- a player standing perfectly still (the common case right after
@@ -1217,14 +1222,15 @@ export function reportOwnPresenceIfNeeded(now) {
   // once the real landlet resolves, even with zero movement in between.
   const landletChanged = shopLastReportedLandletId === undefined || landletId !== shopLastReportedLandletId;
   const heartbeatDue = sinceLastReport >= SHOP_PRESENCE_HEARTBEAT_INTERVAL_MS;
-  if (!moved && !turned && !landletChanged && !flyingChanged && !afkChanged && !heartbeatDue) return;
+  if (!moved && !turned && !landletChanged && !flyingChanged && !afkChanged && !engagedChanged && !heartbeatDue) return;
   shopLastPresenceReportAt = now;
   shopLastReportedPosition = { x, y, z };
   shopLastReportedHeading = heading;
   shopLastReportedLandletId = landletId;
   shopLastReportedFlying = flying;
   shopLastReportedAfk = afk;
-  reportPresence({ x, y, z, heading, landletId, flying, afk }).catch(() => {});
+  shopLastReportedEngaged = engaged;
+  reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }).catch(() => {});
 }
 
 // Shared by the report-throttle turn-check above and the other-avatars
@@ -1310,6 +1316,7 @@ export async function pollNearbyPresenceIfNeeded(now) {
         group,
         body,
         afk: false,
+        engaged: false, // #4390
         // #4067: the fog that stands in for a body still loading; null once it is in place.
         modelWait: waitsForModel
           ? beginOtherAvatarWait({ createFog: createArrivalFog, parent: scene, getPosition: () => group.position, nowMs: performance.now(), reducedMotion: otherAvatarReducedMotion() })
@@ -1355,6 +1362,7 @@ export async function pollNearbyPresenceIfNeeded(now) {
     entry.toZ = avatar.z;
     entry.toHeading = avatar.heading ?? entry.fromHeading;
     entry.afk = avatar.afk === true; // #4390
+    entry.engaged = avatar.engaged === true; // #4390
     entry.receivedAt = now;
     entry.missedPolls = 0; // #2436: seen again -- clear any pending despawn countdown
     entry.equippedAvatar = normalizeEquippedAvatar(avatar.equippedAvatar); // #2045
@@ -1552,9 +1560,14 @@ function stepOtherAvatarMotion(entry, dt, state) {
     // nothing allocated, for everyone who is standing or walking normally.
     const idle = motion.idle;
     const away = entry.afk === true && !walking;
-    if (otherIdleActive(idle, away)) {
-      stepOtherIdleMotion(idle, dt, away);
+    // #4390: a person holding a product card open leans toward it and bows the head, never a label.
+    const engagedPose = entry.engaged === true && !walking;
+    if (otherIdleActive(idle, away, engagedPose)) {
+      stepOtherIdleMotion(idle, dt, away, engagedPose);
       avatar.group.rotation.z = idle.yawRad;
+      // Negative about +X is forward (src/shop/builtinMotion.js), so the lean and the bow both go negative.
+      avatar.group.rotation.x = -idle.leanRad;
+      avatar.headPivot.rotation.x = -idle.headPitchRad;
       avatar.armPivotL.rotation.x += idle.armRad;
       avatar.armPivotR.rotation.x -= idle.armRad;
       avatar.headPivot.rotation.z = idle.headOutRad;
@@ -1745,6 +1758,7 @@ function refreshOtherShopAvatarsDiagnostic() {
   window.__shopOtherAvatars = [...shopOtherAvatars.entries()].map(([builderId, entry]) => ({
     builderId, x: entry.toX, y: entry.toY, z: entry.toZ, heading: entry.toHeading,
     afk: Boolean(entry.afk), // added for #4390 -- e2e needs to see that another person's away state arrived
+    engaged: Boolean(entry.engaged), // added for #4390 -- e2e needs to see that another person's engaged bit arrived
     userId: entry.userId ?? null, // added for #3447 -- e2e taps an assistant by its account, as it cannot aim at a pixel
     assistantName: entry.assistantName ?? null, // added for #3445 -- e2e needs to see that a fleet avatar carries its name tag and shirt, and an ordinary one does not
     hasAssistantShirt: Boolean(entry.assistantShirt), // added for #3445, same reason
@@ -1778,6 +1792,8 @@ window.__testShopOtherAvatarPoses = () => [...shopOtherAvatars.values()].map((en
       kind: 'limbs', legL: entry.motion.limbs.legPivotL.rotation.x, armL: entry.motion.limbs.armPivotL.rotation.x,
       // added for #4509 -- the away fidget as actually drawn this frame (not once a poll): how far in it is, and the weight shift and head glance written onto the body
       awayBlend: entry.motion.idle.blend, bodyYawRad: entry.motion.limbs.group.rotation.z, headRad: entry.motion.limbs.headPivot.rotation.z,
+      // added for #4390 -- the engaged pose as actually drawn this frame: the lean and the bowed head written onto the body
+      engagedBlend: entry.motion.idle.engagedBlend, bodyLeanRad: entry.motion.limbs.group.rotation.x, headPitchRad: entry.motion.limbs.headPivot.rotation.x,
     }
     : { kind: 'rigid', bobM: entry.motion.target.position.z - entry.motion.baseZ, leanRad: entry.motion.target.rotation.x, swayRad: entry.motion.target.rotation.y, applied: entry.motion.applied },
 }));
