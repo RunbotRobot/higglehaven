@@ -151,6 +151,10 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           // #3249: in the row, not alert() (a suppressed dialog is silent).
           showInlineActionStatus(shipping, err.message || 'Couldn\'t mark this purchase shipped.');
           shipBtn.disabled = false;
+          // #4816: a 409 means the order changed since this row was drawn (marked shipped from another device). The row
+          // reads the order again, so it shows what is true now (shipped, with the tracking the other device entered)
+          // instead of offering a button that can only refuse again.
+          if (err.status === 409) await onChanged();
         }
       });
       shipping.appendChild(shipBtn);
@@ -185,6 +189,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
     refundBtn.type = 'button';
     refundBtn.textContent = 'Refund';
     refundBtn.addEventListener('click', async () => {
+      let changedElsewhere = false;
       showInlineActionStatus(body, '');
       // Giving a buyer their money back cannot be taken back, so it is confirmed in the app's own modal (owner
       // decision "A destructive action is confirmed in its own in-app modal"); a refusal shows in that modal.
@@ -198,11 +203,14 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           try {
             await refundPurchase(purchase.purchaseId);
           } catch (err) {
+            // #4816: a 409 is the order having changed since this row was drawn (refunded or paid out from another device).
+            if (err.status === 409) changedElsewhere = true;
             throw new Error(err.message || 'Couldn\'t refund this purchase.');
           }
         },
       });
-      if (confirmed) await onChanged();
+      // After the person has read the refusal and closed the dialog, the row reads the order again.
+      if (confirmed || changedElsewhere) await onChanged();
     });
     saleRow.appendChild(refundBtn);
   }
