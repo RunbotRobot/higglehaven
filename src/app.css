@@ -1296,8 +1296,11 @@
         top: 76px;
         left: 12px;
         z-index: 22;
-        width: min(320px, calc(100vw - 24px));
-        max-height: calc(100vh - 100px);
+        /* #4815: the width is the whole card, padding included. It was the content width, so at 320 wide the card ran
+           12px off the right edge and its Close button sat half off the screen; on a wider phone it is the same 344px. */
+        box-sizing: border-box;
+        width: min(344px, calc(100vw - 24px));
+        max-height: calc(100vh - 76px);
         overflow-y: auto;
         padding: var(--space-lg) var(--space-lg) var(--space-lg);
         border-radius: var(--radius-leaf);
