@@ -177,6 +177,7 @@ describe('everything that changes something refuses a look-only admin (#4175)', 
       ['POST', '/auth/suspend-account', { email: target.email }],
       ['POST', '/auth/unsuspend-account', { email: target.email }],
       ['POST', '/admin-video-jobs/anything/check', {}],
+      ['POST', '/product-flags/anything/refund-buyers', { expectedCount: 0, expectedRefundCents: 0 }], // #4376, #4751: sends money
     ];
     for (const [method, path, body] of writes) {
       const attempt = await api(path, viewer.session({ method, body: JSON.stringify(body) }));
