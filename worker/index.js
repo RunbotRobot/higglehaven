@@ -3280,7 +3280,7 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'POST' && route.length === 2 && route[1] === 'request-password-reset') {
     return handleRequestPasswordReset(request, env, db, ctx);
   }
-  if (request.method === 'POST' && route.length === 2 && route[1] === 'reset-password') return handleResetPassword(request, db);
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'reset-password') return handleResetPassword(request, db, env);
   if (request.method === 'POST' && route.length === 2 && route[1] === 'resend-verification') {
     return handleResendVerification(request, env, db);
   }

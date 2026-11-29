@@ -102,6 +102,22 @@ export function passwordChangedNotice() {
   };
 }
 
+// #4866: the same event by the other door. A password reset by the emailed link is told to the account's address too, since
+// someone with the mailbox for a moment is no different from someone with the password (Parity across sibling surfaces).
+export function passwordWasResetNotice() {
+  return {
+    subject: 'Your higglehaven password was reset',
+    ...renderEmail({
+      heading: 'Your higglehaven password was reset',
+      paragraphs: [
+        'The password for your account was reset with the emailed link, and every device was signed out.',
+        'If you made this change, there is nothing to do.',
+        "If you didn't, use \"Forgot password\" on the sign-in page to choose a new one, and ask an assistant in the app's Help for a hand.",
+      ],
+    }),
+  };
+}
+
 export function passwordResetMessage(resetUrl) {
   return {
     subject: 'Choose a new higglehaven password',

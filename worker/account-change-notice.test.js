@@ -141,3 +141,44 @@ describe('the notice when the password changes (#4830 follow-up)', () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe('the notice when the password is reset by the emailed link (#4866)', () => {
+  async function resetThroughTheLink(email, { failSends = false } = {}) {
+    let token;
+    let status;
+    const sent = await capturingEmails(async () => {
+      await api('/auth/request-password-reset', { method: 'POST', body: JSON.stringify({ email }) });
+    });
+    const resetEmail = sent.find((m) => m.to[0] === email);
+    token = new URL(resetEmail.text.match(/https?:\/\/\S+resetPassword=[A-Za-z0-9_-]+/)[0]).searchParams.get('resetPassword');
+    const after = await capturingEmails(async () => {
+      const res = await api('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword: 'a brand new fine long password' }) });
+      status = res.response.status;
+    }, { failSends });
+    return { status, after };
+  }
+
+  it('goes to the account address and says every device was signed out', async () => {
+    const { email } = await accountWithSession('notice-reset');
+    const { status, after } = await resetThroughTheLink(email);
+    expect(status).toBe(200);
+    expect(after).toHaveLength(1);
+    expect(after[0].to[0]).toBe(email);
+    expect(after[0].subject).toBe('Your higglehaven password was reset');
+    expect(after[0].text).toContain('every device was signed out');
+    expect(after[0].text).not.toContain('brand new fine long password');
+  });
+
+  it('never blocks the reset when the send fails', async () => {
+    const { email } = await accountWithSession('notice-reset-fail');
+    const { status } = await resetThroughTheLink(email, { failSends: true });
+    expect(status).toBe(200);
+  });
+
+  it('sends nothing for a fleet account', async () => {
+    const { email } = await accountWithSession('notice-reset-fleet');
+    await env.DB.prepare('UPDATE users SET is_fleet = 1 WHERE email = ?').bind(email).run();
+    const { after } = await resetThroughTheLink(email).catch(() => ({ after: [] }));
+    expect(after.filter((m) => m.to[0] === email)).toHaveLength(0);
+  });
+});
