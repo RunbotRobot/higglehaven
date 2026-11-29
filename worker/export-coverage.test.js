@@ -32,6 +32,7 @@ const NOT_EXPORTED = {
   direct_message_reports: 'conduct reports are invisible to the reported person and to others',
   sign_post_reports: 'conduct reports are invisible to the reported person and to others',
   calendar_event_reports: 'conduct reports are invisible to the reported person and to others',
+  product_review_reports: 'conduct reports are invisible to the reported person and to others',
   ncmec_reports: 'segregated legal record, admin-only (#3041)',
   ncmec_evidence: 'segregated legal record, admin-only (#3041)',
   moderation_removal_snapshots: 'moderation plumbing; the person is told of a removal when it happens',

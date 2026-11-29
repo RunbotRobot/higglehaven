@@ -1758,7 +1758,8 @@ describe('Inactivity-triggered auctions', () => {
     // creation time, not only (up to 24h later) at resolution.
     const notifications = await notificationsFor(owner.builderId);
     expect(notifications).toHaveLength(1);
-    expect(notifications[0].message).toContain('inactivity-landlet-a');
+    // #4756: it names the lándlet the way its owner sees it, not by internal id.
+    expect(notifications[0].message).toContain('Your lándlet "Test inactivity-landlet-a" has been inactive');
     expect(notifications[0].message).toContain('automatically put up for a $0 starting-bid auction');
     expect(notifications[0].message).not.toContain('bid to keep it'); // no cancel/reclaim path exists
   });

@@ -2,11 +2,9 @@
 // grant, newest first, twenty at a time) and the commissions still held with the day each becomes theirs.
 import { fetchMyHigglesEarnings } from '../api.js';
 import { formatHiggles } from '../main.js';
+import { dateText } from '../dateText.js';
 
-const dayOf = (iso) => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString();
-};
+const dayOf = (iso) => dateText(iso);
 
 // One line for an earnings event: what happened, the amount, the day.
 export function earningLineText(event) {

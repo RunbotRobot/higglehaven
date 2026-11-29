@@ -20,6 +20,7 @@ import { invalidateFarPlacementsForLandlets, farPlacementCentersForUser, invalid
 // worker/lib/auth.js -- imported back from there, same established
 // worker/index.js <-> worker/lib/* shape auth-routes.js/stripe.js already use.
 import { normalizeEmail, userFromRow } from '../index.js';
+import { utcDayText } from '../../shared/date-text.js';
 
 // The only way to become an admin (see migrations/0055_admin_role.sql) —
 // requires both a real session AND a Worker secret only whoever deploys
@@ -651,7 +652,7 @@ export async function handleSuspendAccount(request, db) {
     // #2351: fireNotification's message is rendered as plain, unparsed text
     // client-side (appendNotificationRow, src/main.js) -- format the date
     // here rather than interpolating the raw ISO instant.
-    const gracePeriodEndsAtFormatted = new Date(gracePeriodEndsAt).toLocaleDateString();
+    const gracePeriodEndsAtFormatted = utcDayText(gracePeriodEndsAt);
     await fireNotification(db, suspendedBuilder.builder_id,
       `Your account has been suspended. Reason: ${reason}. This suspension is in effect until ${gracePeriodEndsAtFormatted} unless lifted sooner. To dispute this, contact our customer service team -- they handle all suspension disputes and appeals.`);
   }

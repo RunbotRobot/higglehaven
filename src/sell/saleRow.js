@@ -11,6 +11,7 @@ import { formatPriceCents } from '../main.js';
 import { sellerKeepsCents } from './saleEarnings.js';
 import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.js';
 import { disputeSentence } from './saleDispute.js'; // #4651
+import { dateText, dateTimeText } from '../dateText.js';
 
 // #4600: the two optional boxes a seller can fill when they ship an order (and later correct): who carried it and the
 // number the buyer can follow it by. Both start empty, with their words in the box and as the accessible name.
@@ -59,8 +60,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   body.appendChild(commission);
   const time = document.createElement('div');
   time.className = 'product-sale-row-time';
-  const date = new Date(purchase.createdAt);
-  time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  time.textContent = dateTimeText(purchase.createdAt);
   body.appendChild(time);
   // #4600: where to send it, from the order's own copy of the address the buyer gave, as plain selectable text (a
   // seller copies it onto a label). Nothing for a digital good, an older order, or one already refunded.
@@ -99,7 +99,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
     if (purchase.deliveryConfirmedAt) {
       shipping.textContent = 'Delivery confirmed — available to cash out.';
     } else if (purchase.shippedAt) {
-      shipping.textContent = `Shipped ${new Date(purchase.shippedAt).toLocaleDateString()} — available 7 days after shipping if not confirmed sooner.`;
+      shipping.textContent = `Shipped ${dateText(purchase.shippedAt)} — available 7 days after shipping if not confirmed sooner.`;
       // #4600: the carrier and tracking number the buyer reads, with a way to add or correct them.
       const line = document.createElement('div');
       line.className = 'product-sale-row-tracking-line';
