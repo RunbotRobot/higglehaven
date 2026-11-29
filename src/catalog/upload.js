@@ -1072,7 +1072,7 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
     }
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while deciding whether to reschedule
     if (Date.now() >= deadline) {
-      setUploadStatus('Still generating — this is taking longer than expected. Try again later, or fall back to a manual upload.', true);
+      setUploadStatus('Still generating — this is taking longer than expected. Your free generation is safe: if it does not finish it is returned, and choosing Generate model again picks this one up where it left off. Or upload a model yourself.', true);
       uploadSubmitBtn.disabled = false;
       return;
     }
