@@ -43,10 +43,16 @@ await report.click();
 await page.waitForFunction(() => document.body.textContent.includes('too many reports'), null, { timeout: 10000 });
 check(await report.isEnabled(), 'after a refusal the button works again');
 check((await report.textContent()) === 'Report', 'after a refusal the button still reads Report');
+check(await page.evaluate(() => document.activeElement?.classList.contains('bundle-tile-report')), 'after a refusal focus is back on the Report button');
 
 await report.click();
 await page.waitForFunction(() => document.querySelector('.bundle-tile-report')?.textContent === 'Reported', null, { timeout: 10000 });
 check(await report.isDisabled(), 'after a report goes through the button stays disabled');
+// A redraw of the picker (leave the tab and come back) keeps the button on Reported.
+await page.click('.bundle-tab-btn[data-bundle-tab="mine"]');
+await page.click('.bundle-tab-btn[data-bundle-tab="community"]');
+await tile.waitFor({ timeout: 10000 });
+check((await report.textContent()) === 'Reported' && await report.isDisabled(), 'after a redraw the button still reads Reported and is disabled');
 check(reports === 2, `two report requests were made (got ${reports})`);
 check(await page.locator('.bundle-tile-place').filter({ hasText: 'Fern Hut' }).count() === 1, 'reporting does not hide or place the bundle');
 

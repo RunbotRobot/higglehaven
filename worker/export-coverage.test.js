@@ -31,6 +31,7 @@ const NOT_EXPORTED = {
   voice_conduct_reports: 'conduct reports are invisible to the reported person and to others',
   direct_message_reports: 'conduct reports are invisible to the reported person and to others',
   sign_post_reports: 'conduct reports are invisible to the reported person and to others',
+  product_review_reports: 'conduct reports are invisible to the reported person and to others',
   bundle_reports: 'conduct reports are invisible to the reported person and to others',
   ncmec_reports: 'segregated legal record, admin-only (#3041)',
   ncmec_evidence: 'segregated legal record, admin-only (#3041)',

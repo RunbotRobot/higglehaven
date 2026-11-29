@@ -160,8 +160,8 @@ uploadDigitalGoodCheckbox.addEventListener('change', () => {
   uploadShippingDetailsEl.hidden = uploadDigitalGoodCheckbox.checked; // #4601: a digital good has no shipping
 });
 
-// #4601 (part of #4394): where a physical product ships, one tick per zone, all ticked by default (the permissive
-// default, stored as nothing). Asked on the step that holds the price and the digital-good tick, and checked
+// #4601 (part of #4394): where a physical product ships, one tick per zone, only the United States ticked to start (#4763: ticking
+// every zone by default committed a seller who never opened the row to ship everywhere; all zones ticked is stored as nothing). Asked on the step that holds the price and the digital-good tick, and checked
 // before the person can leave it.
 const uploadShippingDetailsEl = document.getElementById('upload-shipping-details');
 const uploadShippingSummaryEl = document.getElementById('upload-shipping-summary');
@@ -173,7 +173,7 @@ for (const zone of SHIPPING_ZONES) {
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.value = zone.id;
-  box.checked = true;
+  box.checked = zone.id === 'us';
   box.addEventListener('change', refreshUploadShippingSummary);
   label.append(box, document.createTextNode(zone.label));
   uploadShippingZonesEl.appendChild(label);
@@ -187,7 +187,7 @@ function refreshUploadShippingSummary() {
   uploadShippingSummaryEl.textContent = chosen.length === 0 ? 'Choose where it ships' : `Ships ${shippingPlaces({ shippingZones: chosen })}`;
 }
 function resetUploadShipping() {
-  for (const box of uploadShippingBoxes.values()) box.checked = true;
+  for (const [id, box] of uploadShippingBoxes) box.checked = id === 'us';
   uploadShippingDetailsEl.open = false;
   uploadShippingDetailsEl.hidden = false;
   refreshUploadShippingSummary();

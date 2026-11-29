@@ -11,6 +11,7 @@ import {
 } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import worker from './index.js';
+import { utcDayText } from '../shared/date-text.js';
 import {
   api, extractSessionCookie, withSession, signup, signupBuilder, signupSeller, glbFile, signupAdmin,
   createGreenbeltLandletAs,
@@ -693,9 +694,9 @@ describe('Authentication', () => {
       expect(results[0].message).toContain('spam listings');
       // #2351: the notification formats gracePeriodEndsAt for display rather
       // than interpolating the raw ISO instant the API response carries.
-      expect(results[0].message).toContain(
-        new Date(suspended.body.suspension.gracePeriodEndsAt).toLocaleDateString(),
-      );
+      // #4754: one explicit UTC form with the month spelt out, not the server's own locale format.
+      expect(results[0].message).toContain(utcDayText(suspended.body.suspension.gracePeriodEndsAt));
+      expect(results[0].message).toMatch(/until [A-Z][a-z]{2} \d{1,2}, \d{4} unless/);
       expect(results[0].message).not.toContain(suspended.body.suspension.gracePeriodEndsAt);
       expect(results[0].message).toContain('customer service');
       expect(results[0].message).not.toContain('admin-eyes-only detail');

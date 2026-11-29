@@ -69,6 +69,7 @@ import {
   setLandletWordmark,
   fetchFriendVoiceChannels,
 } from '../api.js';
+import { dateTimeText } from '../dateText.js';
 
 // Builder-facing notifications (see migrations/0038_notifications.sql) —
 // currently only ever produced by a seller changing a placed product's
@@ -122,8 +123,7 @@ async function refreshNotificationsBadgeAttempt(attempt) {
 }
 
 function formatNotificationTime(isoString) {
-  const date = new Date(isoString);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  return dateTimeText(isoString);
 }
 
 // #245: renderNotifications awaits fetchNotifications() before populating

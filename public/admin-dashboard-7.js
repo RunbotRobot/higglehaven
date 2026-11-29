@@ -12,7 +12,8 @@
   // handleSuspendAccount fix formats its own *EndsAt field, rather than
   // interpolating the raw instant.
   function formatEndsAt(isoString) {
-    return new Date(isoString).toLocaleString();
+    const date = isoString ? new Date(isoString) : null;
+    return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'an unknown time';
   }
 
   // #1822: landlet override panel -- look up a landlet by id, then

@@ -86,6 +86,9 @@ await page.waitForFunction(() => document.querySelector('[data-purchase-id="rate
 
 // Delete: the row offers rating again (server's call after the reload).
 await rowOf('rated').getByRole('button', { name: 'Delete feedback' }).click();
+// #4758: deleting asks first, in the in-app modal.
+await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
+await page.click('#confirm-modal-confirm-btn');
 await rowOf('rated').getByRole('button', { name: 'Rate this seller' }).waitFor({ timeout: 5000 });
 check(calls.join(',') === 'POST open,PATCH rated,PATCH rated,DELETE rated', `calls: ${calls.join(',')}`);
 

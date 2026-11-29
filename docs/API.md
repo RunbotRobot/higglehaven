@@ -7067,7 +7067,7 @@ request that omits `name` is not re-checked).
 
 **New in #4769.** A reader's report of another builder's shared bundle, by its name (the one piece of free text a
 saved bundle shows the community): the conduct-report shape sign-posts, nearby chat, voice and direct messages
-already have (`bundle_reports`, migration 0255, `kind: "bundle-report"`). Body `{ "reason"?: string }` (at most
+already have (`bundle_reports`, migration 0256, `kind: "bundle-report"`). Body `{ "reason"?: string }` (at most
 280 characters). Requires a verified session (`401` with none); `404` if the bundle does not exist or is not
 shared and the caller is not its author (a bundle a reader cannot see does not exist for them); `400` for the
 caller's own bundle, for a bundle whose author is not on record, or a reason over 280 characters.
@@ -7249,6 +7249,17 @@ Rate-limited per reporting account. It files one row and one Control Room card p
 reported, a repeat from the same reporter appends a dated line naming the other post and re-queues a done card,
 and the author is told nothing. A report alone hides or removes nothing; removing a post stays the moderation
 route below. Answers `201 { reportId }`. `worker/sign-post-report.test.js` owns the contract.
+
+### `POST /api/catalog/:templateId/reviews/:reviewId/reports`
+
+**New in #4767.** A reader's report of a product review, the same conduct-report shape sign-posts, nearby chat, voice
+and direct messages have (`product_review_reports`, migration 0255, `kind: "product-review-report"`). Body
+`{ "reason"?: string }` (at most 280 characters). Requires a verified session; `404` if the review does not exist on
+that product; `400` for the author's own review, a review with no author on record, or a reason over 280 characters.
+Rate-limited per reporting account. One row and one Control Room card per reporter and reported author
+(`fileConductReport`): the card's note names the review and quotes it as it read when reported, a repeat appends a
+dated line, and the author is told nothing. A report alone hides or removes nothing; removal stays the moderation
+route in "Product reviews". Answers `201 { reportId }`. `worker/product-review-report.test.js` owns the contract.
 
 ### `DELETE /api/instances/:instanceId/posts/:postId`
 

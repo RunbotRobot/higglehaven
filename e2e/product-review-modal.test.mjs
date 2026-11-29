@@ -41,7 +41,12 @@ await page.evaluate(() => {
 });
 await page.waitForSelector('#product-review-modal.visible', { timeout: 5000 });
 const createTitle = await page.textContent('#product-review-modal-title');
-const defaultRating = await page.$eval('input[name="product-review-rating"]:checked', (el) => el.value);
+// #4764: a new review starts with no star chosen, and Post with none chosen asks for one and sends nothing.
+const defaultRating = await page.$$eval('input[name="product-review-rating"]:checked', (els) => els.length);
+await page.click('#product-review-save-btn');
+await page.waitForSelector('#product-review-status:not([hidden])', { timeout: 5000 });
+const noStarText = await page.textContent('#product-review-status-text');
+const callsWithNoStar = await page.evaluate(() => window.__reviewCalls.length);
 const deleteHiddenOnCreate = await page.$eval('#product-review-delete-btn', (el) => el.hidden);
 await page.check('input[name="product-review-rating"][value="4"]');
 await page.fill('#product-review-text', 'Sturdy.');
@@ -69,6 +74,7 @@ await page.evaluate(() => {
   }).then((r) => { window.__reviewResult = r; });
 });
 await page.waitForSelector('#product-review-modal.visible', { timeout: 5000 });
+await page.check('input[name="product-review-rating"][value="5"]'); // a new review starts with none chosen (#4764)
 await page.fill('#product-review-text', 'x'.repeat(281));
 const overClass = await page.$eval('#product-review-count', (el) => el.classList.contains('over'));
 await page.click('#product-review-save-btn');
@@ -108,9 +114,9 @@ await page.waitForFunction(() => window.__reviewResult === true, null, { timeout
 const deletedAfterConfirm = await page.evaluate(() => window.__deleted);
 const bothClosed = !(await visible('#product-review-modal')) && !(await visible('#confirm-modal'));
 
-console.log({ createTitle, defaultRating, deleteHiddenOnCreate, errorText, stillOpenAfterError, errorSelectable, noCopyButton, saveEnabledAfterError, closedAfterRetry, calls, overClass, overMsg, overCalls, editTitle, editRating, editText, deleteShownOnEdit, confirmTitle, reviewStillOpen, deletedAfterCancel, deletedAfterConfirm, bothClosed, nativeDialogs });
+console.log({ createTitle, defaultRating, noStarText, callsWithNoStar, deleteHiddenOnCreate, errorText, stillOpenAfterError, errorSelectable, noCopyButton, saveEnabledAfterError, closedAfterRetry, calls, overClass, overMsg, overCalls, editTitle, editRating, editText, deleteShownOnEdit, confirmTitle, reviewStillOpen, deletedAfterCancel, deletedAfterConfirm, bothClosed, nativeDialogs });
 
-const pass = createTitle === 'Review this product' && defaultRating === '5' && deleteHiddenOnCreate &&
+const pass = createTitle === 'Review this product' && defaultRating === 0 && /Choose a star rating/.test(noStarText) && callsWithNoStar === 0 && deleteHiddenOnCreate &&
   errorText.includes('buy this product') && stillOpenAfterError && errorSelectable && noCopyButton && saveEnabledAfterError &&
   closedAfterRetry && calls.length === 2 && calls[1].rating === 4 && calls[1].text === 'Sturdy.' &&
   overClass && overMsg.includes('280') && overCalls === 0 &&

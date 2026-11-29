@@ -51,6 +51,7 @@ export const CAPITAL_OK = new Set([
 // Exact labels that break the rule on purpose, each with a one-line reason. Keep this short.
 export const ALLOWED_LABELS = new Map([
   ['e.g. Brick', 'an example of what to type in a field, where the example is a name'],
+  ['Ships United States only', 'the upload wizard\'s starting shipping line (#4763); a place name is a proper noun'],
   ['WM Round', 'a CSS font-family name for a wordmark face (src/ui/wordmark.js), never shown to a person'],
   ['WM Airy', 'a CSS font-family name for a wordmark face (src/ui/wordmark.js), never shown to a person'],
   ['WM Serif', 'a CSS font-family name for a wordmark face (src/ui/wordmark.js), never shown to a person'],
