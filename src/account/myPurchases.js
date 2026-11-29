@@ -58,6 +58,8 @@ export function purchaseStatusText(purchase) {
   if (purchase.refundedAt) return 'Refunded';
   if (isDigitalPurchase(purchase)) return 'Digital: ready';
   if (purchase.shippedAt) return 'Shipped';
+  // #4823: the seller cannot ship right now; no reason is given and the word suspended is never used.
+  if (purchase.sellerCannotShip) return 'Order placed · The seller cannot ship it right now';
   return 'Order placed';
 }
 
