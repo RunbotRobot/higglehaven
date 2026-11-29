@@ -39,6 +39,8 @@ await adminPage.click('button[data-panel="fixtures"]');
 await adminPage.fill('input[name="landCapBuilderId"]', before.builderId);
 await adminPage.fill('input[name="landCapAmountDollars"]', '12.34'); // amountCents=1234
 await adminPage.click('.grant-form[data-grant="land-cap-grants"] button[type="submit"]');
+await adminPage.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await adminPage.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await adminPage.waitForSelector('.grant-result[data-result="land-cap-grants"].success');
 const landCapResultText = await adminPage.textContent('.grant-result[data-result="land-cap-grants"]');
 console.log('land-cap-grant UI result text:', landCapResultText);
@@ -52,6 +54,8 @@ const landCapResultMatchesRealRead = landCapResultText.includes(String(afterLand
 await adminPage.fill('input[name="higglesBuilderId"]', before.builderId);
 await adminPage.fill('input[name="higglesAmountDollars"]', '50.00'); // amountCents=5000
 await adminPage.click('.grant-form[data-grant="higgles-grants"] button[type="submit"]');
+await adminPage.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await adminPage.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await adminPage.waitForSelector('.grant-result[data-result="higgles-grants"].success');
 const higglesResultText = await adminPage.textContent('.grant-result[data-result="higgles-grants"]');
 console.log('higgles-grant UI result text:', higglesResultText);
@@ -65,6 +69,8 @@ const higglesBalanceCorrect = afterHigglesGrant.higglesBalanceCents === expected
 await adminPage.fill('input[name="landCapBuilderId"]', 'nonexistent-builder-id-e2e');
 await adminPage.fill('input[name="landCapAmountDollars"]', '1.00');
 await adminPage.click('.grant-form[data-grant="land-cap-grants"] button[type="submit"]');
+await adminPage.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await adminPage.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await adminPage.waitForSelector('.grant-result[data-result="land-cap-grants"].error');
 const errorResultText = await adminPage.textContent('.grant-result[data-result="land-cap-grants"]');
 console.log('nonexistent-builder error result text:', errorResultText);

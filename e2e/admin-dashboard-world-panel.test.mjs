@@ -68,10 +68,22 @@ console.log('editing + saving world settings persists dayCycleHours (expected/ac
 // this just confirms the button calls the real endpoint and the UI surfaces
 // whichever outcome comes back, without crashing either way.
 const radiusBeforeExpand = await page.inputValue('#worldRadiusInput');
-const [expandResponse] = await Promise.all([
-  page.waitForResponse((resp) => resp.url().includes('/api/world/expand')),
-  page.click('#worldExpandBtn'),
-]);
+// #4757: Expand world confirms first; Cancel sends nothing, the destructive button does.
+let expandRequestsAfterCancel = 0;
+const countExpand = (req) => { if (req.url().includes('/api/world/expand')) expandRequestsAfterCancel += 1; };
+page.on('request', countExpand);
+await page.click('#worldExpandBtn');
+await page.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await page.click('dialog.admin-confirm-dialog .admin-confirm-cancel');
+await page.waitForSelector('dialog.admin-confirm-dialog', { state: 'detached', timeout: 5000 });
+await page.waitForTimeout(300);
+page.off('request', countExpand);
+console.log('Cancel on the Expand world dialog sends no request (should be 0):', expandRequestsAfterCancel);
+const expandResponsePromise = page.waitForResponse((resp) => resp.url().includes('/api/world/expand'));
+await page.click('#worldExpandBtn');
+await page.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
+const expandResponse = await expandResponsePromise;
 await page.waitForTimeout(200); // let the response handler finish rendering
 const radiusAfterExpand = await page.inputValue('#worldRadiusInput');
 const expandErrorVisible = await page.locator('#worldErr').isVisible();
@@ -187,6 +199,7 @@ if (farCandidateVisible) {
 const pass = worldPanelVisible &&
   radiusStatVisible &&
   dayCycleAfterSave === newDayCycle &&
+  expandRequestsAfterCancel === 0 &&
   expandOutcomeSurfaced &&
   mosaicMissingPrefixError.includes('required') &&
   ringMissingInputError.includes('required') &&
