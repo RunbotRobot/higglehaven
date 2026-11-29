@@ -5120,7 +5120,8 @@
       /* Edit price — same idiom/reasoning as Edit size's own panel above,
          own classes throughout for the same "don't share a class across
          genuinely different rows/panels" reasoning. */
-      .seller-row-price {
+      .seller-row-price,
+      .seller-row-kind {
         font-size: var(--text-sm);
         color: var(--pill-text);
       }
