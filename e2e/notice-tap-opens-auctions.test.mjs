@@ -1,9 +1,9 @@
-// #4498: a tap on the seller's own sale notice ("been outbid") marks it read, closes Notices and opens the
-// Settings, from Build (no mode switch). Phone viewport (the default).
+// #4498: a tap on an auction notice ("outbid") marks it read, closes Notices and opens
+// Settings on the Build tab, from Build (no mode switch). Phone viewport (the default).
 import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish, localD1 } from './helpers.mjs';
 
 const NAME = 'Auction Notice Door';
-const MESSAGE = 'You've been outbid on central-mosaic-099 — new high bid $5.00.';
+const MESSAGE = 'Outbid on central-mosaic-099 — new high bid $5.00.';
 
 const session = await launchPage({ promptAnswer: NAME });
 const page = session.page;
@@ -19,7 +19,7 @@ await page.waitForSelector('#bud-note:not([hidden])', { timeout: 60000 });
 await openAccountMenu(page);
 await page.click('#notifications-btn');
 await page.waitForSelector('#notifications-modal.visible', { timeout: 5000 });
-const row = page.locator('.notification-row', { hasText: 'been outbid' });
+const row = page.locator('.notification-row', { hasText: 'Outbid on' });
 await row.waitFor({ timeout: 10000 });
 console.log('the notice reads as a door (aria-label starts with Open):', (await row.getAttribute('aria-label')).startsWith('Open'));
 await row.click();
@@ -30,6 +30,6 @@ console.log('tapping it opens the Settings (should be true):', leafOpened, '; No
 
 await finish(session.browser, {
   pass: leafOpened && noticesClosed && buildTab === 'build',
-  label: '#4498: a tap on an auction notice opens Settings' Build tab',
+  label: '#4498: a tap on an auction notice opens the Build tab of Settings',
   errors: [],
 });
