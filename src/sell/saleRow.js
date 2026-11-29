@@ -128,6 +128,8 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           }
         });
         editBtn.replaceWith(box, saveBtn);
+        // #4750: the button that was pressed is gone; keyboard focus goes to the first box instead of the page.
+        box.querySelector('input')?.focus();
       });
       shipping.appendChild(editBtn);
     } else {
