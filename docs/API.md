@@ -1470,7 +1470,7 @@ cannot be deleted, or `null`. The POST takes `{ userId, confirmUsername, include
 `cascadeDeleteAccount` a person's own deletion runs, and answers `{ accountDeleted: true, userId }`.
 Refused with `409` and a reason: the caller's own account, any admin, an already deleted account, an
 account that still owns a lándlet, a fleet account or assistant unless `includeFleet` is `true`, and
-money still owed (the cascade's own guards). `400` when `confirmUsername` is not the exact username.
+money still owed (the cascade's own guards, worded for the admin: "Cannot delete this account while …", #4847, where the person's own deletion says "your account"). `400` when `confirmUsername` is not the exact username.
 Recorded in the admin action log as `delete_account` (username, email, kind and the counts) after it succeeds.
 
 ### `POST /api/auth/admin-rename-account` (#4407)

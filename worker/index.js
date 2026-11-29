@@ -3445,7 +3445,9 @@ const STRIPE_ACCOUNT_RESET_RATE_LIMIT_MAX = 20;
 // #4266: `env` (optional) lets the cascade also remove the person's bug-report
 // screenshots from the FEEDBACK bucket; without it the report rows are still
 // detached and the screenshot link cleared.
-export async function cascadeDeleteAccount(db, userId, env = null) {
+// `subject` is how a refusal names the account: "your account" for the person's own deletion, "this account" when an admin deletes
+// someone else's (#4847: an admin used to be told it was their own account that could not be deleted).
+export async function cascadeDeleteAccount(db, userId, env = null, subject = 'your account') {
   // Freed rather than hard-deleted, per #1145's "email/username freed ...
   // per the owner's chosen approach" -- rewritten to a placeholder unique
   // to this user_id so the real email/username are available again for a
@@ -3610,12 +3612,12 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
     // were added to the batch above.
     if (builderId) {
       const builderStillExists = await db.prepare('SELECT builder_id FROM builders WHERE builder_id = ?').bind(builderId).first();
-      if (builderStillExists) throw new HttpError(await builderDeletionBlockMessage(db, builderId, 'your account'), 409);
+      if (builderStillExists) throw new HttpError(await builderDeletionBlockMessage(db, builderId, subject), 409);
     }
     if (sellerId) {
       const sellerStillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
       if (sellerStillExists) {
-        throw new HttpError(unpaidProceedsBlockMessage('your account'), 409);
+        throw new HttpError(unpaidProceedsBlockMessage(subject), 409);
       }
     }
     // Neither row still exists, so this wasn't actually a real-money block
