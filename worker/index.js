@@ -150,7 +150,7 @@ import { handleCounterfeitRefundBuyers } from './lib/counterfeit-refunds.js';
 // tax-reporting/e-filing handlers, extracted into
 // worker/lib/seller-payouts-tax.js -- see that module's own comment for
 // what deliberately stayed here instead (and why).
-import { handleBuilderRedeem, handleSellerPayouts, handleTax } from './lib/seller-payouts-tax.js';
+import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage } from './lib/seller-payouts-tax.js';
 // #2618 (leaf of #2536): the seller profile & Stripe onboarding domain --
 // see that module's own header comment for why sellerFromRow/
 // getOrCreateSellerForUser/stripeAccountStatusJson stay here instead.
@@ -3467,6 +3467,7 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
   const sellerRow = await db.prepare('SELECT seller_id FROM sellers WHERE user_id = ?').bind(userId).first();
   const builderId = builderRow?.builder_id ?? null;
   const sellerId = sellerRow?.seller_id ?? null;
+  const departingUsername = (await db.prepare('SELECT username FROM users WHERE user_id = ?').bind(userId).first())?.username ?? null; // #4837
 
   // #4266: bug reports keep their description (the team triaged from it) but
   // not the person: no account link, no device details, no screenshot. Read
@@ -3541,6 +3542,19 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
     WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
   `).bind(userId, ...guardBinds));
 
+  // #4837: notices that name the account ("<name> sent you a message.", "... a friend request.") are plain text with no
+  // sender link, so they would keep the freed name in other people's Notices. A username is unique and has no spaces
+  // (#4407), so the exact text matches only this person's notices; an older name from before a rename is not tracked.
+  // Gated like the statements around it.
+  if (departingUsername) {
+    for (const [kind, tail] of [['messages', 'sent you a message.'], ['friends', 'sent you a friend request.']]) {
+      statements.push(db.prepare(`
+        UPDATE notifications SET message = ?
+        WHERE kind = ? AND message = ? AND ${builderOkClause} AND ${sellerOkClause}
+      `).bind(`Someone who has left higglehaven ${tail}`, kind, `${departingUsername} ${tail}`, ...guardBinds));
+    }
+  }
+
   const usersUpdateIndex = statements.length;
   statements.push(
     db.prepare(`
@@ -3598,7 +3612,7 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
     if (sellerId) {
       const sellerStillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
       if (sellerStillExists) {
-        throw new HttpError("Cannot delete your account while a real-money purchase's proceeds are still unpaid — request a payout first", 409);
+        throw new HttpError(unpaidProceedsBlockMessage('your account'), 409);
       }
     }
     // Neither row still exists, so this wasn't actually a real-money block

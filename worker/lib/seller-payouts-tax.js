@@ -504,6 +504,13 @@ async function resumeBuilderRedemption(env, db, sessionBuilder, pending) {
 // case where confirmation never happens.
 const PHYSICAL_GOOD_HOLD_DAYS = 7;
 
+// #4835: what a refused account or seller deletion says when sales are still unpaid. "Request a payout" alone could not
+// be followed by a seller whose money is only held (an unshipped order), so the message says what releases it, with the
+// hold length from the one constant above. `subject` is "your account" or "this seller".
+export function unpaidProceedsBlockMessage(subject) {
+  return `Cannot delete ${subject} while the money from a real-money sale is still unpaid. Cash out what is available in Payouts first; money still held is released once the buyer confirms delivery, or ${PHYSICAL_GOOD_HOLD_DAYS} days after you mark the order shipped.`;
+}
+
 // #2247 (owner decision 2026-10-25): a partial refund (purchases.
 // refunded_amount_cents, migrations/0166 -- never NULL, defaults to 0 for
 // every purchase that's never had one) proportionally shrinks the
