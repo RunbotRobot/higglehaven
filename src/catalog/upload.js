@@ -422,6 +422,33 @@ function setUploadFileMode(mode) {
   if (mode === 'video') refreshUploadVideoCredits();
 }
 uploadModeVideoBtn.addEventListener('click', () => setUploadFileMode('video'));
+
+// #4828 (found by the #4814 desktop walk): a model file dragged onto the page used to make the browser open the file
+// and leave the app, taking the open wizard with it. A file dropped while the wizard's model step is open is taken the
+// way the file chooser takes one (the same checks run when Continue is pressed); a file dropped anywhere else is
+// ignored, never navigated to.
+function dragCarriesFiles(event) {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+}
+document.addEventListener('dragover', (event) => {
+  if (dragCarriesFiles(event)) event.preventDefault();
+});
+document.addEventListener('drop', (event) => {
+  if (!dragCarriesFiles(event)) return;
+  event.preventDefault();
+  if (!uploadModalEl.classList.contains('visible') || uploadStep !== 'file' || uploadSubmitBtn.disabled) return;
+  const dropped = event.dataTransfer.files[0];
+  if (!dropped) return;
+  if (!isUploadableModelName(dropped.name)) {
+    setUploadStatus('Only .glb and .fbx files can be uploaded. Choose one of those.', true);
+    return;
+  }
+  if (uploadFileMode !== 'file') setUploadFileMode('file');
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(dropped);
+  uploadFileInput.files = dataTransfer.files;
+  setUploadStatus('');
+});
 uploadModeFileBtn.addEventListener('click', () => setUploadFileMode('file'));
 
 // mode lets a caller land back on step 'file' already in video mode
