@@ -1121,7 +1121,7 @@ lándlets are shown here.
    tap "Upload a model file I already have" under it, and choose the .glb or .fbx file with
    "Choose File" (up to 20MB). Tick "This is a digital good" only for things like an avatar or an
    art file that is delivered, not placed.
-   A product that is sent by post also has a row that reads "Ships United States" to start. Tapping it opens one tick per
+   A product that is sent by post also has a row that reads "Ships United States only" to start. Tapping it opens one tick per
    place (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and
    South Korea, Everywhere else) under "Tick each place you ship to, and untick any you do not."; only the United States is ticked to start and at least one has to stay ticked
    ("Choose at least one place this ships to."). A digital good has no such row.

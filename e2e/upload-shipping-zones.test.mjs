@@ -1,5 +1,5 @@
 // #4601 (part of #4394): the upload wizard asks where a physical product ships, once, on the step that holds the
-// price and the digital-good tick. Closed it reads "Ships United States" to start; opened, one tick per zone. A digital good has no
+// price and the digital-good tick. Closed it reads "Ships United States only" to start; opened, one tick per zone. A digital good has no
 // shipping; nothing ticked is refused on that step; a restricted choice is what gets stored.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,7 @@ await openAddProductLeaf(page);
 await page.waitForSelector('#upload-modal.visible', { timeout: 10000 });
 const summary = () => page.locator('#upload-shipping-summary').textContent();
 const summaryAtFirst = (await summary()).trim();
-console.log('closed, the shipping line reads (should be "Ships United States"):', summaryAtFirst);
+console.log('closed, the shipping line reads (should be "Ships United States only"):', summaryAtFirst);
 const zoneBoxesHiddenAtFirst = !(await page.locator('#upload-shipping-zones').isVisible());
 console.log('the zone ticks are folded away until opened (should be true):', zoneBoxesHiddenAtFirst);
 
@@ -88,7 +88,7 @@ console.log('ticking every zone stores nothing (should be undefined):', afterAll
 const rowLineAfter = (await row().locator('.seller-row-domestic-only').textContent())?.trim();
 console.log('and the row reads (should be "Ships: worldwide"):', rowLineAfter);
 
-const pass = summaryAtFirst === 'Ships United States' && zoneBoxesHiddenAtFirst && onlyUsTicked
+const pass = summaryAtFirst === 'Ships United States only' && zoneBoxesHiddenAtFirst && onlyUsTicked
   && hiddenForDigital && backForPhysical
   && /at least one place/.test(refusal ?? '') && stillOnFirstStep
   && summaryTwo === 'Ships United States and Canada'
