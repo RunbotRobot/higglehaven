@@ -87,7 +87,7 @@ await page.click('#confirm-modal-cancel-btn');
 await page.waitForTimeout(300);
 const afterNever = await info();
 const labelAfterNever = await editBtn.textContent();
-console.log('Never mind: unit still selected, button still Edit:', afterNever, labelAfterNever);
+console.log('Never mind: unit still selected, titled with its saved name (#4859), button still Edit:', afterNever, labelAfterNever);
 
 await editBtn.click();
 await acceptConfirmModal(page);
@@ -132,8 +132,8 @@ const pass = unsavedEnabled && unsavedModal === 0 && unsavedLabel === 'Done' &&
   !memberInfo.includes('items selected') && memberInfo.includes('Tree') &&
   unitInfo === 'Bundle' && unsavedBack === 'Edit' &&
   modalMessage.includes("other builders' lándlets") &&
-  afterNever === 'Bundle' && labelAfterNever === 'Edit' &&
-  labelAfterConfirm === 'Done' && labelAfterEscape === 'Edit' && unitAfterEscape === 'Bundle' &&
+  afterNever === OWNER && labelAfterNever === 'Edit' &&
+  labelAfterConfirm === 'Done' && labelAfterEscape === 'Edit' && unitAfterEscape === OWNER &&
   secondModal === 0 && labelSecond === 'Done' &&
   otherEditDisabled && reason.includes('Only the builder who saved this bundle can change it') && unbundleEnabled &&
   errors.length === 0;
