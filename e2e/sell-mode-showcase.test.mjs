@@ -267,19 +267,32 @@ const raceSectionPass = multiPage && disposedCountAfterRace > disposedCountBefor
 async function minStandingWhileTapping(buttonId) {
   return page.evaluate(async (id) => {
     const counts = [];
-    const end = performance.now() + 2500;
+    // #4841 (item 2): the new page arrives through fog, so the arrival counters must rise at some frame
+    // after the tap and be back at zero (nothing left dissolving, no fog standing) once it has settled.
+    let sawArriving = 0;
+    let sawFog = 0;
+    const end = performance.now() + 4500;
     document.getElementById(id).click();
     while (performance.now() < end) {
       counts.push(window.__sellerShowcaseMeshCount());
+      const arrival = window.__sellerShowcaseArrival();
+      sawArriving = Math.max(sawArriving, arrival.arriving);
+      sawFog = Math.max(sawFog, arrival.fogs);
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
-    return { min: Math.min(...counts), last: counts.at(-1), frames: counts.length };
+    const settled = window.__sellerShowcaseArrival();
+    return { min: Math.min(...counts), last: counts.at(-1), frames: counts.length, sawArriving, sawFog, settled };
   }, buttonId);
 }
 const turnedNext = await minStandingWhileTapping('seller-showcase-next-btn');
 const turnedPrev = await minStandingWhileTapping('seller-showcase-prev-btn');
 console.log('products standing, min over every frame while turning Next / Prev:', turnedNext, turnedPrev);
 const keepsOldPageUp = turnedNext.min > 0 && turnedNext.last > 0 && turnedPrev.min > 0 && turnedPrev.last > 0;
+// A turned page resolves out of fog (some product dissolving at some frame, a fog standing under the cap
+// of the shared effect) and leaves nothing fading or standing afterwards.
+const arrivesThroughFog = [turnedNext, turnedPrev].every((turn) => turn.sawArriving > 0 && turn.sawFog > 0
+  && turn.settled.arriving === 0 && turn.settled.fogs === 0);
+console.log('new page arrives through fog and settles (arriving/fog seen, nothing left fading):', arrivesThroughFog);
 
-const pass = firstSectionPass && raceSectionPass && keepsOldPageUp && errors.length === 0;
+const pass = firstSectionPass && raceSectionPass && keepsOldPageUp && arrivesThroughFog && errors.length === 0;
 await finish(browser, { pass, label: '#540/#1427: Sell mode showcase array — pager, click-to-Manage, and a superseded Next/Prev page load disposing its own just-built meshes instead of leaking them', errors });

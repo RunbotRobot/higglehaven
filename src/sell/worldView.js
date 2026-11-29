@@ -37,7 +37,7 @@ import { createWorldEnclosure } from '../shop/enclosure.js';
 import { updateShopSky, currentShopSkyTimeS, shopDomeRiseM, growShopDomeIfNeeded } from '../shop/sky.js';
 import { LANDLET_SIDE_M } from '../world/state.js';
 import {
-  sellerShowcaseMeshes, setSellerShowcasePageLoadedListener, sellerShowcaseMaxHalfDiagonalM,
+  sellerShowcaseMeshes, setSellerShowcasePageLoadedListener, sellerShowcaseMaxHalfDiagonalM, stepSellerShowcaseArrival,
 } from './showcase.js';
 
 // { minX, maxX, minY, maxY } of the current page's ground, or null before the
@@ -243,6 +243,7 @@ export async function enterSellWorldView({ onFrame = null } = {}) {
     updateShopMovementCore(now);
     updateShopSky(now);
     if (activeAvatarSwap?.step(now)) activeAvatarSwap = null; // #4108: the fog over the avatar's arrival
+    stepSellerShowcaseArrival(); // #4841: the fog and dissolve of the page just turned to
     onFrame?.(now);
   });
   registerFacingOverride(() => shopAvatarFacing);

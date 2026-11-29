@@ -15,6 +15,11 @@ import {
 } from '../world/models.js';
 import { computeSellerShowcasePages, layoutSellerShowcasePage } from '../sellerShowcase.js';
 import { myProducts } from '../sell/mode.js';
+// #4841 (item 2): the new page's products resolve out of the same arrival fog Shop and Build use
+// ("Things arrive in the world through fog; nothing pops in"; "One model, not a hybrid": this is
+// src/build/arrival.js, not a second effect). The page is built in full before it is let in (#4844),
+// so every product is "ready" at the swap and only the fog's rise is waited for.
+import { createBuildArrival } from '../build/arrival.js';
 
 // Separate array from productMeshes (a genuine builder-owned landlet's
 // content, driven by persistLayout/sync) since these are read-only,
@@ -52,7 +57,19 @@ const sellerShowcaseNextBtn = document.getElementById('seller-showcase-next-btn'
 // after it had been closed is gone; the My products petal of the bud (src/sell/mode.js) is the
 // one way back to it.
 
+// The scene root is the parent of the products, so the fog stands in the same frame as they do.
+const sellerShowcaseArrival = createBuildArrival({ parent: scene });
+// Stepped every frame by the Sell world view (src/sell/worldView.js); nothing to do when nothing arrives.
+export function stepSellerShowcaseArrival() {
+  sellerShowcaseArrival.update();
+}
+// e2e-only (#4841): how many products are still dissolving in and how many fogs are standing.
+window.__sellerShowcaseArrival = () => ({ arriving: sellerShowcaseArrival.arrivingCount(), fogs: sellerShowcaseArrival.fogCount() });
+
 function disposeSellerShowcaseMeshes() {
+  // A page turned (or left) while the last one is still dissolving in: end its fog and give the products
+  // their own materials back before they are disposed, so nothing is left fading or leaking.
+  sellerShowcaseArrival.dispose();
   for (const mesh of sellerShowcaseMeshes) {
     scene.remove(mesh);
     disposeObject(mesh);
@@ -169,9 +186,15 @@ export async function loadSellerShowcasePage(pageIndex) {
   oldGeometry.dispose();
   for (const mesh of meshes) {
     if (!mesh) continue;
+    // Half the product's footprint diagonal sizes its fog (the arrival effect reads it; Build sets the
+    // same field from the model's bounds).
+    const { width, depth } = mesh.userData.template.dimensions;
+    mesh.userData.lodRadiusM = Math.max(0.25, 0.5 * Math.hypot(width, depth));
     scene.add(mesh);
     sellerShowcaseMeshes.push(mesh);
   }
+  // #4841: the new page arrives through fog (a plain short fade with reduced motion).
+  sellerShowcaseArrival.start([...sellerShowcaseMeshes]);
   sellerShowcasePageLoadedListener?.();
 }
 
