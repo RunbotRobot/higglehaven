@@ -1798,6 +1798,9 @@ export async function handleDirectMessages(request, db, route, url) {
       SELECT COUNT(*) AS count FROM direct_messages
       WHERE recipient_user_id = ? AND read_at IS NULL
         AND ${notBlockedByUserSql('direct_messages.recipient_user_id', 'direct_messages.sender_user_id')}
+        -- #4836: a deleted sender's message stays in the history but its thread cannot be opened (the friendship went with the
+        -- account), so counting it left a message badge nobody could clear.
+        AND NOT EXISTS (SELECT 1 FROM users su WHERE su.user_id = direct_messages.sender_user_id AND su.deleted_at IS NOT NULL)
     `).bind(sessionBuilder.user_id).first();
     return json({ count: count.count });
   }

@@ -682,7 +682,12 @@ own connected Stripe account (if any) is snapshotted into
 `retained_stripe_accounts` exactly as the builder/seller DELETE endpoints
 already do, never touched directly.
 
-On success: the `email` and `username` are rewritten to a placeholder
+A `409` for unpaid sales says what releases the money, with the hold length from the server (#4835): cash out what is available in
+Payouts first; money still held is released once the buyer confirms delivery, or `holdDays` (7) after the order is marked shipped.
+
+On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
+are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
+The `email` and `username` are rewritten to a placeholder
 unique to that account (`deleted-<last 8 chars of userId>@deleted.invalid`
 / `deleted-<same suffix>`) — freed rather than retained, so the real
 address/handle are available again for a brand-new signup immediately,
@@ -6019,7 +6024,8 @@ client loaded it) returns an empty thread, not an error.
 
 Requires an ID-verified session. Returns `{ "count": N }`, the number of
 the caller's own received messages with `readAt` still `null` — the
-badge count behind `#dm-badge` (#1661).
+badge count behind `#dm-badge` (#1661). A message whose sender's account was deleted is not counted
+(#4836): it stays in the history but its thread can no longer be opened, so it could never be read to clear the badge.
 
 ### `POST /api/direct-messages`
 
