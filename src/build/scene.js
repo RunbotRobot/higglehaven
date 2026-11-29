@@ -7139,6 +7139,8 @@ async function renderAuctionSection() {
   startField.appendChild(startLabel);
   const startStatus = document.createElement('div');
   startStatus.className = 'settings-empty-note';
+  // #4750: a refusal ("Enter a starting bid") is said to a screen reader as well as drawn.
+  startStatus.setAttribute('role', 'status');
   startField.appendChild(startStatus);
   higglesHost().appendChild(startField);
 

@@ -69,8 +69,17 @@ await page.click('#confirm-modal-confirm-btn');
 await page.waitForFunction(() => document.querySelectorAll('#settings-addresses [data-address-id]').length === 1, null, { timeout: 10000 });
 const lastRow = await page.locator('#settings-addresses [data-address-id]').first().innerText();
 
-console.log({ noneYet, emptyForm, refusal, keptTyping, firstRow, confirmText, lastRow });
-const pass = noneYet && emptyForm && /Country is required/.test(refusal) && keptTyping
+// #4750: a keyboard user's place survives every redraw, and a result is said in a status line.
+const focusAfterRemove = await page.evaluate(() => !!document.activeElement?.closest('#settings-addresses'));
+const removedSaid = (await page.locator('#settings-addresses [role="status"]').first().innerText()).trim();
+await page.click('#settings-address-add-btn');
+await page.locator('#settings-address-form ~ button:has-text("Cancel")').click();
+const focusAfterCancel = await page.evaluate(() => document.activeElement?.id);
+const editName = await page.locator('#settings-addresses [data-address-id] button[data-action="edit"]').first().getAttribute('aria-label');
+
+console.log({ focusAfterRemove, removedSaid, focusAfterCancel, editName, noneYet, emptyForm, refusal, keptTyping, firstRow, confirmText, lastRow });
+const pass = focusAfterRemove && removedSaid === 'Address removed.' && focusAfterCancel === 'settings-address-add-btn' && /^Edit address for /.test(editName)
+  && noneYet && emptyForm && /Country is required/.test(refusal) && keptTyping
   && /12 Pine Street/.test(firstRow) && /Default/.test(firstRow)
   && /12 Pine Street/.test(confirmText) && /11 Elm Road/.test(lastRow) && /Default/.test(lastRow)
   // The one refusal above is a real 400 the browser logs; anything else is a failure.
