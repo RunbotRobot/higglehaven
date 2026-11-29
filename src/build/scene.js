@@ -77,7 +77,7 @@ import {
   fetchLandletVersions, saveLandletVersion, clearVersionIdempotencyKey,
   fetchLandletVersion, activateLandletVersion, replaceLandletDraft, clearDraftIdempotencyKey,
   fetchArchivedVersions, restoreArchivedVersion,
-  fetchSavedLayouts, deleteSavedLayout, fetchInstances, fetchBundles, updateBundle,
+  fetchSavedLayouts, deleteSavedLayout, fetchInstances, fetchBundles, updateBundle, savedBundleNames,
 } from '../api.js';
 import { bundleEditDecision } from './bundleEdit.js';
 import { refresh as refreshPendingRestorations, setPendingSlotsListener } from './pendingRestoration.js';
@@ -4538,7 +4538,10 @@ export function updateSelectionUI() {
   // #4335: exactly one bundle is one item to the builder ("a placed bundle is one item"), so its card says so rather
   // than counting its members. While a bundle is being edited its members are the selection and are counted.
   const wholeBundle = count > 1 && !editingGroupId && isSingleBundleSelection();
-  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? 'Bundle' : `${count} items selected`), { passThrough: multiSelectMode });
+  // #4859: a placed copy of a bundle the builder saved is titled with its saved name, so several saved bundles
+  // (a reading corner, a fence) can be told apart; an unsaved bundle, or one saved by another builder, stays "Bundle".
+  const savedBundleName = wholeBundle ? savedBundleNames.get(selectedBundleInfo()?.bundleId) : null;
+  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} items selected`), { passThrough: multiSelectMode });
   modeControlsEl.classList.add('visible');
   const singleMesh = count === 1 ? [...selectedMeshes][0] : null;
   refreshCardNumbers(singleMesh);

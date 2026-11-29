@@ -106,8 +106,10 @@ await page.locator('.bundle-tile-place').first().click();
 await page.waitForTimeout(300);
 await page.mouse.click(210, 550);
 await page.waitForTimeout(1000);
+// #4859: a placed copy of a saved bundle is titled with its saved name (here the renamed one), not the bare word.
+await page.waitForFunction(() => document.getElementById('item-card-name').textContent === 'Renamed Bundle', null, { timeout: 15000 }).catch(() => {});
 const infoAfterBundlePlacement = await page.textContent('#item-card-name');
-console.log('selection after placing the bundle (should say Bundle, #4335):', infoAfterBundlePlacement);
+console.log('selection after placing the bundle (should say Renamed Bundle, #4335/#4859):', infoAfterBundlePlacement);
 
 // #2766: the bundle's newly-placed instances should default to grouped
 // (Ungroup enabled right away, and both instances share one non-null
@@ -141,7 +143,7 @@ const pass = bundleSectionHiddenInitially &&
   ungroupEnabledAfterBundlePlacement &&
   !!bundleGroupFetch.groupIdA && bundleGroupFetch.groupIdA === bundleGroupFetch.groupIdB &&
   bundleTileTextAfterRename.includes('Renamed Bundle') &&
-  infoAfterBundlePlacement === 'Bundle' &&
+  infoAfterBundlePlacement === 'Renamed Bundle' &&
   bundleSectionHiddenAfterDelete &&
   errors.length === 0;
 await finish(browser, { pass, label: 'save/place/delete a Bundle', errors });

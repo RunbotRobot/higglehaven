@@ -1554,6 +1554,11 @@ export async function replaceLandletDraft(landletId, { instances, versionName, v
 // already fixed for landlets/auctions, just applied in-place here (rather
 // than a separate fetchAll* export) since no caller ever wants only the
 // first page.
+// #4859: the names of the bundles this builder has saved or listed this session, kept current by every call below that
+// reads or changes one, so a placed copy's card can be titled with its saved name (src/build/scene.js) without a second
+// fetch and without going stale after a rename.
+export const savedBundleNames = new Map();
+
 export async function fetchBundles() {
   const all = [];
   let cursor;
@@ -1562,6 +1567,7 @@ export async function fetchBundles() {
     if (cursor) query.set('cursor', cursor);
     const { bundles, nextCursor } = await requestJson(`/bundles?${query.toString()}`);
     all.push(...bundles);
+    for (const b of bundles) savedBundleNames.set(b.bundleId, b.name);
     if (!nextCursor) return all;
     cursor = nextCursor;
   }
@@ -1613,6 +1619,7 @@ export async function createBundle({ name, items, shared }) {
     body: JSON.stringify({ name, items, shared, idempotencyKey: bundleIdempotencyKey(name, items) }),
   });
   clearBundleIdempotencyKey(name, items);
+  if (bundle?.bundleId) savedBundleNames.set(bundle.bundleId, bundle.name);
   return bundle;
 }
 
@@ -1625,6 +1632,7 @@ export async function updateBundle(bundleId, patch) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(patch),
   });
+  if (bundle?.bundleId) savedBundleNames.set(bundle.bundleId, bundle.name);
   return bundle;
 }
 
