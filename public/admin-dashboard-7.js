@@ -253,7 +253,7 @@
     document.getElementById('landletForceCompleteBtn').addEventListener('click', forceComplete);
     document.getElementById('landletReassignBtn').addEventListener('click', () => reassign(false));
     document.getElementById('landletCancelAuctionReassignBtn').addEventListener('click', async () => {
-      if (!(await window.adminConfirm({ title: 'Cancel auction', message: 'Cancel the active auction and reassign this landlet?', confirmLabel: 'Cancel auction' }))) return;
+      if (!(await window.adminConfirm({ title: 'Cancel auction', message: 'Cancel the active auction on ' + (currentLandlet ? currentLandlet.landletId : 'this landlet') + ' and reassign it to ' + (reassignTargetInput.value.trim() || 'the new owner') + '?', confirmLabel: 'Cancel auction' }))) return;
       reassign(true);
     });
     document.getElementById('landletAuctionAbortBtn').addEventListener('click', () => {
