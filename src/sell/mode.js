@@ -89,6 +89,7 @@ import { duplicateName } from './duplicateName.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
+import { dateTimeText } from '../dateText.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
 const sellerFeedbackSummaryEl = document.getElementById('seller-feedback-summary');
@@ -1787,8 +1788,7 @@ function renderSellerList() {
         }
         const time = document.createElement('div');
         time.className = 'product-review-row-time';
-        const date = new Date(review.createdAt);
-        time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+        time.textContent = dateTimeText(review.createdAt);
         body.appendChild(time);
         reviewRow.appendChild(body);
         const deleteRowBtn = document.createElement('button');
@@ -2231,8 +2231,7 @@ export async function renderSellerFeedbackSummary(id) {
     }
     const time = document.createElement('div');
     time.className = 'seller-feedback-row-time';
-    const date = new Date(entry.createdAt);
-    time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+    time.textContent = dateTimeText(entry.createdAt);
     body.appendChild(time);
     row.appendChild(body);
     sellerFeedbackListEl.appendChild(row);

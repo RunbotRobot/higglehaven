@@ -83,6 +83,7 @@ import {
   setShopActive, setShopWorldRadiusM, setShopDomeMesh,
   setShopEquippedAvatarSkeletonSignature, setShopLastLocation,
 } from '../main.js';
+import { dateText } from '../dateText.js';
 import {
   shopAvatar, setShopAvatar, createShopAvatar, createCustomShopAvatar,
   shopAvatarHeightM, shopAvatarCollisionHalfM, shopCameraAnchorHeightM,
@@ -1031,8 +1032,7 @@ function renderMyAvatarsField(onEquipped) {
       const isEquipped = equipped.equippedTemplateId === templateId;
       const parts = [isEquipped ? `${name} — equipped` : name];
       if (purchasedAt) {
-        const purchaseDate = new Date(purchasedAt);
-        if (!Number.isNaN(purchaseDate.getTime())) parts.push(`purchased ${purchaseDate.toLocaleDateString()}`);
+        if (dateText(purchasedAt)) parts.push(`purchased ${dateText(purchasedAt)}`);
       }
       info.textContent = parts.join(' — ');
       row.appendChild(info);
@@ -1175,8 +1175,7 @@ function renderMyAnimationsField() {
         parts.push(animationCompatibilityLabel(animationCompatibility(skeletonSignature, equippedAvatar.skeletonSignature)));
       }
       if (purchasedAt) {
-        const purchaseDate = new Date(purchasedAt);
-        if (!Number.isNaN(purchaseDate.getTime())) parts.push(`purchased ${purchaseDate.toLocaleDateString()}`);
+        if (dateText(purchasedAt)) parts.push(`purchased ${dateText(purchasedAt)}`);
       }
       info.textContent = parts.join(' — ');
       row.appendChild(info);
