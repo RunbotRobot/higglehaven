@@ -18,18 +18,20 @@ import { dateText, dateTimeText } from '../dateText.js';
 function buildTrackingBoxes(carrier, trackingNumber) {
   const box = document.createElement('div');
   box.className = 'product-sale-row-tracking';
-  const make = (label, value, max) => {
+  // #4815: the box is about 170px wide beside Refund on a 320px phone, where "Tracking number (optional)" showed as
+  // "Tracking number (op"; the box says the short words, the accessible name keeps "(optional)".
+  const make = (label, value, max, shortWords) => {
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'product-sale-row-tracking-input';
     input.maxLength = max;
-    input.placeholder = label;
+    input.placeholder = shortWords;
     input.setAttribute('aria-label', label);
     input.value = value || '';
     return input;
   };
-  const carrierInput = make('Carrier (optional)', carrier, 40);
-  const numberInput = make('Tracking number (optional)', trackingNumber, 64);
+  const carrierInput = make('Carrier (optional)', carrier, 40, 'Carrier');
+  const numberInput = make('Tracking number (optional)', trackingNumber, 64, 'Tracking number');
   box.append(carrierInput, numberInput);
   return { box, values: () => ({ carrier: carrierInput.value, trackingNumber: numberInput.value }) };
 }
