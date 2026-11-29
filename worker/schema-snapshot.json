@@ -236,6 +236,13 @@
       "shared": "INTEGER|1|0|0",
       "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
     },
+    "calendar_event_reports": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0"
+    },
     "calendar_events": {
       "author_label": "TEXT|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1130,6 +1137,14 @@
     "index:idx_bundles_shared_created": {
       "tbl": "bundles",
       "sql": "CREATE INDEX idx_bundles_shared_created ON bundles(created_at, bundle_id) WHERE shared = 1"
+    },
+    "index:idx_calendar_event_reports_pair": {
+      "tbl": "calendar_event_reports",
+      "sql": "CREATE UNIQUE INDEX idx_calendar_event_reports_pair ON calendar_event_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_calendar_event_reports_reported_user": {
+      "tbl": "calendar_event_reports",
+      "sql": "CREATE INDEX idx_calendar_event_reports_reported_user ON calendar_event_reports(reported_user_id, created_at)"
     },
     "index:idx_calendar_events_instance_id": {
       "tbl": "calendar_events",
