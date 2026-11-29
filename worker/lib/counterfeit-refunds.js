@@ -30,6 +30,39 @@ const COUNTERFEIT_REFUND_RATE_LIMIT_MAX = 20;
 export const COUNTERFEIT_REFUND_BATCH = 8;
 const BUYER_REASON = 'It was refunded because the listing was removed after a confirmed counterfeit report.';
 
+// One bounded batch of refunds, shared by every "Refund buyers" action (a counterfeit listing here, a suspended seller's
+// open orders in suspended-seller-refunds.js) so the money steps live in one place. `purchases` is already the planned list
+// for one line; `platformLine` is the second line (#4422). Returns what was done; never throws for one purchase's failure.
+export async function refundPurchaseBatch(env, purchases, { platformLine, fallbackName, buyerReason }) {
+  const db = env.DB;
+  let refunded = 0;
+  let refundedCents = 0;
+  let failed = 0;
+  let firstError = null;
+  for (const purchase of purchases.slice(0, COUNTERFEIT_REFUND_BATCH)) {
+    try {
+      // false: a concurrent refund or payout got there first; nothing is owed from this call for that purchase.
+      const done = platformLine ? await finalizePlatformRefund(env, purchase) : await finalizeRefundReversal(env, purchase);
+      if (!done) continue;
+      await clawBackPurchaseCommission(db, purchase, (await purchaseProductName(db, purchase)) || fallbackName, {
+        buyerReason,
+        buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null,
+        sellerKeepsEarnings: platformLine,
+      });
+      refunded += 1;
+      refundedCents += refundAmountCents(purchase.total_cents);
+    } catch (err) {
+      failed += 1;
+      const reason = err?.message || 'The refund could not be made';
+      firstError = firstError || (platformLine ? `Stripe would not refund from higglehaven's balance: ${reason}` : reason);
+      console.error('refund failed', platformLine ? 'platform' : 'seller', purchase.purchase_id, err);
+      // A refusal from the platform's own balance (not enough in it) repeats for every order: stop and say what was done.
+      if (platformLine) break;
+    }
+  }
+  return { refunded, refundedCents, failed, firstError };
+}
+
 async function loadPlan(db, templateId) {
   const template = await db.prepare('SELECT template_id, name FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
   if (!template) throw new HttpError('Catalog template not found', 404);
@@ -101,31 +134,9 @@ export async function handleCounterfeitRefundBuyers(request, env, route) {
   }
 
   const templateName = plan.template.name;
-  let refunded = 0;
-  let refundedCents = 0;
-  let failed = 0;
-  let firstError = null;
-  for (const purchase of (platformLine ? plan.platform : plan.refundable).slice(0, COUNTERFEIT_REFUND_BATCH)) {
-    try {
-      // false: a concurrent refund or payout got there first; nothing is owed from this call for that purchase.
-      const done = platformLine ? await finalizePlatformRefund(env, purchase) : await finalizeRefundReversal(env, purchase);
-      if (!done) continue;
-      await clawBackPurchaseCommission(db, purchase, (await purchaseProductName(db, purchase)) || templateName, {
-        buyerReason: BUYER_REASON,
-        buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null,
-        sellerKeepsEarnings: platformLine,
-      });
-      refunded += 1;
-      refundedCents += refundAmountCents(purchase.total_cents);
-    } catch (err) {
-      failed += 1;
-      const reason = err?.message || 'The refund could not be made';
-      firstError = firstError || (platformLine ? `Stripe would not refund from higglehaven's balance: ${reason}` : reason);
-      console.error('counterfeit refund failed', line, purchase.purchase_id, err);
-      // A refusal from the platform's own balance (not enough in it) repeats for every order: stop and say what was done.
-      if (platformLine) break;
-    }
-  }
+  const { refunded, refundedCents, failed, firstError } = await refundPurchaseBatch(env, platformLine ? plan.platform : plan.refundable, {
+    platformLine, fallbackName: templateName, buyerReason: BUYER_REASON,
+  });
   const after = await loadPlan(db, templateId);
   await adminActionLogStatement(db, admin.user_id, platformLine ? 'counterfeit_refund_platform' : 'counterfeit_refund_buyers', 'template', templateId, {
     templateName,
