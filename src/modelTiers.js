@@ -363,7 +363,15 @@ function* downsizeMaterial(material, maxSize, getPixels, cache, makeImage) {
   for (const key of Object.keys(material)) {
     const value = material[key];
     if (!value || !value.isTexture) continue;
-    const smaller = yield* downsizeTexture(value, maxSize, getPixels, makeImage);
+    // #4813: one smaller copy per source texture. Two materials (or two slots) that share a texture used to get
+    // a copy each, and the exporter then wrote the same picture into the model once per copy (a door's mid
+    // version carried three of its textures three times, a third of its size). `cache` also holds materials;
+    // a texture and a material are never the same object, so one map serves both.
+    let smaller = cache.get(value);
+    if (!smaller) {
+      smaller = yield* downsizeTexture(value, maxSize, getPixels, makeImage);
+      cache.set(value, smaller);
+    }
     if (smaller !== value) {
       if (!replaced) replaced = material.clone();
       replaced[key] = smaller;
