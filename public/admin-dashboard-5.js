@@ -290,6 +290,16 @@
       const graceDaysRaw = suspendForm.elements.graceDays.value.trim();
       const removeContent = suspendForm.elements.removeContent.checked;
       const submitBtn = suspendForm.querySelector('button[type="submit"]');
+      // #4757: the owner's rule (#3278) is that an action with consequences is confirmed in the in-app dialog, naming the thing;
+      // Delete account and Rename already were, this was the one that posted straight from the form.
+      const confirmed = await window.adminConfirm({
+        title: 'Suspend account',
+        message: 'Suspend ' + email + '? Their listings and placed content leave the world right away and they cannot sign in until it is lifted. '
+          + 'The grace period is ' + (graceDaysRaw ? graceDaysRaw + ' days' : '30 days (the default)') + '. Reason on record: ' + reason + '.'
+          + (removeContent ? ' Every sign post and calendar event they wrote is also removed, and that cannot be undone.' : ''),
+        confirmLabel: 'Suspend account',
+      });
+      if (!confirmed) return;
       submitBtn.disabled = true;
       try {
         const body = await fetchJson('/api/auth/suspend-account', {
