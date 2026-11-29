@@ -1,6 +1,8 @@
 // #4651 (Disputes 3/3, part of #4648): what a seller reads on an order the buyer's bank has disputed. The reason in plain
 // words, when the bank stops taking evidence, whether any was sent, and how it stands. Pure, so it is tested without a
 // page; the sale row (src/sell/saleRow.js) draws the sentence as selectable text. Nothing here is Stripe's own wording.
+import { utcDayText } from '../../shared/date-text.js';
+
 const REASON_WORDS = {
   product_not_received: "the buyer's bank says the item was not received",
   fraudulent: "the buyer's bank says the card was used without permission",
@@ -16,9 +18,7 @@ export function disputeReasonWords(reason) {
 }
 
 function dueDateText(iso) {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return utcDayText(iso) || null;
 }
 
 // `now` is a Date (a parameter so a test can fix it). `canAddTracking`: the order is a physical one with no tracking

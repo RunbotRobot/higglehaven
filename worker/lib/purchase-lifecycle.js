@@ -29,6 +29,7 @@ import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 import { latestDisputesByPurchase } from './purchase-disputes.js'; // #4651
 import { sessionIsPurchaseBuyer, BUYER_PURCHASES_MATCH_SQL } from './purchase-buyer.js';
 import { handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete } from './reputation.js';
+import { utcDayText } from '../../shared/date-text.js';
 import {
   stripeConfigured, stripeRequest, sellerExists, requireSessionSeller, formatCents,
 } from '../index.js';
@@ -604,10 +605,8 @@ export function sellerReversalNotice(purchase) {
 // and when evidence is due. `evidenceDueBy` is an ISO time or null. Tapping the notice opens Orders (kind 'orders').
 export function sellerDisputeNotice(purchase, evidenceDueBy) {
   const heldCents = purchaseSellerShareCents(purchase);
-  const due = evidenceDueBy ? new Date(evidenceDueBy) : null;
-  const dueText = due && Number.isFinite(due.getTime())
-    ? ` Evidence is due ${due.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}.`
-    : '';
+  const dueDay = utcDayText(evidenceDueBy);
+  const dueText = dueDay ? ` Evidence is due ${dueDay}.` : '';
   return (name) => `A dispute was opened over a sale of "${name}"${heldCents > 0 ? `, so ${formatCents(heldCents)} is held back from your earnings while it is decided` : ''}.${dueText} Open Orders to see it.`;
 }
 
