@@ -31,6 +31,28 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
   return { basketOrderId, totalCents };
 }
 
+// #4789: this buyer's pending order for exactly these lines (same products, quantities and line totals, in order),
+// started in the last few minutes and already holding a PaymentIntent: what a double tap or a retry after a lost
+// response should be handed again instead of a second order. Returns { basketOrderId, totalCents, paymentIntentId } or null.
+export const BASKET_RETRY_WINDOW_MINUTES = 15;
+export async function findPendingBasketOrderForLines(env, { userId, lines }) {
+  const { results: candidates } = await env.DB.prepare(`
+    SELECT basket_order_id, total_cents, payment_intent_id FROM basket_orders
+    WHERE user_id = ? AND status = 'pending' AND payment_intent_id IS NOT NULL
+      AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
+    ORDER BY created_at DESC LIMIT 5
+  `).bind(userId, `-${BASKET_RETRY_WINDOW_MINUTES} minutes`).all();
+  for (const candidate of candidates) {
+    const { results: stored } = await env.DB.prepare(
+      'SELECT instance_id, quantity, total_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
+    ).bind(candidate.basket_order_id).all();
+    const same = stored.length === lines.length
+      && stored.every((row, i) => row.instance_id === lines[i].instanceId && row.quantity === lines[i].quantity && row.total_cents === lines[i].totalCents);
+    if (same) return { basketOrderId: candidate.basket_order_id, totalCents: candidate.total_cents, paymentIntentId: candidate.payment_intent_id };
+  }
+  return null;
+}
+
 export async function attachBasketPaymentIntent(env, basketOrderId, paymentIntentId) {
   await env.DB.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND status = 'pending'`)
     .bind(paymentIntentId, basketOrderId).run();
