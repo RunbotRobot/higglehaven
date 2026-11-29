@@ -251,7 +251,13 @@
     document.getElementById('landletLookupBtn').addEventListener('click', lookupLandlet);
     lookupInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') lookupLandlet(); });
     document.getElementById('landletForceCompleteBtn').addEventListener('click', forceComplete);
-    document.getElementById('landletReassignBtn').addEventListener('click', () => reassign(false));
+    document.getElementById('landletReassignBtn').addEventListener('click', async () => {
+      // #4757: reassigning moves a lándlet and everything on it to another builder, so it names both first.
+      const target = reassignTargetInput.value.trim();
+      if (!currentLandlet || !target) return;
+      if (!(await window.adminConfirm({ title: 'Reassign landlet', message: 'Reassign landlet ' + currentLandlet.landletId + ' (owner ' + currentLandlet.ownerBuilderId + ') to builder ' + target + '? What stands on it moves with it. This is written to the admin log.', confirmLabel: 'Reassign' }))) return;
+      reassign(false);
+    });
     document.getElementById('landletCancelAuctionReassignBtn').addEventListener('click', async () => {
       if (!(await window.adminConfirm({ title: 'Cancel auction', message: 'Cancel the active auction on ' + (currentLandlet ? currentLandlet.landletId : 'this landlet') + ' and reassign it to ' + (reassignTargetInput.value.trim() || 'the new owner') + '?', confirmLabel: 'Cancel auction' }))) return;
       reassign(true);

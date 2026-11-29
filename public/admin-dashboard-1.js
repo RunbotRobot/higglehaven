@@ -60,6 +60,9 @@
         return;
       }
       const amountCents = Math.round(dollars * 100);
+      // #4757: a grant changes a person's balance or cap, so it names who and how much first.
+      const grantWhat = grantType === 'higgles-grants' ? window.hhFormatCents(amountCents) + ' of higgles' : 'a land cap grant of ' + dollars + ' (' + window.hhFormatCents(amountCents) + ' as typed)';
+      if (!(await window.adminConfirm({ title: 'Grant to builder', message: 'Grant ' + grantWhat + ' to builder ' + builderId + '?', confirmLabel: 'Grant' }))) return;
       submitBtn.disabled = true;
       let body;
       try {
@@ -184,6 +187,8 @@
   async function grantAdmin() {
     const email = grantEmailInput.value.trim();
     if (!email) return;
+    // #4757: granting is confirmed the way revoking is: a typo here hands the whole dashboard to the wrong person.
+    if (!(await window.adminConfirm({ title: 'Grant admin access', message: 'Give ' + email + ' full admin access? They can see and change everything in this dashboard. This is written to the admin log.', confirmLabel: 'Grant admin access' }))) return;
     clearError();
     try {
       await apiFetch('/api/auth/grant-admin', { method: 'POST', body: JSON.stringify({ email }) });
@@ -342,6 +347,8 @@
   }
 
   async function expandWorld() {
+    // #4757: expanding promotes landlets to greenbelt and starts generating new ones; it is not undone by a second tap.
+    if (!(await window.adminConfirm({ title: 'Expand world', message: 'Expand the world by one step? Landlets the new edge encloses become greenbelt and new ones start generating. This is written to the admin log and cannot be undone here.', confirmLabel: 'Expand world' }))) return;
     clearError();
     const myLoadToken = ++worldLoadToken;
     try {

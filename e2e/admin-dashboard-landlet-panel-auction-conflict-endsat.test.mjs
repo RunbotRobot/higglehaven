@@ -80,6 +80,8 @@ await adminPage.waitForFunction(
 
 await adminPage.fill('#landletReassignTargetInput', otherBuilderId);
 await adminPage.click('#landletReassignBtn');
+await adminPage.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await adminPage.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await adminPage.waitForFunction(
   () => !document.getElementById('landletAuctionConflictWrap').hidden,
   null,
