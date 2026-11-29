@@ -25,11 +25,15 @@
 //                                         `tap:text=Orders` works on a label too)
 //   type:<selector>:<text>                 tap a text box and type into it (the selector holds no ":"; send with a tap step) (#4572)
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
+//   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
+//   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
 //   dragitem:<n>:<dx>:<dy>                Build: select the n-th item, drag it dx,dy px, report where it stood before and after (#4198).
 //                                         n counts EVERY item on screen, other sessions' too: look first (a shot), and move only your own (#4489)
 //   drag:<x>:<y>:<dx>:<dy>                press at a point and drag dx,dy px with a real mouse (a ring, an arrow, an item's body); reports the selected item before and after (#4489)
 //   nudge:<x|y|z>:<+|->                   Build, with an item selected: tap that arrowhead of the movement axes (the nudge, #4414) at the screen point the page
 //                                         reports for it, and say where the item stood before and after (the sign is the end of the axis in the gizmo's own frame)
+//   place:<tile>:<x>:<y>                  Build: open Add item, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
+//                                         Adds an item: use the fleet's lándlet or a local world, and Undo after
 //   mode:<shop|build|sell>                switch mode
 //   fly                                   double-tap the world: takes off or lands
 //   menu                                  open the flower: the petals, the current place's menu and the top row (does nothing if it is open)
@@ -56,6 +60,7 @@
 //                                         unfold or a bloom; slow:1 puts them back
 //   others                                the other people this page has drawn: afk, animState, playing clip (#4509)
 //   idle                                  wait until the network and frames settle
+//   viewport:<w>:<h>                      resize the window (viewport:390:480 is the phone with its keyboard open), #4674
 //   wait:<ms>                             wait
 //   key:<name>                            press one key, e.g. key:KeyN, key:Escape, key:Shift+KeyN
 //   shot[:name]                           screenshot at CSS-pixel scale (390x844 on a phone)
@@ -682,6 +687,30 @@ async function runStepAction(step, index) {
       await page.waitForTimeout(400);
       return spot;
     }
+    case 'product': {
+      // #4575: the Shop twin of `item`: a real tap on the a-th loaded product that is on screen, left to right.
+      const n = typeof a === 'number' ? a : 1;
+      const spots = await page.evaluate(() => (window.__testShopProductScreenPositions?.() ?? [])
+        .filter((p) => p && p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight)
+        .map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })));
+      spots.sort((l, r) => l.x - r.x);
+      const spot = spots[n - 1];
+      if (!spot) throw new Error(`step "product:${n}": ${spots.length} loaded product(s) on screen in Shop (is this a lándlet with products, with the avatar standing near and looking at them?)`);
+      await (device.hasTouch ? page.touchscreen.tap(spot.x, spot.y) : page.mouse.click(spot.x, spot.y));
+      await page.waitForTimeout(400);
+      return spot;
+    }
+    case 'upload': {
+      // #4677: the walk of the Sell upload wizard could not pass its file step: no step chose a file. Local
+      // worlds only: an upload is stored in the world it is made in.
+      if (!isLocal) throw new Error('step "upload": only against a local wrangler dev (--url http://127.0.0.1:8787), it stores a file');
+      const file = String(a ?? '');
+      if (!file) throw new Error('step "upload:<path>[:<selector>]": a file path is needed');
+      const selector = step.args[1] ? String(step.args[1]) : '#upload-file-input';
+      await page.setInputFiles(selector, file);
+      await page.waitForTimeout(600);
+      return null;
+    }
     case 'dragitem': {
       // #4198: Build: select the n-th placed item on screen (left to right) with a real tap, then drag it by
       // dx, dy pixels with a real mouse and report where it stood before and after (lándlet-local metres), so
@@ -707,6 +736,23 @@ async function runStepAction(step, index) {
       await page.waitForTimeout(500);
       const stateAfter = await page.evaluate(() => window.__testSelectedItemState?.() ?? null);
       return { from: stateBefore, to: stateAfter, status: await page.evaluate(() => document.getElementById('selection-action-status-text')?.textContent ?? '') };
+    }
+    case 'place': {
+      // #4570: the catalog flow a person uses: Add item, a tile (which arms placement), then a tap in the world.
+      const [tile, x, y] = step.args;
+      const count = () => page.evaluate(() => (window.__testProductScreenPositions?.() ?? []).length);
+      const before = await count();
+      await ensureMenuOpen(); // Add item is a leaf of Build's stem: it is on screen only while the flower is open
+      await press(await controlOrFail('#add-item-btn', '"Add item"'));
+      const tiles = page.locator('#catalog-picker-grid .catalog-tile');
+      await tiles.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+      const n = await tiles.count();
+      if (n < tile) throw new Error(`step "place:${tile}": the catalog shows ${n} tile(s)`);
+      await tiles.nth(tile - 1).click();
+      await page.waitForTimeout(500);
+      await (device.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      await page.waitForTimeout(800);
+      return { itemsOnScreenBefore: before, itemsOnScreenAfter: await count() };
     }
     case 'nudge': {
       // #4570: a person taps the small arrowhead at the end of a movement axis; a script has no way to know where it is
@@ -764,6 +810,10 @@ async function runStepAction(step, index) {
     case 'idle':
       await settle();
       return null;
+    case 'viewport':
+      await page.setViewportSize({ width: a, height: b });
+      await page.waitForTimeout(300);
+      return null;
     case 'wait':
       await page.waitForTimeout(a);
       return null;
@@ -819,6 +869,34 @@ async function runStepAction(step, index) {
       await page.screenshot({ path: file, scale: 'css' });
       result.screenshots.push(file);
       return file;
+    }
+    case 'aria': {
+      // #4574: the accessibility tree of one part of the page as a screen reader gets it (role, name, state, in reading
+      // order), for the first element matching the selector (colons allowed: `aria:#item-card`). `aria` alone is the whole page.
+      const selector = step.args[0] || 'body';
+      return page.locator(selector).first().ariaSnapshot({ timeout: 10000 });
+    }
+    case 'rect': {
+      // #4674: the first match's box in CSS pixels, the viewport, whether the whole box is in view (inside the part of the page that scrolls it), and whether it has focus.
+      const selector = step.args[0];
+      return page.locator(selector).first().evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const view = { width: window.innerWidth, height: window.innerHeight };
+        // The part of the page that scrolls it (the nearest ancestor that scrolls), because a field inside a card can be
+        // far below the fold and still be exactly where a person sees it once the card has scrolled to it.
+        let scroller = el.parentElement;
+        while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        const frame = scroller ? scroller.getBoundingClientRect() : { top: 0, left: 0, bottom: view.height, right: view.width };
+        const top = Math.max(0, frame.top);
+        const bottom = Math.min(view.height, frame.bottom);
+        return {
+          box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) },
+          viewport: view,
+          inView: box.top >= top && box.bottom <= bottom && box.left >= 0 && box.right <= view.width,
+          scrollerBox: scroller ? { top: Math.round(top), bottom: Math.round(bottom) } : null,
+          focused: document.activeElement === el,
+        };
+      }, null, { timeout: 10000 });
     }
     case 'stats':
       return frameStats();
@@ -965,7 +1043,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;

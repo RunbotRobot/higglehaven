@@ -129,6 +129,7 @@ import { showNotice } from '../ui/noticeModal.js';
 import { recordVisibleMessage } from '../ui/visibleMessages.js';
 import { sayAtHead, clearSaying } from '../ui/headSaying.js'; // #3889: said beside the flower's head
 import { consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt } from '../stripeStep.js';
+import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
@@ -2789,24 +2790,30 @@ async function applySnapshotLocally(snapshot) {
 
 async function undo() {
   if (undoStack.length === 0 || !beginSceneMutation()) return;
+  let done = false;
   try {
     const previous = undoStack.pop();
     redoStack.push(captureSnapshot());
     await restoreSnapshot(previous);
+    done = true;
   } finally {
     endSceneMutation();
   }
+  if (done) announceBuild('Undone.'); // #4574: the live region was left on the last nudge sentence
 }
 
 async function redo() {
   if (redoStack.length === 0 || !beginSceneMutation()) return;
+  let done = false;
   try {
     const next = redoStack.pop();
     undoStack.push(captureSnapshot());
     await restoreSnapshot(next);
+    done = true;
   } finally {
     endSceneMutation();
   }
+  if (done) announceBuild('Redone.');
 }
 
 undoBtn.addEventListener('click', undo);
@@ -4800,6 +4807,12 @@ groupBtn.addEventListener('click', async () => {
       }
       groupBtn.classList.add('pressed');
       setTimeout(() => groupBtn.classList.remove('pressed'), 150);
+      // #4694: the three items just became ONE bundle, and one item is chosen like any other, so the
+      // sweep-select mode ends here. Left on, the new bundle showed no rings or arrows and the multi-select
+      // card (a Brush slider, no Copy or Delete) until the builder found Tools > Multi-Select and turned
+      // it off, with nothing saying that was why ("In Build, the handles are on the thing and all of them
+      // at once", 2026-11-26).
+      exitMultiSelectMode();
     } catch (err) {
       console.error('Could not group selection:', err);
       showSelectionActionStatus(`Couldn't bundle these items. ${err.message || 'Try again.'}`);
@@ -6057,14 +6070,27 @@ window.addEventListener('keydown', (event) => {
     canUndo: usable(undoBtn),
     canRedo: usable(redoBtn),
   });
-  if (!action) return;
+  if (!action) {
+    // #4574: Ctrl+Z or Ctrl+Y with nothing to undo or redo did nothing and said nothing; a screen reader hears why.
+    const wanted = sceneMutationBusy ? null : buildEditKeyAction(event, { canUndo: true, canRedo: true });
+    if (wanted === 'undo' && undoStack.length === 0) announceBuild('Nothing to undo.');
+    else if (wanted === 'redo' && redoStack.length === 0) announceBuild('Nothing to redo.');
+    return;
+  }
   event.preventDefault(); // Backspace would otherwise go back a page, Ctrl+Z reach the browser
   ({ delete: deleteBtn, undo: undoBtn, redo: redoBtn })[action].click();
 });
 // #4162 (leaf 4 of #4158): Shift with the arrows, Page Up and Page Down, Q and E moves and turns the one
 // selected item, a step per press like the card's Nudge pad (same pipeline, same limits and messages).
 let lastItemKeyAt = 0;
-let itemKeyAnnounceFlip = false;
+let announceFlip = false;
+// Says one sentence in Build's live region for a screen reader. The same sentence twice in a row is not read again,
+// so every other call carries an invisible mark. (#4162 for the item keys, #4574 for Undo and Redo.)
+function announceBuild(sentence) {
+  if (!buildSelectStatusEl) return;
+  announceFlip = !announceFlip;
+  buildSelectStatusEl.textContent = sentence + (announceFlip ? '\u200b' : '');
+}
 function turnSelectedItem(degrees, axis = 'z') {
   if (selectedMeshes.size !== 1 || measureMode || sceneMutationBusy) return;
   const [mesh] = selectedMeshes;
@@ -6087,11 +6113,7 @@ window.addEventListener('keydown', (event) => {
   else turnSelectedItem(action.degrees);
   // A press that did something says so for a screen reader; one that did nothing already said why.
   const did = action.type === 'nudge' ? item.position.distanceTo(was.position) > 1e-4 : item.quaternion.angleTo(was.quaternion) > 1e-4;
-  if (did && buildSelectStatusEl) {
-    // The same sentence twice in a row is not read again, so every other press carries an invisible mark.
-    itemKeyAnnounceFlip = !itemKeyAnnounceFlip;
-    buildSelectStatusEl.textContent = itemKeyAnnouncement(action, getUnits()) + (itemKeyAnnounceFlip ? '\u200b' : '');
-  }
+  if (did) announceBuild(itemKeyAnnouncement(action, getUnits()));
 });
 window.addEventListener('blur', () => { buildKeysDown.clear(); });
 function applyBuildKeyboardCamera(now) {
@@ -6339,6 +6361,11 @@ async function renderRedeemHigglesField() {
   statusNote.textContent = 'Loading…';
   statusField.appendChild(statusNote);
   higglesHost().appendChild(statusField);
+  // #4709: what the available figure is made of sits right under it, above the payout-account form (which can be a
+  // dozen fields long for someone who has not set one up).
+  const earningsSlot = document.createElement('div');
+  higglesHost().appendChild(earningsSlot);
+  renderHigglesEarningsField(earningsSlot, { isCurrent: () => myToken === settingsRenderToken });
 
   const formField = document.createElement('div');
   formField.className = 'settings-field';
@@ -6921,13 +6948,19 @@ export function renderBuildSettingsSection() {
       // The restore runs inside it, so a failure is shown where they tapped.
       const restored = await confirmDestructive({
         title: 'Restore this version to the editor?',
-        message: `Replace everything currently placed with "${version.name}"? This saves its own version first, so it's reversible, but everything since your last save will be gone from the live editor.`,
+        message: `Replace everything currently placed with "${version.name}"? What you have now is saved as its own version first, so you can bring it back from this history.`,
         confirmLabel: 'Restore',
         returnFocusEl: restoreBtn,
         restoreModalEl: document.getElementById('settings-modal'),
         restoreCloseFn: closeSettingsModal,
         onConfirm: async () => {
           try {
+            // #4675: the restore replaces the draft, and the version the server writes for it is the restored layout, not
+            // the one it replaced, so what stood in the editor (every edit since the last save) went with no way back.
+            // Keep it first, as a version of its own: nothing of theirs disappears without a path back.
+            const beforeName = `Before restoring "${version.name}"`;
+            await saveLandletVersion(landletId, { name: beforeName.length > 100 ? `${beforeName.slice(0, 99)}…` : beforeName });
+            clearVersionIdempotencyKey(landletId); // the next save is a different save, not a replay of this one
             const full = await fetchLandletVersion(landletId, version.versionId);
             // #2250: each restore wraps the prior name in this same prefix/
             // suffix, so a chain of restores grows versionName past the
@@ -7055,13 +7088,17 @@ function formatAuctionTimeRemaining(isoString) {
   return hours >= 1 ? `${hours}h ${minutes}m left` : `${minutes}m left`;
 }
 
-function formatAuctionSummary(auction) {
+// #4742: the unsold outcome is written from the reader's side. The seller keeps the lándlet; a bidder reading the same
+// row must not be told it stays theirs.
+function formatAuctionSummary(auction, { isMine = true } = {}) {
   const bidText = auction.highestBidCents !== null
     ? `high bid ${formatHiggles(auction.highestBidCents)} (${auction.bidCount} bid${auction.bidCount === 1 ? '' : 's'})`
     : `no bids yet, starts at ${formatHiggles(auction.startingBidCents)}`;
   const outcomeText = auction.startingBidCents === 0
     ? 'free to the highest bidder, or released if unsold'
-    : `stays yours at ${formatHiggles(auction.startingBidCents)} if unsold`;
+    : (isMine
+      ? `stays yours at ${formatHiggles(auction.startingBidCents)} if unsold`
+      : `the seller keeps it at ${formatHiggles(auction.startingBidCents)} if unsold`);
   return `${auction.landletId} — ${bidText} — ${formatAuctionTimeRemaining(auction.endsAt)} — ${outcomeText}`;
 }
 
@@ -7102,6 +7139,8 @@ async function renderAuctionSection() {
   startField.appendChild(startLabel);
   const startStatus = document.createElement('div');
   startStatus.className = 'settings-empty-note';
+  // #4750: a refusal ("Enter a starting bid") is said to a screen reader as well as drawn.
+  startStatus.setAttribute('role', 'status');
   startField.appendChild(startStatus);
   higglesHost().appendChild(startField);
 
@@ -7166,7 +7205,8 @@ async function renderAuctionSection() {
     bidInput.type = 'number';
     bidInput.min = '0';
     bidInput.step = '0.01';
-    bidInput.value = '0';
+    // #4734: starts empty, not at 0 -- a $0 start gives the lándlet away if nobody bids, so a person types it on purpose.
+    bidInput.value = '';
     bidLabel.appendChild(bidInput);
     form.appendChild(bidLabel);
     const durationLabel = document.createElement('label');
@@ -7186,6 +7226,11 @@ async function renderAuctionSection() {
     startBtn.addEventListener('click', async () => {
       const dollars = Number(bidInput.value);
       const hours = Number(durationInput.value);
+      if (bidInput.value.trim() === '') {
+        startStatus.textContent = 'Enter a starting bid. Enter 0 to give your lándlet away free if nobody bids.';
+        startStatus.classList.add('error');
+        return;
+      }
       if (!Number.isFinite(dollars) || dollars < 0) {
         startStatus.textContent = 'Starting bid must be zero or more.';
         startStatus.classList.add('error');
@@ -7209,6 +7254,18 @@ async function renderAuctionSection() {
         startStatus.textContent = 'Duration must be 8760 hours (one year) or fewer.';
         startStatus.classList.add('error');
         return;
+      }
+      // #4734: a $0 start gives the lándlet away if nobody bids, so it is confirmed in its own in-app modal first.
+      if (Math.round(dollars * 100) === 0) {
+        const confirmed = await confirmDestructive({
+          title: 'Give your lándlet away if nobody bids?',
+          message: 'A $0 starting bid means that if nobody bids, your lándlet goes to the next person for free. To keep it if it goes unsold, start above $0.',
+          confirmLabel: 'Start at $0',
+          returnFocusEl: startBtn,
+          restoreModalEl: document.getElementById('settings-modal'),
+          restoreCloseFn: closeSettingsModal,
+        });
+        if (!confirmed) return;
       }
       startBtn.disabled = true;
       try {
@@ -7334,7 +7391,7 @@ async function renderAuctionSection() {
     row.className = 'auction-row';
     const info = document.createElement('div');
     info.className = 'auction-row-info';
-    info.textContent = formatAuctionSummary(auction);
+    info.textContent = formatAuctionSummary(auction, { isMine: auction.sellerBuilderId === builderId });
     row.appendChild(info);
 
     // Single-auction detail refetch (fetchAuction, #733) — a per-row

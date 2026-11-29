@@ -87,6 +87,7 @@ import { recordRenderStateSample } from '../feedback/renderStateBuffer.js';
 import { frameMonitorSample } from '../world/frameMonitor.js';
 import { duplicateName } from './duplicateName.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
+import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
@@ -691,6 +692,14 @@ function renderSellerList() {
     refreshPriceText();
     details.appendChild(priceText);
 
+    // #4746: an avatar or an animation says so on its card; nothing else did, so once listed it read as a prop.
+    if (template.category === 'avatar' || template.category === 'animation') {
+      const kindText = document.createElement('div');
+      kindText.className = 'seller-row-kind';
+      kindText.textContent = template.category === 'avatar' ? 'Avatar' : 'Animation';
+      details.appendChild(kindText);
+    }
+
     // Digital good disclosure (docs/SPEC.md §4) — shown right under price
     // when set, same "Not X" convention as price's own "Not priced".
     const digitalGoodText = document.createElement('div');
@@ -757,6 +766,9 @@ function renderSellerList() {
       const nextMetadata = { ...template.metadata };
       if (digitalGoodCheckbox.checked) {
         nextMetadata.digitalGoodDisclaimer = digitalGoodSelect.value;
+        // #4601: a digital good has no shipping settings; none are kept.
+        delete nextMetadata.shippingZones;
+        delete nextMetadata.domesticOnly;
       } else {
         delete nextMetadata.digitalGoodDisclaimer;
       }
@@ -766,6 +778,7 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
         refreshDigitalGoodText();
+        syncShippingForDigital();
         digitalGoodStatus.textContent = 'Saved.';
       } catch (err) {
         digitalGoodStatus.textContent = err.message || 'Couldn\'t save.';
@@ -953,6 +966,15 @@ function renderSellerList() {
       if (!domesticOnlyPanel.hidden) syncZoneCheckboxes();
     });
 
+    // #4601: a digital good (the disclaimer, or an avatar or animation listing) has no shipping settings at all.
+    function syncShippingForDigital() {
+      const digital = !!template.metadata?.digitalGoodDisclaimer || template.category === 'avatar' || template.category === 'animation';
+      domesticOnlyText.hidden = digital;
+      domesticOnlyToggle.hidden = digital;
+      if (digital) domesticOnlyPanel.hidden = true;
+    }
+    syncShippingForDigital();
+
     // Edit size: correct a mis-measured (or since-outgrown) real-world
     // size after the fact — proportional-only, same as the upload
     // wizard's own dimensions step (handleUploadDimensionsStep), since
@@ -1046,6 +1068,13 @@ function renderSellerList() {
       };
       if (!Object.values(nextDimensions).every((value) => Number.isFinite(value) && value > 0)) {
         sizeStatus.textContent = 'Enter a positive size for each dimension.';
+        sizeStatus.classList.add('error');
+        return;
+      }
+      // #4702: inside the bounds, with the limit named, before anything is rescaled or uploaded.
+      const sizeProblem = dimensionsProblem(nextDimensions);
+      if (sizeProblem) {
+        sizeStatus.textContent = sizeProblem;
         sizeStatus.classList.add('error');
         return;
       }
@@ -1147,6 +1176,8 @@ function renderSellerList() {
     // N50: reformat to "$123.45" once the seller leaves the field — see
     // parsePriceInputDollars/formatDollarsForPriceInput above.
     priceInput.addEventListener('blur', () => {
+      // #4685: left as typed, so Save's refusal of a fraction of a cent still sees it.
+      if (hasFractionOfACent(priceInput.value)) return;
       const dollars = parsePriceInputDollars(priceInput.value);
       if (Number.isFinite(dollars) && dollars >= 0) {
         priceInput.value = formatDollarsForPriceInput(dollars);

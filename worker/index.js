@@ -1,4 +1,5 @@
 import { withNotFoundPage } from './lib/not-found-page.js';
+import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './lib/username-rules.js';
 import { ensureUsernameSkeletons } from './lib/username-store.js';
 import { landletMaxWorldRadius } from './geometry.js';
@@ -76,6 +77,7 @@ import {
   handleMyNotificationPreferences, handleMyOwnedAnimations, handleBuilderLowStock, handleMyAnimation,
   builderFromRow, publicBuilderFromRow, requireBuilder,
 } from './lib/builder-profile.js';
+import { handleMyHigglesEarnings } from './lib/higgles-earnings.js'; // #4709
 // #2534: the land-candidates/world-generation domain -- see that module's
 // own comment for why worldFromRow stays here and imports
 // computeGreenbeltRatio back from it (handleLandlets itself has since
@@ -88,6 +90,7 @@ import {
 // #2613 (leaf of #2540): sold-out markers & self-dealing flag review.
 import { handleSelfDealingFlags, handleSoldOutMarkers } from './lib/purchases-admin.js';
 import { handleAdminUsers } from './lib/admin-users-table.js';
+import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
@@ -116,6 +119,7 @@ import { handleAssistant } from './lib/assistant-shift.js';
 // siblings this leaf doesn't own).
 import { createD1Timing } from './lib/d1-timing.js';
 import { handleInstancePurchase, handlePurchaseFinalize, purchaseFromRow, trackingFromRow } from './lib/purchase-creation.js';
+import { shippingAddressFromRow, clearSettledOrderAddresses } from './lib/shipping-address.js';
 // #2615: the purchase lifecycle actions domain (mark-shipped, confirm-
 // delivery, refund, buyer-initiated dispute auto-resolve) and the
 // /api/purchases dispatcher itself, extracted into
@@ -128,6 +132,7 @@ import { handlePurchases } from './lib/purchase-lifecycle.js';
 // mechanism. releaseDueCommissionHolds is this module's own cron sweep,
 // wired into scheduled() below the same way every other job there is.
 import { releaseDueCommissionHolds } from './lib/commission-caps.js';
+import { submitDueDisputeEvidence } from './lib/dispute-evidence.js';
 // #2531: catalog-template CRUD/batch/search/thumbnail/concept-image route
 // handler, extracted into worker/lib/ -- see that module's own comment for
 // what deliberately stayed here instead (and why).
@@ -176,6 +181,9 @@ import {
 import { handleBlocks } from './lib/blocks.js';
 import { handleAddresses, handleShippingDestination, addressFromRow } from './lib/addresses.js';
 import { handleBasket, basketLineFromRow } from './lib/basket.js';
+import { handleBasketQuote } from './lib/basket-quote.js'; // #4613
+import { sweepBaskets } from './lib/basket-sweeps.js'; // #4615
+import { handleBasketCheckout, handleBasketConfig } from './lib/basket-checkout.js'; // #4614, #4664
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
 // vertical levels -- extracted into worker/lib/land.js, see that module's
 // own header comment for what deliberately stayed here instead (and why).
@@ -566,6 +574,15 @@ export default {
     ctx.waitUntil(pruneStaleNearbyChatMessages(env.DB).catch((error) => {
       console.error('pruneStaleNearbyChatMessages failed', error);
     }));
+    // #4636: an order's address copy is cleared once it has no job left (paid out, refunded, or shipped long ago).
+    ctx.waitUntil(clearSettledOrderAddresses(env.DB).catch((error) => {
+      console.error('clearSettledOrderAddresses failed', error);
+    }));
+    // #4615: a basket whose payment succeeded but was never finished is finished; one nobody paid in a day is closed;
+    // a seller's share that could not be transferred is sent once they can be paid.
+    ctx.waitUntil(sweepBaskets(env).catch((error) => {
+      console.error('sweepBaskets failed', error);
+    }));
     // #3447: assistant conversations are kept no longer than nearby chat.
     ctx.waitUntil(pruneStaleAssistantChat(env.DB).catch((error) => {
       console.error('pruneStaleAssistantChat failed', error);
@@ -599,6 +616,12 @@ export default {
     ctx.waitUntil(releaseDueCommissionHolds(env.DB).catch((error) => {
       console.error('releaseDueCommissionHolds failed', error);
     }));
+    // #4650: the evidence for an open card dispute is sent to Stripe once, from the order's own record, before it is due.
+    if (stripeConfigured(env)) {
+      ctx.waitUntil(submitDueDisputeEvidence(env, env.DB, { stripeRequest }).catch((error) => {
+        console.error('submitDueDisputeEvidence failed', error);
+      }));
+    }
     // #1994: without this, no credit orb ever spawns at all -- this is
     // the only mechanism that creates one.
     // #4076: an orb hands out a free video-to-model credit, so none spawns while the provider is not connected
@@ -793,7 +816,19 @@ async function handleApi(request, env, url, ctx) {
     return handleShippingDestination(request, env.DB);
   }
 
+  // #4664: whether a basket can be paid for yet, read by the client before it draws Add to basket or the Basket petal.
+  if (route[0] === 'basket-config' && route.length === 1 && request.method === 'GET') {
+    return handleBasketConfig(env);
+  }
+
   // #4611 (Basket 1/7, part of #4604): the lines of a person's own basket.
+  // #4613 (Basket 3/7): the read-only quote of that basket, before the lines routes so `quote` is never an instance id.
+  if (route[0] === 'basket' && route[1] === 'quote' && route.length === 2 && request.method === 'GET') {
+    return handleBasketQuote(request, env);
+  }
+  if (route[0] === 'basket' && route[1] === 'checkout' && route.length === 2 && request.method === 'POST') {
+    return handleBasketCheckout(request, env); // #4614, behind BASKET_CHECKOUT_ENABLED
+  }
   if (route[0] === 'basket') {
     return handleBasket(request, env.DB, route);
   }
@@ -1352,6 +1387,11 @@ async function handleBuilders(request, env, db, route, url) {
 
   if (request.method === 'GET' && route.length === 3 && route[1] === 'me' && route[2] === 'avatars') {
     return handleMyOwnedAvatars(request, db);
+  }
+
+  // #4709: the earnings events behind the higgles balance, and the commissions still held.
+  if (request.method === 'GET' && route.length === 3 && route[1] === 'me' && route[2] === 'higgles-earnings') {
+    return handleMyHigglesEarnings(request, db);
   }
 
   // #680: set/get which owned avatar (if any) is currently equipped.
@@ -2591,7 +2631,7 @@ async function resolveAuction(db, auction) {
 // still used directly here throughout the file for user-facing error
 // messages.
 export function formatCents(cents) {
-  return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  return formatMoneyCents(cents); // #4681: the one formatter, shared/money.js
 }
 
 // Same "growth is earned, never purchased" reasoning as PURCHASE_MAX_QUANTITY
@@ -3267,6 +3307,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-users') {
     return handleAdminUsers(request, db);
   }
+  // #4651: the admin dashboard's list of Stripe disputes on orders (full admin only).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-purchase-disputes') {
+    return handleAdminPurchaseDisputes(request, db);
+  }
   // #4175: which dashboard the caller has (admin or look-only), asked by the page when it opens.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-role') {
     return handleAdminRole(request, db);
@@ -3466,7 +3510,7 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
   // reports the account filed (a deleted reporter's own reports have no
   // durable evidentiary role; the reported side is kept by user id, #3121).
   // Gated like the statements around it.
-  for (const reportsTable of ['voice_conduct_reports', 'nearby_chat_reports', 'direct_message_reports']) {
+  for (const reportsTable of ['voice_conduct_reports', 'nearby_chat_reports', 'direct_message_reports', 'sign_post_reports']) {
     statements.push(db.prepare(`
       DELETE FROM ${reportsTable}
       WHERE reporter_user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
@@ -3522,6 +3566,13 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
       DELETE FROM user_blocks WHERE (blocker_user_id = ? OR blocked_user_id = ?)
         AND ${builderOkClause} AND ${sellerOkClause}
     `).bind(userId, userId, ...guardBinds),
+    // #4636: the address copies on this person's orders go too at once where the rule allows (a refunded order);
+    // any other order keeps its copy for the seller to ship and to answer a card dispute, until the sweep's term ends.
+    db.prepare(`
+      UPDATE purchases SET shipping_address_json = NULL, shipping_address_cleared_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE buyer_user_id = ? AND shipping_address_json IS NOT NULL AND refunded_at IS NOT NULL AND last_dispute_event_at IS NULL
+        AND ${builderOkClause} AND ${sellerOkClause}
+    `).bind(userId, ...guardBinds),
     // #4598: the addresses a person ships to go with them (gated like the rest).
     db.prepare(`
       DELETE FROM user_addresses WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
@@ -3845,10 +3896,12 @@ async function exportCommunicationData(db, userId) {
   ).bind(userId).all();
   // #4611: the lines of the person's basket (an item and how many; the price is never stored on a line).
   const basketLines = await db.prepare(`
-    SELECT b.instance_id, b.quantity, b.added_at, b.updated_at, pi.template_id, ct.name AS product_name
+    SELECT b.instance_id, b.quantity, b.added_at, b.updated_at, pi.template_id, ct.name AS product_name,
+           ct.seller_id, s.label AS seller_name
     FROM basket_lines b
     LEFT JOIN placed_instances pi ON pi.instance_id = b.instance_id
     LEFT JOIN catalog_templates ct ON ct.template_id = pi.template_id
+    LEFT JOIN sellers s ON s.seller_id = ct.seller_id
     WHERE b.user_id = ? ORDER BY b.added_at ASC, b.instance_id
   `).bind(userId).all();
   const blocks = await db.prepare(`
@@ -4118,7 +4171,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
   `).bind(builderId).all();
 
   return {
-    purchasesAsBuyer: purchasesAsBuyer.results.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row) })), // #4600: the buyer's own order reads its tracking
+    purchasesAsBuyer: purchasesAsBuyer.results.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json) })), // #4600: the buyer's own order reads its tracking; the address is the buyer's own personal data (the right to see what is held about them)
     ownedAvatars: ownedAvatars.results.map((row) => ({ ...templateFromRow(row), purchasedAt: row.owned_purchased_at })),
     ownedAnimations: ownedAnimations.results.map((row) => ({ ...templateFromRow(row), purchasedAt: row.owned_purchased_at })),
     videoGenerationJobs: videoGenerationJobs.results.map((row) => ({
@@ -4267,6 +4320,8 @@ async function autoAuctionInactiveLandlets(db) {
   // cascading to the rest.
   for (const row of inserted.results) {
     try {
+      // The person reads the lándlet's name, never its internal id.
+      const landletName = (await db.prepare('SELECT name FROM landlets WHERE landlet_id = ?').bind(row.landlet_id).first())?.name;
       await fireNotification(
         db,
         row.seller_builder_id,
@@ -4275,7 +4330,7 @@ async function autoAuctionInactiveLandlets(db) {
         // means the owner loses the land to a bidder or to greenbelt either
         // way once it resolves (resolveAuction's own no-bid/winner branches),
         // never back to themselves. Purely informational.
-        `Your lándlet at ${row.landlet_id} has been inactive for ${INACTIVITY_AUCTION_DAYS}+ days and was automatically put up for a $0 starting-bid auction — it will go to a bidder, or revert to greenbelt, once the auction resolves.`,
+        `Your lándlet ${landletName ? `"${landletName}" ` : ''}has been inactive for ${INACTIVITY_AUCTION_DAYS}+ days and was automatically put up for a $0 starting-bid auction — it will go to a bidder, or revert to greenbelt, once the auction resolves.`,
       );
     } catch (err) {
       console.error('autoAuctionInactiveLandlets: failed to notify', row.seller_builder_id, err);

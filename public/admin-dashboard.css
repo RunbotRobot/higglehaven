@@ -215,3 +215,6 @@ dialog.confirm-dialog .toolbar { justify-content: flex-end; }
 /* The error lines of the reads a look-only account is not shown: the note beside them already says so. */
 body.viewer-mode #modelsErr, body.viewer-mode #ncmecReportsListErr, body.viewer-mode #outsideItemsErr { display: none; }
 .viewer-banner { background: #fff6d6; border: 1px solid #e0cf8a; border-radius: 6px; color: #3d3410; font-size: 13px; margin: 0 0 16px; padding: 8px 12px; }
+
+/* #4708: what a flagger typed, under the listing name in the flags queue. */
+.flag-reason { margin-top: 4px; font-size: 0.85em; font-style: italic; color: var(--muted, #5b6b5b); }

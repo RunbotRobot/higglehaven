@@ -308,6 +308,8 @@
       <form id="shipping-address-form" novalidate>
         <button id="shipping-address-cancel-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
         <h2 id="shipping-address-modal-title">Where should it go?</h2>
+        <!-- #4674: the addresses already kept on the account, offered when there are any. -->
+        <label id="shipping-address-saved-label" hidden>Saved addresses <select id="shipping-address-saved"></select></label>
         <label>Name <input id="shipping-address-name" name="name" type="text" maxlength="60" autocomplete="name" /></label>
         <label>Street address <input id="shipping-address-line1" name="line1" type="text" maxlength="80" autocomplete="address-line1" /></label>
         <label>Apartment, suite, etc. (optional) <input id="shipping-address-line2" name="line2" type="text" maxlength="60" autocomplete="address-line2" /></label>
@@ -316,6 +318,7 @@
         <label>Postal code <input id="shipping-address-postal" name="postalCode" type="text" maxlength="20" autocomplete="postal-code" /></label>
         <label>Country <select id="shipping-address-country" name="country" autocomplete="country"></select></label>
         <p id="shipping-address-note" hidden></p>
+        <label id="shipping-address-save-label" class="shipping-address-check" hidden><input id="shipping-address-save" type="checkbox" /> Keep this address in my account for next time</label>
         <p id="shipping-address-error" role="alert" hidden></p>
         <div id="shipping-address-actions">
           <button id="shipping-address-continue-btn" type="submit">Continue</button>
@@ -390,6 +393,7 @@
           <input id="note-modal-schedule" type="datetime-local" />
         </label>
         <div id="note-modal-status" role="alert" hidden></div>
+        <ul id="note-modal-others" aria-label="Other notes on this sign" hidden></ul>
         <div id="note-modal-actions">
           <button id="note-modal-delete-btn" type="button" hidden>Delete</button>
           <button id="note-modal-cancel-btn" type="button">Cancel</button>
@@ -482,12 +486,20 @@
           <label id="upload-digital-good-disclaimer-label" hidden>
             What's actually delivered
             <select id="upload-digital-good-disclaimer-select">
+              <option value="" selected>Choose what is delivered</option>
               <option value="gift-card">Digital gift card to a real business</option>
               <option value="art-file">Digital art or print file</option>
               <option value="software-tool">higglehaven-ecosystem software tool</option>
               <option value="avatar-model">Avatar model</option>
             </select>
           </label>
+          <!-- #4601 (part of #4394): where a physical product ships. Closed, it reads "Ships worldwide"; opened,
+               one tick per zone (shared/shipping-zones.js, built in src/catalog/upload.js). Hidden for a digital good. -->
+          <details id="upload-shipping-details">
+            <summary id="upload-shipping-summary">Ships worldwide</summary>
+            <p class="field-hint">Untick any place you do not ship to.</p>
+            <div id="upload-shipping-zones"></div>
+          </details>
           <!-- #4078: making a model from a video comes first (most sellers have no model of their
                product yet); uploading a file they already have is the quieter second way. The
                two are one at a time: setUploadFileMode in src/catalog/upload.js. -->
@@ -881,9 +893,11 @@
         <button id="product-card-buy-btn" type="button">Buy</button>
         <button id="product-card-more-btn" type="button" aria-expanded="false" aria-controls="product-card-more">More</button>
       </div>
+      <button id="product-card-basket-btn" type="button">Add to basket</button>
       <div id="product-card-more" hidden>
         <button id="product-card-review-btn" type="button">Rate this product</button>
         <button id="product-card-return-policy-btn" type="button">Return policy</button>
+        <button id="product-card-report-btn" type="button">Report this product</button>
       </div>
       <button id="product-card-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
     </div>
@@ -900,6 +914,8 @@
       <!-- #3691: while Selecting is on, the brush's size slider blooms here beside the selection
            (src/build/itemCard.js moves #multiselect-brush-control in and back out). Empty otherwise. -->
       <div id="item-card-brush"></div>
+      <!-- #4574: a field is named for a screen reader by what it is (Width, Depth, Height), not by the one-letter tag drawn
+           beside it ("W m" read aloud), and the unit is its description. -->
       <!-- #3575, #3689: Trim is the one tool left on the item's own card (Move and Rotate are the ring and the drag
            from the item); the angle readout and the refusal notice sit under it. -->
       <div id="gizmo-mode-controls">
@@ -907,15 +923,15 @@
         <div id="trim-length-control" class="gizmo-numeric-control">
           <label class="trim-axis-field" data-trim-axis="x">
             <span class="trim-axis-tag">W</span>
-            <input class="trim-length-input" data-trim-axis="x" type="number" step="0.01" min="0" /><span class="trim-unit-label">m</span>
+            <input class="trim-length-input" data-trim-axis="x" type="number" step="0.01" min="0" aria-label="Width" aria-describedby="trim-unit-x" /><span class="trim-unit-label" id="trim-unit-x">m</span>
           </label>
           <label class="trim-axis-field" data-trim-axis="y">
             <span class="trim-axis-tag">D</span>
-            <input class="trim-length-input" data-trim-axis="y" type="number" step="0.01" min="0" /><span class="trim-unit-label">m</span>
+            <input class="trim-length-input" data-trim-axis="y" type="number" step="0.01" min="0" aria-label="Depth" aria-describedby="trim-unit-y" /><span class="trim-unit-label" id="trim-unit-y">m</span>
           </label>
           <label class="trim-axis-field" data-trim-axis="z">
             <span class="trim-axis-tag">H</span>
-            <input class="trim-length-input" data-trim-axis="z" type="number" step="0.01" min="0" /><span class="trim-unit-label">m</span>
+            <input class="trim-length-input" data-trim-axis="z" type="number" step="0.01" min="0" aria-label="Height" aria-describedby="trim-unit-z" /><span class="trim-unit-label" id="trim-unit-z">m</span>
           </label>
         </div>
       </div>
@@ -945,8 +961,8 @@
         <div id="item-card-angles" hidden>
           <div class="item-card-block-title">Angles</div>
           <label class="item-card-angle-field">Turn<input id="angle-turn" aria-label="Turn, in degrees" data-angle="turn" type="number" step="1" inputmode="decimal" /></label>
-          <label class="item-card-angle-field">Tilt red<input id="angle-tilt-red" aria-label="Tilt (red ring), in degrees" data-angle="tiltRed" type="number" step="1" inputmode="decimal" /></label>
-          <label class="item-card-angle-field">Tilt green<input id="angle-tilt-green" aria-label="Tilt (green ring), in degrees" data-angle="tiltGreen" type="number" step="1" inputmode="decimal" /></label>
+          <label class="item-card-angle-field">Tilt red<input id="angle-tilt-red" aria-label="Tilt red, in degrees" data-angle="tiltRed" type="number" step="1" inputmode="decimal" /></label>
+          <label class="item-card-angle-field">Tilt green<input id="angle-tilt-green" aria-label="Tilt green, in degrees" data-angle="tiltGreen" type="number" step="1" inputmode="decimal" /></label>
         </div>
         <!-- #3693 (Build in the bud 6/6): rare, and about one item, so they live in the card's More; ids and handlers unchanged. -->
         <button id="toggle-community-sign" type="button" data-width-sizer="Community sign">Community sign</button>
@@ -1165,7 +1181,7 @@
           <button id="auth-delete-account-btn" type="button">Delete account</button>
           <form id="auth-delete-account-form" class="auth-form" hidden>
             <div class="auth-hint">
-              This deletes your login for good. You'll be signed out everywhere, and this email and username can be used to sign up again. Your builder and seller profiles and any lándlet you own stay as they are; reset those in Settings if you want a fresh start there too. Financial and tax records are kept for as long as the law requires, with no link to you. This cannot be undone.
+              This deletes your login for good. You'll be signed out everywhere, and this email and username can be used to sign up again. Your builder and seller profiles and any lándlet you own stay as they are; reset those in Settings if you want a fresh start there too. Financial and tax records are kept for as long as the law requires, with no link to you. The delivery address on an order that is still on its way, or that shipped within the last six months, stays with that order for the seller to send it and to answer a dispute, then it is removed. This cannot be undone.
             </div>
             <label>Confirm your password
               <div class="auth-password-field">

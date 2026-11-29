@@ -6,12 +6,10 @@ import { readJson } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireCurrentUser } from './auth.js';
 import { isKnownCountryCode, countryChoices } from './country-codes.js';
+import { REGION_REQUIRED, regionRequired, postalCodeProblem } from '../../shared/address-rules.js';
 
 export const MAX_ADDRESSES_PER_ACCOUNT = 10;
 const ADDRESS_MUTATE_RATE_LIMIT_MAX = 30;
-
-// Countries whose address is not complete without a state, province or region.
-const REGION_REQUIRED = new Set(['US', 'CA', 'AU']);
 
 const FIELD_LIMITS = { recipientName: 100, line1: 120, line2: 120, city: 80, region: 80, postalCode: 12, phone: 20 };
 
@@ -28,15 +26,10 @@ function text(value, field, label, { required = false } = {}) {
   return trimmed;
 }
 
-// A light check by country, only to catch a typo: the carrier is the real judge.
+// A light check by country, only to catch a typo (shared with the checkout form: shared/address-rules.js).
 function checkPostalCode(postalCode, country) {
-  const ok = country === 'US' ? /^\d{5}(-\d{4})?$/.test(postalCode)
-    : country === 'CA' ? /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/.test(postalCode)
-      : /^[A-Za-z0-9][A-Za-z0-9 -]{1,10}[A-Za-z0-9]$/.test(postalCode);
-  if (!ok) {
-    const hint = country === 'US' ? ' (5 digits, like 98101)' : country === 'CA' ? ' (like K1A 0B1)' : '';
-    throw new HttpError(`That postal code does not look right for this country${hint}`, 400, { field: 'postalCode' });
-  }
+  const problem = postalCodeProblem(postalCode, country);
+  if (problem) throw new HttpError(problem, 400, { field: 'postalCode' });
 }
 
 // Validates a whole address (an edit sends the whole thing, so one rule covers add and edit).
@@ -49,7 +42,7 @@ export function validateAddress(input) {
   const country = typeof input.country === 'string' ? input.country.trim().toUpperCase() : '';
   if (!country) throw new HttpError('Country is required', 400, { field: 'country' });
   if (!isKnownCountryCode(country)) throw new HttpError('Country must be a two-letter country code', 400, { field: 'country' });
-  const region = text(input.region, 'region', 'State or region', { required: REGION_REQUIRED.has(country) });
+  const region = text(input.region, 'region', 'State or region', { required: regionRequired(country) });
   const postalCode = text(input.postalCode, 'postalCode', 'Postal code', { required: true });
   checkPostalCode(postalCode, country);
   const phone = text(input.phone, 'phone', 'Phone');

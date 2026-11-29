@@ -635,13 +635,14 @@ async function reportEvidenceLines(db, reporterUserId, reportedUserId, surfaceAc
 // (#3137), because the cap limits text, not whether an admin sees a new report.
 const CONDUCT_REPORT_NOTE_MAX_LENGTH = 4000;
 
-async function fileConductReport(db, {
-  table, kind, reportId, reporterUserId, reportedUserId, reason, title, noteLines, now,
+export async function fileConductReport(db, {
+  table, kind, reportId, reporterUserId, reportedUserId, reason, title, noteLines, now, repeatDetail = null,
 }) {
   // #3429: a fleet account (a Claude Code session looking at the live site)
   // never files a report; one would only pollute the board real people use.
   assertNotFleetAccount(await db.prepare('SELECT is_fleet FROM users WHERE user_id = ?').bind(reporterUserId).first(), 'file a report');
-  const repeatLine = `[${now}] Repeat report from the same reporter against the same account${reason ? `. Reason: ${reason}` : ''}`;
+  // #4722: a report that is about one piece of content (a sign-post) says which on a repeat too.
+  const repeatLine = `[${now}] Repeat report from the same reporter against the same account${repeatDetail ? `. ${repeatDetail}` : ''}${reason ? `. Reason: ${reason}` : ''}`;
   await db.batch([
     db.prepare(`
       INSERT OR IGNORE INTO ${table} (report_id, reporter_user_id, reported_user_id, reason)
@@ -1551,7 +1552,7 @@ export async function handleFriendships(request, db, route, url) {
       const requesterBuilderId = await builderIdForUser(db, existing.requester_user_id);
       if (requesterBuilderId) {
         await fireNotification(db, requesterBuilderId,
-          `${sessionBuilder.label} declined your friend request.`);
+          `${sessionBuilder.label} declined your friend request.`, null, 'friends'); // #4756: a tap opens Friends
       }
     } else if (isDecline && result.meta.changes === 0) {
       // #1197: the response below used to be unconditional, so a decline

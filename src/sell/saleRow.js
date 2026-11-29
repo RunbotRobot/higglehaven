@@ -9,7 +9,8 @@ import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { formatPriceCents } from '../main.js';
 import { sellerKeepsCents } from './saleEarnings.js';
-import { shippingAddressLine } from '../account/myPurchases.js';
+import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.js';
+import { disputeSentence } from './saleDispute.js'; // #4651
 
 // #4600: the two optional boxes a seller can fill when they ship an order (and later correct): who carried it and the
 // number the buyer can follow it by. Both start empty, with their words in the box and as the accessible name.
@@ -69,6 +70,21 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
     shipTo.className = 'product-sale-row-ship-to';
     shipTo.textContent = `Ship to ${addressText}`;
     body.appendChild(shipTo);
+  } else if (!purchase.refundedAt && purchase.shippedAt && !purchase.isDigitalGood) {
+    // #4636: a shipped order's address is cleared once it has settled, so say so instead of showing nothing.
+    const gone = document.createElement('div');
+    gone.className = 'product-sale-row-ship-to';
+    gone.textContent = addressRemovedText(purchase.addressClearedAt);
+    body.appendChild(gone);
+  }
+  // #4651: an order the buyer's bank has disputed says so, with the due date, as plain selectable text.
+  if (purchase.dispute) {
+    const disputed = document.createElement('div');
+    disputed.className = 'product-sale-row-dispute';
+    disputed.textContent = disputeSentence(purchase.dispute, {
+      canAddTracking: !purchase.isDigitalGood && !purchase.trackingNumber && !!purchase.paymentIntentId,
+    });
+    body.appendChild(disputed);
   }
   saleRow.appendChild(body);
 
@@ -112,6 +128,8 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           }
         });
         editBtn.replaceWith(box, saveBtn);
+        // #4750: the button that was pressed is gone; keyboard focus goes to the first box instead of the page.
+        box.querySelector('input')?.focus();
       });
       shipping.appendChild(editBtn);
     } else {

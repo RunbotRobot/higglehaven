@@ -14,6 +14,7 @@ import {
 } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { handlePendingRestoration } from './pending-restoration.js';
+import { fileConductReport } from './social.js';
 import { moderationRemovalCategory, recordModerationRemovalSnapshot } from './content-moderation.js';
 // #2535 (see its own module's comment for the general shape): these
 // haven't been extracted from worker/index.js yet -- requireOwnedLandlet(s)
@@ -1110,8 +1111,53 @@ function signPostIdempotencyKey(instanceId, rawKey) {
   return `post:${instanceId}:${rawKey}`;
 }
 
+// #4722: a shopper reports a sign-post they read. A conduct-style report against the author's account, like the
+// ones for nearby chat, voice and direct messages: one row and one Control Room card per reporter and author, the
+// card's note naming the post and quoting it as it read when reported, invisible to the author. An admin decides
+// (the sign-post moderation routes below); nothing is hidden by a report alone.
+const SIGN_POST_REPORT_CREATE_RATE_LIMIT_MAX = 20;
+
+async function handleSignPostReportCreate(request, db, instanceId, postId) {
+  const user = await requireVerifiedSession(request, db);
+  await checkRateLimit(db, `sign-post-report-create:${user.user_id}`, SIGN_POST_REPORT_CREATE_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const reason = input.reason === undefined || input.reason === null || input.reason === ''
+    ? null
+    : stringValue(input.reason, 'reason');
+  if (reason && reason.length > 280) throw new HttpError('reason must be 280 characters or fewer', 400);
+  const post = await db.prepare(`
+    SELECT s.post_id, s.text, s.user_id, s.author_label, u.username AS current_author_label
+    FROM sign_posts s LEFT JOIN users u ON u.user_id = s.user_id
+    WHERE s.post_id = ? AND s.instance_id = ?
+  `).bind(postId, instanceId).first();
+  if (!post) return json({ error: 'Post not found' }, 404);
+  if (!post.user_id) throw new HttpError('This post has no author on record to report', 400);
+  if (post.user_id === user.user_id) throw new HttpError('You cannot report your own post', 400);
+  const label = post.current_author_label ?? post.author_label;
+  const excerpt = String(post.text).slice(0, 280);
+  const reportId = `sign-post-report-${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const noteLines = [
+    `Reported account: ${post.user_id} — "${label}"`,
+    `Post ${postId} on instance ${instanceId}, as it read when reported: "${excerpt}"`,
+  ];
+  if (reason) noteLines.push(`Reason: ${reason}`);
+  noteLines.push('Reported from a community sign. Removing a post is the sign-post moderation route; a report alone hides nothing.');
+  const storedReportId = await fileConductReport(db, {
+    table: 'sign_post_reports', kind: 'sign-post-report', reportId,
+    reporterUserId: user.user_id, reportedUserId: post.user_id, reason,
+    title: `Sign-post conduct report against "${label}"`, noteLines, now,
+    repeatDetail: `Post ${postId}: "${excerpt}"`,
+  });
+  return json({ reportId: storedReportId }, 201);
+}
+
 export async function handleSignPosts(request, db, route) {
   const instanceId = route[1];
+
+  if (request.method === 'POST' && route.length === 5 && route[4] === 'reports') {
+    return handleSignPostReportCreate(request, db, instanceId, route[3]);
+  }
 
   if (request.method === 'GET' && route.length === 3) {
     const instance = await db.prepare('SELECT instance_id FROM placed_instances WHERE instance_id = ?').bind(instanceId).first();

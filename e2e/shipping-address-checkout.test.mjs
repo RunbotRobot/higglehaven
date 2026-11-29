@@ -75,6 +75,11 @@ await page.waitForTimeout(150);
 await page.keyboard.up('KeyD');
 await page.waitForTimeout(100);
 
+// E2E_SHOT_DIR=<dir> saves a still at each stage (for a PR description).
+const shot = async (name) => {
+  if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: path.join(process.env.E2E_SHOT_DIR, `ship-address-${name}.png`) });
+};
+
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
 const modalOpen = () => page.locator('#shipping-address-modal.visible').count();
@@ -98,7 +103,18 @@ check((await page.locator('#confirm-modal.visible').count()) === 0, 'the address
 await page.click('#shipping-address-continue-btn');
 await page.waitForTimeout(200);
 check((await modalOpen()) === 1, 'an incomplete form stays open');
+await shot('empty-refused');
 check(/name/i.test(await page.textContent('#shipping-address-error')), 'it says the first thing missing');
+
+// A postal code that does not look right for the country is said here, before Continue goes anywhere (#4674).
+await page.fill('#shipping-address-name', 'Ship Tester');
+await page.fill('#shipping-address-line1', '12 Orchard Lane');
+await page.fill('#shipping-address-city', 'Portland');
+await page.fill('#shipping-address-region', 'OR');
+await page.fill('#shipping-address-postal', 'abc');
+await page.click('#shipping-address-continue-btn');
+await page.waitForTimeout(200);
+check((await modalOpen()) === 1 && /postal code does not look right/i.test(await page.textContent('#shipping-address-error')), 'a postal code that does not look right is refused on the form, saying what a good one looks like');
 
 // Cancel buys nothing and leaves the card open.
 await page.click('#shipping-address-cancel-btn');
@@ -115,6 +131,7 @@ await page.fill('#shipping-address-line1', '12 Orchard Lane');
 await page.fill('#shipping-address-city', 'Portland');
 await page.fill('#shipping-address-region', 'OR');
 await page.fill('#shipping-address-postal', '97201');
+await shot('filled');
 await page.click('#shipping-address-continue-btn');
 await page.waitForSelector('#confirm-modal.visible', { timeout: 10000 });
 await page.click('#confirm-modal-confirm-btn');
@@ -124,5 +141,22 @@ await page.waitForFunction(async () => (await (await fetch('/api/purchases/mine'
 const mine = (await pageFetchJson('/api/purchases/mine')).body?.purchases || [];
 check(mine.length === 1, 'one order was made');
 check(mine[0]?.shippingAddress?.line1 === '12 Orchard Lane' && mine[0]?.shippingAddress?.country === 'US', 'the order keeps the address it was bought with');
+
+// #4674: the address typed at checkout was kept on the account (the box is ticked when none is kept yet), and the next
+// Buy offers it: the form opens filled in with a chooser of kept addresses.
+const kept = (await pageFetchJson('/api/addresses')).body?.addresses || [];
+check(kept.length === 1 && kept[0].line1 === '12 Orchard Lane', 'the address typed at checkout is kept on the account');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(600);
+await page.evaluate((id) => window.__testTapShopProductByInstanceId(id), SHIPPED_ID);
+await page.waitForSelector('#product-card-buy-btn.visible', { timeout: 8000 });
+await page.waitForFunction(() => !document.getElementById('product-card-buy-btn').disabled, null, { timeout: 8000 });
+await page.click('#product-card-buy-btn');
+await page.waitForSelector('#shipping-address-modal.visible', { timeout: 10000 });
+await page.waitForSelector('#shipping-address-saved-label:not([hidden])', { timeout: 8000 });
+check((await page.inputValue('#shipping-address-name')) === 'Ship Tester', 'the next Buy opens with the kept address filled in');
+check((await page.inputValue('#shipping-address-line1')) === '12 Orchard Lane', 'including the street');
+await shot('kept-address');
+await page.click('#shipping-address-cancel-btn');
 
 await finish(browser, { pass, label: '#4599: Buy on a shipped product asks for an address, and the order keeps it', errors });

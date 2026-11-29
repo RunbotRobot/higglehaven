@@ -23,10 +23,11 @@ import { readJson, stringValue } from './validation.js';
 // #2615 moved clawBackPurchaseCommission out of worker/index.js into
 // worker/lib/purchase-lifecycle.js -- this webhook's own chargeback path
 // still needs it, just from its new home.
-import { clawBackPurchaseCommission, notifyBuyerOfRefund, notifySellerOfSaleChange } from './purchase-lifecycle.js';
+import { clawBackPurchaseCommission, notifyBuyerOfRefund, notifySellerOfSaleChange, sellerDisputeNotice } from './purchase-lifecycle.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 import { fireNotification } from './notifications.js';
 import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
+import { recordDisputeEvent, disputeRowFromEvent } from './purchase-disputes.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention } from './stripe-payout-notice.js';
 import { cardNotAcceptedMessage, CARD_ALREADY_USED_MESSAGE } from './card-refusal.js';
@@ -209,7 +210,7 @@ export async function handleStripeWebhook(request, env, db) {
     // event object is the PaymentIntent itself and the signature above
     // already authenticated it. A failure throws so Stripe redelivers.
     const paymentIntent = event.data?.object;
-    if (paymentIntent?.id && paymentIntent.metadata?.instanceId && paymentIntent.metadata?.templateId) {
+    if (paymentIntent?.id && ((paymentIntent.metadata?.instanceId && paymentIntent.metadata?.templateId) || paymentIntent.metadata?.basketOrderId)) { // #4614: or a basket
       await finalizeSucceededPaymentIntent(env, paymentIntent);
     }
     return json({ received: true });
@@ -245,8 +246,23 @@ export async function handleStripeWebhook(request, env, db) {
 async function handlePurchaseReversalWebhookEvent(db, event) {
   const paymentIntentId = event.data?.object?.payment_intent;
   if (!paymentIntentId) return;
-  const purchase = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntentId).first();
-  if (!purchase) return;
+  const { results: purchases } = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntentId).all();
+  if (!purchases.length) return;
+  // #4616: a basket is one charge for several purchases. A dispute is against the whole charge, so it reaches every line.
+  // A refund is not: every refund of a basket line is made by this app, one line at a time, and has already marked that
+  // line, so the event is only noted (a refund made by hand in Stripe's dashboard is not matched to a line here).
+  if (purchases[0].basket_order_id) {
+    if (event.type === 'charge.refunded') {
+      console.warn('basket: charge.refunded for a basket payment is recorded per line when this app refunds it', paymentIntentId);
+      return;
+    }
+    for (const purchase of purchases) await applyPurchaseReversalEvent(db, event, purchase);
+    return;
+  }
+  await applyPurchaseReversalEvent(db, event, purchases[0]);
+}
+
+async function applyPurchaseReversalEvent(db, event, purchase) {
 
   // #3060: Stripe does not guarantee webhook delivery order, and a failed
   // delivery is retried for days. funds_withdrawn and funds_reinstated are
@@ -268,6 +284,11 @@ async function handlePurchaseReversalWebhookEvent(db, event) {
        WHERE purchase_id = ? AND (last_dispute_event_at IS NULL OR last_dispute_event_at <= ?)`,
     ).bind(event.created, purchase.purchase_id, event.created).run();
     if (recorded.meta.changes === 0) return;
+  }
+  // #4648: the dispute itself, kept as its own record (a stale event never gets here, the guard above returned).
+  // Never in the way of the money handling below: it logs its own failure.
+  if (event.type === 'charge.dispute.funds_withdrawn' || event.type === 'charge.dispute.funds_reinstated') {
+    await recordDisputeEvent(db, purchase, event);
   }
 
   // #2419 (owner decision 2026-10-25): charge.dispute.funds_reinstated is
@@ -317,7 +338,11 @@ async function handlePurchaseReversalWebhookEvent(db, event) {
   if (guard.meta.changes === 0) return;
 
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
-  await clawBackPurchaseCommission(db, purchase, template?.name || 'A product');
+  // #4651: a dispute tells the seller what it is and when evidence is due, not just that a sale was "refunded or disputed".
+  const disputeOptions = isDisputeWithdrawal
+    ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null) }
+    : {};
+  await clawBackPurchaseCommission(db, purchase, template?.name || 'A product', disputeOptions);
 }
 
 // #2419 (owner decision 2026-10-25): reverses the money side of an
@@ -388,7 +413,7 @@ async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
     .bind(`earnings-${crypto.randomUUID()}`, purchase.builder_id, creditBackCents, purchase.purchase_id).run();
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
   await fireNotification(db, purchase.builder_id,
-    `The dispute on "${template?.name || 'A product'}" went your way, so ${formatCents(creditBackCents)} is back in your higgles.`);
+    `The dispute on "${template?.name || 'A product'}" went your way, so ${formatCents(creditBackCents)} is back in your higgles.`, null, 'orders'); // #4498: a tap opens Orders
 }
 
 // #2247 (owner decision 2026-10-25, on the issue's own open question about
@@ -487,7 +512,7 @@ async function handlePartialRefundWebhookEvent(db, purchase, charge) {
     .bind(clawbackCents, purchase.builder_id).run();
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
   await fireNotification(db, purchase.builder_id,
-    `A sale of "${template?.name || 'A product'}" was refunded in part, so ${formatCents(clawbackCents)} comes off your higgles.`);
+    `A sale of "${template?.name || 'A product'}" was refunded in part, so ${formatCents(clawbackCents)} comes off your higgles.`, null, 'orders'); // #4498
 }
 
 // #556 (docs/SPEC.md §6): credit-card-type detection at signup, the

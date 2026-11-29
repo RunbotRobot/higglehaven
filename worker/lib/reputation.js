@@ -429,7 +429,7 @@ export async function handleProductFlags(request, db, route) {
   const templateId = route[1];
 
   if (request.method === 'POST' && route.length === 3) {
-    const template = await db.prepare('SELECT template_id, flagged_hidden_at, seller_id, product_id FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
+    const template = await db.prepare('SELECT template_id, name, flagged_hidden_at, seller_id, product_id FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
     if (!template) return json({ error: 'Catalog template not found' }, 404);
     const sessionBuilder = await requireSessionBuilder(request, db);
     await checkRateLimit(db, `product-flag-create:${sessionBuilder.user_id}`, PRODUCT_FLAG_CREATE_RATE_LIMIT_MAX);
@@ -532,7 +532,7 @@ export async function handleProductFlags(request, db, route) {
         `).bind(template.seller_id).first();
         if (owner) {
           await fireNotification(db, owner.builder_id,
-            'A listing of yours was automatically hidden pending review after multiple counterfeit/policy flags. New purchases are blocked until an admin resolves it.');
+            `A listing of yours, "${template.name}", was automatically hidden pending review after multiple counterfeit/policy flags. New purchases are blocked until an admin resolves it.`);
         }
       }
     }
@@ -556,7 +556,7 @@ export async function handleProductFlags(request, db, route) {
     // fraud, minor-safety), regardless of the seller's prior strike count --
     // only meaningful on approve, silently ignored otherwise.
     const severe = input.severe === true;
-    const template = await db.prepare('SELECT template_id, seller_id, product_id FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
+    const template = await db.prepare('SELECT template_id, name, seller_id, product_id FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
     if (!template) return json({ error: 'Catalog template not found' }, 404);
     // Resolves every still-pending flag on this listing at once -- a flag is
     // a report against the *listing*, not an individually-adjudicated claim,
@@ -638,7 +638,7 @@ export async function handleProductFlags(request, db, route) {
         // the flagged listing's own seller below, they get no strike (the
         // flag was never against their listing), just a heads-up.
         const siblingSellers = await db.prepare(`
-          SELECT DISTINCT b.builder_id AS builder_id
+          SELECT DISTINCT b.builder_id AS builder_id, ct.name AS name
           FROM catalog_templates ct
           JOIN sellers s ON s.seller_id = ct.seller_id
           JOIN builders b ON b.user_id = s.user_id
@@ -646,7 +646,7 @@ export async function handleProductFlags(request, db, route) {
         `).bind(template.product_id, template.seller_id ?? '').all();
         for (const sibling of siblingSellers.results) {
           await fireNotification(db, sibling.builder_id,
-            'A product you sell was removed from the catalog after an admin-confirmed counterfeit/policy-violation flag against another seller\'s listing of the same shared product. No action was taken against your own account.');
+            `Your listing "${sibling.name}" was removed from the catalog after an admin-confirmed counterfeit/policy-violation flag against another seller's listing of the same shared product. No action was taken against your own account.`);
         }
       }
       if (template.seller_id) {
@@ -684,7 +684,7 @@ export async function handleProductFlags(request, db, route) {
           `).bind(template.seller_id).first();
           if (strikeAdded && owner) {
             await fireNotification(db, owner.builder_id,
-              'A product listing of yours was removed after an admin-confirmed counterfeit/policy-violation flag. A strike was added to your account.');
+              `Your listing "${template.name}" was removed after an admin-confirmed counterfeit/policy-violation flag. A strike was added to your account.`);
           }
           // #2018: the strike ladder itself -- reads the just-incremented
           // count fresh, so it always acts on the real post-increment total.
@@ -764,8 +764,9 @@ async function applyStrikeLadderConsequence(db, { sellerId, ownerBuilderId, admi
   if (!seller || !seller.user_id) return;
   if (!severe && seller.strike_count <= 1) {
     if (ownerBuilderId) {
+      const listing = await db.prepare('SELECT name FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
       await fireNotification(db, ownerBuilderId,
-        'Warning: a counterfeit/policy-violation flag against one of your listings was confirmed by an admin. A repeat violation will result in a temporary account suspension.');
+        `Warning: a counterfeit/policy-violation flag against your listing${listing?.name ? ` "${listing.name}"` : ''} was confirmed by an admin. A repeat violation will result in a temporary account suspension.`);
     }
     return;
   }
@@ -892,7 +893,21 @@ export async function handleProductFlagsList(request, db, url) {
   const total = await db.prepare(`
     SELECT COUNT(DISTINCT template_id) AS count FROM product_flags WHERE status = 'pending'
   `).first();
-  return json({ listings: results, totalCount: total.count });
+  // #4708: the reason a flagger typed (up to 280 characters, optional) is what an admin needs to read before an Approve
+  // that removes the listing for good, so each row carries up to five of the most recent non-empty ones. One query for
+  // the whole page, grouped here, so it does not grow with the number of rows.
+  const { results: reasonRows } = await db.prepare(`
+    SELECT template_id AS templateId, reason FROM product_flags
+    WHERE status = 'pending' AND reason IS NOT NULL AND reason != ''
+    ORDER BY created_at DESC
+    LIMIT 1000
+  `).all();
+  const reasonsByTemplate = new Map();
+  for (const { templateId, reason } of reasonRows) {
+    const list = reasonsByTemplate.get(templateId) ?? [];
+    if (list.length < 5) { list.push(reason); reasonsByTemplate.set(templateId, list); }
+  }
+  return json({ listings: results.map((row) => ({ ...row, reasons: reasonsByTemplate.get(row.templateId) ?? [] })), totalCount: total.count });
 }
 
 // Issue #1096 (owner decision via Control Room, 2026-10-01): distinct from

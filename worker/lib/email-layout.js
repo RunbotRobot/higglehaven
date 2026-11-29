@@ -6,6 +6,8 @@
 // Words: "lándlet" with the accent (never "land", "plot" or "lot"), no internals, no issue numbers.
 // Only the look and the words live here: every link, token, amount and recipient stays with the
 // code that sends the email.
+import { formatCents } from '../../shared/money.js'; // #4681
+
 const INK = '#16240a';
 const INK_SOFT = '#566249'; // ink at about 70% over the panel, as a flat colour
 const PALE_GREEN = '#d6e8be';
@@ -82,4 +84,26 @@ export function soldOutMessage(productName, count) {
     paragraphs: [`${count} placed ${plural} been removed from your lándlet.`],
   });
   return { subject: `"${productName}" just sold out`, html: rendered.html, text: rendered.text, line };
+}
+
+const emailMoney = formatCents; // #4681: the one formatter
+
+// #4617: one receipt for a basket that held products from several sellers: a line per seller naming what was bought
+// from them, then the total. `sections`: [{ sellerName, lines: [{ name, quantity, totalCents }] }].
+export function basketReceiptMessage(sections, totalCents) {
+  const count = sections.reduce((n, section) => n + section.lines.length, 0);
+  const paragraphs = sections.map((section) => {
+    const items = section.lines.map((l) => `${l.name} × ${l.quantity} (${emailMoney(l.totalCents)})`).join(', ');
+    return `From ${section.sellerName}: ${items}.`;
+  });
+  paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
+  const heading = `Your order: ${count} ${count === 1 ? 'product' : 'products'} from ${sections.length} ${sections.length === 1 ? 'seller' : 'sellers'}`;
+  return {
+    subject: 'Your higglehaven order',
+    ...renderEmail({
+      heading,
+      paragraphs,
+      footnote: 'Each seller sends their own part. Find every order under My purchases.',
+    }),
+  };
 }

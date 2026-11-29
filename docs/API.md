@@ -823,6 +823,8 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
 }
 ```
 
+Each `purchasesAsBuyer` entry also carries the order's own `shippingAddress` (#4599; null for a digital good or an order made before addresses were asked for): it is the buyer's own personal data.
+
 Unlike `social` below, always an object, never `null` — empty arrays
 throughout when the account has no builder profile, since none of these
 tables have a `user_id` column of their own to fall back to (every one
@@ -1360,6 +1362,17 @@ suspension, or
 otherwise — the same shape `suspend-account`'s own response returns, so a
 caller can check status first without needing two different response
 shapes.
+
+### `GET /api/auth/admin-purchase-disputes` (#4651)
+
+The admin dashboard's list of Stripe disputes on orders (`purchase_disputes`, #4648), for the **full admin only**: an
+order's seller, product and evidence state are closed to a look-only admin like every other order read (`403`, and the
+dashboard answers it itself with "Not shown to a look-only account."). `{ "disputes": [{ "disputeId", "purchaseId",
+"productName", "sellerName", "reason", "amountCents", "status", "evidenceDueBy", "outcome", "evidenceSent",
+"evidenceError", "openedAt", "shipped", "hasTracking", "isDigitalGood" }], "totalCount", "limit": 200 }`. Open
+disputes come first and the soonest due date first, then the rest newest first. Built for today's size: the newest 200,
+with `totalCount` saying when there are more; past that it needs paging. `evidenceError` is shown here and never to the
+seller. A plain GET, no writes.
 
 ### `GET /api/auth/admin-users` (#4060)
 
@@ -2416,6 +2429,22 @@ destructively deleted (the underlying `catalog_templates` row may not
 even exist anymore), or to un-revoke a `commission_holds` row — both
 remain a known, accepted residual gap tracked at #2235, since reinstating
 money is safe and mechanical while reinstating ownership isn't.
+**#4648** (Disputes 1/3): the same two events also keep the dispute itself, one row per Stripe dispute id in
+`purchase_disputes` (`migrations/0251_purchase_disputes.sql`: `dispute_id` UNIQUE, `purchase_id`, `reason`,
+`amount_cents`, `status`, `evidence_due_by`, `outcome` `open` or `won`, `last_event_at`, and `evidence_submitted_at` /
+`evidence_error` for the evidence piece, #4650). `data.object` is Stripe's Dispute, so no new event subscription is
+needed. A redelivered event is a no-op, an event older than the one the row holds changes nothing, and a stale event is
+dropped by the purchase's own `last_dispute_event_at` guard before it gets here. The write moves no money and a failure
+of it is logged and never stops the clawback or its reversal. A lost dispute needs no event: it is the withdrawal
+standing. (A basket order's lines share one PaymentIntent, #4614; this record points at the purchase the PaymentIntent
+id finds, and per-line disputes are #4616's.)
+**#4650** (Disputes 2/3): the cron (`scheduled()`, `worker/lib/dispute-evidence.js`) sends the evidence for each `open`
+dispute that has none yet and is still before `evidence_due_by`: `POST /v1/disputes/:id` with `submit: true`, built only
+from the order's own record (product name, the order's address copy, carrier, tracking number, shipped date, delivery
+confirmation; a digital good sends only the product and that the buyer owns it). The row is claimed first
+(`evidence_submitted_at`) so two runs never send twice; a failed send clears the claim and writes `evidence_error` for
+the next run; Stripe refusing a second submit counts as done; past the due date the row reads `due date passed...` and
+is left alone. It moves no money.
 **#2901**: a partial refund that happened *before* the dispute is a
 separate, already-settled event the buyer keeps permanently regardless of
 how the dispute resolves — `funds_withdrawn`'s own clawback already
@@ -2652,12 +2681,14 @@ plus the payout-specific ones:
   "updatedAt": "2026-01-01T00:00:00.000Z",
   "availableCents": 4900,
   "heldCents": 9800,
+  "holdDays": 7,
   "nextEligibleAt": "2026-01-08T00:00:00.000Z"
 }
 ```
 
 `availableCents` is what a `POST` here would currently try to cash out;
-`heldCents` is everything else still on hold. `nextEligibleAt` is the
+`heldCents` is everything else still on hold, and `holdDays` is how long after shipping a physical sale is held when
+the buyer does not confirm delivery sooner (the Payouts leaf says so beside the held amount). `nextEligibleAt` is the
 earliest a currently-held, already-shipped purchase becomes eligible via
 the 7-day fallback (`null` if nothing held has shipped yet, or nothing is
 held at all) — informational only, since a buyer confirming delivery
@@ -2799,6 +2830,17 @@ at checkout (`{ name, line1, line2, city, region, postalCode, country }`), or `n
 before addresses were asked for. Like the carrier and tracking number it is deliberately not part of the shape the host's
 `GET /api/purchases?builderId=` returns, because the host of an instance is not the seller of the order. The sale row
 shows it as plain selectable text, "Ship to ...", and not once the order is refunded.
+
+**A dispute on the order (#4651, disputes 3/3).** The same two seller reads carry each sale's `dispute`: the newest of
+its `purchase_disputes` rows (#4648) as `{ disputeId, reason, amountCents, evidenceDueBy, outcome, evidenceSent,
+openedAt }` (`reason` is Stripe's reason code or `null`, `evidenceDueBy` an ISO time or `null`, `outcome` `open` or
+`won`, `evidenceSent` a boolean), or `null` for an order that was never disputed. Nothing internal reaches the seller
+(no evidence error text) and, like the tracking number, it is not part of the shape the host's
+`GET /api/purchases?builderId=` returns. The sale row shows it as one selectable sentence, "Disputed: ...", with the
+due date. When a dispute opens (`charge.dispute.funds_withdrawn`) the seller's notice says what it is and when
+evidence is due ("A dispute was opened over a sale of ..., so $X is held back from your earnings while it is decided.
+Evidence is due Dec 3, 2026. Open Orders to see it.") in place of the generic "refunded or disputed" sentence; a tap
+opens Orders. A refund keeps the generic sentence.
 
 ### Purchase delivery confirmation
 
@@ -3087,7 +3129,10 @@ Required fields:
 - `dimensions.depth`
 - `dimensions.height`
 
-All dimensions must be numbers greater than zero. `priceCents`, when present,
+All dimensions must be numbers from 0.001 to 1,000 (metres): outside that range the answer is `400` with
+`The <width|depth|height> must be at least 1 mm.` or `... can be at most 1,000 m.` (one definition,
+`shared/model-limits.js`, also read by the Confirm dimensions step and the resize panel; create, resize and copy all
+go through it, #4702). `priceCents`, when present,
 must be a non-negative integer no greater than 100,000,000 (i.e. $1,000,000) —
 same cap `startingBidCents` and a bid's `amountCents` share, ruling out a
 value large enough to lose precision past `Number.isSafeInteger` once
@@ -5032,8 +5077,9 @@ current draft as a new version and activates it in one step (the common
 case); each history row also offers "Set Live" (activate that version alone,
 `POST .../activate`, current draft untouched) and "Restore to Editor"
 (`PUT .../draft` with that version's own `instances`, replacing the live
-draft — confirmed first, since it discards unsaved live edits, though the
-restore itself creates one more version, so it's not actually destructive).
+draft — confirmed first, since it replaces what is in the editor; the client first saves
+that layout as a version of its own (`Before restoring "<name>"`, #4675, because the version the draft
+replacement writes is the restored layout, not the one it replaced), so nothing is lost).
 Shop mode (`loadShopLandletInstances`) renders a landlet's active version
 when `activeVersionId` is set, and falls back to the live draft
 (`GET /api/instances`) when it's `null` — i.e. a landlet that's never been
@@ -6097,9 +6143,9 @@ rate limit (60 per window).
 
 ### `GET /api/basket`
 
-`{ "lines": [{ "instanceId", "quantity", "addedAt", "updatedAt", "templateId", "productName" }], "maxLines": 20,
-"maxQuantity": 1000 }`, oldest first. `templateId` and `productName` only name the line in a list; both are `null`
-when the item or its product is gone (the line is kept, never dropped silently).
+`{ "lines": [{ "instanceId", "quantity", "addedAt", "updatedAt", "templateId", "productName", "sellerId", "sellerName" }], "maxLines": 20,
+"maxQuantity": 1000 }`, oldest first. `templateId`, `productName`, `sellerId` and `sellerName` only name the line in a list (the leaf groups by seller);
+they are `null` when the item, its product or its seller is gone (the line is kept, never dropped silently).
 
 ### `POST /api/basket`
 
@@ -6122,6 +6168,87 @@ Body: `{ "quantity" }`, the new quantity. `200 { "line": {...} }`; `404` when th
 
 Account deletion removes a person's basket lines (gated like the rest of the deletion), and the data export lists
 them as `communication.basketLines`.
+
+### `GET /api/basket-config` (#4664)
+
+Public, no session: `{ "checkoutEnabled": true|false }`, true only when `BASKET_CHECKOUT_ENABLED` is the string `true`,
+the same switch `POST /api/basket/checkout` reads. The client reads it once per page and draws **Add to basket** on a
+product card and the **Basket** petal in Shop's stem only while it is true, so a shopper is never offered a basket that
+nothing can pay for ("a control is not drawn for a person it can only refuse"). Lines already in the table stay there.
+Flipping the variable is the whole release of the basket's buttons; until then the routes above still answer, they are
+just not reached from the app.
+
+### `GET /api/basket/quote` (#4613)
+
+What paying the basket would do, without doing it: nothing is created and no card is touched. Needs a verified session
+(the same gate as `GET /api/instances/:id/purchase-quote`) and shares its `basket-quote` rate limit (60 per window).
+Every line is judged by the same function Buy uses (`resolvePurchaseTarget`), so a basket and a Buy cannot disagree,
+and each comes back with a `status` of its own; **no line is ever dropped silently**:
+
+```json
+{
+  "lines": [{ "instanceId", "quantity", "productName", "sellerId", "unitPriceCents", "lineTotalCents",
+              "commissionCents", "paysWithCard", "requiresShippingAddress", "status": "ok" }],
+  "sellers": [{ "sellerId", "goodsCents", "commissionCents", "shippingCents", "lineCount" }],
+  "totals": { "goodsCents", "shippingCents", "totalCents" },
+  "payable": true
+}
+```
+
+`status` is `ok`, `price_changed` (with `previousUnitPriceCents` and the new `unitPriceCents`), `sold_out`,
+`seller_not_selling` (the seller is suspended), `not_for_sale` (delisted, hidden pending review, no price, a test model,
+or its lándlet owner is suspended), `seller_not_ready` (the seller cannot be paid yet), `already_owned` (an avatar or an
+animation the person has), `item_gone` (no longer on a lándlet) or `cannot_buy`; a line that cannot be bought carries the
+refusal's `code` and `message` instead of prices. `?expected=<instanceId>:<unitPriceCents>` (repeatable, up to 20) says
+what price the person last saw, so a line whose live price differs is `price_changed`, as in Buy's own check (#4456).
+Totals, `sellers` and commission cover only the `ok` lines; `payable` is true when the basket has lines and every one is
+`ok`. Commission is the single purchase's own math (`computePurchaseAmounts`), per line, so a basket is the sum of the
+purchases it replaces.
+
+**Shipping** is per seller, never netted across sellers: each item pays its per-item amount, except that every item after
+the first pays its "each additional item" amount when the seller set one; the first item is the one with the largest
+per-item amount, so the order things were added never changes the price (`combinedShippingCents`, with the three worked
+examples of #4604's design as tests). Until a seller can set a cost per zone (#4603) every amount is zero, so
+`shippingCents` is `0` today.
+
+### `POST /api/basket/checkout` (#4614)
+
+Pays the signed-in person's whole basket with one card payment. **Off unless the environment variable
+`BASKET_CHECKOUT_ENABLED` is the string `true`** (answers 404 otherwise): a basket line is not yet handled by refunds,
+disputes and payout requests (#4616), and nothing in the app calls it yet (#4615).
+
+Body: `{ shippingAddress?, expected?: { "<instanceId>": <unitPriceCents> } }`. Every line is judged by the same function
+as the basket quote; if any line cannot be bought, or one cannot be paid by card, nothing is charged and the answer is
+`409` with `lines` (each with its own `status`). Otherwise one PaymentIntent is created on the platform's own account
+(`transfer_group` = the order id; its metadata is only `basketOrderId` and the address) and the answer is
+`{ requiresPayment, basketOrderId, totalCents, clientSecret, paymentIntentId, publishableKey }`.
+
+Finalize is the existing `POST /api/purchases/finalize` and the `payment_intent.succeeded` webhook (both reach
+`finalizeSucceededPaymentIntent`, which branches on `metadata.basketOrderId`). It records each line as an ordinary
+purchase (`purchases.basket_order_id`, `basket_line_no`), once per line however often it runs, then makes one Stripe
+Transfer per seller for the price minus the commission (`purchases.stripe_transfer_id`), then marks the order `paid`
+and removes the bought items from the basket. A basket line is not payout-eligible until its Transfer exists. A failure
+throws so the webhook is redelivered. The call that marks the order `paid` (once, however often finalize runs) also sends
+the buyer one receipt email, a part per seller and the total, best effort: a mail failure never fails the payment (#4617).
+`GET /api/purchases/mine` carries `basketOrderId` on each line of a basket order (null otherwise), so My purchases shows
+the lines as one order.
+
+Refunds and disputes (#4616) work per line. `POST /api/purchases/:id/refund` on a basket line refunds the buyer's 99% from
+the shared payment and pulls that line's seller part (price minus commission) back out of the order's Transfer; the
+commission share is not reversed. A `charge.dispute.*` event on the shared charge applies to every line of the order; a
+`charge.refunded` event for a basket payment is only logged, because this app records each refund itself. A seller who is
+suspended or closed before the Transfer has their lines refunded whole to the buyer and receives no Transfer.
+
+**Sweeps on the cron (#4615, `worker/lib/basket-sweeps.js`).** Two jobs keep a paid basket from being lost; both only
+finish or close what Stripe already says and both are idempotent. (1) A `pending` order older than 15 minutes is looked up
+at Stripe: a succeeded payment is finalized now (a lost webhook, or a Transfer that failed and was never retried); a
+cancelled one closes the order; one nobody paid within a day is cancelled at Stripe and the order set to `cancelled`, as is
+an order whose payment was never created. A payment that succeeded is never cancelled, however old. A Stripe failure
+leaves the order pending for the next run, and one order's failure never stops the others (25 per run). (2) A paid
+order's line whose seller's share has no Transfer yet (the seller had no payout account when it was paid) is retried
+once the seller has one, and the seller gets the notice "The payment for one of your sales has now been sent to your
+payout account." once, for the lines whose Transfer it made. A refunded line does not trigger a retry, and a seller suspended or closed
+in the meantime has the line refunded whole by the same transfer step (#4616) and is not told it was sent.
 
 ## Shipping destination (#4602)
 
@@ -7095,6 +7222,18 @@ row into `user_content_edit_history` (`source_table: 'sign_posts'`,
 `action: 'edit'`), and the author's own self-delete (below) snapshots it
 with `action: 'delete'` -- the same retained dispute history product
 reviews and calendar events already keep.
+
+### `POST /api/instances/:instanceId/posts/:postId/reports`
+
+**New in #4722.** A reader's report of a sign-post, the conduct-report shape nearby chat, voice and direct
+messages already have (`sign_post_reports`, migration 0253, `kind: "sign-post-report"`). Body `{ "reason"?: string }`
+(at most 280 characters). Requires a verified session (`401` with none); `404` if the post does not exist on that
+instance; `400` for the author's own post, for a post with no author on record, or a reason over 280 characters.
+Rate-limited per reporting account. It files one row and one Control Room card per reporter and reported author
+(`fileConductReport` in `worker/lib/social.js`): the card's note names the post and quotes it as it read when
+reported, a repeat from the same reporter appends a dated line naming the other post and re-queues a done card,
+and the author is told nothing. A report alone hides or removes nothing; removing a post stays the moderation
+route below. Answers `201 { reportId }`. `worker/sign-post-report.test.js` owns the contract.
 
 ### `DELETE /api/instances/:instanceId/posts/:postId`
 
@@ -8876,18 +9015,20 @@ POST /api/instances/:instanceId/purchase
 **Shipping address (#4599).** A product that ships (anything that is not a digital
 good, an avatar or an animation) is bought with a `shippingAddress`:
 `{ "name", "line1", "line2"?, "city", "region", "postalCode", "country" }`
-(`country` is an ISO 3166-1 alpha-2 code; `region` is required for `US`; field
+(`country` is an ISO 3166-1 alpha-2 code; `region` is required for `US`, `CA` and `AU`, and the postal code is checked by country, both by the same rule as `/api/addresses` (#4674, `shared/address-rules.js`); field
 lengths are capped at 60/80/60/40/40/20). Without one, or with an incomplete one,
 the purchase is refused with `400` `shipping_address_required` or
-`shipping_address_invalid`; a product its seller ships only within the United
-States, bought for another country, is refused `409` `not_shippable_there`. All
+`shipping_address_invalid`; a product whose seller does not ship to the buyer's country (outside the zones in
+`metadata.shippingZones`, or the United States only for a product still carrying the old flag) is
+refused `409` `not_shippable_there` (#4631). All
 three are answered before any payment is created, and the message says nothing was
 charged. A digital good ignores the field. The order keeps its own copy
 (`purchases.shipping_address_json`), carried to the finalize step in the
 PaymentIntent's metadata on the card path, and `GET /api/purchases/mine` returns it
 to the buyer as `shippingAddress` (null for a digital good or an order made before
-this). `GET /api/instances/:instanceId/purchase-quote` adds `requiresShippingAddress`
-and `domesticOnly` so the client asks before it sends. Only the buyer reads it here;
+this). `GET /api/instances/:instanceId/purchase-quote` adds `requiresShippingAddress`,
+`shippingCountries` (the country codes it ships to, or `null` for everywhere) and `shippingPlaces`
+(the same in words) so the client asks, and offers only those countries, before it sends. Only the buyer reads it here;
 the seller's own view of it is #4600.
 
 Both fields are genuinely optional (unlike every other POST body in this
@@ -9215,8 +9356,10 @@ land, most recent first — their "did I earn commission" view.
 instead, across every builder who happens to host an instance of it — a
 seller's own "did my product sell" view, used by the Seller modal's "Sales"
 panel (see "Refunds" below). If the template has a `sellerId`, this
-requires a session logged in as that seller (`403` otherwise) — a
-seller-less template stays open to unauthenticated reads.
+requires a session logged in as that seller (`403` otherwise). A
+template with no seller (a seeded or fixture product), or one whose seller account is gone,
+needs an admin session (#4673: it used to be open to anyone, and each sale carries the buyer's
+address and payment reference).
 `GET /api/purchases?mine=seller` (#3704) lists every sale of every product the
 signed-in seller owns, newest first, for the bud's Orders leaf. It pages like
 `/api/purchases/mine`: `limit` (1 to 100, default 100) and `cursor`, answering
@@ -9840,11 +9983,15 @@ flagged first (capped at 200):
       "pendingCount": 2,
       "pendingWeight": 1.5,
       "firstFlaggedAt": "...",
-      "lastFlaggedAt": "..."
+      "lastFlaggedAt": "...",
+      "reasons": ["Looks like a counterfeit"]
     }
   ]
 }
 ```
+
+`reasons` (#4708) is up to five of the most recent non-empty reasons flaggers typed (each at most 280 characters), so an
+admin reads why before approving; empty when none was given.
 
 `worker/product-flags.test.js` covers both endpoints: auth/admin
 requirements, the duplicate-flagger `409`, the auto-hide threshold firing
@@ -13646,6 +13793,26 @@ shows a "Load more" button while `nextCursor` is set.
 
 ```json
 { "avatars": [{ "templateId": "avatar-...", "modelUrl": "/uploads/avatar-....glb", "purchasedAt": "2026-09-12T00:00:00.000Z", "...": "..." }], "nextCursor": null }
+```
+
+### `GET /api/builders/me/higgles-earnings`
+
+(#4709.) What the session-authenticated builder's higgles are made of: the earnings events behind the balance, newest
+first, and the commissions still held. Needs only a signed-in account (like the avatars list above); a builder reads only
+their own.
+
+Cursor-paginated: `?limit=` (1–100, default 100; Settings asks for 20) and `?cursor=` (the previous `nextCursor`, `null` on
+the last page). `holds` (commissions kept back until `releaseAt`, not released and not revoked, soonest first, at most 50)
+comes on the first page only. An event's `source` is `sale` (it has a purchase; `productName` is that order's own record of
+the product), `auction` (an auction's payout), `grant` (an admin grant) or `other`. A sale refunded or clawed back is no
+longer in the list, because its ledger row is removed. Nothing about the buyer is included.
+
+```json
+{
+  "earnings": [{ "eventId": "earnings-…", "amountCents": 5, "createdAt": "2026-11-01T10:00:00.000Z", "source": "sale", "productName": "Oak Bookshelf" }],
+  "nextCursor": null,
+  "holds": [{ "amountCents": 30, "releaseAt": "2026-12-10T00:00:00.000Z", "productName": "Oak Bookshelf" }]
+}
 ```
 
 ### `GET /api/builders/me/avatar`

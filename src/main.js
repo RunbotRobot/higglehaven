@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { formatCents } from '../shared/money.js'; // #4681
 import { loadShippingDestination } from './shop/shippingDestination.js';
 import { shipDimLevels } from './shop/shipDim.js';
 import { movementWorld } from './shop/movementWorld.js'; // #4391 (test hook)
@@ -91,6 +92,7 @@ import {
   createSignPost,
   deleteSignPost,
   editSignPost,
+  reportSignPost,
   fetchCalendarEvents,
   createCalendarEvent,
   deleteCalendarEvent,
@@ -755,7 +757,7 @@ export function daysInMonth(year, month) {
 // toLocaleString. A real amount like TAX_REPORTING_THRESHOLD_CENTS
 // ($20,000) rendered as "$20000.00".
 export function formatHiggles(cents) {
-  return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  return formatCents(cents);
 }
 
 // A catalog template's own priceCents (docs/API.md's "Catalog templates")
@@ -768,7 +770,7 @@ export function formatHiggles(cents) {
 // handleUploadDimensionsStep needs this same formatter for its price-ceiling
 // error message.
 export function formatPriceCents(cents) {
-  return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  return formatCents(cents);
 }
 
 // N50: the price fields (upload wizard + Seller "Edit price") let the
@@ -1801,6 +1803,15 @@ window.__testTapPersonByBuilderId = (builderId) => {
 // world (the standing line is about where she stands, not whether she is in view).
 window.__testOpenAssistant = (target) => openAssistantChat(target);
 
+// #4575: where each loaded product stands on screen in Shop, read by scripts/live-site.mjs's `product[:n]` step so a walk
+// can tap a product with a real touch (the Shop twin of Build's __testProductScreenPositions). Null for one behind the camera.
+window.__testShopProductScreenPositions = () => shopReviews.map((r) => {
+  const v = r.mesh.getWorldPosition(new THREE.Vector3()).project(camera);
+  if (v.z < -1 || v.z > 1) return null;
+  const rect = renderer.domElement.getBoundingClientRect();
+  return { instanceId: r.mesh.userData.instanceId, x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (-v.y * 0.5 + 0.5) * rect.height };
+});
+
 window.__testTapShopProductByInstanceId = (instanceId) => {
   const review = shopReviews.find((r) => r.mesh.userData.instanceId === instanceId);
   if (!review) return false;
@@ -1862,6 +1873,11 @@ shopSignHintEl.addEventListener('click', async () => {
       deleteTitle: 'Delete your note?',
       deleteMessage: 'Your note will be removed from this sign.',
       returnFocusEl: shopSignHintEl,
+      others: sign.posts
+        .filter((post) => post.userId && post.userId !== currentAuthUser?.userId)
+        .slice(-5)
+        .map((post) => ({ postId: post.postId, label: post.authorLabel, text: post.text })),
+      onReport: (other) => reportSignPost(sign.instanceId, other.postId),
       onSubmit: async ({ text }) => {
         if (!myPost) {
           const post = await createSignPost(sign.instanceId, { text });

@@ -24,6 +24,7 @@ const countEl = document.getElementById('note-modal-count');
 const scheduleLabelEl = document.getElementById('note-modal-schedule-label');
 const scheduleEl = document.getElementById('note-modal-schedule');
 const statusEl = document.getElementById('note-modal-status');
+const othersEl = document.getElementById('note-modal-others');
 const deleteBtn = document.getElementById('note-modal-delete-btn');
 const cancelBtn = document.getElementById('note-modal-cancel-btn');
 const saveBtn = document.getElementById('note-modal-save-btn');
@@ -33,6 +34,37 @@ let session = null;
 function setStatus(message) {
   statusEl.textContent = message;
   statusEl.hidden = !message;
+}
+
+// #4722: other people's notes on the same sign, each with a Report. A report
+// goes to the Control Room only; nothing is hidden and the author is not told
+// (a conduct report is silent), so the button just says it was sent.
+function renderOthers(others, onReport) {
+  othersEl.replaceChildren();
+  othersEl.hidden = !others.length || !onReport;
+  if (othersEl.hidden) return;
+  for (const other of others) {
+    const li = document.createElement('li');
+    const text = document.createElement('span');
+    text.className = 'note-other-text';
+    text.textContent = `${other.label}: ${other.text}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Report';
+    btn.setAttribute('aria-label', `Report the note by ${other.label}`);
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await onReport(other);
+        btn.textContent = 'Reported';
+      } catch (err) {
+        btn.disabled = false;
+        setStatus(err?.message || "Couldn't send that report. Try again.");
+      }
+    });
+    li.append(text, btn);
+    othersEl.append(li);
+  }
 }
 
 function setBusy(busy) {
@@ -55,6 +87,8 @@ function finish(result) {
   modalEl.classList.remove('visible');
   closeModalA11y(modalEl);
   setStatus('');
+  othersEl.replaceChildren();
+  othersEl.hidden = true;
   setBusy(false);
   if (returnFocusEl?.isConnected && returnFocusEl.offsetParent !== null) {
     returnFocusEl.focus({ preventScroll: true });
@@ -142,6 +176,8 @@ export function openTextNoteModal({
   deleteMessage = 'It will be removed for everyone.',
   onSubmit,
   onDelete = null,
+  others = [],
+  onReport = null,
   returnFocusEl = null,
 } = {}) {
   if (session) finish(false);
@@ -156,6 +192,7 @@ export function openTextNoteModal({
     scheduleEl.value = '';
     updateCount();
     setStatus('');
+    renderOthers(others, onReport);
     setBusy(false);
     deleteBtn.hidden = !session.onDelete;
     saveBtn.textContent = submitLabel || (existing ? 'Save changes' : 'Post');

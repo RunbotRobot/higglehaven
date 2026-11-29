@@ -28,6 +28,7 @@ const startStatus = startField.locator('.settings-empty-note');
 const durationMaxAttr = await durationInput.getAttribute('max');
 console.log('duration input has a max attribute matching the server cap (should be "8760"):', durationMaxAttr);
 
+await startForm.locator('input').nth(0).fill('5'); // #4734: the starting bid is typed on purpose now
 await durationInput.fill('100000'); // well past the server's 8760-hour (one year) cap
 await page.click('.auction-start-btn');
 await page.waitForFunction(
@@ -45,6 +46,24 @@ const noRawServerMessageLeaked = !overLimitStatusText.includes('durationHours mu
 const formStillPresentAfterRejection = await page.locator('.auction-start-form').count();
 console.log('start form still present after the rejected duration, confirming no fetch was sent (should be 1):', formStillPresentAfterRejection);
 
+// #4734: a blank starting bid is refused with the way to give the lándlet away; $0 asks first and Never mind starts nothing.
+await startForm.locator('input').nth(0).fill('');
+await durationInput.fill('1');
+await page.click('.auction-start-btn');
+await page.waitForFunction(
+  () => [...document.querySelectorAll('.settings-field .settings-empty-note')].some((el) => el.textContent.includes('Enter a starting bid')),
+  null,
+  { timeout: 10000 },
+);
+await startForm.locator('input').nth(0).fill('0');
+await page.click('.auction-start-btn');
+await page.waitForSelector('#confirm-modal.visible', { timeout: 10000 });
+await page.click('#confirm-modal-cancel-btn');
+await page.waitForFunction(() => !document.getElementById('confirm-modal').classList.contains('visible'), null, { timeout: 10000 });
+const startedAfterCancel = await page.locator('.settings-field .auction-row-mine').count();
+console.log('Never mind on the $0 confirmation starts no auction (should be 0):', startedAfterCancel);
+await startForm.locator('input').nth(0).fill('5');
+
 // A valid duration still works normally -- this isn't a regression to
 // "nothing can ever start an auction".
 await durationInput.fill('1');
@@ -57,7 +76,7 @@ await page.waitForFunction(
 const auctionStartedText = await page.locator('.auction-row').first().textContent();
 console.log('auction started normally with a valid duration (should mention "Your auction is live"):', auctionStartedText);
 
-const pass = durationMaxAttr === '8760' &&
+const pass = durationMaxAttr === '8760' && startedAfterCancel === 0 &&
   friendlyMessageShown &&
   noRawServerMessageLeaked &&
   formStillPresentAfterRejection === 1 &&

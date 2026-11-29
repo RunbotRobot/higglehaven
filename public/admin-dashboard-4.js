@@ -48,8 +48,9 @@
     renderProductFlags(listings);
   }
 
-  async function resolveProductFlag(templateId, action, statusEl) {
-    if (action === 'approve' && !(await window.adminConfirm({ title: 'Approve flag', message: 'Approve flag(s) against ' + templateId + '? This permanently removes the listing from sale and adds a strike to the seller.', confirmLabel: 'Approve and remove listing' }))) return;
+  async function resolveProductFlag(templateId, templateName, action, statusEl) {
+    // #4718: the confirmation names the listing the way the admin knows it, not by its id.
+    if (action === 'approve' && !(await window.adminConfirm({ title: 'Approve flag', message: 'Approve flag(s) against ' + (templateName || templateId) + '? This permanently removes the listing from sale and adds a strike to the seller.', confirmLabel: 'Approve and remove listing' }))) return;
     statusEl.textContent = 'Working…';
     statusEl.classList.remove('error');
     try {
@@ -73,7 +74,7 @@
     }
     const rows = listings.map((l) => `
       <tr data-template-id="${escapeHtml(l.templateId)}">
-        <td>${escapeHtml(l.templateName)}</td>
+        <td>${escapeHtml(l.templateName)}${(l.reasons || []).map((reason) => `<div class="flag-reason">${escapeHtml(reason)}</div>`).join('')}</td>
         <td>${escapeHtml(l.templateId)}</td>
         <td>${escapeHtml(l.sellerId)}</td>
         <td>${l.pendingCount}</td>
@@ -95,9 +96,10 @@
     `;
     pfTableWrap.querySelectorAll('tr[data-template-id]').forEach((row) => {
       const templateId = row.dataset.templateId;
+      const templateName = (listings.find((l) => l.templateId === templateId) || {}).templateName || '';
       const statusEl = row.querySelector('.row-status');
-      row.querySelector('.action-approve').addEventListener('click', () => resolveProductFlag(templateId, 'approve', statusEl));
-      row.querySelector('.action-reject').addEventListener('click', () => resolveProductFlag(templateId, 'reject', statusEl));
+      row.querySelector('.action-approve').addEventListener('click', () => resolveProductFlag(templateId, templateName, 'approve', statusEl));
+      row.querySelector('.action-reject').addEventListener('click', () => resolveProductFlag(templateId, templateName, 'reject', statusEl));
     });
   }
 
@@ -111,7 +113,7 @@
   const rbCancel = document.getElementById('refundBuyersCancel');
   let rbPlan = null;
   let rbBusy = false;
-  const dollars = (cents) => '$' + (cents / 100).toFixed(2);
+  const dollars = window.hhFormatCents; // #4681
   const orders = (n) => n + (n === 1 ? ' order' : ' orders');
 
   async function loadRefundBuyers() {
@@ -291,7 +293,7 @@
         <td>${escapeHtml(f.templateId)}</td>
         <td>${escapeHtml(f.buyerBuilderId)}</td>
         <td>${escapeHtml(f.builderId)}</td>
-        <td>${(f.totalCents / 100).toFixed(2)}</td>
+        <td>${window.hhFormatCents(f.totalCents)}</td>
         <td>${escapeHtml((f.matchedSignals || []).join(', '))}</td>
         <td>
           <input class="review-notes" placeholder="Optional note" aria-label="Review note" />
@@ -303,7 +305,7 @@
     sdTableWrap.innerHTML = `
       <table>
         <thead>
-          <tr><th>Flagged</th><th>Purchase</th><th>Template</th><th>Buyer builder</th><th>Host builder</th><th>Total ($)</th><th>Matched on</th><th>Actions</th></tr>
+          <tr><th>Flagged</th><th>Purchase</th><th>Template</th><th>Buyer builder</th><th>Host builder</th><th>Total</th><th>Matched on</th><th>Actions</th></tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>

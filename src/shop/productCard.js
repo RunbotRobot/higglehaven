@@ -30,8 +30,11 @@ import { camera } from '../world/scene.js';
 import { groupNearby, stepNearby, nearbyAnnouncement, distanceWords, directionWords, nameWithCount, NO_NEARBY_PRODUCTS } from './nearbyProducts.js';
 import { turnViewToward } from './viewTurn.js';
 import { productCardState, sellerLine } from './productCardLayout.js';
-import { currentAuthUser } from '../account/auth.js';
-import { fetchSellerSummaries, fetchShippingDestination } from '../api.js';
+import { currentAuthUser, requireLogin } from '../account/auth.js';
+import { addInstanceToBasket } from './basketLeaf.js';
+import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
+import { fetchSellerSummaries, fetchShippingDestination, reportProduct } from '../api.js';
+import { promptReportReason } from '../ui/reportReasonModal.js';
 import { loadShippingDestination, doesNotShipToMe, onShippingDestinationChange } from './shippingDestination.js';
 import { loadOwnedProducts, isOwnedProduct } from './ownedProducts.js';
 import { loadUnratedOrders, hasUnratedOrder } from './unratedOrders.js';
@@ -43,10 +46,12 @@ const sellerEl = document.getElementById('product-card-seller');
 const notesEl = document.getElementById('product-card-notes');
 const stateEl = document.getElementById('product-card-state');
 const buyBtn = document.getElementById('product-card-buy-btn');
+const basketBtn = document.getElementById('product-card-basket-btn'); // #4612
 const moreBtn = document.getElementById('product-card-more-btn');
 const moreEl = document.getElementById('product-card-more');
 const reviewBtn = document.getElementById('product-card-review-btn');
 const returnPolicyBtn = document.getElementById('product-card-return-policy-btn');
+const reportBtn = document.getElementById('product-card-report-btn'); // #4690
 const closeBtn = document.getElementById('product-card-close-btn');
 
 // The projection, the placement writes and the bloom are the shared world-card
@@ -120,6 +125,8 @@ function refreshOwnedState(review, { force = false } = {}) {
 
 // #4602: the switch or the country changed in Settings; a card that is open says what is now true.
 onShippingDestinationChange(() => { if (openReview) syncProductCardActions(openReview, lastInRange); });
+// #4664: the answer about baskets arrived after a card was already open.
+onBasketConfig(() => { if (openReview) syncProductCardActions(openReview, lastInRange); });
 
 // Called by the Buy flow once a purchase has finished, so a card that is still
 // open says so for what was just bought.
@@ -144,8 +151,9 @@ function fillCard(review) {
   cardEl.setAttribute('aria-label', name);
   // #3824: the Buy button names what it buys and for how much; the visible word "Buy" stays first.
   buyBtn.setAttribute('aria-label', `Buy ${name}${priceText ? `, ${priceText}` : ''}`);
+  basketBtn.setAttribute('aria-label', `Add ${name} to your basket`);
   stateEl.textContent = '';
-  for (const btn of [buyBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
+  for (const btn of [buyBtn, basketBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
   moreEl.hidden = true;
   moreBtn.setAttribute('aria-expanded', 'false');
   card.markDirty();
@@ -166,11 +174,12 @@ export function syncProductCardActions(review, inRange) {
   if (!review || review !== openReview) return;
   lastInRange = inRange;
   const template = review.mesh.userData.template;
-  const state = productCardState({ template, inRange, owned: isOwnedProduct(template?.templateId), hasUnratedOrder: hasUnratedOrder(template?.templateId), unshippable: doesNotShipToMe(template) });
+  const state = productCardState({ template, inRange, owned: isOwnedProduct(template?.templateId), hasUnratedOrder: hasUnratedOrder(template?.templateId), unshippable: doesNotShipToMe(template), basketEnabled: basketCheckoutEnabled() });
   buyBtn.classList.toggle('visible', state.canBuy);
+  basketBtn.classList.toggle('visible', !!state.canAddToBasket);
   reviewBtn.classList.toggle('visible', state.canReview);
   returnPolicyBtn.classList.toggle('visible', state.canReturnPolicy);
-  // Nothing in More to open when neither petal in it applies.
+  // Nothing in More to open when neither petal in it applies (Report this product sits in it whenever it is open, #4690).
   moreBtn.hidden = !(state.canReview || state.canReturnPolicy);
   if (moreBtn.hidden) {
     moreEl.hidden = true;
@@ -286,6 +295,45 @@ moreBtn.addEventListener('click', () => {
   moreEl.hidden = !opening;
   moreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
   card.markDirty();
+});
+// #4612: "Add to basket" says in the card's own line what happened, and a refusal stays until the card changes.
+basketBtn.addEventListener('click', async () => {
+  const review = openReview;
+  if (!review) return;
+  if (!currentAuthUser && !(await requireLogin('signup', 'Log in or sign up to keep a basket.'))) return;
+  basketBtn.disabled = true;
+  try {
+    stateEl.textContent = await addInstanceToBasket(review.mesh.userData.instanceId);
+  } catch (err) {
+    if (review === openReview) stateEl.textContent = err.message || 'That did not work. Try again.';
+  } finally {
+    basketBtn.disabled = false;
+    card.markDirty();
+  }
+});
+// #4690: Report this product. The reason is optional; the outcome is said on the card's own line, and it never says whether
+// the listing was hidden or tells the seller (a report is invisible to the reported). Limits arrive in the server's words.
+reportBtn.addEventListener('click', async () => {
+  const review = openReview;
+  const templateId = review?.mesh.userData.template?.templateId;
+  if (!templateId) return;
+  if (!currentAuthUser && !(await requireLogin('signup', 'Log in or sign up to report a product.'))) return;
+  const answer = await promptReportReason({ title: 'Report this product as counterfeit or against the rules?' });
+  if (answer === null) return;
+  reportBtn.disabled = true;
+  let line;
+  try {
+    await reportProduct(templateId, answer.reason);
+    line = 'Report sent. Thank you.';
+  } catch (err) {
+    line = err?.status === 409 ? 'You have already reported this product.' : `Couldn't send the report. ${err?.message || 'Try again.'}`;
+  } finally {
+    reportBtn.disabled = false;
+  }
+  if (review === openReview) {
+    stateEl.textContent = line;
+    card.markDirty();
+  }
 });
 closeBtn.addEventListener('click', dismissProductCard);
 // Escape folds the card, unless a modal has just used that same Escape (the

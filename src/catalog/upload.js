@@ -30,7 +30,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
-import { MAX_MODEL_BYTES, modelTooLargeMessage, isUploadableModelName } from '../../shared/model-limits.js';
+import { MAX_MODEL_BYTES, modelTooLargeMessage, isUploadableModelName, dimensionsProblem } from '../../shared/model-limits.js';
 import { optimizeModelFile, rescaleModelFile, convertFbxToGlb } from '../modelOptimizer.js';
 import { createAndUploadModelTiers, rescaleAndUploadModelTiers } from './modelTierUpload.js';
 import { describeAvatarClips, describeNoAnimationsForAvatar, defaultClipPicks, pickClipRole, clipRolesFromPicks } from '../avatarClipNames.js';
@@ -44,7 +44,7 @@ import {
 import { activeCatalog } from '../world/state.js';
 import {
   uploadModelFile, createVideoGenerationJob, fetchVideoGenerationJobStatus,
-  createCatalogTemplate, fetchMyBuilder,
+  createCatalogTemplate, fetchMyBuilder, shownErrorMessage,
 } from '../api.js';
 import {
   sellerModalEl, closeSellerModal, renderActiveSellerView,
@@ -56,6 +56,7 @@ import {
   MAX_MONEY_CENTS,
 } from '../main.js';
 import { refreshSellerShowcase } from '../sell/showcase.js';
+import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -156,11 +157,59 @@ uploadAnimationCategoryCheckbox.addEventListener('change', () => {
 
 uploadDigitalGoodCheckbox.addEventListener('change', () => {
   uploadDigitalGoodDisclaimerLabel.hidden = !uploadDigitalGoodCheckbox.checked;
+  uploadShippingDetailsEl.hidden = uploadDigitalGoodCheckbox.checked; // #4601: a digital good has no shipping
 });
+
+// #4601 (part of #4394): where a physical product ships, one tick per zone, all ticked by default (the permissive
+// default, stored as nothing). Asked on the step that holds the price and the digital-good tick, and checked
+// before the person can leave it.
+const uploadShippingDetailsEl = document.getElementById('upload-shipping-details');
+const uploadShippingSummaryEl = document.getElementById('upload-shipping-summary');
+const uploadShippingZonesEl = document.getElementById('upload-shipping-zones');
+const uploadShippingBoxes = new Map();
+for (const zone of SHIPPING_ZONES) {
+  const label = document.createElement('label');
+  label.className = 'upload-shipping-zone';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.value = zone.id;
+  box.checked = true;
+  box.addEventListener('change', refreshUploadShippingSummary);
+  label.append(box, document.createTextNode(zone.label));
+  uploadShippingZonesEl.appendChild(label);
+  uploadShippingBoxes.set(zone.id, box);
+}
+function chosenUploadShippingZones() {
+  return SHIPPING_ZONES.filter((zone) => uploadShippingBoxes.get(zone.id).checked).map((zone) => zone.id);
+}
+function refreshUploadShippingSummary() {
+  const chosen = chosenUploadShippingZones();
+  uploadShippingSummaryEl.textContent = chosen.length === 0 ? 'Choose where it ships' : `Ships ${shippingPlaces({ shippingZones: chosen })}`;
+}
+function resetUploadShipping() {
+  for (const box of uploadShippingBoxes.values()) box.checked = true;
+  uploadShippingDetailsEl.open = false;
+  uploadShippingDetailsEl.hidden = false;
+  refreshUploadShippingSummary();
+}
+// The refusal, on the step that holds the choice (null when fine): a physical product ships somewhere.
+function uploadShippingProblem() {
+  if (uploadDigitalGoodCheckbox.checked || chosenUploadShippingZones().length > 0) return null;
+  uploadShippingDetailsEl.open = true;
+  return 'Choose at least one place this ships to.';
+}
+// #4732: what a digital good delivers is a required choice that starts empty and is checked on this step: the
+// answer becomes the line shoppers read about it, so a first option left in place would publish the wrong one.
+function uploadDigitalGoodProblem() {
+  if (!uploadDigitalGoodCheckbox.checked || uploadDigitalGoodDisclaimerSelect.value) return null;
+  return 'Choose what is delivered.';
+}
 // N50: reformat to "$123.45" once the seller leaves the field — leave a
 // blank or not-yet-valid value alone so the submit-time check below still
 // catches it and reports the same error message.
 uploadPriceInput.addEventListener('blur', () => {
+  // #4685: a fraction of a cent is left as typed, or tapping Create would round it before the refusal below can see it.
+  if (hasFractionOfACent(uploadPriceInput.value)) return;
   const dollars = parsePriceInputDollars(uploadPriceInput.value);
   if (Number.isFinite(dollars) && dollars >= 0) {
     uploadPriceInput.value = formatDollarsForPriceInput(dollars);
@@ -417,7 +466,8 @@ function openUploadModal() {
   uploadPriceInput.value = '';
   uploadDigitalGoodCheckbox.checked = false;
   uploadDigitalGoodDisclaimerLabel.hidden = true;
-  uploadDigitalGoodDisclaimerSelect.value = 'gift-card';
+  uploadDigitalGoodDisclaimerSelect.value = ''; // #4732: no pre-chosen answer; the choice is made on this step
+  resetUploadShipping();
   uploadFileInput.value = '';
   uploadVideoInput.value = '';
   refreshUploadVideoRecordLabel();
@@ -766,6 +816,11 @@ async function handleUploadFileStep() {
     return;
   }
   if (validateUploadPrice() === null) return;
+  const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
+  if (shippingProblem) {
+    setUploadStatus(shippingProblem, true);
+    return;
+  }
   const file = uploadFileInput.files[0];
   if (!file) {
     setUploadStatus('Choose a .glb or .fbx file first.', true);
@@ -892,7 +947,7 @@ async function handleUploadFileStep() {
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded — don't report this call's own error over a newer flow's state
     console.error('Custom product upload failed:', err);
     // #2440: previously a generic "Something went wrong."
-    setUploadStatus(err.message || "Couldn't load a preview of that model. Try again in a moment.", true);
+    setUploadStatus(shownErrorMessage(err, "Couldn't load a preview of that model. Try again in a moment."), true);
   } finally {
     if (myFlowToken === uploadFlowToken) uploadSubmitBtn.disabled = false;
   }
@@ -1049,6 +1104,11 @@ async function handleUploadVideoStep() {
     return;
   }
   if (validateUploadPrice() === null) return;
+  const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
+  if (shippingProblem) {
+    setUploadStatus(shippingProblem, true);
+    return;
+  }
   const videoFile = uploadVideoInput.files[0];
   if (!videoFile) {
     setUploadStatus(uploadDeviceHasCamera ? 'Record a video first.' : 'Choose a video first.', true);
@@ -1072,7 +1132,7 @@ async function handleUploadVideoStep() {
       return;
     }
     // #2440: previously a generic "Something went wrong starting video generation."
-    setUploadStatus(err.message || "Couldn't start turning that video into a 3D model. Try again in a moment.", true);
+    setUploadStatus(shownErrorMessage(err, "Couldn't start turning that video into a 3D model. Try again in a moment."), true);
     uploadSubmitBtn.disabled = false;
   }
 }
@@ -1096,6 +1156,12 @@ async function handleUploadDimensionsStep() {
   const dimensions = currentUploadDimensionsMeters();
   if (!Object.values(dimensions).every((value) => Number.isFinite(value) && value > 0)) {
     setUploadStatus('Enter a positive size for each dimension.', true);
+    return;
+  }
+  // #4702: inside the bounds, with the limit named, before the model is rescaled or uploaded again.
+  const sizeProblem = dimensionsProblem(dimensions);
+  if (sizeProblem) {
+    setUploadStatus(sizeProblem, true);
     return;
   }
   const priceCents = validateUploadPrice();
@@ -1152,6 +1218,10 @@ async function handleUploadDimensionsStep() {
     const metadata = {};
     if (uploadDigitalGoodCheckbox.checked) {
       metadata.digitalGoodDisclaimer = uploadDigitalGoodDisclaimerSelect.value;
+    } else if (!uploadAvatarCategoryCheckbox.checked && !uploadAnimationCategoryCheckbox.checked) {
+      // #4601: all zones ticked is stored as nothing; an avatar or an animation is digital and has no shipping.
+      const zones = chosenUploadShippingZones();
+      if (zones.length < SHIPPING_ZONES.length) metadata.shippingZones = zones;
     }
     const template = await createCatalogTemplate({
       name,
@@ -1204,7 +1274,7 @@ async function handleUploadDimensionsStep() {
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded — don't report this call's own error over a newer flow's state
     console.error('Custom product creation failed:', err);
     // #2440: previously a generic "Something went wrong."
-    setUploadStatus(err.message || "Couldn't create that product. Try again in a moment.", true);
+    setUploadStatus(shownErrorMessage(err, "Couldn't create that product. Try again in a moment."), true);
   } finally {
     if (myFlowToken === uploadFlowToken) uploadSubmitBtn.disabled = false;
   }

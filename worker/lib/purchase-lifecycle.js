@@ -26,6 +26,7 @@ import { adminActionLogStatement } from './admin-log.js';
 import { fireNotification } from './notifications.js';
 import { handlePurchaseFinalize, purchaseFromRow, trackingFromRow } from './purchase-creation.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
+import { latestDisputesByPurchase } from './purchase-disputes.js'; // #4651
 import { sessionIsPurchaseBuyer, BUYER_PURCHASES_MATCH_SQL } from './purchase-buyer.js';
 import { handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete } from './reputation.js';
 import {
@@ -113,7 +114,7 @@ async function handleMyPurchases(request, env, url) {
   }
   const { results } = await db.prepare(`
     SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.is_digital_good,
-           p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json,
+           p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
            p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name,
            p.template_id, t.name AS live_name, s.label AS live_seller_name,
            f.rating AS feedback_rating, f.text AS feedback_text,
@@ -146,6 +147,10 @@ async function handleMyPurchases(request, env, url) {
         isDigitalGood: !!row.is_digital_good,
         // #4599: the address this order was bought for, its own copy (null for a digital good or an older order).
         shippingAddress: shippingAddressFromRow(row.shipping_address_json),
+        addressClearedAt: row.shipping_address_cleared_at ?? null, // #4636
+        // #4617: the lines of one basket payment share this id, so My purchases can show them as one order (null for an
+        // ordinary one-product purchase). Each line is still its own order for confirming, rating and refunding.
+        basketOrderId: row.basket_order_id || null,
         shippedAt: row.shipped_at,
         shippingCarrier: row.shipping_carrier, // #4600
         trackingNumber: row.tracking_number,
@@ -216,10 +221,11 @@ export async function handlePurchases(request, env, route, url) {
       const page = results.slice(0, limit);
       const last = page.at(-1);
       const total = await db.prepare('SELECT COUNT(*) AS count FROM purchases WHERE seller_id = ?').bind(sessionSeller.seller_id).first();
+      const disputes = await latestDisputesByPurchase(db, page.map((row) => row.purchase_id)); // #4651
       return json({
         // #3776: the order's own recorded name first, then the live product, so a delisted product
         // is still named on the seller's side too.
-        purchases: page.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(row.template_metadata_json), productName: row.product_name || row.live_name || ORPHANED_PRODUCT_NAME })),
+        purchases: page.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(row.template_metadata_json), productName: row.product_name || row.live_name || ORPHANED_PRODUCT_NAME, dispute: disputes.get(row.purchase_id) ?? null })),
         nextCursor: hasMore ? encodeCursor(last.created_at, last.purchase_id) : null,
         totalCount: total.count,
       });
@@ -276,13 +282,14 @@ export async function handlePurchases(request, env, route, url) {
       // per getOrCreateSellerForUser) -- a plain truthiness check here would
       // 403 this endpoint forever, for everyone, the same way #932/#934/#936/
       // #937 already found on this resource's other sibling handlers.
-      if (template.seller_id) {
-        if (await sellerExists(db, template.seller_id)) {
-          const sessionSeller = await requireSessionSeller(request, db);
-          assertOwner(template.seller_id, sessionSeller.seller_id, 'Not your product');
-        } else {
-          await requireAdmin(request, db);
-        }
+      // #4673: a product with no seller at all (a seeded or fixture product) has nobody to ask, so like the dangling
+      // case it is an admin's to read: its orders carry each buyer's address and payment reference, and the route
+      // used to answer anyone for it.
+      if (template.seller_id && await sellerExists(db, template.seller_id)) {
+        const sessionSeller = await requireSessionSeller(request, db);
+        assertOwner(template.seller_id, sessionSeller.seller_id, 'Not your product');
+      } else {
+        await requireAdmin(request, db);
       }
       const { results } = await db.prepare(`
         -- #4541: a product's Sales panel shows the newest 100 and says so; past 100 sales of one product the older
@@ -290,7 +297,8 @@ export async function handlePurchases(request, env, route, url) {
         SELECT * FROM purchases WHERE template_id = ? ORDER BY created_at DESC LIMIT 100
       `).bind(id).all();
       const total = await db.prepare('SELECT COUNT(*) AS count FROM purchases WHERE template_id = ?').bind(id).first();
-      return json({ purchases: results.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(template.metadata_json) })), totalCount: total.count });
+      const disputes = await latestDisputesByPurchase(db, results.map((row) => row.purchase_id)); // #4651
+      return json({ purchases: results.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(template.metadata_json), dispute: disputes.get(row.purchase_id) ?? null })), totalCount: total.count });
     }
     throw new HttpError('builderId, templateId, mine=seller, or danglingSeller is required', 400);
   }
@@ -592,6 +600,17 @@ export function sellerReversalNotice(purchase) {
   return (name) => `A sale of "${name}" was refunded or disputed, so ${formatCents(lostCents)} will no longer be part of your earnings from it.`;
 }
 
+// #4651: the seller's notice when a dispute opens, in place of the generic "refunded or disputed" one: it says what it is
+// and when evidence is due. `evidenceDueBy` is an ISO time or null. Tapping the notice opens Orders (kind 'orders').
+export function sellerDisputeNotice(purchase, evidenceDueBy) {
+  const heldCents = purchaseSellerShareCents(purchase);
+  const due = evidenceDueBy ? new Date(evidenceDueBy) : null;
+  const dueText = due && Number.isFinite(due.getTime())
+    ? ` Evidence is due ${due.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}.`
+    : '';
+  return (name) => `A dispute was opened over a sale of "${name}"${heldCents > 0 ? `, so ${formatCents(heldCents)} is held back from your earnings while it is decided` : ''}.${dueText} Open Orders to see it.`;
+}
+
 // #1086: the builder-commission clawback a reversed purchase needs —
 // debit the host builder's higgles_balance_cents by the full
 // builder_share_cents (allowed to go negative, per the 2026-09-10
@@ -609,7 +628,7 @@ export function sellerReversalNotice(purchase) {
 // buyer did not ask for.
 // #4422: `sellerKeepsEarnings` is the platform-covered refund of a counterfeit order whose seller was already paid: the
 // seller's earnings stay as paid, so they are not told they were reduced.
-export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false } = {}) {
+export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null } = {}) {
   // builder_id can be null (migrations/0062 — SET NULL on the host
   // builder's account deletion, not CASCADE, so this purchase's own record
   // survives). Nothing to claw a balance back from in that case, and
@@ -685,7 +704,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
     // reading the purchase row and this point would otherwise fail the
     // notification's own FK and roll back the clawback debit along with it.
     await fireNotification(db, purchase.builder_id,
-      `A sale of "${templateName}" was refunded, so ${formatCents(clawbackAmountCents)} comes off your higgles.`);
+      `A sale of "${templateName}" was refunded, so ${formatCents(clawbackAmountCents)} comes off your higgles.`, null, 'orders'); // #4498
   }
 
   // #1304: tell the buyer what came back (the full total minus any earlier
@@ -696,7 +715,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
     { reason: buyerReason });
 
   // #3072: the seller's side of the same reversal -- see notifySellerOfSaleChange.
-  const sellerNotice = sellerKeepsEarnings ? null : sellerReversalNotice(purchase);
+  const sellerNotice = sellerKeepsEarnings ? null : (sellerNoticeOverride || sellerReversalNotice(purchase)); // #4651: a dispute words its own
   if (sellerNotice) await notifySellerOfSaleChange(db, purchase, sellerNotice);
 
   // #754: without this, a refunded avatar purchase left the buyer holding
@@ -832,12 +851,32 @@ export async function finalizeRefundReversal(env, purchase) {
     }
     const refundCents = refundAmountCents(purchase.total_cents);
     try {
-      await stripeRequest(env, 'POST', 'refunds', {
-        payment_intent: purchase.payment_intent_id,
-        amount: refundCents,
-        reverse_transfer: true,
-        refund_application_fee: true,
-      }, refundIdempotencyKey(purchase.purchase_id));
+      if (purchase.basket_order_id) {
+        // #4616: a line of a basket was paid by one charge on the platform's own account (no destination, no
+        // application fee), so there is nothing for reverse_transfer to reverse. The buyer gets the same 99% back from
+        // the shared charge, and the seller's part of THIS line (its price minus the commission) is pulled back out of
+        // the seller's Transfer for the order. The commission share is simply not reversed: the platform keeps it, as a
+        // one-product refund keeps 1% (#651). A line whose Transfer does not exist yet has nothing to pull back; the
+        // transfer step leaves a refunded line out. Both calls are idempotent by key, so a retry after one landed and the
+        // other did not completes the rest.
+        await stripeRequest(env, 'POST', 'refunds', {
+          payment_intent: purchase.payment_intent_id,
+          amount: refundCents,
+        }, refundIdempotencyKey(purchase.purchase_id));
+        const sellerPartCents = purchase.total_cents - purchase.commission_cents;
+        if (purchase.stripe_transfer_id && sellerPartCents > 0) {
+          await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(purchase.stripe_transfer_id)}/reversals`, {
+            amount: sellerPartCents,
+          }, `refund-reversal:${purchase.purchase_id}`);
+        }
+      } else {
+        await stripeRequest(env, 'POST', 'refunds', {
+          payment_intent: purchase.payment_intent_id,
+          amount: refundCents,
+          reverse_transfer: true,
+          refund_application_fee: true,
+        }, refundIdempotencyKey(purchase.purchase_id));
+      }
     } catch (err) {
       await db.prepare('UPDATE purchases SET refunded_at = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
       throw err;

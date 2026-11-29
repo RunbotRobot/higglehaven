@@ -16,6 +16,9 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('look:40:-20')).toEqual({ command: 'look', args: [40, -20] });
     expect(parseStep('item')).toEqual({ command: 'item', args: [1] });
     expect(parseStep('item:3')).toEqual({ command: 'item', args: [3] });
+    expect(parseStep('product')).toEqual({ command: 'product', args: [1] });
+    expect(parseStep('product:2')).toEqual({ command: 'product', args: [2] });
+    expect(() => parseStep('product:0')).toThrow(/whole number/);
     expect(() => parseStep('item:0')).toThrow(/whole number/);
     expect(parseStep('tap:120:300')).toEqual({ command: 'tap', args: [120, 300] });
     expect(parseStep('tap:#account-menu-toggle')).toEqual({ command: 'tap', args: ['#account-menu-toggle'] });
@@ -37,6 +40,18 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('walk:forward:2000:burst:walk:4:500')).toEqual({ command: 'walk', args: ['forward', 2000], burst: { name: 'walk', count: 4, ms: 500 } });
     expect(parseStep('leaf:friends:burst:unfold:3:200')).toEqual({ command: 'leaf', args: ['friends'], burst: { name: 'unfold', count: 3, ms: 200 } });
     expect(parseStep('settings')).toEqual({ command: 'settings', args: [] });
+  });
+
+  it('parses viewport:<w>:<h>, the phone with its keyboard open, and refuses nonsense (#4674)', () => {
+    expect(parseStep('viewport:390:480')).toEqual({ command: 'viewport', args: [390, 480] });
+    expect(() => parseStep('viewport:390')).toThrow(/needs 2 argument/);
+    expect(() => parseStep('viewport:10:10')).toThrow(/from 200 to 3000/);
+    expect(() => parseStep('viewport:390:abc')).toThrow(/from 200 to 3000/);
+  });
+
+  it('parses rect:<selector>, where an element sits against the viewport, keeping the selector\'s colons (#4674)', () => {
+    expect(parseStep('rect:#settings-address-form label:has-text("Phone") input')).toEqual({ command: 'rect', args: ['#settings-address-form label:has-text("Phone") input'] });
+    expect(() => parseStep('rect')).toThrow(/needs 1 argument/);
   });
 
   it('parses type: a selector, then the text with its colons kept (#4572)', () => {
@@ -85,6 +100,9 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('drag:150:600:40:-30')).toEqual({ command: 'drag', args: [150, 600, 40, -30] });
     expect(() => parseStep('drag:150:600:40')).toThrow(/needs 4 argument/);
     expect(() => parseStep('drag:a:600:40:1')).toThrow(/drag needs a point/);
+    expect(parseStep('upload:/tmp/a.glb')).toEqual({ command: 'upload', args: ['/tmp/a.glb'] });
+    expect(parseStep('upload:/tmp/a.glb:input[type=file]:first-child')).toEqual({ command: 'upload', args: ['/tmp/a.glb', 'input[type=file]:first-child'] });
+    expect(() => parseStep('upload')).toThrow();
     expect(() => parseStep('dance')).toThrow(/unknown step "dance"/);
   });
 
@@ -94,6 +112,12 @@ describe('live-site steps (#3430)', () => {
     expect(() => parseStep('nudge:x')).toThrow(/needs 2 argument/);
     expect(() => parseStep('nudge:w:+')).toThrow(/nudge needs an axis/);
     expect(() => parseStep('nudge:x:up')).toThrow(/nudge needs an axis/);
+  });
+
+  it('parses place:<tile>:<x>:<y> and refuses a bad one (#4570)', () => {
+    expect(parseStep('place:2:195:600')).toEqual({ command: 'place', args: [2, 195, 600] });
+    expect(() => parseStep('place:0:1:1')).toThrow(/place needs/);
+    expect(() => parseStep('place:1:5')).toThrow(/needs 3 argument/);
   });
 
   it('parses tp:<landlet> and pushpeer (#4491)', () => {
@@ -240,6 +264,7 @@ describe('coverTable and the cover flags', () => {
 
   it('parses the cover step and the --cover-report flag', () => {
     expect(parseStep('cover')).toEqual({ command: 'cover', args: [] });
+    expect(parseStep('aria:#item-card')).toEqual({ command: 'aria', args: ['#item-card'] });
     expect(parseArgs(['--name', 'higglehaven3', '--cover-report'], {}).options.coverReport).toBe(true);
     expect(parseArgs(['--name', 'higglehaven3'], {}).options.coverReport).toBe(false);
   });

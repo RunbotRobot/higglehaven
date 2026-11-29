@@ -27,7 +27,7 @@
 // handleSoldOutMarkers does, which stayed behind per the paragraph above),
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
-import { requiresShippingAddress, templateShipsDomesticOnly, shippingAddressForPurchase } from './shipping-address.js'; // #4599
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -45,6 +45,7 @@ import {
 import {
   stripeConfigured, stripeRequest, appBaseUrl, generateToken, sendEmail, formatCents,
 } from '../index.js';
+import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -113,7 +114,7 @@ const STRIPE_STATUS_MAX_AGE_MS = 60 * 60 * 1000;
 // `beforeRouting` runs after the product checks and before the seller checks,
 // where the purchase reads its body, so a malformed body is refused at the same
 // point it always was.
-async function resolvePurchaseTarget(env, db, user, instanceId, beforeRouting = null) {
+export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRouting = null) {
   const instance = await db.prepare('SELECT * FROM placed_instances WHERE instance_id = ?').bind(instanceId).first();
   if (!instance) throw new HttpError('Instance not found', 404);
   const template = await db.prepare('SELECT * FROM catalog_templates WHERE template_id = ?').bind(instance.template_id).first();
@@ -268,7 +269,9 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     stockQuantity: template.stock_quantity ?? null,
     // #4599: the server says whether this product is shipped, so the client asks for an address only when it is.
     requiresShippingAddress: requiresShippingAddress(template),
-    domesticOnly: templateShipsDomesticOnly(template),
+    // #4631: where it goes, so the form offers only those countries (null: everywhere) and says so in words.
+    shippingCountries: shippingCountriesOf(template),
+    shippingPlaces: shippingPlacesOf(template),
   });
 }
 
@@ -351,7 +354,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
     // gap here between reading template and writing the purchase — template
     // is already fresh in this same request, so deriving isAvatarCategory
     // from it directly (rather than a locked-in snapshot) is correct here.
-    simulatedPaymentIntentId, false, buyerBuilder.builder_id, template.category === 'avatar',
+    simulatedPaymentIntentId, isDigitalGoodTemplate(template), buyerBuilder.builder_id, template.category === 'avatar', // #4739: the same digital-good rule as the card path
     // #877: the client already mints and sends this (see purchaseInstance
     // in src/api.js) for the real-money path's own idempotency needs —
     // was silently never threaded through to this simulated path's write.
@@ -375,7 +378,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
 // review-eligibility check (requires an exact buyer_label match) then
 // rejects every real reviewer unconditionally. input.buyerLabel still wins
 // when a caller does supply one (e.g. a test exercising a specific label).
-function computePurchaseAmounts(template, input, fallbackBuyerLabel) {
+export function computePurchaseAmounts(template, input, fallbackBuyerLabel) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing
   // an absurd totalCents (and the higgles-balance/land-cap credit that
@@ -459,7 +462,8 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has
   // no live template row to re-check this against) both need this snapshot
   // rather than re-deriving it from a template that might change or vanish.
-  const isDigitalGood = !!JSON.parse(template.metadata_json || '{}').digitalGoodDisclaimer;
+  // #4739: an avatar or animation is a digital good whether or not the seller ticked the disclaimer: nothing is shipped.
+  const isDigitalGood = isDigitalGoodTemplate(template);
   // #680: same "snapshot now, no live template lookup later" reasoning as
   // isDigitalGood just above — whether this purchase grants an equippable
   // avatar is decided by category AS OF CHECKOUT, not re-derived from a
@@ -571,7 +575,7 @@ export async function handlePurchaseFinalize(request, env) {
   // rather than after — cheaper, and it means a repeat finalize call for
   // an already-completed purchase keeps working even if Stripe access
   // were ever revoked in between.
-  const existing = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntentId).first();
+  const existing = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
   if (existing) return json({ purchase: purchaseFromRow(existing) });
 
   // #839: every other unauthenticated repeatable write in this file is
@@ -624,13 +628,16 @@ export async function handlePurchaseFinalize(request, env) {
 export async function finalizeSucceededPaymentIntent(env, paymentIntent) {
   const db = env.DB;
   const paymentIntentId = paymentIntent.id;
-  const existingRow = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntentId).first();
+  // #4614: a basket is one charge for many purchases; it has its own finalize (worker/lib/basket-checkout.js), which is
+  // idempotent per line, so a redelivery or a second caller simply completes what is missing.
+  if (paymentIntent.metadata?.basketOrderId) return finalizeBasketPaymentIntent(env, paymentIntent);
+  const existingRow = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
   if (existingRow) return json({ purchase: purchaseFromRow(existingRow) });
   try {
     return await writeFinalizedPurchase(env, paymentIntent);
   } catch (error) {
     // Lost the race to a concurrent finalize/webhook: its row is the answer.
-    const winner = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntentId).first();
+    const winner = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
     if (winner) return json({ purchase: purchaseFromRow(winner) });
     throw error;
   }
@@ -792,7 +799,7 @@ function ownedAnimationStatements(db, buyerBuilderId, templateId, purchaseId) {
 // checkout -> finalize flow only ever reaches this fallback via a live
 // Stripe PaymentIntent lookup, which this test suite deliberately never
 // configures.
-export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntentId, isDigitalGood) {
+export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntentId, isDigitalGood, basket = null) {
   const db = env.DB;
   const { quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents } = amounts;
   const purchaseId = `purchase-${crypto.randomUUID()}`;
@@ -859,7 +866,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -873,12 +880,15 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         (SELECT category FROM catalog_templates WHERE template_id = ?),
         (SELECT label FROM sellers WHERE seller_id = ?),
         -- #4599: the address this order was bought for, its own copy.
-        ?)
+        ?,
+        -- #4614: the basket order and line this charge belonged to (NULL outside a basket).
+        ?, ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, sellerId, buyerBuilderStillExists ? meta.buyerBuilderId : null,
-      meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null),
+      meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- commissionCreditClaimStatement's own live subquery
@@ -958,7 +968,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
     // own identical notification below.
     const escrowNote = escrowCents > 0 ? ` (${formatCents(escrowCents)} held for ${COMMISSION_HOLD_DURATION_DAYS} days per standard review policy)` : '';
     await fireNotification(db, builderId,
-      `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`);
+      `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
 
   const row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
@@ -995,7 +1005,7 @@ function purchaseContentMatches(existingRow, templateId, amounts) {
     && existingRow.total_cents === amounts.totalCents;
 }
 
-export async function writePurchaseRow(env, instance, template, landlet, amounts, paymentIntentId = null, isDigitalGood = false, buyerBuilderId = null, isAvatarCategory = template.category === 'avatar', idempotencyKey = null, isAnimationCategory = template.category === 'animation', allowOversell = false, shippingAddressJson = null) {
+export async function writePurchaseRow(env, instance, template, landlet, amounts, paymentIntentId = null, isDigitalGood = false, buyerBuilderId = null, isAvatarCategory = template.category === 'avatar', idempotencyKey = null, isAnimationCategory = template.category === 'animation', allowOversell = false, shippingAddressJson = null, basket = null) {
   const db = env.DB;
   const { quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents } = amounts;
   // #877: a retry (network blip, double-tap) after this exact write already
@@ -1118,7 +1128,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1132,12 +1142,15 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         (SELECT category FROM catalog_templates WHERE template_id = ?),
         (SELECT label FROM sellers WHERE seller_id = ?),
         -- #4599: the address this order was bought for, its own copy.
-        ?)
+        ?,
+        -- #4614: the basket order and line this purchase came from (NULL outside a basket).
+        ?, ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, template.seller_id, buyerBuilderStillExists ? buyerBuilderId : null,
-      template.template_id, template.template_id, template.seller_id, shippingAddressJson),
+      template.template_id, template.template_id, template.seller_id, shippingAddressJson,
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
@@ -1213,7 +1226,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     // notification above.
     const escrowNote = escrowCents > 0 ? ` (${formatCents(escrowCents)} held for ${COMMISSION_HOLD_DURATION_DAYS} days per standard review policy)` : '';
     await fireNotification(db, builderId,
-      `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`);
+      `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #2019: soft self-dealing signal, never blocks or affects this purchase
   // itself -- a side effect after the real write already committed, same
@@ -1395,7 +1408,8 @@ async function sweepSoldOutTemplateInstances(env, db, template) {
 // so they are NOT part of purchaseFromRow (which also feeds the lándlet host's list); the seller's and the buyer's own
 // routes add them with this.
 export function trackingFromRow(row) {
-  return { shippingCarrier: row.shipping_carrier ?? null, trackingNumber: row.tracking_number ?? null };
+  return { shippingCarrier: row.shipping_carrier ?? null, trackingNumber: row.tracking_number ?? null,
+    addressClearedAt: row.shipping_address_cleared_at ?? null }; // #4636: when the order's address copy was removed
 }
 
 export function purchaseFromRow(row) {

@@ -234,6 +234,19 @@ function parseStepWithoutBurst(token, command, args) {
       if (!Number.isInteger(n) || n < 1) throw new Error(`step "${token}": item needs a whole number from 1 (which placed item, left to right)`);
       return { command, args: [n] };
     }
+    case 'product': {
+      // #4575: product[:n] taps the n-th loaded product that is on screen in Shop (left to right, 1 by default).
+      const n = args[0] === undefined || args[0] === '' ? 1 : Number(args[0]);
+      if (!Number.isInteger(n) || n < 1) throw new Error(`step "${token}": product needs a whole number from 1 (which product, left to right)`);
+      return { command, args: [n] };
+    }
+    case 'upload': {
+      // #4677: upload:<path>[:<selector>]: choose a local file on a file input (default the upload wizard's
+      // model input). The path is the first piece; a selector may contain ":" so the rest is rejoined.
+      need(1);
+      if (args[0] === '') throw new Error(`step "${token}": upload needs a file path (upload:/path/to/model.glb)`);
+      return { command, args: args.length > 1 ? [args[0], args.slice(1).join(':')] : [args[0]] };
+    }
     case 'dragitem': {
       // #4198: dragitem:<n>:<dx>:<dy>: select the n-th placed item on screen in Build and drag it dx, dy pixels.
       need(3);
@@ -255,6 +268,15 @@ function parseStepWithoutBurst(token, command, args) {
       }
       return { command, args: [x, y, dx, dy] };
     }
+    case 'place': {
+      // #4570: place:<tile>:<x>:<y>: in Build, open Add item, tap the n-th catalog tile, then tap the world at x, y.
+      need(3);
+      const [n, x, y] = args.map(Number);
+      if (args.length !== 3 || !Number.isInteger(n) || n < 1 || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {
+        throw new Error(`step "${token}": place needs a tile number from 1 and a screen point (place:1:195:600)`);
+      }
+      return { command, args: [n, x, y] };
+    }
     case 'nudge': {
       // #4570: nudge:<x|y|z>:<+|->: with an item selected in Build, tap that arrowhead of the movement axes.
       need(2);
@@ -268,6 +290,16 @@ function parseStepWithoutBurst(token, command, args) {
       need(1);
       if (!MODES.includes(args[0])) throw new Error(`step "${token}": mode must be one of ${MODES.join(', ')}`);
       return { command, args: [args[0]] };
+    case 'viewport': {
+      // viewport:<w>:<h>: the window becomes that size, so a phone keyboard can be stood in for (viewport:390:480 is the
+      // 390x844 phone with its keyboard open) and a field being typed in can be checked for staying in view (#4674).
+      need(2);
+      const [w, h] = args.map(Number);
+      if (args.length !== 2 || !Number.isInteger(w) || !Number.isInteger(h) || w < 200 || h < 200 || w > 3000 || h > 3000) {
+        throw new Error(`step "${token}": viewport needs a width and a height in pixels from 200 to 3000 (viewport:390:480)`);
+      }
+      return { command, args: [w, h] };
+    }
     case 'wait':
       need(1);
       if (!(Number(args[0]) >= 0)) throw new Error(`step "${token}": milliseconds must be a number`);
@@ -344,6 +376,14 @@ function parseStepWithoutBurst(token, command, args) {
       if (!/^[a-z0-9-]{3,80}$/.test(args[0])) throw new Error(`step "${token}": tp needs a lándlet id like central-mosaic-012`);
       return { command, args: [args[0]] };
     }
+    case 'aria':
+      // aria[:<selector>] (#4574): the accessibility tree of the first match, or of the whole page.
+      return { command, args: [args.join(':')] };
+    case 'rect':
+      // rect:<selector> (#4674): where the first match sits against the viewport, and whether it holds focus (a field
+      // under an on-screen keyboard is only a field a person can type into if it is in view).
+      need(1);
+      return { command, args: [args.join(':')] };
     case 'menu':
     case 'pushpeer':
     case 'land':
@@ -359,7 +399,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, drag, nudge, key, slow, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, nudge, place, key, slow, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
   }
 }
 

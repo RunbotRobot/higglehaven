@@ -91,12 +91,37 @@ describe('a shipped product is bought with an address (#4599)', () => {
   it('refuses a country the seller does not send to, before anything is written, and allows the United States', async () => {
     const { seller, instanceId, templateId } = await setup('domestic', { metadata: { domesticOnly: true } });
     const quote = await api(`/instances/${instanceId}/purchase-quote`, seller.session());
-    expect(quote.body).toMatchObject({ requiresShippingAddress: true, domesticOnly: true });
+    expect(quote.body).toMatchObject({ requiresShippingAddress: true, shippingPlaces: 'United States only' });
+    expect(quote.body.shippingCountries).toContain('US');
+    expect(quote.body.shippingCountries).not.toContain('FR');
     const refused = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country: 'FR', region: '' } });
     expect(refused.response.status).toBe(409);
     expect(refused.body.code).toBe('not_shippable_there');
     expect(await orders(templateId)).toBe(0);
     expect((await buy(instanceId, seller, { shippingAddress: TEST_SHIPPING_ADDRESS })).response.status).toBe(201);
+  });
+
+  // #4631: after migration 0248 a product's limits are `shippingZones`; the purchase used to read only the old flag.
+  it('refuses a buyer outside the zones a product ships to, and allows one inside them', async () => {
+    const { seller, instanceId, templateId } = await setup('zones', { metadata: { shippingZones: ['us', 'ca'] } });
+    const quote = await api(`/instances/${instanceId}/purchase-quote`, seller.session());
+    expect(quote.body.shippingPlaces).toBe('United States and Canada');
+    expect(quote.body.shippingCountries).toEqual(expect.arrayContaining(['US', 'CA']));
+    expect(quote.body.shippingCountries).not.toContain('FR');
+    const refused = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country: 'FR', region: '' } });
+    expect(refused.response.status).toBe(409);
+    expect(refused.body.code).toBe('not_shippable_there');
+    expect(refused.body.error).toContain('ships to United States and Canada');
+    expect(refused.body.error).toContain('not charged');
+    expect(await orders(templateId)).toBe(0);
+    expect((await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country: 'CA', region: 'ON', postalCode: 'M5V 2T6' } })).response.status).toBe(201);
+  });
+
+  it('asks nothing of a product that ships everywhere: no country list in the quote, no refusal', async () => {
+    const { seller, instanceId } = await setup('worldwide');
+    const quote = await api(`/instances/${instanceId}/purchase-quote`, seller.session());
+    expect(quote.body.shippingCountries).toBeNull();
+    expect((await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country: 'FR', region: '' } })).response.status).toBe(201);
   });
 
   it('never asks for an address for an avatar or an animation, or a product marked a digital good', async () => {
@@ -107,6 +132,15 @@ describe('a shipped product is bought with an address (#4599)', () => {
       expect((await buy(instanceId, seller, { shippingAddress: null })).response.status).toBe(201);
       const row = await env.DB.prepare('SELECT shipping_address_json FROM purchases WHERE template_id = ?').bind(templateId).first();
       expect(row.shipping_address_json).toBeNull();
+    }
+  });
+
+  it('stores the no-card purchase of an avatar or animation as a digital good too (#4739), and a plain one as not', async () => {
+    for (const [tag, options, expected] of [['avatar', { category: 'avatar' }, 1], ['animation', { category: 'animation' }, 1], ['plain', {}, 0]]) {
+      const { seller, instanceId, templateId } = await setup(`flag-${tag}`, options);
+      expect((await buy(instanceId, seller, { shippingAddress: tag === 'plain' ? TEST_SHIPPING_ADDRESS : null })).response.status).toBe(201);
+      const row = await env.DB.prepare('SELECT is_digital_good FROM purchases WHERE template_id = ?').bind(templateId).first();
+      expect(row.is_digital_good).toBe(expected);
     }
   });
 });
@@ -164,5 +198,87 @@ describe('the card path carries the address from checkout to the order (#4599)',
     });
     const row = await env.DB.prepare('SELECT shipping_address_json FROM purchases WHERE payment_intent_id = ?').bind('pi_shipaddr').first();
     expect(JSON.parse(row.shipping_address_json)).toEqual(TEST_SHIPPING_ADDRESS);
+  });
+});
+
+describe('an avatar or an animation sold for card money is a digital good (#4739)', () => {
+  it('starts the payment as a digital good without the seller having ticked the disclaimer, so its payout is not held for a shipping step', async () => {
+    const seller = await signupSeller('digital-card-seller');
+    const buyer = await signupAdmin('digital-card-buyer');
+    const landletId = 'digital-card-landlet';
+    expect((await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }))).response.status).toBe(201);
+    expect((await api(`/landlets/${landletId}/claim`, buyer.session({ method: 'POST' }))).response.status).toBe(200);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_digital', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+      .bind(new Date().toISOString(), seller.sellerId).run();
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    let created = null;
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (url.includes('stripe.com')) {
+        if (url.endsWith('/payment_intents')) created = String(init?.body || '');
+        return new Response(JSON.stringify({ id: 'pi_digital', client_secret: 'cs_digital' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return originalFetch(input, init);
+    };
+    const flags = {};
+    try {
+      for (const [tag, category] of [['avatar', 'avatar'], ['animation', 'animation'], ['plain', 'furniture']]) {
+        const templateId = `digital-card-template-${tag}`;
+        expect((await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+          templateId, name: `Digital ${tag}`, category, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 500, sellerId: seller.sellerId,
+        }) }))).response.status).toBe(201);
+        const instanceId = `digital-card-instance-${tag}`;
+        expect((await api('/instances', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: 1, y: 0 }) }))).response.status).toBe(201);
+        created = null;
+        const started = await buy(instanceId, buyer, { shippingAddress: tag === 'plain' ? TEST_SHIPPING_ADDRESS : null });
+        expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+        flags[tag] = new URLSearchParams(created).get('metadata[isDigitalGood]');
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    expect(flags).toEqual({ avatar: 'true', animation: 'true', plain: 'false' });
+  });
+});
+
+// #4674: checkout and Settings > Addresses share one rule (shared/address-rules.js), so a postal code or a missing region that
+// one refuses the other refuses too, before any payment.
+describe('the checkout address is checked like a kept one (#4674)', () => {
+  it('refuses a postal code that does not look right for its country, and a Canadian address with no province', async () => {
+    const { seller, instanceId, templateId } = await setup('rules');
+    const badPostal = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, postalCode: 'abc' } });
+    expect(badPostal.response.status).toBe(400);
+    expect(badPostal.body.code).toBe('shipping_address_invalid');
+    expect(badPostal.body.error).toMatch(/postal code does not look right.*You were not charged/);
+    const noProvince = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, region: '', postalCode: 'V6B 1A1', country: 'CA' } });
+    expect(noProvince.response.status).toBe(400);
+    expect(noProvince.body.error).toMatch(/state or region/);
+    expect(await orders(templateId)).toBe(0);
+    const good = await buy(instanceId, seller, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, region: 'BC', postalCode: 'V6B 1A1', country: 'CA' } });
+    expect(good.response.status).toBe(201);
+  });
+});
+
+// #4673 (walk of a seller shipping orders): an address is read only by the order's buyer and the seller it was bought
+// from. These pin who can not read it.
+describe('who can read an order\'s address (#4599, #4673)', () => {
+  it('is not in the host\'s commission view, not on another account\'s lists, and not on a seller-less product\'s Sales list for a stranger', async () => {
+    const { seller, instanceId, templateId } = await setup('privacy');
+    const bought = await buy(instanceId, seller, { shippingAddress: TEST_SHIPPING_ADDRESS });
+    expect(bought.response.status).toBe(201);
+    const stranger = await signupBuilder('shipaddr-privacy-stranger');
+    // A stranger's own orders do not list it.
+    const strangerMine = await api('/purchases/mine', stranger.session());
+    expect(JSON.stringify(strangerMine.body)).not.toContain('Test Street');
+    // The host's commission view (by builderId) never carries the address.
+    const hostView = await api(`/purchases?builderId=${seller.builderId}`, seller.session());
+    expect(hostView.response.status).toBe(200);
+    expect(JSON.stringify(hostView.body)).not.toContain('Test Street');
+    // The product's Sales list is the seller's (or an admin's); a stranger gets no address from it, whatever the
+    // product's seller state.
+    const sales = await api(`/purchases?templateId=${templateId}`, stranger.session());
+    expect(JSON.stringify(sales.body)).not.toContain('Test Street');
   });
 });

@@ -74,6 +74,18 @@ export class ConnectionError extends TypeError {
   }
 }
 
+// #4699 (found walking #4677): a fetch() outside apiFetch (the upload wizard re-reads the stored model, the model loader
+// reads it for the preview) still rejects with the browser's own TypeError, and the wizard showed `err.message`. This
+// is the message to show for any caught error: the plain-words one for a raw lost-connection TypeError, otherwise the
+// error's own message, otherwise the fallback.
+const RAW_NETWORK_MESSAGE = /^(failed to fetch|load failed|networkerror when attempting to fetch resource\.?)$/i;
+export function shownErrorMessage(err, fallback) {
+  if (err instanceof TypeError && !(err instanceof ConnectionError) && RAW_NETWORK_MESSAGE.test(String(err.message).trim())) {
+    return "Couldn't reach higglehaven. Check your connection and try again.";
+  }
+  return (err && err.message) || fallback;
+}
+
 async function apiFetch(url, options) {
   try {
     return await fetch(url, options);
@@ -433,6 +445,34 @@ export async function makeAddressDefault(addressId) {
   return requestJson(`/addresses/${encodeURIComponent(addressId)}/default`, { method: 'POST' });
 }
 
+// #4664: whether a basket can be paid for yet (public, no session).
+export async function fetchBasketConfig() {
+  return requestJson('/basket-config');
+}
+
+// #4612 (Basket 2/7, part of #4604): the lines of a person's own basket. The server holds the caps and says which one was hit.
+export async function fetchBasket() {
+  return requestJson('/basket');
+}
+
+// #4666: the server's quote of the basket (#4613). `expected` is [[instanceId, unitPriceCents], ...] of prices the person saw.
+export async function fetchBasketQuote(expected = []) {
+  const query = expected.map(([id, cents]) => `expected=${encodeURIComponent(`${id}:${cents}`)}`).join('&');
+  return requestJson(`/basket/quote${query ? `?${query}` : ''}`);
+}
+
+export async function addToBasket(instanceId, quantity = 1) {
+  return requestJson('/basket', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ instanceId, quantity }) });
+}
+
+export async function setBasketQuantity(instanceId, quantity) {
+  return requestJson(`/basket/${encodeURIComponent(instanceId)}`, { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ quantity }) });
+}
+
+export async function removeFromBasket(instanceId) {
+  return requestJson(`/basket/${encodeURIComponent(instanceId)}`, { method: 'DELETE' });
+}
+
 // #2067 (leaf sub-issue of #1973, part of #1947): this account's opt-in
 // for an email alert on top of the dashboard notification already fired
 // unconditionally when a placed product sells out.
@@ -472,6 +512,14 @@ export async function fetchMyOwnedAvatars(cursor = null) {
   const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
   const { avatars, nextCursor } = await requestJson(`/builders/me/avatars${query}`);
   return { avatars, nextCursor: nextCursor ?? null };
+}
+
+// #4709: the earnings behind a builder's higgles and the commissions still held; { earnings, nextCursor, holds }.
+export async function fetchMyHigglesEarnings({ cursor = null, limit = 20 } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set('cursor', cursor);
+  const { earnings, nextCursor, holds } = await requestJson(`/builders/me/higgles-earnings?${params}`);
+  return { earnings, nextCursor: nextCursor ?? null, holds: holds ?? [] };
 }
 
 // #1164 (sub-issue of #1161): mirrors the three avatar helpers just above
@@ -625,6 +673,8 @@ export async function markPurchaseShipped(purchaseId, { carrier = '', trackingNu
   // #4600: the carrier and tracking number are optional; both go with the one request.
   const { purchase } = await requestJson(`/purchases/${encodeURIComponent(purchaseId)}/mark-shipped`, {
     method: 'POST',
+    // #4673: without this the server reads the body as plain text and drops the carrier and tracking number.
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ carrier, trackingNumber }),
   });
   return purchase;
@@ -634,6 +684,7 @@ export async function markPurchaseShipped(purchaseId, { carrier = '', trackingNu
 export async function setPurchaseTracking(purchaseId, { carrier = '', trackingNumber = '' } = {}) {
   const { purchase } = await requestJson(`/purchases/${encodeURIComponent(purchaseId)}/tracking`, {
     method: 'PATCH',
+    headers: { 'content-type': 'application/json' }, // #4673: see markPurchaseShipped
     body: JSON.stringify({ carrier, trackingNumber }),
   });
   return purchase;
@@ -1454,6 +1505,7 @@ export async function fetchArchivedVersions() {
 export async function restoreArchivedVersion(versionId, landletId) {
   return requestJson(`/builders/me/archived-versions/${encodeURIComponent(versionId)}/restore`, {
     method: 'POST',
+    headers: { 'content-type': 'application/json' }, // #4673: the server refuses a body that does not say it is JSON (415)
     body: JSON.stringify({ landletId }),
   }); // { version }
 }
@@ -1649,6 +1701,15 @@ export async function deleteSignPost(instanceId, postId, { category } = {}) {
   await requestJson(`/instances/${encodeURIComponent(instanceId)}/posts/${encodeURIComponent(postId)}`, {
     method: 'DELETE',
     ...(category ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ category }) } : {}),
+  });
+}
+
+// #4722: report another person's sign note to the team (silent to its author).
+export async function reportSignPost(instanceId, postId) {
+  await requestJson(`/instances/${encodeURIComponent(instanceId)}/posts/${encodeURIComponent(postId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
   });
 }
 
@@ -2093,12 +2154,23 @@ export async function purchaseInstance(instanceId, { quantity, buyerLabel, expec
 // `purchase` rather than folded into it since it's this ONE checkout's
 // own one-time credential, not a durable field of the purchase record.
 export async function finalizePurchase(paymentIntentId) {
-  const { purchase, deliveryConfirmUrl } = await requestJson('/purchases/finalize', {
+  const { purchase, deliveryConfirmUrl, purchases, deliveryConfirmUrls } = await requestJson('/purchases/finalize', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ paymentIntentId }),
   });
-  return { purchase, deliveryConfirmUrl };
+  // #4666: a basket payment answers `purchases` and one delivery link per physical line instead of `purchase`.
+  return { purchase, deliveryConfirmUrl, purchases, deliveryConfirmUrls };
+}
+
+// #4666 slice 2: starts the one card payment for the whole basket (POST /api/basket/checkout, #4614). `expected` is
+// { <instanceId>: <unitPriceCents> } of what the person last saw; a refusal is a 409 whose body carries `lines`.
+export async function startBasketCheckout({ expected, shippingAddress }) {
+  return requestJson('/basket/checkout', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ expected, ...(shippingAddress ? { shippingAddress } : {}) }),
+  });
 }
 
 // The list is capped at 100 rows server-side (no pagination) — totalCount
@@ -2264,6 +2336,16 @@ export function fetchAssistantQuestion() {
 }
 export function closeAssistantQuestion() {
   return jsonPost('/assistant-chat/question/close');
+}
+
+// #4690: report a product as counterfeit or prohibited. The server holds every rule (one flag per account per listing, the
+// rate limit, the weighting, the auto-hide); the answer is only "recorded" or an error whose message says why.
+export async function reportProduct(templateId, reason) {
+  await requestJson(`/catalog/${encodeURIComponent(templateId)}/flags`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
 }
 
 // #2956: parity with sendVoiceReport below -- mute itself is purely local/

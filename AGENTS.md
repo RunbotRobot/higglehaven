@@ -77,13 +77,13 @@ Steps: `walk:<forward|back|left|right>[:ms]`,
 `aim:<up|down|left|right>[:ms]` (holds the look joystick, which is what steers
 the camera: `aim:up:350` after `fly` brings the horizon into view, a long hold
 looks at the sky (flight is level, so it does not climb: height is the right-edge slide, #4105); `look` drags the page and does not turn the camera in Shop),
-`rise:<up|down>[:ms]` (a finger sliding along the right edge while flying: up rises, down sinks, #4105), `look:<dx>:<dy>`, `tap:<x>:<y>` or `tap:<selector>`, `item[:n]` (in Build, taps the n-th placed item on screen, left to right, so its card can be looked at, #3930), `dragitem:<n>:<dx>:<dy>` (in Build, selects the n-th item and drags it dx, dy pixels with a real mouse, and reports where it stood before and after in lándlet metres, #4198; it moves the item, so use it on the fleet's lándlet or a local world and drag it back), `nudge:<x|y|z>:<+|->` (in Build, with an item selected, taps that arrowhead of the movement axes, 0.1 m a tap, and reports where the item stood before and after, #4570; Undo puts it back), `mode:<shop|build|sell>`, `fly`,
+`rise:<up|down>[:ms]` (a finger sliding along the right edge while flying: up rises, down sinks, #4105), `look:<dx>:<dy>`, `tap:<x>:<y>` or `tap:<selector>`, `item[:n]` (in Build, taps the n-th placed item on screen, left to right, so its card can be looked at, #3930), `product[:n]` (in Shop, a real touch on the n-th loaded product on screen, left to right, so its card and Buy can be walked, #4575; then `tap:text=Buy`), `dragitem:<n>:<dx>:<dy>` (in Build, selects the n-th item and drags it dx, dy pixels with a real mouse, and reports where it stood before and after in lándlet metres, #4198; it moves the item, so use it on the fleet's lándlet or a local world and drag it back), `place:<tile>:<x>:<y>` (in Build, opens Add item, taps the n-th catalog tile, then taps the world at x, y; it adds an item, so use the fleet's lándlet or a local world and Undo, #4570), `nudge:<x|y|z>:<+|->` (in Build, with an item selected, taps that arrowhead of the movement axes, 0.1 m a tap, and reports where the item stood before and after, #4570; Undo puts it back), `rect:<selector>` (where the first match sits: its box, the viewport, whether it is in view inside the part of the page that scrolls it, and whether it holds focus; with `viewport:<w>:<h>` it reads a form under a phone keyboard, #4674), `upload:<path>[:<selector>]` (in Sell's Add a product, chooses a local file on the wizard's model input, or on the input the selector names, so avatar, animation and digital-good ticks can be walked with `e2e/fixtures/test-rigged-avatar.glb`; local worlds only, it stores a file, #4677), `mode:<shop|build|sell>`, `fly`,
 `land` (every Shop arrival starts in flight 80 m up looking down, by design, and walking
 forward there descends; put `land` first to walk on the ground),
 `menu` (open the flower's general menu if it is closed),
 `petal:<shop|build|sell>`, `leaf:<notices|friends|purchases|settings|help>` (these find the
 control by what it is, not by where it sits; prefer them to `tap:<x>:<y>`), `settings`,
-`idle`, `wait:<ms>`, `shot[:name]`, `stats`, `lap` (like `stats`, then counts afresh: the figures since the last `lap`, one row per phase), `marks` (the page's own start-up marks, request count and slowest requests, in ms since the navigation: after a `mode:` step it reads the reload that switch caused, #3873), `cover`, and
+`idle`, `wait:<ms>`, `shot[:name]`, `stats`, `lap` (like `stats`, then counts afresh: the figures since the last `lap`, one row per phase), `marks` (the page's own start-up marks, request count and slowest requests, in ms since the navigation: after a `mode:` step it reads the reload that switch caused, #3873), `cover`, `aria[:<selector>]` (the accessibility tree of the first match, or of the whole page, as a screen reader gets it: role, name, state, in reading order; `aria:#item-card` after `item:3` in Build, #4574), and
 `slow:<rate>` (the page's CSS animations run at that fraction of their speed, `slow:0.1` for ten times slower, `slow:1` to restore, so a burst can catch a 300 ms unfold even where each still takes longer),
 `fail:<401|403|429|500|503|offline>[:<route text>]` (every `/api` call, or only those whose path contains the route text, is answered with that failure until `unfail`, with the body the real worker sends and the numbers a real 429 carries, so a walk can read what a person sees when things go wrong, #4576),
 `burst:<name>:<count>:<ms>` (stills a few hundred ms apart; add `:burst:<name>:<count>:<ms>`
@@ -115,8 +115,8 @@ machine. A figure without its profile named says little about the owner's phone.
 `.dev.vars` holding `ADMIN_BOOTSTRAP_SECRET=local-dev-admin-secret`, the e2e fixture) so looks that
 need a lándlet, a purchase or another person can be taken locally: `--name looker` is a builder and
 seller with a claimed lándlet (twelve items, a bundle, a published version), three products (one
-sold out), an order not yet rated, a notice and a friend request waiting; `--name neighbor` is the
-other account. It refuses any address but this machine, is safe to run again (it adds nothing the
+sold out), an order not yet rated (and the avatar order, recorded with it as one paid basket order, #4672), a notice and a friend request waiting; `--name neighbor` is the
+other account; `--name shopper` is a buyer who has paid one basket across both of their products (#4672: each seller sees only their own line, the buyer one order of two), owns no lándlet and holds $50 of higgles, so it can win an auction that `looker` starts (#4679; `neighbor` is at the land cap and is refused); one more lándlet is always left unclaimed (placed beside the first on the claim map), so any other name signed in locally is a brand-new account with something to claim (#4679). It refuses any address but this machine, is safe to run again (it adds nothing the
 second time; sign-in is limited to ten tries per fifteen minutes), makes `looker` an admin locally
 (the no-card purchase path needs it), and (#4043) sets both accounts ID-verified directly in the local
 D1 (`wrangler d1 execute --local`, no provider call; direct messages, voice between friends and the
@@ -2008,21 +2008,30 @@ These are two cheap queries, not a re-read of the backlog, so they do not
 conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
-**Pace for the week of 2026-11-23: a doubled week, and the first allowance is spent as
-fast as real work allows (owner, 2026-11-24).** At 13% on Tuesday morning the owner
-wrote: "I do want this to be a doubled usage week... Let's try to push through the first
-set of usage as quickly as possible since we struggled to get through it in the first
-half of last week, then we can return to pacing that we're more familiar with for the
-second half." So, until higglehaven1 replaces this paragraph (when the first allowance
-is spent and the owner has applied the free reset):
+**Pace from 2026-11-28 to the reset on 2026-11-30 21:00Z: the second allowance of the
+doubled week, and at the fleet's speed it does not run out (owner, 2026-11-24 and
+2026-11-28).** The first allowance was spent at about 03:20Z on 2026-11-28 and the owner
+applied the free reset at 03:51Z. It went at roughly one point an hour while the fleet was
+busy and 0.6 while it idled, and about 65 hours remain to the reset, so the second
+allowance will end near two thirds used. "Usage is paced to last the whole week" is met
+without slowing anyone. So, until higglehaven1 replaces this paragraph:
 
-- **Every coding session works** (higglehaven2 to 16), on hourly check-ins, one task at
-  a time, straight from one merge to the next. The two queries above apply to all of you.
-- **What limits us is work worth building, not sessions.** Last week most free cards
-  ended "left: a look by the owner", and sessions stood down beside them. A session that
-  finds no free card with real work in it does not stand down: it explores its own area
-  (below), files every real finding as its own issue with a card ("Backlog exploration"
-  and "Proposing big feature work" below), and builds them, smallest first.
+- **Every coding session keeps working** (higglehaven2 to 16), on hourly check-ins, one
+  task at a time. Nobody rests. If the owner's readings ever show the allowance on course
+  to run out before the reset, higglehaven1 slows the timers; a session never slows itself.
+- **What limits us is still work worth building, not sessions.** Three lessons from the
+  first half, each of which cost hours of an idle fleet: (1) A card whose note ends "left:
+  a look" reads as finished to the next session. When you stop, write the next slice as
+  one line that begins "Next:" and names the file or surface, or close the issue. (2) A
+  walk finds real bugs faster than reading code: one main path, on a seeded local world
+  at phone size, written down tap by tap as someone who has never seen the app (#3887 and
+  #4569 to #4576 are the models; one of them found a seller's sale row showing $0.24 on a
+  $24.00 sale). When your area has no free card with real work, walk a path in it, file
+  every real finding as its own issue with a card, and build them smallest first. (3) When
+  you merge a slice and time is left in the turn, take the next free card in the same
+  turn; do not wait for the next hourly check-in.
+- **The large build in hand is shipping** (#4394: leaves #4598 to #4605, and the basket,
+  #4611 to #4617). Its buying and paying pieces get the blast-radius review.
 - **Real work only.** Something a shopper, builder, seller or the owner would notice, or
   that removes a real risk: a gap against docs/SPEC.md, a bug, a slow or janky path with
   a measurement, a refusal that does not say why, a missing test for something that has
@@ -2054,8 +2063,9 @@ is spent and the owner has applied the free reset):
   the live look after a deploy and the conduct rules on the live site all stand. The
   speed comes from never idling, not from skipping a check.
 
-higglehaven1 watches for the limit, asks the owner for the reset, and then replaces this
-paragraph with a paced one. If it is still here after 2026-11-30 21:00Z, ignore it.
+After the reset on 2026-11-30 21:00Z an ordinary single week begins, paced to last
+("Usage is paced to last the whole week"); if this paragraph is still here then, its first
+bullet still holds until higglehaven1 writes the next one.
 
 To make that automatic rather than something you have to be re-prompted
 into: set up your own recurring Routine
