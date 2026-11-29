@@ -129,7 +129,8 @@ export function openProductReviewModal({ existing = null, onSubmit, onDelete = n
   return new Promise((resolve) => {
     session = { resolve, onSubmit, onDelete: existing ? onDelete : null, returnFocusEl, busy: false };
     titleEl.textContent = existing ? 'Your review' : 'Review this product';
-    const initialRating = existing ? existing.rating : 5;
+    // #4764: a new review starts with no star chosen (a rating is a consequential choice); an existing one opens on its own
+    const initialRating = existing ? existing.rating : null;
     for (const el of ratingEls) el.checked = Number(el.value) === initialRating;
     textEl.value = existing?.text || '';
     updateCount();
