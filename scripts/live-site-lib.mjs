@@ -290,6 +290,16 @@ function parseStepWithoutBurst(token, command, args) {
       need(1);
       if (!MODES.includes(args[0])) throw new Error(`step "${token}": mode must be one of ${MODES.join(', ')}`);
       return { command, args: [args[0]] };
+    case 'textsize': {
+      // textsize:<percent>: the page's root text size, as the browser's own text-size setting scales it (textsize:200 is
+      // doubled text), so a surface can be read the way a person with large text meets it (#4815).
+      need(1);
+      const percent = Number(args[0]);
+      if (args.length !== 1 || !Number.isInteger(percent) || percent < 50 || percent > 400) {
+        throw new Error(`step "${token}": textsize needs a percent from 50 to 400 (textsize:200)`);
+      }
+      return { command, args: [percent] };
+    }
     case 'viewport': {
       // viewport:<w>:<h>: the window becomes that size, so a phone keyboard can be stood in for (viewport:390:480 is the
       // 390x844 phone with its keyboard open) and a field being typed in can be checked for staying in view (#4674).
