@@ -3269,7 +3269,7 @@ async function handleAuth(request, env, db, route, url, ctx) {
     return handleDeleteAccount(request, db, url, env);
   }
   if (request.method === 'POST' && route.length === 2 && route[1] === 'change-password') {
-    return handleChangePassword(request, db);
+    return handleChangePassword(request, db, env);
   }
   if (request.method === 'POST' && route.length === 2 && route[1] === 'sign-out-other-devices') {
     return handleSignOutOtherDevices(request, db);

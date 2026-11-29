@@ -64,6 +64,44 @@ export function verifyEmailMessage(verifyUrl) {
   };
 }
 
+// #4830 follow-up (found by the #4816 walk): a person is told, at the address that already belonged to the account, when its email or
+// its password is changed, so a change they did not make is seen by the one who owns the account. The new address is shown with
+// the middle of its name hidden (a***@example.com), enough to recognise and not the whole address.
+export function maskEmailForNotice(email) {
+  const [name = '', domain = ''] = String(email).split('@');
+  if (!domain) return 'a new address';
+  return `${name.slice(0, 1)}***@${domain}`;
+}
+
+export function emailChangedNotice(newEmail) {
+  return {
+    subject: 'The email on your higglehaven account was changed',
+    ...renderEmail({
+      heading: 'The email on your higglehaven account was changed',
+      paragraphs: [
+        `Your account's email was changed to ${maskEmailForNotice(newEmail)}. From now on, messages about the account go there instead of here.`,
+        'If you made this change, there is nothing to do.',
+        "If you didn't, sign in and change your password: that signs out every other device. An assistant in the app's Help can lend a hand.",
+      ],
+      footnote: 'This notice went to the address the account had until now.',
+    }),
+  };
+}
+
+export function passwordChangedNotice() {
+  return {
+    subject: 'Your higglehaven password was changed',
+    ...renderEmail({
+      heading: 'Your higglehaven password was changed',
+      paragraphs: [
+        'The password for your account was changed, and every other device was signed out.',
+        'If you made this change, there is nothing to do.',
+        "If you didn't, use \"Forgot password\" on the sign-in page to choose a new one, and ask an assistant in the app's Help for a hand.",
+      ],
+    }),
+  };
+}
+
 export function passwordResetMessage(resetUrl) {
   return {
     subject: 'Choose a new higglehaven password',
