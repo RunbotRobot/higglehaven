@@ -1618,11 +1618,11 @@ export async function updateBundle(bundleId, patch) {
 }
 
 // #4769: report another builder's shared bundle to the team (silent to its author).
-export async function reportBundle(bundleId) {
+export async function reportBundle(bundleId, reason) {
   await requestJson(`/bundles/${encodeURIComponent(bundleId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
   });
 }
 
@@ -1714,20 +1714,20 @@ export async function deleteSignPost(instanceId, postId, { category } = {}) {
 }
 
 // #4722: report another person's sign note to the team (silent to its author).
-export async function reportSignPost(instanceId, postId) {
+export async function reportSignPost(instanceId, postId, reason) {
   await requestJson(`/instances/${encodeURIComponent(instanceId)}/posts/${encodeURIComponent(postId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
   });
 }
 
 // #4768: report another person's calendar event to the team (silent to its organiser).
-export async function reportCalendarEvent(instanceId, eventId) {
+export async function reportCalendarEvent(instanceId, eventId, reason) {
   await requestJson(`/instances/${encodeURIComponent(instanceId)}/events/${encodeURIComponent(eventId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
   });
 }
 

@@ -1878,7 +1878,7 @@ shopSignHintEl.addEventListener('click', async () => {
         .filter((post) => post.userId && post.userId !== currentAuthUser?.userId)
         .slice(-5)
         .map((post) => ({ postId: post.postId, label: post.authorLabel, text: post.text })),
-      onReport: (other) => reportSignPost(sign.instanceId, other.postId),
+      onReport: (other, reason) => reportSignPost(sign.instanceId, other.postId, reason),
       onSubmit: async ({ text }) => {
         if (!myPost) {
           const post = await createSignPost(sign.instanceId, { text });
@@ -1950,7 +1950,7 @@ shopCalendarHintEl.addEventListener('click', async () => {
         .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
         .slice(-5)
         .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
-      onReport: (other) => reportCalendarEvent(calendar.instanceId, other.postId),
+      onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
       onSubmit: async ({ text, scheduledAt }) => {
         const event = await createCalendarEvent(calendar.instanceId, { text, scheduledAt });
         // The window while the modal is open (and the ensureBuilderIdentity()
