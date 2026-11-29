@@ -996,6 +996,20 @@ friction, not a real security improvement — the actual risk being closed
 (an old password still working on some other device/session) is the same
 either way. Returns `{ "changed": true }`.
 
+### `POST /api/auth/sign-out-other-devices`
+
+```json
+{ "password": "correct horse battery staple" }
+```
+
+#4830: ends every *other* session of the account and keeps the one making the request, without changing the password (a lost
+phone, a borrowed laptop; `change-password` above did this as a side effect and was the only way). Session-gated (`401`
+without one), and requires re-entering the current password (`401 "Incorrect password"` on a mismatch, nothing changed), the
+same bar as `change-password`. Rate-limited per account (5 attempts per 15 minutes). A fleet account is refused (`403`): up
+to twelve sessions share one, and ending their sessions from underneath them is exactly what its "never change that
+account's password" rule guards against. Returns `{ "signedOut": <how many other sessions were ended> }`; `0` when there was
+no other session.
+
 ### `POST /api/auth/resend-verification`
 
 No body — requires a valid session cookie (`401` without one). `400` if

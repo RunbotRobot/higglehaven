@@ -210,6 +210,17 @@ export async function changePassword(currentPassword, newPassword) {
   });
 }
 
+// #4830: end every other session of this account and keep this one (worker/lib/auth-routes.js handleSignOutOtherDevices).
+// Resolves to how many other sessions were ended.
+export async function signOutOtherDevices(password) {
+  const body = await requestJson('/auth/sign-out-other-devices', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  return body.signedOut ?? 0;
+}
+
 export async function requestPasswordReset(email) {
   return requestJson('/auth/request-password-reset', {
     method: 'POST',

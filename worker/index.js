@@ -164,7 +164,7 @@ import {
 // what deliberately stayed here instead (handleAuth itself, handleExportData,
 // and the handful of helpers auth-routes.js imports back).
 import {
-  handleSignup, handleLogin, handleLogout, handleDeleteAccount, handleChangePassword, handleMe,
+  handleSignup, handleLogin, handleLogout, handleDeleteAccount, handleChangePassword, handleSignOutOtherDevices, handleMe,
   handleVerifyEmail, handleRequestPasswordReset, handleResetPassword, handleResendVerification,
   handleChangeEmail, handleAgeAttest, handleLoadingTips, handleFirstHints,
 } from './lib/auth-routes.js';
@@ -3261,6 +3261,9 @@ async function handleAuth(request, env, db, route, url, ctx) {
   }
   if (request.method === 'POST' && route.length === 2 && route[1] === 'change-password') {
     return handleChangePassword(request, db);
+  }
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'sign-out-other-devices') {
+    return handleSignOutOtherDevices(request, db);
   }
   if (request.method === 'GET' && route.length === 2 && route[1] === 'me') return handleMe(request, db);
   if (request.method === 'GET' && route.length === 2 && route[1] === 'export-data') return handleExportData(request, db);
