@@ -2650,7 +2650,8 @@ is actually allowed to request payout of it, since a Custom account
 doesn't get Stripe's own automatic payout scheduling.
 
 Hold policy (owner-confirmed): a digital good (`metadata.digitalGoodDisclaimer`
-set) pays out instantly, no hold at all — it's delivered the moment it's
+set, or a product in the `avatar` or `animation` category: one rule,
+`isDigitalGoodTemplate`, #4739, also the rule for not asking an address) pays out instantly, no hold at all — it's delivered the moment it's
 bought, so there's no chargeback window where non-delivery is plausible. A
 physical good holds until whichever comes first: the buyer confirms
 delivery (see "Purchase delivery confirmation" below), or 7 days after the
@@ -12703,8 +12704,10 @@ writes made through the API.
 
 ### Digital goods
 
-There is no separate `isDigitalGood` boolean — a catalog template *is* a
-digital good exactly when `metadata.digitalGoodDisclaimer` is set, the
+There is no separate `isDigitalGood` boolean on the template — a catalog template *is* a
+digital good exactly when `metadata.digitalGoodDisclaimer` is set, or (for what a
+sale is stored as, `purchases.is_digital_good`, and so for its payout hold and the
+address step) when its category is `avatar` or `animation` (#4739), the
 same single-flag-in-metadata simplicity flooring (`migrations/0035`) and
 extensibility already use. The value is one of a small, platform-controlled
 set of keys — never freeform seller text, matching the spec's own "clear
