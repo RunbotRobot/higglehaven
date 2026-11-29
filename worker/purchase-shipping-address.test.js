@@ -134,6 +134,15 @@ describe('a shipped product is bought with an address (#4599)', () => {
       expect(row.shipping_address_json).toBeNull();
     }
   });
+
+  it('stores the no-card purchase of an avatar or animation as a digital good too (#4739), and a plain one as not', async () => {
+    for (const [tag, options, expected] of [['avatar', { category: 'avatar' }, 1], ['animation', { category: 'animation' }, 1], ['plain', {}, 0]]) {
+      const { seller, instanceId, templateId } = await setup(`flag-${tag}`, options);
+      expect((await buy(instanceId, seller, { shippingAddress: tag === 'plain' ? TEST_SHIPPING_ADDRESS : null })).response.status).toBe(201);
+      const row = await env.DB.prepare('SELECT is_digital_good FROM purchases WHERE template_id = ?').bind(templateId).first();
+      expect(row.is_digital_good).toBe(expected);
+    }
+  });
 });
 
 describe('the card path carries the address from checkout to the order (#4599)', () => {
