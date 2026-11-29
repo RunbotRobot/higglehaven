@@ -134,6 +134,15 @@ describe('a shipped product is bought with an address (#4599)', () => {
       expect(row.shipping_address_json).toBeNull();
     }
   });
+
+  it('stores the no-card purchase of an avatar or animation as a digital good too (#4739), and a plain one as not', async () => {
+    for (const [tag, options, expected] of [['avatar', { category: 'avatar' }, 1], ['animation', { category: 'animation' }, 1], ['plain', {}, 0]]) {
+      const { seller, instanceId, templateId } = await setup(`flag-${tag}`, options);
+      expect((await buy(instanceId, seller, { shippingAddress: tag === 'plain' ? TEST_SHIPPING_ADDRESS : null })).response.status).toBe(201);
+      const row = await env.DB.prepare('SELECT is_digital_good FROM purchases WHERE template_id = ?').bind(templateId).first();
+      expect(row.is_digital_good).toBe(expected);
+    }
+  });
 });
 
 describe('the card path carries the address from checkout to the order (#4599)', () => {
@@ -189,6 +198,48 @@ describe('the card path carries the address from checkout to the order (#4599)',
     });
     const row = await env.DB.prepare('SELECT shipping_address_json FROM purchases WHERE payment_intent_id = ?').bind('pi_shipaddr').first();
     expect(JSON.parse(row.shipping_address_json)).toEqual(TEST_SHIPPING_ADDRESS);
+  });
+});
+
+describe('an avatar or an animation sold for card money is a digital good (#4739)', () => {
+  it('starts the payment as a digital good without the seller having ticked the disclaimer, so its payout is not held for a shipping step', async () => {
+    const seller = await signupSeller('digital-card-seller');
+    const buyer = await signupAdmin('digital-card-buyer');
+    const landletId = 'digital-card-landlet';
+    expect((await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }))).response.status).toBe(201);
+    expect((await api(`/landlets/${landletId}/claim`, buyer.session({ method: 'POST' }))).response.status).toBe(200);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_digital', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+      .bind(new Date().toISOString(), seller.sellerId).run();
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    let created = null;
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (url.includes('stripe.com')) {
+        if (url.endsWith('/payment_intents')) created = String(init?.body || '');
+        return new Response(JSON.stringify({ id: 'pi_digital', client_secret: 'cs_digital' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return originalFetch(input, init);
+    };
+    const flags = {};
+    try {
+      for (const [tag, category] of [['avatar', 'avatar'], ['animation', 'animation'], ['plain', 'furniture']]) {
+        const templateId = `digital-card-template-${tag}`;
+        expect((await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+          templateId, name: `Digital ${tag}`, category, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 500, sellerId: seller.sellerId,
+        }) }))).response.status).toBe(201);
+        const instanceId = `digital-card-instance-${tag}`;
+        expect((await api('/instances', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: 1, y: 0 }) }))).response.status).toBe(201);
+        created = null;
+        const started = await buy(instanceId, buyer, { shippingAddress: tag === 'plain' ? TEST_SHIPPING_ADDRESS : null });
+        expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+        flags[tag] = new URLSearchParams(created).get('metadata[isDigitalGood]');
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    expect(flags).toEqual({ avatar: 'true', animation: 'true', plain: 'false' });
   });
 });
 
