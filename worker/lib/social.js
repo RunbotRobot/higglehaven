@@ -1552,7 +1552,7 @@ export async function handleFriendships(request, db, route, url) {
       const requesterBuilderId = await builderIdForUser(db, existing.requester_user_id);
       if (requesterBuilderId) {
         await fireNotification(db, requesterBuilderId,
-          `${sessionBuilder.label} declined your friend request.`);
+          `${sessionBuilder.label} declined your friend request.`, null, 'friends'); // #4756: a tap opens Friends
       }
     } else if (isDecline && result.meta.changes === 0) {
       // #1197: the response below used to be unconditional, so a decline
