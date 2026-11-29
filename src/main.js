@@ -93,6 +93,7 @@ import {
   deleteSignPost,
   editSignPost,
   reportSignPost,
+  reportCalendarEvent,
   fetchCalendarEvents,
   createCalendarEvent,
   deleteCalendarEvent,
@@ -1942,6 +1943,14 @@ shopCalendarHintEl.addEventListener('click', async () => {
       submitLabel: 'Post event',
       emptyMessage: 'Describe the event first.',
       returnFocusEl: shopCalendarHintEl,
+      // #4768: other people's events on this calendar, each with a Report (silent to the organiser).
+      othersLabel: 'Other events on this calendar',
+      reportNoun: 'event',
+      others: calendar.events
+        .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
+        .slice(-5)
+        .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
+      onReport: (other) => reportCalendarEvent(calendar.instanceId, other.postId),
       onSubmit: async ({ text, scheduledAt }) => {
         const event = await createCalendarEvent(calendar.instanceId, { text, scheduledAt });
         // The window while the modal is open (and the ensureBuilderIdentity()

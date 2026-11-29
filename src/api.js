@@ -1713,6 +1713,15 @@ export async function reportSignPost(instanceId, postId) {
   });
 }
 
+// #4768: report another person's calendar event to the team (silent to its organiser).
+export async function reportCalendarEvent(instanceId, eventId) {
+  await requestJson(`/instances/${encodeURIComponent(instanceId)}/events/${encodeURIComponent(eventId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+}
+
 // #1830: lets a shopper edit their own previously-posted note (gated
 // author-only server-side — see handleSignPosts' own PATCH branch).
 export async function editSignPost(instanceId, postId, { text }) {

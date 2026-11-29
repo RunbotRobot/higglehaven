@@ -39,7 +39,7 @@ function setStatus(message) {
 // #4722: other people's notes on the same sign, each with a Report. A report
 // goes to the Control Room only; nothing is hidden and the author is not told
 // (a conduct report is silent), so the button just says it was sent.
-function renderOthers(others, onReport) {
+function renderOthers(others, onReport, noun = 'note') {
   othersEl.replaceChildren();
   othersEl.hidden = !others.length || !onReport;
   if (othersEl.hidden) return;
@@ -51,7 +51,7 @@ function renderOthers(others, onReport) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = 'Report';
-    btn.setAttribute('aria-label', `Report the note by ${other.label}`);
+    btn.setAttribute('aria-label', `Report the ${noun} by ${other.label}`);
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       try {
@@ -177,6 +177,8 @@ export function openTextNoteModal({
   onSubmit,
   onDelete = null,
   others = [],
+  othersLabel = 'Other notes on this sign',
+  reportNoun = 'note',
   onReport = null,
   returnFocusEl = null,
 } = {}) {
@@ -192,7 +194,8 @@ export function openTextNoteModal({
     scheduleEl.value = '';
     updateCount();
     setStatus('');
-    renderOthers(others, onReport);
+    othersEl.setAttribute('aria-label', othersLabel);
+    renderOthers(others, onReport, reportNoun);
     setBusy(false);
     deleteBtn.hidden = !session.onDelete;
     saveBtn.textContent = submitLabel || (existing ? 'Save changes' : 'Post');
