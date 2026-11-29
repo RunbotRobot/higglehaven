@@ -115,7 +115,7 @@ describe('GET /api/purchases/mine (#3196)', () => {
 
     // The list must not become a way to read anything the buyer did not already see.
     const allowed = [
-      'purchaseId', 'createdAt', 'productName', 'productKind', 'sellerName', 'quantity', 'totalCents', 'isDigitalGood', 'shippedAt',
+      'purchaseId', 'createdAt', 'productName', 'productKind', 'sellerName', 'quantity', 'totalCents', 'shippingCents', 'isDigitalGood', 'shippedAt',
       'refundedAt', 'shippingCarrier', 'trackingNumber', 'refundedAmountCents', 'canLeaveFeedback', 'feedback', 'canDispute', 'templateId', 'productReview', 'canReviewProduct', 'shippingAddress', 'addressClearedAt', 'basketOrderId', 'sellerCannotShip',
     ].sort();
     for (const purchase of res.body.purchases) expect(Object.keys(purchase).sort()).toEqual(allowed);

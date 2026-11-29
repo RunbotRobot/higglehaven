@@ -117,7 +117,7 @@ async function handleMyPurchases(request, env, url) {
     bindings.push(cursor.createdAt, cursor.createdAt, cursor.id);
   }
   const { results } = await db.prepare(`
-    SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.is_digital_good,
+    SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.shipping_cents, p.is_digital_good,
            p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
            p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name,
            p.template_id, p.delivery_confirmed_at, t.name AS live_name, s.label AS live_seller_name,
@@ -152,6 +152,7 @@ async function handleMyPurchases(request, env, url) {
         sellerName: row.recorded_seller_name || row.live_seller_name || ORPHANED_SELLER_NAME,
         quantity: row.quantity,
         totalCents: row.total_cents,
+        shippingCents: row.shipping_cents ?? 0, // #4812: paid on top of totalCents, kept apart from the goods
         isDigitalGood: !!row.is_digital_good,
         // #4599: the address this order was bought for, its own copy (null for a digital good or an older order).
         shippingAddress: shippingAddressFromRow(row.shipping_address_json),

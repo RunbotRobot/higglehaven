@@ -721,6 +721,7 @@
       "shipping_address_cleared_at": "TEXT|0||0",
       "shipping_address_json": "TEXT|0||0",
       "shipping_carrier": "TEXT|0||0",
+      "shipping_cents": "INTEGER|1|0|0",
       "stripe_payout_id": "TEXT|0||0",
       "stripe_transfer_id": "TEXT|0||0",
       "template_id": "TEXT|1||0",

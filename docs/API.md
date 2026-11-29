@@ -12895,6 +12895,14 @@ nothing a shopper pays or sees changes yet; `shippingCostCents(metadata, country
 the one reader. The seller's fields, the quote and the charge taking a destination, and the two displays (Included and
 Separate, behind one switch that is off) follow in later pieces.
 
+**Charging it (#4812, slice 3b).** With the server switch `SHIPPING_COSTS_ENABLED=true` (off by default; a stored cost is
+never charged while it is off), a single card purchase charges `chargeCents` = goods + the cost for the shipping
+address's country zone. `purchases.total_cents` stays the goods alone (commission, builder share, caps and reputation
+read it unchanged); `purchases.shipping_cents` (migration 0259, default 0) holds the shipping, the PaymentIntent
+metadata carries `shippingCents`, the platform's application fee is on the goods only so the seller's transfer carries
+the shipping whole, and `/purchases/mine` returns `shippingCents`. Not yet carried: refunds, dispute and payout
+proportions, 1099-K gross, and the basket (slices 3c and 3d); the switch must stay off until they are.
+
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that
 row's "Edit Returns Policy" panel) — `.seller-domestic-only-toggle`/
