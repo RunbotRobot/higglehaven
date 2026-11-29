@@ -32,6 +32,7 @@ import { describeCardRefusal, VERIFY_INTRO, VERIFY_INTRO_PROOF_ONLY, CARD_STEP_I
 import { adoptAccountLoadingTips } from '../ui/loadingTipPrefs.js';
 import { adoptAccountFirstHints } from '../ui/firstVisitHints.js';
 import { loadShippingDestination } from '../shop/shippingDestination.js';
+import { dateText } from '../dateText.js';
 
 export async function requireLogin(view = 'signup', hint) {
   if (currentAuthUser) return currentAuthUser;
@@ -455,8 +456,8 @@ function refreshAccountAuthUI() {
     // reliable place a suspended account can actually read why/until-when/
     // how-to-dispute, since every other surface that would show it 403s.
     if (currentAuthUser.suspension) {
-      const untilFormatted = new Date(currentAuthUser.suspension.gracePeriodEndsAt).toLocaleDateString();
-      authAccountSuspensionEl.textContent = `Your account has been suspended. Reason: ${currentAuthUser.suspension.reason}. This suspension is in effect until ${untilFormatted} unless lifted sooner. To dispute this, contact our customer service team — they handle all suspension disputes and appeals.`;
+      const untilFormatted = dateText(currentAuthUser.suspension.gracePeriodEndsAt);
+      authAccountSuspensionEl.textContent = `Your account has been suspended. Reason: ${currentAuthUser.suspension.reason}. This suspension is in effect ${untilFormatted ? `until ${untilFormatted} ` : ''}unless lifted sooner. To dispute this, contact our customer service team — they handle all suspension disputes and appeals.`;
       authAccountSuspensionEl.hidden = false;
     } else {
       authAccountSuspensionEl.hidden = true;
@@ -556,10 +557,10 @@ async function refreshCurrentUser() {
   if (currentAuthUser?.suspension) {
     if (!suspensionAlertShown) {
       suspensionAlertShown = true;
-      const untilFormatted = new Date(currentAuthUser.suspension.gracePeriodEndsAt).toLocaleDateString();
+      const untilFormatted = dateText(currentAuthUser.suspension.gracePeriodEndsAt);
       showNotice({
         title: 'Your account is suspended',
-        message: `Reason: ${currentAuthUser.suspension.reason}. This suspension is in effect until ${untilFormatted} unless lifted sooner. To dispute this, contact our customer service team — they handle all suspension disputes and appeals. (You can see this notice again anytime from the Account menu.)`,
+        message: `Reason: ${currentAuthUser.suspension.reason}. This suspension is in effect ${untilFormatted ? `until ${untilFormatted} ` : ''}unless lifted sooner. To dispute this, contact our customer service team — they handle all suspension disputes and appeals. (You can see this notice again anytime from the Account menu.)`,
       });
     }
   } else {

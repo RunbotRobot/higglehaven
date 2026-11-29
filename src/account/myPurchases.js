@@ -10,6 +10,7 @@ import {
 } from './disputeOutcome.js';
 
 import { formatCents as money } from '../../shared/money.js'; // #4681
+import { dateText } from '../dateText.js';
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
@@ -22,8 +23,8 @@ export function basketHeadText(purchases) {
 // #4636: what a view says where an order's address copy has been cleared; the date is when it was removed (older orders
 // have none, and then the line says only that it is gone).
 export function addressRemovedText(clearedAt) {
-  const d = clearedAt ? new Date(clearedAt) : null;
-  return d && !Number.isNaN(d.getTime()) ? `Address removed on ${d.toLocaleDateString()}` : 'Address no longer kept';
+  const day = dateText(clearedAt);
+  return day ? `Address removed on ${day}` : 'Address no longer kept';
 }
 
 // #4599: the address an order was bought for, on one line, in the order it is read aloud. Null for a digital good or an
@@ -81,7 +82,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
   name.textContent = purchase.productName;
   const meta = document.createElement('div');
   meta.className = 'my-purchase-meta';
-  const date = new Date(purchase.createdAt).toLocaleDateString();
+  const date = dateText(purchase.createdAt);
   const renderMeta = () => {
     meta.textContent = `${purchase.sellerName} · ${date} · Qty ${purchase.quantity} · ${money(purchase.totalCents)} · ${purchaseStatusText(purchase)}`;
   };

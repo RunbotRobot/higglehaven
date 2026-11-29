@@ -43,6 +43,7 @@ import { trimUnitLabelEls } from '../main.js';
 import { renderShopSettingsSection } from '../shop/mode.js';
 import { renderAddressesField } from './addressesField.js';
 import { renderBuildSettingsSection, resetBuildSettingsFolds } from '../build/scene.js';
+import { dateText } from '../dateText.js';
 
 // Settings: local, per-device display preferences — nothing here is ever
 // sent to the server (see settings.js). Four sections exist as fixed tabs
@@ -374,8 +375,8 @@ async function renderTaxPaperworkField() {
   function refreshStatusNote() {
     if (currentAuthUser.taxFormType) {
       const formLabel = currentAuthUser.taxFormType === 'w9' ? 'W-9' : 'W-8BEN';
-      const completedDate = new Date(currentAuthUser.taxFormCompletedAt).toLocaleDateString();
-      statusNote.textContent = `${formLabel} on file since ${completedDate}. Submitting again below replaces it.`;
+      const completedDate = dateText(currentAuthUser.taxFormCompletedAt);
+      statusNote.textContent = `${formLabel} on file${completedDate ? ` since ${completedDate}` : ''}. Submitting again below replaces it.`;
     } else {
       statusNote.textContent = 'Not needed yet. No tax paperwork on file; it is required once your combined earnings ' +
         'cross this year\'s reporting threshold (the account menu shows where you stand).';

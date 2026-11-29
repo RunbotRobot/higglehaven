@@ -133,6 +133,7 @@ import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
+import { dateTimeText } from '../dateText.js';
 
 // Vertical construction (issue #167/#168/#169): the current lándlet's own
 // ground-level area (needed to preview a level's cap cost client-side
@@ -6711,7 +6712,7 @@ export function renderBuildSettingsSection() {
       row.className = 'version-row';
       const info = document.createElement('div');
       info.className = 'version-row-info';
-      info.textContent = `${archived.name} — ${archived.instanceCount} ${archived.instanceCount === 1 ? 'item' : 'items'} — ${new Date(archived.createdAt).toLocaleString()}`;
+      info.textContent = `${archived.name} — ${archived.instanceCount} ${archived.instanceCount === 1 ? 'item' : 'items'} — ${dateTimeText(archived.createdAt)}`;
       row.appendChild(info);
       const actions = document.createElement('div');
       actions.className = 'version-row-actions';
@@ -6905,7 +6906,7 @@ export function renderBuildSettingsSection() {
     info.className = 'version-row-info';
     const itemWord = version.instanceCount === 1 ? 'item' : 'items';
     const liveTag = version.versionId === activeVersionId ? ' — live' : '';
-    info.textContent = `${version.name} — ${version.instanceCount} ${itemWord} — ${new Date(version.createdAt).toLocaleString()}${liveTag}`;
+    info.textContent = `${version.name} — ${version.instanceCount} ${itemWord} — ${dateTimeText(version.createdAt)}${liveTag}`;
     row.appendChild(info);
 
     const actions = document.createElement('div');
@@ -7455,7 +7456,7 @@ async function renderAuctionSection() {
             const bidRow = document.createElement('div');
             bidRow.className = 'auction-bid-history-row';
             const label = labels.get(bid.bidderBuilderId) || 'an unknown builder';
-            bidRow.textContent = `${formatHiggles(bid.amountCents)} — ${label} — ${new Date(bid.createdAt).toLocaleString()}`;
+            bidRow.textContent = `${formatHiggles(bid.amountCents)} — ${label} — ${dateTimeText(bid.createdAt)}`;
             bidHistoryList.appendChild(bidRow);
           }
           // #1275: the server caps this list at 200 rows — flag it when
