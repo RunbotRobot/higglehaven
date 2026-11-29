@@ -90,6 +90,9 @@ function disputeBlock(purchase) {
 
 const MY_PURCHASES_RATE_LIMIT_MAX = 60;
 const MY_PURCHASES_DEFAULT_LIMIT = 50;
+// #4751: a seller's reads of their orders carry each buyer's address, so they are limited like the buyer's own list
+// ("Parity across sibling surfaces"). One bucket for both seller reads: the Orders leaf and a product's Sales panel.
+const SELLER_ORDERS_RATE_LIMIT_MAX = 120;
 
 // #3196 (2/5 of #2115, "My Purchases"): the buyer's own list, keyed on the
 // account (purchases.buyer_user_id, #3195), not the resettable builder
@@ -200,6 +203,7 @@ export async function handlePurchases(request, env, route, url) {
     // commission view (builderId), whose builder is not the seller.
     if (url.searchParams.get('mine') === 'seller') {
       const sessionSeller = await requireSessionSeller(request, db);
+      await checkRateLimit(db, `purchases-seller:${sessionSeller.seller_id}`, SELLER_ORDERS_RATE_LIMIT_MAX);
       // #4541: a seller with more than a page of sales reaches the older ones by cursor (newest first, same shape as
       // My purchases), so Mark shipped and Refund are never out of reach of an old order.
       const limit = queryLimit(url.searchParams.get('limit'), 100);
@@ -288,6 +292,7 @@ export async function handlePurchases(request, env, route, url) {
       if (template.seller_id && await sellerExists(db, template.seller_id)) {
         const sessionSeller = await requireSessionSeller(request, db);
         assertOwner(template.seller_id, sessionSeller.seller_id, 'Not your product');
+        await checkRateLimit(db, `purchases-seller:${sessionSeller.seller_id}`, SELLER_ORDERS_RATE_LIMIT_MAX); // #4751
       } else {
         await requireAdmin(request, db);
       }
