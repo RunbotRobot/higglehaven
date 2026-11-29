@@ -50,6 +50,59 @@ const LARGE_MESH_VERTEX_WARNING_THRESHOLD = 150000;
 const gltfLoader = new GLTFLoader();
 const gltfExporter = new GLTFExporter();
 
+// #4813: GLTFExporter writes every texture as PNG unless the texture says otherwise, and a model's colour maps are 83 to 93%
+// of its bytes (measured on the live catalog; a phone standing in the fleet's lándlet downloads 14.8 MB of models, 12 MB of
+// it three-to-four-megabyte textured fulls). A fully opaque colour map is several times smaller as JPEG at the exporter's
+// own quality (0.92). Only colour maps (map, emissiveMap) of opaque materials, never a normal or data map (JPEG's loss would
+// bend a normal), never a texture that carries any alpha, and never an image another map also reads as data.
+const DATA_MAP_KEYS = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'alphaMap', 'lightMap', 'displacementMap'];
+const COLOUR_MAP_KEYS = ['map', 'emissiveMap'];
+const MAX_OPAQUE_SCAN_PIXELS = 16 * 1024 * 1024;
+
+function imageIsFullyOpaque(image) {
+  try {
+    const width = image?.width;
+    const height = image?.height;
+    if (!width || !height || width * height > MAX_OPAQUE_SCAN_PIXELS) return false;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] !== 255) return false;
+    return true;
+  } catch {
+    return false; // unreadable: leave it as the PNG it would have been
+  }
+}
+
+// Returns how many colour-map textures were marked for JPEG.
+export function markOpaqueColourMapsAsJpeg(scene) {
+  const dataImages = new Set();
+  const candidates = new Set();
+  scene.traverse((child) => {
+    if (!child.isMesh) return;
+    for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+      if (!material) continue;
+      for (const key of DATA_MAP_KEYS) if (material[key]?.image) dataImages.add(material[key].image);
+      if (material.transparent || material.alphaTest > 0) continue;
+      for (const key of COLOUR_MAP_KEYS) if (material[key]?.image) candidates.add(material[key]);
+    }
+  });
+  const opacityByImage = new Map();
+  let marked = 0;
+  for (const texture of candidates) {
+    const image = texture.image;
+    if (dataImages.has(image) || texture.isCompressedTexture || texture.isDataTexture) continue;
+    if (!opacityByImage.has(image)) opacityByImage.set(image, imageIsFullyOpaque(image));
+    if (!opacityByImage.get(image)) continue;
+    texture.userData = { ...texture.userData, mimeType: 'image/jpeg' };
+    marked += 1;
+  }
+  return marked;
+}
+
 // #1166: lets a seller pick a plain .fbx (e.g. a Mixamo character) in the
 // upload wizard with no Blender step required. Runs entirely in the
 // uploading seller's own browser -- only the resulting .glb ever reaches
@@ -199,6 +252,7 @@ export async function optimizeModelFile(file, onProgress) {
   });
 
   onProgress?.('Re-encoding model…');
+  markOpaqueColourMapsAsJpeg(scene); // #4813
   // #2744: same reasoning as convertFbxToGlb's own comment above --
   // GLTFExporter never pulls animation clips off the source scene on its
   // own, so leaving options.animations unset here silently discarded every

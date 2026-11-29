@@ -178,6 +178,7 @@ describe('everything that changes something refuses a look-only admin (#4175)', 
       ['POST', '/auth/unsuspend-account', { email: target.email }],
       ['POST', '/admin-video-jobs/anything/check', {}],
       ['POST', '/product-flags/anything/refund-buyers', { expectedCount: 0, expectedRefundCents: 0 }], // #4376, #4751: sends money
+      ['POST', '/suspensions/anything/refund-open-orders', { expectedCount: 0, expectedRefundCents: 0 }], // #4823: sends money
     ];
     for (const [method, path, body] of writes) {
       const attempt = await api(path, viewer.session({ method, body: JSON.stringify(body) }));
@@ -222,6 +223,7 @@ describe('opting a route in is a deliberate, listed act (#4175)', () => {
     './lib/control-room.js', // the /admin/dashboard page gate only (the Control Room API and its page stay admin-only)
     './lib/counterfeit-refunds.js', // #4376: GET only, what Refund buyers would do; the POST needs a full admin
     './lib/models.js', // GET models/storage only (the upload listing stays closed)
+    './lib/suspended-seller-refunds.js', // #4823: GET only (the list, and what Refund open orders would do); the POST needs a full admin
     './lib/tax-education.js', // the two GET reads (#4382)
     './lib/world-generation.js', // the land candidate and ring GET reads (#4382)
   ];
@@ -242,6 +244,7 @@ describe('opting a route in is a deliberate, listed act (#4175)', () => {
       './lib/account-moderation.js': 3, './lib/admin-delete-account.js': 1, './lib/admin-landlet-search.js': 1,
       './lib/admin-users-table.js': 1, './lib/admin-video-jobs.js': 1, './lib/models.js': 1, './lib/tax-education.js': 2,
       './lib/world-generation.js': 4, './lib/admin-viewer-grant.js': 1, './lib/control-room.js': 2, './lib/counterfeit-refunds.js': 1,
+      './lib/suspended-seller-refunds.js': 2,
     };
     expect(Object.keys(COUNTS).sort()).toEqual(OPTED_IN);
     for (const path of OPTED_IN) {

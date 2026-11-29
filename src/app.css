@@ -1296,8 +1296,11 @@
         top: 76px;
         left: 12px;
         z-index: 22;
-        width: min(320px, calc(100vw - 24px));
-        max-height: calc(100vh - 100px);
+        /* #4815: the width is the whole card, padding included. It was the content width, so at 320 wide the card ran
+           12px off the right edge and its Close button sat half off the screen; on a wider phone it is the same 344px. */
+        box-sizing: border-box;
+        width: min(344px, calc(100vw - 24px));
+        max-height: calc(100vh - 76px);
         overflow-y: auto;
         padding: var(--space-lg) var(--space-lg) var(--space-lg);
         border-radius: var(--radius-leaf);
@@ -6049,6 +6052,7 @@
       #auth-resend-verify-btn,
       #auth-logout-btn,
       #auth-change-password-btn,
+      #auth-sign-out-others-btn, /* #4830 */
       #auth-export-data-btn {
         min-height: 44px;
         padding: var(--space-xs) var(--space-lg);
@@ -6059,7 +6063,8 @@
         font: var(--text-xs)/var(--leading-normal) var(--font-sans);
         align-self: flex-start;
       }
-      #auth-change-password-form {
+      #auth-change-password-form,
+      #auth-sign-out-others-form {
         border-top: 1px solid rgb(var(--ink-rgb) / 0.12);
         padding-top: var(--space-md);
       }

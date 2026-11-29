@@ -206,6 +206,10 @@ export async function loadSellerShowcasePage(pageIndex) {
   sellerShowcasePageLoadedListener?.();
 }
 
+// #4841: e2e-only, same convention as __sellerShowcaseDisposedMeshCount above: how many of the page's products
+// are standing in the scene right now, so a test can see that turning the page never leaves the ground empty.
+window.__sellerShowcaseMeshCount = () => sellerShowcaseMeshes.length;
+
 sellerShowcasePrevBtn.addEventListener('click', () => {
   if (sellerShowcasePageIndex > 0) loadSellerShowcasePage(sellerShowcasePageIndex - 1);
 });
