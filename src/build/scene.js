@@ -77,7 +77,7 @@ import {
   fetchLandletVersions, saveLandletVersion, clearVersionIdempotencyKey,
   fetchLandletVersion, activateLandletVersion, replaceLandletDraft, clearDraftIdempotencyKey,
   fetchArchivedVersions, restoreArchivedVersion,
-  fetchSavedLayouts, deleteSavedLayout, fetchInstances, fetchBundles, updateBundle, savedBundleNames,
+  fetchSavedLayouts, deleteSavedLayout, fetchInstances, fetchBundles, fetchSharedBundles, updateBundle, savedBundleNames,
 } from '../api.js';
 import { bundleEditDecision } from './bundleEdit.js';
 import { refresh as refreshPendingRestorations, setPendingSlotsListener } from './pendingRestoration.js';
@@ -4478,6 +4478,7 @@ function meshIsOffOutline(mesh) {
   const { width, depth } = meshDimensions(mesh);
   return !itemLegalAt(outline, { width, depth, rotationZ: mesh.rotation.z }, mesh.position.x, mesh.position.y, mesh.position.z, footprintScaleAtHeight);
 }
+let sharedBundleNamesRequestedAt = 0;
 export function updateSelectionUI() {
   // #3328: edit mode ends as soon as nothing from the bundle is selected.
   if (editingGroupId && ![...selectedMeshes].some((mesh) => mesh.userData.groupId === editingGroupId)) {
@@ -4541,6 +4542,12 @@ export function updateSelectionUI() {
   // #4859: a placed copy of a bundle the builder saved is titled with its saved name, so several saved bundles
   // (a reading corner, a fence) can be told apart; an unsaved bundle, or one saved by another builder, stays "Bundle".
   const savedBundleName = wholeBundle ? savedBundleNames.get(selectedBundleInfo()?.bundleId) : null;
+  // #4859: a copy of another builder's shared bundle is not in the list of this builder's own; read the shared names (at most once a minute, best effort, the card says "Bundle" until they arrive) and repaint the card.
+  const unnamedBundleId = wholeBundle && !savedBundleName ? selectedBundleInfo()?.bundleId : null;
+  if (unnamedBundleId && Date.now() - sharedBundleNamesRequestedAt > 60000) {
+    sharedBundleNamesRequestedAt = Date.now();
+    fetchSharedBundles().then(() => { if (savedBundleNames.has(unnamedBundleId)) updateSelectionUI(); }).catch(() => { sharedBundleNamesRequestedAt = 0; });
+  }
   showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} items selected`), { passThrough: multiSelectMode });
   modeControlsEl.classList.add('visible');
   const singleMesh = count === 1 ? [...selectedMeshes][0] : null;
