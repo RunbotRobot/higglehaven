@@ -27,7 +27,7 @@
 // handleSoldOutMarkers does, which stayed behind per the paragraph above),
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
-import { requiresShippingAddress, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase } from './shipping-address.js'; // #4599
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -462,7 +462,8 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has
   // no live template row to re-check this against) both need this snapshot
   // rather than re-deriving it from a template that might change or vanish.
-  const isDigitalGood = !!JSON.parse(template.metadata_json || '{}').digitalGoodDisclaimer;
+  // #4739: an avatar or animation is a digital good whether or not the seller ticked the disclaimer: nothing is shipped.
+  const isDigitalGood = isDigitalGoodTemplate(template);
   // #680: same "snapshot now, no live template lookup later" reasoning as
   // isDigitalGood just above — whether this purchase grants an equippable
   // avatar is decided by category AS OF CHECKOUT, not re-derived from a
