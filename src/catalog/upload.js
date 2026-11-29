@@ -424,6 +424,27 @@ function setUploadFileMode(mode) {
 uploadModeVideoBtn.addEventListener('click', () => setUploadFileMode('video'));
 uploadModeFileBtn.addEventListener('click', () => setUploadFileMode('file'));
 
+// #4828: a model file dragged out of a folder window onto the Add a product dialog is taken like one picked with the
+// chooser (same extension rule, same checks later). Without this the browser's own behaviour for a dropped file is to
+// navigate the tab to it, leaving the app. A file dropped anywhere else on the page is ignored for the same reason.
+const dragHasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
+window.addEventListener('dragover', (event) => { if (dragHasFiles(event)) event.preventDefault(); });
+window.addEventListener('drop', (event) => { if (dragHasFiles(event)) event.preventDefault(); });
+uploadModalEl.addEventListener('drop', (event) => {
+  if (!dragHasFiles(event) || uploadStepFileEl.hidden) return;
+  const file = event.dataTransfer.files[0];
+  if (!file) return;
+  if (!/\.(glb|fbx)$/i.test(file.name)) {
+    setUploadStatus('Only .glb and .fbx files can be uploaded. Drop one of those.', true);
+    return;
+  }
+  setUploadFileMode('file');
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  uploadFileInput.files = dataTransfer.files;
+  setUploadStatus('');
+});
+
 // mode lets a caller land back on step 'file' already in video mode
 // (uploadRetryVideoBtn below) rather than always defaulting to the plain
 // video first (#4078) -- every other caller (closing/opening the modal) wants the
