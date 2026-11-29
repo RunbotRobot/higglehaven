@@ -168,7 +168,12 @@ console.log('every member of the wall loaded:', loaded);
 const RANK = { far: 0, mid: 1, full: 2 };
 const startedNow = () => page.evaluate(() => window.__testShopBatchCrossfades().started);
 const steps = [];
-for (let d = 80; d >= 5; d -= 5) steps.push(d); // beyond about 80 m the landlet is not loaded at all
+for (let d = 80; d > 10; d -= 5) steps.push(d); // beyond about 80 m the landlet is not loaded at all
+// #4731: a person closing the last 5 m takes it a few steps at a time. One jump from 10 m to 5 m grew the wall from
+// 13 px to 21 px at once, which is past the 1.5x "overdue" line of a set's far version (14 px, src/shop/lodTier.js
+// versionOverdue): every brick was then rightly changed without waiting for a fade, and the 68 that found no fade
+// room swapped in one frame, so the test failed by the size of its own step, not by a wall that popped for a walker.
+for (let d = 10; d >= 5; d -= 1) steps.push(d);
 const walkIn = steps.slice();
 const walkOut = steps.slice().reverse();
 await page.evaluate(() => window.__testShopSetTiers()); // switch the read-out on
