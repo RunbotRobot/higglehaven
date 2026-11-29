@@ -169,6 +169,8 @@ const NOTICE_DESTINATIONS = {
   payouts: () => { import('../sell/payoutsLeaf.js').then((m) => m.openPayoutsLeaf()).catch((err) => console.warn('Could not open Payouts:', err)); },
   // The seller's own notices about a sale (delivery confirmed, refunded, disputed) are read from Orders, a leaf that opens from any mode.
   orders: () => { import('../sell/ordersLeaf.js').then((m) => m.openOrdersLeaf()).catch((err) => console.warn('Could not open Orders:', err)); },
+  // A buyer's review of a product, or their feedback on a purchase, is read in My products (the feedback summary on top, a product's reviews on its row).
+  products: () => { import('../sell/mode.js').then((m) => m.openSellerModal()).catch((err) => console.warn('Could not open My products:', err)); },
   assistant: () => { import('../shop/assistantChat.js').then((m) => m.openAssistantQuestions()).catch((err) => console.warn('Could not open the assistant:', err)); },
 };
 
