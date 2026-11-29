@@ -1317,7 +1317,7 @@
       @media (prefers-reduced-motion: reduce) {
         .bud-leaf.bud-leaf-folding { animation: bud-fade var(--motion-reduced) linear reverse both; }
       }
-      .bud-leaf h2 { margin: 0 40px var(--space-sm) 0; font-size: 18px; font-weight: 600; }
+      .bud-leaf h2 { margin: 0 40px var(--space-sm) 0; font-size: var(--text-xl); font-weight: 600; }
       .bud-leaf p { margin: 0 0 var(--space-sm); user-select: text; }
       .bud-leaf-close, .bud-leaf-close-ghost {
         position: absolute;
@@ -7987,3 +7987,19 @@
           aspect-ratio: auto;
         }
       }
+
+/* #4815: a dialog taller than the screen (a 320px phone, or the browser's text size doubled) was centred by its
+   overlay, so its top, with the title and Close, sat above the screen and its last button below it, with nothing to
+   scroll. The cards below get the same cap the address step, Settings and the other long dialogs already have: they
+   stay inside the overlay and scroll within it. */
+#note-modal-content,
+#report-reason-modal-content,
+#notice-modal-content,
+#confirm-modal-content,
+#checkout-modal-content,
+#product-review-modal-content,
+#bundle-name-modal-content,
+#moderation-category-modal-content {
+  max-height: 100%;
+  overflow-y: auto;
+}
