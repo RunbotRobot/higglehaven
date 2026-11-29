@@ -32,6 +32,7 @@ import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { promptBundleName } from '../ui/bundleNameModal.js';
+import { promptReportReason } from '../ui/reportReasonModal.js';
 import { generateConceptImage, searchCatalogBySimilarity, fetchBundles, fetchSharedBundles, updateBundle, deleteBundle, reportBundle } from '../api.js';
 import {
   activeCatalog, myBundles, setMyBundles, communityBundles, setCommunityBundles, builderId,
@@ -521,8 +522,11 @@ export function renderBundlePicker() {
         event.stopPropagation();
         reportBtn.disabled = true;
         showInlineActionStatus(tile, '');
+        // #4769: the same optional reason every other report asks for, in the in-app modal; Cancel sends nothing.
+        const answer = await promptReportReason({ title: `Report the bundle "${bundle.name}" for inappropriate conduct?` });
+        if (answer === null) { reportBtn.disabled = false; reportBtn.focus(); return; }
         try {
-          await reportBundle(bundle.bundleId);
+          await reportBundle(bundle.bundleId, answer.reason || undefined);
           reportedBundleIds.add(bundle.bundleId);
           reportBtn.textContent = 'Reported';
         } catch (err) {

@@ -10,6 +10,7 @@
 // optional date uses a real date/time field, so the "could not understand
 // that date" case cannot happen. Deleting goes through the shared
 // destructive-confirm modal (#3278).
+import { promptReportReason } from './reportReasonModal.js';
 import { openModalA11y, closeModalA11y } from './modal.js';
 import { confirmDestructive } from './confirmModal.js';
 
@@ -54,8 +55,11 @@ function renderOthers(others, onReport, noun = 'note') {
     btn.setAttribute('aria-label', `Report the ${noun} by ${other.label}`);
     btn.addEventListener('click', async () => {
       btn.disabled = true;
+      // #4769: the same optional reason every other report asks for, in the in-app modal; Cancel sends nothing.
+      const answer = await promptReportReason({ title: `Report this ${noun} for inappropriate conduct?` });
+      if (answer === null) { btn.disabled = false; btn.focus(); return; }
       try {
-        await onReport(other);
+        await onReport(other, answer.reason || undefined);
         btn.textContent = 'Reported';
       } catch (err) {
         btn.disabled = false;

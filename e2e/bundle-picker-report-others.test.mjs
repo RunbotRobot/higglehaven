@@ -39,13 +39,24 @@ await tile.waitFor({ timeout: 10000 });
 const report = tile.locator('.bundle-tile-report');
 check(await report.count() === 1, 'another builder\'s shared bundle has one Report');
 
+// #4769: Report asks for an optional reason first; Cancel sends nothing and leaves the button as it was.
 await report.click();
+await page.waitForSelector('#report-reason-modal.visible', { timeout: 5000 });
+await page.click('#report-reason-cancel-btn');
+check(await report.isEnabled() && (await report.textContent()) === 'Report', 'cancelling the reason modal leaves Report as it was');
+
+await report.click();
+await page.waitForSelector('#report-reason-modal.visible', { timeout: 5000 });
+await page.fill('#report-reason-input', 'Names a real person');
+await page.click('#report-reason-submit-btn');
 await page.waitForFunction(() => document.body.textContent.includes('too many reports'), null, { timeout: 10000 });
 check(await report.isEnabled(), 'after a refusal the button works again');
 check((await report.textContent()) === 'Report', 'after a refusal the button still reads Report');
 check(await page.evaluate(() => document.activeElement?.classList.contains('bundle-tile-report')), 'after a refusal focus is back on the Report button');
 
 await report.click();
+await page.waitForSelector('#report-reason-modal.visible', { timeout: 5000 });
+await page.click('#report-reason-submit-btn');
 await page.waitForFunction(() => document.querySelector('.bundle-tile-report')?.textContent === 'Reported', null, { timeout: 10000 });
 check(await report.isDisabled(), 'after a report goes through the button stays disabled');
 // A redraw of the picker (leave the tab and come back) keeps the button on Reported.
