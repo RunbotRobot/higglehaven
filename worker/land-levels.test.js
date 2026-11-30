@@ -1341,6 +1341,32 @@ describe('Landlet levels', () => {
       expect(stillExists).toHaveLength(1);
     });
 
+    it('delists a bought product that is still placed instead of refusing it (#4887)', async () => {
+      const templateId = await createTemplate('template-4887-bought-placed');
+      const owner = await signupBuilder('template-4887-owner');
+      const landletId = 'template-4887-landlet';
+      await createGreenbeltLandletWithArea(landletId, 1000);
+      await claim(landletId, owner);
+      const placed = await api('/instances', owner.session({
+        method: 'POST',
+        body: JSON.stringify({ instanceId: `${landletId}-inst`, landletId, templateId, x: 1, y: 1, z: 0 }),
+      }));
+      expect(placed.response.status).toBe(201);
+      await env.DB.prepare('INSERT INTO owned_avatars (builder_id, template_id) VALUES (?, ?)')
+        .bind(owner.builderId, templateId).run();
+
+      const deleted = await api(`/catalog/${templateId}`, { method: 'DELETE' });
+      expect(deleted.response.status).toBe(200);
+      expect(deleted.body).toEqual({ deleted: true, delisted: true });
+      const row = await env.DB.prepare('SELECT delisted_at FROM catalog_templates WHERE template_id = ?')
+        .bind(templateId).first();
+      expect(row.delisted_at).toBeTruthy();
+      // The builder's placement is left alone.
+      const inst = await env.DB.prepare('SELECT 1 AS x FROM placed_instances WHERE instance_id = ?')
+        .bind(`${landletId}-inst`).first();
+      expect(inst).not.toBeNull();
+    });
+
     // #2315: archived_version_instances (migrations/0140, the inactivity-
     // reclaim "preserve version history" feature) carries the same
     // ON DELETE RESTRICT on template_id as version_instances above, but

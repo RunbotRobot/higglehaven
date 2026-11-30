@@ -3789,6 +3789,10 @@ need it or not.
   409 from `databaseHttpError`, reworded on the frontend into "still placed
   somewhere — remove those instances first, or Duplicate to edit a copy
   instead") rather than silently orphaning that instance's rendering.
+  A product anyone has bought or owns is delisted instead of deleted (#3279),
+  and delisting touches none of those rows, so the guard skips it (#4887): a
+  seller can remove a bought product while it stays placed on a builder's
+  lándlet, which they cannot change.
   `saved_layout_instances` and `version_instances` reference
   `catalog_templates` the same restrictive way, but are immutable historical
   snapshots rather than something with live instances to remove — the worker
