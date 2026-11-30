@@ -3659,6 +3659,8 @@
       #bundle-name-modal-content h2 {
         margin: 0;
         font-size: var(--text-lg);
+        /* #4931: a title that wraps must not run under the close button in the corner. */
+        padding-right: 2.5rem;
       }
       #bundle-name-modal-content label {
         display: flex;

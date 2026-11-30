@@ -3,7 +3,7 @@
 // dialogs answers with nothing, so the button silently did nothing. It now uses
 // the in-app name modal. Every native dialog is dismissed the way a suppressing
 // browser would, at phone width: Cancel does nothing, a name nobody has shows
-// the "No builder named" message in the Friends modal, and no native dialog is
+// the "No one named" message in the Friends modal, and no native dialog is
 // ever raised.
 import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, addFriendByName, finish } from './helpers.mjs';
 
@@ -28,7 +28,9 @@ await page.waitForSelector('#friends-modal.visible', { timeout: 5000 });
 await page.click('#friends-add-btn');
 await page.waitForSelector('#bundle-name-modal.visible', { timeout: 10000 });
 const title = (await page.textContent('#bundle-name-modal-title')).trim();
-const titleMentionsFriend = /Friend's name/.test(title);
+const titleMentionsFriend = /Add a friend/.test(title);
+const saveLabelText = (await page.textContent('#bundle-name-save-btn')).trim();
+const fieldLabelText = (await page.textContent('#bundle-name-field-label')).trim();
 const focusOnInput = await page.evaluate(() => document.activeElement?.id === 'bundle-name-input');
 
 // Cancel: nothing is sent, the Friends modal is still open and untouched.
@@ -39,15 +41,16 @@ const statusAfterCancel = (await page.textContent('#friends-status')).trim();
 
 // A name nobody has: the not-found message appears in the Friends modal.
 await addFriendByName(page, NOBODY);
-await page.waitForFunction(() => document.getElementById('friends-status').textContent.includes('No builder named'), null, { timeout: 15000 });
+await page.waitForFunction(() => document.getElementById('friends-status').textContent.includes('No one named'), null, { timeout: 15000 });
 const notFound = (await page.textContent('#friends-status')).trim();
 const notFoundIsError = await page.evaluate(() => document.getElementById('friends-status').classList.contains('error'));
 
 console.log('modal title:', title, '| focus on input:', focusOnInput);
 console.log('status after cancel (should be empty):', JSON.stringify(statusAfterCancel));
+console.log('button and field say what they do (#4931):', JSON.stringify(saveLabelText), JSON.stringify(fieldLabelText));
 console.log('not-found message:', notFound);
 console.log('native dialogs raised (should be 0):', nativeDialogs);
 
-const pass = titleMentionsFriend && focusOnInput && friendsStillOpen && statusAfterCancel === ''
+const pass = titleMentionsFriend && saveLabelText === 'Send request' && /exactly/.test(fieldLabelText) && focusOnInput && friendsStillOpen && statusAfterCancel === ''
   && notFound.includes(NOBODY) && notFoundIsError && nativeDialogs === 0 && errors.length === 0;
 await finish(browser, { pass, label: '+ Add friend asks for the name in the in-app modal and works with native dialogs suppressed (#3359)', errors });

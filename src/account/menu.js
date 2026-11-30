@@ -1604,8 +1604,9 @@ friendsRetryBtn.addEventListener('click', () => {
 friendsAddBtn.addEventListener('click', async () => {
   // #3359: the shared in-app name modal instead of window.prompt() (a browser
   // that suppresses native dialogs made Add friend do nothing). The title keeps
-  // the old prompt's one piece of guidance: the name has to match exactly.
-  const named = await promptBundleName({ title: "Friend's name (must match their identity exactly)" });
+  // the old prompt's one piece of guidance: the name has to match exactly. #4931: it sits on the field, not in a title
+  // that wraps under the close button, and the button says what it does (it sends a request).
+  const named = await promptBundleName({ title: 'Add a friend', fieldLabel: 'Their name, exactly', saveLabel: 'Send request' });
   if (!named) return;
   const label = named.name;
   friendsStatusEl.textContent = '';
@@ -1615,7 +1616,7 @@ friendsAddBtn.addEventListener('click', async () => {
     const trimmed = label.trim();
     const matches = await fetchBuilders({ label: trimmed });
     if (matches.length === 0) {
-      friendsStatusEl.textContent = `No builder named "${trimmed}" found.`;
+      friendsStatusEl.textContent = `No one named "${trimmed}" found.`;
       friendsStatusEl.classList.add('error');
       return;
     }
@@ -1626,7 +1627,7 @@ friendsAddBtn.addEventListener('click', async () => {
     // one match must never silently resolve to whichever one happened to
     // sort first.
     if (matches.length > 1) {
-      friendsStatusEl.textContent = `Multiple builders are named "${trimmed}" — ask them to rename to something unique before sending a request.`;
+      friendsStatusEl.textContent = `More than one person is named "${trimmed}" — ask them to rename to something unique before sending a request.`;
       friendsStatusEl.classList.add('error');
       return;
     }
