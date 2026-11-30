@@ -9,8 +9,11 @@ further `PATCH`/`PUT`/`DELETE`, and cannot be purchased (`400`, "This product
 is no longer for sale"); `GET /api/catalog/:templateId` still returns it so
 owners' lookups keep working. A template nobody owns is hard-deleted as
 before. The placed-instance, saved-layout, version-history, backup-chain and
-archived-version `409`s above apply either way. `DELETE /api/catalog/batch`
-does the same per id.
+archived-version `409`s above apply only to a template that would really be
+deleted (#4887): a template that anyone owns or has bought is delisted even
+while it is still placed on a builder's lándlet or held by a snapshot, since
+delisting changes no row that anything points at (the placement stays, and the
+builder sees it as a ghost). `DELETE /api/catalog/batch` does the same per id.
 
 # higglehaven backend API
 
