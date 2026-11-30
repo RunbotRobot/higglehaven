@@ -12943,6 +12943,14 @@ nothing a shopper pays or sees changes yet; `shippingCostCents(metadata, country
 the one reader. The seller's fields, the quote and the charge taking a destination, and the two displays (Included and
 Separate, behind one switch that is off) follow in later pieces.
 
+**Each additional item (#4603, slice 3).** `metadata.shippingZoneAdditionalCosts` is an optional `{ zoneId: cents }` beside the
+zone costs: what each item AFTER the first costs to send to that zone. It may not be more than the zone's own amount (a zone
+with no amount has nothing to be lower than, so anything above 0 is refused) and is only for zones the product ships to; `400`
+naming the key otherwise.
+With none set every item costs the zone's amount, as before. `shippingCostCentsForQuantity(metadata, countryCode, quantity)`
+in `shared/shipping-zones.js` is the one reader for a card purchase; the basket quote reads the same figure through
+`combinedShippingCents`. Nothing is charged while `SHIPPING_COSTS_ENABLED` is off. The seller's field for it is still to build.
+
 **Charging it (#4812, slice 3b; #4603, slice 2).** Shipping is INCLUDED in the price (owner, 2026-11-30): one price that already
 includes sending it to where the shopper is. With the server switch `SHIPPING_COSTS_ENABLED=true` (off by default; a stored
 cost is never charged while it is off), a single card purchase adds the cost for the shipping address's country zone, for each

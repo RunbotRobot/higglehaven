@@ -41,7 +41,7 @@ import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } 
 import { assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
 import { productSizeProblem } from '../../shared/model-limits.js';
-import { shippingZonesProblem, shippingZoneCostsProblem } from '../../shared/shipping-zones.js';
+import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem } from '../../shared/shipping-zones.js';
 import { fireNotifications } from './notifications.js';
 import {
   templateFromRow, sellerExists, requireSessionSeller, assertReferenceExists,
@@ -138,6 +138,13 @@ function assertValidShippingZones(metadata) {
 function assertValidShippingZoneCosts(metadata) {
   if (metadata.shippingZoneCosts === undefined) return;
   const problem = shippingZoneCostsProblem(metadata.shippingZoneCosts, metadata);
+  if (problem) throw new HttpError(problem, 400);
+}
+
+// #4603: the optional lower amount for each item after the first, per zone; see shared/shipping-zones.js.
+function assertValidShippingZoneAdditionalCosts(metadata) {
+  if (metadata.shippingZoneAdditionalCosts === undefined) return;
+  const problem = shippingZoneAdditionalCostsProblem(metadata.shippingZoneAdditionalCosts, metadata);
   if (problem) throw new HttpError(problem, 400);
 }
 
@@ -302,6 +309,7 @@ function validateTemplate(input, fallbackId) {
   assertValidDomesticOnly(template.metadata);
   assertValidShippingZones(template.metadata);
   assertValidShippingZoneCosts(template.metadata);
+  assertValidShippingZoneAdditionalCosts(template.metadata);
   assertValidExtensible(template.metadata, template.dimensions);
   assertValidSitTarget(template.metadata, template.dimensions);
   assertValidLeanTarget(template.metadata, template.dimensions);

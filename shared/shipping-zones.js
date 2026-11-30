@@ -120,3 +120,41 @@ export function shippingCostCents(metadata, countryCode) {
   const cents = zone === null ? undefined : metadata?.shippingZoneCosts?.[zone];
   return Number.isInteger(cents) && cents > 0 ? cents : 0;
 }
+
+// #4603 (part of #4394, shipping 6/8): the seller's optional "each additional item" amount for a zone, kept beside the cost
+// in `metadata.shippingZoneAdditionalCosts` ({ zoneId: cents }). The first item of an order costs the zone's amount; every
+// item after it costs this when one is set (otherwise the zone's amount again). It is "lower" by the owner's word, so it may
+// not be more than the zone's own amount, and a zone with no amount set has nothing to be lower than.
+export function shippingZoneAdditionalCostsProblem(value, metadata) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'metadata.shippingZoneAdditionalCosts must be an object of zone amounts';
+  const ships = shippingZonesOf(metadata);
+  for (const [zone, cents] of Object.entries(value)) {
+    if (!isShippingZoneId(zone)) return `metadata.shippingZoneAdditionalCosts may only hold: ${SHIPPING_ZONE_IDS.join(', ')}`;
+    if (!ships.includes(zone)) return `metadata.shippingZoneAdditionalCosts names a zone this product does not ship to: ${zone}`;
+    if (!Number.isInteger(cents) || cents < 0 || cents > MAX_SHIPPING_ZONE_COST_CENTS) {
+      return `metadata.shippingZoneAdditionalCosts.${zone} must be a whole number of cents from 0 to ${MAX_SHIPPING_ZONE_COST_CENTS}`;
+    }
+    const first = Number.isInteger(metadata?.shippingZoneCosts?.[zone]) ? metadata.shippingZoneCosts[zone] : 0;
+    if (cents > first) return `metadata.shippingZoneAdditionalCosts.${zone} must not be more than the zone's own shipping amount (${first})`;
+  }
+  return null;
+}
+
+// What each item after the first costs to send to a destination country, in cents, or null when the seller set none for its
+// zone (then every item costs the zone's own amount, as before).
+export function shippingAdditionalCostCents(metadata, countryCode) {
+  const zone = shippingZoneOfCountry(countryCode);
+  const cents = zone === null ? undefined : metadata?.shippingZoneAdditionalCosts?.[zone];
+  // Never more than the zone's own amount, even if that amount was lowered after this one was stored: "lower" is the rule,
+  // so a stale figure can only be read as the zone's amount.
+  return Number.isInteger(cents) && cents >= 0 ? Math.min(cents, shippingCostCents(metadata, countryCode)) : null;
+}
+
+// The shipping for `quantity` of one product sent to one country: the zone's amount for the first item and, for each
+// further item, the each-additional amount when one is set (otherwise the zone's amount again).
+export function shippingCostCentsForQuantity(metadata, countryCode, quantity) {
+  const first = shippingCostCents(metadata, countryCode);
+  if (!(quantity >= 1)) return 0;
+  const additional = shippingAdditionalCostCents(metadata, countryCode);
+  return first + (additional ?? first) * (quantity - 1);
+}

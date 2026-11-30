@@ -8,7 +8,7 @@
 import { HttpError, ERROR_CODES } from './http.js';
 import { isKnownCountryCode } from './country-codes.js';
 import { regionRequired, postalCodeProblem } from '../../shared/address-rules.js';
-import { COUNTRY_CODES, shippingCostCents, shippingZonesOf, shippingZoneOfCountry, shipsToCountry, shippingPlaces, shippingNote, SHIPPING_ZONE_IDS } from '../../shared/shipping-zones.js';
+import { COUNTRY_CODES, shippingCostCents, shippingAdditionalCostCents, shippingCostCentsForQuantity, shippingZonesOf, shippingZoneOfCountry, shipsToCountry, shippingPlaces, shippingNote, SHIPPING_ZONE_IDS } from '../../shared/shipping-zones.js';
 
 // Stripe keeps one metadata value to 500 characters, and the card path carries this address there from checkout to
 // finalize, so every field has a cap that keeps the whole JSON well under it (about 360 characters at the caps).
@@ -56,6 +56,15 @@ export function shippingCountriesOf(template) {
 // #4812: what the product costs to send to a destination country, in cents (0 when none is set; shared reader).
 export function shippingCostCentsOf(template, countryCode) {
   return shippingCostCents(templateMetadata(template), countryCode);
+}
+
+// #4603: what each item after the first costs to send there (null when the seller set no lower amount for the zone), and what a
+// quantity of one product costs in all.
+export function shippingAdditionalCostCentsOf(template, countryCode) {
+  return shippingAdditionalCostCents(templateMetadata(template), countryCode);
+}
+export function shippingCostCentsForQuantityOf(template, countryCode, quantity) {
+  return shippingCostCentsForQuantity(templateMetadata(template), countryCode, quantity);
 }
 
 // Plain words for where a product goes, for the buyer's form ("United States only", "United States and Canada").
