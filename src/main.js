@@ -2600,6 +2600,14 @@ async function bootstrap() {
 // than lifting it onto a half-built page.
 markLoadingStage('scripts');
 export const bootstrapPromise = bootstrap();
-bootstrapPromise.then(hideLoadingScreen, () => {
+bootstrapPromise.then(hideLoadingScreen, (err) => {
+  // #4817: a suspended account is refused Sell and Build (their identity calls answer 403 { suspended: true }), which is not a
+  // connection problem. Say what happened; the button's reload lands on Shop (a plain load always does), so it says that.
+  if (err?.body?.suspended) {
+    failLoadingStage('Your account is suspended, so this part of higglehaven cannot open right now.');
+    const retry = document.getElementById('loading-retry');
+    if (retry) retry.textContent = 'Back to Shop';
+    return;
+  }
   failLoadingStage('higglehaven did not finish opening. Check your connection, then tap Try again.');
 });
