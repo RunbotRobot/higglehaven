@@ -120,7 +120,7 @@ other account; `--name shopper` is a buyer who has paid one basket across both o
 second time; sign-in is limited to ten tries per fifteen minutes), makes `looker` an admin locally
 (the no-card purchase path needs it), and (#4043) sets both accounts ID-verified directly in the local
 D1 (`wrangler d1 execute --local`, no provider call; direct messages, voice between friends and the
-assistants are gated on it), gives `looker` an avatar to own besides the default ("Moss Walker", bought
+assistants are gated on it), gives `looker` an avatar to own besides the default ("Moss Walker", and an animation, "Gentle Sway", #4749, bought
 from `neighbor`) and a thread with one question and its answer (the question goes in through the real
 route and the answer is written into the table, since no assistant is on shift locally). Run
 `npm run build` before `wrangler dev`: it serves the last build, and an old one shows a look main has
