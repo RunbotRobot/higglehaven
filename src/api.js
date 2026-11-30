@@ -229,6 +229,16 @@ export async function requestPasswordReset(email) {
   });
 }
 
+// #4866: the "this was not me" link in the notice to the address an account had until now. A POST, never a GET, so a mail
+// scanner that opens the link does nothing; the page asks first.
+export async function undoEmailChange(token) {
+  return requestJson('/auth/undo-email-change', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+}
+
 export async function resetPassword(token, newPassword) {
   await requestJson('/auth/reset-password', {
     method: 'POST',
