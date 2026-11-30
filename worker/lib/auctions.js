@@ -32,7 +32,7 @@ import {
   relayoutLinkedPlacements, countLinkedPlacements, assertNewTemplatesFromActiveSellers, sameItems,
   RELAYOUT_MAX_LANDLETS, RELAYOUT_MAX_ROWS, RELAYOUT_TOO_MANY_MESSAGE,
 } from './bundle-relayout-db.js';
-import { requireSessionBuilder, requireVerifiedSession, assertOwner, currentUser, adminInGoodStanding } from './auth.js';
+import { requireSessionBuilder, requireVerifiedSession, assertOwner, currentUser, adminInGoodStanding, builderIdForUser } from './auth.js';
 import { fileConductReport } from './social.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { moderationRemovalCategory, recordModerationRemovalSnapshot } from './content-moderation.js';
@@ -613,8 +613,11 @@ export async function handleAuctions(request, db, route, url) {
     const hasMore = results.length > limit;
     const page = results.slice(0, limit);
     const last = page.at(-1);
+    // #4897: the list is public, but a signed-in bidder is told whether theirs is the leading bid (never who leads).
+    const viewer = await currentUser(request, db);
+    const viewerBuilderId = viewer ? await builderIdForUser(db, viewer.user_id) : null;
     return json({
-      auctions: await auctionsFromRowsBatch(db, page),
+      auctions: await auctionsFromRowsBatch(db, page, viewerBuilderId),
       nextCursor: hasMore ? encodeCursor(last.created_at, last.auction_id) : null,
     });
   }
@@ -883,7 +886,7 @@ async function auctionFromRow(db, row) {
 // grouped query, then shapes each row in memory. Auctions with no bids at
 // all simply have no row in the grouped results, matching auctionFromRow's
 // `null`/`0` fallback.
-async function auctionsFromRowsBatch(db, rows) {
+async function auctionsFromRowsBatch(db, rows, viewerBuilderId = null) {
   if (rows.length === 0) return [];
   const placeholders = rows.map(() => '?').join(', ');
   const { results } = await db.prepare(`
@@ -891,9 +894,24 @@ async function auctionsFromRowsBatch(db, rows) {
     FROM auction_bids WHERE auction_id IN (${placeholders}) GROUP BY auction_id
   `).bind(...rows.map((row) => row.auction_id)).all();
   const byAuction = new Map(results.map((row) => [row.auction_id, row]));
+  // #4897: the leading bid is the highest amount, the earliest of equal ones (the order resolveAuction and auctionFromRow
+  // use). Only read for a signed-in viewer, and only to say whether it is theirs.
+  const leaderByAuction = new Map();
+  if (viewerBuilderId) {
+    const { results: leaders } = await db.prepare(`
+      SELECT ab.auction_id, ab.bidder_builder_id FROM auction_bids ab
+      WHERE ab.auction_id IN (${placeholders}) AND NOT EXISTS (
+        SELECT 1 FROM auction_bids b2 WHERE b2.auction_id = ab.auction_id AND (
+          b2.amount_cents > ab.amount_cents
+          OR (b2.amount_cents = ab.amount_cents AND b2.created_at < ab.created_at)
+          OR (b2.amount_cents = ab.amount_cents AND b2.created_at = ab.created_at AND b2.bid_id < ab.bid_id)))
+    `).bind(...rows.map((row) => row.auction_id)).all();
+    for (const leader of leaders) leaderByAuction.set(leader.auction_id, leader.bidder_builder_id);
+  }
   return rows.map((row) => {
     const bids = byAuction.get(row.auction_id);
-    return auctionShape(row, bids ? bids.highest : null, bids ? bids.n : 0);
+    const shaped = auctionShape(row, bids ? bids.highest : null, bids ? bids.n : 0);
+    return viewerBuilderId ? { ...shaped, youLead: leaderByAuction.get(row.auction_id) === viewerBuilderId } : shaped;
   });
 }
 

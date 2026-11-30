@@ -134,9 +134,9 @@ export async function handleAdminUsers(request, db) {
       WHERE landlets.owner_builder_id IS NOT NULL GROUP BY landlets.owner_builder_id`).all(),
     db.prepare('SELECT builder_id AS k, sum(amount_cents) AS n FROM higgles_earnings_events GROUP BY builder_id').all(),
     db.prepare('SELECT seller_id AS k, count(*) AS n FROM catalog_templates WHERE delisted_at IS NULL AND seller_id IS NOT NULL GROUP BY seller_id').all(),
-    db.prepare(`SELECT seller_user_id AS k, sum(CASE WHEN refunded_amount_cents >= total_cents THEN 0 ELSE quantity END) AS units, sum(total_cents - refunded_amount_cents) AS gross FROM purchases
+    db.prepare(`SELECT seller_user_id AS k, sum(CASE WHEN refunded_amount_cents >= total_cents THEN 0 ELSE quantity END) AS units, sum(total_cents - refunded_amount_cents + CASE WHEN refunded_amount_cents >= total_cents THEN 0 ELSE shipping_cents END) AS gross FROM purchases
       WHERE seller_user_id IS NOT NULL GROUP BY seller_user_id`).all(),
-    db.prepare(`SELECT buyer_user_id AS k, count(*) AS n, sum(total_cents - refunded_amount_cents) AS spent, max(created_at) AS last_at
+    db.prepare(`SELECT buyer_user_id AS k, count(*) AS n, sum(total_cents - refunded_amount_cents + CASE WHEN refunded_amount_cents >= total_cents THEN 0 ELSE shipping_cents END) AS spent, max(created_at) AS last_at
       FROM purchases WHERE buyer_user_id IS NOT NULL GROUP BY buyer_user_id`).all(),
     db.prepare('SELECT builder_id AS k, count(*) AS n FROM owned_avatars GROUP BY builder_id').all(),
     db.prepare(`SELECT u AS k, count(*) AS n FROM (

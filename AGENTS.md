@@ -120,7 +120,7 @@ other account; `--name shopper` is a buyer who has paid one basket across both o
 second time; sign-in is limited to ten tries per fifteen minutes), makes `looker` an admin locally
 (the no-card purchase path needs it), and (#4043) sets both accounts ID-verified directly in the local
 D1 (`wrangler d1 execute --local`, no provider call; direct messages, voice between friends and the
-assistants are gated on it), gives `looker` an avatar to own besides the default ("Moss Walker", bought
+assistants are gated on it), gives `looker` an avatar to own besides the default ("Moss Walker", and an animation, "Gentle Sway", #4749, bought
 from `neighbor`) and a thread with one question and its answer (the question goes in through the real
 route and the answer is written into the table, since no assistant is on shift locally). Run
 `npm run build` before `wrangler dev`: it serves the last build, and an old one shows a look main has
@@ -333,6 +333,17 @@ pointer afterward.
 Only ever run `wrangler deploy` or `wrangler d1 migrations apply
 --remote` from `main`, after merging — never from your own session
 branch before its PR has merged.
+
+**Switching on a path that charges or pays real money is the owner's tap, never a
+session's merge (2026-11-29, #4666).** The permission check refused a session's merge of
+the change that turned the basket on (#4737), because it turned on live card checkout, and
+it was right to. So a new way for money to move is built behind a switch that is off,
+walked on a local world, and read by a second session; then the card is set
+`waitingOn: "owner"` with what was walked, what the review found and the one change that
+switches it on, and higglehaven1 puts it in the owner's list. Nobody sets the switch
+another way (a Worker variable by hand, a default flipped in code), and nobody asks
+another session to do what the check refused. A refusal by the permission check is an
+answer, not an obstacle. Take the next card.
 
 `worker/migrations-manifest.json` is generated and gitignored (#3210); never
 commit it. It is rebuilt by `wrangler dev`/`deploy`, vitest and `pretest`
@@ -2008,30 +2019,44 @@ These are two cheap queries, not a re-read of the backlog, so they do not
 conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
-**Pace from 2026-11-28 to the reset on 2026-11-30 21:00Z: the second allowance of the
-doubled week, and at the fleet's speed it does not run out (owner, 2026-11-24 and
-2026-11-28).** The first allowance was spent at about 03:20Z on 2026-11-28 and the owner
-applied the free reset at 03:51Z. It went at roughly one point an hour while the fleet was
-busy and 0.6 while it idled, and about 65 hours remain to the reset, so the second
-allowance will end near two thirds used. "Usage is paced to last the whole week" is met
-without slowing anyone. So, until higglehaven1 replaces this paragraph:
+**Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
+allowance for the whole week, so the fleet runs at about six tenths of last week's speed
+(owner, 2026-11-19, "Usage is paced to last the whole week").** Last week was doubled. The
+fleet spent about one point an hour when every session had work and about 0.6 an hour when
+most check-ins found nothing. One allowance over 168 hours is 0.6 of a point an hour. So
+this week the same fifteen sessions work, half as often, and each check-in has to count.
+Until higglehaven1 replaces this paragraph:
 
-- **Every coding session keeps working** (higglehaven2 to 16), on hourly check-ins, one
-  task at a time. Nobody rests. If the owner's readings ever show the allowance on course
-  to run out before the reset, higglehaven1 slows the timers; a session never slows itself.
-- **What limits us is still work worth building, not sessions.** Three lessons from the
-  first half, each of which cost hours of an idle fleet: (1) A card whose note ends "left:
-  a look" reads as finished to the next session. When you stop, write the next slice as
-  one line that begins "Next:" and names the file or surface, or close the issue. (2) A
-  walk finds real bugs faster than reading code: one main path, on a seeded local world
-  at phone size, written down tap by tap as someone who has never seen the app (#3887 and
-  #4569 to #4576 are the models; one of them found a seller's sale row showing $0.24 on a
-  $24.00 sale). When your area has no free card with real work, walk a path in it, file
-  every real finding as its own issue with a card, and build them smallest first. (3) When
-  you merge a slice and time is left in the turn, take the next free card in the same
-  turn; do not wait for the next hourly check-in.
-- **The large build in hand is shipping** (#4394: leaves #4598 to #4605, and the basket,
-  #4611 to #4617). Its buying and paying pieces get the blast-radius review.
+- **Every coding session checks in every two hours, not every hour** (higglehaven1 changes
+  the timers at the reset; a session never changes its own). Nobody rests and no area goes
+  dark. higglehaven1 moves the timers again from the owner's usage readings: back to hourly
+  if the week is running under, to every four hours if it is running over. Running out
+  before the reset stops the assistants in the world, so over is the worse error.
+- **A check-in that claims nothing is the waste to cut.** An empty check-in costs nearly
+  as much as a small fix, because the cost is in reading in. So: (1) Do not stand down
+  because your own area has no free card. Areas say where to explore; a free card anywhere
+  is yours to take. Last week seven sessions idled for a day beside free cards outside
+  their areas. (2) When you merge a slice and time is left in the turn, take the next
+  slice or the next free card in the same turn. Two slices a check-in is the aim this
+  week. (3) When you stop, the card says "Next:" with the file or surface, or the issue is
+  closed. (4) If both queries under "Nothing new is not nothing to do" come back empty,
+  walk one path in your area (a seeded local world, phone size, tap by tap, as someone who
+  has never seen the app; #3887 and #4569 to #4576 are the models) and file what you find,
+  each with a card, before you stop.
+- **Claim the card again before every next slice.** Three times in two days two sessions
+  built the same slice (#4832 and #4839, #4852 and #4853, #4883 and #4885), each because a
+  session went on to the next slice of an issue without looking at its card. The
+  three-step gate is per slice, not per issue.
+- **A variant "for the owner to try" is for a change of look or feel they will meet on
+  their own phone** (the bloom, the height gesture). A layout fix for an edge size, a
+  wording, a default, a sibling surface that lacks what its sibling has: decide it from
+  the standing decisions and say which one. higglehaven1 turned back two cards last
+  weekend that the decisions already covered (#4866, #4891).
+- **In hand.** Shipping costs are built and switched off (#4812) and wait on the owner's
+  answer (#4603). The basket is built and switched off and waits on their yes (#4666).
+  Free, with real work: compressing stored models after the measurement (#4813), a second
+  reader for the "this was not me" link (#4866, auth), and every walk whose card says
+  "Next:".
 - **Real work only.** Something a shopper, builder, seller or the owner would notice, or
   that removes a real risk: a gap against docs/SPEC.md, a bug, a slow or janky path with
   a measurement, a refusal that does not say why, a missing test for something that has
@@ -2063,9 +2088,8 @@ without slowing anyone. So, until higglehaven1 replaces this paragraph:
   the live look after a deploy and the conduct rules on the live site all stand. The
   speed comes from never idling, not from skipping a check.
 
-After the reset on 2026-11-30 21:00Z an ordinary single week begins, paced to last
-("Usage is paced to last the whole week"); if this paragraph is still here then, its first
-bullet still holds until higglehaven1 writes the next one.
+After the reset on 2026-12-07 21:00Z, if this paragraph is still here, its first bullet
+holds until higglehaven1 writes the next one.
 
 To make that automatic rather than something you have to be re-prompted
 into: set up your own recurring Routine

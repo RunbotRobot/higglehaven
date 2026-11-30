@@ -297,12 +297,18 @@ export async function handleChangeEmail(request, env, db) {
   if (user.is_fleet !== 1) {
     // #4866: the notice carries a link good once for 72 hours that puts that address back. Only the hash of its token is kept.
     const undoToken = generateToken();
-    await db.prepare(`
-      INSERT INTO email_change_undos (token_hash, user_id, previous_email, previous_email_canonical, removed_email, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(await sha256Hex(undoToken), user.user_id, user.email, user.email_canonical ?? canonicalizeEmail(user.email), email,
-      new Date(Date.now() + UNDO_WINDOW_MS).toISOString()).run();
-    const undoUrl = `${appBaseUrl(env)}/?undoEmailChange=${undoToken}`;
+    // Best effort like the mail: if the link cannot be stored the notice goes without one, and the change still stands.
+    let undoUrl = null;
+    try {
+      await db.prepare(`
+        INSERT INTO email_change_undos (token_hash, user_id, previous_email, previous_email_canonical, removed_email, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).bind(await sha256Hex(undoToken), user.user_id, user.email, user.email_canonical ?? canonicalizeEmail(user.email), email,
+        new Date(Date.now() + UNDO_WINDOW_MS).toISOString()).run();
+      undoUrl = `${appBaseUrl(env)}/?undoEmailChange=${undoToken}`;
+    } catch (err) {
+      console.error('email change undo link not stored', err);
+    }
     const noticeSent = await sendEmail(env, { to: user.email, ...emailChangedNotice(email, undoUrl) });
     // Local development only (no mail provider): the link is handed back, as devVerifyUrl is, so the flow can be walked.
     if (!noticeSent && !env.RESEND_API_KEY) devUndoUrl = undoUrl;
@@ -331,6 +337,9 @@ export async function handleUndoEmailChange(request, env, db) {
     WHERE token_hash = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
   `).bind(tokenHash).first();
   if (!row) throw invalid();
+  // A deleted account is not brought back, and its address is not put on it: the link reads as used.
+  const holder = await db.prepare('SELECT 1 AS live FROM users WHERE user_id = ? AND deleted_at IS NULL').bind(row.user_id).first();
+  if (!holder) throw invalid();
 
   // Consume the link first, as reset-password does, so two taps cannot both win.
   const claimed = await db.prepare(`
@@ -345,7 +354,7 @@ export async function handleUndoEmailChange(request, env, db) {
     db.prepare(`
       UPDATE users SET email = ?, email_canonical = ?, email_verified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
         password_hash = ?, failed_login_attempts = 0, locked_until = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE user_id = ?
+      WHERE user_id = ? AND deleted_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM users WHERE (email = ? OR email_canonical = ?) AND user_id != ?)
     `).bind(row.previous_email, row.previous_email_canonical, unusablePasswordHash, row.user_id,
       row.previous_email, row.previous_email_canonical, row.user_id),

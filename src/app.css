@@ -857,8 +857,11 @@
          word under it; the picture is the main thing. */
       .bud-icon { display: none; }
       body[data-bud="on"] #account-menu-panel {
-        --stem-x: 88px;
-        --leaf-w: 76px;
+        /* #4877: the leaves' geometry grows with the text size (src/ui/bud.js sets --leaf-scale from the root
+           font size), so a word keeps whole inside its leaf at doubled text and the stem moves in with it. */
+        --stem-x: calc(88px * var(--leaf-scale, 1));
+        --leaf-w: calc(76px * var(--leaf-scale, 1));
+        --pair-w: calc(88px * var(--leaf-scale, 1));
         background: transparent;
         box-shadow: none;
         padding: 0;
@@ -945,14 +948,14 @@
         margin-bottom: -22px;
         animation-delay: calc(var(--delay-open-leaves) + var(--leaf-i, 0) * var(--step-open-leaf));
       }
-      body[data-bud="on"] #account-menu-panel > .bud-pair { width: 88px; gap: 0; }
+      body[data-bud="on"] #account-menu-panel > .bud-pair { width: var(--pair-w); gap: 0; }
       /* #4200: a leaf joins the stem at its tip, not along its side. A right leaf's pointed corner is its upper
          left, which sits on the stem, and it opens down and away to the right; a left leaf is the mirror image
          (the radii are swapped from the side-on leaf of #3761: the pointed corners are now the tip at the stem
          and the one opposite it). The icon and its word stay upright inside. */
       body[data-bud="on"] #account-menu-panel [data-side="right"] { margin-left: var(--stem-x); transform-origin: left top; }
       body[data-bud="on"] #account-menu-panel [data-side="left"] { margin-left: calc(var(--stem-x) - var(--leaf-w)); transform-origin: right top; }
-      body[data-bud="on"] #account-menu-panel > .bud-pair[data-side="left"] { margin-left: calc(var(--stem-x) - 88px); }
+      body[data-bud="on"] #account-menu-panel > .bud-pair[data-side="left"] { margin-left: calc(var(--stem-x) - var(--pair-w)); }
       body[data-bud="on"] #account-menu-panel [data-side="left"],
       body[data-bud="on"] #account-menu-panel [data-side="left"] button { border-radius: var(--radius-leaf); }
       body[data-bud="on"] #account-menu-panel [data-side="right"],
@@ -984,7 +987,8 @@
         font: var(--text-xs)/1.1 var(--font-sans);
         white-space: normal;
         text-align: center;
-        overflow-wrap: anywhere;
+        overflow-wrap: normal; /* #4877: a word is never cut in the middle; the leaf is wide enough for the longest */
+        word-break: keep-all;
       }
       body[data-bud="on"] #account-menu-panel .bud-pair button { flex: 1; min-width: 44px; padding: var(--space-xs); }
       /* #3761: the Person leaf's word is the account's name, which can be long: one line, cut with an
@@ -1144,9 +1148,12 @@
         /* The petal's pointed base starts at the bud's centre and is pushed out to the bud's edge,
            so the ring follows --bud-size and any shape the bud takes, not a fixed circle. */
         left: calc(var(--bud-size) / 2);
-        top: calc(var(--bud-size) / 2 - 22px);
-        width: 84px;
-        height: 44px;
+        top: calc(var(--bud-size) / 2 - 22px * var(--petal-scale, 1));
+        width: calc(84px * var(--petal-scale, 1));
+        height: calc(44px * var(--petal-scale, 1));
+        /* #4877: at larger text the petal grows with it (set on <body> by src/ui/bud.js) and moves out so the
+           three stay apart; at 100% these are the plain 84 x 44 petal on the bud's edge. */
+        --petal-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px);
         padding: 0;
         border: none;
         /* The petal: a point at the bud, widest about two thirds out, a soft tip. The clip also
@@ -1156,10 +1163,12 @@
         color: var(--pill-text);
         font: var(--text-md)/1 var(--font-sans);
         text-align: center;
-        transform-origin: 0 22px;
-        transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2));
+        transform-origin: 0 calc(22px * var(--petal-scale, 1));
+        transform: rotate(var(--petal-turn)) translateX(var(--petal-reach));
         animation: bud-grow var(--motion-open-petals) var(--ease-soft) both; /* a petal travels out from the head, so it takes the plain curve: an overshoot would lift it off the head (#3876) */
       }
+      /* The path is in pixels, so a grown petal is a plain oval (it only grows when the text does). */
+      body[data-petal-large] #bud-modes .mode-nav-btn { clip-path: ellipse(50% 50% at 50% 50%); }
       /* The word stays upright however the petal is turned, and sits where the petal is wide. */
       body[data-bud="on"] #bud-modes .mode-nav-label {
         display: block;
@@ -1176,6 +1185,9 @@
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
       body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: 6; }
+      /* Grown petals are wider across, so the ring opens a little more (the head sits in the corner: 0 to 90 degrees is all it has). */
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: 4; }
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 74; }
       body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 36; animation-delay: 0.03s; }
       body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 66; animation-delay: 0.06s; }
       /* Which stem is open: the petal of the open menu is the lit one. */
@@ -1271,8 +1283,8 @@
       @keyframes bud-pulse { 0%, 100% { box-shadow: var(--shadow-card); } 50% { box-shadow: var(--glow-pulse); } }
       @keyframes bud-unfold { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
       /* The petals grow from the bud's centre: turned out from the base and scaled up. */
-      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } }
-      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
+      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(var(--petal-reach, calc(var(--bud-size) / 2))) scale(1); } }
+      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(var(--petal-reach, calc(var(--bud-size) / 2))) scale(1); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
       @keyframes bud-row-pill-grow { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: none; } }
       @keyframes bud-row-pill-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.3); } }
       @keyframes bud-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -1598,6 +1610,22 @@
         body[data-bud="on"] #account-menu-panel > button,
         body[data-bud="on"] #account-menu-panel > .bud-pair { margin-bottom: -26px; }
         body[data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 92px) + 80px); }
+      }
+      /* #4891: the flower on a screen 360px wide or less, behind ?narrow= (src/ui/narrowFlower.js) until the owner
+         picks one. The row of four icons becomes two by two at the right edge (88px wide, 8 to 96px down), clear of
+         the Shop petal's word, which it covered from x 136 at 320px wide with doubled text. "grid" starts the
+         lándlet plate and compass below it; "leave" takes them out of the corner while the flower is open. */
+      @media (max-width: 360px) {
+        body[data-narrow] #bud-row { display: none; }
+        body[data-narrow][data-bud="on"] #account-menu-panel.expanded ~ #bud-row,
+        body[data-narrow][data-bud="on"][data-bud-ring="staged"] #bud-row,
+        body[data-narrow][data-bud="on"][data-bud-ring="folding"] #bud-row {
+          display: grid;
+          grid-template-columns: repeat(2, 44px);
+          border-radius: var(--radius-leaf);
+        }
+        body[data-narrow="grid"][data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 80px) + 8px); }
+        body[data-narrow="leave"][data-bud="on"] #bud-head-row { display: none; }
       }
       body[data-bud="on"] #account-menu-landlet-info::-webkit-scrollbar { display: none; }
       body[data-bud="on"] #account-menu-landlet-info[data-clipped] {
@@ -4115,7 +4143,7 @@
       #note-modal-others li {
         display: flex;
         gap: var(--space-sm);
-        align-items: baseline;
+        align-items: center;
         justify-content: space-between;
       }
       #note-modal-others .note-other-text {
@@ -4124,6 +4152,9 @@
       }
       #note-modal-others button {
         flex: none;
+        /* #4819: a text link was ~16 px tall; a thumb needs the 44 px target every other button has. */
+        min-height: 44px;
+        min-width: 44px;
         border: none;
         background: none;
         color: var(--pill-text);
@@ -4791,6 +4822,9 @@
         display: flex;
         align-items: center;
         gap: var(--space-xs);
+        /* #4815: at doubled text the title and the Manage / List view switch cannot share a line; the switch
+           drops under the title instead of running out past the leaf's edge and under the close control. */
+        flex-wrap: wrap;
       }
       /* #542: search/filter/sort across a seller's own products. Lives as
          its own row between the upload button and the list so it's always
@@ -4846,6 +4880,7 @@
       #seller-view-toggle {
         display: flex;
         gap: var(--space-xs);
+        flex-shrink: 0;
       }
       /* #3940: a quiet button (DESIGN.md, "Inside a leaf"): 44px to hit, the line at --alpha-line, ink text. */
       .seller-view-btn {
@@ -4856,6 +4891,7 @@
         background: transparent;
         color: var(--ink);
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+        white-space: nowrap;
       }
       .seller-view-btn.active {
         background: var(--brand-green);
@@ -7067,7 +7103,9 @@
         left: 0;
         top: 0;
         z-index: 15;
-        width: min(240px, calc(100vw - 24px));
+        /* #4815: 240px at the default text size, wider as the text grows (up to the screen), so a name stays whole
+           ("Bookshel f" at doubled text). */
+        width: min(15rem, calc(100vw - 24px));
         box-sizing: border-box;
         padding: var(--space-lg) var(--space-2xl) var(--space-2xl);
         border-radius: var(--radius-bloom);

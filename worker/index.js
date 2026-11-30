@@ -3607,6 +3607,10 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     db.prepare(`
       DELETE FROM user_addresses WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
     `).bind(userId, ...guardBinds),
+    // #4866: and any email-change undo links (account deletion is a soft delete, so the foreign key's cascade never fires).
+    db.prepare(`
+      DELETE FROM email_change_undos WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
+    `).bind(userId, ...guardBinds),
     // #4611: and so do the lines of their basket.
     db.prepare(`
       DELETE FROM basket_lines WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}

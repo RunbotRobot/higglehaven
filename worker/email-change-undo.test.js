@@ -167,6 +167,27 @@ describe('the address is not changed again while a link is live', () => {
   });
 });
 
+describe('an account that was deleted', () => {
+  it('loses its links, and a link clicked afterwards reads as used and changes nothing (#4866)', async () => {
+    const account = await accountWithSession('undo-deleted');
+    const { token, newEmail } = await changeAndGetToken(account);
+    // The password is the one the lock does not matter for: deleting an account is not an address change.
+    const deletion = await api('/auth/delete-account', withSession(account.session, { method: 'POST', body: JSON.stringify({ password: PASSWORD }) }));
+    expect(deletion.response.status).toBe(200);
+    const left = await env.DB.prepare('SELECT COUNT(*) AS n FROM email_change_undos WHERE previous_email = ?').bind(account.email).first();
+    expect(left.n).toBe(0);
+
+    const late = await undo(token);
+    expect(late.response.status).toBe(400);
+    expect(late.body.error).toBe('This link has already been used or has expired.');
+    // The old address was not put on the ghost row, so it can be registered again.
+    const row = await env.DB.prepare('SELECT email FROM users WHERE email = ? OR email = ?').bind(account.email, newEmail).first();
+    expect(row).toBeNull();
+    const again = await signup(account.email, PASSWORD, { username: `undo-again-${crypto.randomUUID().slice(0, 6)}` });
+    expect(again.response.status).toBe(201);
+  });
+});
+
 describe('where the table is read', () => {
   it('is read only by the auth routes and the clean-up, so no admin route can show it (the look-only role sees none of it)', () => {
     const sources = import.meta.glob(['./**/*.js', '!./**/*.test.js'], { query: '?raw', import: 'default', eager: true });

@@ -175,7 +175,7 @@ releaseB();
 await bidderPage.waitForFunction(
   () => {
     const rows = [...document.querySelectorAll('.auction-list .auction-row')].map((r) => r.textContent);
-    return rows.some((t) => t.includes('high bid $15.00')) && rows.some((t) => t.includes('high bid $25.00'));
+    return rows.some((t) => /(high bid|your bid leads at) \$15\.00/.test(t)) && rows.some((t) => /(high bid|your bid leads at) \$25\.00/.test(t));
   },
   null,
   { timeout: 30000 },
@@ -187,21 +187,21 @@ await bidderPage.waitForFunction(
 // signal checked below is the *bid* text ("high bid $X" vs "no bids yet,
 // starts at $X"), not a blanket absence of the starting-bid string.
 const rightAfterBidsText = await bidderPage.locator('.auction-list').textContent();
-console.log('both fresh bids visible right after B\'s own (fast) reload (should mention high bid $15.00 and $25.00):', rightAfterBidsText.includes('high bid $15.00') && rightAfterBidsText.includes('high bid $25.00'));
+console.log('both fresh bids visible right after B\'s own (fast) reload (should mention high bid $15.00 and $25.00):', /(high bid|your bid leads at) \$15\.00/.test(rightAfterBidsText) && /(high bid|your bid leads at) \$25\.00/.test(rightAfterBidsText));
 
 // Now wait out A's stale, delayed reload too.
 await bidderPage.waitForTimeout(2200);
 
 const finalText = await bidderPage.locator('.auction-list').textContent();
-console.log('bids still show high bid $15.00 and $25.00 after A\'s stale reload lands (should be true, not reverted to "no bids yet"):', finalText.includes('high bid $15.00') && finalText.includes('high bid $25.00'));
+console.log('bids still show high bid $15.00 and $25.00 after A\'s stale reload lands (should be true, not reverted to "no bids yet"):', /(high bid|your bid leads at) \$15\.00/.test(finalText) && /(high bid|your bid leads at) \$25\.00/.test(finalText));
 console.log('no stale "no bids yet, starts at $20.00" (B\'s pre-bid snapshot) resurfaced:', !finalText.includes('no bids yet, starts at $20.00'));
 
 // Assembled here, after every interaction has happened, rather than at
 // launch time -- #2735: a spread copy taken right after launchPage() would
 // freeze on the still-empty source arrays and never see a real error.
 const errors = [...sellerASession.errors, ...sellerBSession.errors, ...bidderSession.errors];
-const pass = finalText.includes('high bid $15.00') &&
-  finalText.includes('high bid $25.00') &&
+const pass = /(high bid|your bid leads at) \$15\.00/.test(finalText) &&
+  /(high bid|your bid leads at) \$25\.00/.test(finalText) &&
   !finalText.includes('no bids yet, starts at $20.00') &&
   // #4742: the bidder is not the seller, so the unsold outcome is the seller's, never "stays yours".
   finalText.includes('the seller keeps it at $20.00 if unsold') && !finalText.includes('stays yours') &&

@@ -58,9 +58,11 @@ const { templates } = await get(`/catalog?sellerId=${seller.sellerId}&limit=100`
 check((templates ?? []).length === 3, 'looker sells three products');
 check((templates ?? []).filter((t) => t.stockQuantity === 0).length === 1, 'exactly one of them is sold out');
 const { purchases } = await get('/purchases/mine', looker);
-check((purchases ?? []).length === 2, `looker has two orders (${(purchases ?? []).length}): a planter and an avatar`);
+check((purchases ?? []).length === 3, `looker has three orders (${(purchases ?? []).length}): a planter, an avatar and an animation`);
 const { avatars } = await get('/builders/me/avatars', looker);
 check((avatars ?? []).some((a) => /Moss Walker/.test(JSON.stringify(a))), 'looker owns the avatar Moss Walker');
+const { animations } = await get('/builders/me/animations', looker);
+check((animations ?? []).some((a) => /Gentle Sway/.test(JSON.stringify(a))), 'looker owns the animation Gentle Sway (#4749)');
 const thread = await get('/assistant-chat/question', looker);
 check(!thread.error, `looker is ID-verified: the assistant route answers (${thread.error ?? 'ok'})`);
 const state = await get('/assistant-chat/current', looker);

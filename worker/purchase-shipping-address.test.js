@@ -315,19 +315,25 @@ describe('a card purchase charges the destination zone\'s shipping cost only whi
       created = null;
       const started = await buy(instanceId, buyer, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country, ...(country === 'CA' ? { region: 'BC', postalCode: 'V6B 1A1' } : {}) } });
       expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      lastBody = started.body;
       return created;
     };
-    let off; let onUs; let onCa;
+    let off; let onUs; let onCa; let lastBody; let offBody; let onUsBody;
     try {
       off = await charge('US');
+      offBody = lastBody;
       env.SHIPPING_COSTS_ENABLED = 'true';
       onUs = await charge('US');
+      onUsBody = lastBody;
       onCa = await charge('CA');
     } finally {
       delete env.SHIPPING_COSTS_ENABLED;
       globalThis.fetch = originalFetch;
       env.STRIPE_SECRET_KEY = undefined;
     }
+    // The sheet is told the real charge and how much of it is shipping (what Pay and the summary show).
+    expect(offBody).toMatchObject({ chargeCents: 2000, shippingCents: 0 });
+    expect(onUsBody).toMatchObject({ chargeCents: 2500, shippingCents: 500 });
     expect(off.get('amount')).toBe('2000');
     expect(off.get('metadata[shippingCents]')).toBe('0');
     expect(onUs.get('amount')).toBe('2500');

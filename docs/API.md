@@ -9,8 +9,11 @@ further `PATCH`/`PUT`/`DELETE`, and cannot be purchased (`400`, "This product
 is no longer for sale"); `GET /api/catalog/:templateId` still returns it so
 owners' lookups keep working. A template nobody owns is hard-deleted as
 before. The placed-instance, saved-layout, version-history, backup-chain and
-archived-version `409`s above apply either way. `DELETE /api/catalog/batch`
-does the same per id.
+archived-version `409`s above apply only to a template that would really be
+deleted (#4887): a template that anyone owns or has bought is delisted even
+while it is still placed on a builder's lándlet or held by a snapshot, since
+delisting changes no row that anything points at (the placement stays, and the
+builder sees it as a ghost). `DELETE /api/catalog/batch` does the same per id.
 
 # higglehaven backend API
 
@@ -966,7 +969,7 @@ first.
 ```
 
 No session is needed (the token is the proof); the page asks in an in-app dialog first and then posts, so a mail scanner
-opening the link does nothing. `change-email` writes one `email_change_undos` row (migration 0260, only the sha256 of the
+opening the link does nothing. `change-email` writes one `email_change_undos` row (migration 0261, only the sha256 of the
 token) and puts the link, good once for 72 hours (`UNDO_WINDOW_MS`), in that notice; none for a fleet account. On success
 (`200 { undone: true }`): the previous address is the account's again with `email_verified_at` set (the link came from that
 mailbox), the password becomes one nobody holds (the account is reachable only through the reset link below), every session
@@ -8400,6 +8403,12 @@ and resolves every due auction first (see "Deliberate scope boundary"
 above), so an expired-but-not-yet-resolved auction never appears in an
 `active` listing.
 
+**`youLead` (#4897).** For a signed-in caller each auction in the list also carries
+`youLead: boolean`, true only when the caller's own bid is the leading one (the highest
+amount, the earliest among equal ones, the order resolution uses). It says nothing about who
+else leads, and a caller with no session gets no `youLead` field at all. The Build settings
+row reads "your bid leads at $X" for it. The single-auction read does not carry it.
+
 ### `GET /api/auctions/:auctionId`
 
 A single auction, resolving it first if it's due. `404` if it doesn't
@@ -9310,6 +9319,11 @@ itself doesn't exist.
   entry and compacts every later entry's `position` down by one, so the
   chain stays contiguous (the next `POST`'s own tail position is a plain
   count of the chain, not a max).
+
+A product that anyone has bought (an owned avatar or animation, or any order) is delisted, not deleted, when its seller
+removes it (#3279, #3776), so the delete-time reference checks below (placed instances, saved layouts, version history,
+backups) do not apply to it: being still placed on a builder's lándlet, which is how it was bought, does not stop its seller
+removing it (#4887). A product nobody has bought is still refused with the reason when something references it.
 
 A catalog template still referenced by any `placed_instance_backups` row
 cannot be deleted (`409`, same `assertCatalogTemplatesDeletable` guard
@@ -12940,7 +12954,12 @@ stay off until the basket is done.
 times it; the "each additional item" amount in #4604's design has no stored field yet). `GET /api/basket/quote` takes an
 optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
 `combinedShippingCents`; with the switch off or no country the shipping stays 0. The basket's charge, its order snapshot
-and the per-seller transfers do not carry shipping yet (slice 3d-2), so the switch stays off.
+and the per-seller transfers carry it from slice 3d-2: with the switch on, `POST /api/basket/checkout` adds each line's zone
+cost (per item, by the address that line is sent to; none for a digital good) to the charge, stores it on
+`basket_order_lines.shipping_cents` (migration 0260) and on the line's purchase row, pays each seller their goods less
+the commission plus the shipping, refunds a line's shipping with its goods (`refundLineWhole` and the one-line refund), and
+shows `Shipping: $x` on the receipt. With this slice every charge path carries shipping; the display (slice 4) is what
+is left before the switch can be turned on, which stays the owner's call (#4603).
 
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that
