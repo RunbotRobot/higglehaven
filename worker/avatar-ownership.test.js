@@ -704,6 +704,36 @@ describe('Deleting an owned/equipped avatar template delists it (#3279)', () => 
     expect(edit.response.status).toBe(404);
   });
 
+  // #4887 (found walking #4749): buyers buy from a placed listing, so a bought product is nearly always still placed on a
+  // builder's lándlet, which its seller cannot change. That used to refuse the removal ("remove every placed instance of it
+  // first"); delisting touches no row anything points at, so it goes through, and a never-bought one stays refused.
+  it('delists an owned avatar that is still placed on a builder\'s lándlet, and still refuses a placed one nobody owns', async () => {
+    await createGreenbeltLandlet('avatar-delist-placed-landlet');
+    const host = await signupBuilder('avatar-delist-placed-host');
+    await claim('avatar-delist-placed-landlet', host);
+    await createAvatarTemplate('avatar-delist-placed-owned');
+    await createAvatarTemplate('avatar-delist-placed-unowned');
+    for (const templateId of ['avatar-delist-placed-owned', 'avatar-delist-placed-unowned']) {
+      const placed = await api('/instances', host.session({ method: 'POST', body: JSON.stringify({
+        instanceId: `${templateId}-inst`, landletId: 'avatar-delist-placed-landlet', templateId, x: 1, y: 1, z: 0,
+      }) }));
+      expect(placed.response.status, JSON.stringify(placed.body)).toBe(201);
+    }
+    const owner = await signupBuilder('avatar-delist-placed-owner');
+    await ownAvatar(owner, 'avatar-delist-placed-owned');
+
+    const delisted = await api('/catalog/avatar-delist-placed-owned', { method: 'DELETE' });
+    expect(delisted.response.status, JSON.stringify(delisted.body)).toBe(200);
+    expect(delisted.body).toEqual({ deleted: true, delisted: true });
+    const stillThere = await env.DB.prepare('SELECT delisted_at FROM catalog_templates WHERE template_id = ?').bind('avatar-delist-placed-owned').first();
+    expect(stillThere.delisted_at).toBeTruthy();
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM placed_instances WHERE template_id = ?').bind('avatar-delist-placed-owned').first()).n).toBe(1);
+
+    const refused = await api('/catalog/avatar-delist-placed-unowned', { method: 'DELETE' });
+    expect(refused.response.status).toBe(409);
+    expect(refused.body.error).toMatch(/still placed on a lándlet/);
+  });
+
   it('still hard-deletes an avatar nobody owns', async () => {
     await createAvatarTemplate('avatar-unowned-delete-template');
     const deleted = await api('/catalog/avatar-unowned-delete-template', { method: 'DELETE' });

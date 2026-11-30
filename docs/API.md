@@ -9286,6 +9286,11 @@ itself doesn't exist.
   chain stays contiguous (the next `POST`'s own tail position is a plain
   count of the chain, not a max).
 
+A product that anyone has bought (an owned avatar or animation, or any order) is delisted, not deleted, when its seller
+removes it (#3279, #3776), so the delete-time reference checks below (placed instances, saved layouts, version history,
+backups) do not apply to it: being still placed on a builder's lándlet, which is how it was bought, does not stop its seller
+removing it (#4887). A product nobody has bought is still refused with the reason when something references it.
+
 A catalog template still referenced by any `placed_instance_backups` row
 cannot be deleted (`409`, same `assertCatalogTemplatesDeletable` guard
 `saved_layout_instances`/`version_instances`/`placed_instances` already
