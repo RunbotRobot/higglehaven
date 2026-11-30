@@ -149,6 +149,8 @@ describe('Friendships key on the account (#3145)', () => {
       method: 'POST', body: JSON.stringify({ recipientBuilderId: alice.builderId }),
     }));
     expect(self.response.status).toBe(400);
+    // #4919: the refusal reads as a sentence to a person, never field names.
+    expect(self.body.error).toBe("You can't send a friend request to yourself.");
     const unknown = await api('/friendships', alice.session({
       method: 'POST', body: JSON.stringify({ recipientBuilderId: 'builder-does-not-exist' }),
     }));
@@ -163,6 +165,7 @@ describe('Friendships key on the account (#3145)', () => {
       method: 'POST', body: JSON.stringify({ recipientBuilderId: bob.builderId }),
     }));
     expect(again.response.status).toBe(409);
+    expect(again.body.error).toBe('You already have a friend request or friendship with this person.');
     const reverse = await api('/friendships', bob.session({
       method: 'POST', body: JSON.stringify({ recipientBuilderId: alice.builderId }),
     }));

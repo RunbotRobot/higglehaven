@@ -119,12 +119,12 @@ const noteFades = await page.waitForFunction(() => !document.getElementById('con
 const sentBody = sent[0];
 
 // A refusal stays in the confirmation, in the server's own words, until dismissed.
-refuseWith = 'A friendship or pending request already exists between these builders';
+refuseWith = 'You already have a friend request or friendship with this person.';
 await page.evaluate((id) => window.__testTapPersonByBuilderId(id), FAKE_ID);
 await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
 await page.click('#confirm-modal-confirm-btn');
 await page.waitForFunction(
-  () => document.getElementById('confirm-modal-status').textContent.includes('already exists'),
+  () => document.getElementById('confirm-modal-status').textContent.includes('already have'),
   null, { timeout: 5000 },
 );
 const refusalShownInPlace = await confirmVisible();
@@ -143,6 +143,6 @@ const pass = drawn && assistantRefused === false && opened === true
   && /Offer friendship/.test(title) && confirmLabel === 'Send request' && cancelLabel === 'Not now' && focusOnSafeChoice
   && sentAfterDismiss === 0
   && sentBody?.recipientBuilderId === FAKE_ID && /request sent/i.test(noteText) && noteFades
-  && sent.length === 2 && refusalShownInPlace && refusalText.includes('already exists')
+  && sent.length === 2 && refusalShownInPlace && refusalText.includes('already have')
   && nativeDialogs === 0 && unexpectedErrors.length === 0;
 await finish(browser, { pass, label: 'tapping a person in Shop offers friendship in one in-app confirmation (#3555)', errors: unexpectedErrors });
