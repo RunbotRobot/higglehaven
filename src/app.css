@@ -4798,6 +4798,9 @@
         display: flex;
         align-items: center;
         gap: var(--space-xs);
+        /* #4815: at doubled text the title and the Manage / List view switch cannot share a line; the switch
+           drops under the title instead of running out past the leaf's edge and under the close control. */
+        flex-wrap: wrap;
       }
       /* #542: search/filter/sort across a seller's own products. Lives as
          its own row between the upload button and the list so it's always
@@ -4853,6 +4856,7 @@
       #seller-view-toggle {
         display: flex;
         gap: var(--space-xs);
+        flex-shrink: 0;
       }
       /* #3940: a quiet button (DESIGN.md, "Inside a leaf"): 44px to hit, the line at --alpha-line, ink text. */
       .seller-view-btn {
@@ -4863,6 +4867,7 @@
         background: transparent;
         color: var(--ink);
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+        white-space: nowrap;
       }
       .seller-view-btn.active {
         background: var(--brand-green);
