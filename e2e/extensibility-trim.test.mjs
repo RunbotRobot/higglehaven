@@ -79,6 +79,13 @@ console.log('Y trim field active (should be false, not declared extensible):', y
 const trimAriaPressed = await page.locator('#mode-trim').getAttribute('aria-pressed');
 console.log('Trim button aria-pressed after selecting it (should be "true"):', trimAriaPressed);
 
+// #3545: a typed length below the seller's 0.2 m floor is held at the floor and says so (the floor is not on screen).
+await page.fill('.trim-axis-field[data-trim-axis="x"] .trim-length-input', '0.05');
+await page.locator('.trim-axis-field[data-trim-axis="x"] .trim-length-input').dispatchEvent('change');
+await page.waitForTimeout(800);
+const limitNote = await page.locator('#selection-action-status-text').textContent();
+console.log('floor note after typing 0.05 (should name 0.20m):', limitNote);
+
 // Crop it down to 0.5m via the text field (not the drag handle — simpler
 // and just as real a write path, see docs/API.md's "Dragging the Trim
 // gizmo" for the handle itself).
@@ -107,6 +114,7 @@ console.log('persisted X length after reload (should be 0.50):', xAfterReload);
 const pass = saveStatus.includes('Saved') && productInfo.includes(PRODUCT_NAME) &&
   xActive === true && yActive === false &&
   trimAriaPressed === 'true' &&
+  limitNote === "That's as short as this can be cut: 0.20m." &&
   reselected && Math.abs(Number(xAfterReload) - 0.5) < 0.01 &&
   errors.length === 0;
 await finish(browser, { pass, label: 'extensibility + Trim crop persists across reload', errors });

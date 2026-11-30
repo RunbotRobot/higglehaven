@@ -1252,6 +1252,15 @@ function queueTrimEdit(task) {
   return run;
 }
 
+// #3545 (the rule of #3372: a gesture that is stopped at a limit says so, once, for a limit that is not on screen): a cut
+// that was held at its floor or at the product's full length says which, in the person's own units. The floor is a
+// number the seller chose, so nothing on screen shows it; a field that quietly rewrote 0.30 to 0.50 was left unexplained.
+function noteTrimLimit(requestedLength, minLength, maxLength) {
+  const tolerance = 1e-6;
+  if (requestedLength < minLength - tolerance) showSelectionActionStatus(`That's as short as this can be cut: ${formatLength(minLength)}.`);
+  else if (requestedLength > maxLength + tolerance) showSelectionActionStatus(`That's its full length: ${formatLength(maxLength)}.`);
+}
+
 // Converts the gizmo's live (still-unclamped, still just a raw multiplier
 // of trimStartLength) scale factor into the actual crop length it
 // represents right now. Dividing out trimStartScale cancels any
@@ -1414,6 +1423,14 @@ trimControls.addEventListener('dragging-changed', (event) => {
   }
   if (!trimAxis) return; // an invalid grab (see above) never hid the object or started a preview to undo
   const clampedLength = currentDragCropLength(object);
+  {
+    const releasedTemplate = object.userData.template;
+    noteTrimLimit(
+      trimStartLength * (object.scale[trimAxis] / trimStartScale),
+      extensibleAxes(releasedTemplate)[trimAxis].minM,
+      releasedTemplate.dimensions[AXIS_DIMENSION_KEY[trimAxis]],
+    );
+  }
   const axis = trimAxis;
   const instanceId = object.userData.instanceId;
   clearTrimPreview(object);
@@ -3799,6 +3816,7 @@ for (const field of trimAxisFieldEls) {
     const requestedLength = fromDisplayLength(requestedDisplayLength);
     const clampedRealLength = THREE.MathUtils.clamp(requestedLength, extensible.minM * scale, maxLength * scale);
     const clampedLength = clampedRealLength / scale;
+    noteTrimLimit(requestedLength, extensible.minM * scale, maxLength * scale);
     const instanceId = mesh.userData.instanceId;
     // #402's shared-gate fix for this exact race (a drag-start pushUndoSnapshot()
     // capturing productMeshes while another mutation is still mid-flight
