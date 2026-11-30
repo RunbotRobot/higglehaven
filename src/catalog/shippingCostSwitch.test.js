@@ -6,7 +6,7 @@ describe('shippingCostDisplayFromSearch (#4812)', () => {
     expect(shippingCostDisplayFromSearch('')).toBeNull();
     expect(shippingCostDisplayFromSearch('?shipcost=1')).toBeNull();
     expect(shippingCostDisplayFromSearch('?shipcost=included')).toBe('included');
-    expect(shippingCostDisplayFromSearch('?shipcost=separate')).toBe('separate');
+    expect(shippingCostDisplayFromSearch('?shipcost=separate')).toBeNull(); // the separate line was not chosen (#4603)
   });
 });
 
