@@ -358,7 +358,10 @@ let emptyPoint = null;
 for (const [x, y] of candidates) {
   const rect = await cardRect();
   const nearProduct = [aPoint, bPoint].some((p) => p && Math.hypot(p.x - x, p.y - y) < 120);
-  if (!nearProduct && !(rect && inside(rect, { x, y }))) { emptyPoint = { x, y }; break; }
+  // #4693: the tap only folds the card when it lands on the world itself. A note, hint or pill drawn over the point
+  // (CI caught one over 47,186) takes the click instead, so the point has to be one where the canvas is what is there.
+  const onWorld = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName === 'CANVAS', [x, y]);
+  if (onWorld && !nearProduct && !(rect && inside(rect, { x, y }))) { emptyPoint = { x, y }; break; }
 }
 check(emptyPoint !== null, 'there is an empty patch of world to tap');
 if (emptyPoint) {
