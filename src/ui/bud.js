@@ -755,6 +755,9 @@ if (typeof document !== 'undefined') {
   if (!learned()) document.body.setAttribute('data-bud-new', '');
   toggle()?.setAttribute('aria-controls', 'account-menu-panel');
   toggle()?.addEventListener('click', (event) => {
+    // #4923: a leaf and the open flower are never on screen together (openLeaf folds the flower), so opening the flower
+    // while a leaf is up folds the leaf first; it was left open, and the leaves showed faintly through its sheet.
+    if (leafEl && !panel()?.classList.contains('expanded')) closeLeaf();
     if (panel()?.classList.contains('expanded')) markLearned();
     // #3762: the first time the bud is opened ever, the "?" leaf pulses so a newcomer sees where the
     // instructions are (the bud's own "Menu" word has gone while it is open). It stops when "?" is
