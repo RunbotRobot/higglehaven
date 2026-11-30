@@ -48,7 +48,18 @@ await page.evaluate(([x, y]) => {
   window.__testTeleportShopAvatar(x, y, 0);
   window.__testForceShopProximityCheck();
 }, [landlet.center.x, landlet.center.y]);
-await page.waitForFunction(() => window.__testActiveCreditOrbIds().length === 3, null, { timeout: 15000 });
+// A flaky attempt 1 here (a 15 s timeout on a loaded runner, nothing in the log saying why) is read from this: how many
+// orbs were active, whether the avatar was over the lándlet, and what the orb route answered.
+try {
+  await page.waitForFunction(() => window.__testActiveCreditOrbIds().length === 3, null, { timeout: 15000 });
+} catch (err) {
+  const state = await page.evaluate(async (landletId) => {
+    const orbs = await fetch(`/api/credit-orbs?landletId=${encodeURIComponent(landletId)}`).then(async (r) => ({ status: r.status, body: await r.text() })).catch((e) => ({ error: String(e) }));
+    return { activeOrbIds: window.__testActiveCreditOrbIds(), fade: window.__testCreditOrbFadeStats?.(), orbs };
+  }, LANDLET_ID).catch((e) => ({ readFailed: String(e) }));
+  console.log('FAIL detail: the three orbs did not become active in 15 s:', JSON.stringify(state).slice(0, 600));
+  throw err;
+}
 await page.waitForTimeout(2500);
 const seen = await page.evaluate(() => window.__orbFadeSeen);
 const settled = await page.evaluate(() => window.__testCreditOrbFadeStats());
