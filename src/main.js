@@ -308,7 +308,7 @@ import { showAssistantTapRing } from './shop/assistantTapRing.js';
 // (#2565) -- spawnConfettiBurst is still pending its own future extraction.
 import {
   shopSigns, shopCalendars, shopReviews,
-  nearestActiveSign, nearestActiveCalendar,
+  nearestActiveSign, nearestActiveCalendar, calendarIsOwnedByViewer,
   shopTappedProduct, setShopTappedProduct,
   rebuildSignSprites, rebuildCalendarSprites,
   findTappedShopProductFromHit,
@@ -1923,6 +1923,29 @@ shopSignHintEl.addEventListener('click', async () => {
 shopCalendarHintEl.addEventListener('click', async () => {
   const calendar = nearestActiveCalendar;
   if (!calendar) return;
+  // #4907: only the lándlet's own builder can post here (the server refuses anyone else), so anyone else gets the list of
+  // events to read and Report, with no form to fill in and be refused.
+  if (!calendarIsOwnedByViewer(calendar)) {
+    shopCalendarHintEl.disabled = true;
+    try {
+      await openTextNoteModal({
+        title: 'Events on this calendar',
+        readOnly: true,
+        readOnlyEmptyText: 'No events on this calendar yet.',
+        returnFocusEl: shopCalendarHintEl,
+        othersLabel: 'Events on this calendar',
+        reportNoun: 'event',
+        others: calendar.events
+          .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
+          .slice(-5)
+          .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
+        onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
+      });
+    } finally {
+      shopCalendarHintEl.disabled = false;
+    }
+    return;
+  }
   // Unlike signs (a real logged-in shopper, since #1830), docs/SPEC.md §6
   // calls calendar events "builder-authored" — the server derives
   // authorLabel from a real logged-in builder and rejects anyone but the
