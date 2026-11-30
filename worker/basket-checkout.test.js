@@ -226,6 +226,28 @@ describe('paying a basket (#4614)', () => {
     } finally { delete env.SHIPPING_COSTS_ENABLED; stripe.restore(); }
   });
 
+  it('charges nothing and says why when the address is somewhere one line\'s seller does not send to (#4672)', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { buyer } = await world('excl');
+    // The second product is sent to the United States only; the first goes everywhere.
+    await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?')
+      .bind(JSON.stringify({ shippingZones: ['us'] }), 'bkco-t1-excl').run();
+    const stripe = mockStripe();
+    try {
+      const canada = { ...TEST_SHIPPING_ADDRESS, country: 'CA', region: 'BC', postalCode: 'V6B 1A1' };
+      const refused = await checkout(buyer, { shippingAddress: canada });
+      expect(refused.response.status, JSON.stringify(refused.body)).toBe(409);
+      expect(refused.body.code).toBe('not_shippable_there');
+      // Names the product it is about (the basket holds two), says where it does go, and that nothing was charged.
+      expect(refused.body.error).toBe('"Thing 1 excl" ships to United States only, so it cannot be sent to that country. You were not charged.');
+      expect(stripe.calls.filter((c) => c.path === 'payment_intents')).toHaveLength(0);
+      expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM basket_orders WHERE user_id = (SELECT user_id FROM users WHERE username = ?)').bind('bkco-buyer-excl').first()).n).toBe(0);
+      // The same basket to an address inside the zones is accepted.
+      const accepted = await checkout(buyer, { shippingAddress: TEST_SHIPPING_ADDRESS });
+      expect(accepted.response.status, JSON.stringify(accepted.body)).toBe(200);
+    } finally { stripe.restore(); }
+  });
+
   it('pays the other sellers, finishes the order and then reports it when one seller\'s Transfer fails (#4703)', async () => {
     env.BASKET_CHECKOUT_ENABLED = 'true';
     const { buyer, sellers } = await world('stuck');
