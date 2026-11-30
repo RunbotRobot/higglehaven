@@ -199,7 +199,7 @@ function closeCheckoutModal() {
 // shown, so a caller's own `finally` (e.g. re-enabling the button that
 // opened this) covers the whole checkout, not just the initial setup.
 // `totalCents` is what Pay charges; `shippingCents` (0 unless the server charged shipping, #4812) is the part of it that is
-// shipping, so the sheet can say so in whichever of the two ways is on (src/shop/shippingDisplay.js).
+// shipping, so the sheet can show the one price that includes it (src/shop/shippingDisplay.js).
 function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { name, totalCents, shippingCents = 0 }) {
   return new Promise((resolve, reject) => {
     const summary = checkoutSummaryLines({ name, goodsCents: totalCents - shippingCents, shippingCents }, formatPriceCents);
