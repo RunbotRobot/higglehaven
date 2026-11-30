@@ -1161,7 +1161,7 @@
         font: var(--text-md)/1 var(--font-sans);
         text-align: center;
         transform-origin: 0 22px;
-        transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2));
+        transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(var(--leaf-scale, 1));
         animation: bud-grow var(--motion-open-petals) var(--ease-soft) both; /* a petal travels out from the head, so it takes the plain curve: an overshoot would lift it off the head (#3876) */
       }
       /* The word stays upright however the petal is turned, and sits where the petal is wide. */
@@ -1175,7 +1175,9 @@
         flex-direction: column;
         align-items: center;
         gap: 1px;
-        font: var(--text-xs)/1 var(--font-sans);
+        /* #4877: the petal grows by --leaf-scale (the text size) as a whole, so its word is set at the
+           unscaled size and the petal's own scale makes it the size the person asked for. */
+        font: calc(var(--text-xs) / var(--leaf-scale, 1))/1 var(--font-sans);
       }
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
@@ -1275,8 +1277,8 @@
       @keyframes bud-pulse { 0%, 100% { box-shadow: var(--shadow-card); } 50% { box-shadow: var(--glow-pulse); } }
       @keyframes bud-unfold { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
       /* The petals grow from the bud's centre: turned out from the base and scaled up. */
-      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } }
-      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
+      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(var(--leaf-scale, 1)); } }
+      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(var(--leaf-scale, 1)); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
       @keyframes bud-row-pill-grow { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: none; } }
       @keyframes bud-row-pill-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.3); } }
       @keyframes bud-fade { from { opacity: 0; } to { opacity: 1; } }
