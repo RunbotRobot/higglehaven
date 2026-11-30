@@ -199,7 +199,9 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
   }
   const mine = await ensureProducts(looker, [
     { name: 'Oak Bookshelf', model: 'bookshelf.glb', category: 'furniture', subcategory: 'storage', color: '#654321', dimensions: { width: 0.9, depth: 0.3, height: 1.8 }, priceCents: 15900 },
-    { name: 'Garden Bench', model: 'bench.glb', category: 'furniture', subcategory: 'seating', color: '#8b5a2b', dimensions: { width: 1.5, depth: 0.5, height: 0.8 }, priceCents: 8900 },
+    // #3545: the bench can be cut to length along its width (down to half a metre), so Build's crop handle and the card's
+    // length field can be walked on a placed one; every other seeded product is a plain, uncuttable item.
+    { name: 'Garden Bench', model: 'bench.glb', category: 'furniture', subcategory: 'seating', color: '#8b5a2b', dimensions: { width: 1.5, depth: 0.5, height: 0.8 }, priceCents: 8900, metadata: { extensible: { x: { minM: 0.5 } } } },
     { name: 'Warm Glow Floor Lamp', model: 'lamp.glb', category: 'lighting', color: '#f4d03f', dimensions: { width: 0.4, depth: 0.4, height: 1.6 }, priceCents: 6500, stockQuantity: 0 },
   ]);
   const theirs = await ensureProducts(neighbor, [
