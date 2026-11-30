@@ -62,10 +62,41 @@ const calendarWords = await page.evaluate(() => [
   document.querySelector('#note-modal-others button').getAttribute('aria-label'),
 ]);
 await page.click('#note-modal-cancel-btn');
+// #4907: someone who cannot post here (a visitor to another builder's calendar) gets the list to read and Report, with no
+// field to write in and nothing to post; an empty list says so; and the next ordinary opening has its field back.
+const readOnlyState = async () => page.evaluate(() => ({
+  title: document.getElementById('note-modal-title').textContent,
+  fieldShown: document.getElementById('note-modal-text-label').offsetParent !== null,
+  postShown: document.getElementById('note-modal-save-btn').offsetParent !== null,
+  cancelLabel: document.getElementById('note-modal-cancel-btn').textContent,
+  list: [...document.querySelectorAll('#note-modal-others li')].map((li) => li.textContent),
+  focusedId: document.activeElement?.id,
+}));
+await page.evaluate(() => {
+  window.__openTextNoteModal({
+    title: 'Events on this calendar', readOnly: true, readOnlyEmptyText: 'No events on this calendar yet.',
+    others: [{ postId: 'e1', label: 'Fern', text: 'Market' }], onReport: async () => {},
+  });
+});
+await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
+const readOnlyWithEvents = await readOnlyState();
+await page.click('#note-modal-cancel-btn');
+await page.evaluate(() => { window.__openTextNoteModal({ title: 'Events on this calendar', readOnly: true, readOnlyEmptyText: 'No events on this calendar yet.', others: [], onReport: async () => {} }); });
+await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
+const readOnlyEmpty = await readOnlyState();
+await page.click('#note-modal-cancel-btn');
+await page.evaluate(() => { window.__openTextNoteModal({ title: 'Add an event', onSubmit: async () => {} }); });
+await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
+const afterReadOnly = await readOnlyState();
+await page.click('#note-modal-cancel-btn');
+const readOnlyOk = !readOnlyWithEvents.fieldShown && !readOnlyWithEvents.postShown && readOnlyWithEvents.cancelLabel === 'Close'
+  && readOnlyWithEvents.list.length === 1 && readOnlyWithEvents.list[0].startsWith('Fern: Market') && readOnlyWithEvents.focusedId === 'note-modal-close-btn'
+  && readOnlyEmpty.list.length === 1 && readOnlyEmpty.list[0] === 'No events on this calendar yet.'
+  && afterReadOnly.fieldShown && afterReadOnly.postShown && afterReadOnly.cancelLabel === 'Cancel' && afterReadOnly.list.length === 0;
 await page.evaluate(() => { window.__openTextNoteModal({ title: 'Leave a note on this sign', onSubmit: async () => {} }); });
 await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
 const hiddenWithout = await page.$eval('#note-modal-others', (el) => el.hidden);
-console.log({ reasonForP1, calendarWords, shown, retryEnabled, labels, hiddenWithout });
-const pass = calendarWords[0] === 'Other events on this calendar' && calendarWords[1] === 'Report the event by Fern' && shown.length === 2 && reportTargetBox.height >= 44 && reportTargetBox.width >= 44 && shown[0].startsWith('Fern: Hello there') && retryEnabled && reasonForP1 === 'Spam' &&
+console.log({ readOnlyOk, readOnlyWithEvents, readOnlyEmpty, afterReadOnly, reasonForP1, calendarWords, shown, retryEnabled, labels, hiddenWithout });
+const pass = readOnlyOk && calendarWords[0] === 'Other events on this calendar' && calendarWords[1] === 'Report the event by Fern' && shown.length === 2 && reportTargetBox.height >= 44 && reportTargetBox.width >= 44 && shown[0].startsWith('Fern: Hello there') && retryEnabled && reasonForP1 === 'Spam' &&
   labels.every((l) => l === 'Reported:true') && hiddenWithout && errors.length === 0;
 await finish(browser, { pass, label: '#4722: other notes on a sign can be reported from the note modal', errors });

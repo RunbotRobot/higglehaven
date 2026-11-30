@@ -4093,6 +4093,7 @@
         font-size: var(--text-sm);
         color: rgb(var(--ink-rgb) / 0.85);
       }
+      #note-modal-text-label[hidden],
       #note-modal-schedule-label[hidden] {
         display: none;
       }
