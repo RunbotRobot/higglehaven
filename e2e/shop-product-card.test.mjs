@@ -128,6 +128,12 @@ const cardRect = () => page.evaluate(() => {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, side: el.dataset.side, edge: el.dataset.edge, state: el.dataset.state };
 });
 const cardOpen = async () => (await cardRect()) !== null;
+// #4693: a fold is checked by waiting for it (up to 4 s), not by sleeping a fixed 300 to 400 ms first, which a loaded CI
+// runner's frame rate could outrun (the card folding away failed attempt 1 and passed on retry).
+const waitFolded = () => page.waitForFunction(() => {
+  const el = document.getElementById('product-card');
+  return !el || el.hidden;
+}, null, { timeout: 4000 }).catch(() => {});
 const inside = (rect, p) => p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom;
 
 // Stand where the camera looks at both products, so real taps can reach them.
@@ -295,7 +301,7 @@ check(await cardOpen(), 'closing the refusal leaves the card open');
 
 // Escape folds the card (and the tapped product's highlight goes with it).
 await page.keyboard.press('Escape');
-await page.waitForTimeout(300);
+await waitFolded();
 check(!(await cardOpen()), 'Escape folds the card away');
 check(await page.evaluate(() => window.__testShopTappedInstanceId()) === null, 'the tapped product is forgotten too');
 
@@ -352,13 +358,22 @@ let emptyPoint = null;
 for (const [x, y] of candidates) {
   const rect = await cardRect();
   const nearProduct = [aPoint, bPoint].some((p) => p && Math.hypot(p.x - x, p.y - y) < 120);
-  if (!nearProduct && !(rect && inside(rect, { x, y }))) { emptyPoint = { x, y }; break; }
+  // #4693: the tap only folds the card when it lands on the world itself. A note, hint or pill drawn over the point
+  // (CI caught one over 47,186) takes the click instead, so the point has to be one where the canvas is what is there.
+  const onWorld = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName === 'CANVAS', [x, y]);
+  if (onWorld && !nearProduct && !(rect && inside(rect, { x, y }))) { emptyPoint = { x, y }; break; }
 }
 check(emptyPoint !== null, 'there is an empty patch of world to tap');
 if (emptyPoint) {
   await page.mouse.click(emptyPoint.x, emptyPoint.y);
-  await page.waitForTimeout(400);
-  check(!(await cardOpen()), 'tapping the world folds the card away');
+  await waitFolded();
+  // #4693: say where the tap went and what is open if it fails, so a failure can be read.
+  const afterTap = await page.evaluate(() => ({
+    name: document.getElementById('product-card-name')?.textContent?.trim() || null,
+    hidden: document.getElementById('product-card')?.hidden,
+    tapped: window.__testShopTappedInstanceId?.() ?? null,
+  }));
+  check(!(await cardOpen()), `tapping the world folds the card away (tap ${Math.round(emptyPoint.x)},${Math.round(emptyPoint.y)}; products ${JSON.stringify([aPoint, bPoint])}; after ${JSON.stringify(afterTap)})`);
 }
 
 // #3824: without touching the world. N opens the card of the nearest product, N again the next
@@ -387,7 +402,7 @@ await page.keyboard.press('Shift+KeyN');
 await page.waitForTimeout(300);
 check((await nameNow()) === secondByKey, 'Shift+N steps back');
 await page.keyboard.press('Escape');
-await page.waitForTimeout(300);
+await waitFolded();
 check(!(await cardOpen()), 'Escape folds the card opened by key');
 check(!(await focusInCard()), 'and focus is no longer inside it');
 
