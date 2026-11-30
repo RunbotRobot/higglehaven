@@ -12943,30 +12943,29 @@ nothing a shopper pays or sees changes yet; `shippingCostCents(metadata, country
 the one reader. The seller's fields, the quote and the charge taking a destination, and the two displays (Included and
 Separate, behind one switch that is off) follow in later pieces.
 
-**Charging it (#4812, slice 3b).** With the server switch `SHIPPING_COSTS_ENABLED=true` (off by default; a stored cost is
-never charged while it is off), a single card purchase charges `chargeCents` = goods + the cost for the shipping
-address's country zone. `purchases.total_cents` stays the goods alone (commission, builder share, caps and reputation
-read it unchanged); `purchases.shipping_cents` (migration 0259, default 0) holds the shipping, the PaymentIntent
-metadata carries `shippingCents`, the platform's application fee is on the goods only so the seller's transfer carries
-the shipping whole, and `/purchases/mine` returns `shippingCents`. Refunds (slice 3c): `refundAmountCents(total,
-shipping)` is 99% of the goods plus all of the shipping, used by every refund path (the seller's, the counterfeit and
-suspended-seller buyer refunds, the platform-funded line) and shown in the owner's count first. The builder's
-clawback proportions stay on the goods (`refunded_amount_cents` is goods-denominated for a full refund).
-`purchaseSellerShareCents` adds the shipping (dropped with a full refund) and the yearly gross
-(`purchaseGrossCents`, and the SQL sums beside it) counts shipping the same way. Not yet carried: a partial refund
-typed in Stripe's dashboard (it records Stripe's amount against the goods), and the basket (slice 3d); the switch must
-stay off until the basket is done.
+**Charging it (#4812, slice 3b; #4603, slice 2).** Shipping is INCLUDED in the price (owner, 2026-11-30): one price that already
+includes sending it to where the shopper is. With the server switch `SHIPPING_COSTS_ENABLED=true` (off by default; a stored
+cost is never charged while it is off), a single card purchase adds the cost for the shipping address's country zone, for each
+item, to the order's total: `computePurchaseAmounts` returns `totalCents` (goods + shipping, the one price, what the card is
+charged as `chargeCents`) and `shippingCents` (the part of it that was shipping). The commission (2%), the builder's share and the
+platform's share are all taken on that full amount, so a one-cent item with the real price in its shipping cannot avoid the
+fee. `purchases.total_cents` therefore includes the shipping; `purchases.shipping_cents` (migration 0259, default 0) records the
+part that was shipping and is informational only, and the PaymentIntent metadata carries both `totalCents` and `shippingCents`.
+Refunds, the seller's share, the payout transfers and the yearly gross have no shipping special case: they read `total_cents`
+(`refundAmountCents(total)` is 99% of it). Worked examples, $20.00 each, to the US at $5.00 an item: 1 item = $25.00, 2% = $0.50,
+builder $0.25, higglehaven $0.25, the seller keeps $24.50, a refund returns $24.75; 2 items = $50.00, 2% = $1.00, the seller
+keeps $49.00, a refund returns $49.50. A partial refund typed in Stripe's dashboard records Stripe's amount against the one total.
 
-**Per item, and the basket quote (#4812, slice 3d-1).** Shipping is the zone's cost for each item (a quantity of 3 is three
+**Per item, and the basket (#4812, slice 3d; #4603).** Shipping is the zone's cost for each item (a quantity of 3 is three
 times it; the "each additional item" amount in #4604's design has no stored field yet). `GET /api/basket/quote` takes an
 optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
-`combinedShippingCents`; with the switch off or no country the shipping stays 0. The basket's charge, its order snapshot
-and the per-seller transfers carry it from slice 3d-2: with the switch on, `POST /api/basket/checkout` adds each line's zone
-cost (per item, by the address that line is sent to; none for a digital good) to the charge, stores it on
-`basket_order_lines.shipping_cents` (migration 0260) and on the line's purchase row, pays each seller their goods less
-the commission plus the shipping, refunds a line's shipping with its goods (`refundLineWhole` and the one-line refund), and
-shows `Shipping: $x` on the receipt. With this slice every charge path carries shipping; the display (slice 4) is what
-is left before the switch can be turned on, which stays the owner's call (#4603).
+`combinedShippingCents` (its `commissionCents` is on the goods plus that shipping, as a purchase takes it); with the switch off
+or no country the shipping stays 0. With the switch on, `POST /api/basket/checkout` adds each line's zone cost (per item, by the
+address that line is sent to; none for a digital good) into that line's `total_cents`, so a line's commission, transfer and
+refund read the one price; `basket_order_lines.shipping_cents` (migration 0260) and the purchase row record the part that was
+shipping. The receipt lists each line at its price and one total; there is no shipping line. Which of those figures shows as
+"shipping" to a shopper is nothing: the checkout sheet marks a price "(shipping included)" and nothing more. Switching the server
+switch on stays the owner's call.
 
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that

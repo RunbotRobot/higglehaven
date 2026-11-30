@@ -198,11 +198,11 @@ function closeCheckoutModal() {
 // cancels -- it deliberately does NOT resolve just because the modal was
 // shown, so a caller's own `finally` (e.g. re-enabling the button that
 // opened this) covers the whole checkout, not just the initial setup.
-// `totalCents` is what Pay charges; `shippingCents` (0 unless the server charged shipping, #4812) is the part of it that is
-// shipping, so the sheet can show the one price that includes it (src/shop/shippingDisplay.js).
+// `totalCents` is what Pay charges, shipping included (#4603); `shippingCents` (0 unless the server added shipping, #4812) is the
+// part of it that is shipping, so the sheet can mark the price as including it (src/shop/shippingDisplay.js).
 function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { name, totalCents, shippingCents = 0 }) {
   return new Promise((resolve, reject) => {
-    const summary = checkoutSummaryLines({ name, goodsCents: totalCents - shippingCents, shippingCents }, formatPriceCents);
+    const summary = checkoutSummaryLines({ name, totalCents, shippingCents }, formatPriceCents);
     checkoutSummaryEl.replaceChildren(...summary.map((text) => { const line = document.createElement('div'); line.textContent = text; return line; }));
     checkoutStatusEl.textContent = 'Loading payment form…';
     checkoutStatusEl.classList.remove('error');
