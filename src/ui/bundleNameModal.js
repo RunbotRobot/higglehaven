@@ -14,6 +14,7 @@ const shareLabelEl = document.getElementById('bundle-name-share-label');
 const sharePublicEl = document.getElementById('bundle-name-share-public');
 const sharePrivateEl = document.getElementById('bundle-name-share-private');
 const saveBtn = document.getElementById('bundle-name-save-btn');
+const fieldLabelEl = document.getElementById('bundle-name-field-label');
 
 let resolvePrompt = null;
 
@@ -43,10 +44,16 @@ inputEl.addEventListener('keydown', (event) => {
 // Resolves to `{ name, shared }` (`shared` only set when `showShare` is
 // true) on Save, or `null` on Cancel/Escape -- same "null means cancelled"
 // shape the native prompt() this replaces returned.
-export function promptBundleName({ title, initialName = '', showShare = false, initialShared = true } = {}) {
+// #4931: `fieldLabel` and `saveLabel` let a caller whose job is not "name a bundle" say what the field asks and what the
+// button does (Add friend: "Send request", not "Save"); each call sets both, so one call's words never carry to the next.
+export function promptBundleName({
+  title, initialName = '', showShare = false, initialShared = true, fieldLabel = 'Name', saveLabel = 'Save',
+} = {}) {
   return new Promise((resolve) => {
     resolvePrompt = resolve;
     titleEl.textContent = title;
+    fieldLabelEl.textContent = fieldLabel;
+    saveBtn.textContent = saveLabel;
     inputEl.value = initialName;
     shareLabelEl.hidden = !showShare;
     sharePublicEl.checked = initialShared;
