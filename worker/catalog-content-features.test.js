@@ -873,6 +873,28 @@ describe('Shipping', () => {
     }
   });
 
+  it('accepts metadata.shippingZoneAdditionalCosts (#4603) not above the zone amount, and refuses anything else', async () => {
+    const post = (templateId, metadata) => api('/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ templateId, name: 'Each-additional product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, metadata }),
+    });
+    const ok = await post('shipping-additional-ok', { shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 }, shippingZoneAdditionalCosts: { us: 200, ca: 0 } });
+    expect(ok.response.status).toBe(201);
+    expect((await api('/catalog/shipping-additional-ok')).body.template.metadata.shippingZoneAdditionalCosts).toEqual({ us: 200, ca: 0 });
+    const bads = [
+      ['a', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 501 } }],
+      ['b', { shippingZones: ['us'], shippingZoneAdditionalCosts: { us: 1 } }],
+      ['c', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { ca: 0 } }],
+      ['d', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 1.5 } }],
+      ['e', { shippingZones: ['us'], shippingZoneAdditionalCosts: [] }],
+    ];
+    for (const [tag, metadata] of bads) {
+      const rejected = await post(`shipping-additional-bad-${tag}`, metadata);
+      expect(rejected.response.status).toBe(400);
+      expect(rejected.body.error).toMatch(/shippingZoneAdditionalCosts/);
+    }
+  });
+
   it('defaults to shipping internationally when metadata.domesticOnly is absent', async () => {
     const created = await api('/catalog', {
       method: 'POST',

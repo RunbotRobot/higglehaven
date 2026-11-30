@@ -8,17 +8,20 @@ import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled } from './purchase-creation.js';
-import { requiresShippingAddress, shippingCostCentsOf } from './shipping-address.js';
+import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf } from './shipping-address.js';
 
 const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 
 // Per-item shipping, in the buyer's zone: the cost the seller stored for that zone (#4812; a product with none costs
 // nothing). Read only while the server switch is on and only when the buyer's destination country is known, so with the
-// switch off, or no country given, every amount is zero and the rule below runs on zeros exactly as before. An "each
-// additional item" amount, when it exists, is read here too and nowhere else.
+// switch off, or no country given, every amount is zero and the rule below runs on zeros exactly as before. The seller's
+// "each additional item" amount for the zone (#4603), when one is set, is read here too and nowhere else.
 export function shippingAmountsFor(template, destinationCountry = null, enabled = false) {
-  const firstCents = enabled && destinationCountry ? shippingCostCentsOf(template, destinationCountry) : 0;
-  return { firstCents, additionalCents: null };
+  const live = enabled && destinationCountry;
+  return {
+    firstCents: live ? shippingCostCentsOf(template, destinationCountry) : 0,
+    additionalCents: live ? shippingAdditionalCostCentsOf(template, destinationCountry) : null,
+  };
 }
 
 // The rule (#4604 design, section 5): for one seller, the buyer pays each item's per-item amount, except that every

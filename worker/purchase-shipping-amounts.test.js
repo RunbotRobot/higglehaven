@@ -42,4 +42,32 @@ describe('computePurchaseAmounts shipping (#4812, #4603)', () => {
     expect(computePurchaseAmounts(template({ shippingZones: ['us', 'gb'], shippingZoneCosts: { us: 500 } }), {}, 'b', { enabled: true, destinationCountry: 'GB' }).shippingCents).toBe(0);
     expect(computePurchaseAmounts(withCosts, {}, 'b', { enabled: true, destinationCountry: 'ZZ' }).shippingCents).toBe(0);
   });
+
+  // #4603: the seller's optional lower amount for each item after the first.
+  it('each additional item costs the seller\'s lower amount when one is set: $5 first, $2 each after, 3 items = $9', () => {
+    const lower = template({ shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 200 } });
+    const three = computePurchaseAmounts(lower, { quantity: 3 }, 'b', { enabled: true, destinationCountry: 'US' });
+    expect(three).toMatchObject({ shippingCents: 900, totalCents: 6900, chargeCents: 6900, commissionCents: 138 }); // 3 x 2000 + 900; 2% of 6900
+    expect(computePurchaseAmounts(lower, { quantity: 1 }, 'b', { enabled: true, destinationCountry: 'US' }).shippingCents).toBe(500);
+  });
+  it('with no additional amount every item costs the zone amount, and an amount for another zone is ignored', () => {
+    const other = template({ shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 }, shippingZoneAdditionalCosts: { ca: 300 } });
+    expect(computePurchaseAmounts(other, { quantity: 3 }, 'b', { enabled: true, destinationCountry: 'US' }).shippingCents).toBe(1500);
+    expect(computePurchaseAmounts(other, { quantity: 3 }, 'b', { enabled: true, destinationCountry: 'CA' }).shippingCents).toBe(1250 + 300 * 2);
+  });
+  it('an additional amount of zero makes every item after the first ship free; the switch off still charges nothing', () => {
+    const free = template({ shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 0 } });
+    expect(computePurchaseAmounts(free, { quantity: 4 }, 'b', { enabled: true, destinationCountry: 'US' }).shippingCents).toBe(500);
+    expect(computePurchaseAmounts(free, { quantity: 4 }, 'b', { enabled: false, destinationCountry: 'US' }).shippingCents).toBe(0);
+  });
+  it('a card purchase and a one-line basket price the same shipping', async () => {
+    const { shippingAmountsFor, combinedShippingCents } = await import('./lib/basket-quote.js');
+    const lower = template({ shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 200 } });
+    for (const quantity of [1, 2, 5]) {
+      const card = computePurchaseAmounts(lower, { quantity }, 'b', { enabled: true, destinationCountry: 'US' }).shippingCents;
+      const amounts = shippingAmountsFor(lower, 'US', true);
+      expect(combinedShippingCents([{ quantity, ...amounts }])).toBe(card);
+    }
+    expect(shippingAmountsFor(lower, 'US', false)).toEqual({ firstCents: 0, additionalCents: null });
+  });
 });

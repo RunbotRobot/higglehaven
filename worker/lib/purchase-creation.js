@@ -27,7 +27,7 @@
 // handleSoldOutMarkers does, which stayed behind per the paragraph above),
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
-import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsOf } from './shipping-address.js'; // #4599
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -405,9 +405,10 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   const buyerLabel = input.buyerLabel ? labelValue(input.buyerLabel, 'buyerLabel') : (fallbackBuyerLabel || null);
 
   const unitPriceCents = template.price_cents;
-  // #4603's rule: the buyer pays the zone's per-item amount for every item, so a quantity of 3 is three times it (the basket
-  // quote reads the same figure, `combinedShippingCents`; an "each additional item" amount comes later and changes only that).
-  const shippingCents = shipping?.enabled ? shippingCostCentsOf(template, shipping.destinationCountry) * quantity : 0;
+  // #4603's rule: the buyer pays the zone's per-item amount for the first item and, for each further one, the seller's lower
+  // "each additional item" amount when one is set (otherwise the same amount again). The basket quote reads the same figures
+  // through `combinedShippingCents`, so a card purchase and a one-line basket agree.
+  const shippingCents = shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity) : 0;
   const totalCents = unitPriceCents * quantity + shippingCents;
   // #521: priceCents and quantity are each capped individually (above, and
   // at template-creation time), but neither cap bounds their product — a
