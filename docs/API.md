@@ -12915,7 +12915,12 @@ stay off until the basket is done.
 times it; the "each additional item" amount in #4604's design has no stored field yet). `GET /api/basket/quote` takes an
 optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
 `combinedShippingCents`; with the switch off or no country the shipping stays 0. The basket's charge, its order snapshot
-and the per-seller transfers do not carry shipping yet (slice 3d-2), so the switch stays off.
+and the per-seller transfers carry it from slice 3d-2: with the switch on, `POST /api/basket/checkout` adds each line's zone
+cost (per item, by the address that line is sent to; none for a digital good) to the charge, stores it on
+`basket_order_lines.shipping_cents` (migration 0260) and on the line's purchase row, pays each seller their goods less
+the commission plus the shipping, refunds a line's shipping with its goods (`refundLineWhole` and the one-line refund), and
+shows `Shipping: $x` on the receipt. With this slice every charge path carries shipping; the display (slice 4) is what
+is left before the switch can be turned on, which stays the owner's call (#4603).
 
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that

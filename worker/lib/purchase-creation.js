@@ -546,6 +546,9 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+    // #4812: what this payment charges and how much of it is shipping, so the sheet shows the real amount.
+    chargeCents: amounts.chargeCents,
+    shippingCents: amounts.shippingCents,
   });
 }
 

@@ -857,8 +857,11 @@
          word under it; the picture is the main thing. */
       .bud-icon { display: none; }
       body[data-bud="on"] #account-menu-panel {
-        --stem-x: var(--stem-x-px, 88px); /* #4881: src/ui/bud.js sets --stem-x-px (a leaf and 12px) with the text size; the stem is drawn from the computed px */
-        --leaf-w: calc(76px * var(--ts, 1)); /* #4881: at doubled text the word ("lándlets") is wider than 76px, so the leaf grows with the text */
+        /* #4877: the leaves' geometry grows with the text size (src/ui/bud.js sets --leaf-scale from the root
+           font size), so a word keeps whole inside its leaf at doubled text and the stem moves in with it. */
+        --stem-x: calc(88px * var(--leaf-scale, 1));
+        --leaf-w: calc(76px * var(--leaf-scale, 1));
+        --pair-w: calc(88px * var(--leaf-scale, 1));
         background: transparent;
         box-shadow: none;
         padding: 0;
@@ -945,14 +948,14 @@
         margin-bottom: -22px;
         animation-delay: calc(var(--delay-open-leaves) + var(--leaf-i, 0) * var(--step-open-leaf));
       }
-      body[data-bud="on"] #account-menu-panel > .bud-pair { width: 88px; gap: 0; }
+      body[data-bud="on"] #account-menu-panel > .bud-pair { width: var(--pair-w); gap: 0; }
       /* #4200: a leaf joins the stem at its tip, not along its side. A right leaf's pointed corner is its upper
          left, which sits on the stem, and it opens down and away to the right; a left leaf is the mirror image
          (the radii are swapped from the side-on leaf of #3761: the pointed corners are now the tip at the stem
          and the one opposite it). The icon and its word stay upright inside. */
       body[data-bud="on"] #account-menu-panel [data-side="right"] { margin-left: var(--stem-x); transform-origin: left top; }
       body[data-bud="on"] #account-menu-panel [data-side="left"] { margin-left: calc(var(--stem-x) - var(--leaf-w)); transform-origin: right top; }
-      body[data-bud="on"] #account-menu-panel > .bud-pair[data-side="left"] { margin-left: calc(var(--stem-x) - 88px); }
+      body[data-bud="on"] #account-menu-panel > .bud-pair[data-side="left"] { margin-left: calc(var(--stem-x) - var(--pair-w)); }
       body[data-bud="on"] #account-menu-panel [data-side="left"],
       body[data-bud="on"] #account-menu-panel [data-side="left"] button { border-radius: var(--radius-leaf); }
       body[data-bud="on"] #account-menu-panel [data-side="right"],
@@ -984,7 +987,8 @@
         font: var(--text-xs)/1.1 var(--font-sans);
         white-space: normal;
         text-align: center;
-        overflow-wrap: break-word;
+        overflow-wrap: normal; /* #4877: a word is never cut in the middle; the leaf is wide enough for the longest */
+        word-break: keep-all;
       }
       body[data-bud="on"] #account-menu-panel .bud-pair button { flex: 1; min-width: 44px; padding: var(--space-xs); }
       /* #3761: the Person leaf's word is the account's name, which can be long: one line, cut with an
@@ -1173,7 +1177,7 @@
         flex-direction: column;
         align-items: center;
         gap: 1px;
-        font: 12px/1 var(--font-sans); /* #4881: px, because the petal itself is scaled by --ts */
+        font: 12px/1 var(--font-sans); /* #4881: px, because the petal itself is scaled by --petal-ts */
       }
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
@@ -4117,7 +4121,7 @@
       #note-modal-others li {
         display: flex;
         gap: var(--space-sm);
-        align-items: baseline;
+        align-items: center;
         justify-content: space-between;
       }
       #note-modal-others .note-other-text {
@@ -4126,6 +4130,9 @@
       }
       #note-modal-others button {
         flex: none;
+        /* #4819: a text link was ~16 px tall; a thumb needs the 44 px target every other button has. */
+        min-height: 44px;
+        min-width: 44px;
         border: none;
         background: none;
         color: var(--pill-text);
@@ -4793,6 +4800,9 @@
         display: flex;
         align-items: center;
         gap: var(--space-xs);
+        /* #4815: at doubled text the title and the Manage / List view switch cannot share a line; the switch
+           drops under the title instead of running out past the leaf's edge and under the close control. */
+        flex-wrap: wrap;
       }
       /* #542: search/filter/sort across a seller's own products. Lives as
          its own row between the upload button and the list so it's always
@@ -4848,6 +4858,7 @@
       #seller-view-toggle {
         display: flex;
         gap: var(--space-xs);
+        flex-shrink: 0;
       }
       /* #3940: a quiet button (DESIGN.md, "Inside a leaf"): 44px to hit, the line at --alpha-line, ink text. */
       .seller-view-btn {
@@ -4858,6 +4869,7 @@
         background: transparent;
         color: var(--ink);
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+        white-space: nowrap;
       }
       .seller-view-btn.active {
         background: var(--brand-green);

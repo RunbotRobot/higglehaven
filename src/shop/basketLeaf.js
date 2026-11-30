@@ -109,7 +109,7 @@ function payControl(quote, repaint) {
       const expected = Object.fromEntries(expectedPrices(quote));
       const intent = await startBasketCheckout({ expected, shippingAddress });
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
-      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents });
+      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0 });
       refreshOwnedAfterPurchase();
       const links = finalized.deliveryConfirmUrls || [];
       if (links.length) {

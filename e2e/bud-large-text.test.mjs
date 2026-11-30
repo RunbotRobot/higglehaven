@@ -1,6 +1,6 @@
 // #4881: with the browser's text doubled (found walking #4815) the open flower's leaves broke a word in the middle
 // ("lándlet / s") and ran off the left edge, and the Shop, Build and Sell petals clipped their words. A leaf now grows
-// with the text and the stem moves out with it; a petal is drawn larger (src/ui/bud.js sets --ts and --petal-ts).
+// with the text and the stem moves out with it; a petal is drawn larger (src/ui/bud.js sets --petal-ts).
 import { launchPage, chooseIdentity, openAccountMenu, finish } from './helpers.mjs';
 
 const LABEL = 'Large Text';
