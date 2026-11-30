@@ -73,7 +73,7 @@ export function maskEmailForNotice(email) {
   return `${name.slice(0, 1)}***@${domain}`;
 }
 
-export function emailChangedNotice(newEmail) {
+export function emailChangedNotice(newEmail, undoUrl = null) {
   return {
     subject: 'The email on your higglehaven account was changed',
     ...renderEmail({
@@ -81,9 +81,23 @@ export function emailChangedNotice(newEmail) {
       paragraphs: [
         `Your account's email was changed to ${maskEmailForNotice(newEmail)}. From now on, messages about the account go there instead of here.`,
         'If you made this change, there is nothing to do.',
-        "If you didn't, sign in and change your password: that signs out every other device. An assistant in the app's Help can lend a hand.",
+        undoUrl
+          ? "If you didn't, the button below puts this address back on the account. It works once, for 72 hours. Using it signs out every device, and you then choose a new password with a link we send here."
+          : "If you didn't, sign in and change your password: that signs out every other device. An assistant in the app's Help can lend a hand.",
       ],
+      action: undoUrl ? { label: 'Put this address back', url: undoUrl } : null,
       footnote: 'This notice went to the address the account had until now.',
+    }),
+  };
+}
+
+// #4866: the address that was removed is told, in one plain sentence, that the change was undone. No link: an undo is not undone.
+export function emailChangeUndoneNotice() {
+  return {
+    subject: 'An email change on a higglehaven account was undone',
+    ...renderEmail({
+      heading: 'An email change was undone',
+      paragraphs: ['The email change on this higglehaven account was undone, so this address is no longer on it.'],
     }),
   };
 }

@@ -166,7 +166,7 @@ import {
 // and the handful of helpers auth-routes.js imports back).
 import {
   handleSignup, handleLogin, handleLogout, handleDeleteAccount, handleChangePassword, handleSignOutOtherDevices, handleMe,
-  handleVerifyEmail, handleRequestPasswordReset, handleResetPassword, handleResendVerification,
+  handleVerifyEmail, handleRequestPasswordReset, handleResetPassword, handleResendVerification, handleUndoEmailChange,
   handleChangeEmail, handleAgeAttest, handleLoadingTips, handleFirstHints,
 } from './lib/auth-routes.js';
 // #2537: presence/friendships/direct-messages/notifications route handlers,
@@ -2748,6 +2748,7 @@ async function pruneExpiredAuthState(db) {
     db.prepare("DELETE FROM sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"),
     db.prepare("DELETE FROM email_verification_tokens WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"),
     db.prepare("DELETE FROM password_reset_tokens WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"),
+    db.prepare("DELETE FROM email_change_undos WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')"), // #4866
     // Defense-in-depth alongside handleModelUpload's own inline prune —
     // covers the case where a reservation is abandoned (a crashed
     // request) and no further upload ever arrives to trigger that inline
@@ -3281,6 +3282,7 @@ async function handleAuth(request, env, db, route, url, ctx) {
     return handleRequestPasswordReset(request, env, db, ctx);
   }
   if (request.method === 'POST' && route.length === 2 && route[1] === 'reset-password') return handleResetPassword(request, db, env);
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'undo-email-change') return handleUndoEmailChange(request, env, db); // #4866
   if (request.method === 'POST' && route.length === 2 && route[1] === 'resend-verification') {
     return handleResendVerification(request, env, db);
   }

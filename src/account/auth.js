@@ -16,7 +16,7 @@
 // Zero behavior change otherwise.
 import {
   signUp, logIn, logOut, deleteAccount, exportMyData, changePassword, signOutOtherDevices,
-  fetchCurrentUser, fetchShippingDestination, requestPasswordReset, resetPassword, verifyEmail,
+  fetchCurrentUser, fetchShippingDestination, requestPasswordReset, resetPassword, verifyEmail, undoEmailChange,
   resendVerificationEmail, changeEmail, ageAttest, cardSetupIntent,
   confirmCard, reportCardRefusal, startDiditVerification, fetchDiditVerificationStatus,
   getTurnstileSitekey,
@@ -24,6 +24,7 @@ import {
 } from '../api.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { showNotice } from '../ui/noticeModal.js';
+import { confirmDestructive } from '../ui/confirmModal.js';
 import { currentMode, setBuilderId, setSellerId } from '../world/state.js';
 import { loadStripeJs, loadTurnstileJs, START_MODE_KEY } from '../main.js';
 import { setAccountSessionEnding } from '../shop/presenceAndContent.js';
@@ -1208,6 +1209,24 @@ authSignOutOthersForm.addEventListener('submit', async (event) => {
 // independent of this promise, which is specifically about this browser's
 // own login/session state.
 
+// #4866: the "this was not me" link from the notice sent to the address an account had until now. Asks first, in the app's own
+// confirm dialog (which shows the server's reason if it refuses: a used or expired link, the address now on another account),
+// then posts, then says what happened in the sign-in card.
+async function runUndoEmailChange(token) {
+  // The dialog stands on its own: the sign-in card opens afterwards (opened first, it covers the dialog's buttons).
+  let done = false;
+  await confirmDestructive({
+    title: 'Put your old address back?',
+    message: 'This puts the address this account had back on it and signs out every device. The password stops working until you choose a new one with a link we send to that address.',
+    confirmLabel: 'Put it back',
+    cancelLabel: 'Not now',
+    onConfirm: async () => { await undoEmailChange(token); done = true; },
+  });
+  await refreshCurrentUser();
+  openAuthModal('login');
+  if (done) setAuthStatus('Your old address is back on the account. We sent a link to it to choose a new password, and every device was signed out.', 'success');
+}
+
 // N44: set before any of this promise's own async work below, so
 // enterShopMode (src/main.js, which awaits authInitPromise before running
 // its own shopper-login gate) can tell whether this load is one of these
@@ -1222,6 +1241,7 @@ export const authInitPromise = (async () => {
   const params = new URLSearchParams(location.search);
   const verifyToken = params.get('verifyEmail');
   const resetToken = params.get('resetPassword');
+  const undoToken = params.get('undoEmailChange'); // #4866
   // #589: the return leg of the Didit-hosted verification flow — Didit
   // redirects back here once a builder finishes (or abandons) it there.
   const diditReturn = params.get('diditReturn');
@@ -1234,7 +1254,7 @@ export const authInitPromise = (async () => {
   // always lands back on Shop) would open its own modal on top of this
   // one and clear the very message this is about to show.
   const pendingStatusRaw = sessionStorage.getItem(PENDING_AUTH_STATUS_KEY);
-  if (!verifyToken && !resetToken && !diditReturn && !pendingStatusRaw) {
+  if (!verifyToken && !resetToken && !undoToken && !diditReturn && !pendingStatusRaw) {
     await refreshCurrentUser();
     return;
   }
@@ -1258,6 +1278,9 @@ export const authInitPromise = (async () => {
       openAuthModal('login');
       setAuthStatus(err.message || 'That verification link is invalid or has expired.', 'error');
     }
+  } else if (undoToken) {
+    // #4866: not awaited, so the world is not held up behind a person's answer.
+    runUndoEmailChange(undoToken);
   } else if (diditReturn) {
     // refreshCurrentUser() above already re-rendered the account panel if
     // this browser has an active session; openAuthModal only needs to

@@ -383,6 +383,16 @@
       "claimed_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "purchase_id": "TEXT|1||0"
     },
+    "email_change_undos": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "expires_at": "TEXT|1||0",
+      "previous_email": "TEXT|1||0",
+      "previous_email_canonical": "TEXT|1||0",
+      "removed_email": "TEXT|1||0",
+      "token_hash": "TEXT|0||1",
+      "used_at": "TEXT|0||0",
+      "user_id": "TEXT|1||0"
+    },
     "email_verification_tokens": {
       "consumed_at": "TEXT|0||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1285,6 +1295,10 @@
     "index:idx_direct_messages_sender_user": {
       "tbl": "direct_messages",
       "sql": "CREATE INDEX idx_direct_messages_sender_user ON direct_messages(sender_user_id, created_at, message_id)"
+    },
+    "index:idx_email_change_undos_user": {
+      "tbl": "email_change_undos",
+      "sql": "CREATE INDEX idx_email_change_undos_user ON email_change_undos(user_id, expires_at)"
     },
     "index:idx_email_verification_tokens_user": {
       "tbl": "email_verification_tokens",

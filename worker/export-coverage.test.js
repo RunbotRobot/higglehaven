@@ -20,6 +20,7 @@ const NOT_EXPORTED = {
   sessions: 'login session tokens',
   email_verification_tokens: 'one-time secrets',
   password_reset_tokens: 'one-time secrets',
+  email_change_undos: 'one-time secrets (token hashes) and a security record of an email change, never exported',
   // Moderation, safety and legal: the person is shown the decision and its
   // reasoning (account_moderation_decisions, #2385), never how enforcement works
   // or who reported them; legal evidence is segregated and admin-only (#3041).
