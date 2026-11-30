@@ -73,7 +73,9 @@ await sellerPage.waitForFunction(
   null,
   { timeout: 30000 },
 );
-const sellerOwnAuctionText = await sellerPage.locator('.auction-row-mine').first().textContent();
+// #4897: the line under Sell your lándlet only says it is live; its numbers are in the seller's own Active auctions row.
+await sellerPage.waitForFunction(() => document.querySelector('.auction-list .auction-row')?.textContent.includes('$10.00'), null, { timeout: 30000 });
+const sellerOwnAuctionText = (await sellerPage.locator('.auction-row-mine').first().textContent()) + ' | ' + (await sellerPage.locator('.auction-list .auction-row').first().textContent());
 console.log('seller\'s own auction row (should mention "Your auction is live" and "$10.00"):', sellerOwnAuctionText);
 
 // Reopening Start doesn't offer a second form — the landlet already has
@@ -235,11 +237,11 @@ await sellerPage.click('.settings-tab-btn[data-section="build"]');
 // #2607: .auction-row-mine, not the ambiguous .auction-row (see the
 // earlier occurrence of this same comment above).
 await sellerPage.waitForFunction(
-  () => document.querySelector('.auction-row-mine')?.textContent.includes('$15.00'),
+  () => document.querySelector('.auction-list .auction-row')?.textContent.includes('$15.00'),
   null,
   { timeout: 30000 },
 );
-const sellerSeesBidText = await sellerPage.locator('.auction-row-mine').first().textContent();
+const sellerSeesBidText = await sellerPage.locator('.auction-list .auction-row').first().textContent();
 console.log('seller\'s own view after the bid (should mention $15.00):', sellerSeesBidText);
 
 // The bid also fired a real builder-facing notification (see

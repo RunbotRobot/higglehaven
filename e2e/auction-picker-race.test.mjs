@@ -10,8 +10,8 @@
 // A itself carries a real but textually distinct $0 auction), immediately
 // switch to landlet B (fast fetch, a real $5 active auction), then let A's
 // stale response land afterward and confirm it does NOT clobber B's
-// already-rendered "Your auction is live — $5.00" summary with A's own
-// ($0.00) one.
+// already-rendered "Your auction is live" line with a second, stale one
+// (#4897: the line no longer carries the numbers, so the check is that exactly one row stands).
 import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish, createGreenbeltLandletAsAdmin } from './helpers.mjs';
 
 const LABEL = 'Auction Picker Race Tester';
@@ -128,10 +128,9 @@ const pass = firstAuctionStatus === 201 &&
   secondClaimStatus === 200 &&
   startAuctionStatus === 201 &&
   rightAfterSwitchCount === 1 &&
-  rightAfterSwitchText.includes('Your auction is live') && rightAfterSwitchText.includes('$5.00') &&
+  rightAfterSwitchText.includes('Your auction is live') &&
   finalRowCount === 1 &&
-  allRowsText.some((t) => t.includes('Your auction is live') && t.includes('$5.00')) &&
-  !allRowsText.some((t) => t.includes('$0.00')) &&
+  allRowsText.some((t) => t.includes('Your auction is live')) &&
   pickerValueAfterStaleLanding === SECOND_LANDLET_ID &&
   errors.length === 0;
 await finish(browser, { pass, label: '#442: a stale, delayed landlet-picker auction fetch does not clobber a fresher selection', errors });
