@@ -1786,9 +1786,6 @@ function renderSellerList() {
     // each other's still-in-flight loads.
     let reviewLoadToken = 0;
     async function renderReviews() {
-      reviewListEl.innerHTML = '';
-      reviewSummaryEl.textContent = '';
-      reviewTruncatedEl.hidden = true;
       const myLoadToken = ++reviewLoadToken;
       let reviews;
       let averageRating;
@@ -1797,11 +1794,19 @@ function renderSellerList() {
         ({ reviews, averageRating, count } = await fetchProductReviews(template.templateId));
       } catch (err) {
         if (myLoadToken !== reviewLoadToken) return; // superseded while fetching
+        reviewListEl.innerHTML = '';
+        reviewSummaryEl.textContent = '';
+        reviewTruncatedEl.hidden = true;
         reviewEmptyEl.textContent = err.message || 'Couldn\'t load reviews.';
         reviewEmptyEl.hidden = false;
         return;
       }
       if (myLoadToken !== reviewLoadToken) return; // superseded — a newer call owns the list now
+      // The list stands as it was until the new one is here: a refused delete re-reads the list, and an
+      // emptied list while it does reads as the review being gone (the #4548 e2e counted rows in that gap).
+      reviewListEl.innerHTML = '';
+      reviewSummaryEl.textContent = '';
+      reviewTruncatedEl.hidden = true;
       // #1128: reset back to the friendly default on every successful load —
       // the catch branch above is the only other place this gets written,
       // and without this a single past fetch failure would leave this
