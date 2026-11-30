@@ -39,7 +39,7 @@ await page.waitForSelector('#upload-modal.visible', { timeout: 10000 });
 await page.waitForSelector('#upload-video-off-note:not([hidden])', { timeout: 15000 });
 const offNoteText = (await page.textContent('#upload-video-off-note')).trim();
 const recordHiddenWhenOff = !(await page.isVisible('#upload-video-record-btn')) && !(await page.isVisible('#upload-mode-video-btn'));
-console.log('off: note says so (should be true):', offNoteText === 'Turning a video into a model is not switched on yet.');
+console.log('off: note says so (should be true):', offNoteText === "Turning a video into a model isn't available right now.");
 console.log('off: no record/generate way offered (should be true):', recordHiddenWhenOff);
 
 // The refusal can still arrive after a video was chosen (the provider went away in between). Make the profile
@@ -160,7 +160,7 @@ console.log('unexpected page errors (should be empty):', unexpectedErrors);
 const refusalMessageOk = statusText.includes("isn't available right now") && statusText.includes('was not used');
 console.log('refusal after choosing a video says nothing was used (should be true):', refusalMessageOk);
 
-const pass = offNoteText === 'Turning a video into a model is not switched on yet.' && recordHiddenWhenOff && refusalMessageOk
+const pass = offNoteText === "Turning a video into a model isn't available right now." && recordHiddenWhenOff && refusalMessageOk
   && fileRowVisibleInitially && videoSectionHiddenInitially && videoSectionVisibleAfterToggle
   && fileRowHiddenAfterToggle && submitLabelInVideoMode.trim() === 'Generate model'
   && videoPickerVisibleAfterToggle && ['Record again', 'Choose another video'].includes(recordedLabel) && chosenLine.startsWith('Video ready:')

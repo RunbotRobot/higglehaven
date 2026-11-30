@@ -885,7 +885,7 @@ async function handleFriendVoiceChannels(request, db, route) {
     // gates adding a member through in the first place.
     if (ownerBuilderId !== sessionBuilder.builder_id) {
       await assertAcceptedFriendship(db, sessionBuilder.builder_id, ownerBuilderId,
-        'Joining a friend voice channel requires an existing accepted friendship with its owner');
+        'You can only join the voice channel of a friend.');
     }
     // #3147: the channel is keyed by its owner's account. An accepted
     // friendship (above) already implies the owner has one; the 403 mirrors
@@ -894,7 +894,7 @@ async function handleFriendVoiceChannels(request, db, route) {
       ? sessionBuilder.user_id
       : await userIdForBuilder(db, ownerBuilderId);
     if (!ownerUserId) {
-      throw new HttpError('Joining a friend voice channel requires an existing accepted friendship with its owner', 403);
+      throw new HttpError('You can only join the voice channel of a friend.', 403);
     }
     // Always ensures the owner's own row exists too, even when the owner
     // isn't the one calling this -- that row is what marks the channel
@@ -1406,7 +1406,7 @@ export async function handleFriendships(request, db, route, url) {
     await checkRateLimit(db, `friend-request:${sessionBuilder.user_id}`, FRIEND_REQUEST_RATE_LIMIT_MAX);
     const recipientBuilderId = stringValue(input.recipientBuilderId, 'recipientBuilderId');
     if (requesterBuilderId === recipientBuilderId) {
-      throw new HttpError('requesterBuilderId and recipientBuilderId must be different builders', 400);
+      throw new HttpError("You can't send a friend request to yourself.", 400);
     }
     await assertReferenceExists(db, 'builders', 'builder_id', requesterBuilderId, 'requesterBuilderId');
     await assertReferenceExists(db, 'builders', 'builder_id', recipientBuilderId, 'recipientBuilderId');
@@ -1420,7 +1420,7 @@ export async function handleFriendships(request, db, route, url) {
       throw new HttpError(`recipientBuilderId "${recipientBuilderId}" does not exist`, 400);
     }
     if (requesterUserId === recipientUserId) {
-      throw new HttpError('requesterBuilderId and recipientBuilderId must be different builders', 400);
+      throw new HttpError("You can't send a friend request to yourself.", 400);
     }
     // #3143: the blocker themself can't request someone they blocked (they
     // would have to unblock first); a request *to* a blocker is stored like
@@ -1449,7 +1449,7 @@ export async function handleFriendships(request, db, route, url) {
       requesterUserId, recipientUserId, recipientUserId, requesterUserId,
     ).run();
     if (inserted.meta.changes === 0) {
-      throw new HttpError('A friendship or pending request already exists between these builders', 409);
+      throw new HttpError('You already have a friend request or friendship with this person.', 409);
     }
     // Found via backlog audit (#319): a new request/an acceptance had no
     // passive way to reach the other side — they'd have to proactively
@@ -1742,7 +1742,7 @@ async function acceptedFriendshipExists(db, builderIdA, builderIdB) {
   return !!row;
 }
 
-async function assertAcceptedFriendship(db, builderIdA, builderIdB, message = 'Direct messages require an existing accepted friendship between these builders') {
+async function assertAcceptedFriendship(db, builderIdA, builderIdB, message = 'You can only message friends.') {
   if (!(await acceptedFriendshipExists(db, builderIdA, builderIdB))) {
     throw new HttpError(message, 403);
   }
@@ -1938,7 +1938,7 @@ export async function handleDirectMessages(request, db, route, url) {
       senderBuilderId, recipientBuilderId, recipientBuilderId, senderBuilderId,
     ).run();
     if (insertResult.meta.changes === 0) {
-      throw new HttpError('Direct messages require an existing accepted friendship between these builders', 403);
+      throw new HttpError('You can only message friends.', 403);
     }
     // Same "no passive way to find out" gap #319 already fixed for friend
     // requests — best-effort, after the write it's about, not batched

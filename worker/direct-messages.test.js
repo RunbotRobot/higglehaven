@@ -95,7 +95,7 @@ describe('Direct messages (#1637)', () => {
     // friendship-required response, so the response itself reveals nothing
     // about either one's actual verification status.
     expect(toUnverifiedStranger.body.error).toBe(toVerifiedStranger.body.error);
-    expect(toUnverifiedStranger.body.error).toMatch(/accepted friendship/i);
+    expect(toUnverifiedStranger.body.error).toBe('You can only message friends.'); // #4919
   });
 
   it('rejects sending to yourself', async () => {
