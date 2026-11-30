@@ -93,10 +93,13 @@ async function loadPlan(db, templateId) {
       refundCount: refundable.length,
       refundCents: sum(refundable, (row) => refundAmountCents(row.total_cents, row.shipping_cents)),
       orderTotalCents: sum(refundable, (row) => row.total_cents),
+      // #4812: the shipping those orders paid, which goes back in full on top of the 99% of the goods.
+      shippingCents: sum(refundable, (row) => row.shipping_cents || 0),
       // The second line (#4422): the seller was already paid out, so higglehaven would refund these from its own balance.
       platformCount: platform.length,
       platformRefundCents: sum(platform, (row) => refundAmountCents(row.total_cents, row.shipping_cents)),
       platformOrderTotalCents: sum(platform, (row) => row.total_cents),
+      platformShippingCents: sum(platform, (row) => row.shipping_cents || 0),
       // Buyers neither line can refund: the order was already partly refunded.
       notRefundableCount: blocked.length,
       notRefundableCents: sum(blocked, (row) => row.total_cents),

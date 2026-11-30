@@ -241,6 +241,9 @@ describe('higglehaven covers buyers whose seller was already paid (#4422, owner 
     await paidOutCard('cfr-ship', 1, 1000);
     await env.DB.prepare("UPDATE purchases SET shipping_cents = 500 WHERE purchase_id = 'cfr-ship-p1'").run();
     await approveFlag('cfr-ship');
+    // The confirmation shows the goods and the shipping apart, so its sentence adds up: 99% of $10.00, plus $5.00 in full.
+    const looked = await api('/product-flags/cfr-ship/refund-buyers', admin.session());
+    expect(looked.body.refundBuyers).toMatchObject({ platformCount: 1, platformOrderTotalCents: 1000, platformShippingCents: 500, platformRefundCents: 1490, shippingCents: 0 });
     await withStripe(async (calls) => {
       expect((await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 990 })).response.status).toBe(409); // goods alone is the wrong total now
       const done = await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 1490 });

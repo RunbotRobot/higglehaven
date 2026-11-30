@@ -192,13 +192,13 @@
       : '';
     // #4422: buyers whose seller was already paid out are a second line of their own, covered from higglehaven's balance.
     const platform = plan.platformCount
-      ? `<hr><p><strong>higglehaven would cover ${dollars(plan.platformRefundCents)} for ${plan.platformCount} ${plan.platformCount === 1 ? 'buyer' : 'buyers'}</strong> whose seller was already paid out (99% of ${dollars(plan.platformOrderTotalCents)} paid). It comes from higglehaven's own balance; the sellers keep what they were paid. This is confirmed separately from the refunds above.</p>
+      ? `<hr><p><strong>higglehaven would cover ${dollars(plan.platformRefundCents)} for ${plan.platformCount} ${plan.platformCount === 1 ? 'buyer' : 'buyers'}</strong> whose seller was already paid out (99% of ${dollars(plan.platformOrderTotalCents)} paid${plan.platformShippingCents ? `, plus ${dollars(plan.platformShippingCents)} shipping in full` : ''}). It comes from higglehaven's own balance; the sellers keep what they were paid. This is confirmed separately from the refunds above.</p>
         <p><button type="button" class="danger" id="refundBuyersPlatformBtn">Cover ${dollars(plan.platformRefundCents)} from higglehaven's balance…</button></p>`
       : '';
     return `<p>${rbCtx.intro(plan)}</p>
       <ul>
         <li><strong>${plan.refundCount}</strong> ${plan.refundCount === 1 ? 'buyer' : 'buyers'} will be refunded</li>
-        <li><strong>${dollars(plan.refundCents)}</strong> goes back to them (99% of ${dollars(plan.orderTotalCents)} paid)</li>
+        <li><strong>${dollars(plan.refundCents)}</strong> goes back to them (99% of ${dollars(plan.orderTotalCents)} paid${plan.shippingCents ? `, plus ${dollars(plan.shippingCents)} shipping in full` : ''})</li>
       </ul>${platform}${partRefunded}`;
   }
 
