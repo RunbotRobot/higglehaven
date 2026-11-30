@@ -72,7 +72,16 @@ export async function handleBasketCheckout(request, env) {
   let shippingAddress = null;
   for (const basketLine of basketLines) {
     const { instance, template, landlet } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id);
-    const address = shippingAddressForPurchase(template, input);
+    // #4672: a basket holds several products, so a refusal for the address names the one it is about.
+    let address;
+    try {
+      address = shippingAddressForPurchase(template, input);
+    } catch (error) {
+      if (error instanceof HttpError && typeof error.message === 'string' && error.message.startsWith('This product ')) {
+        throw new HttpError(`"${template.name}" ${error.message.slice('This product '.length)}`, error.status, { code: error.code });
+      }
+      throw error;
+    }
     if (address) shippingAddress = address;
     // #4812: this line's shipping is its own zone cost for each item, by the address this line is sent to (none for a
     // digital good), charged only while the server switch is on; the quote's per-seller rule gives the same sum.
