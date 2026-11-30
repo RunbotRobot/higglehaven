@@ -8,11 +8,12 @@ export function newBasketOrderId() {
 
 // lines: [{ instanceId, templateId, sellerId, landletOwnerBuilderId, productName, buyerLabel, quantity, unitPriceCents,
 //           totalCents, commissionCents, builderShareCents, platformShareCents, isDigitalGood, isAvatarCategory,
-//           isAnimationCategory }] in basket order; line numbers are 1.. in that order.
+//           isAnimationCategory, shippingCents }] in basket order; line numbers are 1.. in that order.
 export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines }) {
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
   const basketOrderId = newBasketOrderId();
-  const totalCents = lines.reduce((sum, l) => sum + l.totalCents, 0);
+  // #4812: the order's total is what is charged, goods plus each line's shipping (0 while the switch is off).
+  const totalCents = lines.reduce((sum, l) => sum + l.totalCents + (l.shippingCents || 0), 0);
   const db = env.DB;
   const statements = [
     db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents) VALUES (?, ?, ?, ?)`)
@@ -21,11 +22,11 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
       INSERT INTO basket_order_lines
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
          quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents,
-         is_digital_good, is_avatar_category, is_animation_category)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         is_digital_good, is_avatar_category, is_animation_category, shipping_cents)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(basketOrderId, i + 1, l.instanceId, l.templateId, l.sellerId ?? null, l.landletOwnerBuilderId ?? null,
       l.productName ?? null, l.buyerLabel ?? null, l.quantity, l.unitPriceCents, l.totalCents, l.commissionCents,
-      l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0)),
+      l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0, l.shippingCents || 0)),
   ];
   await db.batch(statements);
   return { basketOrderId, totalCents };
@@ -44,10 +45,11 @@ export async function findPendingBasketOrderForLines(env, { userId, lines }) {
   `).bind(userId, `-${BASKET_RETRY_WINDOW_MINUTES} minutes`).all();
   for (const candidate of candidates) {
     const { results: stored } = await env.DB.prepare(
-      'SELECT instance_id, quantity, total_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
+      'SELECT instance_id, quantity, total_cents, shipping_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
     ).bind(candidate.basket_order_id).all();
     const same = stored.length === lines.length
-      && stored.every((row, i) => row.instance_id === lines[i].instanceId && row.quantity === lines[i].quantity && row.total_cents === lines[i].totalCents);
+      && stored.every((row, i) => row.instance_id === lines[i].instanceId && row.quantity === lines[i].quantity && row.total_cents === lines[i].totalCents
+        && row.shipping_cents === (lines[i].shippingCents || 0));
     if (same) return { basketOrderId: candidate.basket_order_id, totalCents: candidate.total_cents, paymentIntentId: candidate.payment_intent_id };
   }
   return null;
