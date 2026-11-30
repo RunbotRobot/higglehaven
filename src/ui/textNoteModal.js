@@ -26,6 +26,7 @@ const scheduleLabelEl = document.getElementById('note-modal-schedule-label');
 const scheduleEl = document.getElementById('note-modal-schedule');
 const statusEl = document.getElementById('note-modal-status');
 const othersEl = document.getElementById('note-modal-others');
+const textLabelEl = document.getElementById('note-modal-text-label');
 const deleteBtn = document.getElementById('note-modal-delete-btn');
 const cancelBtn = document.getElementById('note-modal-cancel-btn');
 const saveBtn = document.getElementById('note-modal-save-btn');
@@ -40,8 +41,16 @@ function setStatus(message) {
 // #4722: other people's notes on the same sign, each with a Report. A report
 // goes to the Control Room only; nothing is hidden and the author is not told
 // (a conduct report is silent), so the button just says it was sent.
-function renderOthers(others, onReport, noun = 'note') {
+function renderOthers(others, onReport, noun = 'note', emptyText = null) {
   othersEl.replaceChildren();
+  if (emptyText && !others.length) {
+    // #4907: a read-only list with nothing in it says so, rather than opening an empty box.
+    const li = document.createElement('li');
+    li.textContent = emptyText;
+    othersEl.append(li);
+    othersEl.hidden = false;
+    return;
+  }
   othersEl.hidden = !others.length || !onReport;
   if (othersEl.hidden) return;
   for (const other of others) {
@@ -93,6 +102,9 @@ function finish(result) {
   setStatus('');
   othersEl.replaceChildren();
   othersEl.hidden = true;
+  textLabelEl.hidden = false;
+  saveBtn.hidden = false;
+  cancelBtn.textContent = 'Cancel';
   setBusy(false);
   if (returnFocusEl?.isConnected && returnFocusEl.offsetParent !== null) {
     returnFocusEl.focus({ preventScroll: true });
@@ -185,6 +197,9 @@ export function openTextNoteModal({
   reportNoun = 'note',
   onReport = null,
   returnFocusEl = null,
+  // #4907: a list to read (and Report from), with no field to write in and nothing to post.
+  readOnly = false,
+  readOnlyEmptyText = 'Nothing here yet.',
 } = {}) {
   if (session) finish(false);
   return new Promise((resolve) => {
@@ -194,18 +209,21 @@ export function openTextNoteModal({
     titleEl.textContent = title;
     labelEl.textContent = label;
     textEl.value = existing?.text || '';
-    scheduleLabelEl.hidden = !schedule;
+    scheduleLabelEl.hidden = !schedule || readOnly;
+    textLabelEl.hidden = readOnly;
+    saveBtn.hidden = readOnly;
+    cancelBtn.textContent = readOnly ? 'Close' : 'Cancel';
     scheduleEl.value = '';
     updateCount();
     setStatus('');
     othersEl.setAttribute('aria-label', othersLabel);
-    renderOthers(others, onReport, reportNoun);
+    renderOthers(others, onReport, reportNoun, readOnly ? readOnlyEmptyText : null);
     setBusy(false);
     deleteBtn.hidden = !session.onDelete;
     saveBtn.textContent = submitLabel || (existing ? 'Save changes' : 'Post');
     modalEl.classList.add('visible');
     openModalA11y(modalEl, cancel);
-    textEl.focus({ preventScroll: true });
+    (readOnly ? closeBtn : textEl).focus({ preventScroll: true });
   });
 }
 

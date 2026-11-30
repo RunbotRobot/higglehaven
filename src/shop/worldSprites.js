@@ -57,6 +57,7 @@ import { loadWhileInScene } from './loadWhileInScene.js';
 import { SHIPPING_ZONE_IDS, shippingNote, shippingZonesOf } from '../../shared/shipping-zones.js';
 import * as THREE from 'three';
 import { camera } from '../world/scene.js';
+import { builderId } from '../world/state.js';
 import { meshDimensions } from '../world/models.js';
 import { handleForInstanceHit } from './instanceBatching.js';
 import { addSelectionOutline, removeSelectionOutline } from '../build/scene.js';
@@ -257,8 +258,14 @@ function makeSignPostSprite(text) {
 // rebuildSignSprites), reusing makeSignPostSprite directly since it's
 // generic single-line text-sprite rendering with nothing sign-specific in
 // its implementation despite the name.
+// #4907: the server accepts an event only from the lándlet's own builder (requireOwnedLandlet).
+export function calendarIsOwnedByViewer(calendar) {
+  const owner = calendar?.entry?.record?.ownerBuilderId;
+  return Boolean(owner) && owner === builderId;
+}
+
 export function registerShopCalendar(mesh, entry) {
-  const calendar = { mesh, group: entry.group, instanceId: mesh.userData.instanceId, events: [], sprites: [] };
+  const calendar = { mesh, group: entry.group, entry, instanceId: mesh.userData.instanceId, events: [], sprites: [] };
   shopCalendars.push(calendar);
   loadWhileInScene({
     fetch: () => fetchCalendarEvents(calendar.instanceId),
@@ -346,6 +353,8 @@ export function updateCalendarFade() {
   }
   if (nearest !== nearestActiveCalendar) {
     nearestActiveCalendar = nearest;
+    // #4907: only the lándlet's own builder can post an event, so anyone else is offered the list (and Report), not a form.
+    if (nearest) shopCalendarHintEl.textContent = calendarIsOwnedByViewer(nearest) ? 'Add an event' : 'Events';
     shopCalendarHintEl.classList.toggle('visible', !!nearest);
   }
 }
