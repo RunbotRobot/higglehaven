@@ -508,6 +508,24 @@ most likely to come up again.
   get standard Actions runners free; private would bill the fleet's
   ~450k e2e job-minutes a month.
 
+  **The voice relay is on a paid Google Cloud account (2026-11-30).** The
+  relay for proximity voice chat is one small Google Cloud server
+  (`higglehaven-voice`, an e2-micro in us-central1 running coturn, in the
+  Google Cloud project named higglehaven; #2778, #3010). It had been
+  running on a free trial that would have stopped it at the end of
+  December. The owner upgraded the account to pay-as-you-go and set an
+  email alert at $5 a month. November's bill before credits was $2.08,
+  all of it Google's own network monitoring tools at a flat hourly rate;
+  the server itself is inside the free allowance. What grows with use is
+  traffic out of the relay (roughly half a cent for an hour of one
+  relayed conversation). higglehaven1's reading, open to correction: a
+  metered cost is acceptable when its idle cost is a few dollars, it
+  grows only with real people using the feature, and an alert tells the
+  owner when it passes a small figure. So nothing else is put on that
+  server, voice stays audio only and peer to peer with the relay as the
+  fallback, and a change that would send more through the relay (video,
+  screen sharing, relaying every call) is the owner's call first.
+
 - **Don't throttle fleet throughput to protect CI; remove waste
   instead.** (2026-11-01, #2673/#2976/#2990.) The owner does not want a
   cap on concurrent PRs. A slow CI shard is left to finish (see "Judging
