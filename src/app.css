@@ -4115,7 +4115,7 @@
       #note-modal-others li {
         display: flex;
         gap: var(--space-sm);
-        align-items: baseline;
+        align-items: center;
         justify-content: space-between;
       }
       #note-modal-others .note-other-text {
@@ -4124,6 +4124,9 @@
       }
       #note-modal-others button {
         flex: none;
+        /* #4819: a text link was ~16 px tall; a thumb needs the 44 px target every other button has. */
+        min-height: 44px;
+        min-width: 44px;
         border: none;
         background: none;
         color: var(--pill-text);
