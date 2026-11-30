@@ -158,14 +158,12 @@ const emailMoney = formatCents; // #4681: the one formatter
 
 // #4617: one receipt for a basket that held products from several sellers: a line per seller naming what was bought
 // from them, then the total. `sections`: [{ sellerName, lines: [{ name, quantity, totalCents }] }].
-export function basketReceiptMessage(sections, totalCents, shippingCents = 0) {
+export function basketReceiptMessage(sections, totalCents) {
   const count = sections.reduce((n, section) => n + section.lines.length, 0);
   const paragraphs = sections.map((section) => {
     const items = section.lines.map((l) => `${l.name} × ${l.quantity} (${emailMoney(l.totalCents)})`).join(', ');
     return `From ${section.sellerName}: ${items}.`;
   });
-  // #4812: shipping is shown as its own line, so the total always adds up from what is listed.
-  if (shippingCents > 0) paragraphs.push(`Shipping: ${emailMoney(shippingCents)}.`);
   paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
   const heading = `Your order: ${count} ${count === 1 ? 'product' : 'products'} from ${sections.length} ${sections.length === 1 ? 'seller' : 'sellers'}`;
   return {

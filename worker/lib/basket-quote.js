@@ -64,14 +64,15 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
     const base = { instanceId: line.instance_id, quantity: line.quantity };
     try {
       const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, line.instance_id);
-      const amounts = computePurchaseAmounts(template, { quantity: line.quantity }, null);
+      // #4603: the commission is on the full amount charged, shipping included, exactly as the purchase takes it.
+      const amounts = computePurchaseAmounts(template, { quantity: line.quantity }, null, { destinationCountry, enabled: shippingOn && !!destinationCountry });
       const expected = expectedUnitPriceCents.get(line.instance_id);
       const common = {
         ...base,
         productName: template.name,
         sellerId: template.seller_id ?? null,
         unitPriceCents: template.price_cents,
-        lineTotalCents: amounts.totalCents,
+        lineTotalCents: amounts.totalCents - amounts.shippingCents, // the goods; the shipping is the seller's `shippingCents` below
         commissionCents: amounts.commissionCents,
         paysWithCard,
         requiresShippingAddress: requiresShippingAddress(template),

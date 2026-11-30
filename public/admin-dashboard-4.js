@@ -198,7 +198,7 @@
     return `<p>${rbCtx.intro(plan)}</p>
       <ul>
         <li><strong>${plan.refundCount}</strong> ${plan.refundCount === 1 ? 'buyer' : 'buyers'} will be refunded</li>
-        <li><strong>${dollars(plan.refundCents)}</strong> goes back to them (99% of ${dollars(plan.orderTotalCents)} paid${plan.shippingCents ? `, plus ${dollars(plan.shippingCents)} shipping in full` : ''})</li>
+        <li><strong>${dollars(plan.refundCents)}</strong> goes back to them (99% of ${dollars(plan.orderTotalCents)} paid)</li>
       </ul>${platform}${partRefunded}`;
   }
 

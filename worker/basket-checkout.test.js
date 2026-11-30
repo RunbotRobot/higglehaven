@@ -191,7 +191,7 @@ describe('paying a basket (#4614)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('charges each line\'s shipping on top of the goods, records it on the line, pays it to the seller whole, and shows it on the receipt (#4812)', async () => {
+  it('prices each line with its shipping included, takes the 2% on all of it, pays the seller the rest, and the receipt adds up (#4812, #4603)', async () => {
     env.BASKET_CHECKOUT_ENABLED = 'true';
     const { buyer } = await world('ship');
     // $5 to send the first product and $12.50 the second, to the United States (the test address's country).
@@ -215,13 +215,14 @@ describe('paying a basket (#4614)', () => {
         basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } };
       await finalizeSucceededPaymentIntent(env, pi);
       const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
-      expect(rows.map((r) => [r.total_cents, r.shipping_cents])).toEqual([[1000, 500], [2500, 1250]]);
+      expect(rows.map((r) => [r.total_cents, r.shipping_cents])).toEqual([[1500, 500], [3750, 1250]]); // the one price, and the part of it that was shipping
+      expect(rows.map((r) => r.commission_cents)).toEqual([30, 75]); // 2% of the full amount
       const transfers = stripe.calls.filter((c) => c.path === 'transfers');
       for (const row of rows) {
         const t = transfers.find((c) => c.body.get('metadata[sellerId]') === row.seller_id);
-        expect(t.body.get('amount')).toBe(String(row.total_cents - row.commission_cents + row.shipping_cents));
+        expect(t.body.get('amount')).toBe(String(row.total_cents - row.commission_cents));
       }
-      expect(stripe.emails[0].text).toContain('Shipping: $17.50.');
+      expect(stripe.emails[0].text).not.toContain('Shipping');
       expect(stripe.emails[0].text).toContain('Total paid: $52.50.');
     } finally { delete env.SHIPPING_COSTS_ENABLED; stripe.restore(); }
   });
@@ -311,7 +312,7 @@ describe('refunds, disputes and a stopped seller for a basket line (#4616)', () 
     } finally { w.stripe.restore(); }
   });
 
-  it('sends a line\'s shipping back with the goods\' 99% and pulls it back out of that seller\'s Transfer too (#4812)', async () => {
+  it('refunds 99% of a line\'s whole price, shipping included, and pulls the seller\'s part back out of its Transfer (#4812, #4603)', async () => {
     const w = await paid('refundship');
     try {
       const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(w.orderId).all();
@@ -319,9 +320,9 @@ describe('refunds, disputes and a stopped seller for a basket line (#4616)', () 
       const done = await api(`/purchases/${rows[0].purchase_id}/refund`, w.sellers[0].session({ method: 'POST' }));
       expect(done.response.status, JSON.stringify(done.body)).toBe(200);
       const refund = w.stripe.calls.filter((c) => c.path === 'refunds');
-      expect(refund[0].body.get('amount')).toBe(String(Math.round(rows[0].total_cents * 0.99) + 500));
+      expect(refund[0].body.get('amount')).toBe(String(Math.round(rows[0].total_cents * 0.99)));
       const reversal = w.stripe.calls.find((c) => c.path === `transfers/${rows[0].stripe_transfer_id}/reversals`);
-      expect(reversal.body.get('amount')).toBe(String(rows[0].total_cents - rows[0].commission_cents + 500));
+      expect(reversal.body.get('amount')).toBe(String(rows[0].total_cents - rows[0].commission_cents));
     } finally { w.stripe.restore(); }
   });
 

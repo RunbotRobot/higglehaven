@@ -238,8 +238,7 @@ export async function transferSellerShares(env, order, paymentIntent) {
       console.error('basket: seller has no payout account, share stays on the platform', order.basket_order_id, sellerId);
       continue;
     }
-    // #4812: the seller's share of a line is its goods less the commission, plus the shipping paid for it (no commission on it).
-    const amountCents = rows.reduce((sum, r) => sum + r.total_cents - r.commission_cents + (r.shipping_cents || 0), 0);
+    const amountCents = rows.reduce((sum, r) => sum + r.total_cents - r.commission_cents, 0);
     if (amountCents <= 0) continue;
     const transfer = await stripeRequest(env, 'POST', 'transfers', {
       amount: amountCents,
@@ -273,13 +272,13 @@ async function refundLineWhole(env, row) {
   try {
     await stripeRequest(env, 'POST', 'refunds', {
       payment_intent: row.payment_intent_id,
-      amount: row.total_cents + (row.shipping_cents || 0), // #4812: the shipping goes back with the goods
+      amount: row.total_cents,
     }, `refund-seller-stopped:${row.purchase_id}`);
   } catch (err) {
     await db.prepare('UPDATE purchases SET refunded_at = NULL, refunded_amount_cents = 0 WHERE purchase_id = ?').bind(row.purchase_id).run();
     throw err;
   }
-  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', { buyerRefundCents: row.total_cents + (row.shipping_cents || 0) });
+  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', { buyerRefundCents: row.total_cents });
 }
 
 // One email to the buyer: a part per seller, then the total. Names and sellers are the orders' own records.
@@ -293,8 +292,7 @@ async function sendBasketReceipt(env, order, purchases) {
     bySeller.get(seller).push({ name: p.product_name || 'a product', quantity: p.quantity, totalCents: p.total_cents });
   }
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
-  const shippingCents = purchases.reduce((sum, p) => sum + (p.shipping_cents || 0), 0);
-  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, shippingCents) });
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents) });
 }
 
 export async function finalizeBasketPaymentIntent(env, paymentIntent) {

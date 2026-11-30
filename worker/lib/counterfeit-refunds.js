@@ -46,11 +46,11 @@ export async function refundPurchaseBatch(env, purchases, { platformLine, fallba
       if (!done) continue;
       await clawBackPurchaseCommission(db, purchase, (await purchaseProductName(db, purchase)) || fallbackName, {
         buyerReason,
-        buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents, purchase.shipping_cents) : null,
+        buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null,
         sellerKeepsEarnings: platformLine,
       });
       refunded += 1;
-      refundedCents += refundAmountCents(purchase.total_cents, purchase.shipping_cents);
+      refundedCents += refundAmountCents(purchase.total_cents);
     } catch (err) {
       failed += 1;
       const reason = err?.message || 'The refund could not be made';
@@ -91,15 +91,12 @@ async function loadPlan(db, templateId) {
       productName: template.name,
       // What will go back to buyers (99% of each order) and what those orders cost them.
       refundCount: refundable.length,
-      refundCents: sum(refundable, (row) => refundAmountCents(row.total_cents, row.shipping_cents)),
+      refundCents: sum(refundable, (row) => refundAmountCents(row.total_cents)),
       orderTotalCents: sum(refundable, (row) => row.total_cents),
-      // #4812: the shipping those orders paid, which goes back in full on top of the 99% of the goods.
-      shippingCents: sum(refundable, (row) => row.shipping_cents || 0),
       // The second line (#4422): the seller was already paid out, so higglehaven would refund these from its own balance.
       platformCount: platform.length,
-      platformRefundCents: sum(platform, (row) => refundAmountCents(row.total_cents, row.shipping_cents)),
+      platformRefundCents: sum(platform, (row) => refundAmountCents(row.total_cents)),
       platformOrderTotalCents: sum(platform, (row) => row.total_cents),
-      platformShippingCents: sum(platform, (row) => row.shipping_cents || 0),
       // Buyers neither line can refund: the order was already partly refunded.
       notRefundableCount: blocked.length,
       notRefundableCents: sum(blocked, (row) => row.total_cents),

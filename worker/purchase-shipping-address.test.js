@@ -338,23 +338,24 @@ describe('a card purchase charges the destination zone\'s shipping cost only whi
     expect(off.get('metadata[shippingCents]')).toBe('0');
     expect(onUs.get('amount')).toBe('2500');
     expect(onUs.get('metadata[shippingCents]')).toBe('500');
-    expect(onUs.get('metadata[totalCents]')).toBe('2000');
+    expect(onUs.get('metadata[totalCents]')).toBe('2500'); // the one price, shipping included (#4603)
     expect(onCa.get('amount')).toBe('3250');
-    // The platform's fee is on the goods alone, so the seller's transfer carries the shipping whole.
-    expect(onUs.get('application_fee_amount')).toBe(off.get('application_fee_amount'));
-    expect(onCa.get('application_fee_amount')).toBe(off.get('application_fee_amount'));
+    // The platform's 2% is on the full amount charged, shipping included (the owner's answer on #4603).
+    expect(off.get('application_fee_amount')).toBe('40');
+    expect(onUs.get('application_fee_amount')).toBe('50');
+    expect(onCa.get('application_fee_amount')).toBe('65');
 
     const buyerBuilder = (await api('/builders/me', buyer.session())).body.builder;
     await finalizeSucceededPaymentIntent(env, {
       id: 'pi_shipcost', status: 'succeeded',
       metadata: {
-        instanceId, templateId, builderId: buyerBuilder.builderId, sellerId: seller.sellerId, quantity: '1', buyerLabel: '', unitPriceCents: '2000', totalCents: '2000',
-        shippingCents: '500', commissionCents: '40', builderShareCents: '20', platformShareCents: '20', isDigitalGood: 'false', buyerBuilderId: buyerBuilder.builderId,
+        instanceId, templateId, builderId: buyerBuilder.builderId, sellerId: seller.sellerId, quantity: '1', buyerLabel: '', unitPriceCents: '2000', totalCents: '2500',
+        shippingCents: '500', commissionCents: '50', builderShareCents: '25', platformShareCents: '25', isDigitalGood: 'false', buyerBuilderId: buyerBuilder.builderId,
         isAvatarCategory: 'false', isAnimationCategory: 'false', shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS),
       },
     });
     const row = await env.DB.prepare('SELECT total_cents, shipping_cents, commission_cents FROM purchases WHERE payment_intent_id = ?').bind('pi_shipcost').first();
-    expect(row).toEqual({ total_cents: 2000, shipping_cents: 500, commission_cents: 40 });
+    expect(row).toEqual({ total_cents: 2500, shipping_cents: 500, commission_cents: 50 });
     const mine = await api('/purchases/mine', buyer.session());
     expect(mine.body.purchases.find((p) => p.shippingCents === 500)).toBeTruthy();
   });

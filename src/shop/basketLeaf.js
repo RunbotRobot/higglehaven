@@ -9,7 +9,7 @@ import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFr
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
-import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
@@ -196,13 +196,6 @@ export function openBasketLeaf() {
       section.append(heading);
       for (const line of group.lines) {
         section.append(lineRow(line, { maxQuantity: result.maxQuantity, onChange: (focusOn) => paint(body, focusOn), quoteLine: quoted.get(line.instanceId), onAccept }));
-      }
-      const totals = sellerTotals(quote, group.lines[0].sellerId);
-      if (totals && totals.shippingCents > 0) {
-        const shipping = document.createElement('p');
-        shipping.className = 'orders-note basket-shipping';
-        shipping.textContent = `Shipping ${formatPriceCents(totals.shippingCents)}`;
-        section.append(shipping);
       }
       list.append(section);
     }

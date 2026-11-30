@@ -13,7 +13,7 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
   const basketOrderId = newBasketOrderId();
   // #4812: the order's total is what is charged, goods plus each line's shipping (0 while the switch is off).
-  const totalCents = lines.reduce((sum, l) => sum + l.totalCents + (l.shippingCents || 0), 0);
+  const totalCents = lines.reduce((sum, l) => sum + l.totalCents, 0);
   const db = env.DB;
   const statements = [
     db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents) VALUES (?, ?, ?, ?)`)

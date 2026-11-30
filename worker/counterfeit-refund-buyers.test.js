@@ -235,20 +235,20 @@ describe('higglehaven covers buyers whose seller was already paid (#4422, owner 
     expect(JSON.parse(log.detail_json)).toMatchObject({ refunded: 1, platformFundedCents: 990, remaining: 0 });
   });
 
-  it('sends a shipped order\'s shipping back whole with the goods\' 99%, in the count shown first and in the Stripe amount (#4812)', async () => {
+  it('refunds 99% of the whole price when it included shipping, in the count shown first and in the Stripe amount (#4812, #4603)', async () => {
     const seller = await signupSeller('cfr-seller-ship');
     await makeListing('cfr-ship', seller);
-    await paidOutCard('cfr-ship', 1, 1000);
+    await paidOutCard('cfr-ship', 1, 1500); // $10.00 and $5.00 shipping: one $15.00 price
     await env.DB.prepare("UPDATE purchases SET shipping_cents = 500 WHERE purchase_id = 'cfr-ship-p1'").run();
     await approveFlag('cfr-ship');
-    // The confirmation shows the goods and the shipping apart, so its sentence adds up: 99% of $10.00, plus $5.00 in full.
+    // The confirmation reads one price: 99% of $15.00.
     const looked = await api('/product-flags/cfr-ship/refund-buyers', admin.session());
-    expect(looked.body.refundBuyers).toMatchObject({ platformCount: 1, platformOrderTotalCents: 1000, platformShippingCents: 500, platformRefundCents: 1490, shippingCents: 0 });
+    expect(looked.body.refundBuyers).toMatchObject({ platformCount: 1, platformOrderTotalCents: 1500, platformRefundCents: 1485 });
     await withStripe(async (calls) => {
-      expect((await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 990 })).response.status).toBe(409); // goods alone is the wrong total now
-      const done = await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 1490 });
-      expect(done.body).toMatchObject({ refunded: 1, refundedCents: 1490, failed: 0 });
-      expect(calls[0].body).toContain('amount=1490');
+      expect((await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 990 })).response.status).toBe(409);
+      const done = await post('cfr-ship', { line: 'platform', expectedCount: 1, expectedRefundCents: 1485 });
+      expect(done.body).toMatchObject({ refunded: 1, refundedCents: 1485, failed: 0 });
+      expect(calls[0].body).toContain('amount=1485');
     });
   });
 

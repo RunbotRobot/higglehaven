@@ -1,35 +1,22 @@
-// #4812 (slice 3c): shipping rides on an order apart from the goods; these pin how it moves through a refund, the seller's
-// share and the yearly gross.
+// #4812 / #4603: shipping is part of the order's total (one price), so refunds, the seller's share and the yearly gross read that
+// one amount with no special case for shipping. Worked example: $24.00 + $5.00 shipping = a $29.00 order, 2% commission = $0.58.
 import { describe, expect, it } from 'vitest';
 import { refundAmountCents } from './lib/purchase-record.js';
-import { purchaseSellerShareCents, purchaseGrossCents } from './lib/seller-payouts-tax.js';
+import { purchaseSellerShareCents } from './lib/seller-payouts-tax.js';
 
-describe('refundAmountCents with shipping', () => {
-  it('is 99% of the goods plus all of the shipping, and unchanged with none', () => {
-    expect(refundAmountCents(1000)).toBe(990);
-    expect(refundAmountCents(1000, 0)).toBe(990);
-    expect(refundAmountCents(1000, 500)).toBe(1490);
-    expect(refundAmountCents(1000, null)).toBe(990);
-  });
-});
+const order = { total_cents: 2900, commission_cents: 58, shipping_cents: 500, refunded_amount_cents: 0 };
 
-describe('the seller\'s share and the gross with shipping', () => {
-  const order = { total_cents: 1000, commission_cents: 20, shipping_cents: 500, refunded_amount_cents: 0 };
-  it('adds shipping whole to the seller\'s share and to the gross', () => {
-    expect(purchaseSellerShareCents(order)).toBe(1480);
-    expect(purchaseGrossCents(order)).toBe(1500);
+describe('an order whose price includes shipping', () => {
+  it('refunds 99% of the whole amount', () => {
+    expect(refundAmountCents(2900)).toBe(2871);
   });
-  it('keeps shipping through a partial refund of the goods, and drops it with a full refund', () => {
-    const half = { ...order, refunded_amount_cents: 500 };
-    expect(purchaseSellerShareCents(half)).toBe(490 + 500);
-    expect(purchaseGrossCents(half)).toBe(500 + 500);
-    const full = { ...order, refunded_amount_cents: 1000 };
+  it('gives the seller the whole amount less the 2% on all of it', () => {
+    expect(purchaseSellerShareCents(order)).toBe(2842);
+  });
+  it('treats a partial refund proportionally over the whole amount, and a full one as nothing left for the seller', () => {
+    const half = { ...order, refunded_amount_cents: 1450 };
+    expect(purchaseSellerShareCents(half)).toBe(1421);
+    const full = { ...order, refunded_amount_cents: 2900 };
     expect(purchaseSellerShareCents(full)).toBe(0);
-    expect(purchaseGrossCents(full)).toBe(0);
-  });
-  it('is unchanged for an order with no shipping', () => {
-    const plain = { total_cents: 1000, commission_cents: 20, refunded_amount_cents: 0 };
-    expect(purchaseSellerShareCents(plain)).toBe(980);
-    expect(purchaseGrossCents(plain)).toBe(1000);
   });
 });

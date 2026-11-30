@@ -378,12 +378,12 @@ export async function handleInstancePurchase(request, env, instanceId) {
 // review-eligibility check (requires an exact buyer_label match) then
 // rejects every real reviewer unconditionally. input.buyerLabel still wins
 // when a caller does supply one (e.g. a test exercising a specific label).
-// #4812 (shipping 6/8, slice 3a): `shipping` = { destinationCountry, enabled } adds the product's cost for the buyer's zone, for each item.
-// `totalCents` stays the goods only, so the commission, the builder's share and every cap read exactly what they read
-// today; `shippingCents` is carried apart and `chargeCents` is what the buyer pays (goods plus shipping). Shipping goes to the
-// seller whole: no commission, no platform share, no builder share (the owner's rule on whether the platform takes a share of
-// shipping is not made, #4603, so the default is none and it is one line to change here). Nothing passes `shipping` yet, and
-// `enabled` is false until the switch is turned on, so a stored cost can never be charged before the display exists.
+// #4812 / #4603 (the owner's answer, 2026-11-30): shipping is INCLUDED in the price. `shipping` = { destinationCountry, enabled } adds the
+// product's cost for the buyer's zone for each item to the order's total, so `totalCents` is the whole amount charged and the
+// commission, the builder's share, the platform's share, every cap, refunds and payouts all read that one amount (the platform's
+// 2% is taken on the full amount, shipping included, so a one-cent item with the real price in its shipping cannot dodge it).
+// `shippingCents` is the part of `totalCents` that was shipping, kept for the seller's ship-to view and nothing else. Nothing
+// passes `shipping` unless the server switch below is on, so a stored cost can never be charged before the owner says so.
 // #4812: the one server switch for charging a stored shipping cost. Off (the default), a cost a seller stored is never charged;
 // it is turned on only after the shipping display exists and refunds and payouts carry shipping (slices 3c and 4).
 export function shippingCostsEnabled(env) {
@@ -405,7 +405,10 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   const buyerLabel = input.buyerLabel ? labelValue(input.buyerLabel, 'buyerLabel') : (fallbackBuyerLabel || null);
 
   const unitPriceCents = template.price_cents;
-  const totalCents = unitPriceCents * quantity;
+  // #4603's rule: the buyer pays the zone's per-item amount for every item, so a quantity of 3 is three times it (the basket
+  // quote reads the same figure, `combinedShippingCents`; an "each additional item" amount comes later and changes only that).
+  const shippingCents = shipping?.enabled ? shippingCostCentsOf(template, shipping.destinationCountry) * quantity : 0;
+  const totalCents = unitPriceCents * quantity + shippingCents;
   // #521: priceCents and quantity are each capped individually (above, and
   // at template-creation time), but neither cap bounds their product — a
   // request combining both at their ceilings reintroduces exactly the
@@ -424,13 +427,9 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // itself (only possible on an unusually low commission rate), the
   // platform's own share is 0, never negative.
   const platformShareCents = Math.max(commissionCents - builderShareCents, 0);
-  // #4604's rule: the buyer pays the zone's per-item amount for every item, so a quantity of 3 is three times it (the basket
-  // quote reads the same figure, `combinedShippingCents`; an "each additional item" amount comes later and changes only that).
-  const shippingCents = shipping?.enabled ? shippingCostCentsOf(template, shipping.destinationCountry) * quantity : 0;
-  if (totalCents + shippingCents > MAX_MONEY_CENTS) throw new HttpError(`total price must be ${MAX_MONEY_CENTS} cents or fewer`, 400);
   return {
     quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents,
-    shippingCents, chargeCents: totalCents + shippingCents,
+    shippingCents, chargeCents: totalCents,
   };
 }
 
@@ -503,7 +502,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // #4459: nothing has been charged when creating the payment fails, so the buyer is told so in plain words (the
   // provider's own sentence stays in the log, never on the screen).
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
-    amount: amounts.chargeCents, // goods plus shipping; the platform's fee is on the goods alone, so shipping reaches the seller whole
+    amount: amounts.chargeCents, // the whole price, shipping included; the platform's fee is on all of it
     currency: 'usd',
     application_fee_amount: amounts.commissionCents,
     transfer_data: { destination: seller.stripe_account_id },
@@ -908,7 +907,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         ?,
         -- #4614: the basket order and line this charge belonged to (NULL outside a basket).
         ?, ?,
-        -- #4812: what the buyer paid for shipping, apart from total_cents (the goods).
+        -- #4812: the part of total_cents that was shipping (included in it, for the seller's view only).
         ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
@@ -1172,7 +1171,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         ?,
         -- #4614: the basket order and line this purchase came from (NULL outside a basket).
         ?, ?,
-        -- #4812: what the buyer paid for shipping, apart from total_cents (the goods).
+        -- #4812: the part of total_cents that was shipping (included in it, for the seller's view only).
         ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
@@ -1461,7 +1460,7 @@ export function purchaseFromRow(row) {
     unitPriceCents: row.unit_price_cents,
     quantity: row.quantity,
     totalCents: row.total_cents,
-    shippingCents: row.shipping_cents ?? 0, // #4812: the shipping paid on top of totalCents
+    shippingCents: row.shipping_cents ?? 0, // #4812: the part of totalCents that was shipping (included in it)
     commissionCents: row.commission_cents,
     builderShareCents: row.builder_share_cents,
     platformShareCents: row.platform_share_cents,
@@ -1481,6 +1480,6 @@ export function purchaseFromRow(row) {
     paidOutAt: row.paid_out_at,
     // #4340: what a refund of this order sends back (a real-money order returns 99%, see purchase-record.js); null
     // for an order with no card payment, where nothing goes to Stripe.
-    refundCents: row.payment_intent_id ? refundAmountCents(row.total_cents, row.shipping_cents) : null,
+    refundCents: row.payment_intent_id ? refundAmountCents(row.total_cents) : null,
   };
 }
