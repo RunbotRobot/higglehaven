@@ -1731,6 +1731,35 @@ most likely to come up again.
   adding a label to something in the world, look for the animation, pose
   or effect that says it.
 
+- **Shipping is inside the price, the shares are taken on all of it, and a
+  seller chooses how precise to be.** (2026-11-30, by voice, #4603; the
+  answers to the two questions left open by the shipping decision just
+  below, which this entry completes.) How a zone's cost shows: one price
+  that already includes sending the thing to where the shopper is, so
+  shipping always reads as free and there is never a shipping line.
+  higglehaven1 had recommended taking no share on the shipping part; the
+  owner, after being on the fence, chose the other way: higglehaven's 2%
+  and the builder's share are taken on the full amount charged, shipping
+  included, because with shipping rolled into the price an exemption would
+  let a seller list at one cent and put the real price in shipping, and
+  because the 2% is already unusually low next to other sites. A
+  considered call: do not reopen it. In a basket each item carries its own
+  seller's shipping and nothing is combined across sellers, who are
+  different people each paying their own postage; a seller may set an
+  optional lower amount for each additional item of their own. The United
+  States stays one zone with one amount by default, and a seller who wants
+  more precision may opt into regional amounts, built now and handled per
+  item by the basket; nobody who does not want it ever sees it. The reason
+  is the principle: when a rough setting is wrong it is the seller who
+  takes the hit, not higglehaven, so each seller decides how much
+  precision they want. More widely: a fee that is taken on a price is
+  taken on everything the buyer is charged, so that no part of the price
+  can be relabelled to escape it; and where the cost of a simplification
+  falls on one party, that party gets the choice, with the simple way as
+  the default. Switching shipping costs on for real is still the owner's
+  yes ("Switching on a path that charges or pays real money is the owner's
+  tap"), and sales tax (#1402) is still theirs.
+
 - **Physical shipping is built now, the whole plan and not a first slice;
   and an address is read only by its owner and by the buyer and seller of
   the order it was used for.** (2026-11-27, #4394.) Reading the code for an
@@ -2070,8 +2099,10 @@ Until higglehaven1 replaces this paragraph:
   wording, a default, a sibling surface that lacks what its sibling has: decide it from
   the standing decisions and say which one. higglehaven1 turned back two cards last
   weekend that the decisions already covered (#4866, #4891).
-- **In hand.** Shipping costs are built and switched off (#4812) and wait on the owner's
-  answer (#4603). The basket is built and switched off and waits on their yes (#4666).
+- **In hand.** Shipping costs: the owner answered on 2026-11-30 ("Shipping is inside the
+  price" under Standing owner decisions) and #4603 is being built to that answer; the
+  switch stays off until the owner's yes. The basket is built and switched off and waits
+  on their yes (#4666).
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says
   "Next:".
