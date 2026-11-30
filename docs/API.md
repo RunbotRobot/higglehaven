@@ -978,7 +978,7 @@ given back) when the previous address was registered by another account inside t
 IP (20 per window). In local development, with no mail provider, `change-email` hands the link back as `devUndoUrl` (as
 `devVerifyUrl`) so the flow can be walked. `worker/email-change-undo.test.js` and `e2e/email-undo-link.test.mjs` own the contract.
 
-**`POST /api/auth/change-email` while a link is live:** `409` (code `email_change_locked`, `retryAfterSeconds`) with "You changed
+**`POST /api/auth/change-email` while a link is live:** `409` (with `retryAfterSeconds`, no code: the message itself states the hours left) with "You changed
 your email recently, so it can't be changed again for about N more hours. That keeps a change you didn't make from being hidden
 under another one." The address changes freely again once the link is used or its 72 hours pass.
 

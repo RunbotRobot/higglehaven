@@ -281,7 +281,7 @@ export async function handleChangeEmail(request, env, db) {
     throw new HttpError(
       `You changed your email recently, so it can't be changed again for about ${hours} more ${hours === 1 ? 'hour' : 'hours'}. That keeps a change you didn't make from being hidden under another one.`,
       409,
-      { code: ERROR_CODES.EMAIL_CHANGE_LOCKED, retryAfterSeconds: hours * 3600 },
+      { retryAfterSeconds: hours * 3600 },
     );
   }
   const result = await db.prepare(`

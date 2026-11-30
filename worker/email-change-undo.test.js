@@ -159,7 +159,7 @@ describe('the address is not changed again while a link is live', () => {
     const refused = await changeEmail(account.session, `again-${crypto.randomUUID()}@example.org`);
     expect(refused.response.status).toBe(409);
     expect(refused.body.error).toMatch(/about (7[12]) more hours/);
-    expect(refused.body.code).toBe('email_change_locked');
+    expect(refused.body.retryAfterSeconds).toBeGreaterThan(70 * 3600);
     // The window ends: free again.
     await env.DB.prepare("UPDATE email_change_undos SET expires_at = '2020-01-01T00:00:00.000Z' WHERE previous_email = ?").bind(account.email).run();
     expect((await changeEmail(account.session, `later-${crypto.randomUUID()}@example.org`)).response.status).toBe(200);

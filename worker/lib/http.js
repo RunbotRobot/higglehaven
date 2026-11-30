@@ -62,7 +62,6 @@ export const ERROR_CODES = Object.freeze({
   RESET_LINK_INVALID: 'reset_link_invalid', // #4474
   VERIFY_LINK_INVALID: 'verify_link_invalid', // #4475
   UNDO_LINK_INVALID: 'undo_link_invalid', // #4866
-  EMAIL_CHANGE_LOCKED: 'email_change_locked', // #4866
   UNDO_ADDRESS_TAKEN: 'undo_address_taken', // #4866
 });
 
