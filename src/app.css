@@ -1148,9 +1148,12 @@
         /* The petal's pointed base starts at the bud's centre and is pushed out to the bud's edge,
            so the ring follows --bud-size and any shape the bud takes, not a fixed circle. */
         left: calc(var(--bud-size) / 2);
-        top: calc(var(--bud-size) / 2 - 22px);
-        width: 84px;
-        height: 44px;
+        top: calc(var(--bud-size) / 2 - 22px * var(--petal-scale, 1));
+        width: calc(84px * var(--petal-scale, 1));
+        height: calc(44px * var(--petal-scale, 1));
+        /* #4877: at larger text the petal grows with it (set on <body> by src/ui/bud.js) and moves out so the
+           three stay apart; at 100% these are the plain 84 x 44 petal on the bud's edge. */
+        --petal-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px);
         padding: 0;
         border: none;
         /* The petal: a point at the bud, widest about two thirds out, a soft tip. The clip also
@@ -1160,10 +1163,12 @@
         color: var(--pill-text);
         font: var(--text-md)/1 var(--font-sans);
         text-align: center;
-        transform-origin: 0 22px;
-        transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2));
+        transform-origin: 0 calc(22px * var(--petal-scale, 1));
+        transform: rotate(var(--petal-turn)) translateX(var(--petal-reach));
         animation: bud-grow var(--motion-open-petals) var(--ease-soft) both; /* a petal travels out from the head, so it takes the plain curve: an overshoot would lift it off the head (#3876) */
       }
+      /* The path is in pixels, so a grown petal is a plain oval (it only grows when the text does). */
+      body[data-petal-large] #bud-modes .mode-nav-btn { clip-path: ellipse(50% 50% at 50% 50%); }
       /* The word stays upright however the petal is turned, and sits where the petal is wide. */
       body[data-bud="on"] #bud-modes .mode-nav-label {
         display: block;
@@ -1180,6 +1185,9 @@
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
       body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: 6; }
+      /* Grown petals are wider across, so the ring opens a little more (the head sits in the corner: 0 to 90 degrees is all it has). */
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: 4; }
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 74; }
       body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 36; animation-delay: 0.03s; }
       body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 66; animation-delay: 0.06s; }
       /* Which stem is open: the petal of the open menu is the lit one. */
@@ -1275,8 +1283,8 @@
       @keyframes bud-pulse { 0%, 100% { box-shadow: var(--shadow-card); } 50% { box-shadow: var(--glow-pulse); } }
       @keyframes bud-unfold { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
       /* The petals grow from the bud's centre: turned out from the base and scaled up. */
-      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } }
-      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
+      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(var(--petal-reach, calc(var(--bud-size) / 2))) scale(1); } }
+      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(var(--petal-reach, calc(var(--bud-size) / 2))) scale(1); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
       @keyframes bud-row-pill-grow { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: none; } }
       @keyframes bud-row-pill-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.3); } }
       @keyframes bud-fade { from { opacity: 0; } to { opacity: 1; } }
