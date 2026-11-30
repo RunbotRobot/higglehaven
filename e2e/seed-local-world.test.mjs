@@ -63,6 +63,11 @@ const { avatars } = await get('/builders/me/avatars', looker);
 check((avatars ?? []).some((a) => /Moss Walker/.test(JSON.stringify(a))), 'looker owns the avatar Moss Walker');
 const { animations } = await get('/builders/me/animations', looker);
 check((animations ?? []).some((a) => /Gentle Sway/.test(JSON.stringify(a))), 'looker owns the animation Gentle Sway (#4749)');
+// #4749: both are the rigged test avatar, so the avatar can move and the animation matches its skeleton.
+const moss = (avatars ?? []).find((a) => a.name === 'Moss Walker');
+const sway = (animations ?? []).find((a) => a.name === 'Gentle Sway');
+check(Boolean(moss?.skeletonSignature) && moss.skeletonSignature === sway?.skeletonSignature, 'Moss Walker and Gentle Sway share one skeleton signature (#4749)');
+check(moss?.clipRoles?.idle === 'idle' && moss?.clipRoles?.walk === 'walk' && moss?.clipRoles?.fly === 'fly', 'Moss Walker plays idle, walk and fly clips (#4749)');
 const thread = await get('/assistant-chat/question', looker);
 check(!thread.error, `looker is ID-verified: the assistant route answers (${thread.error ?? 'ok'})`);
 const state = await get('/assistant-chat/current', looker);
