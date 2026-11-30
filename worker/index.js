@@ -151,7 +151,7 @@ import { handleSuspendedSellerRefunds, handleSuspendedSellerRefundList } from '.
 // tax-reporting/e-filing handlers, extracted into
 // worker/lib/seller-payouts-tax.js -- see that module's own comment for
 // what deliberately stayed here instead (and why).
-import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage } from './lib/seller-payouts-tax.js';
+import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock } from './lib/seller-payouts-tax.js';
 // #2618 (leaf of #2536): the seller profile & Stripe onboarding domain --
 // see that module's own header comment for why sellerFromRow/
 // getOrCreateSellerForUser/stripeAccountStatusJson stay here instead.
@@ -3719,7 +3719,13 @@ export async function escalateExpiredSuspensions(db, env = null) {
       // undo its marks and re-arm.
       if (closedRecord) await closedRecord.rollback().catch((rollbackError) => console.error('escalateExpiredSuspensions: failed to roll back closed-seller record', row.suspension_id, rollbackError));
       if (closure) await closure.rollback().catch((rollbackError) => console.error('escalateExpiredSuspensions: failed to roll back permanent-closure marks', row.suspension_id, rollbackError));
-      console.error('escalateExpiredSuspensions: failed to escalate suspension, re-arming for a future retry', row.suspension_id, error);
+      if (isUnpaidProceedsBlock(error)) {
+        // #4927: held back by a sale whose money is not yet released, not a fault. The owner is told once, where they look (the
+        // admin log), instead of an error line on every cron run; the escalation stays re-armed and runs when the money clears.
+        await noteHeldBackEscalation(db, row).catch((noteError) => console.error('escalateExpiredSuspensions: failed to log a held-back escalation', row.suspension_id, noteError));
+      } else {
+        console.error('escalateExpiredSuspensions: failed to escalate suspension, re-arming for a future retry', row.suspension_id, error);
+      }
       await db.prepare(
         'UPDATE account_suspensions SET escalated_at = NULL WHERE suspension_id = ?',
       ).bind(row.suspension_id).run();
@@ -3739,6 +3745,20 @@ export async function escalateExpiredSuspensions(db, env = null) {
       console.error('escalateExpiredSuspensions: failed to log an auto-escalation that already committed', row.suspension_id, error);
     }
   }
+}
+
+// #4927: one admin-log row per held-back suspension (not one per cron run), naming what unblocks it.
+async function noteHeldBackEscalation(db, row) {
+  const already = await db.prepare(
+    "SELECT 1 AS logged FROM admin_action_log WHERE action_type = 'suspension_closure_held' AND target_id = ? AND detail_json LIKE ? LIMIT 1",
+  ).bind(row.user_id, `%${row.suspension_id}%`).first();
+  if (already) return;
+  console.warn('escalateExpiredSuspensions: closure held back by money from a sale that is not yet released', row.suspension_id);
+  await adminActionLogStatement(db, null, 'suspension_closure_held', 'user', row.user_id, {
+    suspensionId: row.suspension_id,
+    reason: 'a real-money sale of this seller is still unpaid, so the permanent closure waits',
+    unblockedBy: 'Refund open orders for this seller, or the buyer confirming delivery',
+  }).run();
 }
 
 // #1181 (sub-issue of #1126, owner decision via its own GitHub comment):

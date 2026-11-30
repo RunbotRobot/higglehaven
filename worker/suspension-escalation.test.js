@@ -8,7 +8,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { escalateExpiredSuspensions } from './index.js';
-import { api, signupAdmin, signupBuilder } from './test-helpers.js';
+import { api, signupAdmin, signupBuilder, signupSeller } from './test-helpers.js';
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -151,6 +151,36 @@ describe('escalateExpiredSuspensions (#2033)', () => {
       'SELECT COUNT(*) AS count FROM admin_action_log WHERE action_type = ? AND target_id = ?',
     ).bind('auto_escalate_suspension', userId).first();
     expect(logCountAfterRetry.count).toBe(1);
+  });
+
+  // #4927: a seller whose sale still has held money cannot be deleted, so the closure waits. That is not a fault: the owner is
+  // told once in the admin log (not once per cron run), the account stays, and the escalation stays armed for when it clears.
+  it('holds back the closure of a seller with unpaid money, logging it once, and closes once the money is gone', async () => {
+    const seller = await signupSeller('escalate-held-seller');
+    const buyer = await signupBuilder('escalate-held-buyer');
+    const userId = await userIdFor(seller);
+    await env.DB.prepare(`
+      INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_builder_id, unit_price_cents, quantity,
+        total_cents, commission_cents, builder_share_cents, platform_share_cents, product_name, payment_intent_id)
+      VALUES ('held-purchase', 'held-instance', 'held-template', NULL, ?, ?, 1000, 1, 1000, 20, 10, 10, 'Held Thing', 'pi_held_test')
+    `).bind(seller.sellerId, buyer.builderId).run();
+    const suspensionId = await insertSuspension(userId, { gracePeriodEndsAt: new Date(Date.now() - 1000).toISOString() });
+
+    await escalateExpiredSuspensions(env.DB);
+    await escalateExpiredSuspensions(env.DB);
+
+    const held = await env.DB.prepare('SELECT deleted_at FROM users WHERE user_id = ?').bind(userId).first();
+    expect(held.deleted_at).toBeNull();
+    const suspension = await env.DB.prepare('SELECT escalated_at FROM account_suspensions WHERE suspension_id = ?').bind(suspensionId).first();
+    expect(suspension.escalated_at).toBeNull();
+    const logged = await env.DB.prepare("SELECT detail_json FROM admin_action_log WHERE action_type = 'suspension_closure_held' AND target_id = ?").bind(userId).all();
+    expect(logged.results).toHaveLength(1); // two runs, one row
+    expect(JSON.parse(logged.results[0].detail_json).suspensionId).toBe(suspensionId);
+
+    await env.DB.prepare("UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE purchase_id = 'held-purchase'").run();
+    await escalateExpiredSuspensions(env.DB);
+    const closed = await env.DB.prepare('SELECT deleted_at FROM users WHERE user_id = ?').bind(userId).first();
+    expect(closed.deleted_at).toBeTruthy();
   });
 
   // #2308: the cascade delete must not remove the last operational admin.
