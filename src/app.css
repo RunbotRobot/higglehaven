@@ -7103,7 +7103,9 @@
         left: 0;
         top: 0;
         z-index: 15;
-        width: min(240px, calc(100vw - 24px));
+        /* #4815: 240px at the default text size, wider as the text grows (up to the screen), so a name stays whole
+           ("Bookshel f" at doubled text). */
+        width: min(15rem, calc(100vw - 24px));
         box-sizing: border-box;
         padding: var(--space-lg) var(--space-2xl) var(--space-2xl);
         border-radius: var(--radius-bloom);
