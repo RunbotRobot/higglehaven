@@ -857,8 +857,11 @@
          word under it; the picture is the main thing. */
       .bud-icon { display: none; }
       body[data-bud="on"] #account-menu-panel {
-        --stem-x: 88px;
-        --leaf-w: 76px;
+        /* #4877: the leaves' geometry grows with the text size (src/ui/bud.js sets --leaf-scale from the root
+           font size), so a word keeps whole inside its leaf at doubled text and the stem moves in with it. */
+        --stem-x: calc(88px * var(--leaf-scale, 1));
+        --leaf-w: calc(76px * var(--leaf-scale, 1));
+        --pair-w: calc(88px * var(--leaf-scale, 1));
         background: transparent;
         box-shadow: none;
         padding: 0;
@@ -945,14 +948,14 @@
         margin-bottom: -22px;
         animation-delay: calc(var(--delay-open-leaves) + var(--leaf-i, 0) * var(--step-open-leaf));
       }
-      body[data-bud="on"] #account-menu-panel > .bud-pair { width: 88px; gap: 0; }
+      body[data-bud="on"] #account-menu-panel > .bud-pair { width: var(--pair-w); gap: 0; }
       /* #4200: a leaf joins the stem at its tip, not along its side. A right leaf's pointed corner is its upper
          left, which sits on the stem, and it opens down and away to the right; a left leaf is the mirror image
          (the radii are swapped from the side-on leaf of #3761: the pointed corners are now the tip at the stem
          and the one opposite it). The icon and its word stay upright inside. */
       body[data-bud="on"] #account-menu-panel [data-side="right"] { margin-left: var(--stem-x); transform-origin: left top; }
       body[data-bud="on"] #account-menu-panel [data-side="left"] { margin-left: calc(var(--stem-x) - var(--leaf-w)); transform-origin: right top; }
-      body[data-bud="on"] #account-menu-panel > .bud-pair[data-side="left"] { margin-left: calc(var(--stem-x) - 88px); }
+      body[data-bud="on"] #account-menu-panel > .bud-pair[data-side="left"] { margin-left: calc(var(--stem-x) - var(--pair-w)); }
       body[data-bud="on"] #account-menu-panel [data-side="left"],
       body[data-bud="on"] #account-menu-panel [data-side="left"] button { border-radius: var(--radius-leaf); }
       body[data-bud="on"] #account-menu-panel [data-side="right"],
@@ -984,7 +987,8 @@
         font: var(--text-xs)/1.1 var(--font-sans);
         white-space: normal;
         text-align: center;
-        overflow-wrap: anywhere;
+        overflow-wrap: normal; /* #4877: a word is never cut in the middle; the leaf is wide enough for the longest */
+        word-break: keep-all;
       }
       body[data-bud="on"] #account-menu-panel .bud-pair button { flex: 1; min-width: 44px; padding: var(--space-xs); }
       /* #3761: the Person leaf's word is the account's name, which can be long: one line, cut with an

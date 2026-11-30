@@ -363,6 +363,11 @@ function decorateLeaf(el) {
 function layoutStem() {
   const host = panel();
   if (!host) return;
+  // #4877: the leaves and the stem grow with the text size, up to what the screen has room for
+  // (the panel is the stem's 88px, a 76px leaf and a gutter, all times the scale).
+  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const leafScale = Math.max(1, Math.min(rootPx / 16, (window.innerWidth - 16) / 180));
+  host.style.setProperty('--leaf-scale', String(Math.round(leafScale * 100) / 100));
   if (host.classList.contains('bud-folding')) return; // #4012: the leaves are folding, so their boxes are not the stem's length
   const rowButtons = [...(document.getElementById('bud-row')?.querySelectorAll('button') || [])];
   rowButtons.forEach(decorateLeaf);
@@ -417,7 +422,7 @@ function drawStem(host, first, last) {
   if (!first || !last || hostBox.height <= 0) return;
   const head = toggle()?.getBoundingClientRect();
   if (!head || head.height <= 0) return;
-  const stemX = parseFloat(getComputedStyle(host).getPropertyValue('--stem-x')) || 88;
+  const stemX = 88 * (parseFloat(host.style.getPropertyValue('--leaf-scale')) || 1);
   // #4200: the head is turned to point down and to the right, toward the petals, so its base is at its upper left
   // (public/bud-head.svg: the bud is rotated 135 degrees, the logo stays upright). The stem enters the head there
   // and runs down the left behind it (the head is drawn above the stem), so it never crosses the logo.
