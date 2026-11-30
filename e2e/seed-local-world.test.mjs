@@ -57,6 +57,7 @@ const { seller } = await get('/sellers/me', looker);
 const { templates } = await get(`/catalog?sellerId=${seller.sellerId}&limit=100`, looker);
 check((templates ?? []).length === 3, 'looker sells three products');
 check((templates ?? []).filter((t) => t.stockQuantity === 0).length === 1, 'exactly one of them is sold out');
+check((templates ?? []).filter((t) => t.metadata?.extensible).map((t) => t.name).join() === 'Garden Bench', 'only the Garden Bench is cuttable, so crop can be walked on it (#3545)');
 const { purchases } = await get('/purchases/mine', looker);
 check((purchases ?? []).length === 3, `looker has three orders (${(purchases ?? []).length}): a planter, an avatar and an animation`);
 const { avatars } = await get('/builders/me/avatars', looker);
