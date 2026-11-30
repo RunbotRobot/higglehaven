@@ -100,6 +100,29 @@ describe('the basket quote (#4613)', () => {
     expect(body.payable).toBe(true);
   });
 
+  it('adds the destination zone\'s stored shipping cost per item, only while the switch is on and a country is given (#4812)', async () => {
+    const person = await signupBuilder('bq-ship');
+    await grantAdminTo(person);
+    const metadata = JSON.stringify({ shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 } });
+    const lamp = await item('ship-lamp', { priceCents: 1000, extra: `metadata_json = '${metadata}'` });
+    const rug = await item('ship-rug', { priceCents: 2500, extra: `metadata_json = '${metadata}'` });
+    await add(person, lamp, 2);
+    await add(person, rug);
+    const goods = 4500;
+    // Off (the default), or no country: nothing is added, exactly as before.
+    expect((await quote(person, '?country=US')).body.totals).toEqual({ goodsCents: goods, shippingCents: 0, totalCents: goods });
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    try {
+      expect((await quote(person)).body.totals.shippingCents).toBe(0);
+      // Three items at 500 each (the seller's per-item amount, no additional-item amount), for the one (seller-less) group.
+      expect((await quote(person, '?country=us')).body.totals).toEqual({ goodsCents: goods, shippingCents: 1500, totalCents: goods + 1500 });
+      expect((await quote(person, '?country=CA')).body.totals.shippingCents).toBe(3750);
+      expect((await quote(person, '?country=ZZ')).body.totals.shippingCents).toBe(0);
+    } finally {
+      delete env.SHIPPING_COSTS_ENABLED;
+    }
+  });
+
   it('lists a line that cannot be bought with its own status and leaves it out of the totals, never dropping it', async () => {
     const person = await signupBuilder('bq-mixed');
     await grantAdminTo(person);

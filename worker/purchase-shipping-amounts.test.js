@@ -14,11 +14,12 @@ describe('computePurchaseAmounts shipping (#4812)', () => {
   it('adds the destination zone\'s cost apart from the goods when enabled, and leaves the commission on the goods alone', () => {
     const off = computePurchaseAmounts(withCosts, { quantity: 2 }, 'b');
     const us = computePurchaseAmounts(withCosts, { quantity: 2 }, 'b', { enabled: true, destinationCountry: 'US' });
-    expect(us).toMatchObject({ totalCents: 4000, shippingCents: 500, chargeCents: 4500 });
+    expect(us).toMatchObject({ totalCents: 4000, shippingCents: 1000, chargeCents: 5000 }); // 500 for each of 2 items
     expect(us.commissionCents).toBe(off.commissionCents);
     expect(us.builderShareCents).toBe(off.builderShareCents);
     expect(us.platformShareCents).toBe(off.platformShareCents);
     expect(computePurchaseAmounts(withCosts, { quantity: 1 }, 'b', { enabled: true, destinationCountry: 'ca' }).chargeCents).toBe(3250);
+    expect(computePurchaseAmounts(withCosts, { quantity: 3 }, 'b', { enabled: true, destinationCountry: 'ca' }).shippingCents).toBe(3750);
   });
   it('is zero for a zone with no cost or an unknown country', () => {
     expect(computePurchaseAmounts(template({ shippingZones: ['us', 'gb'], shippingZoneCosts: { us: 500 } }), {}, 'b', { enabled: true, destinationCountry: 'GB' }).shippingCents).toBe(0);

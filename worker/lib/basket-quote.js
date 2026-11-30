@@ -7,16 +7,18 @@
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
-import { resolvePurchaseTarget, computePurchaseAmounts } from './purchase-creation.js';
-import { requiresShippingAddress } from './shipping-address.js';
+import { resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled } from './purchase-creation.js';
+import { requiresShippingAddress, shippingCostCentsOf } from './shipping-address.js';
 
 const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 
-// Per-item shipping, in the buyer's zone. #4603 (a seller sets a cost for each zone, and an optional "each additional
-// item" amount) will read those here; until it exists nothing has a shipping cost, so every amount is zero and the
-// rule below runs on zeros. This is the one place that changes when it lands.
-export function shippingAmountsFor() {
-  return { firstCents: 0, additionalCents: null };
+// Per-item shipping, in the buyer's zone: the cost the seller stored for that zone (#4812; a product with none costs
+// nothing). Read only while the server switch is on and only when the buyer's destination country is known, so with the
+// switch off, or no country given, every amount is zero and the rule below runs on zeros exactly as before. An "each
+// additional item" amount, when it exists, is read here too and nowhere else.
+export function shippingAmountsFor(template, destinationCountry = null, enabled = false) {
+  const firstCents = enabled && destinationCountry ? shippingCostCentsOf(template, destinationCountry) : 0;
+  return { firstCents, additionalCents: null };
 }
 
 // The rule (#4604 design, section 5): for one seller, the buyer pays each item's per-item amount, except that every
@@ -54,8 +56,9 @@ function statusFor(error) {
 
 // Prices the signed-in person's own basket. `expectedUnitPriceCents` maps instanceId to the unit price the person last
 // saw; a line whose live price differs is "price_changed" with the new price, like Buy's own check (#4456).
-export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map()) {
+export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map(), destinationCountry = null) {
   const db = env.DB;
+  const shippingOn = shippingCostsEnabled(env);
   const priced = [];
   for (const line of lines) {
     const base = { instanceId: line.instance_id, quantity: line.quantity };
@@ -74,9 +77,9 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
         requiresShippingAddress: requiresShippingAddress(template),
       };
       if (Number.isInteger(expected) && expected !== template.price_cents) {
-        priced.push({ ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: expected, shipping: shippingAmountsFor(template) });
+        priced.push({ ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn) });
       } else {
-        priced.push({ ...common, status: 'ok', shipping: shippingAmountsFor(template) });
+        priced.push({ ...common, status: 'ok', shipping: shippingAmountsFor(template, destinationCountry, shippingOn) });
       }
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
@@ -108,7 +111,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   };
 }
 
-// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...]
+// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...][&country=US]  (#4812: the destination country, for shipping)
 export async function handleBasketQuote(request, env) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
@@ -122,5 +125,6 @@ export async function handleBasketQuote(request, env) {
   const { results } = await db.prepare(
     'SELECT instance_id, quantity FROM basket_lines WHERE user_id = ? ORDER BY added_at ASC, instance_id',
   ).bind(user.user_id).all();
-  return json(await priceBasket(env, user, results, expected));
+  const country = (new URL(request.url).searchParams.get('country') || '').trim().toUpperCase();
+  return json(await priceBasket(env, user, results, expected, /^[A-Z]{2}$/.test(country) ? country : null));
 }

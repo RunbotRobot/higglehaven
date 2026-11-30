@@ -378,7 +378,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
 // review-eligibility check (requires an exact buyer_label match) then
 // rejects every real reviewer unconditionally. input.buyerLabel still wins
 // when a caller does supply one (e.g. a test exercising a specific label).
-// #4812 (shipping 6/8, slice 3a): `shipping` = { destinationCountry, enabled } adds the product's cost for the buyer's zone.
+// #4812 (shipping 6/8, slice 3a): `shipping` = { destinationCountry, enabled } adds the product's cost for the buyer's zone, for each item.
 // `totalCents` stays the goods only, so the commission, the builder's share and every cap read exactly what they read
 // today; `shippingCents` is carried apart and `chargeCents` is what the buyer pays (goods plus shipping). Shipping goes to the
 // seller whole: no commission, no platform share, no builder share (the owner's rule on whether the platform takes a share of
@@ -424,7 +424,9 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // itself (only possible on an unusually low commission rate), the
   // platform's own share is 0, never negative.
   const platformShareCents = Math.max(commissionCents - builderShareCents, 0);
-  const shippingCents = shipping?.enabled ? shippingCostCentsOf(template, shipping.destinationCountry) : 0;
+  // #4604's rule: the buyer pays the zone's per-item amount for every item, so a quantity of 3 is three times it (the basket
+  // quote reads the same figure, `combinedShippingCents`; an "each additional item" amount comes later and changes only that).
+  const shippingCents = shipping?.enabled ? shippingCostCentsOf(template, shipping.destinationCountry) * quantity : 0;
   if (totalCents + shippingCents > MAX_MONEY_CENTS) throw new HttpError(`total price must be ${MAX_MONEY_CENTS} cents or fewer`, 400);
   return {
     quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents,
