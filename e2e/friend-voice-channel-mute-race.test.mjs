@@ -217,7 +217,10 @@ await pageB.waitForFunction(
 await pageB.click('#friends-close-btn');
 
 async function enterShopGrounded(page) {
-  await page.reload({ waitUntil: 'networkidle' });
+  // #4693: not 'networkidle': with a friend voice channel joined the page never stops polling (signals,
+  // presence), so on a loaded runner the reload timed out at 30 s (mute-race, attempt 1 of a green run).
+  // body.shop-ready, below, is the signal that the world is up.
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('body.shop-ready', { timeout: 15000 });
   await page.waitForSelector('#shop-status:not(.visible)', { state: 'attached', timeout: 10000 });
   await page.evaluate(() => window.__testToggleShopFlight());
