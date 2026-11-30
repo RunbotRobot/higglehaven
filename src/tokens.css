@@ -48,6 +48,7 @@
   --brand-green: #6ca42e;
   --danger: #e2694f;
   --brand-green-rgb: 108 164 46;       /* --brand-green as channels, for its tints */
+  --on-danger: rgb(var(--ink-rgb));    /* text on a coral-filled destructive button: 5.4:1 (white was 3.3:1, #4911) */
   --danger-rgb: 226 105 79;            /* --danger as channels, for its lines */
   --denied-rgb: 255 92 92;             /* a muted or refused voice control */
   --danger-line-rgb: 255 120 100;      /* the outline of a destructive row action */
