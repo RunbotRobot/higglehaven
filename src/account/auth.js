@@ -952,8 +952,18 @@ function closeChangeEmailForm() {
   setPasswordToggleState(authChangeEmailPasswordInput, authChangeEmailPasswordToggleBtn, false);
 }
 
+// The account modal's four collapsed forms (change email, change password, sign out other devices, delete account) open one at a
+// time: opening one folds the others back behind their buttons, so the modal never grows taller than the screen (#4571).
+function closeOtherAccountForms(keep) {
+  if (keep !== 'email') closeChangeEmailForm();
+  if (keep !== 'password') closeChangePasswordForm();
+  if (keep !== 'signOutOthers') closeSignOutOthersForm();
+  if (keep !== 'delete') closeDeleteAccountForm();
+}
+
 authChangeEmailBtn.addEventListener('click', () => {
   setAuthStatus('');
+  closeOtherAccountForms('email');
   authChangeEmailBtn.hidden = true;
   authChangeEmailForm.hidden = false;
   authChangeEmailNewInput.focus();
@@ -1038,6 +1048,7 @@ function closeDeleteAccountForm() {
 // really can't be undone.
 authDeleteAccountBtn.addEventListener('click', () => {
   setAuthStatus('');
+  closeOtherAccountForms('delete');
   authDeleteAccountBtn.hidden = true;
   authDeleteAccountForm.hidden = false;
   authDeleteAccountPasswordInput.focus();
@@ -1109,6 +1120,7 @@ function closeChangePasswordForm() {
 // Same collapsed-behind-its-own-trigger shape as Delete account above.
 authChangePasswordBtn.addEventListener('click', () => {
   setAuthStatus('');
+  closeOtherAccountForms('password');
   authChangePasswordBtn.hidden = true;
   authChangePasswordForm.hidden = false;
   authChangePasswordCurrentInput.focus();
@@ -1156,6 +1168,7 @@ function closeSignOutOthersForm() {
 
 authSignOutOthersBtn.addEventListener('click', () => {
   setAuthStatus('');
+  closeOtherAccountForms('signOutOthers');
   authSignOutOthersBtn.hidden = true;
   authSignOutOthersForm.hidden = false;
   authSignOutOthersPasswordInput.focus();
