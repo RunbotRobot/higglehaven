@@ -123,6 +123,14 @@ const listedAuctionText = await auctionsListItems.first().textContent();
 console.log('auction as seen by the bidder (should mention $10.00 starting bid, no bids yet):', listedAuctionText);
 
 const bidInput = auctionsListItems.first().locator('.auction-row-bid-input');
+// #4897: the row's controls are as tall as every other button (44 px), so a thumb can hit them.
+const auctionControlHeights = await auctionsListItems.first().evaluate((row) => Object.fromEntries(
+  ['.auction-row-bid-input', '.auction-bid-btn', '.auction-refresh-btn', '.auction-bid-history-btn']
+    .map((sel) => [sel, row.querySelector(sel)?.getBoundingClientRect().height ?? null]),
+));
+console.log('auction row control heights (each should be at least 44):', auctionControlHeights);
+const auctionControlsTouchSized = Object.values(auctionControlHeights).every((h) => h === null || h >= 43.5)
+  && auctionControlHeights['.auction-bid-btn'] !== null && auctionControlHeights['.auction-refresh-btn'] !== null;
 
 // A negative bid input used to silently no-op the Place Bid click — no
 // status text, no alert, nothing (#443). Note an actually-EMPTY input
@@ -308,6 +316,7 @@ const pass = sellerOwnAuctionText.includes('Your auction is live') && sellerOwnA
   afterBidText.includes('your bid leads at $15.00') && afterBidText.includes('1 bid') &&
   lowBidAlertOk &&
   noNativeDialogForBids &&
+  auctionControlsTouchSized &&
   afterRejectedBidText.includes('$15.00') && !afterRejectedBidText.includes('$12.00') &&
   bidHistoryLabelBeforeExpand.includes('View bids (1)') &&
   bidHistoryRowText.includes('$15.00') && bidHistoryRowText.includes(BIDDER) &&
