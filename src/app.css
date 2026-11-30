@@ -857,8 +857,8 @@
          word under it; the picture is the main thing. */
       .bud-icon { display: none; }
       body[data-bud="on"] #account-menu-panel {
-        --stem-x: 88px;
-        --leaf-w: 76px;
+        --stem-x: var(--stem-x-px, 88px); /* #4881: src/ui/bud.js sets --stem-x-px (a leaf and 12px) with the text size; the stem is drawn from the computed px */
+        --leaf-w: calc(76px * var(--ts, 1)); /* #4881: at doubled text the word ("lándlets") is wider than 76px, so the leaf grows with the text */
         background: transparent;
         box-shadow: none;
         padding: 0;
@@ -984,7 +984,7 @@
         font: var(--text-xs)/1.1 var(--font-sans);
         white-space: normal;
         text-align: center;
-        overflow-wrap: anywhere;
+        overflow-wrap: break-word;
       }
       body[data-bud="on"] #account-menu-panel .bud-pair button { flex: 1; min-width: 44px; padding: var(--space-xs); }
       /* #3761: the Person leaf's word is the account's name, which can be long: one line, cut with an
@@ -1157,7 +1157,9 @@
         font: var(--text-md)/1 var(--font-sans);
         text-align: center;
         transform-origin: 0 22px;
-        transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2));
+        /* #4881: --petal-ts grows with the browser's text size (src/ui/bud.js; 1.6 at doubled text, short of 2 so the open
+           petals do not cover the lándlet's sign), keeping its word inside it; the word and picture inside are set in px so they scale with it once. */
+        transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(var(--petal-ts, 1));
         animation: bud-grow var(--motion-open-petals) var(--ease-soft) both; /* a petal travels out from the head, so it takes the plain curve: an overshoot would lift it off the head (#3876) */
       }
       /* The word stays upright however the petal is turned, and sits where the petal is wide. */
@@ -1171,7 +1173,7 @@
         flex-direction: column;
         align-items: center;
         gap: 1px;
-        font: var(--text-xs)/1 var(--font-sans);
+        font: 12px/1 var(--font-sans); /* #4881: px, because the petal itself is scaled by --ts */
       }
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
@@ -1271,8 +1273,8 @@
       @keyframes bud-pulse { 0%, 100% { box-shadow: var(--shadow-card); } 50% { box-shadow: var(--glow-pulse); } }
       @keyframes bud-unfold { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
       /* The petals grow from the bud's centre: turned out from the base and scaled up. */
-      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } }
-      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(1); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
+      @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(calc(0.2 * var(--petal-ts, 1))); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(var(--petal-ts, 1)); } }
+      @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(calc(var(--bud-size) / 2)) scale(var(--petal-ts, 1)); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(calc(0.2 * var(--petal-ts, 1))); } }
       @keyframes bud-row-pill-grow { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: none; } }
       @keyframes bud-row-pill-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.3); } }
       @keyframes bud-fade { from { opacity: 0; } to { opacity: 1; } }

@@ -74,6 +74,27 @@ function accepted(menu, petals) {
   });
 }
 
+// #4881: the browser's text size over its default 16px, as --ts on the root, which the mode petals scale by so the
+// word inside one stays inside it at doubled text. Read once; a change of the browser setting takes a reload.
+function setTextScale() {
+  try {
+    const px = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    if (px > 0) {
+      const ts = Math.min(2, Math.max(1, px / 16)); // 2: a leaf, the stem and the opposite leaf then still fit a 390px phone
+      const root = document.documentElement.style;
+      root.setProperty('--ts', String(ts));
+      root.setProperty('--petal-ts', String(1 + (ts - 1) * 0.6));
+      root.setProperty('--stem-x-px', `${76 * ts + 12}px`);
+    }
+  } catch {
+    // no styles to read: the petals stay at their drawn size
+  }
+}
+if (typeof document !== 'undefined') {
+  setTextScale();
+  window.addEventListener('resize', setTextScale);
+}
+
 export function registerBudPetals(mode, petals) {
   registry.set(mode, accepted(mode, petals).map(copyPetal));
   syncBud();
