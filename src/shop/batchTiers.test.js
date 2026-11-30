@@ -3,9 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { buildInstancedBatch } from './instancedBatches.js';
+import { handleForInstanceHit } from './instanceBatching.js';
 import {
   initBatchTiers, addBatchTier, moveBatchHandle, resolveBatchTier, batchTierCounts, disposeBatchTiers, partitionBatch,
-  beginBatchTiers, stepBatchTiers, beginPartition, stepPartition, endPartition,
+  beginBatchTiers, stepBatchTiers, beginPartition, stepPartition, endPartition, hideBatchHandle,
   BATCH_TIER_FULL, BATCH_TIER_MID, BATCH_TIER_FAR, BATCH_TIER_HIDDEN,
 } from './batchTiers.js';
 
@@ -229,5 +230,51 @@ describe('the books built in pieces (#4483)', () => {
       expect(handle.userData.batchTier).toBe(whole.handles[index].userData.batchTier);
       expect(handle.userData.batchSlot).toBe(whole.handles[index].userData.batchSlot);
     });
+  });
+});
+
+// #3404: what a tap can hit. The click handler raycasts every set's meshes and resolves the nearest hit to a placement
+// through the set's own live list (handleForInstanceHit), so a placement must be hit only in the set it is in now, and a
+// placement that is in no set (enclosed, #4365) must not be hit at all.
+describe('what a tap can hit (#3404)', () => {
+  function tapOn(batch, handle) {
+    batch.root.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(new THREE.Vector3(handle.position.x, handle.position.y, 50), new THREE.Vector3(0, 0, -1));
+    const targets = Object.values(batch.tiers).flatMap((tier) => tier.meshes);
+    const hits = ray.intersectObjects(targets, true);
+    const hit = hits[0];
+    return hit ? { handle: handleForInstanceHit(hit.object.userData.instanceHandles, hit.instanceId), tier: hit.object.userData.instanceHandles, hits } : null;
+  }
+
+  it('resolves a tap on each placement to that placement', () => {
+    const { batch, handles } = makeBatch(12);
+    for (const handle of handles) expect(tapOn(batch, handle)?.handle).toBe(handle);
+  });
+
+  it('hits a placement in the set it moved to, and never in the set it left', () => {
+    const { batch, handles } = makeBatch(8);
+    moveBatchHandle(batch, handles[3], BATCH_TIER_MID);
+    const mid = tapOn(batch, handles[3]);
+    expect(mid?.handle).toBe(handles[3]);
+    expect(mid.tier).toBe(batch.tiers.mid.live);
+    // Every hit on that column is from the mid set: the full set's mesh no longer reaches that slot.
+    expect(mid.hits.every((hit) => hit.object.userData.instanceHandles === batch.tiers.mid.live)).toBe(true);
+  });
+
+  it('still resolves the placement swapped into a vacated slot, and the one that left', () => {
+    const { batch, handles } = makeBatch(6);
+    moveBatchHandle(batch, handles[0], BATCH_TIER_FAR); // the last placement takes slot 0 of the full set
+    expect(tapOn(batch, handles[0])?.handle).toBe(handles[0]);
+    expect(tapOn(batch, handles[0])?.tier).toBe(batch.tiers.far.live);
+    expect(tapOn(batch, handles[5])?.handle).toBe(handles[5]);
+    expect(tapOn(batch, handles[5])?.tier).toBe(batch.tiers.full.live);
+  });
+
+  it('cannot hit a placement that is in no set', () => {
+    const { batch, handles } = makeBatch(6);
+    expect(hideBatchHandle(batch, handles[2])).toBe(true);
+    expect(tapOn(batch, handles[2])).toBeNull();
+    // Its neighbours, including the one that took its slot, are still hit as themselves.
+    for (const i of [0, 1, 3, 4, 5]) expect(tapOn(batch, handles[i])?.handle).toBe(handles[i]);
   });
 });
