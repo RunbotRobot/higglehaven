@@ -141,6 +141,7 @@ async function handleMyPurchases(request, env, url) {
   return json({
     purchases: page.map((row) => {
       const hasFeedback = row.feedback_rating !== null && row.feedback_rating !== undefined;
+      const hasItemInHand = !!row.is_digital_good || !!row.shipped_at || !!row.delivery_confirmed_at; // #4918
       return {
         purchaseId: row.purchase_id,
         createdAt: row.created_at,
@@ -172,7 +173,9 @@ async function handleMyPurchases(request, env, url) {
         // Same rules handleSellerFeedbackCreate / handlePurchaseDispute apply:
         // a seller on record, not refunded, no feedback yet / not already
         // refunded or paid out.
-        canLeaveFeedback: !!row.seller_id && !row.refunded_at && !hasFeedback,
+        // #4918: a physical order is rated after it has shipped ("ask a buyer for feedback after they have had the item");
+        // a digital good is in hand at once. Only what My purchases offers: the rating routes are unchanged.
+        canLeaveFeedback: !!row.seller_id && !row.refunded_at && !hasFeedback && hasItemInHand,
         feedback: hasFeedback ? { rating: row.feedback_rating, text: row.feedback_text } : null,
         // #3775: rating a product is one-to-one with an order. The product on
         // this order, the rating given for it (if any), and whether this order
@@ -181,7 +184,7 @@ async function handleMyPurchases(request, env, url) {
         productReview: row.product_review_id
           ? { reviewId: row.product_review_id, rating: row.product_review_rating, text: row.product_review_text }
           : null,
-        canReviewProduct: row.live_name !== null && row.live_name !== undefined && !row.refunded_at && !row.product_review_id,
+        canReviewProduct: row.live_name !== null && row.live_name !== undefined && !row.refunded_at && !row.product_review_id && hasItemInHand,
         canDispute: disputeBlock(row) === null,
       };
     }),
