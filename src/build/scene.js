@@ -7202,7 +7202,8 @@ async function renderAuctionSection() {
       row.className = 'auction-row auction-row-mine';
       const info = document.createElement('div');
       info.className = 'auction-row-info';
-      info.textContent = `Your auction is live — ${formatAuctionSummary(activeForMine[0])}`;
+      // #4897: the numbers (bids, time left, View bids) are in this auction's row under Active auctions; saying them twice hid which one to act on.
+      info.textContent = 'Your auction is live — its bids and time left are under Active auctions.';
       row.appendChild(info);
       startField.appendChild(row);
       return;
