@@ -1639,6 +1639,13 @@ original suspending admin and the suspension itself, so the audit trail
 stays complete even though the final step wasn't a person's direct action.
 A suspension lifted before its grace period passes is never escalated,
 regardless of how long it's been lifted.
+A seller with a real-money sale whose money is not yet released cannot be
+deleted, so the closure is held back and re-armed (#4927): the first time
+for a suspension it writes one `admin_action_log` row
+(`action_type: "suspension_closure_held"`, `adminUserId: null`, naming the
+suspension and what unblocks it: Refund open orders, or the buyer
+confirming delivery), not one per cron run and not an error log line. The
+closure runs on a later cron once the money is gone.
 
 ## Builders
 

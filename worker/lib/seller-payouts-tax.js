@@ -511,6 +511,12 @@ export function unpaidProceedsBlockMessage(subject) {
   return `Cannot delete ${subject} while the money from a real-money sale is still unpaid. Cash out what is available in Payouts first; money still held is released once the buyer confirms delivery, or ${PHYSICAL_GOOD_HOLD_DAYS} days after you mark the order shipped.`;
 }
 
+// #4927: true for the refusal above, so a caller that only needs to know "held back by money" (the cron that closes a
+// suspended seller) can tell it from a real failure without matching the sentence itself.
+export function isUnpaidProceedsBlock(error) {
+  return error instanceof Error && error.message.includes('while the money from a real-money sale is still unpaid');
+}
+
 // #2247 (owner decision 2026-10-25): a partial refund (purchases.
 // refunded_amount_cents, migrations/0166 -- never NULL, defaults to 0 for
 // every purchase that's never had one) proportionally shrinks the
