@@ -1611,21 +1611,19 @@
         body[data-bud="on"] #account-menu-panel > .bud-pair { margin-bottom: -26px; }
         body[data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 92px) + 80px); }
       }
-      /* #4891: the flower on a screen 360px wide or less, behind ?narrow= (src/ui/narrowFlower.js) until the owner
-         picks one. The row of four icons becomes two by two at the right edge (88px wide, 8 to 96px down), clear of
-         the Shop petal's word, which it covered from x 136 at 320px wide with doubled text. "grid" starts the
-         lándlet plate and compass below it; "leave" takes them out of the corner while the flower is open. */
+      /* #4891: the flower on a screen 360px wide or less. The row of four icons becomes two by two at the right
+         edge (88px wide, 8 to 96px down), clear of the Shop petal's word, which it covered from x 136 at 320px
+         wide with doubled text; the lándlet plate and compass start below it. */
       @media (max-width: 360px) {
-        body[data-narrow] #bud-row { display: none; }
-        body[data-narrow][data-bud="on"] #account-menu-panel.expanded ~ #bud-row,
-        body[data-narrow][data-bud="on"][data-bud-ring="staged"] #bud-row,
-        body[data-narrow][data-bud="on"][data-bud-ring="folding"] #bud-row {
+        body[data-bud="on"] #bud-row { display: none; }
+        body[data-bud="on"] #account-menu-panel.expanded ~ #bud-row,
+        body[data-bud="on"][data-bud-ring="staged"] #bud-row,
+        body[data-bud="on"][data-bud-ring="folding"] #bud-row {
           display: grid;
           grid-template-columns: repeat(2, 44px);
           border-radius: var(--radius-leaf);
         }
-        body[data-narrow="grid"][data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 80px) + 8px); }
-        body[data-narrow="leave"][data-bud="on"] #bud-head-row { display: none; }
+        body[data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 80px) + 8px); }
       }
       body[data-bud="on"] #account-menu-landlet-info::-webkit-scrollbar { display: none; }
       body[data-bud="on"] #account-menu-landlet-info[data-clipped] {
