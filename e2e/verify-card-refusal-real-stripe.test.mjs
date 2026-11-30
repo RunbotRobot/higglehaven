@@ -74,6 +74,10 @@ const stillOpen = await page.evaluate(() => document.getElementById('verify-moda
 
 console.log('refusal report status:', reportResponse.status(), '| status line:', status.text, '| id button:', JSON.stringify(idButton));
 
+// Stripe answers the declined confirmation with a 402, which the browser logs as a failed resource;
+// that one line is the refusal itself, so it is the only page error allowed.
+const unexpectedErrors = errors.filter((e) => !/status of 402/.test(String(e)));
+
 const pass = reportResponse.ok()
   && status.isError
   // What happened, that nothing was charged, and what to do next (the ID way in).
@@ -84,5 +88,5 @@ const pass = reportResponse.ok()
   && continueEnabled
   && idButton.visible && !idButton.disabled
   && stillOpen
-  && errors.length === 0;
-await finish(browser, { pass, label: 'Real Stripe Elements: a declined card says what happened, keeps the ID route usable and is reported', errors });
+  && unexpectedErrors.length === 0;
+await finish(browser, { pass, label: 'Real Stripe Elements: a declined card says what happened, keeps the ID route usable and is reported', errors: unexpectedErrors });
