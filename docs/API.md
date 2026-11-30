@@ -7199,7 +7199,7 @@ has shared one. Tapping a tile arms placement with
 same pending-placement shape a Paste uses, so `handlePlacementClick`'s
 existing clipboard-placement path needs no changes to place a bundle.
 
-A tile only shows its rename (✎), share-toggle (⇧/⇩), and delete (×)
+A tile only shows its rename (✎), share-toggle (a pill that says "Share" or "Stop sharing", #4935), and delete (×)
 buttons when `bundle.builderId` matches the active builder — the one place
 the frontend actually enforces the ownership the backend doesn't (see this
 section's own opening paragraph). All three use separate CSS classes

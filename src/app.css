@@ -3111,14 +3111,14 @@
          the other — this one toggles Share, not delete. */
       .bundle-tile-share {
         flex-shrink: 0;
-        width: 28px;
         height: 28px;
+        padding: 0 var(--space-sm);
         border-radius: var(--radius-pill);
         border: none;
         background: rgb(var(--ink-rgb) / 0.12);
         color: rgb(var(--ink-rgb) / 0.85);
-        font-size: var(--text-lg);
-        line-height: 1;
+        font: var(--text-xs)/1 var(--font-sans); /* #4935: words ("Share", "Stop sharing"), not an arrow */
+        white-space: nowrap;
       }
       /* Same size/shape again, own class for the same reason .bundle-tile-share
          has one — a selector for any one of rename/share/delete must never
