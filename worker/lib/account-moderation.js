@@ -347,7 +347,7 @@ export async function removeClosedSellerPlacedInstances(db, sellerId) {
     const more = unique.length > 3 ? ` and ${unique.length - 3} more` : '';
     const one = removedByBuilder.get(builderId) === 1;
     await fireNotification(db, builderId,
-      `A seller has stopped selling, so ${shown}${more} ${one ? 'was' : 'were'} taken off your lándlet and will not be coming back. ${one ? 'It stays' : 'They stay'} listed under Removed items so you can see what used to be there -- clear ${one ? 'it' : 'them'} whenever you like to free up the spot.`);
+      `A seller has stopped selling, so ${shown}${more} ${one ? 'was' : 'were'} taken off your lándlet and will not be coming back. ${one ? 'It stays' : 'They stay'} listed under Removed items so you can see what used to be there. Clear ${one ? 'it' : 'them'} whenever you like to free up the spot.`);
   }
   return { instancesRemoved: removed };
 }
@@ -567,7 +567,7 @@ export async function prepareSellerPermanentClosure(db, userId) {
         // suspension notice above) -- and it describes what the builder
         // sees, nothing internal.
         await fireNotification(db, builderId,
-          `A seller whose products were removed from your lándlet has had their account permanently closed, so ${shown}${more} will not be coming back. They stay listed under Removed items so you can see what used to be there -- clear them whenever you like to free up the spot.`);
+          `A seller whose products were removed from your lándlet has had their account permanently closed, so ${shown}${more} will not be coming back. They stay listed under Removed items so you can see what used to be there. Clear them whenever you like to free up the spot.`);
       }
     },
     async rollback() {
