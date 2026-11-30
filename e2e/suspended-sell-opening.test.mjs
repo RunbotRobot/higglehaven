@@ -48,7 +48,7 @@ check(!/connection/i.test(text), `the opening screen does not blame the connecti
 check((await page.textContent('#loading-retry')).trim() === 'Back to Shop', 'the button reads Back to Shop');
 
 await page.click('#loading-retry');
-await page.waitForFunction(() => document.body.dataset.mode === 'shop', null, { timeout: 30000 });
+await page.waitForFunction(() => document.body?.dataset.mode === 'shop', null, { timeout: 30000 });
 check(true, 'Back to Shop lands on Shop');
 
 await finish(browser, { pass, label: 'suspended-sell-opening (#4817)', errors: [] });
