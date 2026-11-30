@@ -101,6 +101,7 @@ export async function handleBasketCheckout(request, env) {
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.
   const shippingJson = shippingAddress ? JSON.stringify(shippingAddress) : '';
+  const linesShippingCents = lines.reduce((sum, l) => sum + (l.shippingCents || 0), 0); // #4812: the part of the total that is shipping
   const existing = await findPendingBasketOrderForLines(env, { userId: user.user_id, lines }).catch(() => null);
   if (existing) {
     const reusable = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(existing.paymentIntentId)}`).catch(() => null);
@@ -111,6 +112,7 @@ export async function handleBasketCheckout(request, env) {
         requiresPayment: true,
         basketOrderId: existing.basketOrderId,
         totalCents: existing.totalCents,
+        shippingCents: linesShippingCents,
         clientSecret: reusable.client_secret,
         paymentIntentId: reusable.id,
         publishableKey: env.STRIPE_PUBLISHABLE_KEY,
@@ -135,6 +137,7 @@ export async function handleBasketCheckout(request, env) {
     requiresPayment: true,
     basketOrderId,
     totalCents,
+    shippingCents: linesShippingCents,
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
