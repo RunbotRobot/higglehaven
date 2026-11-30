@@ -1757,6 +1757,31 @@ most likely to come up again.
   owner's: how a zone's cost shows in the price a shopper sees (#4603), and
   sales tax (#1402). Customs and duties are not handled.
 
+- **Build the fuller version from the start; do not ship a simple first slice
+  and plan to come back.** (2026-11-30, the basket and shipping setup,
+  #4604 / #4603.) Asked how much precision sellers need in shipping, the
+  owner first said to keep it simple for sellers, then that sellers who want
+  more should be able to opt into a more complicated setup, because higglehaven
+  does not take the hit when a seller's average is wrong, the seller does.
+  Offered that finer setup as a later addition, the owner: "I'd like to build
+  a more complicated version now, and let's use that as an example as a
+  standing rule in agents.md. In general, I'd rather just build the more
+  complicated thing from the start so we can just get things moving and start
+  running into bugs and start fixing them." So: when the choice is between a
+  fuller version and a simple first slice that gets extended later, build the
+  fuller one now, and keep the simple behaviour as the default that nobody has
+  to opt out of (a seller who wants no extra setup never sees it). A
+  recommendation for the smaller option is only a recommendation. This
+  narrows the 2026-11-22 admin-tool decision above (#4060): that was a case
+  where the owner left the choice to the session and the simple build was
+  fine for six rows; where the choice is the owner's stated preference, the
+  fuller build is the default. What it does not change: every other rule here
+  still applies, the blast-radius review and tests on the buying and paying
+  path, a switch that makes something live for real stays the owner's yes, and
+  a design question that is the owner's (such as sales tax, #1402) stays
+  theirs. Building the fuller thing early is about scope, not about skipping
+  the checks that let bugs be found safely.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
