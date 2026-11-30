@@ -8378,6 +8378,12 @@ and resolves every due auction first (see "Deliberate scope boundary"
 above), so an expired-but-not-yet-resolved auction never appears in an
 `active` listing.
 
+**`youLead` (#4897).** For a signed-in caller each auction in the list also carries
+`youLead: boolean`, true only when the caller's own bid is the leading one (the highest
+amount, the earliest among equal ones, the order resolution uses). It says nothing about who
+else leads, and a caller with no session gets no `youLead` field at all. The Build settings
+row reads "your bid leads at $X" for it. The single-auction read does not carry it.
+
 ### `GET /api/auctions/:auctionId`
 
 A single auction, resolving it first if it's due. `404` if it doesn't

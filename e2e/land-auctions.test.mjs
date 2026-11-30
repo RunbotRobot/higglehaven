@@ -153,7 +153,7 @@ await bidderPage.waitForFunction(
   { timeout: 30000 },
 );
 const afterBidText = await auctionsListItems.first().textContent();
-console.log('auction after bidding (should mention high bid $15.00, 1 bid):', afterBidText);
+console.log('auction after bidding (should say your bid leads at $15.00, 1 bid (#4897)):', afterBidText);
 
 // A bid lower than the current high bid is now rejected client-side
 // (#1921) against the same minCents already used for the input's min/
@@ -305,7 +305,7 @@ const pass = sellerOwnAuctionText.includes('Your auction is live') && sellerOwnA
   bidderOwnStartFormVisible === 1 &&
   listedAuctionText.includes('$10.00') &&
   invalidBidAlertOk &&
-  afterBidText.includes('$15.00') && afterBidText.includes('1 bid') &&
+  afterBidText.includes('your bid leads at $15.00') && afterBidText.includes('1 bid') &&
   lowBidAlertOk &&
   noNativeDialogForBids &&
   afterRejectedBidText.includes('$15.00') && !afterRejectedBidText.includes('$12.00') &&

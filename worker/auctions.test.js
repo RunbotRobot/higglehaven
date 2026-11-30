@@ -402,6 +402,38 @@ describe('Auctions', () => {
     expect(bids.body.totalCount).toBe(2);
   });
 
+  // #4897: the list tells a signed-in bidder whether theirs is the leading bid, and nobody who leads.
+  it('marks the viewer\'s own leading bid on the list (youLead), only for a signed-in viewer', async () => {
+    const owner = await signupBuilder('lead-owner');
+    const bidderA = await signupBuilder('lead-a');
+    const bidderB = await signupBuilder('lead-b');
+    await fundHiggles(bidderA);
+    await fundHiggles(bidderB);
+    await createGreenbeltLandlet('auction-lead-landlet');
+    await claim('auction-lead-landlet', owner);
+    const started = await api('/landlets/auction-lead-landlet/auction', owner.session({
+      method: 'POST', body: JSON.stringify({ startingBidCents: 1000 }),
+    }));
+    const auctionId = started.body.auction.auctionId;
+    const listFor = async (who) => {
+      const res = await api('/auctions?status=active&landletId=auction-lead-landlet', who ? who.session() : undefined);
+      return res.body.auctions.find((a) => a.auctionId === auctionId);
+    };
+
+    expect('youLead' in (await listFor(null))).toBe(false);
+    expect((await listFor(bidderA)).youLead).toBe(false); // no bids yet
+
+    await api(`/auctions/${auctionId}/bids`, bidderA.session({ method: 'POST', body: JSON.stringify({ amountCents: 1000 }) }));
+    expect((await listFor(bidderA)).youLead).toBe(true);
+    expect((await listFor(bidderB)).youLead).toBe(false);
+    expect((await listFor(owner)).youLead).toBe(false);
+    expect('youLead' in (await listFor(null))).toBe(false);
+
+    await api(`/auctions/${auctionId}/bids`, bidderB.session({ method: 'POST', body: JSON.stringify({ amountCents: 1500 }) }));
+    expect((await listFor(bidderA)).youLead).toBe(false);
+    expect((await listFor(bidderB)).youLead).toBe(true);
+  });
+
   it('accepts only one of two concurrent bids for the same amount, not both', async () => {
     const owner = await signupBuilder('bid-race-owner');
     const bidderA = await signupBuilder('bid-race-a');
