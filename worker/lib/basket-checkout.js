@@ -18,7 +18,7 @@ import { priceBasket } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
-  resolvePurchaseTarget, computePurchaseAmounts, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
+  resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow,
 } from './purchase-creation.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
@@ -72,9 +72,12 @@ export async function handleBasketCheckout(request, env) {
   let shippingAddress = null;
   for (const basketLine of basketLines) {
     const { instance, template, landlet } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id);
-    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label);
     const address = shippingAddressForPurchase(template, input);
     if (address) shippingAddress = address;
+    // #4812: this line's shipping is its own zone cost for each item, by the address this line is sent to (none for a
+    // digital good), charged only while the server switch is on; the quote's per-seller rule gives the same sum.
+    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label,
+      { enabled: shippingCostsEnabled(env), destinationCountry: address?.country });
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -85,6 +88,7 @@ export async function handleBasketCheckout(request, env) {
       quantity: amounts.quantity,
       unitPriceCents: amounts.unitPriceCents,
       totalCents: amounts.totalCents,
+      shippingCents: amounts.shippingCents, // #4812
       commissionCents: amounts.commissionCents,
       builderShareCents: amounts.builderShareCents,
       platformShareCents: amounts.platformShareCents,
@@ -97,6 +101,7 @@ export async function handleBasketCheckout(request, env) {
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.
   const shippingJson = shippingAddress ? JSON.stringify(shippingAddress) : '';
+  const linesShippingCents = lines.reduce((sum, l) => sum + (l.shippingCents || 0), 0); // #4812: the part of the total that is shipping
   const existing = await findPendingBasketOrderForLines(env, { userId: user.user_id, lines }).catch(() => null);
   if (existing) {
     const reusable = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(existing.paymentIntentId)}`).catch(() => null);
@@ -107,6 +112,7 @@ export async function handleBasketCheckout(request, env) {
         requiresPayment: true,
         basketOrderId: existing.basketOrderId,
         totalCents: existing.totalCents,
+        shippingCents: linesShippingCents,
         clientSecret: reusable.client_secret,
         paymentIntentId: reusable.id,
         publishableKey: env.STRIPE_PUBLISHABLE_KEY,
@@ -131,6 +137,7 @@ export async function handleBasketCheckout(request, env) {
     requiresPayment: true,
     basketOrderId,
     totalCents,
+    shippingCents: linesShippingCents,
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
@@ -155,6 +162,7 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     commissionCents: line.commission_cents,
     builderShareCents: line.builder_share_cents,
     platformShareCents: line.platform_share_cents,
+    shippingCents: line.shipping_cents || 0, // #4812
   };
   const basket = { basketOrderId: order.basket_order_id, lineNo: line.line_no };
   const isDigitalGood = !!line.is_digital_good;
@@ -221,7 +229,8 @@ export async function transferSellerShares(env, order, paymentIntent) {
       console.error('basket: seller has no payout account, share stays on the platform', order.basket_order_id, sellerId);
       continue;
     }
-    const amountCents = rows.reduce((sum, r) => sum + r.total_cents - r.commission_cents, 0);
+    // #4812: the seller's share of a line is its goods less the commission, plus the shipping paid for it (no commission on it).
+    const amountCents = rows.reduce((sum, r) => sum + r.total_cents - r.commission_cents + (r.shipping_cents || 0), 0);
     if (amountCents <= 0) continue;
     const transfer = await stripeRequest(env, 'POST', 'transfers', {
       amount: amountCents,
@@ -255,13 +264,13 @@ async function refundLineWhole(env, row) {
   try {
     await stripeRequest(env, 'POST', 'refunds', {
       payment_intent: row.payment_intent_id,
-      amount: row.total_cents,
+      amount: row.total_cents + (row.shipping_cents || 0), // #4812: the shipping goes back with the goods
     }, `refund-seller-stopped:${row.purchase_id}`);
   } catch (err) {
     await db.prepare('UPDATE purchases SET refunded_at = NULL, refunded_amount_cents = 0 WHERE purchase_id = ?').bind(row.purchase_id).run();
     throw err;
   }
-  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', { buyerRefundCents: row.total_cents });
+  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', { buyerRefundCents: row.total_cents + (row.shipping_cents || 0) });
 }
 
 // One email to the buyer: a part per seller, then the total. Names and sellers are the orders' own records.
@@ -275,7 +284,8 @@ async function sendBasketReceipt(env, order, purchases) {
     bySeller.get(seller).push({ name: p.product_name || 'a product', quantity: p.quantity, totalCents: p.total_cents });
   }
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
-  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents) });
+  const shippingCents = purchases.reduce((sum, p) => sum + (p.shipping_cents || 0), 0);
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, shippingCents) });
 }
 
 export async function finalizeBasketPaymentIntent(env, paymentIntent) {

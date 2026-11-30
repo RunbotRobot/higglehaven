@@ -11,6 +11,7 @@ import {
 
 import { formatCents as money } from '../../shared/money.js'; // #4681
 import { dateText } from '../dateText.js';
+import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
@@ -35,7 +36,7 @@ function fillRatingOptions(select, existingRating) {
 
 export function basketHeadText(purchases) {
   const count = purchases.length;
-  const total = purchases.reduce((sum, p) => sum + (p.totalCents || 0), 0);
+  const total = purchases.reduce((sum, p) => sum + (p.totalCents || 0) + (p.shippingCents || 0), 0); // #4812: what was paid
   return `One order · ${count} ${count === 1 ? 'product' : 'products'} · ${money(total)}`;
 }
 
@@ -105,7 +106,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
   meta.className = 'my-purchase-meta';
   const date = dateText(purchase.createdAt);
   const renderMeta = () => {
-    meta.textContent = `${purchase.sellerName} · ${date} · Qty ${purchase.quantity} · ${money(purchase.totalCents)} · ${purchaseStatusText(purchase)}`;
+    meta.textContent = `${purchase.sellerName} · ${date} · Qty ${purchase.quantity} · ${orderAmountText(purchase, money)} · ${purchaseStatusText(purchase)}`;
   };
   renderMeta();
   row.append(name, meta);
