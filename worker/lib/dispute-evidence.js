@@ -46,18 +46,23 @@ export function buildDisputeEvidence(order) {
 }
 
 const BATCH = 10;
+// #4913: a send in flight holds a lease (evidence_error = 'sending <time>') rather than marking the dispute sent, so a run
+// cut off before Stripe answered is picked up again once the lease is this old. Stripe refuses a second submit, so a
+// repeat is harmless.
+const LEASE_MS = 5 * 60 * 1000;
 
 // One cron pass. For each open dispute with no evidence sent and a due date still ahead: claim it (so two runs never
 // send twice), send the evidence with submit true, and record the outcome. A failed send releases the claim and is
 // recorded in evidence_error for the next run; a dispute past its due date is marked so and left alone.
 export async function submitDueDisputeEvidence(env, db, { stripeRequest, nowMs = Date.now() }) {
   const { results } = await db.prepare(
-    `SELECT d.dispute_id, d.evidence_due_by, p.*
+    `SELECT d.dispute_id, d.evidence_due_by, d.evidence_error AS dispute_evidence_error, p.*
        FROM purchase_disputes d JOIN purchases p ON p.purchase_id = d.purchase_id
       WHERE d.outcome = 'open' AND d.evidence_submitted_at IS NULL AND d.evidence_due_by IS NOT NULL
-        AND (d.evidence_error IS NULL OR d.evidence_error NOT LIKE 'due date passed%')
+        AND (d.evidence_error IS NULL OR (d.evidence_error NOT LIKE 'due date passed%'
+             AND (d.evidence_error NOT LIKE 'sending %' OR substr(d.evidence_error, 9) < ?)))
       LIMIT ?`,
-  ).bind(BATCH).all();
+  ).bind(new Date(nowMs - LEASE_MS).toISOString(), BATCH).all();
   let sent = 0;
   for (const row of results) {
     if (Date.parse(row.evidence_due_by) <= nowMs) {
@@ -66,21 +71,27 @@ export async function submitDueDisputeEvidence(env, db, { stripeRequest, nowMs =
       continue;
     }
     const claimed = await db.prepare(
-      `UPDATE purchase_disputes SET evidence_submitted_at = ?, evidence_error = NULL WHERE dispute_id = ? AND evidence_submitted_at IS NULL`,
-    ).bind(new Date(nowMs).toISOString(), row.dispute_id).run();
+      `UPDATE purchase_disputes SET evidence_error = ? WHERE dispute_id = ? AND evidence_submitted_at IS NULL AND evidence_error IS ?`,
+    ).bind(`sending ${new Date(nowMs).toISOString()}`, row.dispute_id, row.dispute_evidence_error).run();
     if (claimed.meta.changes !== 1) continue;
     try {
       await stripeRequest(env, 'POST', `disputes/${encodeURIComponent(row.dispute_id)}`,
         { evidence: buildDisputeEvidence(row), submit: 'true' });
+      await markSent(db, row.dispute_id, nowMs);
       sent += 1;
     } catch (err) {
       const message = String(err?.message || err).slice(0, 200);
       // A send whose reply was lost has already reached Stripe: its refusal of a second submit means it is done.
-      if (/already|submitted/i.test(message)) { sent += 1; continue; }
-      await db.prepare(`UPDATE purchase_disputes SET evidence_submitted_at = NULL, evidence_error = ? WHERE dispute_id = ?`)
+      if (/already|submitted/i.test(message)) { await markSent(db, row.dispute_id, nowMs); sent += 1; continue; }
+      await db.prepare(`UPDATE purchase_disputes SET evidence_error = ? WHERE dispute_id = ?`)
         .bind(message, row.dispute_id).run();
       console.error('Could not send dispute evidence (tried again next run):', row.dispute_id, message);
     }
   }
   return sent;
+}
+
+async function markSent(db, disputeId, nowMs) {
+  await db.prepare(`UPDATE purchase_disputes SET evidence_submitted_at = ?, evidence_error = NULL WHERE dispute_id = ?`)
+    .bind(new Date(nowMs).toISOString(), disputeId).run();
 }
