@@ -1341,6 +1341,35 @@ describe('Landlet levels', () => {
       expect(stillExists).toHaveLength(1);
     });
 
+    it('delists a bought product that is still placed, instead of refusing it (#4887)', async () => {
+      const templateId = await createTemplate('template-4887-bought-placed');
+      const owner = await signupBuilder('template-4887-owner');
+      const landletId = 'template-4887-landlet';
+      await createGreenbeltLandletWithArea(landletId, 1000);
+      await claim(landletId, owner);
+      const placed = await api('/instances', owner.session({
+        method: 'POST',
+        body: JSON.stringify({ instanceId: `${landletId}-inst`, landletId, templateId, x: 1, y: 1, z: 0 }),
+      }));
+      expect(placed.response.status).toBe(201);
+      // Someone bought it from that placement: a bought product is delisted, never deleted (#3279, #3776).
+      await env.DB.prepare(`
+        INSERT INTO purchases
+          (purchase_id, instance_id, template_id, builder_id, buyer_label, unit_price_cents, quantity, total_cents,
+           commission_cents, builder_share_cents, platform_share_cents, is_digital_good)
+        VALUES ('purchase-4887', ?, ?, ?, 'Buyer', 500, 1, 500, 10, 5, 5, 0)
+      `).bind(`${landletId}-inst`, templateId, owner.builderId).run();
+
+      const removed = await api(`/catalog/${templateId}`, { method: 'DELETE' });
+      expect(removed.response.status).toBe(200);
+      expect(removed.body).toEqual({ deleted: true, delisted: true });
+      const row = await env.DB.prepare('SELECT delisted_at FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
+      expect(row.delisted_at).not.toBeNull();
+      // The placement is untouched (the builder's own lándlet is not the seller's to change).
+      const stillPlaced = await env.DB.prepare('SELECT 1 AS n FROM placed_instances WHERE instance_id = ?').bind(`${landletId}-inst`).first();
+      expect(stillPlaced).not.toBeNull();
+    });
+
     // #2315: archived_version_instances (migrations/0140, the inactivity-
     // reclaim "preserve version history" feature) carries the same
     // ON DELETE RESTRICT on template_id as version_instances above, but

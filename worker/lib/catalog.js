@@ -624,7 +624,13 @@ async function existingSellerIds(db, sellerIds) {
 // own specific message here too, same reasoning as saved_layout_instances/
 // version_instances above.
 async function assertCatalogTemplatesDeletable(db, templateIds) {
-  const uniqueValues = [...new Set(templateIds)];
+  // #4887: a product anyone has bought is delisted, not deleted (#3279, #3776), and delisting touches no row that
+  // anything points at, so none of the blockers below apply to it. A product is bought from a placed listing, so
+  // refusing a bought product because it is "still placed" meant a seller could almost never remove one, and told
+  // them to clear a builder's lándlet, which they cannot.
+  const heldByBuyers = await templatesHeldByBuyers(db, [...new Set(templateIds)]);
+  const uniqueValues = [...new Set(templateIds)].filter((id) => !heldByBuyers.has(id));
+  if (uniqueValues.length === 0) return;
   const placeholders = uniqueValues.map(() => '?').join(', ');
   const [inPlacedInstances, inSavedLayouts, inVersions, inBackups, inArchivedVersions] = await Promise.all([
     db.prepare(
@@ -912,8 +918,10 @@ async function notifyBundleOwnersOfTemplateDeletion(db, templates) {
 // hard-deleted. Returns which ids were deleted and which were delisted;
 // callers have already run assertCatalogTemplatesDeletable, so the seller's
 // own placements still have to be cleared first either way.
-async function removeCatalogTemplates(db, templateIds) {
-  if (templateIds.length === 0) return { deletedIds: [], delistedIds: [] };
+// The products among these that anyone owns or has bought: removing one of them delists it (below) rather than
+// deleting a row. One definition for both the guard and the removal, so they cannot disagree (#4887).
+async function templatesHeldByBuyers(db, templateIds) {
+  if (templateIds.length === 0) return new Set();
   const placeholders = templateIds.map(() => '?').join(', ');
   const { results } = await db.prepare(`
     SELECT template_id FROM owned_avatars WHERE template_id IN (${placeholders})
@@ -926,7 +934,12 @@ async function removeCatalogTemplates(db, templateIds) {
     -- the same, and its order must keep naming it.
     SELECT template_id FROM purchases WHERE template_id IN (${placeholders})
   `).bind(...templateIds, ...templateIds, ...templateIds).all();
-  const owned = new Set(results.map((row) => row.template_id));
+  return new Set(results.map((row) => row.template_id));
+}
+
+async function removeCatalogTemplates(db, templateIds) {
+  if (templateIds.length === 0) return { deletedIds: [], delistedIds: [] };
+  const owned = await templatesHeldByBuyers(db, templateIds);
   const delistedIds = templateIds.filter((id) => owned.has(id));
   const deletedIds = templateIds.filter((id) => !owned.has(id));
   // #4147: read before the write (a deleted template's rows must still be found) and dropped after it: the far
