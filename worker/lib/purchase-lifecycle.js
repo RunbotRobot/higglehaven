@@ -876,8 +876,7 @@ export async function finalizeRefundReversal(env, purchase) {
           payment_intent: purchase.payment_intent_id,
           amount: refundCents,
         }, refundIdempotencyKey(purchase.purchase_id));
-        // #4812: the seller was transferred the line's shipping too, so it is pulled back with the goods.
-        const sellerPartCents = purchase.total_cents - purchase.commission_cents + (purchase.shipping_cents || 0);
+        const sellerPartCents = purchase.total_cents - purchase.commission_cents;
         if (purchase.stripe_transfer_id && sellerPartCents > 0) {
           await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(purchase.stripe_transfer_id)}/reversals`, {
             amount: sellerPartCents,

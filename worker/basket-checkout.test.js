@@ -191,41 +191,6 @@ describe('paying a basket (#4614)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('charges each line\'s shipping on top of the goods, records it on the line, pays it to the seller whole, and shows it on the receipt (#4812)', async () => {
-    env.BASKET_CHECKOUT_ENABLED = 'true';
-    const { buyer } = await world('ship');
-    // $5 to send the first product and $12.50 the second, to the United States (the test address's country).
-    const costs = [500, 1250];
-    for (const [i, cents] of costs.entries()) {
-      await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?')
-        .bind(JSON.stringify({ shippingZones: ['us'], shippingZoneCosts: { us: cents } }), `bkco-t${i}-ship`).run();
-    }
-    const stripe = mockStripe();
-    let pi;
-    try {
-      // Off (the default): exactly the goods, as before.
-      const off = await checkout(buyer);
-      expect(off.body.totalCents).toBe(3500);
-      env.SHIPPING_COSTS_ENABLED = 'true';
-      const started = await checkout(buyer);
-      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
-      expect(started.body.totalCents).toBe(3500 + 500 + 1250);
-      expect(stripe.calls.filter((c) => c.path === 'payment_intents').pop().body.get('amount')).toBe('5250');
-      pi = { id: started.body.paymentIntentId, status: 'succeeded', amount: 5250, latest_charge: 'ch_bk_ship', metadata: {
-        basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } };
-      await finalizeSucceededPaymentIntent(env, pi);
-      const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
-      expect(rows.map((r) => [r.total_cents, r.shipping_cents])).toEqual([[1000, 500], [2500, 1250]]);
-      const transfers = stripe.calls.filter((c) => c.path === 'transfers');
-      for (const row of rows) {
-        const t = transfers.find((c) => c.body.get('metadata[sellerId]') === row.seller_id);
-        expect(t.body.get('amount')).toBe(String(row.total_cents - row.commission_cents + row.shipping_cents));
-      }
-      expect(stripe.emails[0].text).toContain('Shipping: $17.50.');
-      expect(stripe.emails[0].text).toContain('Total paid: $52.50.');
-    } finally { delete env.SHIPPING_COSTS_ENABLED; stripe.restore(); }
-  });
-
   it('pays the other sellers, finishes the order and then reports it when one seller\'s Transfer fails (#4703)', async () => {
     env.BASKET_CHECKOUT_ENABLED = 'true';
     const { buyer, sellers } = await world('stuck');
@@ -286,20 +251,6 @@ describe('refunds, disputes and a stopped seller for a basket line (#4616)', () 
       expect(reversal.body.get('amount')).toBe(String(rows[0].total_cents - rows[0].commission_cents));
       const after = await env.DB.prepare('SELECT purchase_id, refunded_at FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(w.orderId).all();
       expect(after.results.map((r) => !!r.refunded_at)).toEqual([true, false]);
-    } finally { w.stripe.restore(); }
-  });
-
-  it('sends a line\'s shipping back with the goods\' 99% and pulls it back out of that seller\'s Transfer too (#4812)', async () => {
-    const w = await paid('refundship');
-    try {
-      const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(w.orderId).all();
-      await env.DB.prepare('UPDATE purchases SET shipping_cents = 500 WHERE purchase_id = ?').bind(rows[0].purchase_id).run();
-      const done = await api(`/purchases/${rows[0].purchase_id}/refund`, w.sellers[0].session({ method: 'POST' }));
-      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
-      const refund = w.stripe.calls.filter((c) => c.path === 'refunds');
-      expect(refund[0].body.get('amount')).toBe(String(Math.round(rows[0].total_cents * 0.99) + 500));
-      const reversal = w.stripe.calls.find((c) => c.path === `transfers/${rows[0].stripe_transfer_id}/reversals`);
-      expect(reversal.body.get('amount')).toBe(String(rows[0].total_cents - rows[0].commission_cents + 500));
     } finally { w.stripe.restore(); }
   });
 

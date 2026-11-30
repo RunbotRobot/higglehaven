@@ -73,7 +73,7 @@ export function maskEmailForNotice(email) {
   return `${name.slice(0, 1)}***@${domain}`;
 }
 
-export function emailChangedNotice(newEmail) {
+export function emailChangedNotice(newEmail, undoUrl = null) {
   return {
     subject: 'The email on your higglehaven account was changed',
     ...renderEmail({
@@ -81,9 +81,23 @@ export function emailChangedNotice(newEmail) {
       paragraphs: [
         `Your account's email was changed to ${maskEmailForNotice(newEmail)}. From now on, messages about the account go there instead of here.`,
         'If you made this change, there is nothing to do.',
-        "If you didn't, sign in and change your password: that signs out every other device. An assistant in the app's Help can lend a hand.",
+        undoUrl
+          ? "If you didn't, the button below puts this address back on the account. It works once, for 72 hours. Using it signs out every device, and you then choose a new password with a link we send here."
+          : "If you didn't, sign in and change your password: that signs out every other device. An assistant in the app's Help can lend a hand.",
       ],
+      action: undoUrl ? { label: 'Put this address back', url: undoUrl } : null,
       footnote: 'This notice went to the address the account had until now.',
+    }),
+  };
+}
+
+// #4866: the address that was removed is told, in one plain sentence, that the change was undone. No link: an undo is not undone.
+export function emailChangeUndoneNotice() {
+  return {
+    subject: 'An email change on a higglehaven account was undone',
+    ...renderEmail({
+      heading: 'An email change was undone',
+      paragraphs: ['The email change on this higglehaven account was undone, so this address is no longer on it.'],
     }),
   };
 }
@@ -144,14 +158,12 @@ const emailMoney = formatCents; // #4681: the one formatter
 
 // #4617: one receipt for a basket that held products from several sellers: a line per seller naming what was bought
 // from them, then the total. `sections`: [{ sellerName, lines: [{ name, quantity, totalCents }] }].
-export function basketReceiptMessage(sections, totalCents, shippingCents = 0) {
+export function basketReceiptMessage(sections, totalCents) {
   const count = sections.reduce((n, section) => n + section.lines.length, 0);
   const paragraphs = sections.map((section) => {
     const items = section.lines.map((l) => `${l.name} × ${l.quantity} (${emailMoney(l.totalCents)})`).join(', ');
     return `From ${section.sellerName}: ${items}.`;
   });
-  // #4812: shipping is shown as its own line, so the total always adds up from what is listed.
-  if (shippingCents > 0) paragraphs.push(`Shipping: ${emailMoney(shippingCents)}.`);
   paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
   const heading = `Your order: ${count} ${count === 1 ? 'product' : 'products'} from ${sections.length} ${sections.length === 1 ? 'seller' : 'sellers'}`;
   return {

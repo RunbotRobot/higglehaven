@@ -61,6 +61,8 @@ export const ERROR_CODES = Object.freeze({
   ACCOUNT_NOT_FOUND: 'account_not_found', // #4478
   RESET_LINK_INVALID: 'reset_link_invalid', // #4474
   VERIFY_LINK_INVALID: 'verify_link_invalid', // #4475
+  UNDO_LINK_INVALID: 'undo_link_invalid', // #4866
+  UNDO_ADDRESS_TAKEN: 'undo_address_taken', // #4866
 });
 
 export class HttpError extends Error {

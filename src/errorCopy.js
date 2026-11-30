@@ -45,6 +45,9 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   // #4474 / #4475: an emailed link that no longer works says why and what to do next.
   reset_link_invalid: 'That reset link has expired or was already used. Reset links last an hour and work once. Request a new one below.',
   verify_link_invalid: "That link has expired or was already used. If you've already confirmed your email, just log in. Otherwise log in and choose Resend verification email.",
+  // #4866: the "this was not me" link (the lock on a second email change has no code: its message states the hours left).
+  undo_link_invalid: 'This link has already been used or has expired. These links work once, for 72 hours.',
+  undo_address_taken: "That address is now on another account, so it can't be put back from here. An assistant in the app's Help can lend a hand.",
   payment_processing: 'Your payment is still being confirmed. This can take a moment. Check My purchases before paying again.',
   // #4458: raised while finishing a purchase, when the card may already have been charged, so it says to look before paying again.
   // #4478: the card check at sign-up. Nothing was charged (a card check never charges), and the ID route is always offered.

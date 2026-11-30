@@ -957,6 +957,31 @@ on the response path, so a real account's request returns in comparable
 time to a nonexistent one instead of paying a real Resend API round-trip
 first.
 
+### `POST /api/auth/undo-email-change`
+
+**New in #4866.** The "this was not me" link in the notice sent to the address an account had until now.
+
+```json
+{ "token": "..." }
+```
+
+No session is needed (the token is the proof); the page asks in an in-app dialog first and then posts, so a mail scanner
+opening the link does nothing. `change-email` writes one `email_change_undos` row (migration 0260, only the sha256 of the
+token) and puts the link, good once for 72 hours (`UNDO_WINDOW_MS`), in that notice; none for a fleet account. On success
+(`200 { undone: true }`): the previous address is the account's again with `email_verified_at` set (the link came from that
+mailbox), the password becomes one nobody holds (the account is reachable only through the reset link below), every session
+and every pending verification or reset token for the account is deleted, every other live undo row is marked used, a normal
+reset link is emailed to the restored address, and the address that was removed is told in one sentence that the change was
+undone (best-effort, never undoing anything; no new undo row, so an undo is not undone). `400` ("This link has already been used
+or has expired.", code `undo_link_invalid`) for an unknown, used or expired token. `409` (code `undo_address_taken`, the link is
+given back) when the previous address was registered by another account inside the window; nothing changes. Rate-limited per
+IP (20 per window). In local development, with no mail provider, `change-email` hands the link back as `devUndoUrl` (as
+`devVerifyUrl`) so the flow can be walked. `worker/email-change-undo.test.js` and `e2e/email-undo-link.test.mjs` own the contract.
+
+**`POST /api/auth/change-email` while a link is live:** `409` (with `retryAfterSeconds`, no code: the message itself states the hours left) with "You changed
+your email recently, so it can't be changed again for about N more hours. That keeps a change you didn't make from being hidden
+under another one." The address changes freely again once the link is used or its 72 hours pass.
+
 ### `POST /api/auth/reset-password`
 
 ```json
@@ -3789,10 +3814,6 @@ need it or not.
   409 from `databaseHttpError`, reworded on the frontend into "still placed
   somewhere — remove those instances first, or Duplicate to edit a copy
   instead") rather than silently orphaning that instance's rendering.
-  A product anyone has bought or owns is delisted instead of deleted (#3279),
-  and delisting touches none of those rows, so the guard skips it (#4887): a
-  seller can remove a bought product while it stays placed on a builder's
-  lándlet, which they cannot change.
   `saved_layout_instances` and `version_instances` reference
   `catalog_templates` the same restrictive way, but are immutable historical
   snapshots rather than something with live instances to remove — the worker
@@ -12919,12 +12940,7 @@ stay off until the basket is done.
 times it; the "each additional item" amount in #4604's design has no stored field yet). `GET /api/basket/quote` takes an
 optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
 `combinedShippingCents`; with the switch off or no country the shipping stays 0. The basket's charge, its order snapshot
-and the per-seller transfers carry it from slice 3d-2: with the switch on, `POST /api/basket/checkout` adds each line's zone
-cost (per item, by the address that line is sent to; none for a digital good) to the charge, stores it on
-`basket_order_lines.shipping_cents` (migration 0260) and on the line's purchase row, pays each seller their goods less
-the commission plus the shipping, refunds a line's shipping with its goods (`refundLineWhole` and the one-line refund), and
-shows `Shipping: $x` on the receipt. With this slice every charge path carries shipping; the display (slice 4) is what
-is left before the switch can be turned on, which stays the owner's call (#4603).
+and the per-seller transfers do not carry shipping yet (slice 3d-2), so the switch stays off.
 
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that

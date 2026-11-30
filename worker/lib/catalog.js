@@ -624,13 +624,7 @@ async function existingSellerIds(db, sellerIds) {
 // own specific message here too, same reasoning as saved_layout_instances/
 // version_instances above.
 async function assertCatalogTemplatesDeletable(db, templateIds) {
-  // #4887: a bought product is delisted, not deleted, and delisting leaves every
-  // row that points at it alone, so only the ones that will really be deleted
-  // can be blocked. Otherwise a seller could never remove a product that was
-  // bought from a placed listing, which sits on a lándlet they cannot change.
-  const bought = await boughtCatalogTemplateIds(db, templateIds);
-  const uniqueValues = [...new Set(templateIds)].filter((id) => !bought.has(id));
-  if (uniqueValues.length === 0) return;
+  const uniqueValues = [...new Set(templateIds)];
   const placeholders = uniqueValues.map(() => '?').join(', ');
   const [inPlacedInstances, inSavedLayouts, inVersions, inBackups, inArchivedVersions] = await Promise.all([
     db.prepare(
@@ -909,10 +903,17 @@ async function notifyBundleOwnersOfTemplateDeletion(db, templates) {
   }));
 }
 
-// #3279/#3776: the ids among these that anyone owns or has bought. Those are
-// delisted, never deleted, so nothing that points at them has to move first.
-async function boughtCatalogTemplateIds(db, templateIds) {
-  if (templateIds.length === 0) return new Set();
+// #3279 (owner decision, 2026-11-08; supersedes #1291's "tell the owners and
+// unequip them"): a seller "deleting" a product that any shopper owns as an
+// avatar or animation (#3776: or anything that has a purchase) delists it
+// instead. Owners keep it exactly as it was --
+// owned list, equipped state and model file all untouched -- and are told
+// nothing, because nothing changed for them. Only a product nobody owns is
+// hard-deleted. Returns which ids were deleted and which were delisted;
+// callers have already run assertCatalogTemplatesDeletable, so the seller's
+// own placements still have to be cleared first either way.
+async function removeCatalogTemplates(db, templateIds) {
+  if (templateIds.length === 0) return { deletedIds: [], delistedIds: [] };
   const placeholders = templateIds.map(() => '?').join(', ');
   const { results } = await db.prepare(`
     SELECT template_id FROM owned_avatars WHERE template_id IN (${placeholders})
@@ -925,22 +926,7 @@ async function boughtCatalogTemplateIds(db, templateIds) {
     -- the same, and its order must keep naming it.
     SELECT template_id FROM purchases WHERE template_id IN (${placeholders})
   `).bind(...templateIds, ...templateIds, ...templateIds).all();
-  return new Set(results.map((row) => row.template_id));
-}
-
-// #3279 (owner decision, 2026-11-08; supersedes #1291's "tell the owners and
-// unequip them"): a seller "deleting" a product that any shopper owns as an
-// avatar or animation (#3776: or anything that has a purchase) delists it
-// instead. Owners keep it exactly as it was --
-// owned list, equipped state and model file all untouched -- and are told
-// nothing, because nothing changed for them. Only a product nobody owns is
-// hard-deleted. Returns which ids were deleted and which were delisted;
-// callers have already run assertCatalogTemplatesDeletable, which (#4887)
-// lets a delisted product stand where it is placed; only a product that is
-// really deleted needs its placements cleared first.
-async function removeCatalogTemplates(db, templateIds) {
-  if (templateIds.length === 0) return { deletedIds: [], delistedIds: [] };
-  const owned = await boughtCatalogTemplateIds(db, templateIds);
+  const owned = new Set(results.map((row) => row.template_id));
   const delistedIds = templateIds.filter((id) => owned.has(id));
   const deletedIds = templateIds.filter((id) => !owned.has(id));
   // #4147: read before the write (a deleted template's rows must still be found) and dropped after it: the far

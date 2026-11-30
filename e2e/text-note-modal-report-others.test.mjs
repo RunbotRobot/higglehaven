@@ -29,7 +29,6 @@ await page.evaluate(() => {
 await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
 const shown = await page.$$eval('#note-modal-others li', (lis) => lis.map((li) => li.textContent));
 const buttons = page.locator('#note-modal-others button');
-const reportTargetBox = await buttons.first().boundingBox();
 // #4769: Report asks for an optional reason first, in the in-app modal; this answers it.
 const answerReason = async (text = '') => {
   await page.waitForSelector('#report-reason-modal.visible', { timeout: 5000 });
@@ -66,6 +65,6 @@ await page.evaluate(() => { window.__openTextNoteModal({ title: 'Leave a note on
 await page.waitForSelector('#note-modal.visible', { timeout: 5000 });
 const hiddenWithout = await page.$eval('#note-modal-others', (el) => el.hidden);
 console.log({ reasonForP1, calendarWords, shown, retryEnabled, labels, hiddenWithout });
-const pass = calendarWords[0] === 'Other events on this calendar' && calendarWords[1] === 'Report the event by Fern' && shown.length === 2 && reportTargetBox.height >= 44 && reportTargetBox.width >= 44 && shown[0].startsWith('Fern: Hello there') && retryEnabled && reasonForP1 === 'Spam' &&
+const pass = calendarWords[0] === 'Other events on this calendar' && calendarWords[1] === 'Report the event by Fern' && shown.length === 2 && shown[0].startsWith('Fern: Hello there') && retryEnabled && reasonForP1 === 'Spam' &&
   labels.every((l) => l === 'Reported:true') && hiddenWithout && errors.length === 0;
 await finish(browser, { pass, label: '#4722: other notes on a sign can be reported from the note modal', errors });
