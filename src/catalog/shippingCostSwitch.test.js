@@ -21,3 +21,30 @@ describe('shippingCostCentsFromInput', () => {
     expect(shippingCostCentsFromInput('1.234')).toBeNaN();
   });
 });
+
+// #4603 (slice 3): the each-additional-item amount.
+import { shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from './shippingCostSwitch.js';
+describe('the each-additional-item amount (#4603)', () => {
+  it('reads empty as none (not free), and 0 as free', () => {
+    expect(shippingAdditionalCentsFromInput('')).toBeNull();
+    expect(shippingAdditionalCentsFromInput('  ')).toBeNull();
+    expect(shippingAdditionalCentsFromInput('0')).toBe(0);
+    expect(shippingAdditionalCentsFromInput('$2.50')).toBe(250);
+    expect(Number.isNaN(shippingAdditionalCentsFromInput('two'))).toBe(true);
+  });
+  it('says why a pair is refused, in the seller\'s words, and accepts a lower or equal amount', () => {
+    expect(shippingAdditionalProblem(500, null)).toBeNull();
+    expect(shippingAdditionalProblem(500, 200)).toBeNull();
+    expect(shippingAdditionalProblem(500, 500)).toBeNull();
+    expect(shippingAdditionalProblem(500, 600)).toMatch(/cannot cost more than the first/);
+    expect(shippingAdditionalProblem(0, 100)).toMatch(/Set the shipping cost first/);
+    expect(shippingAdditionalProblem(500, Number.NaN)).toMatch(/Enter each additional item/);
+  });
+  it('stores only an amount that says something', () => {
+    expect(shippingAdditionalToStore(500, 200)).toBe(200);
+    expect(shippingAdditionalToStore(500, 0)).toBe(0);
+    expect(shippingAdditionalToStore(500, 500)).toBeNull();
+    expect(shippingAdditionalToStore(500, null)).toBeNull();
+    expect(shippingAdditionalToStore(0, 0)).toBeNull();
+  });
+});

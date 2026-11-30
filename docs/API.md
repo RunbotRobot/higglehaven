@@ -12965,7 +12965,7 @@ builder $0.25, higglehaven $0.25, the seller keeps $24.50, a refund returns $24.
 keeps $49.00, a refund returns $49.50. A partial refund typed in Stripe's dashboard records Stripe's amount against the one total.
 
 **Per item, and the basket (#4812, slice 3d; #4603).** Shipping is the zone's cost for each item (a quantity of 3 is three
-times it; the "each additional item" amount in #4604's design has no stored field yet). `GET /api/basket/quote` takes an
+times it; the optional lower "each additional item" amount is `metadata.shippingZoneAdditionalCosts`, set beside each zone's cost in the upload step and Edit shipping). `GET /api/basket/quote` takes an
 optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
 `combinedShippingCents` (its `commissionCents` is on the goods plus that shipping, as a purchase takes it); with the switch off
 or no country the shipping stays 0. With the switch on, `POST /api/basket/checkout` adds each line's zone cost (per item, by the

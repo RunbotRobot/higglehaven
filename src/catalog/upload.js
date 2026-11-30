@@ -57,7 +57,7 @@ import {
 } from '../main.js';
 import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
-import { shippingCostDisplay, shippingCostCentsFromInput } from './shippingCostSwitch.js';
+import { shippingCostDisplay, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from './shippingCostSwitch.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -170,6 +170,7 @@ const uploadShippingZonesEl = document.getElementById('upload-shipping-zones');
 const uploadShippingBoxes = new Map();
 // #4812: a cost per zone, drawn only while the shipping-cost switch is on (src/catalog/shippingCostSwitch.js).
 const uploadShippingCostInputs = new Map();
+const uploadShippingAdditionalInputs = new Map(); // #4603: an optional lower amount for each item after the first
 for (const zone of SHIPPING_ZONES) {
   const label = document.createElement('label');
   label.className = 'upload-shipping-zone';
@@ -188,6 +189,14 @@ for (const zone of SHIPPING_ZONES) {
     cost.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
     label.append(cost);
     uploadShippingCostInputs.set(zone.id, cost);
+    const additional = document.createElement('input');
+    additional.type = 'text';
+    additional.inputMode = 'decimal';
+    additional.className = 'upload-shipping-additional';
+    additional.placeholder = 'Each additional item, $ (optional)';
+    additional.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
+    label.append(additional);
+    uploadShippingAdditionalInputs.set(zone.id, additional);
   }
   uploadShippingZonesEl.appendChild(label);
   uploadShippingBoxes.set(zone.id, box);
@@ -202,6 +211,7 @@ function refreshUploadShippingSummary() {
 function resetUploadShipping() {
   for (const [id, box] of uploadShippingBoxes) box.checked = id === 'us';
   for (const input of uploadShippingCostInputs.values()) input.value = '';
+  for (const input of uploadShippingAdditionalInputs.values()) input.value = '';
   uploadShippingDetailsEl.open = false;
   uploadShippingDetailsEl.hidden = false;
   refreshUploadShippingSummary();
@@ -215,6 +225,15 @@ function uploadShippingProblem() {
       uploadShippingDetailsEl.open = true;
       input.focus();
       return 'Enter the shipping cost as dollars, like 12.50, or leave it empty for none.';
+    }
+    const additionalInput = uploadShippingAdditionalInputs.get(id);
+    if (input && additionalInput) {
+      const problem = shippingAdditionalProblem(shippingCostCentsFromInput(input.value), shippingAdditionalCentsFromInput(additionalInput.value));
+      if (problem) {
+        uploadShippingDetailsEl.open = true;
+        additionalInput.focus();
+        return problem;
+      }
     }
   }
   if (chosenUploadShippingZones().length > 0) return null;
@@ -1295,11 +1314,15 @@ async function handleUploadDimensionsStep() {
       if (zones.length < SHIPPING_ZONES.length) metadata.shippingZones = zones;
       // #4812: only a zone that has a cost is stored (no entry is no cost), and only for a zone ticked.
       const costs = {};
+      const additionalCosts = {};
       for (const id of zones) {
         const cents = uploadShippingCostInputs.has(id) ? shippingCostCentsFromInput(uploadShippingCostInputs.get(id).value) : 0;
         if (cents > 0) costs[id] = cents;
+        const more = uploadShippingAdditionalInputs.has(id) ? shippingAdditionalToStore(cents, shippingAdditionalCentsFromInput(uploadShippingAdditionalInputs.get(id).value)) : null;
+        if (more !== null) additionalCosts[id] = more;
       }
       if (Object.keys(costs).length > 0) metadata.shippingZoneCosts = costs;
+      if (Object.keys(additionalCosts).length > 0) metadata.shippingZoneAdditionalCosts = additionalCosts;
     }
     const template = await createCatalogTemplate({
       name,

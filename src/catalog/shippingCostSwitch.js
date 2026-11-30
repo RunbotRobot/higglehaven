@@ -20,3 +20,26 @@ export function shippingCostCentsFromInput(text) {
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(clean)) return Number.NaN;
   return Math.round(Number(clean) * 100);
 }
+
+// #4603 (slice 3): the optional lower amount for each item after the first, in dollars. Empty means none (each further item costs
+// the zone's own amount again, which is NOT the same as typing 0, free). null when empty, NaN when it is not an amount.
+export function shippingAdditionalCentsFromInput(text) {
+  if (String(text ?? '').trim() === '') return null;
+  return shippingCostCentsFromInput(text);
+}
+
+// The one refusal for the pair, in the seller's words (null when fine): the each-additional amount can only lower the shipping.
+export function shippingAdditionalProblem(costCents, additionalCents) {
+  if (additionalCents === null || additionalCents === undefined) return null;
+  if (Number.isNaN(additionalCents)) return 'Enter each additional item as dollars, like 4.00, or leave it empty.';
+  if (!(costCents > 0)) return 'Set the shipping cost first, then a lower amount for each additional item.';
+  if (additionalCents > costCents) return 'Each additional item cannot cost more than the first.';
+  return null;
+}
+
+// What to store for a zone: the amount, or nothing (empty, or the same as the zone's own amount, which says nothing).
+export function shippingAdditionalToStore(costCents, additionalCents) {
+  if (additionalCents === null || additionalCents === undefined || Number.isNaN(additionalCents)) return null;
+  if (!(costCents > 0) || additionalCents >= costCents) return null;
+  return additionalCents;
+}
