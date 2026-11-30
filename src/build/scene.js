@@ -7103,7 +7103,8 @@ function formatAuctionTimeRemaining(isoString) {
 // row must not be told it stays theirs.
 function formatAuctionSummary(auction, { isMine = true } = {}) {
   const bidText = auction.highestBidCents !== null
-    ? `high bid ${formatHiggles(auction.highestBidCents)} (${auction.bidCount} bid${auction.bidCount === 1 ? '' : 's'})`
+    // #4897: a bidder whose bid is the high one is told so (the server says it per signed-in viewer, never who leads).
+    ? `${auction.youLead ? 'your bid leads at' : 'high bid'} ${formatHiggles(auction.highestBidCents)} (${auction.bidCount} bid${auction.bidCount === 1 ? '' : 's'})`
     : `no bids yet, starts at ${formatHiggles(auction.startingBidCents)}`;
   const outcomeText = auction.startingBidCents === 0
     ? 'free to the highest bidder, or released if unsold'
