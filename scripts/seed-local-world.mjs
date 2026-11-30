@@ -177,6 +177,9 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     // #4043: an avatar for looker to own besides the default (the model is a stand-in; what a look needs is
     // an owned avatar to wear and take off, and the picker's second row).
     { name: 'Moss Walker', model: 'crate.glb', category: 'avatar', color: '#6ca42e', dimensions: { width: 0.8, depth: 0.6, height: 0.6 }, priceCents: 500 },
+    // #4749: an animation for looker to own (the model is a stand-in, as with the avatar; what a look needs is an owned
+    // animation to choose and clear in Settings > Shop > My animations).
+    { name: 'Gentle Sway', model: 'crate.glb', category: 'animation', color: '#9ec27a', dimensions: { width: 0.8, depth: 0.6, height: 0.6 }, priceCents: 300 },
   ]);
 
   // ---- A dozen items placed on looker's lándlet, one bundle, published ----
@@ -250,6 +253,18 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
       localSql(`UPDATE purchases SET payment_intent_id = 'pi_seed_basket', basket_order_id = 'bko_seed', basket_line_no = ${i + 1}, stripe_transfer_id = 'tr_seed_basket' WHERE purchase_id = '${row.purchase_id}'`);
     });
     log('looker\'s two orders are recorded as one paid basket order.');
+  }
+
+  // ---- An animation looker owns (bought through the same no-card path, after the basket order above so it is not in it) ----
+  const animationRows = (await must('GET', '/builders/me/animations', looker.cookie)).data.animations ?? [];
+  if (!animationRows.some((a) => a.templateId === theirs['Gentle Sway'].templateId)) {
+    const theirPlaced = (await must('GET', `/instances?landletId=${neighbor.landletId}`, neighbor.cookie)).data.instances ?? [];
+    let instance = theirPlaced.find((i) => i.templateId === theirs['Gentle Sway'].templateId);
+    if (!instance) {
+      instance = (await must('POST', '/instances', neighbor.cookie, { landletId: neighbor.landletId, templateId: theirs['Gentle Sway'].templateId, x: 4, y: 1, z: 0 })).data.instance;
+    }
+    await must('POST', `/instances/${instance.instanceId}/purchase`, looker.cookie, { quantity: 1 });
+    log('looker bought the animation "Gentle Sway".');
   }
 
   // ---- A notice: a seller changes the size of a product looker has placed ----
