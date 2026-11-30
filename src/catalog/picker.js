@@ -585,7 +585,8 @@ export function renderBundlePicker() {
       // whichever of the two buttons happens to render first in the DOM
       // instead of the one actually intended.
       shareToggleBtn.className = 'bundle-tile-share';
-      shareToggleBtn.textContent = bundle.shared ? '⇩' : '⇧';
+      // #4935: the words, not an arrow a person has to learn ("an icon is a picture of the thing with its word").
+      shareToggleBtn.textContent = bundle.shared ? 'Stop sharing' : 'Share';
       shareToggleBtn.setAttribute(
         'aria-label',
         bundle.shared ? `Stop sharing "${bundle.name}"` : `Share "${bundle.name}" to the Community tab`,

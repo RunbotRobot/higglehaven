@@ -99,6 +99,14 @@ await page.waitForFunction(
 );
 const bRightAfterOwnToggle = await tile(BUNDLE_B).locator('.bundle-tile-share').getAttribute('aria-label');
 console.log('Bundle B share button right after its own toggle (should start with "Share "):', bRightAfterOwnToggle);
+// #4935: the button says what it does in words, not an arrow: unshared reads "Share".
+const bVisibleWords = (await tile(BUNDLE_B).locator('.bundle-tile-share').textContent()).trim();
+console.log('Its visible words (should be "Share"):', JSON.stringify(bVisibleWords));
+// ...and at phone width the tile still holds its name, the three buttons and the words without spilling sideways.
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(300);
+const tileFits = await tile(BUNDLE_B).evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+console.log('Tile fits at 390 px wide (should be true):', tileFits);
 
 // Now wait out A's delayed refetch too, and confirm it didn't clobber B's
 // already-applied change back to "still shared" in the UI. Can't wait on
@@ -113,7 +121,7 @@ console.log('Bundle B share button after A\'s delayed refetch also settles (shou
 const aShowsRenamed = (await tile(BUNDLE_A_RENAMED).count()) === 1;
 console.log('Bundle A shows its renamed name (should be true):', aShowsRenamed);
 
-const pass = bRightAfterOwnToggle.startsWith('Share ') &&
+const pass = bRightAfterOwnToggle.startsWith('Share ') && bVisibleWords === 'Share' && tileFits &&
   bAfterASettles.startsWith('Share ') &&
   aShowsRenamed &&
   errors.length === 0;
