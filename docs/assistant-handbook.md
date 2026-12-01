@@ -371,7 +371,7 @@ ground.
 1. Walk or fly to a product somewhere in the world and tap it.
 2. A small card blooms beside the product with its name, its price and any notes
    about it (for example that it ships to the United States only, or that it has no
-   returns).
+   returns). If the price reads "(shipping included)", it already counts sending the product to the address you saved, and nothing more is added for shipping.
 3. When the product is for sale and you are standing near it, the card has a yellow
    "Buy" button. "More" opens "Rate this product" and "Return policy". If you have turned on "Dim what cannot ship to me" (see "How do I keep a shipping address?"), a product the seller does not send to your country is drawn pale, and its card has no "Buy" and says "This does not ship to your country. Choose a different address in Settings to change that."
 4. Tap anywhere else in the world, or the cross at the top right of the card, when
@@ -412,7 +412,7 @@ behind it.
    in and tap "Continue". Nothing is charged yet, and the order keeps its own copy of the address, so
    changing or removing an address in Settings later does not change an order already made.
 3. A sheet titled "Checkout" shows what you are buying. Enter your card in the card
-   box.
+   box. Where the sheet's price reads "(shipping included)", that one price is what the card is charged: there is no separate shipping line.
 4. Tap "Pay".
 
 **You will see:** the sheet closes when the payment goes through, and the product
