@@ -91,6 +91,7 @@ import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
+import { buyerPaysSentence } from '../catalog/buyerPays.js';
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
@@ -715,11 +716,22 @@ function renderSellerList() {
 
     const priceText = document.createElement('div');
     priceText.className = 'seller-row-price';
+    // #4985: what a buyer actually pays, in the seller's own view only (the shopper's card is the owner's call, #4603): drawn while
+    // the shipping-cost switch is on and the product has a stored amount, empty otherwise.
+    const buyerPaysText = document.createElement('div');
+    buyerPaysText.className = 'seller-row-buyer-pays';
+    const refreshBuyerPaysText = () => {
+      const sentence = shippingCostFieldsOn() ? buyerPaysSentence(template.metadata, template.priceCents) : '';
+      buyerPaysText.textContent = sentence;
+      buyerPaysText.hidden = sentence === '';
+    };
     const refreshPriceText = () => {
       priceText.textContent = template.priceCents == null ? 'Not priced' : formatPriceCents(template.priceCents);
+      refreshBuyerPaysText();
     };
     refreshPriceText();
     details.appendChild(priceText);
+    details.appendChild(buyerPaysText);
 
     // #4746: an avatar or an animation says so on its card; nothing else did, so once listed it read as a prop.
     if (template.category === 'avatar' || template.category === 'animation') {
@@ -913,6 +925,7 @@ function renderSellerList() {
     domesticOnlyText.className = 'seller-row-domestic-only';
     const refreshDomesticOnlyText = () => {
       domesticOnlyText.textContent = `Ships: ${shippingPlaces(template.metadata)}`;
+      refreshBuyerPaysText();
     };
     refreshDomesticOnlyText();
     details.appendChild(domesticOnlyText);

@@ -74,6 +74,9 @@ const row = () => page.locator('.seller-row').filter({ hasText: PRODUCT });
 await row().locator('.seller-row-toggle').click();
 await page.waitForTimeout(300);
 await row().locator('.seller-more-settings-toggle').click();
+// #4985: the seller's own view says what a buyer pays (the price plus the amounts that apply), one range while the amounts differ.
+const buyerPaysBefore = (await row().locator('.seller-row-buyer-pays').textContent())?.trim();
+console.log('the product says what a buyer pays (should be $5.00 plus $4.50 to $12.00):', buyerPaysBefore);
 await row().locator('button', { hasText: 'Edit shipping' }).click();
 await page.waitForTimeout(300);
 const shown = await row().locator('.seller-shipping-zone-label .upload-shipping-cost').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
@@ -91,12 +94,16 @@ await page.waitForFunction(
   null,
   { timeout: 30000 },
 );
+const buyerPaysAfter = (await row().locator('.seller-row-buyer-pays').textContent())?.trim();
+console.log('and follows a saved change (should be $4.50 to $9.99):', buyerPaysAfter);
 const after = (await page.evaluate(async () => (await fetch('/api/catalog?limit=100')).json())).templates.find((t) => t.name === PRODUCT);
 console.log('the changed cost is stored (should be {"us":450,"ca":999}):', JSON.stringify(after?.metadata?.shippingZoneCosts));
 console.log('the changed additional amount is stored (should be {"us":200,"ca":400}):', JSON.stringify(after?.metadata?.shippingZoneAdditionalCosts));
 console.log('the added South amount is stored (should hold west 900 and south 700):', JSON.stringify(after?.metadata?.shippingUsRegionCosts));
 
-const pass = /cannot cost more than the first/.test(additionalRefusal ?? '') && /Set the shipping cost first/.test(regionRefusal ?? '')
+const pass = buyerPaysBefore === 'Buyers pay $5.00 plus shipping, $4.50 to $12.00 depending on where it goes.'
+  && buyerPaysAfter === 'Buyers pay $5.00 plus shipping, $4.50 to $9.99 depending on where it goes.'
+  && /cannot cost more than the first/.test(additionalRefusal ?? '') && /Set the shipping cost first/.test(regionRefusal ?? '')
   && JSON.stringify(stored?.metadata?.shippingUsRegionCosts) === '{"west":900}' && JSON.stringify(stored?.metadata?.shippingUsRegionAdditionalCosts) === '{"west":300}'
   && JSON.stringify(shownRegions) === '["9.00"]' && after?.metadata?.shippingUsRegionCosts?.west === 900 && after?.metadata?.shippingUsRegionCosts?.south === 700 && Object.keys(after?.metadata?.shippingUsRegionCosts ?? {}).length === 2
   && JSON.stringify(stored?.metadata?.shippingZoneAdditionalCosts) === '{"us":200,"ca":300}'
