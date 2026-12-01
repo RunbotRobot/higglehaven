@@ -207,6 +207,24 @@
   loadRoster();
 })();
 
+// #4955: one line about the voice relay (the Google Cloud server calls fall back to): answering as of when, or not
+// answering since when. Read from the row the scheduled handler keeps; no alert channel, the dashboard and the admin log only.
+(function () {
+  const line = document.getElementById('voiceRelayLine');
+  function say(data) {
+    const when = (value) => window.hhDateTime(value) || '—';
+    if (!data.configured) return 'Voice relay: not configured, so calls use direct connections only.';
+    if (!data.state) return 'Voice relay: not checked yet (it is asked about every fifteen minutes or so).';
+    if (data.state === 'answering') return `Voice relay: answering as of ${when(data.checkedAt)}.`;
+    if (data.state === 'not_configured') return 'Voice relay: not configured, so calls use direct connections only.';
+    return `Voice relay: NOT answering since ${when(data.failingSince)} (last answered ${data.lastOkAt ? when(data.lastOkAt) : 'never seen'}; checked ${when(data.checkedAt)}).`;
+  }
+  fetch('/api/admin-voice-relay', { credentials: 'same-origin' })
+    .then((response) => (response.ok ? response.json() : Promise.reject(new Error('refused'))))
+    .then((data) => { line.textContent = say(data); })
+    .catch(() => { line.textContent = 'Voice relay: could not be read.'; });
+})();
+
 // #1821: world settings + land-candidate/ring generation and browse/CRUD
 // panel. Same apiFetch/escapeHtml shape as the roster panel's own script
 // above -- each panel script is a self-contained IIFE in this codebase (no

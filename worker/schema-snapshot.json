@@ -1017,6 +1017,13 @@
       "reported_user_id": "TEXT|0||0",
       "reporter_user_id": "TEXT|0||0"
     },
+    "voice_relay_health": {
+      "checked_at": "TEXT|1||0",
+      "failing_since": "TEXT|0||0",
+      "id": "INTEGER|0||1",
+      "last_ok_at": "TEXT|0||0",
+      "state": "TEXT|1||0"
+    },
     "voice_signaling_messages": {
       "channel_owner_user_id": "TEXT|0||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
