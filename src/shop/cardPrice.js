@@ -7,3 +7,14 @@ export function cardPriceText(priceText, quote, money) {
   if (!priceText || !Number.isInteger(total) || total <= 0) return priceText;
   return `${money(total)} (shipping included)`;
 }
+
+// #4958: which answer may paint the card. Every ask (a card opening, the shopper's saved addresses changing) takes a new ticket, and an
+// answer paints only with the latest ticket and only while the card it was asked for is still the open one, so a late answer for a card
+// that has since closed or been replaced, or one overtaken by a newer ask, never paints.
+export function createCardPriceGate() {
+  let latest = 0;
+  return {
+    begin() { latest += 1; return latest; },
+    accepts(ticket, review, openReview) { return ticket === latest && review != null && review === openReview; },
+  };
+}

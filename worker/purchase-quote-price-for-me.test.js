@@ -31,10 +31,10 @@ beforeAll(async () => {
 
 afterEach(() => { delete env.SHIPPING_COSTS_ENABLED; });
 
-async function product(tag, { metadata = metadataCosts, category = 'furniture', priceCents = 2000 } = {}) {
+async function product(tag, { metadata = metadataCosts, category = 'furniture', priceCents = 2000, by = seller } = {}) {
   const templateId = `pfm-template-${tag}`;
-  const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
-    templateId, name: `Thing ${tag}`, category, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents, sellerId: seller.sellerId, metadata,
+  const made = await api('/catalog', by.session({ method: 'POST', body: JSON.stringify({
+    templateId, name: `Thing ${tag}`, category, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents, sellerId: by.sellerId, metadata,
   }) }));
   expect(made.response.status, JSON.stringify(made.body)).toBe(201);
   const instanceId = `pfm-instance-${tag}`;
@@ -49,7 +49,11 @@ async function buyerWith(tag, address) {
   return buyer;
 }
 
-const priceFor = (instanceId, buyer) => api(`/instances/${instanceId}/purchase-quote?priceForMe=1`, buyer.session());
+// Whether a buy is a card payment depends on Stripe being configured, so the quote is read with the test key set (as the card path has it).
+async function priceFor(instanceId, buyer) {
+  env.STRIPE_SECRET_KEY = 'test-stripe-key';
+  try { return await api(`/instances/${instanceId}/purchase-quote?priceForMe=1`, buyer.session()); } finally { env.STRIPE_SECRET_KEY = undefined; }
+}
 
 // What the card checkout really charges for an address, with Stripe mocked (the same mock the shipping charge tests use).
 async function cardCharge(instanceId, buyer, shippingAddress) {
@@ -113,6 +117,37 @@ describe('the card price for the buyer, shipping included (#4958)', () => {
       expect(quoted.totalCents, tag).toBe(amounts.chargeCents);
       expect(await cardCharge(instanceId, buyer, sheetAddress(address)), tag).toBe(quoted.totalCents);
     }
+  });
+
+  // The Buy form starts on the default address if the product is sent to its country, else the first saved address it is sent to; the
+  // card is priced for that same address (one shared choice), so it does not say the goods price while Buy opens on an address that adds shipping.
+  it('prices for the address Buy starts on: a default the product is not sent to is passed over for the first saved one it is', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const usOnly = { shippingZones: ['us'], shippingZoneCosts: { us: 500 } };
+    const { instanceId, template } = await product('start', { metadata: usOnly });
+    const gb = HOME({ country: 'GB', region: '', postalCode: 'SW1A 1AA', city: 'London', line1: '1 The Mall' });
+    const buyer = await buyerWith('start', gb); // default, but not sent to
+    expect((await api('/addresses', buyer.session({ method: 'POST', body: JSON.stringify(HOME({ line1: '9 Elm Road' })) }))).response.status).toBe(201);
+    const quoted = (await priceFor(instanceId, buyer)).body.shippingIncluded;
+    expect(quoted).toEqual({ totalCents: 2500 });
+    expect(await cardCharge(instanceId, buyer, sheetAddress(HOME({ line1: '9 Elm Road' })))).toBe(quoted.totalCents);
+    expect(quoted.totalCents).toBe(computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: 'US', destinationPostalCode: '98101' }).chargeCents);
+    // With only the address the product is not sent to, there is nothing to add.
+    const onlyGb = await buyerWith('start-gb', gb);
+    expect((await priceFor(instanceId, onlyGb)).body).not.toHaveProperty('shippingIncluded');
+  });
+
+  // Only a card purchase charges shipping; the no-card purchase (an admin buying from a seller without finished payments) records the
+  // goods price alone, so the card must not promise a figure that order would not carry.
+  it('says nothing when the buy would not be a card payment', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const noCardSeller = await signupSeller('pfm-seller-nocard'); // no Stripe account
+    const { instanceId } = await product('nocard', { by: noCardSeller });
+    const buyer = await buyerWith('nocard', HOME());
+    const answer = await priceFor(instanceId, buyer);
+    expect(answer.response.status).toBe(200);
+    expect(answer.body.paysWithCard).toBe(false);
+    expect(answer.body).not.toHaveProperty('shippingIncluded');
   });
 
   it('says nothing for a digital good, a country with no cost, or a country the product is not sent to', async () => {

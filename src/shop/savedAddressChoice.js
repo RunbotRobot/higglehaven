@@ -37,15 +37,9 @@ export function sameAsSaved(form, saved) {
   return ['name', 'line1', 'line2', 'city', 'region', 'postalCode', 'country'].every((field) => norm(form[field]) === norm(a[field]));
 }
 
-// The saved addresses the seller sends to: `countries` is the list of codes the product goes to, or null for everywhere.
-export function savedFittingCountries(addresses, countries) {
-  return (addresses || []).filter((saved) => !Array.isArray(countries) || countries.includes(saved.country));
-}
-
-// The one to start with: the default if it fits, else the first that does, else none.
-export function startingSaved(fitting) {
-  return fitting.find((saved) => saved.isDefault) || fitting[0] || null;
-}
+// Which saved addresses the seller sends to, and which one the form starts on: one definition (shared/saved-address-choice.js) read
+// by this form and by the server's product-card price (#4958).
+export { savedFittingCountries, startingSaved } from '../../shared/saved-address-choice.js';
 
 export function savedLabel(saved) {
   return [saved.recipientName, saved.line1, saved.city].filter(Boolean).join(', ');

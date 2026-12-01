@@ -7,6 +7,7 @@ import { checkRateLimit } from './rate-limit.js';
 import { requireCurrentUser } from './auth.js';
 import { isKnownCountryCode, countryChoices } from './country-codes.js';
 import { REGION_REQUIRED, regionRequired, postalCodeProblem } from '../../shared/address-rules.js';
+import { savedFittingCountries, startingSaved } from '../../shared/saved-address-choice.js'; // #4958
 
 export const MAX_ADDRESSES_PER_ACCOUNT = 10;
 const ADDRESS_MUTATE_RATE_LIMIT_MAX = 30;
@@ -95,12 +96,13 @@ export async function shippingDestinationFor(db, userId) {
   };
 }
 
-// #4958: where the product card prices a shipped product for its signed-in buyer: the default address's country and postal
-// code (the same fields the checkout reads from the address the buyer sends). Null without a default address. Only the two
-// fields the price reads are returned, and the caller never puts them in a response.
-export async function defaultAddressPriceFieldsFor(db, userId) {
-  const row = await db.prepare('SELECT country, postal_code FROM user_addresses WHERE user_id = ? AND is_default = 1').bind(userId).first();
-  return row ? { country: row.country, postalCode: row.postal_code ?? null } : null;
+// #4958: where the product card prices a shipped product for its signed-in buyer: the address the Buy form starts on (the default
+// if the product is sent to its country, else the first saved address it is sent to; one shared choice, shared/saved-address-choice.js,
+// read by the form too), as the country and postal code the price reads. `countries` is the product's list of codes (null: everywhere).
+// Null without a saved address that fits. The caller never puts any of it in a response.
+export async function startingAddressPriceFieldsFor(db, userId, countries) {
+  const saved = startingSaved(savedFittingCountries(await listFor(db, userId), countries));
+  return saved ? { country: saved.country, postalCode: saved.postalCode ?? null } : null;
 }
 
 export async function handleShippingDestination(request, db) {

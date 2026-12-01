@@ -36,7 +36,8 @@ import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js
 import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
 import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview, getPurchasePriceForMe } from '../api.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4958
-import { cardPriceText } from './cardPrice.js'; // #4958
+import { cardPriceText, createCardPriceGate } from './cardPrice.js'; // #4958
+import { onSavedAddressesChange } from './addressChange.js'; // #4958
 import { formatPriceCents } from '../main.js';
 import { promptReportReason } from '../ui/reportReasonModal.js';
 import { loadShippingDestination, doesNotShipToMe, onShippingDestinationChange } from './shippingDestination.js';
@@ -194,24 +195,30 @@ export function syncProductCardActions(review, inRange) {
 // #4958: with shipping costs switched on, a signed-in shopper whose saved address the product is sent to sees the one price (shipping
 // included) on the card, the same figure the payment sheet and the order carry; the goods price stands until it arrives and wherever
 // there is nothing to add. The card never waits on it.
+const cardPriceGate = createCardPriceGate();
 function refreshShippingIncludedPrice(review) {
   if (!currentAuthUser) return;
-  loadShippingConfig().then((on) => {
-    if (!on || review !== openReview) return null;
+  const ticket = cardPriceGate.begin();
+  const paint = (quote) => {
+    if (!cardPriceGate.accepts(ticket, review, openReview)) return;
     const template = review.mesh.userData.template;
+    const { name, priceText } = productInfoParts(template);
+    // Repainted to whatever the latest answer says: the marked figure, or the goods price when there is none to add.
+    const text = cardPriceText(priceText, quote, formatPriceCents);
+    priceEl.textContent = text ?? '';
+    buyBtn.setAttribute('aria-label', `Buy ${name}${text ? `, ${text}` : ''}`);
+    card.markDirty();
+  };
+  loadShippingConfig().then((on) => {
+    if (!on || !cardPriceGate.accepts(ticket, review, openReview)) return null;
     const instanceId = review.mesh.userData.instanceId;
-    if (!instanceId || template?.priceCents == null) return null;
-    return getPurchasePriceForMe(instanceId).then((quote) => {
-      if (review !== openReview) return;
-      const { name, priceText } = productInfoParts(template);
-      const text = cardPriceText(priceText, quote, formatPriceCents);
-      if (text === priceText) return;
-      priceEl.textContent = text;
-      buyBtn.setAttribute('aria-label', `Buy ${name}, ${text}`);
-      card.markDirty();
-    });
-  }).catch(() => { /* the goods price stays */ });
+    if (!instanceId || review.mesh.userData.template?.priceCents == null) return null;
+    return getPurchasePriceForMe(instanceId).then(paint, () => paint(null)); // no answer: the goods price
+  }).catch(() => { /* nothing to repaint */ });
 }
+
+// #4958: the shopper's saved addresses changed (Settings > Addresses), so which address Buy starts on may be another one: an open card asks again.
+onSavedAddressesChange(() => { if (openReview) refreshShippingIncludedPrice(openReview); });
 
 export function openProductCard(review) {
   const reopened = review === openReview;

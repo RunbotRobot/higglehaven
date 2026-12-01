@@ -29,7 +29,7 @@
 import { refundAmountCents } from './purchase-record.js';
 import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
-import { defaultAddressPriceFieldsFor } from './addresses.js'; // #4958
+import { startingAddressPriceFieldsFor } from './addresses.js'; // #4958
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue, labelValue, positiveInteger } from './validation.js';
@@ -264,8 +264,8 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
 // keeps the one-tap confirm otherwise; nothing is created or charged here.
 //
 // #4958: with `?priceForMe=1` (the product card, which asks for the figure a shipped product costs the signed-in buyer, not to
-// buy) the answer also carries `shippingIncluded: { totalCents }` when shipping costs are switched on, the product is shipped,
-// the buyer has a default address the product is sent to, and that destination has a cost: the one price the checkout sheet
+// buy) the answer also carries `shippingIncluded: { totalCents }` when the buy is a card payment, shipping costs are switched on, the product is shipped,
+// the buyer has a saved address the product is sent to (the one the Buy form starts on), and that destination has a cost: the one price the checkout sheet
 // and the order would carry for that address, from the same `computePurchaseAmounts`. It never carries the address. Asked
 // for this way it has its own rate limit, so looking at products does not use up the allowance Buy's own quote needs.
 export async function handleInstancePurchaseQuote(request, env, instanceId) {
@@ -275,8 +275,10 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
   await checkRateLimit(db, `${priceForMe ? 'purchase-price' : 'purchase-quote'}:${user.user_id}`, priceForMe ? PURCHASE_PRICE_RATE_LIMIT_MAX : PURCHASE_RATE_LIMIT_MAX);
   const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
   let shippingIncluded = null;
-  if (priceForMe && shippingCostsEnabled(env) && requiresShippingAddress(template)) {
-    const where = await defaultAddressPriceFieldsFor(db, user.user_id);
+  // Only a card purchase charges shipping: the no-card purchase (an admin buying from a seller without finished payments) records the goods
+  // price alone, so the card must not promise a figure the order would not carry.
+  if (priceForMe && paysWithCard && shippingCostsEnabled(env) && requiresShippingAddress(template)) {
+    const where = await startingAddressPriceFieldsFor(db, user.user_id, shippingCountriesOf(template));
     if (where && shipsToCountryOf(template, where.country)) {
       const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode });
       if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.chargeCents };

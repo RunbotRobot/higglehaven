@@ -4,6 +4,7 @@
 // is wrong, the cap, which countries need a region); the client only shows what it says. Required fields start empty
 // with one helper line, and a refusal names the field, stays until dismissed and can be selected.
 import { fetchAddresses, addAddress, editAddress, removeAddress, makeAddressDefault } from '../api.js';
+import { notifySavedAddressesChanged } from '../shop/addressChange.js'; // #4958: an open product card prices for the address Buy starts on
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 
@@ -97,6 +98,7 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
         makeDefault.disabled = true;
         try {
           addresses = (await makeAddressDefault(address.addressId)).addresses;
+          notifySavedAddressesChanged();
           if (isCurrent()) {
             draw({ addressId: address.addressId, action: 'edit' });
             announce.textContent = 'Default address changed.';
@@ -124,6 +126,7 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
       if (!confirmed || !isCurrent()) return;
       try {
         addresses = (await fetchAddresses()).addresses;
+        notifySavedAddressesChanged();
         draw({});
         announce.textContent = 'Address removed.';
       } catch (err) {
@@ -197,6 +200,7 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
         if (existing) await editAddress(existing.addressId, payload);
         else await addAddress(payload);
         addresses = (await fetchAddresses()).addresses;
+        notifySavedAddressesChanged();
         if (isCurrent()) {
           draw(existing ? { addressId: existing.addressId, action: 'edit' } : {});
           announce.textContent = existing ? 'Address saved.' : 'Address added.';
