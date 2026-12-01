@@ -3455,6 +3455,7 @@
       .upload-shipping-zone {
         display: flex !important;
         flex-direction: row !important;
+        flex-wrap: wrap; /* #4961: see .seller-domestic-only-checkbox-label */
         align-items: center;
         gap: 8px !important;
         min-height: 44px;
@@ -5354,6 +5355,7 @@
       }
       .seller-domestic-only-checkbox-label {
         display: flex;
+        flex-wrap: wrap; /* #4961: a zone row with its two amount boxes is wider than a phone card; the second drops under the first */
         align-items: center;
         gap: var(--space-sm);
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
