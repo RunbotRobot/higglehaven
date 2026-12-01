@@ -93,7 +93,7 @@ describe('nearby avatars carry the equipped custom avatar (#2045)', () => {
     const avatars = await nearby(viewer, 'pea-roles-landlet');
     expect(avatars.find((a) => a.builderId === custom.builderId).equippedAvatar).toEqual({
       templateId: 'pea-roles-template', modelUrl, skeletonSignature: null,
-      clipRoles: { idle: null, walk: 'mixamo.com', fly: null },
+      clipRoles: { idle: null, walk: 'mixamo.com', fly: null, engaged: null },
     });
   });
 

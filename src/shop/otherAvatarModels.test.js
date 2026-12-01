@@ -26,7 +26,7 @@ describe('normalizeEquippedAvatar (#2045)', () => {
   it('keeps the seller\'s chosen clip roles, and reads anything malformed as nobody having chosen (#3314)', () => {
     const base = { templateId: 't1', modelUrl: '/m.glb' };
     expect(normalizeEquippedAvatar({ ...base, clipRoles: { idle: null, walk: 'mixamo.com', fly: null } }).clipRoles)
-      .toEqual({ idle: null, walk: 'mixamo.com', fly: null });
+      .toEqual({ idle: null, walk: 'mixamo.com', fly: null, engaged: null });
     for (const bad of [undefined, null, 'walk', 7, ['walk']]) {
       expect(normalizeEquippedAvatar({ ...base, clipRoles: bad }).clipRoles).toBeNull();
     }
