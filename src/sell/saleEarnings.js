@@ -11,3 +11,12 @@ export function sellerKeepsCents(purchase) {
   const refunded = Number(purchase.refundedAmountCents || 0);
   return Math.max(0, Math.round((gross * (total - refunded)) / total));
 }
+
+// #4984: the summary line of a sale. When part of the total was shipping (the order's own record, kept since #4812), the
+// seller is told how much, so quantity x price not equalling the total is explained; an order with no shipping reads as
+// before. `formatPrice` is the app's price formatter, passed in so this stays pure.
+export function saleSummaryText(purchase, formatPrice) {
+  const base = `${purchase.buyerLabel || 'Anonymous'} — ${purchase.quantity}x, ${formatPrice(purchase.totalCents)} total`;
+  const shippingCents = Number(purchase.shippingCents) || 0;
+  return shippingCents > 0 ? `${base} (includes ${formatPrice(shippingCents)} shipping)` : base;
+}
