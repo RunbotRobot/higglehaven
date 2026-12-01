@@ -2193,6 +2193,13 @@ export async function getPurchaseQuote(instanceId) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase-quote`);
 }
 
+// #4958: the figure a shipped product costs this signed-in buyer, shipping included, for their saved default address (the product
+// card's price). Answers `shippingIncluded: { totalCents }` only when the server's shipping switch is on and there is one to
+// say; never the address. Asked apart from Buy's own quote so looking at products does not use up its allowance.
+export async function getPurchasePriceForMe(instanceId) {
+  return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase-quote?priceForMe=1`);
+}
+
 export async function purchaseInstance(instanceId, { quantity, buyerLabel, expectedUnitPriceCents, shippingAddress } = {}) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase`, {
     method: 'POST',

@@ -95,6 +95,14 @@ export async function shippingDestinationFor(db, userId) {
   };
 }
 
+// #4958: where the product card prices a shipped product for its signed-in buyer: the default address's country and postal
+// code (the same fields the checkout reads from the address the buyer sends). Null without a default address. Only the two
+// fields the price reads are returned, and the caller never puts them in a response.
+export async function defaultAddressPriceFieldsFor(db, userId) {
+  const row = await db.prepare('SELECT country, postal_code FROM user_addresses WHERE user_id = ? AND is_default = 1').bind(userId).first();
+  return row ? { country: row.country, postalCode: row.postal_code ?? null } : null;
+}
+
 export async function handleShippingDestination(request, db) {
   const user = await requireCurrentUser(request, db);
   if (request.method === 'GET') {

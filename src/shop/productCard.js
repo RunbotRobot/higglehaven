@@ -34,7 +34,10 @@ import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket } from './basketLeaf.js';
 import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
 import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
-import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview } from '../api.js';
+import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview, getPurchasePriceForMe } from '../api.js';
+import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4958
+import { cardPriceText } from './cardPrice.js'; // #4958
+import { formatPriceCents } from '../main.js';
 import { promptReportReason } from '../ui/reportReasonModal.js';
 import { loadShippingDestination, doesNotShipToMe, onShippingDestinationChange } from './shippingDestination.js';
 import { loadOwnedProducts, isOwnedProduct } from './ownedProducts.js';
@@ -188,12 +191,35 @@ export function syncProductCardActions(review, inRange) {
   card.markDirty();
 }
 
+// #4958: with shipping costs switched on, a signed-in shopper whose saved address the product is sent to sees the one price (shipping
+// included) on the card, the same figure the payment sheet and the order carry; the goods price stands until it arrives and wherever
+// there is nothing to add. The card never waits on it.
+function refreshShippingIncludedPrice(review) {
+  if (!currentAuthUser) return;
+  loadShippingConfig().then((on) => {
+    if (!on || review !== openReview) return null;
+    const template = review.mesh.userData.template;
+    const instanceId = review.mesh.userData.instanceId;
+    if (!instanceId || template?.priceCents == null) return null;
+    return getPurchasePriceForMe(instanceId).then((quote) => {
+      if (review !== openReview) return;
+      const { name, priceText } = productInfoParts(template);
+      const text = cardPriceText(priceText, quote, formatPriceCents);
+      if (text === priceText) return;
+      priceEl.textContent = text;
+      buyBtn.setAttribute('aria-label', `Buy ${name}, ${text}`);
+      card.markDirty();
+    });
+  }).catch(() => { /* the goods price stays */ });
+}
+
 export function openProductCard(review) {
   const reopened = review === openReview;
   openReview = review;
   if (!reopened) {
     noteProductCardOpened(performance.now());
     fillCard(review);
+    refreshShippingIncludedPrice(review);
     card.resetPlacement();
     // Place it before it is shown, so it never flashes at the corner.
     cardEl.hidden = false;
