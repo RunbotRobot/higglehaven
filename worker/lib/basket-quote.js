@@ -46,13 +46,18 @@ export function shippingSharesCents(lines) {
   const indexes = lines.map((l, i) => (l.quantity > 0 ? i : -1)).filter((i) => i >= 0);
   if (!indexes.length) return shares;
   const additionalOf = (l) => (Number.isInteger(l.additionalCents) ? l.additionalCents : l.firstCents);
-  // The line whose per-item amount is largest supplies the first item; ties go to the cheaper additional amount so
-  // the result does not depend on the order of `lines` either.
+  // The line whose per-item amount is largest supplies the first item; ties go to the cheaper additional amount, and a
+  // full tie (two products with the same amounts) to the smaller `key` (the placed item's id, #4982), so the result
+  // never depends on the order the lines were added to the basket: the same two items always split the same way, and
+  // so refund the same figures, whichever went in first. A line with no `key` keeps the first-line-wins result.
+  const keyOf = (l) => (typeof l.key === 'string' ? l.key : null);
+  const beats = (l, cur) => {
+    if (l.firstCents !== cur.firstCents) return l.firstCents > cur.firstCents;
+    if (additionalOf(l) !== additionalOf(cur)) return additionalOf(l) < additionalOf(cur);
+    return keyOf(l) !== null && keyOf(cur) !== null && keyOf(l) < keyOf(cur);
+  };
   let lead = indexes[0];
-  for (const i of indexes) {
-    const l = lines[i];
-    if (l.firstCents > lines[lead].firstCents || (l.firstCents === lines[lead].firstCents && additionalOf(l) < additionalOf(lines[lead]))) lead = i;
-  }
+  for (const i of indexes) if (beats(lines[i], lines[lead])) lead = i;
   for (const i of indexes) {
     const l = lines[i];
     shares[i] = i === lead ? l.firstCents + additionalOf(l) * (l.quantity - 1) : additionalOf(l) * l.quantity;
@@ -119,7 +124,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   // A line that can be bought shares its seller's amount with that seller's other buyable lines; one that cannot is
   // priced on its own for display (it counts toward no total).
   const buyable = resolved.filter((r) => !r.error && !r.changed);
-  const buyableShares = basketShippingShares(buyable.map((r) => ({ sellerId: r.template.seller_id ?? null, quantity: r.base.quantity, ...r.shipping })));
+  const buyableShares = basketShippingShares(buyable.map((r) => ({ sellerId: r.template.seller_id ?? null, key: r.base.instanceId, quantity: r.base.quantity, ...r.shipping })));
   buyable.forEach((r, i) => { r.shippingCents = buyableShares[i]; });
   for (const r of resolved) {
     if (!r.error && r.changed) r.shippingCents = shippingSharesCents([{ quantity: r.base.quantity, ...r.shipping }])[0];

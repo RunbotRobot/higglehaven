@@ -6320,7 +6320,10 @@ the query (the older way to ask for a destination) still wins over the saved add
 **Shipping** is per seller, never netted across sellers: each item pays its per-item amount, except that every item after
 the first pays its "each additional item" amount when the seller set one; the first item is the one with the largest
 per-item amount, so the order things were added never changes the price (`combinedShippingCents`, with the three worked
-examples of #4604's design as tests). Until a seller can set a cost per zone (#4603) every amount is zero, so
+examples of #4604's design as tests). Each line carries its own share of its seller's one amount (`shippingSharesCents`),
+so a refund of one line returns what that line was charged; when two lines tie exactly (the same per-item and additional
+amounts), the placed item with the smaller id carries the first-item amount, so the split never depends on which was added
+to the basket first (#4982). Until a seller can set a cost per zone (#4603) every amount is zero, so
 `shippingCents` is `0` today.
 
 ### `POST /api/basket/checkout` (#4614)
