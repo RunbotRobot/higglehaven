@@ -417,7 +417,8 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // through `combinedShippingCents`, so a card purchase and a one-line basket agree.
   // #4951: a basket line is given its share of its seller's one shipping amount (`fixedCents`, from basketShippingShares), so
   // the lines of a basket add up to what the quote shows; a card purchase of one product still reads its own zone cost.
-  const shippingCents = Number.isInteger(shipping?.fixedCents) && shipping.fixedCents >= 0
+  // A given share is honoured only with the switch on (`shipping.enabled`), so a caller cannot charge shipping while it is off.
+  const shippingCents = shipping?.enabled && Number.isInteger(shipping.fixedCents) && shipping.fixedCents >= 0
     ? shipping.fixedCents
     : (shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity, shipping.destinationPostalCode) : 0);
   const totalCents = unitPriceCents * quantity + shippingCents;

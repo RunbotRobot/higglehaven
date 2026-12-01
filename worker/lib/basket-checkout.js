@@ -95,7 +95,7 @@ export async function handleBasketCheckout(request, env) {
     ...shippingAmountsFor(template, address?.country ?? null, shippingCostsEnabled(env), address?.postalCode ?? null),
   })));
   looked.forEach(({ basketLine, instance, template, landlet }, i) => {
-    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i] });
+    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) });
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,

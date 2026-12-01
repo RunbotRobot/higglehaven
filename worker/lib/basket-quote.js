@@ -122,7 +122,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   }
   const priced = resolved.map((r) => {
     if (r.error) return { ...r.base, status: statusFor(r.error), code: r.error.code, message: r.error.message, shipping: null };
-    const amounts = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents });
+    const amounts = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents, enabled: shippingOn });
     const common = {
       ...r.base,
       productName: r.template.name,

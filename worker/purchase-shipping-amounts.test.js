@@ -14,6 +14,13 @@ describe('computePurchaseAmounts shipping (#4812, #4603)', () => {
     expect(computePurchaseAmounts(withCosts, { quantity: 2 }, 'b', { enabled: false, destinationCountry: 'US' }).chargeCents).toBe(4000);
   });
 
+  // #4951: a basket line's share (`fixedCents`) is honoured only with the switch on, so a caller cannot charge shipping while it is off.
+  it('a given share (fixedCents) charges nothing with the switch off, and is the shipping with it on', () => {
+    expect(computePurchaseAmounts(withCosts, { quantity: 1 }, 'b', { fixedCents: 700 })).toMatchObject({ totalCents: 2000, shippingCents: 0 });
+    expect(computePurchaseAmounts(withCosts, { quantity: 1 }, 'b', { fixedCents: 700, enabled: false })).toMatchObject({ totalCents: 2000, shippingCents: 0 });
+    expect(computePurchaseAmounts(withCosts, { quantity: 1 }, 'b', { fixedCents: 700, enabled: true })).toMatchObject({ totalCents: 2700, shippingCents: 700 });
+  });
+
   // The worked examples: price $20.00, 2 items, shipping $5.00 each to the US = $10.00. One price, $50.00.
   it('worked example: $20 x 2 + $5 shipping each = one $50 price, 2% on all of it, split 50/50', () => {
     const us = computePurchaseAmounts(withCosts, { quantity: 2 }, 'b', { enabled: true, destinationCountry: 'US' });
