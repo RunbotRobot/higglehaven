@@ -37,7 +37,7 @@ import { requireVerifiedSession, sha256Hex, builderHasActiveSuspension, suspende
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { stripeIsLive } from './fleet.js';
 import { fireNotification } from './notifications.js';
-import { soldOutMessage } from './email-layout.js'; // #3877
+import { soldOutMessage, basketReceiptMessage } from './email-layout.js'; // #3877, #4981
 import { isUserSuspended } from './account-moderation.js';
 import {
   counterpartyKeyFor, commissionCapPlanFor, commissionCreditClaimStatement, commissionHoldInsertStatement,
@@ -1039,7 +1039,22 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   }
 
   const row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+  // #4981: a basket sends its buyer one receipt; a single card purchase sends the same one, with one section. Real
+  // charges only (a free or admin no-card purchase moved no money), never for a line of a basket (it has its own),
+  // best-effort after the row committed so a mail failure never touches the purchase.
+  if (paymentIntentId && !basket) {
+    try { await sendSingleReceipt(env, row); } catch (error) { console.error('purchase: receipt email failed', purchaseId, error); }
+  }
   return json({ purchase: purchaseFromRow(row), ...(deliveryConfirmUrl ? { deliveryConfirmUrl } : {}) }, 201);
+}
+
+async function sendSingleReceipt(env, row) {
+  if (!row?.buyer_user_id) return;
+  const buyer = await env.DB.prepare('SELECT email FROM users WHERE user_id = ?').bind(row.buyer_user_id).first();
+  if (!buyer?.email) return;
+  const sections = [{ sellerName: row.seller_name || 'the seller',
+    lines: [{ name: row.product_name || 'a product', quantity: row.quantity, totalCents: row.total_cents }] }];
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, row.total_cents) });
 }
 
 // Exported so #888's regression test can call this directly with an
