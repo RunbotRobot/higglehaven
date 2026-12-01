@@ -8,7 +8,7 @@ import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled } from './purchase-creation.js';
-import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf } from './shipping-address.js';
+import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
 
 const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
@@ -94,7 +94,7 @@ function statusFor(error) {
 
 // Prices the signed-in person's own basket. `expectedUnitPriceCents` maps instanceId to the unit price the person last
 // saw; a line whose live price differs is "price_changed" with the new price, like Buy's own check (#4456).
-export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map(), destinationCountry = null, destinationPostalCode = null) {
+export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map(), destinationCountry = null, destinationPostalCode = null, report = null) {
   const db = env.DB;
   const shippingOn = shippingCostsEnabled(env);
   // First every line is judged on its own (the shared function), then shipping is split across each seller's lines
@@ -113,6 +113,9 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
       resolved.push({ base, error });
     }
   }
+  // #4970: `report`, when given, is told whether a shipped line is not sent to the destination (its seller's list leaves that country
+  // out), so the caller can say the figures are not final: the checkout refuses such a line, and a figure of 0 shipping for it is not a price.
+  if (report) report.cannotShipThere = !!destinationCountry && resolved.some((r) => !r.error && requiresShippingAddress(r.template) && !shipsToCountryOf(r.template, destinationCountry));
   // A line that can be bought shares its seller's amount with that seller's other buyable lines; one that cannot is
   // priced on its own for display (it counts toward no total).
   const buyable = resolved.filter((r) => !r.error && !r.changed);
@@ -168,8 +171,9 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
 // #4970: with `?priceForMe=1` (the Basket leaf) and shipping costs switched on, the quote is priced for the signed-in buyer's own
 // saved address, the one the address step starts on (the same choice as the product card's price, #4958), so Total and Pay are the one
 // price, shipping included, that the payment sheet and the order carry. It also says `shippingIncluded` (shipping is in the figures) or
-// `needsDestination` (something in the basket is shipped and the buyer has no saved address, so the figures are the goods alone and
-// are not a final amount). Only those two booleans come back, never the address. With the switch off, or without `priceForMe`, the
+// `needsDestination` (something in the basket is shipped and there is no usable destination: the buyer has no saved address, or a shipped
+// line is not sent to the one the address step starts on, which the checkout would refuse; the figures are then not a final amount).
+// Only those two booleans come back, never the address. With the switch off, or without `priceForMe`, the
 // answer is exactly what it was before.
 export async function handleBasketQuote(request, env) {
   const db = env.DB;
@@ -195,8 +199,9 @@ export async function handleBasketQuote(request, env) {
     const where = await startingAddressPriceFieldsFor(db, user.user_id, null);
     if (where) { destinationCountry = where.country; destinationZip = where.postalCode; }
   }
-  const quote = await priceBasket(env, user, results, expected, destinationCountry, destinationZip);
+  const report = {};
+  const quote = await priceBasket(env, user, results, expected, destinationCountry, destinationZip, report);
   if (!priceForMe) return json(quote);
   const shipped = quote.lines.some((line) => line.status === 'ok' && line.requiresShippingAddress);
-  return json({ ...quote, shippingIncluded: quote.totals.shippingCents > 0, needsDestination: shipped && !destinationCountry });
+  return json({ ...quote, shippingIncluded: quote.totals.shippingCents > 0, needsDestination: (shipped && !destinationCountry) || report.cannotShipThere === true });
 }

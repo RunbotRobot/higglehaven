@@ -235,7 +235,13 @@ export function openBasketLeaf() {
       body.replaceChildren(loading);
       openBody = body;
       stopListening();
-      stopListening = onSavedAddressesChange(() => { if (openBody) paint(openBody); });
+      stopListening = onSavedAddressesChange(() => {
+        if (!openBody) return;
+        // Keep a keyboard person's place across the redraw, like every other repaint here (#4750): the control that holds focus.
+        const active = document.activeElement;
+        const action = openBody.contains(active) ? active.dataset?.action : null;
+        paint(openBody, action ? { instanceId: active.closest('.basket-row')?.dataset.instanceId, action } : undefined);
+      });
       paint(body);
     },
     onClose: () => { token += 1; openBody = null; stopListening(); },

@@ -546,6 +546,72 @@ describe('the basket quote for the buyer, shipping included (#4970)', () => {
     expect(plainOn.totals.shippingCents).toBe(0);
   });
 
+  // A shipped line the destination is not sent to: its shipping reads 0 (no cost is set for a country it does not go to), which is not a
+  // price, and the checkout refuses it (409). The quote must not call that final.
+  const CA = (extra = {}) => ({ recipientName: 'Sam Rivera', line1: '12 Pine Street', line2: '', city: 'Toronto', region: 'ON', postalCode: 'M5V 2T6', country: 'CA', phone: '', ...extra });
+  const usOnly = { ...lamp, metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 400 } } };
+
+  it('is not final, and says it needs a destination, when a shipped line is not sent to the starting address (the checkout would refuse it)', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const { buyer } = await shippingWorld('pfm-nosend', [usOnly, { ...vase, metadata: { ...vase.metadata } }]);
+    await saveAddress(buyer, CA());
+    const quoted = (await forMe(buyer)).body;
+    expect(quoted).toMatchObject({ needsDestination: true, shippingIncluded: false });
+    const refused = await checkout(buyer, { shippingAddress: { name: 'Sam Rivera', line1: '12 Pine Street', line2: '', city: 'Toronto', region: 'ON', postalCode: 'M5V 2T6', country: 'CA' } });
+    expect(refused.response.status, JSON.stringify(refused.body)).toBe(409); // the reason the figure may not be drawn as final
+    expect(JSON.stringify(quoted)).not.toContain('Toronto');
+    expect(JSON.stringify(quoted)).not.toContain('M5V');
+  });
+
+  it('keeps a mixed basket sane: the unshippable line makes the others\' figures neither wrong nor netted, a digital line alone is final', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const digital = { seller: 1, priceCents: 900, metadata: { ...vase.metadata, digitalGoodDisclaimer: true } };
+    const mixed = await shippingWorld('pfm-mixed', [usOnly, digital]);
+    await saveAddress(mixed.buyer, CA());
+    const quoted = (await forMe(mixed.buyer)).body;
+    expect(quoted.needsDestination).toBe(true); // the physical line is not sent to CA
+    expect(quoted.totals).toEqual({ goodsCents: 6900, shippingCents: 0, totalCents: 6900 }); // lamp 3 x 2000 + 900; no shipping invented, none netted
+    // The same basket with a US address is final and carries only the physical line's shipping (lamp 3 x 400); the digital line adds none.
+    const us = await shippingWorld('pfm-mixed-us', [usOnly, digital]);
+    await saveAddress(us.buyer, HOME('10001'));
+    const priced = (await forMe(us.buyer)).body;
+    expect(priced).toMatchObject({ needsDestination: false, shippingIncluded: true });
+    expect(priced.totals).toEqual({ goodsCents: 6900, shippingCents: 1200, totalCents: 8100 });
+    // A digital good alone needs no destination whatever the saved address.
+    const only = await shippingWorld('pfm-digital-ca', [digital]);
+    await saveAddress(only.buyer, CA());
+    expect((await forMe(only.buyer)).body).toMatchObject({ needsDestination: false, shippingIncluded: false });
+  });
+
+  it('a seller that sends there with no cost set (a free zone) gives a final figure with nothing added', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const free = { seller: 0, priceCents: 2000, quantity: 3, metadata: { shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 400 } } }; // sent to CA, no CA amount
+    const { buyer } = await shippingWorld('pfm-free', [free]);
+    await saveAddress(buyer, CA());
+    const quoted = (await forMe(buyer)).body;
+    expect(quoted).toMatchObject({ needsDestination: false, shippingIncluded: false });
+    expect(quoted.totals).toEqual({ goodsCents: 6000, shippingCents: 0, totalCents: 6000 });
+  });
+
+  it('a sold-out or price-changed line does not hide or invent the other lines\' figures', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const { buyer, instances } = await shippingWorld('pfm-status', [lamp, vase, { ...vase, seller: 1, priceCents: 700 }]);
+    await saveAddress(buyer, HOME('10001'));
+    // A price the buyer last saw that is not the live one: that line is price_changed and counts toward no total.
+    const changed = (await forMe(buyer, `&expected=${encodeURIComponent(`${instances[2]}:100`)}`)).body;
+    expect(changed.lines.find((l) => l.instanceId === instances[2]).status).toBe('price_changed');
+    expect(changed.payable).toBe(false);
+    expect(changed).toMatchObject({ needsDestination: false, shippingIncluded: true });
+    expect(changed.totals).toEqual({ goodsCents: 9000, shippingCents: 2050, totalCents: 11050 }); // the two ok lines at East, as before
+    // A sold-out line is listed with its status and counts toward nothing; the rest is priced for the address.
+    await env.DB.prepare('UPDATE catalog_templates SET stock_quantity = 0 WHERE template_id = ?').bind('bkco-ship-1-pfm-status').run();
+    const gone = (await forMe(buyer)).body;
+    expect(gone.lines.find((l) => l.instanceId === instances[1]).status).toBe('sold_out');
+    expect(gone.payable).toBe(false);
+    expect(gone.totals.shippingCents).toBe(1200 + 850); // lamp 3 x 400; the remaining vase line (x2) is now its seller's first line: 600 + 250
+  });
+
   it('never carries the address, only the buyer reads their own, and an explicit country still wins', async () => {
     env.SHIPPING_COSTS_ENABLED = 'true';
     const a = await shippingWorld('pfm-priv-a', [lamp, vase]);

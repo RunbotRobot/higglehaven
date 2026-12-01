@@ -6303,8 +6303,9 @@ purchases it replaces.
 basket starts on (the default, else the first saved one: the same shared choice as the product card's price, #4958), so
 `totals.totalCents` is the one price, shipping included, that the payment sheet and the order carry for that address (the
 same `basketShippingShares` and `computePurchaseAmounts` the checkout runs). The answer adds two booleans: `shippingIncluded`
-(shipping is part of the figures) and `needsDestination` (something in the basket is shipped and the buyer has no saved
-address, so the figures are the goods alone and not a final amount; the leaf then draws no Total and Pay names no amount).
+(shipping is part of the figures) and `needsDestination` (something in the basket is shipped and there is no usable
+destination: the buyer has no saved address, or a shipped line is not sent to the one the address step starts on, which the
+checkout would refuse; the figures are then not a final amount, and the leaf draws no Total and Pay names no amount).
 It never carries the address or any field of it, and only the signed-in buyer's own addresses are read. A `country=` in
 the query (the older way to ask for a destination) still wins over the saved address. With the switch off, or without
 `priceForMe`, the answer is exactly what it was and carries neither boolean.
