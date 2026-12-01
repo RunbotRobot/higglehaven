@@ -1692,6 +1692,36 @@ window.__testShopLeanPose = () => ({
 // click listener, the sign/calendar hint click listeners, and
 // unloadShopLandletInstances, which all stay here (unloadShopLandletInstances'
 // own forward-import shape already established by #2626).
+// What a tap in Shop can hit: the review meshes, plus every batch's instanced meshes.
+function shopTapTargets() {
+  // #3402: items drawn by a shared instanced mesh have a geometry-free handle
+  // as their review mesh; the batch's instanced meshes are what a tap can hit.
+  const tapTargets = shopReviews.map((r) => r.mesh);
+  for (const entry of shopLandlets.values()) {
+    // #3403: a batch's placements may be drawn from its mid or far set, whose meshes a tap can hit too.
+    for (const batch of entry.batches) {
+      for (const tier of Object.values(batch.tiers ?? { full: { meshes: batch.meshes } })) tapTargets.push(...tier.meshes);
+      // #4062: a placement changing version is drawn by transient meshes while it dissolves.
+      if (batch.fadeMeshes) tapTargets.push(...batch.fadeMeshes);
+    }
+  }
+  return tapTargets;
+}
+
+// #4693: e2e-only, what the real click listener's ray hits at a client point (first three hits: the placement it
+// resolves to, how far, and where), so a tap that opened a product from far away can be read instead of guessed.
+window.__testShopRayAt = (clientX, clientY) => {
+  const rect = renderer.domElement.getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
+  return raycaster.intersectObjects(shopTapTargets(), true).slice(0, 3).map((hit) => ({
+    instanceId: findTappedShopProductFromHit(hit)?.mesh.userData.instanceId ?? null,
+    distance: Math.round(hit.distance * 100) / 100,
+    point: [hit.point.x, hit.point.y, hit.point.z].map((v) => Math.round(v * 100) / 100),
+    object: hit.object.name || hit.object.type,
+    instance: hit.instanceId ?? null,
+  }));
+};
+
 // Tap-to-inspect: Shop mode has no other use for a plain single-finger tap
 // on open canvas (a finger that moves walks and a second one looks, see
 // src/shop/worldGestures.js; a tap that does not move is a click), so this is
@@ -1706,18 +1736,7 @@ renderer.domElement.addEventListener('click', (event) => {
     if (Math.hypot(dx, dy) > CLICK_DRAG_THRESHOLD_PX) return;
   }
   raycaster.setFromCamera(ndcFromEvent(event), camera);
-  // #3402: items drawn by a shared instanced mesh have a geometry-free handle
-  // as their review mesh; the batch's instanced meshes are what a tap can hit.
-  const tapTargets = shopReviews.map((r) => r.mesh);
-  for (const entry of shopLandlets.values()) {
-    // #3403: a batch's placements may be drawn from its mid or far set, whose meshes a tap can hit too.
-    for (const batch of entry.batches) {
-      for (const tier of Object.values(batch.tiers ?? { full: { meshes: batch.meshes } })) tapTargets.push(...tier.meshes);
-      // #4062: a placement changing version is drawn by transient meshes while it dissolves.
-      if (batch.fadeMeshes) tapTargets.push(...batch.fadeMeshes);
-    }
-  }
-  const hits = raycaster.intersectObjects(tapTargets, true);
+  const hits = raycaster.intersectObjects(shopTapTargets(), true);
   // #3447: an assistant standing in front of a product is what was tapped, so
   // it is checked first and wins only when it is the nearer hit.
   const assistantHit = raycaster.intersectObjects(assistantGroups(), true)[0];
