@@ -370,8 +370,14 @@ export async function handleInstancePurchase(request, env, instanceId) {
   const simulatedPaymentIntentId = (env.E2E_SIMULATE_PAID_PURCHASES === 'true' && !stripeConfigured(env) && input.simulatePaidPurchaseForTests === true)
     ? `test-pi-${crypto.randomUUID()}`
     : null;
+  // #4954: a simulated PAID purchase stands in for the card path, so it prices the order with the same destination and switch
+  // createPurchaseCheckout uses (one price, shipping included). Without it the seam always read shipping 0 and nothing local
+  // could check what a buyer in each zone would be charged. A no-card admin purchase charges nothing, so it stays goods-only.
+  const simulatedShipping = simulatedPaymentIntentId
+    ? { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }
+    : null;
   return writePurchaseRow(
-    env, instance, template, landlet, computePurchaseAmounts(template, input, buyerBuilder.label),
+    env, instance, template, landlet, computePurchaseAmounts(template, input, buyerBuilder.label, simulatedShipping),
     // #888: unlike the real-money checkout->finalize path, there's no time
     // gap here between reading template and writing the purchase — template
     // is already fresh in this same request, so deriving isAvatarCategory
