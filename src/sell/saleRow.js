@@ -8,7 +8,7 @@ import { markPurchaseShipped, setPurchaseTracking, refundPurchase } from '../api
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { formatPriceCents } from '../main.js';
-import { sellerKeepsCents } from './saleEarnings.js';
+import { sellerKeepsCents, saleSummaryText } from './saleEarnings.js';
 import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.js';
 import { disputeSentence } from './saleDispute.js'; // #4651
 import { dateText, dateTimeText } from '../dateText.js';
@@ -50,7 +50,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   }
   const summary = document.createElement('div');
   summary.className = 'product-sale-row-summary';
-  summary.textContent = `${purchase.buyerLabel || 'Anonymous'} — ${purchase.quantity}x, ${formatPriceCents(purchase.totalCents)} total`;
+  summary.textContent = saleSummaryText(purchase, formatPriceCents);
   body.appendChild(summary);
   const commission = document.createElement('div');
   commission.className = 'product-sale-row-commission';
