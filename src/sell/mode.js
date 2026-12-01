@@ -90,7 +90,7 @@ import { duplicateName } from './duplicateName.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
-import { shippingCostDisplay, shippingCostCentsFromInput } from '../catalog/shippingCostSwitch.js';
+import { shippingCostDisplay, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from '../catalog/shippingCostSwitch.js';
 import { dateTimeText } from '../dateText.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
@@ -921,6 +921,7 @@ function renderSellerList() {
 
     const zoneCheckboxes = new Map();
     const zoneCostInputs = new Map(); // #4812: a cost per zone, drawn only while the shipping-cost switch is on
+    const zoneAdditionalInputs = new Map(); // #4603: an optional lower amount for each item after the first
     for (const zone of SHIPPING_ZONES) {
       const zoneLabel = document.createElement('label');
       zoneLabel.className = 'seller-domestic-only-checkbox-label seller-shipping-zone-label';
@@ -939,6 +940,14 @@ function renderSellerList() {
         costInput.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
         zoneLabel.appendChild(costInput);
         zoneCostInputs.set(zone.id, costInput);
+        const additionalInput = document.createElement('input');
+        additionalInput.type = 'text';
+        additionalInput.inputMode = 'decimal';
+        additionalInput.className = 'upload-shipping-additional';
+        additionalInput.placeholder = 'Each additional item, $ (optional)';
+        additionalInput.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
+        zoneLabel.appendChild(additionalInput);
+        zoneAdditionalInputs.set(zone.id, additionalInput);
       }
       domesticOnlyPanel.appendChild(zoneLabel);
     }
@@ -948,6 +957,10 @@ function renderSellerList() {
       for (const [id, input] of zoneCostInputs) {
         const cents = template.metadata?.shippingZoneCosts?.[id];
         input.value = Number.isInteger(cents) && cents > 0 ? (cents / 100).toFixed(2) : '';
+      }
+      for (const [id, input] of zoneAdditionalInputs) {
+        const cents = template.metadata?.shippingZoneAdditionalCosts?.[id];
+        input.value = Number.isInteger(cents) && cents >= 0 ? (cents / 100).toFixed(2) : '';
       }
     };
 
@@ -970,6 +983,7 @@ function renderSellerList() {
         return;
       }
       const costs = {};
+      const additionalCosts = {};
       for (const [id, input] of zoneCostInputs) {
         if (!chosen.includes(id)) continue; // a cost only for a zone it ships to
         const cents = shippingCostCentsFromInput(input.value);
@@ -980,12 +994,25 @@ function renderSellerList() {
           return;
         }
         if (cents > 0) costs[id] = cents;
+        const additionalInput = zoneAdditionalInputs.get(id);
+        const additionalCents = shippingAdditionalCentsFromInput(additionalInput.value);
+        const problem = shippingAdditionalProblem(cents, additionalCents);
+        if (problem) {
+          domesticOnlyStatus.textContent = problem;
+          domesticOnlyStatus.classList.add('error');
+          additionalInput.focus();
+          return;
+        }
+        const more = shippingAdditionalToStore(cents, additionalCents);
+        if (more !== null) additionalCosts[id] = more;
       }
       const nextMetadata = await freshMetadata(template);
       delete nextMetadata.domesticOnly; // the one model is shippingZones now
       if (zoneCostInputs.size > 0) { // with the switch off, costs a seller set elsewhere are left as they are
         if (Object.keys(costs).length > 0) nextMetadata.shippingZoneCosts = costs;
         else delete nextMetadata.shippingZoneCosts;
+        if (Object.keys(additionalCosts).length > 0) nextMetadata.shippingZoneAdditionalCosts = additionalCosts;
+        else delete nextMetadata.shippingZoneAdditionalCosts;
       }
       if (chosen.length === SHIPPING_ZONES.length) {
         delete nextMetadata.shippingZones;

@@ -38,6 +38,14 @@ console.log('a non-amount is refused (should mention dollars):', refusal);
 await page.locator('.upload-shipping-zone', { hasText: 'United States' }).first().locator('.upload-shipping-cost').fill('4.50');
 await page.check('#upload-shipping-zones input[value="ca"]');
 await page.locator('.upload-shipping-zone', { hasText: 'Canada' }).locator('.upload-shipping-cost').fill('12');
+// #4603: an each-additional-item amount above the first is refused on this step; a lower one is kept.
+await page.locator('.upload-shipping-zone', { hasText: 'United States' }).first().locator('.upload-shipping-additional').fill('2');
+await page.locator('.upload-shipping-zone', { hasText: 'Canada' }).locator('.upload-shipping-additional').fill('15');
+await page.click('#upload-submit-btn');
+await page.waitForTimeout(500);
+const additionalRefusal = (await page.locator('#upload-status').textContent())?.trim();
+console.log('an additional amount above the first is refused (should say cannot cost more):', additionalRefusal);
+await page.locator('.upload-shipping-zone', { hasText: 'Canada' }).locator('.upload-shipping-additional').fill('3');
 await page.click('#upload-submit-btn');
 await page.waitForFunction(() => !document.getElementById('upload-step-dimensions').hidden, null, { timeout: 45000 });
 await page.waitForTimeout(300);
@@ -47,6 +55,7 @@ await page.waitForTimeout(500);
 const { templates } = await page.evaluate(async () => (await fetch('/api/catalog?limit=100')).json());
 const stored = templates.find((t) => t.name === PRODUCT);
 console.log('stored costs (should be {"us":450,"ca":1200}):', JSON.stringify(stored?.metadata?.shippingZoneCosts));
+console.log('stored additional amounts (should be {"us":200,"ca":300}):', JSON.stringify(stored?.metadata?.shippingZoneAdditionalCosts));
 
 // The same product's Edit shipping panel opens on the stored costs, and a changed cost is saved.
 const row = () => page.locator('.seller-row').filter({ hasText: PRODUCT });
@@ -57,7 +66,10 @@ await row().locator('button', { hasText: 'Edit shipping' }).click();
 await page.waitForTimeout(300);
 const shown = await row().locator('.seller-shipping-zone-label .upload-shipping-cost').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
 console.log('the panel opens on the stored costs (should be ["4.50","12.00"]):', JSON.stringify(shown));
+const shownAdditional = await row().locator('.seller-shipping-zone-label .upload-shipping-additional').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+console.log('the panel opens on the stored additional amounts (should be ["2.00","3.00"]):', JSON.stringify(shownAdditional));
 await row().locator('.seller-shipping-zone-label').filter({ hasText: 'Canada' }).locator('.upload-shipping-cost').fill('9.99');
+await row().locator('.seller-shipping-zone-label').filter({ hasText: 'Canada' }).locator('.upload-shipping-additional').fill('4');
 await row().locator('button', { hasText: 'Save shipping' }).click();
 await page.waitForFunction(
   () => Array.from(document.querySelectorAll('.seller-domestic-only-status')).some((el) => el.textContent === 'Saved.'),
@@ -66,8 +78,11 @@ await page.waitForFunction(
 );
 const after = (await page.evaluate(async () => (await fetch('/api/catalog?limit=100')).json())).templates.find((t) => t.name === PRODUCT);
 console.log('the changed cost is stored (should be {"us":450,"ca":999}):', JSON.stringify(after?.metadata?.shippingZoneCosts));
+console.log('the changed additional amount is stored (should be {"us":200,"ca":400}):', JSON.stringify(after?.metadata?.shippingZoneAdditionalCosts));
 
-const pass = JSON.stringify(shown) === '["4.50","12.00"]' && JSON.stringify(after?.metadata?.shippingZoneCosts) === '{"us":450,"ca":999}' && costFields === 8 && /dollars/.test(refusal ?? '')
+const pass = /cannot cost more than the first/.test(additionalRefusal ?? '') && JSON.stringify(stored?.metadata?.shippingZoneAdditionalCosts) === '{"us":200,"ca":300}'
+  && JSON.stringify(shownAdditional) === '["2.00","3.00"]' && JSON.stringify(after?.metadata?.shippingZoneAdditionalCosts) === '{"us":200,"ca":400}'
+  && JSON.stringify(shown) === '["4.50","12.00"]' && JSON.stringify(after?.metadata?.shippingZoneCosts) === '{"us":450,"ca":999}' && costFields === 8 && /dollars/.test(refusal ?? '')
   && JSON.stringify(stored?.metadata?.shippingZoneCosts) === '{"us":450,"ca":1200}'
   && JSON.stringify(stored?.metadata?.shippingZones) === '["us","ca"]'
   && errors.length === 0;
