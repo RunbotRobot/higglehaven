@@ -471,6 +471,11 @@ export async function fetchBasketConfig() {
   return requestJson('/basket-config');
 }
 
+// #4603 (slice 5): whether a stored shipping cost can be charged yet (public, no session).
+export async function fetchShippingConfig() {
+  return requestJson('/shipping-config');
+}
+
 // #4612 (Basket 2/7, part of #4604): the lines of a person's own basket. The server holds the caps and says which one was hit.
 export async function fetchBasket() {
   return requestJson('/basket');

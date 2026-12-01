@@ -118,7 +118,7 @@ import { handleAssistant } from './lib/assistant-shift.js';
 // instead (the lifecycle actions and sold-out-marker/self-dealing-review
 // siblings this leaf doesn't own).
 import { createD1Timing } from './lib/d1-timing.js';
-import { handleInstancePurchase, handlePurchaseFinalize, purchaseFromRow, trackingFromRow } from './lib/purchase-creation.js';
+import { handleInstancePurchase, handlePurchaseFinalize, purchaseFromRow, trackingFromRow, handleShippingConfig } from './lib/purchase-creation.js';
 import { shippingAddressFromRow, clearSettledOrderAddresses } from './lib/shipping-address.js';
 // #2615: the purchase lifecycle actions domain (mark-shipped, confirm-
 // delivery, refund, buyer-initiated dispute auto-resolve) and the
@@ -820,6 +820,11 @@ async function handleApi(request, env, url, ctx) {
   // #4664: whether a basket can be paid for yet, read by the client before it draws Add to basket or the Basket petal.
   if (route[0] === 'basket-config' && route.length === 1 && request.method === 'GET') {
     return handleBasketConfig(env);
+  }
+
+  // #4603 (slice 5): whether a stored shipping cost can be charged yet, read by the client before it draws a seller's cost fields.
+  if (route[0] === 'shipping-config' && route.length === 1 && request.method === 'GET') {
+    return handleShippingConfig(env);
   }
 
   // #4611 (Basket 1/7, part of #4604): the lines of a person's own basket.

@@ -91,7 +91,8 @@ import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
-import { shippingCostDisplay, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from '../catalog/shippingCostSwitch.js';
+import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from '../catalog/shippingCostSwitch.js';
+loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
@@ -933,7 +934,7 @@ function renderSellerList() {
       zoneCheckboxes.set(zone.id, zoneCheckbox);
       zoneLabel.appendChild(zoneCheckbox);
       zoneLabel.appendChild(document.createTextNode(zone.label));
-      if (shippingCostDisplay()) {
+      if (shippingCostFieldsOn()) {
         const costInput = document.createElement('input');
         costInput.type = 'text';
         costInput.inputMode = 'decimal';
@@ -952,7 +953,7 @@ function renderSellerList() {
         zoneAdditionalInputs.set(zone.id, additionalInput);
       }
       domesticOnlyPanel.appendChild(zoneLabel);
-      if (zone.id === 'us' && shippingCostDisplay()) {
+      if (zone.id === 'us' && shippingCostFieldsOn()) {
         usRegions = buildUsRegionFields();
         domesticOnlyPanel.appendChild(usRegions.el);
         zoneCheckbox.addEventListener('change', () => usRegions.setVisible(zoneCheckbox.checked));

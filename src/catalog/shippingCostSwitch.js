@@ -1,16 +1,34 @@
-// #4812 (part of #4394, shipping 6/8): the address switch behind what a seller can set for shipping. The owner decided how a
-// cost shows (#4603, 2026-11-30: inside the price, one figure), so there is one way left and this only says whether the cost
-// fields are drawn: `?shipcost=included` for the owner to try, off on the live site. Nothing a seller or a shopper sees changes
-// while it is off. It goes when the client reads the server switch (SHIPPING_COSTS_ENABLED) instead.
-export const SHIPPING_COST_DISPLAYS = ['included'];
+// #4812 / #4603 (slice 5): whether a seller's shipping-cost fields are drawn. They are drawn only while the server can charge a
+// stored cost (the `SHIPPING_COSTS_ENABLED` switch, which is the owner's own yes), read once per page from the public
+// GET /api/shipping-config, so a seller is never offered a field that nothing will charge ("a control is not drawn for a person it
+// can only refuse"). Until the answer is in, and when it cannot be read, nothing is drawn (fails closed: a missing field costs a
+// seller nothing). This replaces the `?shipcost=included` address the owner tried the fields behind; one model, not a hybrid.
+let enabled = false;
+let loading = null;
+const listeners = new Set();
 
-export function shippingCostDisplayFromSearch(search) {
-  const value = new URLSearchParams(search).get('shipcost');
-  return SHIPPING_COST_DISPLAYS.includes(value) ? value : null;
+export function shippingCostFieldsOn() {
+  return enabled;
 }
 
-export function shippingCostDisplay() {
-  return typeof location === 'undefined' ? null : shippingCostDisplayFromSearch(location.search);
+// Called when the answer arrives and it is yes, so a surface built before it can draw its fields.
+export function onShippingConfig(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function loadShippingConfig() {
+  if (!loading) {
+    loading = import('../api.js')
+      .then(({ fetchShippingConfig }) => fetchShippingConfig())
+      .then((config) => {
+        enabled = config?.costsEnabled === true;
+        if (enabled) for (const listener of listeners) listener();
+        return enabled;
+      })
+      .catch(() => false);
+  }
+  return loading;
 }
 
 // Dollars typed by a seller ("12.50", "$12", "") to whole cents; '' is no cost (0). NaN when it is not an amount.
