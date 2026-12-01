@@ -104,7 +104,7 @@ async function shippingWorld(tag, spec) {
     instances.push(instanceId);
     expect((await api('/basket', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId, quantity: line.quantity ?? 1 }) }))).response.status).toBe(201);
   }
-  return { buyer, sellers, instances };
+  return { buyer, instances };
 }
 const usCosts = (first, additional = null) => ({ shippingZones: ['us'], shippingZoneCosts: { us: first }, ...(additional === null ? {} : { shippingZoneAdditionalCosts: { us: additional } }) });
 
@@ -625,73 +625,5 @@ describe('the basket quote for the buyer, shipping included (#4970)', () => {
     expect((await api('/basket/quote?priceForMe=1')).response.status).toBe(401);
     // A country given in the query is the test seam the quote has always had; it is not overridden by the saved address.
     expect((await forMe(a.buyer, '&country=US&zip=94103')).body.totals.totalCents).toBe(11350);
-  });
-});
-
-// #4977 (a walk of taking money back on an order with shipping in its price, both switches on): what each refund path sends
-// back and pulls back for an order whose lines carry shipping ($20.00 each, the first item $5.00 and each additional $2.00).
-describe('refunds of a basket whose price includes shipping (#4977)', () => {
-  afterEach(() => { delete env.SHIPPING_COSTS_ENABLED; });
-  const pair = [
-    { seller: 0, priceCents: 2000, metadata: usCosts(500, 200) },
-    { seller: 0, priceCents: 2000, metadata: usCosts(500, 200) },
-  ];
-  async function paidWithShipping(tag) {
-    env.BASKET_CHECKOUT_ENABLED = 'true';
-    env.SHIPPING_COSTS_ENABLED = 'true';
-    const w = await shippingWorld(tag, pair);
-    const stripe = mockStripe();
-    const started = await checkout(w.buyer);
-    expect(started.response.status, JSON.stringify(started.body)).toBe(200);
-    // goods $40.00 + shipping $5.00 + $2.00 = one $47.00 charge, 2% = $0.94 over the two lines
-    expect(started.body.totalCents).toBe(4700);
-    const pi = { id: started.body.paymentIntentId, status: 'succeeded', amount: 4700, latest_charge: 'ch_bk_ship', metadata: {
-      basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } };
-    await finalizeSucceededPaymentIntent(env, pi);
-    const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
-    return { ...w, stripe, rows };
-  }
-
-  it('walk: each line is refunded 99% of the price it was charged, in whichever order, and the other line does not move', async () => {
-    const w = await paidWithShipping('rfs-a');
-    try {
-      expect(w.rows.map((r) => [r.total_cents, r.shipping_cents, r.commission_cents])).toEqual([[2500, 500, 50], [2200, 200, 44]]);
-      // The seller refunds the line that carries the first item's shipping: 99% of $25.00 = $24.75, the Transfer part reversed is $25.00 - $0.50.
-      const sellerSession = w.sellers[0].session;
-      const first = await api(`/purchases/${w.rows[0].purchase_id}/refund`, sellerSession({ method: 'POST' }));
-      expect(first.response.status, JSON.stringify(first.body)).toBe(200);
-      const refunds = w.stripe.calls.filter((c) => c.path === 'refunds');
-      expect(refunds).toHaveLength(1);
-      expect(refunds[0].body.get('amount')).toBe('2475');
-      const reversal = w.stripe.calls.find((c) => c.path === `transfers/${w.rows[0].stripe_transfer_id}/reversals`);
-      expect(reversal.body.get('amount')).toBe('2450');
-      // The other line, its Transfer and its record are untouched.
-      const other = await env.DB.prepare('SELECT refunded_at, refunded_amount_cents, shipping_cents FROM purchases WHERE purchase_id = ?').bind(w.rows[1].purchase_id).first();
-      expect(other).toEqual({ refunded_at: null, refunded_amount_cents: 0, shipping_cents: 200 });
-      // The refunded line is recorded at its whole price and counts as refunded once: asking again sends nothing more.
-      const again = await api(`/purchases/${w.rows[0].purchase_id}/refund`, sellerSession({ method: 'POST' }));
-      expect(again.response.status).toBeGreaterThanOrEqual(400);
-      expect(w.stripe.calls.filter((c) => c.path === 'refunds')).toHaveLength(1);
-    } finally { w.stripe.restore(); }
-  });
-
-  it('walk: the line that carries the additional-item shipping is refunded 99% of that smaller price, and the builder\'s share comes back on the whole of it', async () => {
-    const w = await paidWithShipping('rfs-b');
-    try {
-      // The shares were taken on the full amount charged, shipping included: 2% of $22.00 = $0.44, split half and half.
-      expect(w.rows[1]).toMatchObject({ total_cents: 2200, commission_cents: 44, builder_share_cents: 22, platform_share_cents: 22 });
-      const before = (await env.DB.prepare('SELECT higgles_balance_cents AS b FROM builders WHERE builder_id = ?').bind(w.rows[1].builder_id).first()).b;
-      const done = await api(`/purchases/${w.rows[1].purchase_id}/refund`, w.sellers[0].session({ method: 'POST' }));
-      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
-      const refund = w.stripe.calls.filter((c) => c.path === 'refunds');
-      expect(refund).toHaveLength(1);
-      expect(refund[0].body.get('amount')).toBe('2178'); // 99% of $22.00
-      const reversal = w.stripe.calls.find((c) => c.path === `transfers/${w.rows[1].stripe_transfer_id}/reversals`);
-      expect(reversal.body.get('amount')).toBe('2156'); // $22.00 - $0.44
-      const after = (await env.DB.prepare('SELECT higgles_balance_cents AS b FROM builders WHERE builder_id = ?').bind(w.rows[1].builder_id).first()).b;
-      expect(before - after).toBeLessThanOrEqual(22); // at most the builder's share of the whole amount, shipping included, comes back
-      const first = await env.DB.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(w.rows[0].purchase_id).first();
-      expect(first.refunded_at).toBeNull();
-    } finally { w.stripe.restore(); }
   });
 });

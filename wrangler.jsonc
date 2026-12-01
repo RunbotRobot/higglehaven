@@ -7,6 +7,10 @@
   "build": { "command": "node scripts/generate-migrations-manifest.mjs" },
   "compatibility_date": "2026-07-25",
   "workers_dev": true,
+  // #4603: a seller's stored shipping cost is charged, and the seller's shipping-cost fields are drawn (GET /api/shipping-config), while
+  // this is the string "true". The owner's own yes: it is opened as a pull request and merged only by them, and switched off by
+  // reverting this line. Nothing is charged for shipping while it is off (every stored cost is ignored).
+  "vars": { "SHIPPING_COSTS_ENABLED": "true" },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
