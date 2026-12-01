@@ -503,7 +503,7 @@ describe('Seller payouts (#454)', () => {
     // released early, the same way every other transactional event in
     // this file notifies the other party.
     const { results: notifications } = await env.DB.prepare(
-      'SELECT message, kind FROM notifications WHERE builder_id = ?',
+      "SELECT message, kind FROM notifications WHERE builder_id = ? AND message NOT LIKE '%ready to ship%'",
     ).bind(sellerBuilderId).all();
     expect(notifications).toHaveLength(1);
     expect(notifications[0].message).toContain('delivery was confirmed by the buyer');
@@ -514,7 +514,7 @@ describe('Seller payouts (#454)', () => {
     const confirmedAgain = await api('/purchases/confirm-delivery', { method: 'POST', body: JSON.stringify({ token: rawToken }) });
     expect(confirmedAgain.response.status).toBe(200);
     const { results: notificationsAfterSecondConfirm } = await env.DB.prepare(
-      'SELECT message FROM notifications WHERE builder_id = ?',
+      "SELECT message FROM notifications WHERE builder_id = ? AND message NOT LIKE '%ready to ship%'",
     ).bind(sellerBuilderId).all();
     expect(notificationsAfterSecondConfirm).toHaveLength(1);
   });
@@ -543,7 +543,7 @@ describe('Seller payouts (#454)', () => {
     expect([first.response.status, second.response.status]).toEqual([200, 200]);
 
     const { results: notifications } = await env.DB.prepare(
-      'SELECT message FROM notifications WHERE builder_id = ?',
+      "SELECT message FROM notifications WHERE builder_id = ? AND message NOT LIKE '%ready to ship%'",
     ).bind(sellerBuilderId).all();
     expect(notifications).toHaveLength(1);
   });

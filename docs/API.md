@@ -5675,6 +5675,12 @@ such as moderation and admin ones). `GET /api/notifications` returns it as `kind
 - A product sale or its refund (see "Simulated purchases" below): the
   builder hosting the sold instance is notified of the commission earned,
   or clawed back on refund.
+- A physical order waiting to ship (#4980): when one is bought, the seller's builder gets one notice, kind `orders` (a tap
+  opens Orders): `"<product>" (<n>x) was bought and is ready to ship. Open Orders to see where it goes.` The name is the
+  order's own recorded name; it carries no amount and no address (the address is read in Orders only). It is sent after the
+  purchase has committed and never affects it, once per order line (a retried or repeated finalize sends nothing new), and
+  not for a digital good, an avatar or an animation. When the seller is also the hosting builder they get only the sale
+  notice above, which also opens Orders. A basket across several sellers tells each seller, one notice per line.
 - Land cap and refunds (#836): a full refund or chargeback also removes the
   sale's `higgles_earnings_events` rows (linked by `purchase_id`, migration
   0189), so a refunded sale no longer counts toward the trailing-window
