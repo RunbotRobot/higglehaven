@@ -27,6 +27,7 @@
 // handleSoldOutMarkers does, which stayed behind per the paragraph above),
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
+import { notifySellerOfNewOrder } from './seller-order-notice.js'; // #4980
 import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4958
@@ -1037,6 +1038,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
     await fireNotification(db, builderId,
       `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
+  // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId });
 
   const row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
   return json({ purchase: purchaseFromRow(row), ...(deliveryConfirmUrl ? { deliveryConfirmUrl } : {}) }, 201);
@@ -1297,6 +1300,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     await fireNotification(db, builderId,
       `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
+  // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId });
   // #2019: soft self-dealing signal, never blocks or affects this purchase
   // itself -- a side effect after the real write already committed, same
   // "fired after the batch, not inside it" placement as the notification

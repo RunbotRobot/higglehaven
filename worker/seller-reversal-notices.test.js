@@ -78,7 +78,7 @@ async function buyerRefundNotices(builderId) {
 
 async function sellerNotices(builderId) {
   const { results } = await env.DB.prepare(
-    'SELECT message FROM notifications WHERE builder_id = ? ORDER BY created_at, notification_id',
+    "SELECT message FROM notifications WHERE builder_id = ? AND message NOT LIKE '%ready to ship%' ORDER BY created_at, notification_id",
   ).bind(builderId).all();
   return results.map((row) => row.message);
 }
@@ -99,7 +99,7 @@ describe('The seller is told when a sale they earned is reversed (#3072)', () =>
     expect((await postStripeWebhook(event)).status).toBe(200);
     expect((await postStripeWebhook(event)).status).toBe(200);
     // #4498: the seller reads this from Orders, so a tap on the notice opens it.
-    const { results: kinds } = await env.DB.prepare('SELECT kind FROM notifications WHERE builder_id = ?').bind(ctx.sellerBuilderId).all();
+    const { results: kinds } = await env.DB.prepare("SELECT kind FROM notifications WHERE builder_id = ? AND message NOT LIKE '%ready to ship%'").bind(ctx.sellerBuilderId).all();
     expect(kinds.map((row) => row.kind)).toEqual(['orders']);
     const notices = await sellerNotices(ctx.sellerBuilderId);
     expect(notices).toEqual([

@@ -212,6 +212,18 @@ describe('paying a basket (#4614)', () => {
         expect(t.body.get('source_transaction')).toBe('ch_bk');
       }
       expect(new Set(rows.map((r) => r.seller_id))).toEqual(new Set(sellers.map((s) => s.sellerId)));
+      // #4980: each seller is told, once, that an order is waiting to ship (the finalize ran twice), by the order's own name,
+      // with a tap that opens Orders, and with no amount and no address in it.
+      for (const row of rows) {
+        const { results: notices } = await env.DB.prepare(`
+          SELECT n.message, n.kind FROM notifications n JOIN builders b ON b.builder_id = n.builder_id
+          JOIN sellers s ON s.user_id = b.user_id WHERE s.seller_id = ? AND n.message LIKE '%ready to ship%'
+        `).bind(row.seller_id).all();
+        expect(notices).toHaveLength(1);
+        expect(notices[0].kind).toBe('orders');
+        expect(notices[0].message).toBe(`"${row.product_name}" (${row.quantity}x) was bought and is ready to ship. Open Orders to see where it goes.`);
+        expect(notices[0].message).not.toMatch(/\$|\d{5}/);
+      }
       expect((await env.DB.prepare('SELECT status FROM basket_orders WHERE basket_order_id = ?').bind(started.body.basketOrderId).first()).status).toBe('paid');
       expect((await api('/basket', buyer.session())).body.lines).toHaveLength(0);
       // #4617: one receipt for the whole basket, sent once however often finalize runs, naming each seller and the total.
