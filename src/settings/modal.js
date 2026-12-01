@@ -379,7 +379,7 @@ async function renderTaxPaperworkField() {
       statusNote.textContent = `${formLabel} on file${completedDate ? ` since ${completedDate}` : ''}. Submitting again below replaces it.`;
     } else {
       statusNote.textContent = 'Not needed yet. No tax paperwork on file; it is required once your combined earnings ' +
-        'cross this year\'s reporting threshold (the account menu shows where you stand).';
+        'cross this year\'s reporting threshold. Your Account screen tells you when you are getting close.'; // #4948: it only shows from half the threshold, so it is not promised as a place to see where you stand
     }
   }
   refreshStatusNote();
