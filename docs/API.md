@@ -9852,7 +9852,12 @@ own comment on the `E2E_SIMULATE_PAID_PURCHASES` Worker var), and
 structurally incapable of affecting a real deployment: once the owner sets
 `STRIPE_SECRET_KEY`, a connected seller's purchases already route through
 `createPurchaseCheckout` above instead, so this branch becomes permanently
-unreachable regardless of the var's value. `e2e/purchase-shipping.test.mjs`
+unreachable regardless of the var's value. (#4954) A simulated paid purchase
+prices the order the way the card checkout does: with `SHIPPING_COSTS_ENABLED`
+on, its `totalCents` is the goods plus the cost for the address in the body
+(`shippingCents` is that part), through the same `computePurchaseAmounts` call;
+with the switch off, or without `simulatePaidPurchaseForTests`, it is the goods
+alone (`worker/purchase-simulated-shipping.test.js`). `e2e/purchase-shipping.test.mjs`
 uses it to cover the Sales panel's "Mark shipped" button and the
 `?confirmDelivery=` link (including a same-link revisit, which is
 idempotent — see "Purchase delivery confirmation" above) through the real
