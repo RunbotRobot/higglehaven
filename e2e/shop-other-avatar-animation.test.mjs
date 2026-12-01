@@ -148,9 +148,9 @@ console.log('moving avatar plays walk (should be true):', walkerWalks, '| the st
 walkerOn = false;
 const waitClip = (clip) => waitFor(([id, c]) => (window.__shopOtherAvatars ?? []).find((a) => a.builderId === id)?.playingClip === c, [builderB.builderId, clip]);
 const byNameClip = await waitClip('idle');
-equippedAvatarForB = { ...AVATAR, clipRoles: { idle: 'walk', walk: 'idle', fly: null } };
+equippedAvatarForB = { ...AVATAR, clipRoles: { idle: 'walk', walk: 'idle', fly: null, engaged: null } };
 const swappedClip = await waitClip('walk');
-equippedAvatarForB = { ...AVATAR, clipRoles: { idle: null, walk: null, fly: null } };
+equippedAvatarForB = { ...AVATAR, clipRoles: { idle: null, walk: null, fly: null, engaged: null } };
 const notUsed = await waitFor((id) => {
   const a = (window.__shopOtherAvatars ?? []).find((x) => x.builderId === id);
   return a && a.animationSource === null && a.playingClip === null;
