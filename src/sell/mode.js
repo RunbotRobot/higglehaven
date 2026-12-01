@@ -155,6 +155,16 @@ async function freshMetadata(template) {
   return { ...template.metadata };
 }
 
+// #4967: the saved and refusal line of a My products edit panel. Already in the page, empty, when its text lands, which is what makes a
+// screen reader announce it (the Payouts leaf does the same); a bare div said nothing when a save was refused or done.
+function sellerStatusLine(className) {
+  const line = document.createElement('div');
+  line.className = className;
+  line.setAttribute('role', 'status');
+  line.setAttribute('aria-live', 'polite');
+  return line;
+}
+
 function populateSellerCategoryFilterOptions(templates) {
   const categoriesByKey = new Map();
   for (const t of templates) {
@@ -673,8 +683,7 @@ function renderSellerList() {
     // line and the preview they produce right beside them. They are created
     // here so their place in the block is fixed; the buttons are filled in
     // further down.
-    const rowStatus = document.createElement('div');
-    rowStatus.className = 'seller-row-status';
+    const rowStatus = sellerStatusLine('seller-row-status');
 
     const actions = document.createElement('div');
     actions.className = 'seller-row-actions';
@@ -772,8 +781,7 @@ function renderSellerList() {
       digitalGoodSelect.hidden = !digitalGoodCheckbox.checked;
     });
 
-    const digitalGoodStatus = document.createElement('div');
-    digitalGoodStatus.className = 'seller-digital-good-status';
+    const digitalGoodStatus = sellerStatusLine('seller-digital-good-status');
 
     const digitalGoodSaveBtn = document.createElement('button');
     digitalGoodSaveBtn.className = 'seller-digital-good-save-btn metadata-save-btn';
@@ -857,8 +865,7 @@ function renderSellerList() {
     noReturnsCheckboxLabel.appendChild(document.createTextNode('This product does not accept returns'));
     noReturnsPanel.appendChild(noReturnsCheckboxLabel);
 
-    const noReturnsStatus = document.createElement('div');
-    noReturnsStatus.className = 'seller-no-returns-status';
+    const noReturnsStatus = sellerStatusLine('seller-no-returns-status');
 
     const noReturnsSaveBtn = document.createElement('button');
     noReturnsSaveBtn.className = 'seller-no-returns-save-btn metadata-save-btn';
@@ -973,8 +980,7 @@ function renderSellerList() {
       }
     };
 
-    const domesticOnlyStatus = document.createElement('div');
-    domesticOnlyStatus.className = 'seller-domestic-only-status';
+    const domesticOnlyStatus = sellerStatusLine('seller-domestic-only-status');
 
     const domesticOnlySaveBtn = document.createElement('button');
     domesticOnlySaveBtn.className = 'seller-domestic-only-save-btn metadata-save-btn';
@@ -1146,8 +1152,7 @@ function renderSellerList() {
     // classes comment above the toggle/panel) — several tests read "the"
     // row status or click "the" save button by class alone, assuming just
     // one of each per row.
-    const sizeStatus = document.createElement('div');
-    sizeStatus.className = 'seller-size-status';
+    const sizeStatus = sellerStatusLine('seller-size-status');
 
     const sizeSaveBtn = document.createElement('button');
     sizeSaveBtn.className = 'seller-size-save-btn metadata-save-btn';
@@ -1286,8 +1291,7 @@ function renderSellerList() {
     }
     fillPriceInput();
 
-    const priceStatus = document.createElement('div');
-    priceStatus.className = 'seller-price-status';
+    const priceStatus = sellerStatusLine('seller-price-status');
 
     const priceSaveBtn = document.createElement('button');
     priceSaveBtn.className = 'seller-price-save-btn metadata-save-btn';
@@ -1721,8 +1725,7 @@ function renderSellerList() {
       sitLeanFields[key] = { checkbox, offsetXInput, offsetYInput, heightInput, facingInput };
     }
 
-    const sitLeanStatus = document.createElement('div');
-    sitLeanStatus.className = 'seller-sit-lean-status';
+    const sitLeanStatus = sellerStatusLine('seller-sit-lean-status');
 
     const sitLeanSaveBtn = document.createElement('button');
     sitLeanSaveBtn.className = 'seller-sit-lean-save-btn metadata-save-btn';
