@@ -58,7 +58,7 @@ import {
 import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from './shippingRegionFields.js';
-import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from './shippingCostSwitch.js';
+import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from './shippingCostSwitch.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -199,7 +199,7 @@ function drawUploadShippingCostFields() {
     cost.className = 'upload-shipping-cost';
     cost.placeholder = 'Shipping cost, $';
     cost.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
-    label.append(cost);
+    label.append(shippingAmountField(cost, SHIPPING_COST_CAPTION));
     uploadShippingCostInputs.set(zone.id, cost);
     const additional = document.createElement('input');
     additional.type = 'text';
@@ -207,7 +207,7 @@ function drawUploadShippingCostFields() {
     additional.className = 'upload-shipping-additional';
     additional.placeholder = 'Each additional item, $ (optional)';
     additional.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
-    label.append(additional);
+    label.append(shippingAmountField(additional, SHIPPING_ADDITIONAL_CAPTION));
     uploadShippingAdditionalInputs.set(zone.id, additional);
     // #4603 (slice 4): the opt-in regional amounts sit under the United States row, shown only while it is ticked.
     if (zone.id === 'us') {

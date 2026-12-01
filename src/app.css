@@ -8062,7 +8062,10 @@
 }
 
 /* #4812: a zone's shipping cost beside its tick, drawn only while the shipping-cost switch is on. */
-.upload-shipping-cost, .upload-shipping-additional { margin-left: 8px; width: 9em; max-width: 45%; }
+/* #4965: each amount box carries its caption above it, so the box is the full width of the line it wraps onto. */
+.upload-shipping-amount { display: flex; flex-direction: column; gap: 2px; flex: 1 1 10em; min-width: 0; margin-left: 8px; }
+.upload-shipping-amount-caption { font-size: 0.8em; opacity: 0.8; }
+.upload-shipping-cost, .upload-shipping-additional { width: 100%; min-width: 0; box-sizing: border-box; }
 .upload-shipping-regions { margin: 4px 0 8px 24px; }
 .upload-shipping-regions-toggle { display: block; font-size: 0.9em; }
 .upload-shipping-region { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; }

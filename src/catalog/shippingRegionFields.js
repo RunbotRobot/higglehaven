@@ -2,7 +2,7 @@
 // upload step and in Edit shipping. Off until a seller ticks "Different amounts by region"; a region left empty costs the zone's
 // amount, so only the regions that differ are filled. Shared by both places so they read and say the same things.
 import { US_SHIPPING_REGIONS } from '../../shared/shipping-zones.js';
-import { shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from './shippingCostSwitch.js';
+import { shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from './shippingCostSwitch.js';
 
 const dollars = (cents) => (Number.isInteger(cents) && cents >= 0 ? (cents / 100).toFixed(2) : '');
 
@@ -34,7 +34,7 @@ export function buildUsRegionFields() {
     additional.className = 'upload-shipping-additional';
     additional.placeholder = 'Each additional item, $ (optional)';
     additional.setAttribute('aria-label', `Shipping to the ${region.label} for each additional item, in dollars (optional, lower than the first)`);
-    row.append(document.createTextNode(region.label), cost, additional);
+    row.append(document.createTextNode(region.label), shippingAmountField(cost, SHIPPING_COST_CAPTION), shippingAmountField(additional, SHIPPING_ADDITIONAL_CAPTION));
     rows.appendChild(row);
     inputs.set(region.id, { cost, additional });
   }

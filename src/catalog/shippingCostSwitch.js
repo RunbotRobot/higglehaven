@@ -61,3 +61,20 @@ export function shippingAdditionalToStore(costCents, additionalCents) {
   if (!(costCents > 0) || additionalCents >= costCents) return null;
   return additionalCents;
 }
+
+// #4965: an amount box with its caption above it, so the label stays on screen once a value is typed and when the box is narrow (a
+// placeholder is gone with the first digit). The caption is aria-hidden: the input's own aria-label already names zone and amount.
+export function shippingAmountField(input, caption) {
+  const wrap = document.createElement('span');
+  wrap.className = 'upload-shipping-amount';
+  const text = document.createElement('span');
+  text.className = 'upload-shipping-amount-caption';
+  text.setAttribute('aria-hidden', 'true');
+  text.textContent = caption;
+  input.placeholder = '';
+  wrap.append(text, input);
+  return wrap;
+}
+
+export const SHIPPING_COST_CAPTION = 'Shipping cost, $';
+export const SHIPPING_ADDITIONAL_CAPTION = 'Each additional item, $ (optional)';
