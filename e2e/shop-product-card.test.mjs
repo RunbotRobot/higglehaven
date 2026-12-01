@@ -373,6 +373,9 @@ if (emptyPoint) {
     hidden: document.getElementById('product-card')?.hidden,
     tapped: window.__testShopTappedInstanceId?.() ?? null,
   }));
+  // #4693: what the ray at the tap point hits now (a tap that opens a product from 300 px away is the failure to read).
+  const rayAt = await page.evaluate(([px, py]) => window.__testShopRayAt?.(px, py) ?? null, [emptyPoint.x, emptyPoint.y]);
+  console.log('ray at the tap point:', JSON.stringify(rayAt));
   check(!(await cardOpen()), `tapping the world folds the card away (tap ${Math.round(emptyPoint.x)},${Math.round(emptyPoint.y)}; products ${JSON.stringify([aPoint, bPoint])}; after ${JSON.stringify(afterTap)})`);
 }
 
