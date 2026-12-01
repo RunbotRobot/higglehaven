@@ -6257,7 +6257,7 @@ draws a seller's shipping-cost fields (a cost and an each-additional amount per 
 United States row) only while it is true, so a seller is never offered a field nothing will charge ("a control is not drawn
 for a person it can only refuse"); until the answer is in, or when it cannot be read, nothing is drawn. It replaces the
 `?shipcost=included` address the fields were tried behind. A seller's stored costs are kept whatever it says. Turning the
-variable on is the owner's own yes.
+variable on is the owner's own yes: it is the plain `vars` entry in `wrangler.jsonc`, switched off by reverting it, and the test suite starts with it off (`vitest.config.js`).
 
 ### `GET /api/basket/quote` (#4613)
 
