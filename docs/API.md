@@ -12964,6 +12964,21 @@ Refunds, the seller's share, the payout transfers and the yearly gross have no s
 builder $0.25, higglehaven $0.25, the seller keeps $24.50, a refund returns $24.75; 2 items = $50.00, 2% = $1.00, the seller
 keeps $49.00, a refund returns $49.50. A partial refund typed in Stripe's dashboard records Stripe's amount against the one total.
 
+**Regional amounts inside the United States zone (#4603, slice 4).** The United States stays one zone with one amount by default;
+a seller who wants more precision opts in to four regional amounts, read from the destination's ZIP (the address's validated
+postal code) by its first digit: East (0 to 2), South (3 and 7), Midwest (4 to 6), West (8 and 9, which also holds Alaska and
+Hawaii). `metadata.shippingUsRegionCosts` is `{ east?, south?, midwest?, west? }` in cents (0 is a real "free here") and
+`metadata.shippingUsRegionAdditionalCosts` is the optional lower each-additional amount per region (never above its region's
+amount, and only for a region that has one); both validate on every catalog write (`shippingUsRegionCostsProblem`: known
+regions, whole cents 0 to 1,000,000, only on a product that ships to the United States). A region with no entry costs the zone's
+amount, a ZIP outside the United States or none read costs the zone's amount, and a product with no regional amounts reads
+exactly as before. One reader, `shippingCostCents` / `shippingAdditionalCostCents` / `shippingCostCentsForQuantity` in
+`shared/shipping-zones.js`, takes the ZIP as an optional last argument; the card purchase and the basket checkout pass the
+address's `postalCode`, and `GET /api/basket/quote` takes `zip=` beside `country=`. Worked example, $20.00 x 2 to the West where
+the seller set $9.00 with $3.00 for each additional item (zone amount $5.00 an item): shipping $12.00, one price $52.00, 2% =
+$1.04 (builder $0.52, higglehaven $0.52), the seller keeps $50.96; the same order to the Midwest has shipping $10.00 (the zone's
+amount) and a price of $50.00.
+
 **Per item, and the basket (#4812, slice 3d; #4603).** Shipping is the zone's cost for each item (a quantity of 3 is three
 times it; the optional lower "each additional item" amount is `metadata.shippingZoneAdditionalCosts`, set beside each zone's cost in the upload step and Edit shipping). `GET /api/basket/quote` takes an
 optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by

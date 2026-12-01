@@ -8061,6 +8061,9 @@
 
 /* #4812: a zone's shipping cost beside its tick, drawn only while the shipping-cost switch is on. */
 .upload-shipping-cost, .upload-shipping-additional { margin-left: 8px; width: 9em; max-width: 45%; }
+.upload-shipping-regions { margin: 4px 0 8px 24px; }
+.upload-shipping-regions-toggle { display: block; font-size: 0.9em; }
+.upload-shipping-region { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; }
 
 /* #4911: every coral-filled destructive control reads in the panel's ink, not white (white on the brand coral is 3.3:1; ink is 5.4:1).
    One rule, so the next coral button is one selector away. */

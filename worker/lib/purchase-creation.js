@@ -378,7 +378,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
 // review-eligibility check (requires an exact buyer_label match) then
 // rejects every real reviewer unconditionally. input.buyerLabel still wins
 // when a caller does supply one (e.g. a test exercising a specific label).
-// #4812 / #4603 (the owner's answer, 2026-11-30): shipping is INCLUDED in the price. `shipping` = { destinationCountry, enabled } adds the
+// #4812 / #4603 (the owner's answer, 2026-11-30): shipping is INCLUDED in the price. `shipping` = { destinationCountry, destinationPostalCode, enabled } adds the
 // product's cost for the buyer's zone for each item to the order's total, so `totalCents` is the whole amount charged and the
 // commission, the builder's share, the platform's share, every cap, refunds and payouts all read that one amount (the platform's
 // 2% is taken on the full amount, shipping included, so a one-cent item with the real price in its shipping cannot dodge it).
@@ -408,7 +408,7 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // #4603's rule: the buyer pays the zone's per-item amount for the first item and, for each further one, the seller's lower
   // "each additional item" amount when one is set (otherwise the same amount again). The basket quote reads the same figures
   // through `combinedShippingCents`, so a card purchase and a one-line basket agree.
-  const shippingCents = shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity) : 0;
+  const shippingCents = shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity, shipping.destinationPostalCode) : 0;
   const totalCents = unitPriceCents * quantity + shippingCents;
   // #521: priceCents and quantity are each capped individually (above, and
   // at template-creation time), but neither cap bounds their product — a
@@ -476,7 +476,7 @@ function purchaseIdempotencyKey(instanceId, buyerBuilderId, rawKey) {
 
 async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null) {
   // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
-  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country });
+  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode });
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has

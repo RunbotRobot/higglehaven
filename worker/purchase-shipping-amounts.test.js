@@ -70,4 +70,19 @@ describe('computePurchaseAmounts shipping (#4812, #4603)', () => {
     }
     expect(shippingAmountsFor(lower, 'US', false)).toEqual({ firstCents: 0, additionalCents: null });
   });
+
+  // #4603 (slice 4): worked example with a regional amount. $20 x 2, the zone amount $5 an item, West set to $9 an item with $3 each additional.
+  it('worked example: a seller who opted into regions is charged by the destination ZIP; one who did not is charged the zone amount', () => {
+    const regional = template({ shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingUsRegionCosts: { west: 900 }, shippingUsRegionAdditionalCosts: { west: 300 } });
+    const west = computePurchaseAmounts(regional, { quantity: 2 }, 'b', { enabled: true, destinationCountry: 'US', destinationPostalCode: '97201' });
+    // shipping = 9.00 for the first + 3.00 for the second = 12.00; one price 52.00; 2% = 1.04; builder 0.52, higglehaven 0.52; seller keeps 50.96
+    expect(west).toMatchObject({ shippingCents: 1200, totalCents: 5200, commissionCents: 104, builderShareCents: 52, platformShareCents: 52 });
+    expect(west.totalCents - west.commissionCents).toBe(5096);
+    const midwest = computePurchaseAmounts(regional, { quantity: 2 }, 'b', { enabled: true, destinationCountry: 'US', destinationPostalCode: '60601' });
+    expect(midwest).toMatchObject({ shippingCents: 1000, totalCents: 5000 }); // no Midwest entry: the zone's $5 an item
+    const noZip = computePurchaseAmounts(regional, { quantity: 2 }, 'b', { enabled: true, destinationCountry: 'US' });
+    expect(noZip.shippingCents).toBe(1000);
+    const plain = computePurchaseAmounts(withCosts, { quantity: 2 }, 'b', { enabled: true, destinationCountry: 'US', destinationPostalCode: '97201' });
+    expect(plain.shippingCents).toBe(1000); // a seller who did not opt in is unchanged
+  });
 });

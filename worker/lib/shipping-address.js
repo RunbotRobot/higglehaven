@@ -54,17 +54,17 @@ export function shippingCountriesOf(template) {
 }
 
 // #4812: what the product costs to send to a destination country, in cents (0 when none is set; shared reader).
-export function shippingCostCentsOf(template, countryCode) {
-  return shippingCostCents(templateMetadata(template), countryCode);
+export function shippingCostCentsOf(template, countryCode, postalCode = null) {
+  return shippingCostCents(templateMetadata(template), countryCode, postalCode);
 }
 
 // #4603: what each item after the first costs to send there (null when the seller set no lower amount for the zone), and what a
 // quantity of one product costs in all.
-export function shippingAdditionalCostCentsOf(template, countryCode) {
-  return shippingAdditionalCostCents(templateMetadata(template), countryCode);
+export function shippingAdditionalCostCentsOf(template, countryCode, postalCode = null) {
+  return shippingAdditionalCostCents(templateMetadata(template), countryCode, postalCode);
 }
-export function shippingCostCentsForQuantityOf(template, countryCode, quantity) {
-  return shippingCostCentsForQuantity(templateMetadata(template), countryCode, quantity);
+export function shippingCostCentsForQuantityOf(template, countryCode, quantity, postalCode = null) {
+  return shippingCostCentsForQuantity(templateMetadata(template), countryCode, quantity, postalCode);
 }
 
 // Plain words for where a product goes, for the buyer's form ("United States only", "United States and Canada").

@@ -25,7 +25,7 @@ await page.fill('#upload-name', PRODUCT);
 await page.fill('#upload-price', '5');
 await page.click('#upload-shipping-summary');
 const costFields = await page.locator('#upload-shipping-zones .upload-shipping-cost').count();
-console.log('one cost field per zone while the switch is on (should be 8):', costFields);
+console.log('one cost field per zone, and four more for the opt-in regions, while the switch is on (should be 12):', costFields);
 await page.setInputFiles('#upload-file-input', CRATE_MODEL_PATH);
 
 // Not an amount: refused on this step, naming the format.
@@ -46,6 +46,16 @@ await page.waitForTimeout(500);
 const additionalRefusal = (await page.locator('#upload-status').textContent())?.trim();
 console.log('an additional amount above the first is refused (should say cannot cost more):', additionalRefusal);
 await page.locator('.upload-shipping-zone', { hasText: 'Canada' }).locator('.upload-shipping-additional').fill('3');
+// #4603 (slice 4): opt into regional amounts under the United States: West $9 with $3 each additional; an additional with no amount is refused.
+await page.check('.upload-shipping-regions-toggle input');
+await page.locator('.upload-shipping-region', { hasText: /^East/ }).locator('.upload-shipping-additional').fill('1');
+await page.click('#upload-submit-btn');
+await page.waitForTimeout(500);
+const regionRefusal = (await page.locator('#upload-status').textContent())?.trim();
+console.log('an additional amount in a region with no amount is refused (should say set the shipping cost first):', regionRefusal);
+await page.locator('.upload-shipping-region', { hasText: /^East/ }).locator('.upload-shipping-additional').fill('');
+await page.locator('.upload-shipping-region', { hasText: /^West/ }).locator('.upload-shipping-cost').fill('9');
+await page.locator('.upload-shipping-region', { hasText: /^West/ }).locator('.upload-shipping-additional').fill('3');
 await page.click('#upload-submit-btn');
 await page.waitForFunction(() => !document.getElementById('upload-step-dimensions').hidden, null, { timeout: 45000 });
 await page.waitForTimeout(300);
@@ -56,6 +66,7 @@ const { templates } = await page.evaluate(async () => (await fetch('/api/catalog
 const stored = templates.find((t) => t.name === PRODUCT);
 console.log('stored costs (should be {"us":450,"ca":1200}):', JSON.stringify(stored?.metadata?.shippingZoneCosts));
 console.log('stored additional amounts (should be {"us":200,"ca":300}):', JSON.stringify(stored?.metadata?.shippingZoneAdditionalCosts));
+console.log('stored regional amounts (should be {"west":900} and {"west":300}):', JSON.stringify(stored?.metadata?.shippingUsRegionCosts), JSON.stringify(stored?.metadata?.shippingUsRegionAdditionalCosts));
 
 // The same product's Edit shipping panel opens on the stored costs, and a changed cost is saved.
 const row = () => page.locator('.seller-row').filter({ hasText: PRODUCT });
@@ -66,6 +77,9 @@ await row().locator('button', { hasText: 'Edit shipping' }).click();
 await page.waitForTimeout(300);
 const shown = await row().locator('.seller-shipping-zone-label .upload-shipping-cost').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
 console.log('the panel opens on the stored costs (should be ["4.50","12.00"]):', JSON.stringify(shown));
+const shownRegions = await row().locator('.upload-shipping-region .upload-shipping-cost').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+console.log('the panel opens on the stored regional amounts (should be ["9.00"]):', JSON.stringify(shownRegions));
+await row().locator('.upload-shipping-region', { hasText: 'South' }).locator('.upload-shipping-cost').fill('7');
 const shownAdditional = await row().locator('.seller-shipping-zone-label .upload-shipping-additional').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
 console.log('the panel opens on the stored additional amounts (should be ["2.00","3.00"]):', JSON.stringify(shownAdditional));
 await row().locator('.seller-shipping-zone-label').filter({ hasText: 'Canada' }).locator('.upload-shipping-cost').fill('9.99');
@@ -79,10 +93,14 @@ await page.waitForFunction(
 const after = (await page.evaluate(async () => (await fetch('/api/catalog?limit=100')).json())).templates.find((t) => t.name === PRODUCT);
 console.log('the changed cost is stored (should be {"us":450,"ca":999}):', JSON.stringify(after?.metadata?.shippingZoneCosts));
 console.log('the changed additional amount is stored (should be {"us":200,"ca":400}):', JSON.stringify(after?.metadata?.shippingZoneAdditionalCosts));
+console.log('the added South amount is stored (should hold west 900 and south 700):', JSON.stringify(after?.metadata?.shippingUsRegionCosts));
 
-const pass = /cannot cost more than the first/.test(additionalRefusal ?? '') && JSON.stringify(stored?.metadata?.shippingZoneAdditionalCosts) === '{"us":200,"ca":300}'
+const pass = /cannot cost more than the first/.test(additionalRefusal ?? '') && /Set the shipping cost first/.test(regionRefusal ?? '')
+  && JSON.stringify(stored?.metadata?.shippingUsRegionCosts) === '{"west":900}' && JSON.stringify(stored?.metadata?.shippingUsRegionAdditionalCosts) === '{"west":300}'
+  && JSON.stringify(shownRegions) === '["9.00"]' && after?.metadata?.shippingUsRegionCosts?.west === 900 && after?.metadata?.shippingUsRegionCosts?.south === 700 && Object.keys(after?.metadata?.shippingUsRegionCosts ?? {}).length === 2
+  && JSON.stringify(stored?.metadata?.shippingZoneAdditionalCosts) === '{"us":200,"ca":300}'
   && JSON.stringify(shownAdditional) === '["2.00","3.00"]' && JSON.stringify(after?.metadata?.shippingZoneAdditionalCosts) === '{"us":200,"ca":400}'
-  && JSON.stringify(shown) === '["4.50","12.00"]' && JSON.stringify(after?.metadata?.shippingZoneCosts) === '{"us":450,"ca":999}' && costFields === 8 && /dollars/.test(refusal ?? '')
+  && JSON.stringify(shown) === '["4.50","12.00"]' && JSON.stringify(after?.metadata?.shippingZoneCosts) === '{"us":450,"ca":999}' && costFields === 12 && /dollars/.test(refusal ?? '')
   && JSON.stringify(stored?.metadata?.shippingZoneCosts) === '{"us":450,"ca":1200}'
   && JSON.stringify(stored?.metadata?.shippingZones) === '["us","ca"]'
   && errors.length === 0;

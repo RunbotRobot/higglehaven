@@ -90,6 +90,7 @@ import { duplicateName } from './duplicateName.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
+import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
 import { shippingCostDisplay, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from '../catalog/shippingCostSwitch.js';
 import { dateTimeText } from '../dateText.js';
 
@@ -922,6 +923,7 @@ function renderSellerList() {
     const zoneCheckboxes = new Map();
     const zoneCostInputs = new Map(); // #4812: a cost per zone, drawn only while the shipping-cost switch is on
     const zoneAdditionalInputs = new Map(); // #4603: an optional lower amount for each item after the first
+    let usRegions = null; // #4603 (slice 4): the opt-in regional amounts inside the United States zone
     for (const zone of SHIPPING_ZONES) {
       const zoneLabel = document.createElement('label');
       zoneLabel.className = 'seller-domestic-only-checkbox-label seller-shipping-zone-label';
@@ -950,6 +952,11 @@ function renderSellerList() {
         zoneAdditionalInputs.set(zone.id, additionalInput);
       }
       domesticOnlyPanel.appendChild(zoneLabel);
+      if (zone.id === 'us' && shippingCostDisplay()) {
+        usRegions = buildUsRegionFields();
+        domesticOnlyPanel.appendChild(usRegions.el);
+        zoneCheckbox.addEventListener('change', () => usRegions.setVisible(zoneCheckbox.checked));
+      }
     }
     const syncZoneCheckboxes = () => {
       const zones = shippingZonesOf(template.metadata);
@@ -958,6 +965,7 @@ function renderSellerList() {
         const cents = template.metadata?.shippingZoneCosts?.[id];
         input.value = Number.isInteger(cents) && cents > 0 ? (cents / 100).toFixed(2) : '';
       }
+      if (usRegions) { usRegions.load(template.metadata); usRegions.setVisible(zones.includes('us')); }
       for (const [id, input] of zoneAdditionalInputs) {
         const cents = template.metadata?.shippingZoneAdditionalCosts?.[id];
         input.value = Number.isInteger(cents) && cents >= 0 ? (cents / 100).toFixed(2) : '';
@@ -1006,6 +1014,16 @@ function renderSellerList() {
         const more = shippingAdditionalToStore(cents, additionalCents);
         if (more !== null) additionalCosts[id] = more;
       }
+      let regional = null;
+      if (usRegions && chosen.includes('us')) {
+        regional = usRegions.read();
+        if (regional.problem) {
+          domesticOnlyStatus.textContent = regional.problem;
+          domesticOnlyStatus.classList.add('error');
+          regional.focus.focus();
+          return;
+        }
+      }
       const nextMetadata = await freshMetadata(template);
       delete nextMetadata.domesticOnly; // the one model is shippingZones now
       if (zoneCostInputs.size > 0) { // with the switch off, costs a seller set elsewhere are left as they are
@@ -1013,6 +1031,7 @@ function renderSellerList() {
         else delete nextMetadata.shippingZoneCosts;
         if (Object.keys(additionalCosts).length > 0) nextMetadata.shippingZoneAdditionalCosts = additionalCosts;
         else delete nextMetadata.shippingZoneAdditionalCosts;
+        applyUsRegionAmounts(nextMetadata, regional || { costs: {}, additional: {} }); // nothing stored for a seller who did not opt in, or no longer ships to the United States
       }
       if (chosen.length === SHIPPING_ZONES.length) {
         delete nextMetadata.shippingZones;

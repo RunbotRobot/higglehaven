@@ -41,7 +41,7 @@ import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } 
 import { assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
 import { productSizeProblem } from '../../shared/model-limits.js';
-import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem } from '../../shared/shipping-zones.js';
+import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem, shippingUsRegionCostsProblem } from '../../shared/shipping-zones.js';
 import { fireNotifications } from './notifications.js';
 import {
   templateFromRow, sellerExists, requireSessionSeller, assertReferenceExists,
@@ -146,6 +146,15 @@ function assertValidShippingZoneAdditionalCosts(metadata) {
   if (metadata.shippingZoneAdditionalCosts === undefined) return;
   const problem = shippingZoneAdditionalCostsProblem(metadata.shippingZoneAdditionalCosts, metadata);
   if (problem) throw new HttpError(problem, 400);
+}
+
+// #4603 (slice 4): the opt-in regional amounts inside the United States zone and their each-additional amounts; see shared/shipping-zones.js.
+function assertValidShippingUsRegionCosts(metadata) {
+  for (const [key, additional] of [['shippingUsRegionCosts', false], ['shippingUsRegionAdditionalCosts', true]]) {
+    if (metadata[key] === undefined) continue;
+    const problem = shippingUsRegionCostsProblem(metadata[key], metadata, additional);
+    if (problem) throw new HttpError(problem, 400);
+  }
 }
 
 // Per-axis crop-floor declaration for extensible (croppable) templates
@@ -310,6 +319,7 @@ function validateTemplate(input, fallbackId) {
   assertValidShippingZones(template.metadata);
   assertValidShippingZoneCosts(template.metadata);
   assertValidShippingZoneAdditionalCosts(template.metadata);
+  assertValidShippingUsRegionCosts(template.metadata);
   assertValidExtensible(template.metadata, template.dimensions);
   assertValidSitTarget(template.metadata, template.dimensions);
   assertValidLeanTarget(template.metadata, template.dimensions);
