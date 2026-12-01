@@ -27,8 +27,9 @@
 // handleSoldOutMarkers does, which stayed behind per the paragraph above),
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
-import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf } from './shipping-address.js'; // #4599
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
+import { startingAddressPriceFieldsFor } from './addresses.js'; // #4958
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue, labelValue, positiveInteger } from './validation.js';
@@ -97,6 +98,9 @@ const MAX_MONEY_CENTS = 100_000_000;
 // (checkRateLimit) — a real account behind this gate now (see
 // requireVerifiedSession below) is still capable of looping this endpoint.
 const PURCHASE_RATE_LIMIT_MAX = 30;
+// #4958: the product card asks for its price on every card a signed-in shopper opens (with shipping costs on), so browsing needs more room
+// than Buy; it is its own bucket, so it never uses up Buy's.
+const PURCHASE_PRICE_RATE_LIMIT_MAX = 120;
 // #839: handlePurchaseFinalize is unauthenticated by design (no buyer
 // account exists in this app), so this is keyed by client IP the same way
 // every other unauthenticated repeatable write in this file is, rather than
@@ -258,12 +262,30 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
 // GET /api/instances/:id/purchase-quote (#3946): what Buy would do, without
 // doing it. The client opens one payment sheet when `paysWithCard` is true and
 // keeps the one-tap confirm otherwise; nothing is created or charged here.
+//
+// #4958: with `?priceForMe=1` (the product card, which asks for the figure a shipped product costs the signed-in buyer, not to
+// buy) the answer also carries `shippingIncluded: { totalCents }` when the buy is a card payment, shipping costs are switched on, the product is shipped,
+// the buyer has a saved address the product is sent to (the one the Buy form starts on), and that destination has a cost: the one price the checkout sheet
+// and the order would carry for that address, from the same `computePurchaseAmounts`. It never carries the address. Asked
+// for this way it has its own rate limit, so looking at products does not use up the allowance Buy's own quote needs.
 export async function handleInstancePurchaseQuote(request, env, instanceId) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
-  await checkRateLimit(db, `purchase-quote:${user.user_id}`, PURCHASE_RATE_LIMIT_MAX);
+  const priceForMe = new URL(request.url).searchParams.get('priceForMe') === '1';
+  await checkRateLimit(db, `${priceForMe ? 'purchase-price' : 'purchase-quote'}:${user.user_id}`, priceForMe ? PURCHASE_PRICE_RATE_LIMIT_MAX : PURCHASE_RATE_LIMIT_MAX);
   const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
+  let shippingIncluded = null;
+  // Only a card purchase charges shipping: the no-card purchase (an admin buying from a seller without finished payments) records the goods
+  // price alone, so the card must not promise a figure the order would not carry.
+  if (priceForMe && paysWithCard && shippingCostsEnabled(env) && requiresShippingAddress(template)) {
+    const where = await startingAddressPriceFieldsFor(db, user.user_id, shippingCountriesOf(template));
+    if (where && shipsToCountryOf(template, where.country)) {
+      const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode });
+      if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.chargeCents };
+    }
+  }
   return json({
+    ...(shippingIncluded ? { shippingIncluded } : {}),
     paysWithCard,
     unitPriceCents: template.price_cents,
     stockQuantity: template.stock_quantity ?? null,

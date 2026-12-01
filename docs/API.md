@@ -2845,6 +2845,18 @@ function, so it refuses with the same status and code, and answers:
 It creates nothing, charges nothing and never calls Stripe. Rate-limited
 separately from the purchase itself.
 
+**`?priceForMe=1` (#4958, the product card's price).** Asked this way the answer also carries `"shippingIncluded": { "totalCents": 2500 }`
+when, and only when, the buy would be a card payment (`paysWithCard`; the no-card purchase records the goods price alone), `SHIPPING_COSTS_ENABLED`
+is on, the product is shipped (not a digital good), the signed-in buyer has a saved address the product is sent to, and that destination has a
+cost. The address is the one the Buy form starts on, from one shared choice (`shared/saved-address-choice.js`): the default if the product is
+sent to its country, otherwise the first saved address it is sent to (default first, then oldest first). `totalCents` is
+`computePurchaseAmounts(...).chargeCents` for that address's country and postal code, the same function the card checkout charges with, so
+the card, the payment sheet and the order carry one figure for the same address; the sheet's own price is for the address the buyer sends at
+Buy, which is that starting one unless they pick another. Anything else (the switch off, a no-card buy, no saved address that fits, a digital
+good, a country with no cost) leaves `shippingIncluded` out and the card shows the goods price. The answer never carries the address or any
+field of it. It has its own rate limit (`purchase-price`, 120 per window; Buy's own quote keeps its 30), so looking at products does not use up
+the allowance of Buy's own quote.
+
 `POST /api/instances/:id/purchase` also takes an optional integer `expectedUnitPriceCents` (#4456): the price the
 shopper saw. If the template's live `price_cents` is different, the purchase is refused with `409`, code
 `price_changed` and `unitPriceCents` (the live price) before any PaymentIntent is created or any row is written

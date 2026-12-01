@@ -45,6 +45,11 @@ function templateMetadata(template) {
   try { return JSON.parse(template.metadata_json || '{}'); } catch { return {}; }
 }
 
+// #4958: whether a product is sent to a country (the card's price is read only for a country it ships to).
+export function shipsToCountryOf(template, countryCode) {
+  return shipsToCountry(templateMetadata(template), countryCode);
+}
+
 // The country codes a shipped product goes to, or null when it goes everywhere (so the client has nothing to restrict).
 export function shippingCountriesOf(template) {
   const metadata = templateMetadata(template);
