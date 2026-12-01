@@ -3387,12 +3387,13 @@ fresh `modelMidUrl`/`modelFarUrl` clears whichever it omits, so a reduction of
 the old file never keeps standing in for the new one at a distance.
 
 `clipRoles` (#3312, part of #3301) is the seller's own choice of which clip
-of an avatar model plays as idle, walk and fly, for a model whose clip names
+of an avatar model plays as idle, walk, fly and (#4960, optional) engaged, the
+pose other people see while its person holds a product's card open, for a model whose clip names
 cannot say (a Mixamo export names every clip `mixamo.com`). On create,
-`PUT`/`PATCH` it is `{ "idle": <clip name|null>, "walk": ..., "fly": ... }`
-(any subset of those three keys; each value a clip name of 1 to 200
+`PUT`/`PATCH` it is `{ "idle": <clip name|null>, "walk": ..., "fly": ..., "engaged": ... }`
+(any subset of those four keys; each value a clip name of 1 to 200
 characters or `null`; one clip cannot be given to two roles; anything else is
-a `400`) and is returned normalised, with all three keys, as `clipRoles`; it
+a `400`) and is returned normalised, with all four keys, as `clipRoles`; it
 is `null` when nobody chose, in which case clients keep matching clips by
 name. A stored value is authoritative: a role set to `null` plays nothing. It
 is only accepted for a product in the `avatar` category (`400` otherwise).
@@ -14100,8 +14101,8 @@ template's live `model_url`:
 ```
 
 `clipRoles` (#3313, part of #3301) is the seller's own choice of which of the
-model's clips plays as idle/walk/fly, `{ "idle": <clip name|null>, "walk": ...,
-"fly": ... }`, or `null` when nobody chose and the client matches clips by name
+model's clips plays as idle/walk/fly/engaged, `{ "idle": <clip name|null>, "walk": ...,
+"fly": ..., "engaged": ... }`, or `null` when nobody chose and the client matches clips by name
 (see `clipRoles` on the catalog endpoints). It is `null` too when no avatar is
 equipped.
 

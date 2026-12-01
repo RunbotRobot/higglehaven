@@ -107,7 +107,7 @@ const uploadClipRolesEl = document.getElementById('upload-clip-roles');
 const uploadClipRolesListEl = document.getElementById('upload-clip-roles-list');
 let uploadClipNames = [];
 let uploadClipPicks = [];
-const CLIP_PICK_LABELS = { idle: 'Idle', walk: 'Walk', fly: 'Fly', none: 'Not used' };
+const CLIP_PICK_LABELS = { idle: 'Idle', walk: 'Walk', fly: 'Fly', engaged: 'Looking at a product', none: 'Not used' }; // #4960: engaged is optional
 function refreshClipRolePicker() {
   const show = uploadAvatarCategoryCheckbox.checked && uploadClipNames.length > 0;
   uploadClipRolesEl.hidden = !show;
@@ -121,7 +121,7 @@ function refreshClipRolePicker() {
     nameEl.textContent = String(name).trim() || '(unnamed)';
     const select = document.createElement('select');
     select.className = 'upload-clip-role-select';
-    for (const choice of ['idle', 'walk', 'fly', 'none']) {
+    for (const choice of ['idle', 'walk', 'fly', 'engaged', 'none']) {
       const option = document.createElement('option');
       option.value = choice;
       option.textContent = CLIP_PICK_LABELS[choice];

@@ -393,18 +393,18 @@ function optionalSkeletonSignature(value) {
 // names every clip "mixamo.com"). An object with only those three keys, each a
 // clip name or null; omitted/null as a whole means nobody chose, and clients
 // keep matching clips by name. A stored value is authoritative, so it is
-// normalised to all three keys in a fixed order (an unmentioned role is null,
+// normalised to all four keys in a fixed order (an unmentioned role is null,
 // "plays nothing"), which also makes stored values comparable as text. Only the
 // shape is checked: like skeletonSignature, the server never opens the model.
-const CLIP_ROLE_KEYS = ['idle', 'walk', 'fly'];
+const CLIP_ROLE_KEYS = ['idle', 'walk', 'fly', 'engaged']; // #4960: engaged is the optional pose for a person holding a product card open
 const MAX_CLIP_NAME_CHARS = 200;
 function optionalClipRoles(value) {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new HttpError('clipRoles must be an object with idle, walk and/or fly, or omitted', 400);
+    throw new HttpError('clipRoles must be an object with idle, walk, fly and/or engaged, or omitted', 400);
   }
   const unknownKey = Object.keys(value).find((key) => !CLIP_ROLE_KEYS.includes(key));
-  if (unknownKey) throw new HttpError(`clipRoles can only set idle, walk and fly, not "${unknownKey}"`, 400);
+  if (unknownKey) throw new HttpError(`clipRoles can only set idle, walk, fly and engaged, not "${unknownKey}"`, 400);
   const roles = {};
   for (const key of CLIP_ROLE_KEYS) {
     const name = value[key];

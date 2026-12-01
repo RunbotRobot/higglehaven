@@ -59,13 +59,13 @@ describe('clipRoles on a catalog template (#3312)', () => {
     const upload = await uploadModel('create');
     const created = await create(seller, 'ccr-create', upload, { clipRoles: { walk: 'mixamo.com' } });
     expect(created.response.status).toBe(201);
-    expect(created.body.template.clipRoles).toEqual({ idle: null, walk: 'mixamo.com', fly: null });
+    expect(created.body.template.clipRoles).toEqual({ idle: null, walk: 'mixamo.com', fly: null, engaged: null });
     // Same text whichever order the keys arrived in, so stored values compare as text.
     expect(await storedRoles('catalog_templates', 'template_id', 'ccr-create'))
-      .toBe('{"idle":null,"walk":"mixamo.com","fly":null}');
+      .toBe('{"idle":null,"walk":"mixamo.com","fly":null,"engaged":null}');
     // and the shared product behind the first listing carries it too
     expect(await storedRoles('products', 'product_id', 'ccr-create'))
-      .toBe('{"idle":null,"walk":"mixamo.com","fly":null}');
+      .toBe('{"idle":null,"walk":"mixamo.com","fly":null,"engaged":null}');
   });
 
   it('rejects anything that is not idle/walk/fly mapped to a clip name or null', async () => {
@@ -104,13 +104,13 @@ describe('PATCH /catalog/:templateId and clipRoles (#3312)', () => {
 
     const set = await patch(seller, 'ccr-patch', { clipRoles: { idle: 'Standing', walk: 'Walking' } });
     expect(set.response.status).toBe(200);
-    expect(set.body.template.clipRoles).toEqual({ idle: 'Standing', walk: 'Walking', fly: null });
+    expect(set.body.template.clipRoles).toEqual({ idle: 'Standing', walk: 'Walking', fly: null, engaged: null });
 
     const renamed = await patch(seller, 'ccr-patch', { name: 'Renamed avatar' });
-    expect(renamed.body.template.clipRoles).toEqual({ idle: 'Standing', walk: 'Walking', fly: null });
+    expect(renamed.body.template.clipRoles).toEqual({ idle: 'Standing', walk: 'Walking', fly: null, engaged: null });
 
-    const replaced = await patch(seller, 'ccr-patch', { clipRoles: { fly: 'Flying' } });
-    expect(replaced.body.template.clipRoles).toEqual({ idle: null, walk: null, fly: 'Flying' });
+    const replaced = await patch(seller, 'ccr-patch', { clipRoles: { fly: 'Flying', engaged: null } });
+    expect(replaced.body.template.clipRoles).toEqual({ idle: null, walk: null, fly: 'Flying', engaged: null });
 
     const cleared = await patch(seller, 'ccr-patch', { clipRoles: null });
     expect(cleared.response.status).toBe(200);
@@ -139,7 +139,7 @@ describe('PATCH /catalog/:templateId and clipRoles (#3312)', () => {
       modelUrl: second.modelUrl, modelSizeBytes: second.sizeBytes, clipRoles: { idle: 'New idle' },
     });
     expect(swapped.response.status).toBe(200);
-    expect(swapped.body.template.clipRoles).toEqual({ idle: 'New idle', walk: null, fly: null });
+    expect(swapped.body.template.clipRoles).toEqual({ idle: 'New idle', walk: null, fly: null, engaged: null });
   });
 
   it('drops the choice when the product stops being an avatar, instead of refusing the edit', async () => {
@@ -174,6 +174,6 @@ describe('clipRoles and shared products (#3312)', () => {
       body: JSON.stringify({ productId: 'ccr-share', priceCents: 700 }),
     }));
     expect(listed.response.status).toBe(201);
-    expect(listed.body.template.clipRoles).toEqual({ idle: null, walk: 'mixamo.com', fly: null });
+    expect(listed.body.template.clipRoles).toEqual({ idle: null, walk: 'mixamo.com', fly: null, engaged: null });
   });
 });

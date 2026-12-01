@@ -9,7 +9,9 @@
 // function decides the roles, and the shopper's own avatar, other players'
 // avatars and the upload wizard all call it, so they cannot drift apart.
 
-export const AVATAR_CLIP_NAMES = ['idle', 'walk', 'fly'];
+// #4960: 'engaged' is the optional fourth role: what an avatar does while its person holds a product's card open, shown
+// to people nearby (an avatar without one leans, as a default body does).
+export const AVATAR_CLIP_NAMES = ['idle', 'walk', 'fly', 'engaged'];
 
 // After an exact name, these whole names count for a role; after those, any
 // name that merely contains the role's word does.
@@ -17,6 +19,7 @@ const ALIASES = {
   idle: ['standing', 'breathing idle'],
   walk: ['walking', 'walk cycle'],
   fly: ['flying'],
+  engaged: ['reading', 'looking'],
 };
 
 const MAX_NAMES_SHOWN = 5;
@@ -45,7 +48,7 @@ function matchRank(normalized, role) {
 
 // #3314 (part of #3301): the seller's own choice of which clip plays as idle,
 // walk and fly, as the server hands it over with the equipped avatar:
-// { idle, walk, fly }, each a clip name or null, or null as a whole when nobody
+// { idle, walk, fly, engaged }, each a clip name or null, or null as a whole when nobody
 // chose. Anything malformed (an older server without the field, a wrong type)
 // is "nobody chose", so name matching keeps applying.
 export function normalizeClipRoles(raw) {
@@ -64,12 +67,12 @@ export function normalizeClipRoles(raw) {
 // first, if the file repeats it), and a role stored as null, or naming a clip
 // the file does not have, plays nothing; names are not consulted at all, so
 // "Not used" sticks. Without one, clips are matched by name as below.
-// Returns { idle, walk, fly }, each the index into clipNames of the clip that
+// Returns { idle, walk, fly, engaged }, each the index into clipNames of the clip that
 // plays for that role, or null. A clip serves at most one role, so "walk_idle"
 // cannot be both; better fits are settled first, ties go in idle, walk, fly
 // order and then file order.
 export function matchAvatarClips(clipNames, roles = AVATAR_CLIP_NAMES, clipRoles = null) {
-  const result = { idle: null, walk: null, fly: null };
+  const result = { idle: null, walk: null, fly: null, engaged: null };
   if (!Array.isArray(clipNames) || clipNames.length === 0) return result;
   const stored = normalizeClipRoles(clipRoles);
   if (stored) {
@@ -104,7 +107,7 @@ export function matchAvatarClips(clipNames, roles = AVATAR_CLIP_NAMES, clipRoles
   return result;
 }
 
-// clips: objects with a `name` (THREE.AnimationClip). Returns { idle, walk, fly }
+// clips: objects with a `name` (THREE.AnimationClip). Returns { idle, walk, fly, engaged }
 // holding the clip for each role, or null. clipRoles: see matchAvatarClips; pass
 // it only for the avatar's OWN clips (an applied animation's clips come from a
 // different file, whose names the stored choice knows nothing about).
@@ -152,7 +155,7 @@ export function describeNoAnimationsForAvatar(clipCount, listedAsAvatar) {
 }
 
 // #3315 (part of #3301): the upload wizard's "Which motion is this clip?"
-// picker. A pick per clip is one of idle/walk/fly/none ("Not used"). The
+// picker. A pick per clip is one of idle/walk/fly/engaged/none ("Not used"). The
 // starting picks are what the name matcher decided, so a correctly named file
 // needs no interaction; only when the seller changes something does the wizard
 // send a clipRoles at all (otherwise name matching keeps applying, and a later
@@ -182,14 +185,14 @@ export function pickClipRole(picks, clipIndex, role) {
 }
 
 // What to send as clipRoles: null while the picks are still the matcher's own,
-// otherwise { idle, walk, fly } holding a clip NAME (the form the server stores)
+// otherwise { idle, walk, fly, engaged } holding a clip NAME (the form the server stores)
 // or null per role. A clip name the server would refuse (empty, too long) or a
 // name already given to another role is left out rather than failing the whole
 // upload over it.
 export function clipRolesFromPicks(clipNames, picks) {
   const defaults = defaultClipPicks(clipNames);
   if (picks.length === defaults.length && picks.every((pick, index) => pick === defaults[index])) return null;
-  const roles = { idle: null, walk: null, fly: null };
+  const roles = { idle: null, walk: null, fly: null, engaged: null };
   const used = new Set();
   picks.forEach((role, index) => {
     if (role === 'none') return;

@@ -11,7 +11,7 @@ describe('describeAvatarClips (#2744)', () => {
     expect(describeAvatarClips(['walk', 'idle', 'dance'])).toBe(
       'Avatar animations detected: idle, walk — these play automatically if this is equipped as an avatar.',
     );
-    expect(AVATAR_CLIP_NAMES).toEqual(['idle', 'walk', 'fly']);
+    expect(AVATAR_CLIP_NAMES).toEqual(['idle', 'walk', 'fly', 'engaged']);
   });
 
   it('names the clips it found when none match, so the seller can see why', () => {
@@ -51,54 +51,54 @@ describe('describeAvatarClips (#2744)', () => {
 
 describe('matchAvatarClips (#3287)', () => {
   it('matches the plain role names, case-insensitively', () => {
-    expect(matchAvatarClips(['idle', 'walk', 'fly'])).toEqual({ idle: 0, walk: 1, fly: 2 });
-    expect(matchAvatarClips(['IDLE', 'Walk', 'FLY'])).toEqual({ idle: 0, walk: 1, fly: 2 });
+    expect(matchAvatarClips(['idle', 'walk', 'fly'])).toEqual({ idle: 0, walk: 1, fly: 2, engaged: null });
+    expect(matchAvatarClips(['IDLE', 'Walk', 'FLY'])).toEqual({ idle: 0, walk: 1, fly: 2, engaged: null });
   });
 
   it('accepts the listed aliases', () => {
-    expect(matchAvatarClips(['Standing', 'Walking', 'Flying'])).toEqual({ idle: 0, walk: 1, fly: 2 });
-    expect(matchAvatarClips(['Breathing Idle', 'Walk Cycle'])).toEqual({ idle: 0, walk: 1, fly: null });
+    expect(matchAvatarClips(['Standing', 'Walking', 'Flying'])).toEqual({ idle: 0, walk: 1, fly: 2, engaged: null });
+    expect(matchAvatarClips(['Breathing Idle', 'Walk Cycle'])).toEqual({ idle: 0, walk: 1, fly: null, engaged: null });
   });
 
   it('falls back to any name containing the role word', () => {
-    expect(matchAvatarClips(['Rig_Idle_Loop', 'Fast Walk 02', 'HoverFly'])).toEqual({ idle: 0, walk: 1, fly: 2 });
+    expect(matchAvatarClips(['Rig_Idle_Loop', 'Fast Walk 02', 'HoverFly'])).toEqual({ idle: 0, walk: 1, fly: 2, engaged: null });
   });
 
   it('prefers an exact name over an alias over a substring, wherever they sit in the file', () => {
-    expect(matchAvatarClips(['Idle_Long', 'Standing', 'Idle'])).toEqual({ idle: 2, walk: null, fly: null });
-    expect(matchAvatarClips(['Idle_Long', 'Standing'])).toEqual({ idle: 1, walk: null, fly: null });
-    expect(matchAvatarClips(['Walk_Fast', 'Walk_Slow'])).toEqual({ idle: null, walk: 0, fly: null });
+    expect(matchAvatarClips(['Idle_Long', 'Standing', 'Idle'])).toEqual({ idle: 2, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips(['Idle_Long', 'Standing'])).toEqual({ idle: 1, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips(['Walk_Fast', 'Walk_Slow'])).toEqual({ idle: null, walk: 0, fly: null, engaged: null });
   });
 
   it('matches an armature-prefixed name on the part after the last bar', () => {
-    expect(matchAvatarClips(['Armature|Walk', 'Rig|Armature|Idle'])).toEqual({ idle: 1, walk: 0, fly: null });
+    expect(matchAvatarClips(['Armature|Walk', 'Rig|Armature|Idle'])).toEqual({ idle: 1, walk: 0, fly: null, engaged: null });
     // The prefix itself never counts: an armature called "Idle_Rig" is not an idle clip.
-    expect(matchAvatarClips(['Idle_Rig|Dance'])).toEqual({ idle: null, walk: null, fly: null });
+    expect(matchAvatarClips(['Idle_Rig|Dance'])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
   });
 
   it('treats a lone mixamo.com clip as idle, but only when it is the only clip', () => {
-    expect(matchAvatarClips(['mixamo.com'])).toEqual({ idle: 0, walk: null, fly: null });
-    expect(matchAvatarClips(['Armature|mixamo.com'])).toEqual({ idle: 0, walk: null, fly: null });
-    expect(matchAvatarClips(['mixamo.com', 'mixamo.com'])).toEqual({ idle: null, walk: null, fly: null });
-    expect(matchAvatarClips(['mixamo.com', 'Walk'])).toEqual({ idle: null, walk: 1, fly: null });
+    expect(matchAvatarClips(['mixamo.com'])).toEqual({ idle: 0, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips(['Armature|mixamo.com'])).toEqual({ idle: 0, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips(['mixamo.com', 'mixamo.com'])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips(['mixamo.com', 'Walk'])).toEqual({ idle: null, walk: 1, fly: null, engaged: null });
   });
 
   it('gives a clip matching two roles to only one of them', () => {
     const only = matchAvatarClips(['walk_idle']);
     expect(Object.values(only).filter((i) => i !== null)).toEqual([0]);
     // With a better home for each role, neither steals the other's clip.
-    expect(matchAvatarClips(['walk_idle', 'Walk', 'Idle'])).toEqual({ idle: 2, walk: 1, fly: null });
+    expect(matchAvatarClips(['walk_idle', 'Walk', 'Idle'])).toEqual({ idle: 2, walk: 1, fly: null, engaged: null });
   });
 
   it('only fills the roles the caller can use', () => {
-    expect(matchAvatarClips(['Idle', 'Walk', 'Fly'], ['idle', 'walk'])).toEqual({ idle: 0, walk: 1, fly: null });
-    expect(matchAvatarClips(['mixamo.com'], ['walk'])).toEqual({ idle: null, walk: null, fly: null });
+    expect(matchAvatarClips(['Idle', 'Walk', 'Fly'], ['idle', 'walk'])).toEqual({ idle: 0, walk: 1, fly: null, engaged: null });
+    expect(matchAvatarClips(['mixamo.com'], ['walk'])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
   });
 
   it('copes with nothing to match', () => {
-    expect(matchAvatarClips([])).toEqual({ idle: null, walk: null, fly: null });
-    expect(matchAvatarClips(undefined)).toEqual({ idle: null, walk: null, fly: null });
-    expect(matchAvatarClips([undefined, null, ''])).toEqual({ idle: null, walk: null, fly: null });
+    expect(matchAvatarClips([])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips(undefined)).toEqual({ idle: null, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips([undefined, null, ''])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
   });
 });
 
@@ -113,8 +113,8 @@ describe('pickAvatarClips (#3287)', () => {
   });
 
   it('copes with no clips', () => {
-    expect(pickAvatarClips([])).toEqual({ idle: null, walk: null, fly: null });
-    expect(pickAvatarClips(undefined)).toEqual({ idle: null, walk: null, fly: null });
+    expect(pickAvatarClips([])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
+    expect(pickAvatarClips(undefined)).toEqual({ idle: null, walk: null, fly: null, engaged: null });
   });
 });
 
@@ -148,48 +148,48 @@ describe('describeNoAnimationsForAvatar (#2744)', () => {
 
 describe('a seller\'s stored clip roles (#3314)', () => {
   it('normalizes what the server sends, reading anything malformed as nobody having chosen', () => {
-    expect(normalizeClipRoles({ idle: 'Stand', walk: '', fly: 3, extra: 'x' })).toEqual({ idle: 'Stand', walk: null, fly: null });
+    expect(normalizeClipRoles({ idle: 'Stand', walk: '', fly: 3, extra: 'x' })).toEqual({ idle: 'Stand', walk: null, fly: null, engaged: null });
     for (const bad of [undefined, null, 'walk', 7, ['walk']]) expect(normalizeClipRoles(bad)).toBeNull();
   });
 
   it('plays exactly the stored clips, whatever the names say', () => {
     // The names would match idle/walk the other way round; the seller said otherwise.
-    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, { idle: 'Walk', walk: 'Idle', fly: null }))
-      .toEqual({ idle: 1, walk: 0, fly: null });
+    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, { idle: 'Walk', walk: 'Idle', fly: null, engaged: null }))
+      .toEqual({ idle: 1, walk: 0, fly: null, engaged: null });
   });
 
   it('is authoritative: a role stored as null plays nothing even when a clip is named for it', () => {
-    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, { idle: null, walk: 'Walk', fly: null }))
-      .toEqual({ idle: null, walk: 1, fly: null });
-    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, { idle: null, walk: null, fly: null }))
-      .toEqual({ idle: null, walk: null, fly: null });
+    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, { idle: null, walk: 'Walk', fly: null, engaged: null }))
+      .toEqual({ idle: null, walk: 1, fly: null, engaged: null });
+    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, { idle: null, walk: null, fly: null, engaged: null }))
+      .toEqual({ idle: null, walk: null, fly: null, engaged: null });
   });
 
   it('does not apply the lone mixamo.com rule once the seller has chosen', () => {
-    expect(matchAvatarClips(['mixamo.com'], AVATAR_CLIP_NAMES, { idle: null, walk: 'mixamo.com', fly: null }))
-      .toEqual({ idle: null, walk: 0, fly: null });
+    expect(matchAvatarClips(['mixamo.com'], AVATAR_CLIP_NAMES, { idle: null, walk: 'mixamo.com', fly: null, engaged: null }))
+      .toEqual({ idle: null, walk: 0, fly: null, engaged: null });
   });
 
   it('plays nothing for a role naming a clip the file does not have, and takes the first of a repeated name', () => {
-    expect(matchAvatarClips(['Walk'], AVATAR_CLIP_NAMES, { idle: 'Gone', walk: null, fly: null }))
-      .toEqual({ idle: null, walk: null, fly: null });
-    expect(matchAvatarClips(['mixamo.com', 'mixamo.com'], AVATAR_CLIP_NAMES, { idle: null, walk: 'mixamo.com', fly: null }))
-      .toEqual({ idle: null, walk: 0, fly: null });
+    expect(matchAvatarClips(['Walk'], AVATAR_CLIP_NAMES, { idle: 'Gone', walk: null, fly: null, engaged: null }))
+      .toEqual({ idle: null, walk: null, fly: null, engaged: null });
+    expect(matchAvatarClips(['mixamo.com', 'mixamo.com'], AVATAR_CLIP_NAMES, { idle: null, walk: 'mixamo.com', fly: null, engaged: null }))
+      .toEqual({ idle: null, walk: 0, fly: null, engaged: null });
   });
 
   it('only fills the roles the caller can use', () => {
     expect(matchAvatarClips(['A', 'B', 'C'], ['idle', 'walk'], { idle: 'A', walk: 'B', fly: 'C' }))
-      .toEqual({ idle: 0, walk: 1, fly: null });
+      .toEqual({ idle: 0, walk: 1, fly: null, engaged: null });
   });
 
   it('behaves exactly as before when nobody chose', () => {
     expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, null)).toEqual(matchAvatarClips(['Idle', 'Walk']));
-    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, 'junk')).toEqual({ idle: 0, walk: 1, fly: null });
+    expect(matchAvatarClips(['Idle', 'Walk'], AVATAR_CLIP_NAMES, 'junk')).toEqual({ idle: 0, walk: 1, fly: null, engaged: null });
   });
 
   it('pickAvatarClips returns the chosen clip objects', () => {
     const a = { name: 'mixamo.com' };
-    const picked = pickAvatarClips([a], ['idle', 'walk'], { idle: null, walk: 'mixamo.com', fly: null });
+    const picked = pickAvatarClips([a], ['idle', 'walk'], { idle: null, walk: 'mixamo.com', fly: null, engaged: null });
     expect(picked.walk).toBe(a);
     expect(picked.idle).toBeNull();
   });
@@ -216,14 +216,14 @@ describe('clip role picks (#3315)', () => {
   });
 
   it('send the chosen clip names once a pick changes, with Not used as null', () => {
-    expect(clipRolesFromPicks(['mixamo.com'], ['walk'])).toEqual({ idle: null, walk: 'mixamo.com', fly: null });
-    expect(clipRolesFromPicks(['mixamo.com'], ['none'])).toEqual({ idle: null, walk: null, fly: null });
+    expect(clipRolesFromPicks(['mixamo.com'], ['walk'])).toEqual({ idle: null, walk: 'mixamo.com', fly: null, engaged: null });
+    expect(clipRolesFromPicks(['mixamo.com'], ['none'])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
     expect(clipRolesFromPicks(['Idle', 'Walking', 'Dance'], ['idle', 'none', 'walk']))
-      .toEqual({ idle: 'Idle', walk: 'Dance', fly: null });
+      .toEqual({ idle: 'Idle', walk: 'Dance', fly: null, engaged: null });
   });
 
   it('leave out a name the server would refuse or that two roles would share', () => {
-    expect(clipRolesFromPicks(['x'.repeat(201)], ['walk'])).toEqual({ idle: null, walk: null, fly: null });
-    expect(clipRolesFromPicks(['a', 'a'], ['walk', 'fly'])).toEqual({ idle: null, walk: 'a', fly: null });
+    expect(clipRolesFromPicks(['x'.repeat(201)], ['walk'])).toEqual({ idle: null, walk: null, fly: null, engaged: null });
+    expect(clipRolesFromPicks(['a', 'a'], ['walk', 'fly'])).toEqual({ idle: null, walk: 'a', fly: null, engaged: null });
   });
 });

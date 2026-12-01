@@ -1682,8 +1682,8 @@ async function setUpOtherAvatarClips(entry, body, appliedAnimation, animationId,
     // #3287: same role matching as the shopper's own avatar and the upload wizard.
     // #3314: the seller's chosen clips name clips of the avatar's OWN file, so
     // they apply only when this body plays its own clips, not an applied animation's.
-    const picked = pickAvatarClips(animations, ['idle', 'walk'], source === 'own' ? JSON.parse(rolesKey) : null);
-    for (const state of ['idle', 'walk']) {
+    const picked = pickAvatarClips(animations, ['idle', 'walk', 'engaged'], source === 'own' ? JSON.parse(rolesKey) : null);
+    for (const state of ['idle', 'walk', 'engaged']) { // #4960: engaged is optional
       if (picked[state]) actions[state] = mixer.clipAction(picked[state]);
     }
     if (Object.keys(actions).length === 0) { mixer = null; actions = null; }
@@ -1844,7 +1844,9 @@ export function updateOtherShopAvatars(now) {
     const locomotion = idle ? (idle.moving ? 'walk' : 'idle') : locomotionStateFor(entry.fromX, entry.fromY, entry.toX, entry.toY, entry.lerpDurationMs, t);
     const dt = entry.lastFrameAt === null ? 0 : Math.min((now - entry.lastFrameAt) / 1000, 0.1); // same clamp the other per-frame dt uses
     if (entry.mixer) {
-      setShopAvatarAnimationState(entry, locomotion);
+      // #4960: a person looking at a product plays the avatar's own engaged clip when it has one.
+      const clipState = locomotion === 'idle' && entry.engaged === true && entry.actions?.engaged ? 'engaged' : locomotion;
+      setShopAvatarAnimationState(entry, clipState);
       entry.mixer.update(dt);
     }
     // #3777: a body with no clips of its own walks too, instead of gliding.
