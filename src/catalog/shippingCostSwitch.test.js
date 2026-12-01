@@ -1,12 +1,33 @@
-import { describe, expect, it } from 'vitest';
-import { shippingCostCentsFromInput, shippingCostDisplayFromSearch } from './shippingCostSwitch.js';
+import { describe, expect, it, vi } from 'vitest';
+import { shippingCostCentsFromInput } from './shippingCostSwitch.js';
 
-describe('shippingCostDisplayFromSearch (#4812)', () => {
-  it('is off unless the address names one of the two displays', () => {
-    expect(shippingCostDisplayFromSearch('')).toBeNull();
-    expect(shippingCostDisplayFromSearch('?shipcost=1')).toBeNull();
-    expect(shippingCostDisplayFromSearch('?shipcost=included')).toBe('included');
-    expect(shippingCostDisplayFromSearch('?shipcost=separate')).toBeNull(); // the separate line was not chosen (#4603)
+// #4603 (slice 5): the cost fields are drawn only while the server says a stored cost can be charged.
+describe('the shipping-cost switch reads the server, once, and fails closed', () => {
+  const load = async (fetchShippingConfig) => {
+    vi.resetModules();
+    vi.doMock('../api.js', () => ({ fetchShippingConfig }));
+    return import('./shippingCostSwitch.js');
+  };
+  it('is off before the answer is in, on when the server says yes, and tells a surface built early', async () => {
+    const mod = await load(async () => ({ costsEnabled: true }));
+    expect(mod.shippingCostFieldsOn()).toBe(false);
+    const heard = vi.fn();
+    mod.onShippingConfig(heard);
+    expect(await mod.loadShippingConfig()).toBe(true);
+    expect(mod.shippingCostFieldsOn()).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    await mod.loadShippingConfig(); // once per page
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+  it('stays off when the server says no, answers anything but a plain yes, or cannot be read', async () => {
+    for (const answer of [{ costsEnabled: false }, {}, null, { costsEnabled: 'true' }]) {
+      const mod = await load(async () => answer);
+      expect(await mod.loadShippingConfig()).toBe(false);
+      expect(mod.shippingCostFieldsOn()).toBe(false);
+    }
+    const broken = await load(async () => { throw new Error('offline'); });
+    expect(await broken.loadShippingConfig()).toBe(false);
+    expect(broken.shippingCostFieldsOn()).toBe(false);
   });
 });
 

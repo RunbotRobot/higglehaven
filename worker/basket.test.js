@@ -157,3 +157,24 @@ describe('GET /api/basket-config (#4664)', () => {
     }
   });
 });
+
+// #4603 (slice 5): the client's one question about shipping costs, from the switch the charge reads.
+describe('GET /api/shipping-config (#4603)', () => {
+  it('is public and says whether a stored shipping cost can be charged, from the one switch the purchase reads', async () => {
+    const off = await api('/shipping-config');
+    expect(off.response.status).toBe(200);
+    expect(off.body).toEqual({ costsEnabled: false });
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    try {
+      expect((await api('/shipping-config')).body).toEqual({ costsEnabled: true });
+    } finally {
+      delete env.SHIPPING_COSTS_ENABLED;
+    }
+    env.SHIPPING_COSTS_ENABLED = '1'; // anything but the exact string "true" is off
+    try {
+      expect((await api('/shipping-config')).body).toEqual({ costsEnabled: false });
+    } finally {
+      delete env.SHIPPING_COSTS_ENABLED;
+    }
+  });
+});

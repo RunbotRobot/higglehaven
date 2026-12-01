@@ -58,7 +58,7 @@ import {
 import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from './shippingRegionFields.js';
-import { shippingCostDisplay, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from './shippingCostSwitch.js';
+import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from './shippingCostSwitch.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -169,7 +169,8 @@ const uploadShippingDetailsEl = document.getElementById('upload-shipping-details
 const uploadShippingSummaryEl = document.getElementById('upload-shipping-summary');
 const uploadShippingZonesEl = document.getElementById('upload-shipping-zones');
 const uploadShippingBoxes = new Map();
-// #4812: a cost per zone, drawn only while the shipping-cost switch is on (src/catalog/shippingCostSwitch.js).
+const uploadShippingLabels = new Map();
+// #4812: a cost per zone, drawn only while the server can charge a stored cost (src/catalog/shippingCostSwitch.js).
 const uploadShippingCostInputs = new Map();
 let uploadUsRegions = null; // #4603 (slice 4)
 const uploadShippingAdditionalInputs = new Map(); // #4603: an optional lower amount for each item after the first
@@ -182,7 +183,16 @@ for (const zone of SHIPPING_ZONES) {
   box.checked = zone.id === 'us';
   box.addEventListener('change', refreshUploadShippingSummary);
   label.append(box, document.createTextNode(zone.label));
-  if (shippingCostDisplay()) {
+  uploadShippingZonesEl.appendChild(label);
+  uploadShippingBoxes.set(zone.id, box);
+  uploadShippingLabels.set(zone.id, label);
+}
+// #4603 (slice 5): the cost fields are drawn when the server says a stored cost can be charged (once per page, possibly after this
+// module ran), never before: a field nothing will charge is not offered.
+function drawUploadShippingCostFields() {
+  if (!shippingCostFieldsOn() || uploadShippingCostInputs.size > 0) return;
+  for (const zone of SHIPPING_ZONES) {
+    const label = uploadShippingLabels.get(zone.id);
     const cost = document.createElement('input');
     cost.type = 'text';
     cost.inputMode = 'decimal';
@@ -199,16 +209,18 @@ for (const zone of SHIPPING_ZONES) {
     additional.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
     label.append(additional);
     uploadShippingAdditionalInputs.set(zone.id, additional);
-  }
-  uploadShippingZonesEl.appendChild(label);
-  uploadShippingBoxes.set(zone.id, box);
-  // #4603 (slice 4): the opt-in regional amounts sit under the United States row, shown only while it is ticked.
-  if (zone.id === 'us' && shippingCostDisplay()) {
-    uploadUsRegions = buildUsRegionFields();
-    uploadShippingZonesEl.appendChild(uploadUsRegions.el);
-    box.addEventListener('change', () => uploadUsRegions.setVisible(box.checked));
+    // #4603 (slice 4): the opt-in regional amounts sit under the United States row, shown only while it is ticked.
+    if (zone.id === 'us') {
+      uploadUsRegions = buildUsRegionFields();
+      label.after(uploadUsRegions.el);
+      const box = uploadShippingBoxes.get('us');
+      uploadUsRegions.setVisible(box.checked);
+      box.addEventListener('change', () => uploadUsRegions.setVisible(box.checked));
+    }
   }
 }
+onShippingConfig(drawUploadShippingCostFields);
+loadShippingConfig().then(drawUploadShippingCostFields);
 function chosenUploadShippingZones() {
   return SHIPPING_ZONES.filter((zone) => uploadShippingBoxes.get(zone.id).checked).map((zone) => zone.id);
 }

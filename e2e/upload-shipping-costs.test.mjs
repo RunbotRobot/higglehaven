@@ -1,5 +1,5 @@
-// #4812 (part of #4394): a cost per shipping zone in the upload wizard, drawn and stored only while the shipping-cost switch
-// (`?shipcost=included`) is on. Off, the wizard has no cost field at all (covered by upload-shipping-zones.test.mjs).
+// #4812 (part of #4394): a cost per shipping zone in the upload wizard, drawn and stored only while the server says a stored cost can be
+// charged (GET /api/shipping-config, #4603 slice 5; answered here as the owner's switch being on). Off, the wizard has no cost field at all (covered by upload-shipping-zones.test.mjs).
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchPage, chooseIdentity, claimLandlet, finish, openAddProductLeaf } from './helpers.mjs';
@@ -11,7 +11,8 @@ const LABEL = 'Upload Costs Tester';
 const PRODUCT = 'Costed Crate';
 
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
-await page.goto(`${BASE_URL}/?shipcost=included`, { waitUntil: 'networkidle' });
+await page.route('**/api/shipping-config', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ costsEnabled: true }) }));
+await page.goto(BASE_URL, { waitUntil: 'networkidle' });
 await page.waitForTimeout(1500);
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
 await claimLandlet(page);

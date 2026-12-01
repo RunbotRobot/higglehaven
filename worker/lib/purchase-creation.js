@@ -390,6 +390,13 @@ export function shippingCostsEnabled(env) {
   return env?.SHIPPING_COSTS_ENABLED === 'true';
 }
 
+// GET /api/shipping-config (#4603, slice 5): public, no session. The one switch the charge reads, as a boolean, so the client draws a
+// seller's shipping-cost fields only while a stored cost can actually be charged ("a control is not drawn for a person it can only
+// refuse"). Replaces the `?shipcost=included` address the owner tried it behind.
+export function handleShippingConfig(env) {
+  return json({ costsEnabled: shippingCostsEnabled(env) });
+}
+
 export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing

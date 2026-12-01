@@ -6249,6 +6249,16 @@ nothing can pay for ("a control is not drawn for a person it can only refuse"). 
 Flipping the variable is the whole release of the basket's buttons; until then the routes above still answer, they are
 just not reached from the app.
 
+### `GET /api/shipping-config` (#4603, slice 5)
+
+Public, no session: `{ "costsEnabled": true|false }`, true only when `SHIPPING_COSTS_ENABLED` is the string `true`, the same
+switch the card purchase and the basket read before they add a stored shipping cost. The client reads it once per page and
+draws a seller's shipping-cost fields (a cost and an each-additional amount per zone, and the opt-in regional amounts under the
+United States row) only while it is true, so a seller is never offered a field nothing will charge ("a control is not drawn
+for a person it can only refuse"); until the answer is in, or when it cannot be read, nothing is drawn. It replaces the
+`?shipcost=included` address the fields were tried behind. A seller's stored costs are kept whatever it says. Turning the
+variable on is the owner's own yes.
+
 ### `GET /api/basket/quote` (#4613)
 
 What paying the basket would do, without doing it: nothing is created and no card is touched. Needs a verified session
@@ -12987,7 +12997,7 @@ or no country the shipping stays 0. With the switch on, `POST /api/basket/checko
 address that line is sent to; none for a digital good) into that line's `total_cents`, so a line's commission, transfer and
 refund read the one price; `basket_order_lines.shipping_cents` (migration 0260) and the purchase row record the part that was
 shipping. The receipt lists each line at its price and one total; there is no shipping line. Which of those figures shows as
-"shipping" to a shopper is nothing: the checkout sheet marks a price "(shipping included)" and nothing more. Switching the server
+"shipping" to a shopper is nothing: the checkout sheet marks a price "(shipping included)" and nothing more. One consequence the owner knows about (#4603): with a seller's each-additional amount an item can cost less in a basket, beside another of that seller's items, than it does bought alone; the app does not explain it unasked. Switching the server
 switch on stays the owner's call.
 
 A seller opts a product into domestic-only shipping via its own row's
