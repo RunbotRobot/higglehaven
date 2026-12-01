@@ -91,7 +91,7 @@ import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
-import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from '../catalog/shippingCostSwitch.js';
+import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
 
@@ -941,7 +941,7 @@ function renderSellerList() {
         costInput.className = 'upload-shipping-cost';
         costInput.placeholder = 'Shipping cost, $';
         costInput.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
-        zoneLabel.appendChild(costInput);
+        zoneLabel.appendChild(shippingAmountField(costInput, SHIPPING_COST_CAPTION));
         zoneCostInputs.set(zone.id, costInput);
         const additionalInput = document.createElement('input');
         additionalInput.type = 'text';
@@ -949,7 +949,7 @@ function renderSellerList() {
         additionalInput.className = 'upload-shipping-additional';
         additionalInput.placeholder = 'Each additional item, $ (optional)';
         additionalInput.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
-        zoneLabel.appendChild(additionalInput);
+        zoneLabel.appendChild(shippingAmountField(additionalInput, SHIPPING_ADDITIONAL_CAPTION));
         zoneAdditionalInputs.set(zone.id, additionalInput);
       }
       domesticOnlyPanel.appendChild(zoneLabel);
