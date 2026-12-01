@@ -225,6 +225,7 @@ describe('opting a route in is a deliberate, listed act (#4175)', () => {
     './lib/models.js', // GET models/storage only (the upload listing stays closed)
     './lib/suspended-seller-refunds.js', // #4823: GET only (the list, and what Refund open orders would do); the POST needs a full admin
     './lib/tax-education.js', // the two GET reads (#4382)
+    './lib/voice-relay-health.js', // #4955: GET only, the one dashboard line about the voice relay (nothing personal)
     './lib/world-generation.js', // the land candidate and ring GET reads (#4382)
   ];
 
@@ -244,7 +245,7 @@ describe('opting a route in is a deliberate, listed act (#4175)', () => {
       './lib/account-moderation.js': 3, './lib/admin-delete-account.js': 1, './lib/admin-landlet-search.js': 1,
       './lib/admin-users-table.js': 1, './lib/admin-video-jobs.js': 1, './lib/models.js': 1, './lib/tax-education.js': 2,
       './lib/world-generation.js': 4, './lib/admin-viewer-grant.js': 1, './lib/control-room.js': 2, './lib/counterfeit-refunds.js': 1,
-      './lib/suspended-seller-refunds.js': 2,
+      './lib/suspended-seller-refunds.js': 2, './lib/voice-relay-health.js': 1,
     };
     expect(Object.keys(COUNTS).sort()).toEqual(OPTED_IN);
     for (const path of OPTED_IN) {

@@ -12385,6 +12385,22 @@ The same rule now guards writes (#4198): `POST /api/instances`, `PUT /api/instan
 the older square check. Only items whose position, size, level, lándlet or product changed are re-checked, so an item
 already standing off the outline does not block saving something else; a lándlet with no usable polygon keeps the square.
 
+### `GET /api/admin-voice-relay` (#4955, admin or look-only admin)
+
+The one line the dashboard's first panel shows about the voice relay (the coturn server on Google Cloud that
+`GET /api/voice/ice-config` hands out as `TURN_SERVER_URL`). Returns `{ configured, state, checkedAt, lastOkAt,
+failingSince }`: `configured` is whether `TURN_SERVER_URL` is set; `state` is `answering`, `refused`, `timeout`, `error`
+or `not_configured`, or `null` before the first check; the three times are ISO strings or `null`. Nothing is personal in
+it, so a look-only admin may read it; any other caller is refused (401/403).
+
+The row (`voice_relay_health`, migration 0262, one row, nothing else kept) is written by the scheduled handler, which
+asks no more often than every fifteen minutes (it runs every ten, so in practice every other run): a TCP connection to
+the relay's host and port (coturn listens on TCP 3478 as well as UDP; `turns:` uses TLS on 5349) and a STUN binding
+request over it, with a five second limit. **What it proves:** the server is up and speaking STUN at that address.
+**What it does not:** that UDP relaying works, or that the credentials do (a Worker cannot open UDP). Each change of state
+writes one admin log row (`voice_relay_state`, no admin user: `from`, `to`), never one per check; there is no email and
+no other alert channel. With no `TURN_SERVER_URL` the check is skipped and the state is `not_configured`.
+
 ### `GET /api/admin-video-jobs`, `POST /api/admin-video-jobs/:jobId/check` (#4122, admin only)
 
 The dashboard's Video-to-3D jobs panel. The list returns the latest 50 jobs, newest first: `jobId`, `status`,

@@ -93,6 +93,7 @@ import { handleAdminUsers } from './lib/admin-users-table.js';
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
+import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
 import { handleAdminDeleteAccountPreview, handleAdminDeleteAccount } from './lib/admin-delete-account.js';
 import { handleAdminRenameAccount } from './lib/admin-rename-account.js';
@@ -555,6 +556,10 @@ export default {
     ctx.waitUntil(checkWebhookSecrets(env).catch((error) => {
       console.error('checkWebhookSecrets failed', error);
     }));
+    // #4955: ask the voice relay whether it answers (at most every fifteen minutes; one row and an admin log line on a change).
+    ctx.waitUntil(runVoiceRelayCheck(env).catch((error) => {
+      console.error('runVoiceRelayCheck failed', error);
+    }));
     // #848: without this, only a manually-triggered admin POST ever
     // reclaims unreferenced R2 uploads (most notably concept-image's own
     // guaranteed-unreferenced generated PNGs), so the shared
@@ -939,6 +944,11 @@ async function handleApi(request, env, url, ctx) {
   // #4122: the admin dashboard's Video-to-3D jobs panel (why a finished model was not kept; a free re-check).
   if (route[0] === 'admin-video-jobs') {
     return handleAdminVideoJobs(request, env, env.DB, route);
+  }
+
+  // #4955: the admin dashboard's one line about the voice relay (answering, or not answering since).
+  if (route[0] === 'admin-voice-relay' && route.length === 1) {
+    return handleAdminVoiceRelay(request, env, env.DB);
   }
 
   if (route[0] === 'credit-orbs') {
