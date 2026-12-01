@@ -130,7 +130,10 @@ const afterStatus = await taxField.locator('.settings-empty-note').first().textC
 // .test.mjs and others documented in that file's own comment.
 const unexpectedErrors = errors.filter((e) => !e.includes('Failed to load resource'));
 
-const pass = beforeStatus.includes('Not needed yet') && beforeStatus.includes('No tax paperwork on file') && formClosedByDefault &&
+// #4948: it promises only what the Account screen does (it speaks up from half the threshold), not "where you stand".
+const promisesOnlyWhatIsTrue = beforeStatus.includes('tells you when you are getting close') && !beforeStatus.includes('where you stand');
+
+const pass = beforeStatus.includes('Not needed yet') && beforeStatus.includes('No tax paperwork on file') && promisesOnlyWhatIsTrue && formClosedByDefault &&
   ssnVisibleBeforeSwitch && !foreignTaxIdVisibleBeforeSwitch &&
   !ssnVisibleAfterSwitch && foreignTaxIdVisibleAfterSwitch &&
   formStatusText.includes('available right now') && !formStatusText.includes('not configured') &&
