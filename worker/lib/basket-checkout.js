@@ -91,6 +91,7 @@ export async function handleBasketCheckout(request, env) {
   // so the charge is the quote. A digital good has no address and so no shipping; with the switch off every share is 0.
   const shares = basketShippingShares(looked.map(({ basketLine, template, address }) => ({
     sellerId: template.seller_id ?? null,
+    key: basketLine.instance_id, // #4982: breaks an exact tie so basket order never decides the split
     quantity: basketLine.quantity,
     ...shippingAmountsFor(template, address?.country ?? null, shippingCostsEnabled(env), address?.postalCode ?? null),
   })));

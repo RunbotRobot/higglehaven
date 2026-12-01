@@ -215,6 +215,18 @@ describe('splitting the rule across a seller\'s lines (#4951)', () => {
     expect(shippingSharesCents([{ quantity: 0, firstCents: 500, additionalCents: null }])).toEqual([0]);
   });
 
+  it('splits two identical products the same way whichever was added first (#4982)', () => {
+    const a = { key: 'inst-a', quantity: 1, firstCents: 500, additionalCents: 200 };
+    const b = { key: 'inst-b', quantity: 1, firstCents: 500, additionalCents: 200 };
+    const [aFirst, bSecond] = shippingSharesCents([a, b]);
+    const [bFirst, aSecond] = shippingSharesCents([b, a]);
+    expect(aFirst).toBe(aSecond); // the item with the smaller id carries the first-item amount in both orders
+    expect(bSecond).toBe(bFirst);
+    expect([aFirst, bSecond]).toEqual([500, 200]);
+    // Without a key the first line still wins, as before.
+    expect(shippingSharesCents([{ quantity: 1, firstCents: 500, additionalCents: 200 }, { quantity: 1, firstCents: 500, additionalCents: 200 }])).toEqual([500, 200]);
+  });
+
   it('never combines two sellers', () => {
     const lines = [
       { sellerId: 'a', quantity: 1, firstCents: 500, additionalCents: 150 },
