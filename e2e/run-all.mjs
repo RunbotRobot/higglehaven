@@ -74,6 +74,11 @@ const E2E_FLEET_ACCESS_KEY = 'e2e-fleet-key-not-a-secret';
 function fleetWranglerVars(testFile) {
   return FLEET_KEY_TEST_FILES.has(testFile) ? ['--var', `FLEET_ACCESS_KEY:${E2E_FLEET_ACCESS_KEY}`] : [];
 }
+// #4603: wrangler.jsonc switches shipping costs on for the live Worker (the owner's yes); the e2e files mean "off unless a file
+// answers GET /api/shipping-config as on itself" (upload-shipping-costs does), so every file starts with it off, as the unit suite does.
+function shippingWranglerVars() {
+  return ['--var', 'SHIPPING_COSTS_ENABLED:false'];
+}
 // A literal IP, not the "localhost" hostname — Node/Chromium's dual-stack
 // DNS resolution can intermittently try ::1 first (Happy Eyeballs), and a
 // request that lands there gets refused outright if wrangler dev is only
@@ -285,7 +290,7 @@ async function runOneTest(testFile) {
   }
 
   const wranglerLogFilesBefore = listWranglerLogFiles();
-  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile)], {
+  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...shippingWranglerVars()], {
     cwd: repoRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
