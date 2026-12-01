@@ -4,7 +4,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, signupBuilder, grantAdminTo } from './test-helpers.js';
-import { combinedShippingCents } from './lib/basket-quote.js';
+import { combinedShippingCents, shippingSharesCents, basketShippingShares } from './lib/basket-quote.js';
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -200,5 +200,27 @@ describe('the basket quote (#4613)', () => {
     await add(mine, id);
     expect((await quote(mine)).body.lines).toHaveLength(1);
     expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM purchases').first()).n).toBe(before);
+  });
+});
+
+describe('splitting the rule across a seller\'s lines (#4951)', () => {
+  it('gives each line a share and the shares add up to the combined amount, whatever the order', () => {
+    const lamp = { quantity: 1, firstCents: 500, additionalCents: 150 };
+    const rug = { quantity: 2, firstCents: 800, additionalCents: 200 };
+    expect(shippingSharesCents([lamp, rug])).toEqual([150, 800 + 200]); // the rug leads: its first item 800, its second 200; the lamp 150
+    expect(shippingSharesCents([rug, lamp])).toEqual([1000, 150]);
+    for (const lines of [[lamp, rug], [rug, lamp], [lamp], []]) {
+      expect(shippingSharesCents(lines).reduce((a, b) => a + b, 0)).toBe(combinedShippingCents(lines));
+    }
+    expect(shippingSharesCents([{ quantity: 0, firstCents: 500, additionalCents: null }])).toEqual([0]);
+  });
+
+  it('never combines two sellers', () => {
+    const lines = [
+      { sellerId: 'a', quantity: 1, firstCents: 500, additionalCents: 150 },
+      { sellerId: 'b', quantity: 1, firstCents: 800, additionalCents: 200 },
+      { sellerId: 'a', quantity: 1, firstCents: 300, additionalCents: 100 },
+    ];
+    expect(basketShippingShares(lines)).toEqual([500, 800, 100]);
   });
 });

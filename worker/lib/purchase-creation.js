@@ -415,7 +415,11 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // #4603's rule: the buyer pays the zone's per-item amount for the first item and, for each further one, the seller's lower
   // "each additional item" amount when one is set (otherwise the same amount again). The basket quote reads the same figures
   // through `combinedShippingCents`, so a card purchase and a one-line basket agree.
-  const shippingCents = shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity, shipping.destinationPostalCode) : 0;
+  // #4951: a basket line is given its share of its seller's one shipping amount (`fixedCents`, from basketShippingShares), so
+  // the lines of a basket add up to what the quote shows; a card purchase of one product still reads its own zone cost.
+  const shippingCents = Number.isInteger(shipping?.fixedCents) && shipping.fixedCents >= 0
+    ? shipping.fixedCents
+    : (shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity, shipping.destinationPostalCode) : 0);
   const totalCents = unitPriceCents * quantity + shippingCents;
   // #521: priceCents and quantity are each capped individually (above, and
   // at template-creation time), but neither cap bounds their product — a

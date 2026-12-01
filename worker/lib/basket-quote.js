@@ -17,7 +17,9 @@ const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 // switch off, or no country given, every amount is zero and the rule below runs on zeros exactly as before. The seller's
 // "each additional item" amount for the zone (#4603), when one is set, is read here too and nowhere else.
 export function shippingAmountsFor(template, destinationCountry = null, enabled = false, destinationPostalCode = null) {
-  const live = enabled && destinationCountry;
+  // #4951: a digital good, avatar or animation is never sent anywhere, so it has no shipping even when a seller stored
+  // zone costs on it before ticking the digital disclaimer; checkout gives it no address, so the quote must not either.
+  const live = enabled && destinationCountry && requiresShippingAddress(template);
   return {
     firstCents: live ? shippingCostCentsOf(template, destinationCountry, destinationPostalCode) : 0,
     additionalCents: live ? shippingAdditionalCostCentsOf(template, destinationCountry, destinationPostalCode) : null,
@@ -30,18 +32,50 @@ export function shippingAmountsFor(template, destinationCountry = null, enabled 
 // changes the price. `lines` are { quantity, firstCents, additionalCents } for ONE seller; a quantity of 3 is three
 // items. Nothing is netted across sellers: the caller groups by seller first.
 export function combinedShippingCents(lines) {
-  const items = lines.filter((l) => l.quantity > 0);
-  if (!items.length) return 0;
+  return shippingSharesCents(lines).reduce((sum, cents) => sum + cents, 0);
+}
+
+// #4951: the same rule split per line, so a basket's lines add up to the seller's one amount: the line with the
+// largest per-item amount carries the first item (its first amount, then its own additional items), every other line
+// carries its additional amount for each of its items. The quote and the checkout both read this one function, so what
+// is shown and what is charged cannot differ. Returns one amount per input line, in the same order (0 for a line with
+// no items). Like the rule above, for ONE seller.
+export function shippingSharesCents(lines) {
+  const shares = lines.map(() => 0);
+  const indexes = lines.map((l, i) => (l.quantity > 0 ? i : -1)).filter((i) => i >= 0);
+  if (!indexes.length) return shares;
   const additionalOf = (l) => (Number.isInteger(l.additionalCents) ? l.additionalCents : l.firstCents);
   // The line whose per-item amount is largest supplies the first item; ties go to the cheaper additional amount so
   // the result does not depend on the order of `lines` either.
-  let lead = items[0];
-  for (const l of items) {
-    if (l.firstCents > lead.firstCents || (l.firstCents === lead.firstCents && additionalOf(l) < additionalOf(lead))) lead = l;
+  let lead = indexes[0];
+  for (const i of indexes) {
+    const l = lines[i];
+    if (l.firstCents > lines[lead].firstCents || (l.firstCents === lines[lead].firstCents && additionalOf(l) < additionalOf(lines[lead]))) lead = i;
   }
-  let total = lead.firstCents;
-  for (const l of items) total += additionalOf(l) * (l === lead ? l.quantity - 1 : l.quantity);
-  return total;
+  for (const i of indexes) {
+    const l = lines[i];
+    shares[i] = i === lead ? l.firstCents + additionalOf(l) * (l.quantity - 1) : additionalOf(l) * l.quantity;
+  }
+  return shares;
+}
+
+// #4951: the shipping each line of a basket is charged, from the per-line inputs of `shippingAmountsFor`
+// (`{ sellerId, quantity, firstCents, additionalCents }`): grouped by seller (nothing is netted across sellers), then split
+// by `shippingSharesCents`. One amount per input line, in order. The checkout calls this for the lines it charges and the
+// quote calls it for the lines it shows, so the two are the same figure by construction.
+export function basketShippingShares(lines) {
+  const shares = lines.map(() => 0);
+  const bySeller = new Map();
+  lines.forEach((l, i) => {
+    const key = l.sellerId ?? '';
+    if (!bySeller.has(key)) bySeller.set(key, []);
+    bySeller.get(key).push(i);
+  });
+  for (const indexes of bySeller.values()) {
+    const part = shippingSharesCents(indexes.map((i) => lines[i]));
+    indexes.forEach((i, n) => { shares[i] = part[n]; });
+  }
+  return shares;
 }
 
 // What a refusal from the shared purchase checks means for one line of a basket.
@@ -62,52 +96,65 @@ function statusFor(error) {
 export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map(), destinationCountry = null, destinationPostalCode = null) {
   const db = env.DB;
   const shippingOn = shippingCostsEnabled(env);
-  const priced = [];
+  // First every line is judged on its own (the shared function), then shipping is split across each seller's lines
+  // (#4951), then each line is priced with its share, so the lines add up to the seller's one amount and the commission
+  // is on the full amount charged, shipping included, exactly as the checkout takes it.
+  const resolved = [];
   for (const line of lines) {
     const base = { instanceId: line.instance_id, quantity: line.quantity };
     try {
       const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, line.instance_id);
-      // #4603: the commission is on the full amount charged, shipping included, exactly as the purchase takes it.
-      const amounts = computePurchaseAmounts(template, { quantity: line.quantity }, null, { destinationCountry, destinationPostalCode, enabled: shippingOn && !!destinationCountry });
       const expected = expectedUnitPriceCents.get(line.instance_id);
-      const common = {
-        ...base,
-        productName: template.name,
-        sellerId: template.seller_id ?? null,
-        unitPriceCents: template.price_cents,
-        lineTotalCents: amounts.totalCents - amounts.shippingCents, // the goods; the shipping is the seller's `shippingCents` below
-        commissionCents: amounts.commissionCents,
-        paysWithCard,
-        requiresShippingAddress: requiresShippingAddress(template),
-      };
-      if (Number.isInteger(expected) && expected !== template.price_cents) {
-        priced.push({ ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
-      } else {
-        priced.push({ ...common, status: 'ok', shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
-      }
+      const changed = Number.isInteger(expected) && expected !== template.price_cents;
+      resolved.push({ base, template, paysWithCard, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
-      priced.push({ ...base, status: statusFor(error), code: error.code, message: error.message });
+      resolved.push({ base, error });
     }
   }
+  // A line that can be bought shares its seller's amount with that seller's other buyable lines; one that cannot is
+  // priced on its own for display (it counts toward no total).
+  const buyable = resolved.filter((r) => !r.error && !r.changed);
+  const buyableShares = basketShippingShares(buyable.map((r) => ({ sellerId: r.template.seller_id ?? null, quantity: r.base.quantity, ...r.shipping })));
+  buyable.forEach((r, i) => { r.shippingCents = buyableShares[i]; });
+  for (const r of resolved) {
+    if (!r.error && r.changed) r.shippingCents = shippingSharesCents([{ quantity: r.base.quantity, ...r.shipping }])[0];
+  }
+  const priced = resolved.map((r) => {
+    if (r.error) return { ...r.base, status: statusFor(r.error), code: r.error.code, message: r.error.message, shipping: null };
+    const amounts = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents });
+    const common = {
+      ...r.base,
+      productName: r.template.name,
+      sellerId: r.template.seller_id ?? null,
+      unitPriceCents: r.template.price_cents,
+      lineTotalCents: amounts.totalCents - amounts.shippingCents, // the goods; the shipping is the seller's `shippingCents` below
+      commissionCents: amounts.commissionCents, // #4603: on the full amount charged, shipping included, as the purchase takes it
+      paysWithCard: r.paysWithCard,
+      requiresShippingAddress: requiresShippingAddress(r.template),
+    };
+    return r.changed
+      ? { ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: r.expected, shippingCentsOfLine: r.shippingCents }
+      : { ...common, status: 'ok', shippingCentsOfLine: r.shippingCents };
+  });
 
   // Only lines that can be bought count toward the totals; a line that cannot is still listed, with its status.
   const bySeller = new Map();
   for (const line of priced) {
     if (line.status !== 'ok') continue;
     const key = line.sellerId ?? '';
-    if (!bySeller.has(key)) bySeller.set(key, { sellerId: line.sellerId, goodsCents: 0, commissionCents: 0, lineCount: 0, shippingInputs: [] });
+    if (!bySeller.has(key)) bySeller.set(key, { sellerId: line.sellerId, goodsCents: 0, commissionCents: 0, lineCount: 0, shippingCents: 0 });
     const group = bySeller.get(key);
     group.goodsCents += line.lineTotalCents;
     group.commissionCents += line.commissionCents;
     group.lineCount += 1;
-    group.shippingInputs.push({ quantity: line.quantity, firstCents: line.shipping.firstCents, additionalCents: line.shipping.additionalCents });
+    group.shippingCents += line.shippingCentsOfLine;
   }
-  const sellers = [...bySeller.values()].map(({ shippingInputs, ...group }) => ({ ...group, shippingCents: combinedShippingCents(shippingInputs) }));
+  const sellers = [...bySeller.values()];
   const goodsCents = sellers.reduce((sum, s) => sum + s.goodsCents, 0);
   const shippingCents = sellers.reduce((sum, s) => sum + s.shippingCents, 0);
   return {
-    lines: priced.map(({ shipping, ...line }) => line),
+    lines: priced.map(({ shipping, shippingCentsOfLine, ...line }) => line),
     sellers,
     totals: { goodsCents, shippingCents, totalCents: goodsCents + shippingCents },
     // Every line can be bought and there is something to buy; paying (#4614) refuses anything less.
