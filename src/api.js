@@ -482,8 +482,12 @@ export async function fetchBasket() {
 }
 
 // #4666: the server's quote of the basket (#4613). `expected` is [[instanceId, unitPriceCents], ...] of prices the person saw.
-export async function fetchBasketQuote(expected = []) {
-  const query = expected.map(([id, cents]) => `expected=${encodeURIComponent(`${id}:${cents}`)}`).join('&');
+// #4970: `priceForMe` (asked only while shipping costs are on) has the server price the basket for the buyer's own saved address, so the
+// total is the one price the payment sheet carries; it answers `shippingIncluded` or `needsDestination`, never the address.
+export async function fetchBasketQuote(expected = [], { priceForMe = false } = {}) {
+  const parts = expected.map(([id, cents]) => `expected=${encodeURIComponent(`${id}:${cents}`)}`);
+  if (priceForMe) parts.push('priceForMe=1');
+  const query = parts.join('&');
   return requestJson(`/basket/quote${query ? `?${query}` : ''}`);
 }
 

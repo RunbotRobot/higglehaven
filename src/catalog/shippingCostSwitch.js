@@ -26,7 +26,9 @@ export function loadShippingConfig() {
         if (enabled) for (const listener of listeners) listener();
         return enabled;
       })
-      .catch(() => false);
+      // #4970: a failed read is not remembered: the next ask tries again, so one dropped request does not leave the switch off for the rest of
+      // the page (an answer, yes or no, is kept, so with the answer in hand nothing is asked twice).
+      .catch(() => { loading = null; return false; });
   }
   return loading;
 }

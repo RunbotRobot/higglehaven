@@ -6299,6 +6299,18 @@ Totals, `sellers` and commission cover only the `ok` lines; `payable` is true wh
 `ok`. Commission is the single purchase's own math (`computePurchaseAmounts`), per line, so a basket is the sum of the
 purchases it replaces.
 
+`?priceForMe=1` (#4970, part of #4603; the Basket leaf asks this way, and only while shipping costs are switched on): with
+`SHIPPING_COSTS_ENABLED` on, the quote is priced for the signed-in buyer's own saved address, the one the address step of a
+basket starts on (the default, else the first saved one: the same shared choice as the product card's price, #4958), so
+`totals.totalCents` is the one price, shipping included, that the payment sheet and the order carry for that address (the
+same `basketShippingShares` and `computePurchaseAmounts` the checkout runs). The answer adds two booleans: `shippingIncluded`
+(shipping is part of the figures) and `needsDestination` (something in the basket is shipped and there is no usable
+destination: the buyer has no saved address, or a shipped line is not sent to the one the address step starts on, which the
+checkout would refuse; the figures are then not a final amount, and the leaf draws no Total and Pay names no amount).
+It never carries the address or any field of it, and only the signed-in buyer's own addresses are read. A `country=` in
+the query (the older way to ask for a destination) still wins over the saved address. With the switch off, or without
+`priceForMe`, the answer is exactly what it was and carries neither boolean.
+
 **Shipping** is per seller, never netted across sellers: each item pays its per-item amount, except that every item after
 the first pays its "each additional item" amount when the seller set one; the first item is the one with the largest
 per-item amount, so the order things were added never changes the price (`combinedShippingCents`, with the three worked

@@ -31,6 +31,36 @@ describe('the shipping-cost switch reads the server, once, and fails closed', ()
   });
 });
 
+// #4970: one dropped request must not leave the switch off for the rest of the page, and an answer in hand is never asked for twice.
+describe('a failed read of the switch is retried, an answer is kept', () => {
+  const load = async (fetchShippingConfig) => {
+    vi.resetModules();
+    vi.doMock('../api.js', () => ({ fetchShippingConfig }));
+    return import('./shippingCostSwitch.js');
+  };
+  it('asks again after a failure and then keeps the answer', async () => {
+    const ask = vi.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ costsEnabled: true });
+    const mod = await load(ask);
+    expect(await mod.loadShippingConfig()).toBe(false); // the failed read fails closed
+    expect(mod.shippingCostFieldsOn()).toBe(false);
+    expect(await mod.loadShippingConfig()).toBe(true); // the next ask tries again
+    expect(mod.shippingCostFieldsOn()).toBe(true);
+    expect(await mod.loadShippingConfig()).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(2); // the answer is kept: no third request
+  });
+  it('with the switch off (a plain no), or an answer already in, asks exactly once however often it is asked', async () => {
+    for (const answer of [{ costsEnabled: false }, { costsEnabled: true }]) {
+      const ask = vi.fn().mockResolvedValue(answer);
+      const mod = await load(ask);
+      await Promise.all([mod.loadShippingConfig(), mod.loadShippingConfig()]);
+      await mod.loadShippingConfig();
+      expect(ask).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
 describe('shippingCostCentsFromInput', () => {
   it('reads dollars as whole cents, empty as zero, and refuses what is not an amount', () => {
     expect(shippingCostCentsFromInput('12.50')).toBe(1250);

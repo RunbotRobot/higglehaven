@@ -9,13 +9,15 @@ import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFr
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
-import { statusSentence, quoteLinesByInstance, expectedPrices } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
 import { runBasketCheckoutFlow } from './productCheckout.js';
 import { showNotice } from '../ui/noticeModal.js';
 import { refreshOwnedAfterPurchase } from './productCard.js';
+import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4970
+import { onSavedAddressesChange } from './addressChange.js'; // #4970
 
 function button(label, ariaLabel, onClick, action) {
   const btn = document.createElement('button');
@@ -84,7 +86,7 @@ function deliveryLinksText(links) {
 function payControl(quote, repaint) {
   const wrap = document.createElement('div');
   wrap.className = 'basket-pay';
-  const payLabel = quote.payable ? `Pay ${formatPriceCents(quote.totals.totalCents)}` : 'Pay';
+  const payLabel = basketPriceView(quote, formatPriceCents).pay;
   const pay = button(payLabel, `${payLabel} for your basket`, () => run(), 'pay');
   pay.classList.add('basket-pay-button');
   pay.disabled = !quote.payable;
@@ -177,7 +179,8 @@ export function openBasketLeaf() {
       return;
     }
     try {
-      quote = await fetchBasketQuote(expectedPrices(lastQuote, accepted));
+      // #4970: with shipping costs on, the server prices the basket for the buyer's saved address (the one price, shipping included).
+      quote = await fetchBasketQuote(expectedPrices(lastQuote, accepted), { priceForMe: await loadShippingConfig() });
       lastQuote = quote;
     } catch (err) {
       quoteError = err.message || "Couldn't price your basket.";
@@ -207,10 +210,11 @@ export function openBasketLeaf() {
     } else if (quote?.totals) {
       // #4710: nothing buyable is not a free basket. A zero total is not drawn, and Pay names an amount only when the
       // whole basket can be paid (a payable subset cannot be paid on its own).
-      if (quote.payable || quote.totals.totalCents > 0) {
+      const view = basketPriceView(quote, formatPriceCents);
+      if (view.total) {
         const total = document.createElement('p');
         total.className = 'orders-note basket-total';
-        total.textContent = `Total ${formatPriceCents(quote.totals.totalCents)}`;
+        total.textContent = view.total;
         list.append(total);
       }
       list.append(payControl(quote, (focusOn) => paint(body, focusOn)));
@@ -218,6 +222,9 @@ export function openBasketLeaf() {
     body.replaceChildren(list);
     restoreFocus(body, focusOn);
   }
+  // #4970: the buyer's saved addresses changed, so which address the address step starts on (and so the price) may be another one: ask again.
+  let stopListening = () => {};
+  let openBody = null;
   openLeaf({
     id: 'basket',
     title: 'Basket',
@@ -226,9 +233,18 @@ export function openBasketLeaf() {
       loading.className = 'orders-note';
       loading.textContent = 'Loading your basket…';
       body.replaceChildren(loading);
+      openBody = body;
+      stopListening();
+      stopListening = onSavedAddressesChange(() => {
+        if (!openBody) return;
+        // Keep a keyboard person's place across the redraw, like every other repaint here (#4750): the control that holds focus.
+        const active = document.activeElement;
+        const action = openBody.contains(active) ? active.dataset?.action : null;
+        paint(openBody, action ? { instanceId: active.closest('.basket-row')?.dataset.instanceId, action } : undefined);
+      });
       paint(body);
     },
-    onClose: () => { token += 1; },
+    onClose: () => { token += 1; openBody = null; stopListening(); },
   });
 }
 

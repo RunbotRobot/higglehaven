@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView } from './basketQuote.js';
 
 // #4666
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -48,5 +48,31 @@ describe('quote lookups', () => {
     expect(sellerTotals(quote, 's1').goodsCents).toBe(500);
     expect(sellerTotals(quote, 's2')).toBeNull();
     expect(sellerTotals(null, 's1')).toBeNull();
+  });
+});
+
+// #4970: what the leaf says about the price. Shipping is inside the price (owner, 2026-11-30): with a saved address the Total is the
+// one price the sheet carries, marked like the sheet; with something shipped and no address there is no final amount to state.
+describe('basketPriceView', () => {
+  const quote = (over = {}) => ({ payable: true, totals: { goodsCents: 9000, shippingCents: 0, totalCents: 9000 }, ...over });
+
+  it('reads exactly as before without the server\'s two flags (the switch is off, or nothing was asked)', () => {
+    expect(basketPriceView(quote(), money)).toEqual({ total: 'Total $90.00', pay: 'Pay $90.00' });
+    expect(basketPriceView(quote({ payable: false }), money)).toEqual({ total: 'Total $90.00', pay: 'Pay' });
+    expect(basketPriceView(quote({ payable: false, totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }), money)).toEqual({ total: null, pay: 'Pay' });
+    expect(basketPriceView(null, money)).toEqual({ total: null, pay: 'Pay' });
+  });
+
+  it('with a saved address, the Total and Pay are the one price and the Total says shipping is in it', () => {
+    const priced = quote({ shippingIncluded: true, needsDestination: false, totals: { goodsCents: 9000, shippingCents: 2050, totalCents: 11050 } });
+    expect(basketPriceView(priced, money)).toEqual({ total: 'Total $110.50 (shipping included)', pay: 'Pay $110.50' });
+  });
+
+  it('is not marked when shipping adds nothing (a free zone, a digital good)', () => {
+    expect(basketPriceView(quote({ shippingIncluded: false, needsDestination: false }), money)).toEqual({ total: 'Total $90.00', pay: 'Pay $90.00' });
+  });
+
+  it('draws no Total and no amount on Pay when something is shipped and there is no address, so no price grows at the sheet', () => {
+    expect(basketPriceView(quote({ needsDestination: true, shippingIncluded: false }), money)).toEqual({ total: null, pay: 'Pay' });
   });
 });
