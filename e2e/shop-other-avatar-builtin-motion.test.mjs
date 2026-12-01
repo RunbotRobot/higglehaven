@@ -79,6 +79,8 @@ await page.route('**/api/presence*', async (route) => {
     { builderId: 'fake-default-still', x: 8, y: 8, z: 0, heading: 0, equippedAvatar: null, equippedAnimation: null },
     { builderId: 'fake-clipless-walker', x: swing, y: -4, z: 0, heading: 0, equippedAvatar: CLIPLESS, equippedAnimation: null },
     { builderId: 'fake-clipless-still', x: 8, y: -8, z: 0, heading: 0, equippedAvatar: CLIPLESS, equippedAnimation: null },
+    // #4960: a person wearing a clip-less custom body who has a product card open leans toward it.
+    { builderId: 'fake-clipless-engaged', x: 8, y: -12, z: 0, heading: 0, engaged: true, equippedAvatar: CLIPLESS, equippedAnimation: null },
     { builderId: 'fake-clipped-walker', x: swing, y: 10, z: 0, heading: 0, equippedAvatar: CLIPPED, equippedAnimation: null },
     { builderId: 'fake-far-walker', x: swing + 100, y: 4, z: 0, heading: 0, equippedAvatar: null, equippedAnimation: null },
   ];
@@ -94,6 +96,7 @@ const ready = await waitFor(() => {
     && byId['fake-far-walker']?.motionKind === 'limbs'
     && byId['fake-clipless-walker']?.motionKind === 'rigid' && byId['fake-clipless-walker']?.bodyTemplateId === 'tpl-clipless-avatar'
     && byId['fake-clipless-still']?.motionKind === 'rigid'
+    && byId['fake-clipless-engaged']?.motionKind === 'rigid'
     && byId['fake-clipped-walker']?.animationSource === 'own';
 });
 console.log('every fake builder is drawn with the expected body (should be true):', ready);
@@ -109,12 +112,13 @@ const samples = await page.evaluate(async () => {
       const id = ids[i];
       const m = pose.motion;
       if (!m) return;
-      const o = out[id] ?? (out[id] = { kind: m.kind, maxLeg: 0, maxArm: 0, maxLean: 0, maxBob: 0, maxSway: 0, applied: false });
+      const o = out[id] ?? (out[id] = { kind: m.kind, maxLeg: 0, maxArm: 0, maxLean: 0, maxBob: 0, maxSway: 0, applied: false, minLeanSigned: 0 });
       if (m.kind === 'limbs') {
         o.maxLeg = Math.max(o.maxLeg, Math.abs(m.legL));
         o.maxArm = Math.max(o.maxArm, Math.abs(m.armL));
       } else {
         o.maxLean = Math.max(o.maxLean, Math.abs(m.leanRad));
+        o.minLeanSigned = Math.min(o.minLeanSigned, m.leanRad);
         o.maxBob = Math.max(o.maxBob, Math.abs(m.bobM));
         o.maxSway = Math.max(o.maxSway, Math.abs(m.swayRad));
         o.applied = o.applied || m.applied;
@@ -130,6 +134,7 @@ const defaultWalker = samples['fake-default-walker'];
 const defaultStill = samples['fake-default-still'];
 const clipless = samples['fake-clipless-walker'];
 const cliplessStill = samples['fake-clipless-still'];
+const cliplessEngaged = samples['fake-clipless-engaged'];
 const clipped = samples['fake-clipped-walker'];
 const far = samples['fake-far-walker'];
 
@@ -137,19 +142,22 @@ const defaultWalkerSwings = defaultWalker?.maxLeg > 0.15 && defaultWalker?.maxAr
 const defaultStillIsStill = defaultStill?.maxLeg < 0.01 && defaultStill?.maxArm < 0.01;
 const cliplessWalks = clipless?.maxLean > 0.03 && clipless?.maxBob > 0.004 && clipless?.maxSway > 0.005 && clipless?.applied === true;
 const cliplessStillBreathes = cliplessStill?.maxLean < 0.005 && cliplessStill?.maxBob < 0.03;
+// Forward is negative about +X; the standing breath is under 0.005 rad, the engaged lean is about 0.1.
+const cliplessEngagedLeans = cliplessEngaged?.minLeanSigned < -0.05 && cliplessEngaged?.maxLean < 0.2;
 const clippedGetsNothing = clipped?.maxLean === 0 && clipped?.maxBob < 0.0001 && clipped?.applied === false;
 const farKeepsItsPose = far?.maxLeg < 0.0001;
 console.log('a default body swings its limbs while walking (should be true):', defaultWalkerSwings);
 console.log('a default body stands still (should be true):', defaultStillIsStill);
 console.log('a clip-less custom body leans, bobs and sways while walking (should be true):', cliplessWalks);
 console.log('a clip-less custom body standing only breathes (should be true):', cliplessStillBreathes);
+console.log('a clip-less custom body whose person has a card open leans forward (should be true):', cliplessEngagedLeans);
 console.log('a custom body with its own clips gets no built-in motion (should be true):', clippedGetsNothing);
 console.log('an avatar beyond the cutoff is left alone (should be true):', farKeepsItsPose);
 
 await page.unrouteAll({ behavior: 'ignoreErrors' });
 
 const pass = landletCreated.status === 201 && ready
-  && defaultWalkerSwings && defaultStillIsStill && cliplessWalks && cliplessStillBreathes && clippedGetsNothing && farKeepsItsPose
+  && defaultWalkerSwings && defaultStillIsStill && cliplessWalks && cliplessStillBreathes && cliplessEngagedLeans && clippedGetsNothing && farKeepsItsPose
   && session.errors.length === 0;
 await finish(session.browser, {
   pass,

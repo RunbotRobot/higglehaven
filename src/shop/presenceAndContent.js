@@ -1508,7 +1508,7 @@ function placeOtherAvatarBody(entry, body, templateId, defaultAvatar = null) {
   entry.group.add(body);
   entry.body = body;
   entry.bodyTemplateId = templateId;
-  entry.motion = templateId === null ? defaultOtherAvatarMotion(defaultAvatar, entry.idleSeedKey) : customOtherAvatarMotion(body);
+  entry.motion = templateId === null ? defaultOtherAvatarMotion(defaultAvatar, entry.idleSeedKey) : customOtherAvatarMotion(body, entry.idleSeedKey);
 }
 
 // #3777: what another person's avatar does with its body on your screen,
@@ -1522,11 +1522,12 @@ function defaultOtherAvatarMotion(defaultAvatar, seedKey) {
   return { kind: 'limbs', limbs: defaultAvatar, state: createOtherLimbMotion(), idle: createOtherIdleMotion(idleSeedFor(seedKey)) };
 }
 
-function customOtherAvatarMotion(body) {
+function customOtherAvatarMotion(body, seedKey) {
   const target = body.children[0]; // the wrapper loadOtherAvatarCustomBody put the model in, centred at half its height
   if (!target) return null;
   const baseZ = target.position.z;
-  return { kind: 'rigid', target, baseZ, scaleM: baseZ * 2, state: createBuiltinMotion(), applied: false };
+  // #4960: the engaged pose's blend (a card held open) eases on this, as for a default body; only its lean is used here.
+  return { kind: 'rigid', target, baseZ, scaleM: baseZ * 2, state: createBuiltinMotion(), applied: false, idle: createOtherIdleMotion(idleSeedFor(seedKey)) };
 }
 
 // One frame of that motion for one avatar. Allocates nothing. `state` is the
@@ -1574,8 +1575,16 @@ function stepOtherAvatarMotion(entry, dt, state) {
     }
   } else {
     const pose = stepBuiltinMotion(motion.state, dt, walking ? 'walk' : 'idle', walking ? OTHER_AVATAR_WALK_MAGNITUDE : 0, motion.scaleM);
+    // #4960: a person holding a product card open leans toward it on a custom body too (the head's bow needs a rig, so
+    // it stays a default-body detail; a body with clips of its own is left to them, above). Nothing runs for anyone else.
+    const engagedPose = entry.engaged === true && !walking;
+    let engagedLeanRad = 0;
+    if (motion.idle && otherIdleActive(motion.idle, false, engagedPose)) {
+      stepOtherIdleMotion(motion.idle, dt, false, engagedPose);
+      engagedLeanRad = motion.idle.leanRad;
+    }
     motion.target.position.z = motion.baseZ + pose.bobM;
-    motion.target.rotation.x = pose.leanRad;
+    motion.target.rotation.x = pose.leanRad - engagedLeanRad; // forward is negative about +X, as for the default body
     motion.target.rotation.y = pose.swayRad;
     motion.applied = true;
   }
