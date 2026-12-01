@@ -39,3 +39,20 @@ export function expectedPrices(quote, accepted = new Map()) {
 export function sellerTotals(quote, sellerId) {
   return (quote?.sellers || []).find((seller) => (seller.sellerId ?? '') === (sellerId ?? '')) || null;
 }
+
+// #4970 (part of #4603): what the leaf says about the price. The owner decided that shipping is inside the price, so with a saved
+// address the Total is the one price the payment sheet will carry, marked the same way the sheet marks it ("(shipping included)").
+// With something shipped and no address to price it for, the quote is the goods alone and not a final amount: the leaf draws no
+// Total and Pay names no amount (as for a basket with nothing buyable, #4710) rather than showing a price that grows at the sheet.
+// Without the server's two flags (the switch is off) the figures read exactly as before. `money` formats cents.
+export function basketPriceView(quote, money) {
+  const totals = quote?.totals;
+  if (!totals) return { total: null, pay: 'Pay' };
+  const open = quote.needsDestination === true;
+  const marked = quote.shippingIncluded === true && totals.shippingCents > 0;
+  const showTotal = !open && (quote.payable || totals.totalCents > 0);
+  return {
+    total: showTotal ? `Total ${money(totals.totalCents)}${marked ? ' (shipping included)' : ''}` : null,
+    pay: quote.payable && !open ? `Pay ${money(totals.totalCents)}` : 'Pay',
+  };
+}

@@ -2,7 +2,7 @@
 // the whole basket, one purchase per line, one Transfer per seller, nothing recorded twice, nothing charged when a line
 // cannot be bought, and the whole route off unless BASKET_CHECKOUT_ENABLED is set.
 import { applyD1Migrations, env } from 'cloudflare:test';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { SELF } from 'cloudflare:test';
@@ -466,5 +466,98 @@ describe('what a basket charges is what its quote shows (#4951)', () => {
       expect(started.body.totalCents).toBe(2000);
       expect(started.body.shippingCents).toBe(0);
     } finally { stripe.restore(); }
+  });
+});
+
+// #4970 (part of #4603): the Basket leaf asks for `?priceForMe=1`, and with shipping costs on the quote is priced for the buyer's own
+// saved address (the one the address step starts on), so Total and Pay are the one price the sheet and the order carry. The example is
+// the walk's: a lamp x3 from one seller ($20 each, $4 per item in the East, $5 in the West) and a vase x2 from another ($15 each, $6 then
+// $2.50): East $110.50, West $113.50, nothing netted across sellers.
+describe('the basket quote for the buyer, shipping included (#4970)', () => {
+  const lamp = { seller: 0, priceCents: 2000, quantity: 3, metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 400 }, shippingUsRegionCosts: { east: 400, west: 500 } } };
+  const vase = { seller: 1, priceCents: 1500, quantity: 2, metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 600 }, shippingZoneAdditionalCosts: { us: 250 } } };
+  const HOME = (postalCode, extra = {}) => ({ recipientName: 'Sam Rivera', line1: '12 Pine Street', line2: '', city: 'Somewhere', region: 'NY', postalCode, country: 'US', phone: '', ...extra });
+  const saveAddress = async (buyer, address) => expect((await api('/addresses', buyer.session({ method: 'POST', body: JSON.stringify(address) }))).response.status).toBe(201);
+  const forMe = (buyer, query = '') => api(`/basket/quote?priceForMe=1${query}`, buyer.session());
+  let stripe;
+  beforeEach(() => { stripe = mockStripe(); }); // a line is a card payment only with Stripe configured, as the checkout tests above have it
+  afterEach(() => { delete env.SHIPPING_COSTS_ENABLED; stripe.restore(); });
+
+  it('quotes the East and the West address at the figures the checkout charges, nothing netted across sellers, and says shipping is included', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const east = await shippingWorld('pfm-east', [lamp, vase]);
+    await saveAddress(east.buyer, HOME('10001'));
+    const west = await shippingWorld('pfm-west', [lamp, vase]);
+    await saveAddress(west.buyer, HOME('94103', { region: 'CA' }));
+    {
+      const quotedEast = (await forMe(east.buyer)).body;
+      expect(quotedEast).toMatchObject({ shippingIncluded: true, needsDestination: false });
+      expect(quotedEast.totals).toEqual({ goodsCents: 9000, shippingCents: 2050, totalCents: 11050 }); // lamp 3 x 400 = 1200; vase 600 + 250 = 850
+      const quotedWest = (await forMe(west.buyer)).body;
+      expect(quotedWest.totals).toEqual({ goodsCents: 9000, shippingCents: 2350, totalCents: 11350 }); // lamp 3 x 500 = 1500; vase 850
+      // What the checkout charges for the same basket at the same address is the quote's total.
+      const eastAddress = { name: 'Sam Rivera', line1: '12 Pine Street', line2: '', city: 'Somewhere', region: 'NY', postalCode: '10001', country: 'US' };
+      const startedEast = await checkout(east.buyer, { shippingAddress: eastAddress });
+      expect(startedEast.response.status, JSON.stringify(startedEast.body)).toBe(200);
+      expect(startedEast.body.totalCents).toBe(quotedEast.totals.totalCents);
+      expect(stripe.calls.filter((c) => c.path === 'payment_intents').pop().body.get('amount')).toBe('11050');
+      const westAddress = { ...eastAddress, region: 'CA', postalCode: '94103' };
+      const startedWest = await checkout(west.buyer, { shippingAddress: westAddress });
+      expect(startedWest.body.totalCents).toBe(quotedWest.totals.totalCents);
+    }
+  });
+
+  it('prices for the address the step starts on: the default, else the first saved one', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const { buyer } = await shippingWorld('pfm-start', [lamp, vase]);
+    await saveAddress(buyer, HOME('94103', { region: 'CA' })); // the first saved becomes the default
+    await saveAddress(buyer, HOME('10001'));
+    expect((await forMe(buyer)).body.totals.totalCents).toBe(11350);
+    const list = (await api('/addresses', buyer.session())).body;
+    const east = (list.addresses || list).find((a) => a.postalCode === '10001');
+    expect((await api(`/addresses/${east.addressId}/default`, buyer.session({ method: 'POST' }))).response.status).toBe(200);
+    expect((await forMe(buyer)).body.totals.totalCents).toBe(11050);
+  });
+
+  it('says it needs a destination, and draws no final amount, when something is shipped and no address is saved', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const { buyer } = await shippingWorld('pfm-none', [lamp, vase]);
+    const quoted = (await forMe(buyer)).body;
+    expect(quoted).toMatchObject({ needsDestination: true, shippingIncluded: false });
+    expect(quoted.totals).toEqual({ goodsCents: 9000, shippingCents: 0, totalCents: 9000 }); // the goods alone: not a final amount
+    // A basket of a digital good alone needs no address, so it is final.
+    const digital = await shippingWorld('pfm-digital', [{ seller: 0, priceCents: 900, metadata: { ...lamp.metadata, digitalGoodDisclaimer: true } }]);
+    expect((await forMe(digital.buyer)).body).toMatchObject({ needsDestination: false, shippingIncluded: false });
+  });
+
+  it('is exactly what it was with the switch off, or without priceForMe: no new field, no change to a figure', async () => {
+    const off = await shippingWorld('pfm-off', [lamp, vase]);
+    await saveAddress(off.buyer, HOME('10001'));
+    const plainOff = (await api('/basket/quote', off.buyer.session())).body;
+    const askedOff = (await forMe(off.buyer)).body;
+    expect(askedOff).toEqual(plainOff);
+    expect(askedOff).not.toHaveProperty('shippingIncluded');
+    expect(askedOff).not.toHaveProperty('needsDestination');
+    expect(askedOff.totals).toEqual({ goodsCents: 9000, shippingCents: 0, totalCents: 9000 });
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const plainOn = (await api('/basket/quote', off.buyer.session())).body; // asked the old way, with the switch on: still no destination
+    expect(plainOn).not.toHaveProperty('shippingIncluded');
+    expect(plainOn.totals.shippingCents).toBe(0);
+  });
+
+  it('never carries the address, only the buyer reads their own, and an explicit country still wins', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const a = await shippingWorld('pfm-priv-a', [lamp, vase]);
+    await saveAddress(a.buyer, HOME('10001', { recipientName: 'Priya Ramanathan', line1: '77 Quince Lane', city: 'Zanesville' }));
+    const body = JSON.stringify((await forMe(a.buyer)).body);
+    for (const secret of ['Priya', 'Ramanathan', 'Quince', 'Zanesville', '10001']) expect(body).not.toContain(secret);
+    // Another buyer with no saved address is not priced for this one's.
+    const b = await shippingWorld('pfm-priv-b', [lamp, vase]);
+    expect((await forMe(b.buyer)).body).toMatchObject({ needsDestination: true });
+    // Anonymous is refused as before.
+    expect((await api('/basket/quote?priceForMe=1')).response.status).toBe(401);
+    // A country given in the query is the test seam the quote has always had; it is not overridden by the saved address.
+    expect((await forMe(a.buyer, '&country=US&zip=94103')).body.totals.totalCents).toBe(11350);
   });
 });

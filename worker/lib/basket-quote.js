@@ -9,6 +9,7 @@ import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled } from './purchase-creation.js';
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf } from './shipping-address.js';
+import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
 
 const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 
@@ -162,7 +163,14 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   };
 }
 
-// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...][&country=US[&zip=97201]]  (#4812: the destination country, for shipping; #4603: the ZIP, for regional amounts)
+// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...][&country=US[&zip=97201]][&priceForMe=1]  (#4812: the destination country, for shipping; #4603: the ZIP, for regional amounts)
+//
+// #4970: with `?priceForMe=1` (the Basket leaf) and shipping costs switched on, the quote is priced for the signed-in buyer's own
+// saved address, the one the address step starts on (the same choice as the product card's price, #4958), so Total and Pay are the one
+// price, shipping included, that the payment sheet and the order carry. It also says `shippingIncluded` (shipping is in the figures) or
+// `needsDestination` (something in the basket is shipped and the buyer has no saved address, so the figures are the goods alone and
+// are not a final amount). Only those two booleans come back, never the address. With the switch off, or without `priceForMe`, the
+// answer is exactly what it was before.
 export async function handleBasketQuote(request, env) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
@@ -179,5 +187,16 @@ export async function handleBasketQuote(request, env) {
   const country = (new URL(request.url).searchParams.get('country') || '').trim().toUpperCase();
   // #4603 (slice 4): the ZIP, for a seller's regional amounts inside the United States (ignored for anywhere else).
   const zip = (new URL(request.url).searchParams.get('zip') || '').trim().slice(0, 20);
-  return json(await priceBasket(env, user, results, expected, /^[A-Z]{2}$/.test(country) ? country : null, zip || null));
+  let destinationCountry = /^[A-Z]{2}$/.test(country) ? country : null;
+  let destinationZip = zip || null;
+  const priceForMe = new URL(request.url).searchParams.get('priceForMe') === '1' && shippingCostsEnabled(env);
+  if (priceForMe && !destinationCountry) {
+    // No country filter: the address step of a basket starts on the default address, else the first saved one (shared choice).
+    const where = await startingAddressPriceFieldsFor(db, user.user_id, null);
+    if (where) { destinationCountry = where.country; destinationZip = where.postalCode; }
+  }
+  const quote = await priceBasket(env, user, results, expected, destinationCountry, destinationZip);
+  if (!priceForMe) return json(quote);
+  const shipped = quote.lines.some((line) => line.status === 'ok' && line.requiresShippingAddress);
+  return json({ ...quote, shippingIncluded: quote.totals.shippingCents > 0, needsDestination: shipped && !destinationCountry });
 }
