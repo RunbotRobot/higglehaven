@@ -14,7 +14,7 @@ import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
-import { priceBasket } from './basket-quote.js';
+import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
@@ -70,6 +70,7 @@ export async function handleBasketCheckout(request, env) {
   // charged. The address is checked for each shipped product before any card is touched.
   const lines = [];
   let shippingAddress = null;
+  const looked = [];
   for (const basketLine of basketLines) {
     const { instance, template, landlet } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id);
     // #4672: a basket holds several products, so a refusal for the address names the one it is about.
@@ -83,10 +84,18 @@ export async function handleBasketCheckout(request, env) {
       throw error;
     }
     if (address) shippingAddress = address;
-    // #4812: this line's shipping is its own zone cost for each item, by the address this line is sent to (none for a
-    // digital good), charged only while the server switch is on; the quote's per-seller rule gives the same sum.
-    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label,
-      { enabled: shippingCostsEnabled(env), destinationCountry: address?.country, destinationPostalCode: address?.postalCode });
+    looked.push({ basketLine, instance, template, landlet, address });
+  }
+  // #4951: shipping is one amount for each seller (the seller's largest per-item amount for the first item, their
+  // "each additional item" amount for the rest), split across that seller's lines by the same function the quote reads,
+  // so the charge is the quote. A digital good has no address and so no shipping; with the switch off every share is 0.
+  const shares = basketShippingShares(looked.map(({ basketLine, template, address }) => ({
+    sellerId: template.seller_id ?? null,
+    quantity: basketLine.quantity,
+    ...shippingAmountsFor(template, address?.country ?? null, shippingCostsEnabled(env), address?.postalCode ?? null),
+  })));
+  looked.forEach(({ basketLine, instance, template, landlet }, i) => {
+    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) });
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -105,7 +114,7 @@ export async function handleBasketCheckout(request, env) {
       isAvatarCategory: template.category === 'avatar',
       isAnimationCategory: template.category === 'animation',
     });
-  }
+  });
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.

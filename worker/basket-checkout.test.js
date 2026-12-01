@@ -77,6 +77,37 @@ function mockStripe({ failTransferTo = null } = {}) {
 const checkout = (who, body = { shippingAddress: TEST_SHIPPING_ADDRESS }) =>
   api('/basket/checkout', who.session({ method: 'POST', body: JSON.stringify(body) }));
 
+// #4951: a basket of several lines across one or two sellers, each product given stored shipping costs, so the quote and
+// the charge can be compared line for line. `spec` is [{ seller: 0|1, priceCents, metadata, quantity }].
+async function shippingWorld(tag, spec) {
+  const host = await signupBuilder(`bkco-host-${tag}`);
+  const buyer = await signupBuilder(`bkco-buyer-${tag}`);
+  const sellers = [await signupSeller(`bkco-s1-${tag}`), await signupSeller(`bkco-s2-${tag}`)];
+  const landletId = `bkco-lot-${tag}`;
+  await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }));
+  await api(`/landlets/${landletId}/claim`, host.session({ method: 'POST' }));
+  for (const [i, seller] of sellers.entries()) {
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+      .bind(`acct_${i}_${tag}`, new Date().toISOString(), seller.sellerId).run();
+  }
+  const instances = [];
+  for (const [n, line] of spec.entries()) {
+    const seller = sellers[line.seller];
+    const templateId = `bkco-ship-${n}-${tag}`;
+    const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+      templateId, name: `Ship ${n} ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: line.priceCents, sellerId: seller.sellerId,
+    }) }));
+    expect(made.response.status).toBe(201);
+    await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify(line.metadata), templateId).run();
+    const instanceId = `bkco-ship-i${n}-${tag}`;
+    expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: n, y: 0 }) }))).response.status).toBe(201);
+    instances.push(instanceId);
+    expect((await api('/basket', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId, quantity: line.quantity ?? 1 }) }))).response.status).toBe(201);
+  }
+  return { buyer, instances };
+}
+const usCosts = (first, additional = null) => ({ shippingZones: ['us'], shippingZoneCosts: { us: first }, ...(additional === null ? {} : { shippingZoneAdditionalCosts: { us: additional } }) });
+
 describe('paying a basket (#4614)', () => {
   it('is off unless the flag is set', async () => {
     const { buyer } = await world('off');
@@ -373,6 +404,67 @@ describe('refunds, disputes and a stopped seller for a basket line (#4616)', () 
       const refund = stripe.calls.find((c) => c.path === 'refunds');
       expect(refund.body.get('amount')).toBe(String(rows[0].total_cents));
       expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+});
+
+describe('what a basket charges is what its quote shows (#4951)', () => {
+  // Each case: the lines, and the shipping in cents the quote and the charge must both come to.
+  const CASES = [
+    // The reported one: one seller, two $10 lines, each $5 first / $2 each additional: $5 + $2 = $7 (it charged $10).
+    ['one seller, two lines, an each-additional amount', [{ seller: 0, priceCents: 1000, metadata: usCosts(500, 200) }, { seller: 0, priceCents: 1000, metadata: usCosts(500, 200) }], 700],
+    ['one seller, two lines, no each-additional amount: both pay their own', [{ seller: 0, priceCents: 1000, metadata: usCosts(500) }, { seller: 0, priceCents: 1000, metadata: usCosts(800) }], 1300],
+    ['one seller, one line of three, an each-additional amount', [{ seller: 0, priceCents: 1000, metadata: usCosts(500, 150), quantity: 3 }], 800],
+    ['the larger first amount leads, whichever line it is', [{ seller: 0, priceCents: 1000, metadata: usCosts(500, 150) }, { seller: 0, priceCents: 1000, metadata: usCosts(800, 200) }], 950],
+    ['two sellers are never combined', [{ seller: 0, priceCents: 1000, metadata: usCosts(500, 150) }, { seller: 1, priceCents: 2500, metadata: usCosts(800, 200) }, { seller: 0, priceCents: 700, metadata: usCosts(300, 100) }], 500 + 100 + 800],
+    ['a digital good with stored costs is neither quoted nor charged shipping', [{ seller: 0, priceCents: 1000, metadata: usCosts(500, 200) }, { seller: 0, priceCents: 900, metadata: { ...usCosts(900, 900), digitalGoodDisclaimer: true } }], 500],
+  ];
+  for (const [name, spec, shipping] of CASES) {
+    it(`${name}: quote and charge agree on ${shipping} cents, and the commission follows the same figure`, async () => {
+      env.BASKET_CHECKOUT_ENABLED = 'true';
+      env.SHIPPING_COSTS_ENABLED = 'true';
+      const { buyer } = await shippingWorld(`m${CASES.findIndex((c) => c[0] === name)}`, spec);
+      const stripe = mockStripe();
+      try {
+        const quoted = (await api('/basket/quote?country=US&zip=97201', buyer.session())).body;
+        expect(quoted.totals.shippingCents).toBe(shipping);
+        const goods = spec.reduce((sum, l) => sum + l.priceCents * (l.quantity ?? 1), 0);
+        const started = await checkout(buyer);
+        expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+        expect(started.body.shippingCents).toBe(shipping);
+        expect(started.body.totalCents).toBe(goods + shipping);
+        expect(quoted.totals.totalCents).toBe(started.body.totalCents);
+        expect(stripe.calls.filter((c) => c.path === 'payment_intents').pop().body.get('amount')).toBe(String(goods + shipping));
+        const pi = { id: started.body.paymentIntentId, status: 'succeeded', amount: goods + shipping, latest_charge: `ch_${started.body.basketOrderId}`, metadata: {
+          basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } };
+        await finalizeSucceededPaymentIntent(env, pi);
+        const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
+        // The lines add up to the one amount; the commission is on each line's full amount (as the quote says) and sums to
+        // the quote's own commissions; the seller is sent the line's total minus that commission.
+        expect(rows.reduce((sum, r) => sum + r.shipping_cents, 0)).toBe(shipping);
+        expect(rows.reduce((sum, r) => sum + r.total_cents, 0)).toBe(goods + shipping);
+        expect(rows.reduce((sum, r) => sum + r.commission_cents, 0)).toBe(quoted.lines.reduce((sum, l) => sum + l.commissionCents, 0));
+        expect(quoted.sellers.reduce((sum, s) => sum + s.commissionCents, 0)).toBe(rows.reduce((sum, r) => sum + r.commission_cents, 0));
+        for (const row of rows) expect(row.commission_cents).toBe(Math.round(row.total_cents * 0.02));
+        const transfers = stripe.calls.filter((c) => c.path === 'transfers');
+        for (const row of rows) {
+          const t = transfers.find((c) => c.body.get('metadata[sellerId]') === row.seller_id);
+          expect(t).toBeTruthy();
+        }
+      } finally { delete env.SHIPPING_COSTS_ENABLED; stripe.restore(); }
+    });
+  }
+
+  it('adds nothing, in the quote or the charge, while the switch is off, whatever the stored costs', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { buyer } = await shippingWorld('moff', [{ seller: 0, priceCents: 1000, metadata: usCosts(500, 200) }, { seller: 0, priceCents: 1000, metadata: usCosts(500, 200) }]);
+    const stripe = mockStripe();
+    try {
+      const quoted = (await api('/basket/quote?country=US&zip=97201', buyer.session())).body;
+      expect(quoted.totals).toEqual({ goodsCents: 2000, shippingCents: 0, totalCents: 2000 });
+      const started = await checkout(buyer);
+      expect(started.body.totalCents).toBe(2000);
+      expect(started.body.shippingCents).toBe(0);
     } finally { stripe.restore(); }
   });
 });
