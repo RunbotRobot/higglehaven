@@ -57,6 +57,7 @@ import {
 } from '../main.js';
 import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
+import { buildUsRegionFields, applyUsRegionAmounts } from './shippingRegionFields.js';
 import { shippingCostDisplay, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore } from './shippingCostSwitch.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
@@ -170,6 +171,7 @@ const uploadShippingZonesEl = document.getElementById('upload-shipping-zones');
 const uploadShippingBoxes = new Map();
 // #4812: a cost per zone, drawn only while the shipping-cost switch is on (src/catalog/shippingCostSwitch.js).
 const uploadShippingCostInputs = new Map();
+let uploadUsRegions = null; // #4603 (slice 4)
 const uploadShippingAdditionalInputs = new Map(); // #4603: an optional lower amount for each item after the first
 for (const zone of SHIPPING_ZONES) {
   const label = document.createElement('label');
@@ -200,6 +202,12 @@ for (const zone of SHIPPING_ZONES) {
   }
   uploadShippingZonesEl.appendChild(label);
   uploadShippingBoxes.set(zone.id, box);
+  // #4603 (slice 4): the opt-in regional amounts sit under the United States row, shown only while it is ticked.
+  if (zone.id === 'us' && shippingCostDisplay()) {
+    uploadUsRegions = buildUsRegionFields();
+    uploadShippingZonesEl.appendChild(uploadUsRegions.el);
+    box.addEventListener('change', () => uploadUsRegions.setVisible(box.checked));
+  }
 }
 function chosenUploadShippingZones() {
   return SHIPPING_ZONES.filter((zone) => uploadShippingBoxes.get(zone.id).checked).map((zone) => zone.id);
@@ -212,6 +220,7 @@ function resetUploadShipping() {
   for (const [id, box] of uploadShippingBoxes) box.checked = id === 'us';
   for (const input of uploadShippingCostInputs.values()) input.value = '';
   for (const input of uploadShippingAdditionalInputs.values()) input.value = '';
+  if (uploadUsRegions) { uploadUsRegions.reset(); uploadUsRegions.setVisible(true); }
   uploadShippingDetailsEl.open = false;
   uploadShippingDetailsEl.hidden = false;
   refreshUploadShippingSummary();
@@ -234,6 +243,14 @@ function uploadShippingProblem() {
         additionalInput.focus();
         return problem;
       }
+    }
+  }
+  if (uploadUsRegions && chosenUploadShippingZones().includes('us')) {
+    const regional = uploadUsRegions.read();
+    if (regional.problem) {
+      uploadShippingDetailsEl.open = true;
+      regional.focus.focus();
+      return regional.problem;
     }
   }
   if (chosenUploadShippingZones().length > 0) return null;
@@ -1323,6 +1340,11 @@ async function handleUploadDimensionsStep() {
       }
       if (Object.keys(costs).length > 0) metadata.shippingZoneCosts = costs;
       if (Object.keys(additionalCosts).length > 0) metadata.shippingZoneAdditionalCosts = additionalCosts;
+      // #4603 (slice 4): the opt-in regional amounts, only for a product that ships to the United States.
+      if (uploadUsRegions && zones.includes('us')) {
+        const regional = uploadUsRegions.read();
+        if (!regional.problem) applyUsRegionAmounts(metadata, regional);
+      }
     }
     const template = await createCatalogTemplate({
       name,

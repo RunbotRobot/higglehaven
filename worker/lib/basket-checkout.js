@@ -86,7 +86,7 @@ export async function handleBasketCheckout(request, env) {
     // #4812: this line's shipping is its own zone cost for each item, by the address this line is sent to (none for a
     // digital good), charged only while the server switch is on; the quote's per-seller rule gives the same sum.
     const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label,
-      { enabled: shippingCostsEnabled(env), destinationCountry: address?.country });
+      { enabled: shippingCostsEnabled(env), destinationCountry: address?.country, destinationPostalCode: address?.postalCode });
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,

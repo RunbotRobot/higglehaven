@@ -115,7 +115,9 @@ export function shippingZoneCostsProblem(value, metadata) {
 
 // The cost in cents of sending this product to a destination country: the zone's stored cost, or 0 when none is set
 // (or the country is not a known one; whether it can be shipped to at all is shipsToCountry's question).
-export function shippingCostCents(metadata, countryCode) {
+export function shippingCostCents(metadata, countryCode, postalCode = null) {
+  const regional = regionalCostCents(metadata, countryCode, postalCode);
+  if (regional !== null) return regional;
   const zone = shippingZoneOfCountry(countryCode);
   const cents = zone === null ? undefined : metadata?.shippingZoneCosts?.[zone];
   return Number.isInteger(cents) && cents > 0 ? cents : 0;
@@ -142,7 +144,12 @@ export function shippingZoneAdditionalCostsProblem(value, metadata) {
 
 // What each item after the first costs to send to a destination country, in cents, or null when the seller set none for its
 // zone (then every item costs the zone's own amount, as before).
-export function shippingAdditionalCostCents(metadata, countryCode) {
+export function shippingAdditionalCostCents(metadata, countryCode, postalCode = null) {
+  const region = usShippingRegionOfPostalCode(countryCode, postalCode);
+  if (region !== null && regionalCostCents(metadata, countryCode, postalCode) !== null) {
+    const more = metadata?.shippingUsRegionAdditionalCosts?.[region];
+    return Number.isInteger(more) && more >= 0 ? Math.min(more, regionalCostCents(metadata, countryCode, postalCode)) : null;
+  }
   const zone = shippingZoneOfCountry(countryCode);
   const cents = zone === null ? undefined : metadata?.shippingZoneAdditionalCosts?.[zone];
   // Never more than the zone's own amount, even if that amount was lowered after this one was stored: "lower" is the rule,
@@ -152,9 +159,60 @@ export function shippingAdditionalCostCents(metadata, countryCode) {
 
 // The shipping for `quantity` of one product sent to one country: the zone's amount for the first item and, for each
 // further item, the each-additional amount when one is set (otherwise the zone's amount again).
-export function shippingCostCentsForQuantity(metadata, countryCode, quantity) {
-  const first = shippingCostCents(metadata, countryCode);
+export function shippingCostCentsForQuantity(metadata, countryCode, quantity, postalCode = null) {
+  const first = shippingCostCents(metadata, countryCode, postalCode);
   if (!(quantity >= 1)) return 0;
-  const additional = shippingAdditionalCostCents(metadata, countryCode);
+  const additional = shippingAdditionalCostCents(metadata, countryCode, postalCode);
   return first + (additional ?? first) * (quantity - 1);
+}
+
+// #4603 (slice 4, the owner's answer of 2026-11-30): the United States stays ONE zone with one amount by default, and a seller who
+// wants more precision may opt into regional amounts inside it. The regions are read from the destination's ZIP code (the address's
+// postal code is checked, unlike its free-text state), by the ZIP's first digit, the usual national split: East (0 to 2), South (3 and
+// 7), Midwest (4 to 6) and West (8 and 9, which also holds Alaska and Hawaii). A product with no regional amounts reads exactly as
+// before; a region with no entry falls back to the zone's amount, so a seller sets only the regions that differ. Engineering, not an
+// owner call, like the zones themselves.
+export const US_SHIPPING_REGIONS = [
+  { id: 'east', label: 'East' },
+  { id: 'south', label: 'South' },
+  { id: 'midwest', label: 'Midwest' },
+  { id: 'west', label: 'West' },
+];
+export const US_SHIPPING_REGION_IDS = US_SHIPPING_REGIONS.map((region) => region.id);
+const US_REGION_OF_ZIP_DIGIT = { 0: 'east', 1: 'east', 2: 'east', 3: 'south', 7: 'south', 4: 'midwest', 5: 'midwest', 6: 'midwest', 8: 'west', 9: 'west' };
+
+// The United States region a destination is in, or null (not the United States, or no readable ZIP).
+export function usShippingRegionOfPostalCode(countryCode, postalCode) {
+  if (typeof countryCode !== 'string' || countryCode.trim().toUpperCase() !== 'US') return null;
+  const match = /^\s*(\d)\d{4}(?:\D|$)/.exec(String(postalCode ?? ''));
+  return match ? US_REGION_OF_ZIP_DIGIT[match[1]] : null;
+}
+
+// The seller's regional amount for a destination (cents, 0 is a real "free here"), or null when none applies.
+function regionalCostCents(metadata, countryCode, postalCode) {
+  const region = usShippingRegionOfPostalCode(countryCode, postalCode);
+  if (region === null) return null;
+  const cents = metadata?.shippingUsRegionCosts?.[region];
+  return Number.isInteger(cents) && cents >= 0 ? cents : null;
+}
+
+// The Worker's check on `metadata.shippingUsRegionCosts` and `metadata.shippingUsRegionAdditionalCosts` (null when fine): known
+// regions only, whole cents, and only for a product that ships to the United States; an additional amount may not exceed the
+// region's own amount (or, with none, the zone's).
+export function shippingUsRegionCostsProblem(value, metadata, additional = false) {
+  const name = additional ? 'shippingUsRegionAdditionalCosts' : 'shippingUsRegionCosts';
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return `metadata.${name} must be an object of region amounts`;
+  if (!shippingZonesOf(metadata).includes('us')) return `metadata.${name} needs a product that ships to the United States`;
+  for (const [region, cents] of Object.entries(value)) {
+    if (!US_SHIPPING_REGION_IDS.includes(region)) return `metadata.${name} may only hold: ${US_SHIPPING_REGION_IDS.join(', ')}`;
+    if (!Number.isInteger(cents) || cents < 0 || cents > MAX_SHIPPING_ZONE_COST_CENTS) {
+      return `metadata.${name}.${region} must be a whole number of cents from 0 to ${MAX_SHIPPING_ZONE_COST_CENTS}`;
+    }
+    if (additional) {
+      const own = metadata?.shippingUsRegionCosts?.[region];
+      const first = Number.isInteger(own) ? own : (Number.isInteger(metadata?.shippingZoneCosts?.us) ? metadata.shippingZoneCosts.us : 0);
+      if (cents > first) return `metadata.${name}.${region} must not be more than the region's own shipping amount (${first})`;
+    }
+  }
+  return null;
 }

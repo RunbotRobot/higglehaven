@@ -123,6 +123,24 @@ describe('the basket quote (#4613)', () => {
     }
   });
 
+  it('prices a seller\'s opt-in regional amount by the ZIP, the zone amount elsewhere, and the same as a purchase would (#4603, slice 4)', async () => {
+    const person = await signupBuilder('bq-region');
+    await grantAdminTo(person);
+    const metadata = JSON.stringify({ shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingUsRegionCosts: { west: 900 }, shippingUsRegionAdditionalCosts: { west: 100 } });
+    const lamp = await item('region-lamp', { priceCents: 1000, extra: `metadata_json = '${metadata}'` });
+    await add(person, lamp, 3);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    try {
+      // Three items. West: 9.00 for the first and 1.00 for each further one = 11.00; Midwest or no ZIP: the zone's 5.00 an item = 15.00.
+      expect((await quote(person, '?country=US&zip=97201')).body.totals.shippingCents).toBe(1100);
+      expect((await quote(person, '?country=US&zip=60601')).body.totals.shippingCents).toBe(1500);
+      expect((await quote(person, '?country=US')).body.totals.shippingCents).toBe(1500);
+      expect((await quote(person, '?country=CA&zip=97201')).body.totals.shippingCents).toBe(0);
+    } finally {
+      delete env.SHIPPING_COSTS_ENABLED;
+    }
+  });
+
   it('lists a line that cannot be bought with its own status and leaves it out of the totals, never dropping it', async () => {
     const person = await signupBuilder('bq-mixed');
     await grantAdminTo(person);

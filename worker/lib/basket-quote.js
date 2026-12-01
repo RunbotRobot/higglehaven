@@ -16,11 +16,11 @@ const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 // nothing). Read only while the server switch is on and only when the buyer's destination country is known, so with the
 // switch off, or no country given, every amount is zero and the rule below runs on zeros exactly as before. The seller's
 // "each additional item" amount for the zone (#4603), when one is set, is read here too and nowhere else.
-export function shippingAmountsFor(template, destinationCountry = null, enabled = false) {
+export function shippingAmountsFor(template, destinationCountry = null, enabled = false, destinationPostalCode = null) {
   const live = enabled && destinationCountry;
   return {
-    firstCents: live ? shippingCostCentsOf(template, destinationCountry) : 0,
-    additionalCents: live ? shippingAdditionalCostCentsOf(template, destinationCountry) : null,
+    firstCents: live ? shippingCostCentsOf(template, destinationCountry, destinationPostalCode) : 0,
+    additionalCents: live ? shippingAdditionalCostCentsOf(template, destinationCountry, destinationPostalCode) : null,
   };
 }
 
@@ -59,7 +59,7 @@ function statusFor(error) {
 
 // Prices the signed-in person's own basket. `expectedUnitPriceCents` maps instanceId to the unit price the person last
 // saw; a line whose live price differs is "price_changed" with the new price, like Buy's own check (#4456).
-export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map(), destinationCountry = null) {
+export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map(), destinationCountry = null, destinationPostalCode = null) {
   const db = env.DB;
   const shippingOn = shippingCostsEnabled(env);
   const priced = [];
@@ -68,7 +68,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
     try {
       const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, line.instance_id);
       // #4603: the commission is on the full amount charged, shipping included, exactly as the purchase takes it.
-      const amounts = computePurchaseAmounts(template, { quantity: line.quantity }, null, { destinationCountry, enabled: shippingOn && !!destinationCountry });
+      const amounts = computePurchaseAmounts(template, { quantity: line.quantity }, null, { destinationCountry, destinationPostalCode, enabled: shippingOn && !!destinationCountry });
       const expected = expectedUnitPriceCents.get(line.instance_id);
       const common = {
         ...base,
@@ -81,9 +81,9 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
         requiresShippingAddress: requiresShippingAddress(template),
       };
       if (Number.isInteger(expected) && expected !== template.price_cents) {
-        priced.push({ ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn) });
+        priced.push({ ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
       } else {
-        priced.push({ ...common, status: 'ok', shipping: shippingAmountsFor(template, destinationCountry, shippingOn) });
+        priced.push({ ...common, status: 'ok', shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
       }
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
@@ -115,7 +115,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   };
 }
 
-// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...][&country=US]  (#4812: the destination country, for shipping)
+// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...][&country=US[&zip=97201]]  (#4812: the destination country, for shipping; #4603: the ZIP, for regional amounts)
 export async function handleBasketQuote(request, env) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
@@ -130,5 +130,7 @@ export async function handleBasketQuote(request, env) {
     'SELECT instance_id, quantity FROM basket_lines WHERE user_id = ? ORDER BY added_at ASC, instance_id',
   ).bind(user.user_id).all();
   const country = (new URL(request.url).searchParams.get('country') || '').trim().toUpperCase();
-  return json(await priceBasket(env, user, results, expected, /^[A-Z]{2}$/.test(country) ? country : null));
+  // #4603 (slice 4): the ZIP, for a seller's regional amounts inside the United States (ignored for anywhere else).
+  const zip = (new URL(request.url).searchParams.get('zip') || '').trim().slice(0, 20);
+  return json(await priceBasket(env, user, results, expected, /^[A-Z]{2}$/.test(country) ? country : null, zip || null));
 }

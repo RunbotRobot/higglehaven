@@ -895,6 +895,29 @@ describe('Shipping', () => {
     }
   });
 
+  it('accepts the opt-in regional amounts inside the United States zone (#4603, slice 4), and refuses anything else', async () => {
+    const post = (templateId, metadata) => api('/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ templateId, name: 'Regional product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, metadata }),
+    });
+    const ok = await post('shipping-regions-ok', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingUsRegionCosts: { west: 900, east: 0 }, shippingUsRegionAdditionalCosts: { west: 300, midwest: 500 } });
+    expect(ok.response.status, JSON.stringify(ok.body)).toBe(201);
+    const stored = (await api('/catalog/shipping-regions-ok')).body.template.metadata;
+    expect(stored.shippingUsRegionCosts).toEqual({ west: 900, east: 0 });
+    const bads = [
+      ['a', { shippingZones: ['us'], shippingUsRegionCosts: { north: 100 } }, /shippingUsRegionCosts/],
+      ['b', { shippingZones: ['ca'], shippingUsRegionCosts: { west: 100 } }, /shippingUsRegionCosts/],
+      ['c', { shippingZones: ['us'], shippingUsRegionCosts: { west: 1.5 } }, /shippingUsRegionCosts/],
+      ['d', { shippingZones: ['us'], shippingUsRegionCosts: { west: 900 }, shippingUsRegionAdditionalCosts: { west: 901 } }, /shippingUsRegionAdditionalCosts/],
+      ['e', { shippingZones: ['us'], shippingUsRegionCosts: [] }, /shippingUsRegionCosts/],
+    ];
+    for (const [tag, metadata, message] of bads) {
+      const rejected = await post(`shipping-regions-bad-${tag}`, metadata);
+      expect(rejected.response.status).toBe(400);
+      expect(rejected.body.error).toMatch(message);
+    }
+  });
+
   it('defaults to shipping internationally when metadata.domesticOnly is absent', async () => {
     const created = await api('/catalog', {
       method: 'POST',
