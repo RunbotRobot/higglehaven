@@ -95,6 +95,7 @@ import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
 import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
+import { handleLegalPage, handleLegalConfig } from './lib/legal-pages.js';
 import { handleAdminDeleteAccountPreview, handleAdminDeleteAccount } from './lib/admin-delete-account.js';
 import { handleAdminRenameAccount } from './lib/admin-rename-account.js';
 import { handleAdminLandletSearch } from './lib/admin-landlet-search.js';
@@ -448,6 +449,10 @@ async function routeRequest(request, env, ctx) {
       return json({ error: 'Internal server error' }, 500);
     });
   }
+
+  // #4983: the Terms and Privacy drafts, admin-only until the owner switches them on.
+  const legalPage = await handleLegalPage(request, env, url);
+  if (legalPage) return legalPage;
 
   if (url.pathname.startsWith('/api/')) {
     return handleApi(request, env, url, ctx).catch((error) => {
@@ -825,6 +830,11 @@ async function handleApi(request, env, url, ctx) {
   // #4664: whether a basket can be paid for yet, read by the client before it draws Add to basket or the Basket petal.
   if (route[0] === 'basket-config' && route.length === 1 && request.method === 'GET') {
     return handleBasketConfig(env);
+  }
+
+  // #4983: whether the Terms and Privacy pages may be linked to yet.
+  if (route[0] === 'legal-config' && route.length === 1 && request.method === 'GET') {
+    return handleLegalConfig(env);
   }
 
   // #4603 (slice 5): whether a stored shipping cost can be charged yet, read by the client before it draws a seller's cost fields.
