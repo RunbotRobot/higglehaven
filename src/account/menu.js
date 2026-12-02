@@ -624,6 +624,12 @@ function closeDmModal() {
   openModalA11y(friendsModalEl, closeFriendsModal);
 }
 
+// #5010: a button in a person's row says whose it is to a screen reader ("Accept neighbor"), so the same word beside
+// several people is not heard as several identical buttons. The visible word stays as it is.
+function nameFor(button, who) {
+  button.setAttribute('aria-label', `${button.textContent} ${who}`);
+}
+
 function openDmModal(otherBuilderId, otherLabel) {
   dmOtherBuilderId = otherBuilderId;
   dmOtherLabel = otherLabel;
@@ -889,6 +895,7 @@ async function renderFriends() {
     const acceptBtn = document.createElement('button');
     acceptBtn.type = 'button';
     acceptBtn.textContent = 'Accept';
+    nameFor(acceptBtn, friendship.otherLabel);
     acceptBtn.addEventListener('click', async () => {
       acceptBtn.disabled = true;
       try {
@@ -906,6 +913,7 @@ async function renderFriends() {
     declineBtn.type = 'button';
     declineBtn.className = 'danger';
     declineBtn.textContent = 'Decline';
+    nameFor(declineBtn, friendship.otherLabel);
     declineBtn.addEventListener('click', async () => {
       declineBtn.disabled = true;
       try {
@@ -940,6 +948,7 @@ async function renderFriends() {
     cancelBtn.type = 'button';
     cancelBtn.className = 'danger';
     cancelBtn.textContent = 'Cancel';
+    nameFor(cancelBtn, friendship.otherLabel);
     cancelBtn.addEventListener('click', async () => {
       cancelBtn.disabled = true;
       try {
@@ -984,6 +993,7 @@ async function renderFriends() {
       const messageBtn = document.createElement('button');
       messageBtn.type = 'button';
       messageBtn.textContent = 'Message';
+      nameFor(messageBtn, friendship.otherLabel);
       messageBtn.addEventListener('click', () => openDmModal(friendship.otherBuilderId, friendship.otherLabel));
       actions.appendChild(messageBtn);
 
@@ -1002,6 +1012,7 @@ async function renderFriends() {
         const leaveVoiceBtn = document.createElement('button');
         leaveVoiceBtn.type = 'button';
         leaveVoiceBtn.textContent = 'Leave voice';
+        nameFor(leaveVoiceBtn, friendship.otherLabel);
         leaveVoiceBtn.addEventListener('click', async () => {
           leaveVoiceBtn.disabled = true;
           try {
@@ -1018,6 +1029,7 @@ async function renderFriends() {
         const joinVoiceBtn = document.createElement('button');
         joinVoiceBtn.type = 'button';
         joinVoiceBtn.textContent = 'Join voice';
+        nameFor(joinVoiceBtn, friendship.otherLabel);
         joinVoiceBtn.addEventListener('click', async () => {
           joinVoiceBtn.disabled = true;
           try {
@@ -1036,6 +1048,7 @@ async function renderFriends() {
     removeBtn.type = 'button';
     removeBtn.className = 'danger';
     removeBtn.textContent = 'Remove';
+    nameFor(removeBtn, friendship.otherLabel);
     removeBtn.addEventListener('click', async () => {
       // #3278: confirmed in its own in-app modal (not window.confirm), opened
       // over the friends list; a refusal is shown inside it.
@@ -1062,6 +1075,7 @@ async function renderFriends() {
     blockBtn.type = 'button';
     blockBtn.className = 'danger';
     blockBtn.textContent = 'Block';
+    nameFor(blockBtn, friendship.otherLabel);
     blockBtn.addEventListener('click', async () => {
       if (await confirmAndBlockPerson(friendship.otherBuilderId, {
         restoreModalEl: friendsModalEl,
@@ -1103,6 +1117,7 @@ async function renderBlockedPeople(myLoadToken) {
     const unblockBtn = document.createElement('button');
     unblockBtn.type = 'button';
     unblockBtn.textContent = 'Unblock';
+    nameFor(unblockBtn, block.username);
     unblockBtn.addEventListener('click', async () => {
       unblockBtn.disabled = true;
       try {
