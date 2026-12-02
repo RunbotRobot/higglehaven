@@ -13178,6 +13178,19 @@ build-UI panel itself: same reasoning as Shipping's own panel above
 (structurally identical collapsed-panel-with-a-Save-step idiom to the
 already-e2e-covered Extensibility panel).
 
+### Product orientation (#5027, slice 1)
+
+`metadata.orientation` (optional) is how the seller says a product stands:
+`{ "rotationX": <rad>, "rotationY": <rad>, "rotationZ": <rad> }`, each a
+finite number of radians between -2π and 2π (a missing axis is 0), no other
+keys. It is validated with the rest of the product's metadata on
+`POST /api/catalog` and `PATCH /api/catalog/:templateId` (400 otherwise) and
+comes back on the product like any metadata. Stored only in this slice:
+nothing draws or places with it yet. The rule the later slices follow is that
+the value is written into an instance's own rotation at placement and never
+applied a second time at draw time, so a seller changing it later touches no
+instance already placed.
+
 ### Sit/lean proximity targeting (#2477)
 
 Sub-issue of #2475, depending on the metadata from #2476 above. When the
