@@ -860,9 +860,9 @@ export async function finalizeRefundReversal(env, purchase) {
   // let a reversal through, pulling money that's supposed to be backing
   // other, still-unpaid sales.
   const guard = await db.prepare(
-    `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), refund_gross_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NULL`,
-  ).bind(purchase.purchase_id).run();
+  ).bind(grossCents, purchase.purchase_id).run(); // #4997: the gross refunded, so earnings and the yearly gross keep the rest
   if (guard.meta.changes === 0) return false;
 
   // #348: a real-money purchase (payment_intent_id set — see #453) needs its
@@ -884,7 +884,7 @@ export async function finalizeRefundReversal(env, purchase) {
   // reversal.
   if (purchase.payment_intent_id) {
     if (!stripeConfigured(env)) {
-      await db.prepare('UPDATE purchases SET refunded_at = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
+      await db.prepare('UPDATE purchases SET refunded_at = NULL, refund_gross_cents = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
       throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
     }
     try {
@@ -951,7 +951,7 @@ export async function finalizeRefundReversal(env, purchase) {
         }, refundIdempotencyKey(purchase.purchase_id));
       }
     } catch (err) {
-      await db.prepare('UPDATE purchases SET refunded_at = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
+      await db.prepare('UPDATE purchases SET refunded_at = NULL, refund_gross_cents = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
       throw err;
     }
   }
@@ -973,11 +973,11 @@ export async function finalizePlatformRefund(env, purchase) {
   const db = env.DB;
   const { grossCents, refundCents } = await refundDetailsFor(db, purchase); // #4982
   const guard = await db.prepare(
-    `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), platform_refund_cents = ?
+    `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), platform_refund_cents = ?, refund_gross_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NOT NULL AND refunded_amount_cents = 0`,
-  ).bind(refundCents, purchase.purchase_id).run();
+  ).bind(refundCents, grossCents, purchase.purchase_id).run();
   if (guard.meta.changes === 0) return false;
-  const release = () => db.prepare('UPDATE purchases SET refunded_at = NULL, platform_refund_cents = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
+  const release = () => db.prepare('UPDATE purchases SET refunded_at = NULL, platform_refund_cents = NULL, refund_gross_cents = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
   if (purchase.payment_intent_id) {
     if (!stripeConfigured(env)) {
       await release();

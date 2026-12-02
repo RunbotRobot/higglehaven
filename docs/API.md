@@ -10665,7 +10665,10 @@ has one (see "Builders"), so this is never absent, just possibly `0`.
 `sellerPayoutCents` sums `purchases.total_cents - purchases.
 refunded_amount_cents` — the full buyer-paid transaction amount, **not**
 the seller's own net share after commission — for every non-refunded,
-real-money (`payment_intent_id NOT NULL`) purchase of the account's own
+real-money (`payment_intent_id NOT NULL`) purchase (a refunded one counts
+what its refund did not take: `total_cents - refund_gross_cents`, #4997, so
+a basket line refunded while its sibling stays still counts the shipping
+the sibling needs; one refunded before that column existed counts `0`) of the account's own
 seller profile, if it has one (`0` if it doesn't). This is deliberate,
 not an oversight: Form 1099-K's own "gross amount" instructions define
 gross as the full transaction total "without regard to any adjustments
