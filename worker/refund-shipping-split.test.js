@@ -496,4 +496,19 @@ describe('the seller\'s refund notice (#4997)', () => {
     expect(sellerReversalNotice(row, 2200)('Lamp')).toContain('$21.56'); // 88% of 2450
     expect(sellerReversalNotice(row, 0)).toBeNull();
   });
+
+  // #5005: one line shipped, the other not. Shipping changes nothing about what the refund is worth: the figure is the line's price
+  // plus the shipping the remaining item no longer needs, whichever line went out.
+  it('refunds the same figure for the shipped line and the unshipped one', async () => {
+    const lamp = { priceCents: 2000, first: 500, additional: 200 };
+    for (const which of [0, 1]) {
+      const w = await paidOrder(`shipmix-${which}`, [lamp, lamp]);
+      try {
+        await env.DB.prepare("UPDATE purchases SET shipped_at = '2026-11-30T00:00:00Z' WHERE purchase_id = ?").bind(w.rows[1 - which].purchase_id).run();
+        const done = await refundOf(w, w.rows[which].purchase_id); // the unshipped line is refunded; the other has gone out
+        expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+        expect(refundAmounts(w)).toEqual([2178]);
+      } finally { w.stripe.restore(); }
+    }
+  });
 });
