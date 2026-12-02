@@ -68,7 +68,7 @@ function lineRow(line, { maxQuantity, onChange, quoteLine, onAccept }) {
   less.disabled = line.quantity <= 1;
   const more = button('+', `One more ${line.productName || 'of this'}`, () => act(() => setBasketQuantity(line.instanceId, line.quantity + 1), 'more'), 'more');
   more.disabled = line.quantity >= maxQuantity;
-  const remove = button('Remove', `Remove ${line.productName || 'this'} from your basket`, () => act(() => removeFromBasket(line.instanceId), 'remove'), 'remove');
+  const remove = button('Remove', `Remove ${line.productName || 'this'} from your cart`, () => act(() => removeFromBasket(line.instanceId), 'remove'), 'remove');
   controls.append(less, quantity, more, remove);
   row.append(name, ...notes, controls);
   return row;
@@ -87,7 +87,7 @@ function payControl(quote, repaint) {
   const wrap = document.createElement('div');
   wrap.className = 'basket-pay';
   const payLabel = basketPriceView(quote, formatPriceCents).pay;
-  const pay = button(payLabel, `${payLabel} for your basket`, () => run(), 'pay');
+  const pay = button(payLabel, `${payLabel} for your cart`, () => run(), 'pay');
   pay.classList.add('basket-pay-button');
   pay.disabled = !quote.payable;
   wrap.append(pay);
@@ -167,8 +167,8 @@ export function openBasketLeaf() {
       if (mine !== token) return;
       const failed = document.createElement('p');
       failed.className = 'orders-note error';
-      failed.textContent = err.message || "Couldn't load your basket.";
-      const retry = button('Try again', 'Try loading your basket again', () => paint(body, { action: 'retry' }), 'retry');
+      failed.textContent = err.message || "Couldn't load your cart.";
+      const retry = button('Try again', 'Try loading your cart again', () => paint(body, { action: 'retry' }), 'retry');
       body.replaceChildren(failed, retry);
       return;
     }
@@ -183,7 +183,7 @@ export function openBasketLeaf() {
       quote = await fetchBasketQuote(expectedPrices(lastQuote, accepted), { priceForMe: await loadShippingConfig() });
       lastQuote = quote;
     } catch (err) {
-      quoteError = err.message || "Couldn't price your basket.";
+      quoteError = err.message || "Couldn't price your cart.";
     }
     if (mine !== token) return;
     const quoted = quoteLinesByInstance(quote);
@@ -227,11 +227,11 @@ export function openBasketLeaf() {
   let openBody = null;
   openLeaf({
     id: 'basket',
-    title: 'Basket',
+    title: 'Cart',
     render: (body) => {
       const loading = document.createElement('p');
       loading.className = 'orders-note';
-      loading.textContent = 'Loading your basket…';
+      loading.textContent = 'Loading your cart…';
       body.replaceChildren(loading);
       openBody = body;
       stopListening();
@@ -251,11 +251,11 @@ export function openBasketLeaf() {
 // "Add to basket" on a product card. Resolves to a sentence for the card to show: what happened, or why not.
 export async function addInstanceToBasket(instanceId) {
   await addToBasket(instanceId, 1);
-  return 'Added to your basket.';
+  return 'Added to your cart.';
 }
 
 // #4664: the petal is added when the server says a basket can be paid for, not before; until then (and when the answer
 // cannot be read) the Shop stem is the one it always was.
 loadBasketConfig().then((enabled) => {
-  if (enabled) addBudPetals('shop', [{ id: 'basket', label: 'Basket', run: openBasketLeaf }]);
+  if (enabled) addBudPetals('shop', [{ id: 'basket', label: 'Cart', run: openBasketLeaf }]);
 });

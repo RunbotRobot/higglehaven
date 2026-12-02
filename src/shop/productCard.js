@@ -157,7 +157,7 @@ function fillCard(review) {
   cardEl.setAttribute('aria-label', name);
   // #3824: the Buy button names what it buys and for how much; the visible word "Buy" stays first.
   buyBtn.setAttribute('aria-label', `Buy ${name}${priceText ? `, ${priceText}` : ''}`);
-  basketBtn.setAttribute('aria-label', `Add ${name} to your basket`);
+  basketBtn.setAttribute('aria-label', `Add ${name} to your cart`);
   stateEl.textContent = '';
   for (const btn of [buyBtn, basketBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
   moreEl.hidden = true;
@@ -334,7 +334,7 @@ moreBtn.addEventListener('click', () => {
 basketBtn.addEventListener('click', async () => {
   const review = openReview;
   if (!review) return;
-  if (!currentAuthUser && !(await requireLogin('signup', 'Log in or sign up to keep a basket.'))) return;
+  if (!currentAuthUser && !(await requireLogin('signup', 'Log in or sign up to keep a cart.'))) return;
   basketBtn.disabled = true;
   try {
     stateEl.textContent = await addInstanceToBasket(review.mesh.userData.instanceId);

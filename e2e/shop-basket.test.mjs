@@ -139,7 +139,7 @@ await openCardOf(plainPoint, 'Basket Crate');
 const crateCard = await card();
 check(crateCard.basketShown, 'the crate offers Add to basket');
 await page.click('#product-card-basket-btn');
-await page.waitForFunction(() => document.getElementById('product-card-state').textContent.includes('Added to your basket'), null, { timeout: 8000 });
+await page.waitForFunction(() => document.getElementById('product-card-state').textContent.includes('Added to your cart'), null, { timeout: 8000 });
 console.log('after adding:', JSON.stringify(await card()));
 await page.click('#product-card-basket-btn');
 await page.waitForTimeout(800);
@@ -189,6 +189,6 @@ await page.waitForFunction(() => document.querySelector('#bud-leaf-basket .empty
 const focusAfterEmpty = await page.evaluate(() => document.activeElement?.className ?? '');
 check(/bud-leaf-close/.test(focusAfterEmpty), `focus goes to the leaf's close control when the basket empties (${focusAfterEmpty})`);
 const emptied = await leaf();
-check(emptied.text.startsWith('Your basket is empty.'), `an empty basket says so (${emptied.text})`);
+check(emptied.text.startsWith('Your cart is empty.'), `an empty basket says so (${emptied.text})`);
 
 await finish(browser, { pass: pass && errors.length === 0, label: '#4612: add to basket from a card, read and change it in the Basket leaf, and an avatar offers no basket', errors });

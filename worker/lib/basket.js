@@ -89,7 +89,7 @@ export async function handleBasket(request, db, route) {
         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     `).bind(user.user_id, input.instanceId, quantity, MAX_BASKET_LINES, PURCHASE_MAX_QUANTITY).run();
     if (result.meta.changes === 0) {
-      throw new HttpError(`A basket holds up to ${MAX_BASKET_LINES} different items. Remove one to add another.`, 409, { limit: MAX_BASKET_LINES });
+      throw new HttpError(`A cart holds up to ${MAX_BASKET_LINES} different items. Remove one to add another.`, 409, { limit: MAX_BASKET_LINES });
     }
     const line = (await listFor(db, user.user_id)).find((l) => l.instanceId === input.instanceId);
     return json({ line }, 201);
@@ -105,7 +105,7 @@ export async function handleBasket(request, db, route) {
         UPDATE basket_lines SET quantity = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE user_id = ? AND instance_id = ?
       `).bind(quantity, user.user_id, instanceId).run();
-      if (result.meta.changes === 0) throw new HttpError('That item is not in your basket', 404);
+      if (result.meta.changes === 0) throw new HttpError('That item is not in your cart', 404);
       return json({ line: (await listFor(db, user.user_id)).find((l) => l.instanceId === instanceId) });
     }
     if (request.method === 'DELETE') {
