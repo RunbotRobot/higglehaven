@@ -21,7 +21,8 @@ import { checkRateLimit } from './rate-limit.js';
 import { readJson } from './validation.js';
 import { requireAdmin, requireAdminOrViewer } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
-import { refundAmountCents, purchaseProductName } from './purchase-record.js';
+import { purchaseProductName } from './purchase-record.js';
+import { refundDetailsForBatch, refundDetailsFor } from './refund-amounts.js'; // #4982
 import { finalizeRefundReversal, finalizePlatformRefund, clawBackPurchaseCommission } from './purchase-lifecycle.js';
 
 const COUNTERFEIT_REFUND_RATE_LIMIT_MAX = 20;
@@ -41,16 +42,19 @@ export async function refundPurchaseBatch(env, purchases, { platformLine, fallba
   let firstError = null;
   for (const purchase of purchases.slice(0, COUNTERFEIT_REFUND_BATCH)) {
     try {
+      // #4982: worked out before the money step, from the lines still standing, exactly as that step works it out.
+      const details = await refundDetailsFor(db, purchase);
       // false: a concurrent refund or payout got there first; nothing is owed from this call for that purchase.
       const done = platformLine ? await finalizePlatformRefund(env, purchase) : await finalizeRefundReversal(env, purchase);
       if (!done) continue;
       await clawBackPurchaseCommission(db, purchase, (await purchaseProductName(db, purchase)) || fallbackName, {
         buyerReason,
-        buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null,
+        buyerRefundCents: purchase.payment_intent_id ? details.refundCents : null,
+        refundGrossCents: purchase.payment_intent_id ? details.grossCents : null,
         sellerKeepsEarnings: platformLine,
       });
       refunded += 1;
-      refundedCents += refundAmountCents(purchase.total_cents);
+      refundedCents += details.refundCents;
     } catch (err) {
       failed += 1;
       const reason = err?.message || 'The refund could not be made';
@@ -81,6 +85,9 @@ async function loadPlan(db, templateId) {
     else refundable.push(purchase);
   }
   const sum = (rows, f) => rows.reduce((total, row) => total + f(row), 0);
+  // #4982: each line's refund is worked out in the order the buttons will take them, from the lines still standing.
+  const refundOf = await refundDetailsForBatch(db, refundable);
+  const platformRefundOf = await refundDetailsForBatch(db, platform);
   return {
     template,
     refundable,
@@ -91,11 +98,11 @@ async function loadPlan(db, templateId) {
       productName: template.name,
       // What will go back to buyers (99% of each order) and what those orders cost them.
       refundCount: refundable.length,
-      refundCents: sum(refundable, (row) => refundAmountCents(row.total_cents)),
+      refundCents: sum(refundable, (row) => refundOf.get(row.purchase_id).refundCents),
       orderTotalCents: sum(refundable, (row) => row.total_cents),
       // The second line (#4422): the seller was already paid out, so higglehaven would refund these from its own balance.
       platformCount: platform.length,
-      platformRefundCents: sum(platform, (row) => refundAmountCents(row.total_cents)),
+      platformRefundCents: sum(platform, (row) => platformRefundOf.get(row.purchase_id).refundCents),
       platformOrderTotalCents: sum(platform, (row) => row.total_cents),
       // Buyers neither line can refund: the order was already partly refunded.
       notRefundableCount: blocked.length,

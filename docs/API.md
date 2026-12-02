@@ -9247,7 +9247,19 @@ the real-money path below.
 
 `refundCents` (#4340) is what refunding the order sends back to the buyer: 99% of
 `totalCents` for a card order (`paymentIntentId` set), `null` otherwise. The
-Sell > Orders refund confirmation shows it.
+Sell > Orders refund confirmation shows it. (#4982) For a line of a basket that
+holds more than one line of the same seller, with the shipping-cost switch on, it
+is 99% of the line's price plus the part of the seller's combined shipping that
+the lines still standing would no longer need (`worker/lib/refund-amounts.js`):
+after a refund the buyer has paid what the items they kept would have cost on
+their own, whichever line carried the first-item amount, and refunds taken one
+after another add up to the whole shipping charged. The seller's Transfer is
+reversed, and the builder's share taken back, in proportion to that refunded
+amount. Each line's own `shipping_first_cents` / `shipping_additional_cents`
+(migration 0263) are what that needs; a line without them keeps 99% of its own
+total. The seller's order lists show the figure for each line as if it were
+refunded on its own now; the admin "Refund buyers" plans work through the lines in the order
+they will be taken.
 
 `noReturns` (#4341) is added to the rows of `GET /api/purchases?mine=seller` and
 `?templateId=`: true when the product is set to not accept returns, so the sale

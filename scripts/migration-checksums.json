@@ -244,5 +244,6 @@
   "0259_purchases_shipping_cents.sql": "8d0853f9a12019b92e76585210b99fc6ba9dc446ba20e569fa077e242848dec7",
   "0260_basket_order_lines_shipping_cents.sql": "581f65bf77ae97de780f01ac414b9537b3af8f787e000d81b50cb2af943f7b21",
   "0261_email_change_undos.sql": "2861b8f39af6143a871d4a7371d8b866e79d7ceb8f26f8dee82414b4c97d69e5",
-  "0262_voice_relay_health.sql": "5926e782bf559acc7e54d932914fac5bda75ff722172cde18ba8d06fbd25bbda"
+  "0262_voice_relay_health.sql": "5926e782bf559acc7e54d932914fac5bda75ff722172cde18ba8d06fbd25bbda",
+  "0263_basket_order_lines_shipping_amounts.sql": "e3c1cd1c80c4a45b5bfbf8a95695a7948306604129a21f34341bd418a1b640a6"
 }

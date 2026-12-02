@@ -89,12 +89,13 @@ export async function handleBasketCheckout(request, env) {
   // #4951: shipping is one amount for each seller (the seller's largest per-item amount for the first item, their
   // "each additional item" amount for the rest), split across that seller's lines by the same function the quote reads,
   // so the charge is the quote. A digital good has no address and so no shipping; with the switch off every share is 0.
-  const shares = basketShippingShares(looked.map(({ basketLine, template, address }) => ({
+  const shareInputs = looked.map(({ basketLine, template, address }) => ({
     sellerId: template.seller_id ?? null,
     key: basketLine.instance_id, // #4982: breaks an exact tie so basket order never decides the split
     quantity: basketLine.quantity,
     ...shippingAmountsFor(template, address?.country ?? null, shippingCostsEnabled(env), address?.postalCode ?? null),
-  })));
+  }));
+  const shares = basketShippingShares(shareInputs);
   looked.forEach(({ basketLine, instance, template, landlet }, i) => {
     const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) });
     lines.push({
@@ -108,6 +109,9 @@ export async function handleBasketCheckout(request, env) {
       unitPriceCents: amounts.unitPriceCents,
       totalCents: amounts.totalCents,
       shippingCents: amounts.shippingCents, // #4812
+      // #4982: kept so a refund of one line can re-split the seller's shipping over the lines that remain.
+      shippingFirstCents: shareInputs[i].firstCents,
+      shippingAdditionalCents: Number.isInteger(shareInputs[i].additionalCents) ? shareInputs[i].additionalCents : shareInputs[i].firstCents,
       commissionCents: amounts.commissionCents,
       builderShareCents: amounts.builderShareCents,
       platformShareCents: amounts.platformShareCents,
