@@ -8084,3 +8084,8 @@
 .product-review-row-delete {
   color: var(--on-danger);
 }
+
+/* #4983 (slice 2): the Terms and Privacy links (src/ui/legalLinks.js): small and quiet, never louder than what they sit beside. */
+.legal-links { margin: var(--space-sm) 0 0; font-size: var(--text-sm, 0.8rem); text-align: center; color: rgb(var(--ink-rgb) / 0.7); }
+.legal-links a { color: inherit; text-decoration: underline; }
+.help-list .help-legal-links { list-style: none; margin-top: var(--space-sm); }

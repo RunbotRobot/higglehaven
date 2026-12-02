@@ -34,6 +34,7 @@ import { adoptAccountLoadingTips } from '../ui/loadingTipPrefs.js';
 import { adoptAccountFirstHints } from '../ui/firstVisitHints.js';
 import { loadShippingDestination } from '../shop/shippingDestination.js';
 import { dateText } from '../dateText.js';
+import { mountLegalLinks } from '../ui/legalLinks.js';
 
 export async function requireLogin(view = 'signup', hint) {
   if (currentAuthUser) return currentAuthUser;
@@ -70,6 +71,7 @@ function waitForVerifyResult() {
 
 const verifyModalEl = document.getElementById('verify-modal');
 const verifyAgeStepEl = document.getElementById('verify-age-step');
+mountLegalLinks(document.getElementById('auth-signup-legal-links')); // #4983: Terms and Privacy, once the pages may be shown
 const verifyAgeAttestInput = document.getElementById('verify-age-attest');
 const verifyCardStepEl = document.getElementById('verify-card-step');
 const verifyCardFormEl = document.getElementById('verify-card-form');
