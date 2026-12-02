@@ -965,6 +965,16 @@ function taxNoticeLevel(totalCents, thresholdCents) {
   return 'none';
 }
 
+// #4997: what a purchase still counts toward the seller's yearly gross. A purchase never refunded, or repaid by the platform
+// (the seller was paid and keeps it), counts its total less any partial refund; a refunded one counts what the refund did
+// not take: under rule (c) of #4982 a basket line refunded while its sibling stays leaves the seller the shipping that
+// sibling still needs. A refund made before refund_gross_cents existed took the whole total, as it always read.
+function keptGrossSql(alias) {
+  const p = alias ? `${alias}.` : '';
+  return `CASE WHEN ${p}refunded_at IS NULL OR ${p}platform_refund_cents IS NOT NULL THEN ${p}total_cents - ${p}refunded_amount_cents
+    ELSE ${p}total_cents - COALESCE(${p}refund_gross_cents, ${p}total_cents) END`;
+}
+
 async function annualGrossIncome(db, { builderId, sellerId }, year) {
   const yearStart = `${year}-01-01T00:00:00.000Z`;
   const yearEnd = `${year + 1}-01-01T00:00:00.000Z`;
@@ -982,8 +992,8 @@ async function annualGrossIncome(db, { builderId, sellerId }, year) {
       // refunded purchase entirely (unchanged), this only matters for one
       // still mid-way through a partial refund.
       ? db.prepare(`
-          SELECT COALESCE(SUM(total_cents - refunded_amount_cents), 0) AS total FROM purchases
-          WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND (refunded_at IS NULL OR platform_refund_cents IS NOT NULL)
+          SELECT COALESCE(SUM(${keptGrossSql('')}), 0) AS total FROM purchases
+          WHERE seller_id = ? AND payment_intent_id IS NOT NULL
             AND created_at >= ? AND created_at < ?
         `).bind(sellerId, yearStart, yearEnd).first()
       : Promise.resolve({ total: 0 }),
@@ -1057,9 +1067,9 @@ async function generateTax1099Drafts(db, year) {
     db.prepare(`
       -- #835: p.seller_user_id survives the seller row being deleted; the
       -- sellers join only covers rows written before that column existed.
-      SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(p.total_cents - p.refunded_amount_cents) AS total
+      SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(${keptGrossSql('p')}) AS total
       FROM purchases p LEFT JOIN sellers s ON s.seller_id = p.seller_id
-      WHERE COALESCE(p.seller_user_id, s.user_id) IS NOT NULL AND p.payment_intent_id IS NOT NULL AND (p.refunded_at IS NULL OR p.platform_refund_cents IS NOT NULL)
+      WHERE COALESCE(p.seller_user_id, s.user_id) IS NOT NULL AND p.payment_intent_id IS NOT NULL
         AND p.created_at >= ? AND p.created_at < ?
       GROUP BY COALESCE(p.seller_user_id, s.user_id) HAVING total >= ?
     `).bind(yearStart, yearEnd, TAX_REPORTING_THRESHOLD_CENTS).all(),
@@ -1110,9 +1120,9 @@ async function pruneStaleTax1099Drafts(db, year, yearStart, yearEnd) {
     db.prepare(`
       SELECT f.form_id FROM tax_1099_forms f
       LEFT JOIN (
-        SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(p.total_cents - p.refunded_amount_cents) AS total
+        SELECT COALESCE(p.seller_user_id, s.user_id) AS user_id, SUM(${keptGrossSql('p')}) AS total
         FROM purchases p LEFT JOIN sellers s ON s.seller_id = p.seller_id
-        WHERE COALESCE(p.seller_user_id, s.user_id) IS NOT NULL AND p.payment_intent_id IS NOT NULL AND (p.refunded_at IS NULL OR p.platform_refund_cents IS NOT NULL)
+        WHERE COALESCE(p.seller_user_id, s.user_id) IS NOT NULL AND p.payment_intent_id IS NOT NULL
           AND p.created_at >= ? AND p.created_at < ?
         GROUP BY COALESCE(p.seller_user_id, s.user_id)
       ) live ON live.user_id = f.user_id

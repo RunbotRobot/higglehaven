@@ -459,3 +459,30 @@ describe('refunding one of two items bought together (#4982)', () => {
     } finally { w.stripe.restore(); }
   });
 });
+
+describe('what a refunded line leaves the seller (#4997)', () => {
+  const grossOf = async (w) => (await api('/tax/summary', w.seller.session())).body.sellerPayoutCents;
+  const lamps = [{ priceCents: 2000, first: 500, additional: 200 }, { priceCents: 2000, first: 500, additional: 200 }];
+
+  it('the yearly gross keeps what the kept lamp needs, whichever lamp is refunded, and is nothing once both are', async () => {
+    for (const which of [0, 1]) {
+      const w = await paidOrder(`gross-${which}`, lamps);
+      try {
+        expect(await grossOf(w)).toBe(4700);
+        expect((await refundOf(w, w.rows[which].purchase_id)).response.status).toBe(200);
+        expect(await grossOf(w)).toBe(2500); // the other lamp alone would cost $20.00 + $5.00 shipping
+        expect((await refundOf(w, w.rows[1 - which].purchase_id)).response.status).toBe(200);
+        expect(await grossOf(w)).toBe(0);
+      } finally { w.stripe.restore(); }
+    }
+  });
+
+  it('a single purchase refunded whole still counts nothing, and a refund made before the column existed too', async () => {
+    const w = await paidOrder('gross-old', lamps);
+    try {
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      await env.DB.prepare('UPDATE purchases SET refund_gross_cents = NULL WHERE purchase_id = ?').bind(w.rows[0].purchase_id).run();
+      expect(await grossOf(w)).toBe(w.rows[1].total_cents); // the old row reads as the whole total taken, as it always did
+    } finally { w.stripe.restore(); }
+  });
+});

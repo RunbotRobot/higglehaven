@@ -725,6 +725,7 @@
       "product_name": "TEXT|0||0",
       "purchase_id": "TEXT|0||1",
       "quantity": "INTEGER|1|1|0",
+      "refund_gross_cents": "INTEGER|0||0",
       "refunded_amount_cents": "INTEGER|1|0|0",
       "refunded_at": "TEXT|0||0",
       "seller_id": "TEXT|0||0",
