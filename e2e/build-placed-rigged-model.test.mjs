@@ -53,7 +53,7 @@ const { body: lands } = await pageFetchJson(`/api/landlets?status=claimed&ownerB
 const landlet = lands.landlets[0];
 const placed = await pageFetchJson('/api/instances', {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ instanceId: `rigged-${crypto.randomUUID()}`, landletId: landlet.landletId, templateId: template.templateId, x: 0, y: 0 }),
+  body: JSON.stringify({ instanceId: `rigged-${crypto.randomUUID()}`, landletId: landlet.landletId, templateId: template.templateId, x: 3, y: 2 }), // off the origin: unfixed, the figure was drawn at the origin
 });
 check(placed.status === 201, `the rigged model is placed (${placed.status})`);
 
