@@ -44,6 +44,13 @@ const backupChainBtn = document.getElementById('toggle-backup-chain');
 // e2e/bundles.test.mjs — an unrelated test — suddenly failing to select a
 // placed tree). Folding both actions into one button removes that extra
 // row entirely.
+// #5025: Notes on the card of a sign opens the same list as More > Sign Manage.
+document.getElementById('item-card-notes-btn').addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (mesh.userData.isCommunitySign) openSignPostsModal(mesh);
+});
+
 communitySignBtn.addEventListener('click', async () => {
   if (selectedMeshes.size !== 1) return;
   const [mesh] = selectedMeshes;
