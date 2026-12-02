@@ -4591,6 +4591,8 @@ export function updateSelectionUI() {
   communitySignBtn.textContent = singleMesh?.userData.isCommunitySign ? 'Sign ✓ Manage' : 'Community sign';
   // #5025: a sign's notes are one tap from its card, not three; drawn only for an item that is a sign.
   itemCardNotesBtn.hidden = !isCommunitySign;
+  // #5025: the count on that button is read by src/build/metadataModals.js (it imports this module, so the two talk by event, not import).
+  if (isCommunitySign) document.dispatchEvent(new CustomEvent('hh-sign-card-opened', { detail: { mesh: singleMesh } }));
   // Community calendar (docs/API.md's "Community calendar") — same
   // reasoning and same toggle-then-manage button design as Community sign
   // just above, independent of it.

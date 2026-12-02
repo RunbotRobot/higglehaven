@@ -13,6 +13,7 @@
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { promptModerationCategory } from '../ui/moderationCategoryModal.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
+import { signNoteAuthorText } from './signNoteAuthor.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { openTextNoteModal } from '../ui/textNoteModal.js';
 import {
@@ -45,7 +46,27 @@ const backupChainBtn = document.getElementById('toggle-backup-chain');
 // placed tree). Folding both actions into one button removes that extra
 // row entirely.
 // #5025: Notes on the card of a sign opens the same list as More > Sign Manage.
-document.getElementById('item-card-notes-btn').addEventListener('click', () => {
+// #5025 (slice 2): the button says how many notes are on the sign ("Notes (3)"), read when the card of a sign opens and again whenever the
+// list is drawn (a delete changes it). Plain "Notes" until the count is in, and when it cannot be read: the button works either way.
+const itemCardNotesBtn = document.getElementById('item-card-notes-btn');
+let signNotesCountToken = 0;
+function setSignNotesCount(count) {
+  itemCardNotesBtn.textContent = Number.isInteger(count) ? `Notes (${count})` : 'Notes';
+}
+async function refreshSignNotesCount(mesh) {
+  const myToken = ++signNotesCountToken;
+  setSignNotesCount(null);
+  const instanceId = mesh?.userData?.instanceId;
+  if (!instanceId) return;
+  try {
+    const { totalCount } = await fetchSignPosts(instanceId);
+    if (myToken === signNotesCountToken) setSignNotesCount(totalCount);
+  } catch {
+    // a failed read leaves the plain word; the list itself says why when it is opened
+  }
+}
+document.addEventListener('hh-sign-card-opened', (event) => refreshSignNotesCount(event.detail?.mesh));
+itemCardNotesBtn.addEventListener('click', () => {
   if (selectedMeshes.size !== 1) return;
   const [mesh] = selectedMeshes;
   if (mesh.userData.isCommunitySign) openSignPostsModal(mesh);
@@ -115,6 +136,7 @@ async function renderSignPosts() {
   // #1274: posts is windowed to the newest 200 (worker/index.js's
   // handleSignPosts); totalCount is the real, uncapped count, so this is
   // the only way to tell a builder older posts exist but aren't shown.
+  if (selectedMeshes.size === 1 && selectedMeshes.has(signPostsTargetMesh)) { signNotesCountToken += 1; setSignNotesCount(totalCount); }
   signPostsTruncatedEl.hidden = totalCount <= posts.length;
   signPostsTruncatedEl.textContent = `Showing newest ${posts.length} of ${totalCount} posts.`;
   for (const post of posts) {
@@ -124,7 +146,8 @@ async function renderSignPosts() {
     body.className = 'sign-post-row-body';
     const author = document.createElement('div');
     author.className = 'sign-post-row-author';
-    author.textContent = post.authorLabel;
+    // #5025: a note written before notes recorded their author has no account behind it; say so rather than show a bare name that could be anyone's.
+    author.textContent = signNoteAuthorText(post);
     body.appendChild(author);
     const text = document.createElement('div');
     text.textContent = post.text;
