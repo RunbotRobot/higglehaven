@@ -159,6 +159,21 @@ describe('refunding one of two items bought together (#4982)', () => {
     } finally { w.stripe.restore(); }
   });
 
+  it('never plans a batch that refunds more than the order charged (#5004)', async () => {
+    const w = await paidOrder('cap', [{ priceCents: 2000, first: 500, additional: 200 }, { priceCents: 2000, first: 500, additional: 200 }]);
+    try {
+      // An older row: the recorded first-item amount is below the each-additional amount, so the telescoped shipping
+      // returned (first + additional) is more than the shipping the order actually charged for the two lines.
+      await env.DB.prepare('UPDATE basket_order_lines SET shipping_first_cents = 100, shipping_additional_cents = 900 WHERE basket_order_id = ?').bind(w.orderId).run();
+      const orderShipping = w.rows.reduce((sum, r) => sum + r.shipping_cents, 0);
+      const batch = await refundDetailsForBatch(env.DB, w.rows);
+      for (const row of w.rows) {
+        // no line gets back more shipping than the order charged in all
+        expect(batch.get(row.purchase_id).grossCents).toBeLessThanOrEqual(row.total_cents - row.shipping_cents + orderShipping);
+      }
+    } finally { w.stripe.restore(); }
+  });
+
   it('leaves a single purchase and a line with no siblings at 99% of its own total', async () => {
     const w = await paidOrder('single', [{ priceCents: 2000, first: 500, additional: 200 }]);
     try {
