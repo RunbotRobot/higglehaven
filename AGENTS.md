@@ -539,9 +539,10 @@ most likely to come up again.
   notes (see "Routine periodic work summaries are retired" below),
   re-reading the whole open-issue backlog every cycle when nothing has
   changed (filter by `since`/`updated_at` instead), or re-running CI "to
-  see if it passes this time." A second Ultra subscription is planned
-  for roughly December 2026; the GitHub-concurrency question is
-  revisited then, not before.
+  see if it passes this time." A second Ultra subscription was planned
+  for roughly December 2026; the owner put it off on 2026-12-02, so the
+  fleet plans on one allowance until they say otherwise, and the
+  GitHub-concurrency question waits with it.
 
 - **Usage is paced to last the whole week; the model is not changed to
   use up allowance.** (2026-11-19.) Half way through a week meant to use
@@ -1811,6 +1812,74 @@ most likely to come up again.
   theirs. Building the fuller thing early is about scope, not about skipping
   the checks that let bugs be found safely.
 
+- **The open flower is a whole flower: a pollen centre and five petals, and
+  nothing else stands in the corner.** (2026-12-02, #5021; the owner's answer
+  to the bloom variants of #4440.) "I do want the bloom to open. The inside
+  should read as the pollen-laden middle of a flower. I want petals all
+  around fully visible, but that makes all but three of them (Shop, Build,
+  Sell) pointless. It seems to me that five petals are the fewest we can have
+  while still having it look like a flower. So let's have five petals, which
+  means we need two menu options as siblings to Shop, Build, and Sell. Let's
+  do settings and help. We'll move user profile information to the settings
+  menu. Notifications will be in the menu somewhere. Then we can eliminate
+  the top right bar of buttons." This replaces the row of icons in "The
+  flower has three menus and one row" and settles "An open menu is a flower
+  in bloom": five whole petals (Shop, Build, Sell, Settings, Help) around an
+  open centre, the account inside Settings, notices inside the menu, and no
+  bar. The principle: when a shape is borrowed from the world (a flower), it
+  is drawn whole and every part of it does something; a part that is only
+  decoration is given a job or the design is changed until none is left over.
+
+- **Words a person reads are the ones most people already use.**
+  (2026-12-02, #5022.) "Why are we calling the checkout a basket? Isn't the
+  word "Cart" more universally recognizable?" A session had picked the
+  British word. It is a cart in everything a person reads; names inside the
+  code stay. Where two words mean the same thing, take the one a shopper in
+  the United States meets on other sites, and do not ask.
+
+- **A sign reads as written on the thing itself.** (2026-12-02, #5026.) Notes
+  had been drawn as text floating above a sign. The owner: "I had intended
+  signs to read as written on the product itself. For example, a builder
+  selects a whiteboard from the product catalog, places it in their lándlet,
+  marks it as a sign, and chooses font type, size, color, printing surface,
+  etc. Then a shopper posts to the sign. Then shoppers see the text on the
+  sign itself, just as in the real world." So words that belong to a thing in
+  the world are on its surface, in lettering its builder chose, and Build
+  shows it as shoppers see it. This is "The world is the product" applied to
+  text: before floating words over something, put them on it. (It does not
+  reopen "A person's state is shown by the avatar itself": words a person
+  says are still shown as words.)
+
+- **A seller decides how their product stands; a placed copy keeps how it was
+  placed.** (2026-12-02, #5027.) The owner's uploaded avatar lay on its side.
+  "We need to give sellers the ability to rotate their product... The rotation
+  they choose would be the way it shows in the product catalog and the way it
+  appears when a builder first places it in their lándlet. Subsequent changes
+  to rotation by the seller would not affect instances already placed in
+  lándlets." A product's defaults are the seller's and apply to what happens
+  next; what a builder has already placed is the builder's and does not move
+  under them ("The builder has full information and full autonomy").
+
+- **The catalog gives every product the same chance: a new random order each
+  time it opens, and a search shows only what matches.** (2026-12-02, #5028.)
+  "When the builder opens the product catalog, let's give them the list in
+  random order instead of alphabetical. This gives equal exposure to all
+  products, as well as a different first-glance selection each time they open
+  it. The same should apply to their searches. Each search rigidly shows only
+  exact matches, and the order of the results is random." No default order
+  may favour a seller for something that is not merit (a name that starts
+  with A, an older listing), and the platform does not rank. A list a person
+  did not sort is shuffled; a sort they chose is honoured. (higglehaven1's
+  reading: "exact" means it really contains what was typed, nothing related
+  or padded in.)
+
+- **The business is Runbot LLC.** (2026-12-02.) A Washington limited
+  liability company, effective 2026-12-01, with higglehaven as its trade
+  name; it has its federal number, and the state business license is the
+  owner's next step. Legal pages, receipts and tax forms name the company,
+  never the owner as a person. The owner never types the federal number to a
+  session, and no session asks for it.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2124,10 +2193,11 @@ replaces this paragraph:
   wording, a default, a sibling surface that lacks what its sibling has: decide it from
   the standing decisions and say which one. higglehaven1 turned back two cards last
   weekend that the decisions already covered (#4866, #4891).
-- **In hand.** Shipping costs: the owner answered on 2026-11-30 ("Shipping is inside the
-  price" under Standing owner decisions) and #4603 is being built to that answer; the
-  switch stays off until the owner's yes. The basket is built and switched off and waits
-  on their yes (#4666).
+- **In hand.** Shipping costs are live: the owner said yes in chat on 2026-12-02 and the
+  switch merged (#4953). The cart (built as "the basket", renamed for people in #5022) is
+  built and switched off and waits on their yes (#4666). Owner reports of 2026-12-02 come
+  before other free cards: #5030, #5018, #5019, #5020, #5024, then #5021, #5023, #5025 to
+  #5028.
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says
   "Next:".
