@@ -8,6 +8,20 @@ export function legalPagesPublic(env) {
   return env?.LEGAL_PAGES_PUBLIC === 'true';
 }
 
+// #4983: a one-line Terms and Privacy footer for every email we send, added only while the pages are public (the owner's switch), so
+// an email never links to a page that answers 404. `base` is the app's own origin, never user text. Plain strings in, plain strings out.
+export function withLegalFooter(env, base, { html, text }) {
+  if (!legalPagesPublic(env)) return { html, text };
+  const terms = `${base}/terms`;
+  const privacy = `${base}/privacy`;
+  const footerHtml = `<p style="font-size:12px;color:#6b6b6b;margin:16px 0 0"><a href="${terms}">Terms</a> · <a href="${privacy}">Privacy</a></p>`;
+  const footerText = `\n\nTerms: ${terms}\nPrivacy: ${privacy}`;
+  return {
+    html: typeof html === 'string' ? html + footerHtml : html,
+    text: typeof text === 'string' ? text + footerText : text,
+  };
+}
+
 // GET /api/legal-config: public, no session. Whether the pages may be linked to (sign-up, Settings, Help draw their links only when yes).
 export function handleLegalConfig(env) {
   return json({ public: legalPagesPublic(env) });

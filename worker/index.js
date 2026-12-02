@@ -95,7 +95,7 @@ import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
 import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
-import { handleLegalPage, handleLegalConfig } from './lib/legal-pages.js';
+import { handleLegalPage, handleLegalConfig, withLegalFooter } from './lib/legal-pages.js';
 import { handleAdminDeleteAccountPreview, handleAdminDeleteAccount } from './lib/admin-delete-account.js';
 import { handleAdminRenameAccount } from './lib/admin-rename-account.js';
 import { handleAdminLandletSearch } from './lib/admin-landlet-search.js';
@@ -3057,6 +3057,7 @@ export function escapeHtml(value) {
 // stays here rather than moving with the auth routes themselves.
 export async function sendEmail(env, { to, subject, html, text }) {
   if (!env.RESEND_API_KEY) return false;
+  ({ html, text } = withLegalFooter(env, appBaseUrl(env), { html, text }));
   // #1283: fetch itself can reject (DNS failure, connection reset, TLS
   // error, timeout) rather than merely resolving with a non-2xx response —
   // every caller treats this function as best-effort and never wraps it in
