@@ -29,7 +29,7 @@ function mockStripe(hooks = {}) {
     calls.push({ path, method: init?.method, body: form });
     let body = { id: `tr_${calls.length}` };
     // #5003: a transfer remembers what it was made for and what has been reversed out of it, like Stripe's own.
-    const transferPath = path.match(/^transfers\/([^/]+)(\/reversals)?$/);
+    const transferPath = path.match(/^transfers\/([^/?]+)(\/reversals)?(\?.*)?$/);
     if (path === 'transfers' && init?.method === 'POST') { body = { id: `tr_${calls.length}`, amount: Number(form.get('amount')), amount_reversed: 0 }; transfers.set(body.id, { amount: body.amount, reversals: [] }); }
     else if (transferPath && transfers.has(transferPath[1])) {
       const t = transfers.get(transferPath[1]);
@@ -303,6 +303,8 @@ describe('refunding one of two items bought together (#4982)', () => {
       expect((await refundOf(w, b.purchase_id)).response.status).toBe(200);
       expect(transfer.reversals).toHaveLength(1);
       expect((await clampRows(b.purchase_id)).results).toHaveLength(0);
+      // The lookup asks for up to 100 reversals: a basket can hold 20 lines, so a Transfer can carry more than Stripe's default 10.
+      expect(w.stripe.calls.some((c) => c.method === 'GET' && /\/reversals\?limit=100$/.test(c.path))).toBe(true);
     } finally { w.stripe.restore(); }
   });
 

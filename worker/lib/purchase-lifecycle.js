@@ -837,7 +837,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
 // retry after a lost response), so none is made again. `remainingCents` is null when Stripe does not say.
 async function transferStillHolds(env, transferId, purchaseId) {
   const id = encodeURIComponent(transferId);
-  const reversals = await stripeRequest(env, 'GET', `transfers/${id}/reversals`);
+  const reversals = await stripeRequest(env, 'GET', `transfers/${id}/reversals?limit=100`); // a basket can hold 20 lines, so one Transfer can carry more than Stripe's default 10 reversals
   if ((reversals?.data || []).some((r) => r?.metadata?.purchaseId === purchaseId)) return { alreadyReversed: true, remainingCents: null };
   const transfer = await stripeRequest(env, 'GET', `transfers/${id}`);
   const remainingCents = Number.isFinite(transfer?.amount) ? transfer.amount - (Number(transfer.amount_reversed) || 0) : null;
