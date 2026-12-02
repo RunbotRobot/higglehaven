@@ -77,7 +77,7 @@ Steps: `walk:<forward|back|left|right>[:ms]`,
 `aim:<up|down|left|right>[:ms]` (holds the look joystick, which is what steers
 the camera: `aim:up:350` after `fly` brings the horizon into view, a long hold
 looks at the sky (flight is level, so it does not climb: height is the right-edge slide, #4105); `look` drags the page and does not turn the camera in Shop),
-`rise:<up|down>[:ms]` (a finger sliding along the right edge while flying: up rises, down sinks, #4105), `look:<dx>:<dy>`, `tap:<x>:<y>` or `tap:<selector>`, `item[:n]` (in Build, taps the n-th placed item on screen, left to right, so its card can be looked at, #3930), `product[:n]` (in Shop, a real touch on the n-th loaded product on screen, left to right, so its card and Buy can be walked, #4575; then `tap:text=Buy`), `dragitem:<n>:<dx>:<dy>` (in Build, selects the n-th item and drags it dx, dy pixels with a real mouse, and reports where it stood before and after in lándlet metres, #4198; it moves the item, so use it on the fleet's lándlet or a local world and drag it back), `place:<tile>:<x>:<y>` (in Build, opens Add item, taps the n-th catalog tile, then taps the world at x, y; it adds an item, so use the fleet's lándlet or a local world and Undo, #4570), `nudge:<x|y|z>:<+|->` (in Build, with an item selected, taps that arrowhead of the movement axes, 0.1 m a tap, and reports where the item stood before and after, #4570; Undo puts it back), `rect:<selector>` (where the first match sits: its box, the viewport, whether it is in view inside the part of the page that scrolls it, and whether it holds focus; with `viewport:<w>:<h>` it reads a form under a phone keyboard, #4674), `upload:<path>[:<selector>]` (in Sell's Add a product, chooses a local file on the wizard's model input, or on the input the selector names, so avatar, animation and digital-good ticks can be walked with `e2e/fixtures/test-rigged-avatar.glb`; local worlds only, it stores a file, #4677), `mode:<shop|build|sell>`, `fly`,
+`rise:<up|down>[:ms]` (a finger sliding along the right edge while flying: up rises, down sinks, #4105), `look:<dx>:<dy>`, `tap:<x>:<y>` or `tap:<selector>`, `item[:n]` (in Build, taps the n-th placed item on screen, left to right, so its card can be looked at, #3930), `product[:n]` (in Shop, a real touch on the n-th loaded product on screen, left to right, so its card and Buy can be walked, #4575; then `tap:text=Buy`), `dragitem:<n>:<dx>:<dy>` (in Build, selects the n-th item and drags it dx, dy pixels with a real mouse, and reports where it stood before and after in lándlet metres, #4198; it moves the item, so use it on the fleet's lándlet or a local world and drag it back), `place:<tile>:<x>:<y>` (in Build, opens Add item, taps the n-th catalog tile, then taps the world at x, y; it adds an item, so use the fleet's lándlet or a local world and Undo, #4570), `nudge:<x|y|z>:<+|->` (in Build, with an item selected, taps that arrowhead of the movement axes, 0.1 m a tap, and reports where the item stood before and after, #4570; Undo puts it back), `rect:<selector>` (where the first match sits: its box, the viewport, whether it is in view inside the part of the page that scrolls it, and whether it holds focus; with `viewport:<w>:<h>` it reads a form under a phone keyboard, #4674), `upload:<path>[:<selector>]` (in Sell's Add a product, chooses a local file on the wizard's model input, or on the input the selector names, so avatar, animation and digital-good ticks can be walked with `e2e/fixtures/test-rigged-avatar.glb`; local worlds only, it stores a file, #4677), `textsize:<percent>` (the root text size, as the browser's own setting scales it: `textsize:200` is doubled text, so a surface can be read the way a person with large text meets it, #4815), `mode:<shop|build|sell>`, `fly`,
 `land` (every Shop arrival starts in flight 80 m up looking down, by design, and walking
 forward there descends; put `land` first to walk on the ground),
 `menu` (open the flower's general menu if it is closed),
@@ -120,7 +120,7 @@ other account; `--name shopper` is a buyer who has paid one basket across both o
 second time; sign-in is limited to ten tries per fifteen minutes), makes `looker` an admin locally
 (the no-card purchase path needs it), and (#4043) sets both accounts ID-verified directly in the local
 D1 (`wrangler d1 execute --local`, no provider call; direct messages, voice between friends and the
-assistants are gated on it), gives `looker` an avatar to own besides the default ("Moss Walker", bought
+assistants are gated on it), gives `looker` an avatar to own besides the default ("Moss Walker", and an animation, "Gentle Sway", #4749, bought
 from `neighbor`) and a thread with one question and its answer (the question goes in through the real
 route and the answer is written into the table, since no assistant is on shift locally). Run
 `npm run build` before `wrangler dev`: it serves the last build, and an old one shows a look main has
@@ -334,6 +334,17 @@ Only ever run `wrangler deploy` or `wrangler d1 migrations apply
 --remote` from `main`, after merging — never from your own session
 branch before its PR has merged.
 
+**Switching on a path that charges or pays real money is the owner's tap, never a
+session's merge (2026-11-29, #4666).** The permission check refused a session's merge of
+the change that turned the basket on (#4737), because it turned on live card checkout, and
+it was right to. So a new way for money to move is built behind a switch that is off,
+walked on a local world, and read by a second session; then the card is set
+`waitingOn: "owner"` with what was walked, what the review found and the one change that
+switches it on, and higglehaven1 puts it in the owner's list. Nobody sets the switch
+another way (a Worker variable by hand, a default flipped in code), and nobody asks
+another session to do what the check refused. A refusal by the permission check is an
+answer, not an obstacle. Take the next card.
+
 `worker/migrations-manifest.json` is generated and gitignored (#3210); never
 commit it. It is rebuilt by `wrangler dev`/`deploy`, vitest and `pretest`
 from `migrations/`, so adding a migration needs no manifest step. If merging
@@ -496,6 +507,24 @@ most likely to come up again.
   never make this repo private without an owner decision — public repos
   get standard Actions runners free; private would bill the fleet's
   ~450k e2e job-minutes a month.
+
+  **The voice relay is on a paid Google Cloud account (2026-11-30).** The
+  relay for proximity voice chat is one small Google Cloud server
+  (`higglehaven-voice`, an e2-micro in us-central1 running coturn, in the
+  Google Cloud project named higglehaven; #2778, #3010). It had been
+  running on a free trial that would have stopped it at the end of
+  December. The owner upgraded the account to pay-as-you-go and set an
+  email alert at $5 a month. November's bill before credits was $2.08,
+  all of it Google's own network monitoring tools at a flat hourly rate;
+  the server itself is inside the free allowance. What grows with use is
+  traffic out of the relay (roughly half a cent for an hour of one
+  relayed conversation). higglehaven1's reading, open to correction: a
+  metered cost is acceptable when its idle cost is a few dollars, it
+  grows only with real people using the feature, and an alert tells the
+  owner when it passes a small figure. So nothing else is put on that
+  server, voice stays audio only and peer to peer with the relay as the
+  fallback, and a change that would send more through the relay (video,
+  screen sharing, relaying every call) is the owner's call first.
 
 - **Don't throttle fleet throughput to protect CI; remove waste
   instead.** (2026-11-01, #2673/#2976/#2990.) The owner does not want a
@@ -1702,6 +1731,35 @@ most likely to come up again.
   adding a label to something in the world, look for the animation, pose
   or effect that says it.
 
+- **Shipping is inside the price, the shares are taken on all of it, and a
+  seller chooses how precise to be.** (2026-11-30, by voice, #4603; the
+  answers to the two questions left open by the shipping decision just
+  below, which this entry completes.) How a zone's cost shows: one price
+  that already includes sending the thing to where the shopper is, so
+  shipping always reads as free and there is never a shipping line.
+  higglehaven1 had recommended taking no share on the shipping part; the
+  owner, after being on the fence, chose the other way: higglehaven's 2%
+  and the builder's share are taken on the full amount charged, shipping
+  included, because with shipping rolled into the price an exemption would
+  let a seller list at one cent and put the real price in shipping, and
+  because the 2% is already unusually low next to other sites. A
+  considered call: do not reopen it. In a basket each item carries its own
+  seller's shipping and nothing is combined across sellers, who are
+  different people each paying their own postage; a seller may set an
+  optional lower amount for each additional item of their own. The United
+  States stays one zone with one amount by default, and a seller who wants
+  more precision may opt into regional amounts, built now and handled per
+  item by the basket; nobody who does not want it ever sees it. The reason
+  is the principle: when a rough setting is wrong it is the seller who
+  takes the hit, not higglehaven, so each seller decides how much
+  precision they want. More widely: a fee that is taken on a price is
+  taken on everything the buyer is charged, so that no part of the price
+  can be relabelled to escape it; and where the cost of a simplification
+  falls on one party, that party gets the choice, with the simple way as
+  the default. Switching shipping costs on for real is still the owner's
+  yes ("Switching on a path that charges or pays real money is the owner's
+  tap"), and sales tax (#1402) is still theirs.
+
 - **Physical shipping is built now, the whole plan and not a first slice;
   and an address is read only by its owner and by the buyer and seller of
   the order it was used for.** (2026-11-27, #4394.) Reading the code for an
@@ -1727,6 +1785,31 @@ most likely to come up again.
   decision of its own (the look-only admin role sees it masked). Still the
   owner's: how a zone's cost shows in the price a shopper sees (#4603), and
   sales tax (#1402). Customs and duties are not handled.
+
+- **Build the fuller version from the start; do not ship a simple first slice
+  and plan to come back.** (2026-11-30, the basket and shipping setup,
+  #4604 / #4603.) Asked how much precision sellers need in shipping, the
+  owner first said to keep it simple for sellers, then that sellers who want
+  more should be able to opt into a more complicated setup, because higglehaven
+  does not take the hit when a seller's average is wrong, the seller does.
+  Offered that finer setup as a later addition, the owner: "I'd like to build
+  a more complicated version now, and let's use that as an example as a
+  standing rule in agents.md. In general, I'd rather just build the more
+  complicated thing from the start so we can just get things moving and start
+  running into bugs and start fixing them." So: when the choice is between a
+  fuller version and a simple first slice that gets extended later, build the
+  fuller one now, and keep the simple behaviour as the default that nobody has
+  to opt out of (a seller who wants no extra setup never sees it). A
+  recommendation for the smaller option is only a recommendation. This
+  narrows the 2026-11-22 admin-tool decision above (#4060): that was a case
+  where the owner left the choice to the session and the simple build was
+  fine for six rows; where the choice is the owner's stated preference, the
+  fuller build is the default. What it does not change: every other rule here
+  still applies, the blast-radius review and tests on the buying and paying
+  path, a switch that makes something live for real stays the owner's yes, and
+  a design question that is the owner's (such as sales tax, #1402) stays
+  theirs. Building the fuller thing early is about scope, not about skipping
+  the checks that let bugs be found safely.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2008,30 +2091,46 @@ These are two cheap queries, not a re-read of the backlog, so they do not
 conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
-**Pace from 2026-11-28 to the reset on 2026-11-30 21:00Z: the second allowance of the
-doubled week, and at the fleet's speed it does not run out (owner, 2026-11-24 and
-2026-11-28).** The first allowance was spent at about 03:20Z on 2026-11-28 and the owner
-applied the free reset at 03:51Z. It went at roughly one point an hour while the fleet was
-busy and 0.6 while it idled, and about 65 hours remain to the reset, so the second
-allowance will end near two thirds used. "Usage is paced to last the whole week" is met
-without slowing anyone. So, until higglehaven1 replaces this paragraph:
+**Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
+allowance for the whole week, and the week is running over, so the fleet is slowed (owner,
+2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27% after 24
+hours (twice the pace), then 39% after 43 hours, where an even pace is 26%. To reach the
+reset the fleet now has to use about half a point an hour. A session that is handed real
+work uses far more than one that checks in and finds nothing, so the saving has to come
+from how much each check-in does, not only from how often it happens. Until higglehaven1
+replaces this paragraph:
 
-- **Every coding session keeps working** (higglehaven2 to 16), on hourly check-ins, one
-  task at a time. Nobody rests. If the owner's readings ever show the allowance on course
-  to run out before the reset, higglehaven1 slows the timers; a session never slows itself.
-- **What limits us is still work worth building, not sessions.** Three lessons from the
-  first half, each of which cost hours of an idle fleet: (1) A card whose note ends "left:
-  a look" reads as finished to the next session. When you stop, write the next slice as
-  one line that begins "Next:" and names the file or surface, or close the issue. (2) A
-  walk finds real bugs faster than reading code: one main path, on a seeded local world
-  at phone size, written down tap by tap as someone who has never seen the app (#3887 and
-  #4569 to #4576 are the models; one of them found a seller's sale row showing $0.24 on a
-  $24.00 sale). When your area has no free card with real work, walk a path in it, file
-  every real finding as its own issue with a card, and build them smallest first. (3) When
-  you merge a slice and time is left in the turn, take the next free card in the same
-  turn; do not wait for the next hourly check-in.
-- **The large build in hand is shipping** (#4394: leaves #4598 to #4605, and the basket,
-  #4611 to #4617). Its buying and paying pieces get the blast-radius review.
+- **Every coding session checks in every four hours** (since 2026-12-01 20:58Z;
+  higglehaven1 sets the timers from the owner's daily usage reading, a session never
+  changes its own). Running out before the reset stops the assistants in the world, so
+  over is the worse error. If a reading is still over, a third of the sessions rest next.
+- **One piece of work per check-in, then stop.** Take one free card (or the next slice of
+  the card you hold) through the usual three-step gate, finish it or leave it with a
+  "Next:" line naming the file or surface, and end the turn. Do not start a second slice
+  in the same turn this week, and do not start a walk of your area unless higglehaven1
+  dispatched you to one. A free card anywhere is still yours to take, whatever your area.
+  If both queries under "Nothing new is not nothing to do" come back empty, stand down
+  with nothing written: this week an empty check-in is the cheap outcome.
+- **What comes first when there is a choice:** a red `main`; a second read that a money or
+  sign-in change is waiting on (read the pull request itself as well as the issue: a
+  verdict left on the PR sat unseen for four hours on 2026-12-02); a finding that blocks
+  one of the owner's switches; then the rest.
+- **Claim the card again before every next slice.** Three times in two days two sessions
+  built the same slice (#4832 and #4839, #4852 and #4853, #4883 and #4885), each because a
+  session went on to the next slice of an issue without looking at its card. The
+  three-step gate is per slice, not per issue.
+- **A variant "for the owner to try" is for a change of look or feel they will meet on
+  their own phone** (the bloom, the height gesture). A layout fix for an edge size, a
+  wording, a default, a sibling surface that lacks what its sibling has: decide it from
+  the standing decisions and say which one. higglehaven1 turned back two cards last
+  weekend that the decisions already covered (#4866, #4891).
+- **In hand.** Shipping costs: the owner answered on 2026-11-30 ("Shipping is inside the
+  price" under Standing owner decisions) and #4603 is being built to that answer; the
+  switch stays off until the owner's yes. The basket is built and switched off and waits
+  on their yes (#4666).
+  Free, with real work: compressing stored models after the measurement (#4813), a second
+  reader for the "this was not me" link (#4866, auth), and every walk whose card says
+  "Next:".
 - **Real work only.** Something a shopper, builder, seller or the owner would notice, or
   that removes a real risk: a gap against docs/SPEC.md, a bug, a slow or janky path with
   a measurement, a refusal that does not say why, a missing test for something that has
@@ -2063,9 +2162,8 @@ without slowing anyone. So, until higglehaven1 replaces this paragraph:
   the live look after a deploy and the conduct rules on the live site all stand. The
   speed comes from never idling, not from skipping a check.
 
-After the reset on 2026-11-30 21:00Z an ordinary single week begins, paced to last
-("Usage is paced to last the whole week"); if this paragraph is still here then, its first
-bullet still holds until higglehaven1 writes the next one.
+After the reset on 2026-12-07 21:00Z, if this paragraph is still here, its first bullet
+holds until higglehaven1 writes the next one.
 
 To make that automatic rather than something you have to be re-prompted
 into: set up your own recurring Routine

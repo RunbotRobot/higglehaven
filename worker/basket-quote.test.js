@@ -4,7 +4,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, signupBuilder, grantAdminTo } from './test-helpers.js';
-import { combinedShippingCents } from './lib/basket-quote.js';
+import { combinedShippingCents, shippingSharesCents, basketShippingShares } from './lib/basket-quote.js';
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -100,6 +100,47 @@ describe('the basket quote (#4613)', () => {
     expect(body.payable).toBe(true);
   });
 
+  it('adds the destination zone\'s stored shipping cost per item, only while the switch is on and a country is given (#4812)', async () => {
+    const person = await signupBuilder('bq-ship');
+    await grantAdminTo(person);
+    const metadata = JSON.stringify({ shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 } });
+    const lamp = await item('ship-lamp', { priceCents: 1000, extra: `metadata_json = '${metadata}'` });
+    const rug = await item('ship-rug', { priceCents: 2500, extra: `metadata_json = '${metadata}'` });
+    await add(person, lamp, 2);
+    await add(person, rug);
+    const goods = 4500;
+    // Off (the default), or no country: nothing is added, exactly as before.
+    expect((await quote(person, '?country=US')).body.totals).toEqual({ goodsCents: goods, shippingCents: 0, totalCents: goods });
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    try {
+      expect((await quote(person)).body.totals.shippingCents).toBe(0);
+      // Three items at 500 each (the seller's per-item amount, no additional-item amount), for the one (seller-less) group.
+      expect((await quote(person, '?country=us')).body.totals).toEqual({ goodsCents: goods, shippingCents: 1500, totalCents: goods + 1500 });
+      expect((await quote(person, '?country=CA')).body.totals.shippingCents).toBe(3750);
+      expect((await quote(person, '?country=ZZ')).body.totals.shippingCents).toBe(0);
+    } finally {
+      delete env.SHIPPING_COSTS_ENABLED;
+    }
+  });
+
+  it('prices a seller\'s opt-in regional amount by the ZIP, the zone amount elsewhere, and the same as a purchase would (#4603, slice 4)', async () => {
+    const person = await signupBuilder('bq-region');
+    await grantAdminTo(person);
+    const metadata = JSON.stringify({ shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingUsRegionCosts: { west: 900 }, shippingUsRegionAdditionalCosts: { west: 100 } });
+    const lamp = await item('region-lamp', { priceCents: 1000, extra: `metadata_json = '${metadata}'` });
+    await add(person, lamp, 3);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    try {
+      // Three items. West: 9.00 for the first and 1.00 for each further one = 11.00; Midwest or no ZIP: the zone's 5.00 an item = 15.00.
+      expect((await quote(person, '?country=US&zip=97201')).body.totals.shippingCents).toBe(1100);
+      expect((await quote(person, '?country=US&zip=60601')).body.totals.shippingCents).toBe(1500);
+      expect((await quote(person, '?country=US')).body.totals.shippingCents).toBe(1500);
+      expect((await quote(person, '?country=CA&zip=97201')).body.totals.shippingCents).toBe(0);
+    } finally {
+      delete env.SHIPPING_COSTS_ENABLED;
+    }
+  });
+
   it('lists a line that cannot be bought with its own status and leaves it out of the totals, never dropping it', async () => {
     const person = await signupBuilder('bq-mixed');
     await grantAdminTo(person);
@@ -159,5 +200,39 @@ describe('the basket quote (#4613)', () => {
     await add(mine, id);
     expect((await quote(mine)).body.lines).toHaveLength(1);
     expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM purchases').first()).n).toBe(before);
+  });
+});
+
+describe('splitting the rule across a seller\'s lines (#4951)', () => {
+  it('gives each line a share and the shares add up to the combined amount, whatever the order', () => {
+    const lamp = { quantity: 1, firstCents: 500, additionalCents: 150 };
+    const rug = { quantity: 2, firstCents: 800, additionalCents: 200 };
+    expect(shippingSharesCents([lamp, rug])).toEqual([150, 800 + 200]); // the rug leads: its first item 800, its second 200; the lamp 150
+    expect(shippingSharesCents([rug, lamp])).toEqual([1000, 150]);
+    for (const lines of [[lamp, rug], [rug, lamp], [lamp], []]) {
+      expect(shippingSharesCents(lines).reduce((a, b) => a + b, 0)).toBe(combinedShippingCents(lines));
+    }
+    expect(shippingSharesCents([{ quantity: 0, firstCents: 500, additionalCents: null }])).toEqual([0]);
+  });
+
+  it('splits two identical products the same way whichever was added first (#4982)', () => {
+    const a = { key: 'inst-a', quantity: 1, firstCents: 500, additionalCents: 200 };
+    const b = { key: 'inst-b', quantity: 1, firstCents: 500, additionalCents: 200 };
+    const [aFirst, bSecond] = shippingSharesCents([a, b]);
+    const [bFirst, aSecond] = shippingSharesCents([b, a]);
+    expect(aFirst).toBe(aSecond); // the item with the smaller id carries the first-item amount in both orders
+    expect(bSecond).toBe(bFirst);
+    expect([aFirst, bSecond]).toEqual([500, 200]);
+    // Without a key the first line still wins, as before.
+    expect(shippingSharesCents([{ quantity: 1, firstCents: 500, additionalCents: 200 }, { quantity: 1, firstCents: 500, additionalCents: 200 }])).toEqual([500, 200]);
+  });
+
+  it('never combines two sellers', () => {
+    const lines = [
+      { sellerId: 'a', quantity: 1, firstCents: 500, additionalCents: 150 },
+      { sellerId: 'b', quantity: 1, firstCents: 800, additionalCents: 200 },
+      { sellerId: 'a', quantity: 1, firstCents: 300, additionalCents: 100 },
+    ];
+    expect(basketShippingShares(lines)).toEqual([500, 800, 100]);
   });
 });

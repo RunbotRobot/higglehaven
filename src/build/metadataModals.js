@@ -24,6 +24,7 @@ import { findTemplate, createMeshForInstance, disposeObject } from '../world/mod
 import { currentAuthUser } from '../account/auth.js';
 import { openCatalogPickerForPick } from '../catalog/picker.js';
 import { selectedMeshes, updateSelectionUI, persistLayout, syncUpdate, landletElevationGroup } from './scene.js';
+import { dateTimeText } from '../dateText.js';
 
 const communitySignBtn = document.getElementById('toggle-community-sign');
 const communityCalendarBtn = document.getElementById('toggle-community-calendar');
@@ -79,8 +80,7 @@ let signPostsTargetMesh = null;
 let signPostsLoadToken = 0;
 
 function formatSignPostTime(isoString) {
-  const date = new Date(isoString);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  return dateTimeText(isoString);
 }
 
 async function renderSignPosts() {
@@ -219,8 +219,7 @@ let calendarEventsTargetMesh = null;
 let calendarEventsLoadToken = 0;
 
 function formatCalendarEventTime(isoString) {
-  const date = new Date(isoString);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  return dateTimeText(isoString);
 }
 
 async function renderCalendarEvents() {

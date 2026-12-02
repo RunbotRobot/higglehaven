@@ -27,8 +27,10 @@
 // handleSoldOutMarkers does, which stayed behind per the paragraph above),
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
-import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase } from './shipping-address.js'; // #4599
+import { notifySellerOfNewOrder } from './seller-order-notice.js'; // #4980
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
+import { startingAddressPriceFieldsFor } from './addresses.js'; // #4958
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue, labelValue, positiveInteger } from './validation.js';
@@ -36,7 +38,7 @@ import { requireVerifiedSession, sha256Hex, builderHasActiveSuspension, suspende
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { stripeIsLive } from './fleet.js';
 import { fireNotification } from './notifications.js';
-import { soldOutMessage } from './email-layout.js'; // #3877
+import { soldOutMessage, basketReceiptMessage } from './email-layout.js'; // #3877, #4981
 import { isUserSuspended } from './account-moderation.js';
 import {
   counterpartyKeyFor, commissionCapPlanFor, commissionCreditClaimStatement, commissionHoldInsertStatement,
@@ -97,6 +99,9 @@ const MAX_MONEY_CENTS = 100_000_000;
 // (checkRateLimit) — a real account behind this gate now (see
 // requireVerifiedSession below) is still capable of looping this endpoint.
 const PURCHASE_RATE_LIMIT_MAX = 30;
+// #4958: the product card asks for its price on every card a signed-in shopper opens (with shipping costs on), so browsing needs more room
+// than Buy; it is its own bucket, so it never uses up Buy's.
+const PURCHASE_PRICE_RATE_LIMIT_MAX = 120;
 // #839: handlePurchaseFinalize is unauthenticated by design (no buyer
 // account exists in this app), so this is keyed by client IP the same way
 // every other unauthenticated repeatable write in this file is, rather than
@@ -258,12 +263,30 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
 // GET /api/instances/:id/purchase-quote (#3946): what Buy would do, without
 // doing it. The client opens one payment sheet when `paysWithCard` is true and
 // keeps the one-tap confirm otherwise; nothing is created or charged here.
+//
+// #4958: with `?priceForMe=1` (the product card, which asks for the figure a shipped product costs the signed-in buyer, not to
+// buy) the answer also carries `shippingIncluded: { totalCents }` when the buy is a card payment, shipping costs are switched on, the product is shipped,
+// the buyer has a saved address the product is sent to (the one the Buy form starts on), and that destination has a cost: the one price the checkout sheet
+// and the order would carry for that address, from the same `computePurchaseAmounts`. It never carries the address. Asked
+// for this way it has its own rate limit, so looking at products does not use up the allowance Buy's own quote needs.
 export async function handleInstancePurchaseQuote(request, env, instanceId) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
-  await checkRateLimit(db, `purchase-quote:${user.user_id}`, PURCHASE_RATE_LIMIT_MAX);
+  const priceForMe = new URL(request.url).searchParams.get('priceForMe') === '1';
+  await checkRateLimit(db, `${priceForMe ? 'purchase-price' : 'purchase-quote'}:${user.user_id}`, priceForMe ? PURCHASE_PRICE_RATE_LIMIT_MAX : PURCHASE_RATE_LIMIT_MAX);
   const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
+  let shippingIncluded = null;
+  // Only a card purchase charges shipping: the no-card purchase (an admin buying from a seller without finished payments) records the goods
+  // price alone, so the card must not promise a figure the order would not carry.
+  if (priceForMe && paysWithCard && shippingCostsEnabled(env) && requiresShippingAddress(template)) {
+    const where = await startingAddressPriceFieldsFor(db, user.user_id, shippingCountriesOf(template));
+    if (where && shipsToCountryOf(template, where.country)) {
+      const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode });
+      if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.chargeCents };
+    }
+  }
   return json({
+    ...(shippingIncluded ? { shippingIncluded } : {}),
     paysWithCard,
     unitPriceCents: template.price_cents,
     stockQuantity: template.stock_quantity ?? null,
@@ -348,8 +371,14 @@ export async function handleInstancePurchase(request, env, instanceId) {
   const simulatedPaymentIntentId = (env.E2E_SIMULATE_PAID_PURCHASES === 'true' && !stripeConfigured(env) && input.simulatePaidPurchaseForTests === true)
     ? `test-pi-${crypto.randomUUID()}`
     : null;
+  // #4954: a simulated PAID purchase stands in for the card path, so it prices the order with the same destination and switch
+  // createPurchaseCheckout uses (one price, shipping included). Without it the seam always read shipping 0 and nothing local
+  // could check what a buyer in each zone would be charged. A no-card admin purchase charges nothing, so it stays goods-only.
+  const simulatedShipping = simulatedPaymentIntentId
+    ? { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }
+    : null;
   return writePurchaseRow(
-    env, instance, template, landlet, computePurchaseAmounts(template, input, buyerBuilder.label),
+    env, instance, template, landlet, computePurchaseAmounts(template, input, buyerBuilder.label, simulatedShipping),
     // #888: unlike the real-money checkout->finalize path, there's no time
     // gap here between reading template and writing the purchase — template
     // is already fresh in this same request, so deriving isAvatarCategory
@@ -378,7 +407,26 @@ export async function handleInstancePurchase(request, env, instanceId) {
 // review-eligibility check (requires an exact buyer_label match) then
 // rejects every real reviewer unconditionally. input.buyerLabel still wins
 // when a caller does supply one (e.g. a test exercising a specific label).
-export function computePurchaseAmounts(template, input, fallbackBuyerLabel) {
+// #4812 / #4603 (the owner's answer, 2026-11-30): shipping is INCLUDED in the price. `shipping` = { destinationCountry, destinationPostalCode, enabled } adds the
+// product's cost for the buyer's zone for each item to the order's total, so `totalCents` is the whole amount charged and the
+// commission, the builder's share, the platform's share, every cap, refunds and payouts all read that one amount (the platform's
+// 2% is taken on the full amount, shipping included, so a one-cent item with the real price in its shipping cannot dodge it).
+// `shippingCents` is the part of `totalCents` that was shipping, kept for the seller's ship-to view and nothing else. Nothing
+// passes `shipping` unless the server switch below is on, so a stored cost can never be charged before the owner says so.
+// #4812: the one server switch for charging a stored shipping cost. Off (the default), a cost a seller stored is never charged;
+// it is turned on only after the shipping display exists and refunds and payouts carry shipping (slices 3c and 4).
+export function shippingCostsEnabled(env) {
+  return env?.SHIPPING_COSTS_ENABLED === 'true';
+}
+
+// GET /api/shipping-config (#4603, slice 5): public, no session. The one switch the charge reads, as a boolean, so the client draws a
+// seller's shipping-cost fields only while a stored cost can actually be charged ("a control is not drawn for a person it can only
+// refuse"). Replaces the `?shipcost=included` address the owner tried it behind.
+export function handleShippingConfig(env) {
+  return json({ costsEnabled: shippingCostsEnabled(env) });
+}
+
+export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing
   // an absurd totalCents (and the higgles-balance/land-cap credit that
@@ -393,7 +441,16 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel) {
   const buyerLabel = input.buyerLabel ? labelValue(input.buyerLabel, 'buyerLabel') : (fallbackBuyerLabel || null);
 
   const unitPriceCents = template.price_cents;
-  const totalCents = unitPriceCents * quantity;
+  // #4603's rule: the buyer pays the zone's per-item amount for the first item and, for each further one, the seller's lower
+  // "each additional item" amount when one is set (otherwise the same amount again). The basket quote reads the same figures
+  // through `combinedShippingCents`, so a card purchase and a one-line basket agree.
+  // #4951: a basket line is given its share of its seller's one shipping amount (`fixedCents`, from basketShippingShares), so
+  // the lines of a basket add up to what the quote shows; a card purchase of one product still reads its own zone cost.
+  // A given share is honoured only with the switch on (`shipping.enabled`), so a caller cannot charge shipping while it is off.
+  const shippingCents = shipping?.enabled && Number.isInteger(shipping.fixedCents) && shipping.fixedCents >= 0
+    ? shipping.fixedCents
+    : (shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity, shipping.destinationPostalCode) : 0);
+  const totalCents = unitPriceCents * quantity + shippingCents;
   // #521: priceCents and quantity are each capped individually (above, and
   // at template-creation time), but neither cap bounds their product — a
   // request combining both at their ceilings reintroduces exactly the
@@ -412,7 +469,10 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel) {
   // itself (only possible on an unusually low commission rate), the
   // platform's own share is 0, never negative.
   const platformShareCents = Math.max(commissionCents - builderShareCents, 0);
-  return { quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents };
+  return {
+    quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents,
+    shippingCents, chargeCents: totalCents,
+  };
 }
 
 // #453: creates a real Stripe PaymentIntent instead of immediately
@@ -456,7 +516,8 @@ function purchaseIdempotencyKey(instanceId, buyerBuilderId, rawKey) {
 }
 
 async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null) {
-  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel);
+  // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
+  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode });
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has
@@ -483,7 +544,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // #4459: nothing has been charged when creating the payment fails, so the buyer is told so in plain words (the
   // provider's own sentence stays in the log, never on the screen).
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
-    amount: amounts.totalCents,
+    amount: amounts.chargeCents, // the whole price, shipping included; the platform's fee is on all of it
     currency: 'usd',
     application_fee_amount: amounts.commissionCents,
     transfer_data: { destination: seller.stripe_account_id },
@@ -496,6 +557,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       buyerLabel: amounts.buyerLabel || '',
       unitPriceCents: String(amounts.unitPriceCents),
       totalCents: String(amounts.totalCents),
+      shippingCents: String(amounts.shippingCents), // #4812
       commissionCents: String(amounts.commissionCents),
       builderShareCents: String(amounts.builderShareCents),
       platformShareCents: String(amounts.platformShareCents),
@@ -525,6 +587,9 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+    // #4812: what this payment charges and how much of it is shipping, so the sheet shows the real amount.
+    chargeCents: amounts.chargeCents,
+    shippingCents: amounts.shippingCents,
   });
 }
 
@@ -658,6 +723,7 @@ async function writeFinalizedPurchase(env, paymentIntent) {
     commissionCents: Number(meta.commissionCents),
     builderShareCents: Number(meta.builderShareCents),
     platformShareCents: Number(meta.platformShareCents),
+    shippingCents: Number(meta.shippingCents) || 0, // #4812: locked in at checkout, absent on an older payment
   };
   const isDigitalGood = meta.isDigitalGood === 'true';
   const buyerBuilderId = meta.buyerBuilderId || null;
@@ -866,7 +932,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -882,13 +948,15 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         -- #4599: the address this order was bought for, its own copy.
         ?,
         -- #4614: the basket order and line this charge belonged to (NULL outside a basket).
-        ?, ?)
+        ?, ?,
+        -- #4812: the part of total_cents that was shipping (included in it, for the seller's view only).
+        ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, sellerId, buyerBuilderStillExists ? meta.buyerBuilderId : null,
       meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
-      basket?.basketOrderId ?? null, basket?.lineNo ?? null),
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- commissionCreditClaimStatement's own live subquery
@@ -970,9 +1038,26 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
     await fireNotification(db, builderId,
       `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
+  // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
 
   const row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+  // #4981: a basket sends its buyer one receipt; a single card purchase sends the same one, with one section. Real
+  // charges only (a free or admin no-card purchase moved no money), never for a line of a basket (it has its own),
+  // best-effort after the row committed so a mail failure never touches the purchase.
+  if (paymentIntentId && !basket) {
+    try { await sendSingleReceipt(env, row); } catch (error) { console.error('purchase: receipt email failed', purchaseId, error); }
+  }
   return json({ purchase: purchaseFromRow(row), ...(deliveryConfirmUrl ? { deliveryConfirmUrl } : {}) }, 201);
+}
+
+async function sendSingleReceipt(env, row) {
+  if (!row?.buyer_user_id) return;
+  const buyer = await env.DB.prepare('SELECT email FROM users WHERE user_id = ?').bind(row.buyer_user_id).first();
+  if (!buyer?.email) return;
+  const sections = [{ sellerName: row.seller_name || 'the seller',
+    lines: [{ name: row.product_name || 'a product', quantity: row.quantity, totalCents: row.total_cents }] }];
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, row.total_cents) });
 }
 
 // Exported so #888's regression test can call this directly with an
@@ -1128,7 +1213,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1144,13 +1229,15 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         -- #4599: the address this order was bought for, its own copy.
         ?,
         -- #4614: the basket order and line this purchase came from (NULL outside a basket).
-        ?, ?)
+        ?, ?,
+        -- #4812: the part of total_cents that was shipping (included in it, for the seller's view only).
+        ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, template.seller_id, buyerBuilderStillExists ? buyerBuilderId : null,
       template.template_id, template.template_id, template.seller_id, shippingAddressJson,
-      basket?.basketOrderId ?? null, basket?.lineNo ?? null),
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
@@ -1228,6 +1315,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     await fireNotification(db, builderId,
       `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
+  // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
   // #2019: soft self-dealing signal, never blocks or affects this purchase
   // itself -- a side effect after the real write already committed, same
   // "fired after the batch, not inside it" placement as the notification
@@ -1385,15 +1474,14 @@ async function sweepSoldOutTemplateInstances(env, db, template) {
     for (const p of preferences) preferenceByBuilder.set(p.builderId, p);
   }
   for (const [builderId, count] of deletedCountByBuilder) {
-    const plural = count === 1 ? 'instance has' : 'instances have';
-    await fireNotification(db, builderId,
-      `"${template.name}" just sold out — ${count} placed ${plural} been removed from your lándlet.`);
+    // #4756: the notice and the email read from one function, so their wording cannot drift apart.
+    const { line, ...message } = soldOutMessage(template.name, count);
+    await fireNotification(db, builderId, line);
     const preference = preferenceByBuilder.get(builderId);
     if (preference?.notifySoldOutEmail && preference.builderEmail) {
       // #2212: template.name is free-text/seller-supplied; renderEmail escapes every
       // string it puts in the html body (#3877), the plain-text body and the subject
       // line, neither of which render as markup, are unaffected.
-      const { line: _line, ...message } = soldOutMessage(template.name, count);
       await sendEmail(env, { to: preference.builderEmail, ...message });
     }
   }
@@ -1433,6 +1521,7 @@ export function purchaseFromRow(row) {
     unitPriceCents: row.unit_price_cents,
     quantity: row.quantity,
     totalCents: row.total_cents,
+    shippingCents: row.shipping_cents ?? 0, // #4812: the part of totalCents that was shipping (included in it)
     commissionCents: row.commission_cents,
     builderShareCents: row.builder_share_cents,
     platformShareCents: row.platform_share_cents,

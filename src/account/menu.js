@@ -69,6 +69,9 @@ import {
   setLandletWordmark,
   fetchFriendVoiceChannels,
 } from '../api.js';
+import { dateTimeText } from '../dateText.js';
+import { camera } from '../world/scene.js';
+import { friendWhereWords } from './friendWhere.js';
 
 // Builder-facing notifications (see migrations/0038_notifications.sql) —
 // currently only ever produced by a seller changing a placed product's
@@ -122,8 +125,7 @@ async function refreshNotificationsBadgeAttempt(attempt) {
 }
 
 function formatNotificationTime(isoString) {
-  const date = new Date(isoString);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  return dateTimeText(isoString);
 }
 
 // #245: renderNotifications awaits fetchNotifications() before populating
@@ -169,6 +171,12 @@ const NOTICE_DESTINATIONS = {
   payouts: () => { import('../sell/payoutsLeaf.js').then((m) => m.openPayoutsLeaf()).catch((err) => console.warn('Could not open Payouts:', err)); },
   // The seller's own notices about a sale (delivery confirmed, refunded, disputed) are read from Orders, a leaf that opens from any mode.
   orders: () => { import('../sell/ordersLeaf.js').then((m) => m.openOrdersLeaf()).catch((err) => console.warn('Could not open Orders:', err)); },
+  // A buyer's review of a product, or their feedback on a purchase, is read in My products (the feedback summary on top, a product's reviews on its row).
+  products: () => { import('../sell/mode.js').then((m) => m.openSellerModal()).catch((err) => console.warn('Could not open My products:', err)); },
+  // An auction bid, outbid or result is read where auctions live: Settings, Build tab.
+  auctions: () => { import('../settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open auctions:', err)); },
+  // A lándlet reassigned to a person, or taken from them, is read where their lándlets are listed: Settings, Build tab.
+  landlets: () => { import('../settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open lándlets:', err)); },
   assistant: () => { import('../shop/assistantChat.js').then((m) => m.openAssistantQuestions()).catch((err) => console.warn('Could not open the assistant:', err)); },
 };
 
@@ -616,6 +624,12 @@ function closeDmModal() {
   openModalA11y(friendsModalEl, closeFriendsModal);
 }
 
+// #5010: a button in a person's row says whose it is to a screen reader ("Accept neighbor"), so the same word beside
+// several people is not heard as several identical buttons. The visible word stays as it is.
+function nameFor(button, who) {
+  button.setAttribute('aria-label', `${button.textContent} ${who}`);
+}
+
 function openDmModal(otherBuilderId, otherLabel) {
   dmOtherBuilderId = otherBuilderId;
   dmOtherLabel = otherLabel;
@@ -732,10 +746,24 @@ export async function refreshDmBadge() {
 // need its own renderer/camera the way the claim flyover does (a full
 // WebGL scene, not something to spin up just for a small modal list) —
 // this ships the underlying "where do my friends live" data first.
+// #4794: where the person is and which way they face, from the camera (the same point Nearby measures from). Not in Sell, whose
+// showroom is not a real place on the map.
+function myPlace() {
+  if (currentMode === 'sell' || !camera) return null;
+  const e = camera.matrixWorld.elements;
+  return { me: { x: camera.position.x, y: camera.position.y }, forward: { x: -e[8], y: -e[9] } };
+}
+
+function friendWhere(friendship) {
+  const place = myPlace();
+  return place ? friendWhereWords(place.me, place.forward, friendship.otherLandlet.center) : '';
+}
+
 function friendLocationText(friendship) {
   if (!friendship.otherLandlet) return "Hasn't claimed a lándlet yet";
-  const { name, center } = friendship.otherLandlet;
-  return `${name} (${center.x.toFixed(0)}, ${center.y.toFixed(0)})`;
+  // #4794: how far and which way from here, in Nearby's words, in place of the lándlet's raw (x, y) in metres.
+  const where = friendWhere(friendship);
+  return where ? `${friendship.otherLandlet.name} · ${where}` : friendship.otherLandlet.name;
 }
 
 function friendLabelByBuilderId(otherBuilderId, accepted) {
@@ -867,6 +895,7 @@ async function renderFriends() {
     const acceptBtn = document.createElement('button');
     acceptBtn.type = 'button';
     acceptBtn.textContent = 'Accept';
+    nameFor(acceptBtn, friendship.otherLabel);
     acceptBtn.addEventListener('click', async () => {
       acceptBtn.disabled = true;
       try {
@@ -884,6 +913,7 @@ async function renderFriends() {
     declineBtn.type = 'button';
     declineBtn.className = 'danger';
     declineBtn.textContent = 'Decline';
+    nameFor(declineBtn, friendship.otherLabel);
     declineBtn.addEventListener('click', async () => {
       declineBtn.disabled = true;
       try {
@@ -918,6 +948,7 @@ async function renderFriends() {
     cancelBtn.type = 'button';
     cancelBtn.className = 'danger';
     cancelBtn.textContent = 'Cancel';
+    nameFor(cancelBtn, friendship.otherLabel);
     cancelBtn.addEventListener('click', async () => {
       cancelBtn.disabled = true;
       try {
@@ -962,6 +993,7 @@ async function renderFriends() {
       const messageBtn = document.createElement('button');
       messageBtn.type = 'button';
       messageBtn.textContent = 'Message';
+      nameFor(messageBtn, friendship.otherLabel);
       messageBtn.addEventListener('click', () => openDmModal(friendship.otherBuilderId, friendship.otherLabel));
       actions.appendChild(messageBtn);
 
@@ -980,6 +1012,7 @@ async function renderFriends() {
         const leaveVoiceBtn = document.createElement('button');
         leaveVoiceBtn.type = 'button';
         leaveVoiceBtn.textContent = 'Leave voice';
+        nameFor(leaveVoiceBtn, friendship.otherLabel);
         leaveVoiceBtn.addEventListener('click', async () => {
           leaveVoiceBtn.disabled = true;
           try {
@@ -996,6 +1029,7 @@ async function renderFriends() {
         const joinVoiceBtn = document.createElement('button');
         joinVoiceBtn.type = 'button';
         joinVoiceBtn.textContent = 'Join voice';
+        nameFor(joinVoiceBtn, friendship.otherLabel);
         joinVoiceBtn.addEventListener('click', async () => {
           joinVoiceBtn.disabled = true;
           try {
@@ -1014,6 +1048,7 @@ async function renderFriends() {
     removeBtn.type = 'button';
     removeBtn.className = 'danger';
     removeBtn.textContent = 'Remove';
+    nameFor(removeBtn, friendship.otherLabel);
     removeBtn.addEventListener('click', async () => {
       // #3278: confirmed in its own in-app modal (not window.confirm), opened
       // over the friends list; a refusal is shown inside it.
@@ -1040,6 +1075,7 @@ async function renderFriends() {
     blockBtn.type = 'button';
     blockBtn.className = 'danger';
     blockBtn.textContent = 'Block';
+    nameFor(blockBtn, friendship.otherLabel);
     blockBtn.addEventListener('click', async () => {
       if (await confirmAndBlockPerson(friendship.otherBuilderId, {
         restoreModalEl: friendsModalEl,
@@ -1081,6 +1117,7 @@ async function renderBlockedPeople(myLoadToken) {
     const unblockBtn = document.createElement('button');
     unblockBtn.type = 'button';
     unblockBtn.textContent = 'Unblock';
+    nameFor(unblockBtn, block.username);
     unblockBtn.addEventListener('click', async () => {
       unblockBtn.disabled = true;
       try {
@@ -1143,6 +1180,7 @@ async function drawFriendsMap() {
   // longer located.
   friendsMapCanvas.getContext('2d').clearRect(0, 0, friendsMapCanvas.width, friendsMapCanvas.height);
   window.__friendsMapPoints = [];
+  window.__friendsMapMe = null; // #4794: the person's own mark goes with the rest of a cleared map
   if (located.length === 0) return;
 
   // Matches the canvas's own CSS size (width: 100%, aspect-ratio: 1) in
@@ -1180,6 +1218,28 @@ async function drawFriendsMap() {
   // canvas pixel content isn't otherwise inspectable from an e2e test
   // without reading back raw ImageData.
   window.__friendsMapPoints = [];
+  // #4794: a mark for the person themselves, so a friend's dot is somewhere relative to them.
+  const place = myPlace();
+  if (place) {
+    const mine = worldToCanvas(place.me.x, place.me.y);
+    ctx.fillStyle = '#4c9a2a';
+    ctx.beginPath();
+    ctx.arc(mine.x, mine.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = labelColor;
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('You', mine.x, mine.y + 20);
+    window.__friendsMapMe = { x: mine.x, y: mine.y };
+  } else {
+    window.__friendsMapMe = null;
+  }
+  // The canvas is a picture, so a screen reader hears the same thing as text.
+  friendsMapCanvas.setAttribute('role', 'img');
+  friendsMapCanvas.setAttribute('aria-label', 'Friends map. ' + located.map((f) => `${f.otherLabel ?? 'A friend'}: ${friendLocationText(f)}`).join('. '));
   for (const friendship of located) {
     const { x, y } = worldToCanvas(friendship.otherLandlet.center.x, friendship.otherLandlet.center.y);
     ctx.fillStyle = '#2f7de1';
@@ -1559,8 +1619,9 @@ friendsRetryBtn.addEventListener('click', () => {
 friendsAddBtn.addEventListener('click', async () => {
   // #3359: the shared in-app name modal instead of window.prompt() (a browser
   // that suppresses native dialogs made Add friend do nothing). The title keeps
-  // the old prompt's one piece of guidance: the name has to match exactly.
-  const named = await promptBundleName({ title: "Friend's name (must match their identity exactly)" });
+  // the old prompt's one piece of guidance: the name has to match exactly. #4931: it sits on the field, not in a title
+  // that wraps under the close button, and the button says what it does (it sends a request).
+  const named = await promptBundleName({ title: 'Add a friend', fieldLabel: 'Their name, exactly', saveLabel: 'Send request' });
   if (!named) return;
   const label = named.name;
   friendsStatusEl.textContent = '';
@@ -1570,7 +1631,7 @@ friendsAddBtn.addEventListener('click', async () => {
     const trimmed = label.trim();
     const matches = await fetchBuilders({ label: trimmed });
     if (matches.length === 0) {
-      friendsStatusEl.textContent = `No builder named "${trimmed}" found.`;
+      friendsStatusEl.textContent = `No one named "${trimmed}" found.`;
       friendsStatusEl.classList.add('error');
       return;
     }
@@ -1581,7 +1642,7 @@ friendsAddBtn.addEventListener('click', async () => {
     // one match must never silently resolve to whichever one happened to
     // sort first.
     if (matches.length > 1) {
-      friendsStatusEl.textContent = `Multiple builders are named "${trimmed}" — ask them to rename to something unique before sending a request.`;
+      friendsStatusEl.textContent = `More than one person is named "${trimmed}" — ask them to rename to something unique before sending a request.`;
       friendsStatusEl.classList.add('error');
       return;
     }

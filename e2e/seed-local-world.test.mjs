@@ -57,16 +57,25 @@ const { seller } = await get('/sellers/me', looker);
 const { templates } = await get(`/catalog?sellerId=${seller.sellerId}&limit=100`, looker);
 check((templates ?? []).length === 3, 'looker sells three products');
 check((templates ?? []).filter((t) => t.stockQuantity === 0).length === 1, 'exactly one of them is sold out');
+check((templates ?? []).filter((t) => t.metadata?.extensible).map((t) => t.name).join() === 'Garden Bench', 'only the Garden Bench is cuttable, so crop can be walked on it (#3545)');
 const { purchases } = await get('/purchases/mine', looker);
-check((purchases ?? []).length === 2, `looker has two orders (${(purchases ?? []).length}): a planter and an avatar`);
+check((purchases ?? []).length === 3, `looker has three orders (${(purchases ?? []).length}): a planter, an avatar and an animation`);
 const { avatars } = await get('/builders/me/avatars', looker);
 check((avatars ?? []).some((a) => /Moss Walker/.test(JSON.stringify(a))), 'looker owns the avatar Moss Walker');
+const { animations } = await get('/builders/me/animations', looker);
+check((animations ?? []).some((a) => /Gentle Sway/.test(JSON.stringify(a))), 'looker owns the animation Gentle Sway (#4749)');
+// #4749: both are the rigged test avatar, so the avatar can move and the animation matches its skeleton.
+const moss = (avatars ?? []).find((a) => a.name === 'Moss Walker');
+const sway = (animations ?? []).find((a) => a.name === 'Gentle Sway');
+check(Boolean(moss?.skeletonSignature) && moss.skeletonSignature === sway?.skeletonSignature, 'Moss Walker and Gentle Sway share one skeleton signature (#4749)');
+check(moss?.clipRoles?.idle === 'idle' && moss?.clipRoles?.walk === 'walk' && moss?.clipRoles?.fly === 'fly', 'Moss Walker plays idle, walk and fly clips (#4749)');
 const thread = await get('/assistant-chat/question', looker);
 check(!thread.error, `looker is ID-verified: the assistant route answers (${thread.error ?? 'ok'})`);
 const state = await get('/assistant-chat/current', looker);
 check((state.history ?? []).some((m) => m.sender === 'assistant') && (state.history ?? []).some((m) => m.sender === 'shopper'), 'the assistant thread holds a question and its answer');
 const { notifications } = await get('/notifications', looker);
 check((notifications ?? []).length >= 2, 'looker has a notice and a friend request notice');
+check(['friends', 'messages', 'purchases', 'orders', 'payouts', 'assistant'].every((kind) => (notifications ?? []).some((n) => n.kind === kind)) && (notifications ?? []).some((n) => !n.kind), 'looker has one notice of every kind (#4756)');
 const { friendships } = await get('/friendships', looker);
 check((friendships ?? []).length === 1 && friendships[0].status === 'pending', 'one friend request is waiting');
 

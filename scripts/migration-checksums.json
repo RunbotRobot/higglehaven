@@ -236,5 +236,15 @@
   "0251_purchase_disputes.sql": "fde4c71ca8f9699c274429b49ed10602f7d88986b37352db3e4a1f55249952b9",
   "0252_purchases_address_cleared_at.sql": "03554ccff5324020542023a634f16f5734aa620c5a2d619661518f64f18cb3ec",
   "0253_sign_post_reports.sql": "939097b5495b822ed13b9dd609987305f55c07c56fd7bd7c0e5bd5da38e6387a",
-  "0254_avatar_animation_sales_are_digital.sql": "538014f59796a5ff60333f8862ac89609d6d52e5370ef5c754aeba8285431583"
+  "0254_avatar_animation_sales_are_digital.sql": "538014f59796a5ff60333f8862ac89609d6d52e5370ef5c754aeba8285431583",
+  "0255_product_review_reports.sql": "478135227204332b25aa801867dd916418437f06cd09b953a073eabca5d07a66",
+  "0256_calendar_event_reports.sql": "4db2e71dec30e337363854b7653f004a84b48f33f2bec532c48ed52842d0545a",
+  "0257_bundle_reports.sql": "a0d484f26f5728dfbfb45eab318272cc640351504e3d0a9ddeeb819f92d5ae33",
+  "0258_avatar_presence_engaged.sql": "9c2c160ed2ab5ef3616626830e1a6af9e0453eb1c64b0fc5ef5a0024cbb2d90c",
+  "0259_purchases_shipping_cents.sql": "8d0853f9a12019b92e76585210b99fc6ba9dc446ba20e569fa077e242848dec7",
+  "0260_basket_order_lines_shipping_cents.sql": "581f65bf77ae97de780f01ac414b9537b3af8f787e000d81b50cb2af943f7b21",
+  "0261_email_change_undos.sql": "2861b8f39af6143a871d4a7371d8b866e79d7ceb8f26f8dee82414b4c97d69e5",
+  "0262_voice_relay_health.sql": "5926e782bf559acc7e54d932914fac5bda75ff722172cde18ba8d06fbd25bbda",
+  "0263_basket_order_lines_shipping_amounts.sql": "e3c1cd1c80c4a45b5bfbf8a95695a7948306604129a21f34341bd418a1b640a6",
+  "0264_purchases_refund_gross.sql": "e87299bad148524cadac8307dcf70e40af5d4cfd7206c590104788ffd4dc7985"
 }

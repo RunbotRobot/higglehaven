@@ -108,6 +108,9 @@ describe('Permanent closure of a suspended seller (#2988)', () => {
     expect(notice).toBeTruthy();
     expect(notice.message).toContain(`Closure fixture ${templateId}`);
     expect(notice.message).not.toMatch(/#\d+|snapshot|escalat/i);
+    // #4817: a person reads sentences, not a typed double hyphen.
+    expect(notice.message).not.toContain(' -- ');
+    expect(notice.message).toContain('Clear them whenever you like');
 
     // ...and the slot is still there, flagged permanent, with its info.
     const after = await listPending(builder);

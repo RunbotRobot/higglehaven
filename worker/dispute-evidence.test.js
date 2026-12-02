@@ -83,4 +83,20 @@ describe('submitDueDisputeEvidence', () => {
     expect(late.evidence_error).toMatch(/^due date passed/);
     expect(s.calls.map((c) => c.path).filter((p) => /won|late/.test(p))).toEqual([]);
   });
+  // #4913: a run cut off before Stripe answered leaves a lease, not a "sent" mark.
+  it('picks a dispute up again when the send before it was cut off, and not while that send is fresh', async () => {
+    await dispute('lease');
+    const stamp = (ms) => `sending ${new Date(ms).toISOString()}`;
+    await env.DB.prepare('UPDATE purchase_disputes SET evidence_error = ? WHERE dispute_id = ?').bind(stamp(NOW - 10 * 1000), 'dp_lease').run();
+    const fresh = fake();
+    expect(await submitDueDisputeEvidence(env, env.DB, { stripeRequest: fresh.stripeRequest, nowMs: NOW })).toBe(0);
+    expect(fresh.calls.filter((c) => c.path === 'disputes/dp_lease')).toHaveLength(0);
+    await env.DB.prepare('UPDATE purchase_disputes SET evidence_error = ? WHERE dispute_id = ?').bind(stamp(NOW - 10 * 60 * 1000), 'dp_lease').run();
+    const stale = fake();
+    await submitDueDisputeEvidence(env, env.DB, { stripeRequest: stale.stripeRequest, nowMs: NOW });
+    expect(stale.calls.filter((c) => c.path === 'disputes/dp_lease')).toHaveLength(1);
+    const r = await row('lease');
+    expect(r.evidence_submitted_at).not.toBeNull();
+    expect(r.evidence_error).toBeNull();
+  });
 });

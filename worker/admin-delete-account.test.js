@@ -90,3 +90,29 @@ describe('Admin delete account (#4077)', () => {
     expect((await del({ userId, confirmUsername: 'delete-acct-fleet', includeFleet: true })).response.status).toBe(200);
   });
 });
+
+describe('Admin delete account refusals name the account as the admin\'s target (#4847)', () => {
+  it('tells an admin "this account", not "your account", when sales are still unpaid', async () => {
+    const seller = await signupSeller('delete-acct-unpaid-target');
+    const buyer = await signupAdmin('delete-acct-unpaid-buyer');
+    await createGreenbeltLandletAs(adminSession, 'delete-acct-unpaid-landlet');
+    await api('/landlets/delete-acct-unpaid-landlet/claim', buyer.session({ method: 'POST' }));
+    expect((await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+      templateId: 'delete-acct-unpaid-template', name: 'Unpaid sale product', color: '#123456',
+      dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 3000, sellerId: seller.sellerId,
+    }) }))).response.status).toBe(201);
+    expect((await api('/instances', buyer.session({ method: 'POST', body: JSON.stringify({
+      instanceId: 'delete-acct-unpaid-instance', landletId: 'delete-acct-unpaid-landlet', templateId: 'delete-acct-unpaid-template', x: 0, y: 0,
+    }) }))).response.status).toBe(201);
+    const purchased = await api('/instances/delete-acct-unpaid-instance/purchase', buyer.session({ method: 'POST' }));
+    // Stands in for a real-money purchase (the guard only needs payment_intent_id set and no payout).
+    await env.DB.prepare('UPDATE purchases SET payment_intent_id = ? WHERE purchase_id = ?')
+      .bind('pi_delete_acct_unpaid', purchased.body.purchase.purchaseId).run();
+
+    const userId = await userIdOf(seller.email);
+    const refused = await del({ userId, confirmUsername: 'delete-acct-unpaid-target' });
+    expect(refused.response.status).toBe(409);
+    expect(refused.body.error).toMatch(/^Cannot delete this account while the money from a real-money sale is still unpaid\./);
+    expect(refused.body.error).not.toMatch(/your account/);
+  });
+});

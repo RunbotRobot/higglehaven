@@ -14,11 +14,11 @@ import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
-import { priceBasket } from './basket-quote.js';
+import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
-import { createBasketOrder, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
+import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
-  resolvePurchaseTarget, computePurchaseAmounts, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
+  resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow,
 } from './purchase-creation.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
@@ -70,11 +70,34 @@ export async function handleBasketCheckout(request, env) {
   // charged. The address is checked for each shipped product before any card is touched.
   const lines = [];
   let shippingAddress = null;
+  const looked = [];
   for (const basketLine of basketLines) {
     const { instance, template, landlet } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id);
-    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label);
-    const address = shippingAddressForPurchase(template, input);
+    // #4672: a basket holds several products, so a refusal for the address names the one it is about.
+    let address;
+    try {
+      address = shippingAddressForPurchase(template, input);
+    } catch (error) {
+      if (error instanceof HttpError && typeof error.message === 'string' && error.message.startsWith('This product ')) {
+        throw new HttpError(`"${template.name}" ${error.message.slice('This product '.length)}`, error.status, { code: error.code });
+      }
+      throw error;
+    }
     if (address) shippingAddress = address;
+    looked.push({ basketLine, instance, template, landlet, address });
+  }
+  // #4951: shipping is one amount for each seller (the seller's largest per-item amount for the first item, their
+  // "each additional item" amount for the rest), split across that seller's lines by the same function the quote reads,
+  // so the charge is the quote. A digital good has no address and so no shipping; with the switch off every share is 0.
+  const shareInputs = looked.map(({ basketLine, template, address }) => ({
+    sellerId: template.seller_id ?? null,
+    key: basketLine.instance_id, // #4982: breaks an exact tie so basket order never decides the split
+    quantity: basketLine.quantity,
+    ...shippingAmountsFor(template, address?.country ?? null, shippingCostsEnabled(env), address?.postalCode ?? null),
+  }));
+  const shares = basketShippingShares(shareInputs);
+  looked.forEach(({ basketLine, instance, template, landlet }, i) => {
+    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) });
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -85,6 +108,10 @@ export async function handleBasketCheckout(request, env) {
       quantity: amounts.quantity,
       unitPriceCents: amounts.unitPriceCents,
       totalCents: amounts.totalCents,
+      shippingCents: amounts.shippingCents, // #4812
+      // #4982: kept so a refund of one line can re-split the seller's shipping over the lines that remain.
+      shippingFirstCents: shareInputs[i].firstCents,
+      shippingAdditionalCents: Number.isInteger(shareInputs[i].additionalCents) ? shareInputs[i].additionalCents : shareInputs[i].firstCents,
       commissionCents: amounts.commissionCents,
       builderShareCents: amounts.builderShareCents,
       platformShareCents: amounts.platformShareCents,
@@ -92,13 +119,35 @@ export async function handleBasketCheckout(request, env) {
       isAvatarCategory: template.category === 'avatar',
       isAnimationCategory: template.category === 'animation',
     });
+  });
+  // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
+  // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
+  // reading it falls through to starting a new one, exactly as before.
+  const shippingJson = shippingAddress ? JSON.stringify(shippingAddress) : '';
+  const linesShippingCents = lines.reduce((sum, l) => sum + (l.shippingCents || 0), 0); // #4812: the part of the total that is shipping
+  const existing = await findPendingBasketOrderForLines(env, { userId: user.user_id, lines }).catch(() => null);
+  if (existing) {
+    const reusable = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(existing.paymentIntentId)}`).catch(() => null);
+    if (reusable && reusable.client_secret && reusable.amount === existing.totalCents
+      && ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(reusable.status)
+      && (reusable.metadata?.shippingAddress ?? '') === shippingJson) {
+      return json({
+        requiresPayment: true,
+        basketOrderId: existing.basketOrderId,
+        totalCents: existing.totalCents,
+        shippingCents: linesShippingCents,
+        clientSecret: reusable.client_secret,
+        paymentIntentId: reusable.id,
+        publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+      });
+    }
   }
   const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines });
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: totalCents,
     currency: 'usd',
     transfer_group: basketOrderId,
-    metadata: { basketOrderId, shippingAddress: shippingAddress ? JSON.stringify(shippingAddress) : '' },
+    metadata: { basketOrderId, shippingAddress: shippingJson },
   }, `basket:${basketOrderId}`).catch((err) => {
     if (err instanceof HttpError && !err.code) {
       console.error('basket payment creation failed', err.message);
@@ -111,6 +160,7 @@ export async function handleBasketCheckout(request, env) {
     requiresPayment: true,
     basketOrderId,
     totalCents,
+    shippingCents: linesShippingCents,
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
@@ -135,6 +185,7 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     commissionCents: line.commission_cents,
     builderShareCents: line.builder_share_cents,
     platformShareCents: line.platform_share_cents,
+    shippingCents: line.shipping_cents || 0, // #4812
   };
   const basket = { basketOrderId: order.basket_order_id, lineNo: line.line_no };
   const isDigitalGood = !!line.is_digital_good;

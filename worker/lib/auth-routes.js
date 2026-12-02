@@ -56,7 +56,7 @@ import { turnstileConfigured, verifyTurnstileToken } from './turnstile.js';
 import { isReservedUsername } from './fleet-agents.js';
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './username-rules.js';
 import { ensureUsernameSkeletons } from './username-store.js';
-import { verifyEmailMessage, passwordResetMessage } from './email-layout.js'; // #3877
+import { verifyEmailMessage, passwordResetMessage, emailChangedNotice, passwordChangedNotice, passwordWasResetNotice, emailChangeUndoneNotice } from './email-layout.js'; // #3877, #4830, #4866
 import {
   SESSION_COOKIE_NAME, parseCookies, sha256Hex, currentUser, requireCurrentUser,
 } from './auth.js';
@@ -255,6 +255,9 @@ export async function handleResendVerification(request, env, db) {
 }
 
 const CHANGE_EMAIL_RATE_LIMIT_MAX = 5;
+// #4866: how long the "this was not me" link in the old address's notice stays good. A short window on purpose: someone who has
+// lost their mailbox to another person could have a real change undone by that person for this long.
+export const UNDO_WINDOW_MS = 72 * 60 * 60 * 1000;
 export async function handleChangeEmail(request, env, db) {
   const user = await requireCurrentUser(request, db);
   await checkRateLimit(db, `change-email:${user.user_id}`, CHANGE_EMAIL_RATE_LIMIT_MAX);
@@ -266,6 +269,21 @@ export async function handleChangeEmail(request, env, db) {
   const email = emailValue(input.email);
   if (email === user.email) throw new HttpError('That is already your current email', 400);
   const emailCanonical = canonicalizeEmail(email);
+  // #4866: while an undo link from an earlier change is live the address is not changed again, so a change nobody made cannot be
+  // buried under a second one. Said with when it lifts.
+  const liveUndo = await db.prepare(`
+    SELECT expires_at FROM email_change_undos
+    WHERE user_id = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    ORDER BY expires_at DESC LIMIT 1
+  `).bind(user.user_id).first();
+  if (liveUndo) {
+    const hours = Math.max(1, Math.ceil((new Date(liveUndo.expires_at).getTime() - Date.now()) / (60 * 60 * 1000)));
+    throw new HttpError(
+      `You changed your email recently, so it can't be changed again for about ${hours} more ${hours === 1 ? 'hour' : 'hours'}. That keeps a change you didn't make from being hidden under another one.`,
+      409,
+      { retryAfterSeconds: hours * 3600 },
+    );
+  }
   const result = await db.prepare(`
     UPDATE users SET email = ?, email_canonical = ?, email_verified_at = NULL,
       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -273,10 +291,111 @@ export async function handleChangeEmail(request, env, db) {
       AND NOT EXISTS (SELECT 1 FROM users WHERE (email = ? OR email_canonical = ?) AND user_id != ?)
   `).bind(email, emailCanonical, user.user_id, email, emailCanonical, user.user_id).run();
   if (result.meta.changes === 0) throw new HttpError('Email is already registered', 409);
+  // #4830 follow-up: the address the account had until now is told, best-effort (a failed send never undoes the change). A
+  // fleet account's address is not a real mailbox.
+  let devUndoUrl = null;
+  if (user.is_fleet !== 1) {
+    // #4866: the notice carries a link good once for 72 hours that puts that address back. Only the hash of its token is kept.
+    const undoToken = generateToken();
+    // Best effort like the mail: if the link cannot be stored the notice goes without one, and the change still stands.
+    let undoUrl = null;
+    try {
+      await db.prepare(`
+        INSERT INTO email_change_undos (token_hash, user_id, previous_email, previous_email_canonical, removed_email, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).bind(await sha256Hex(undoToken), user.user_id, user.email, user.email_canonical ?? canonicalizeEmail(user.email), email,
+        new Date(Date.now() + UNDO_WINDOW_MS).toISOString()).run();
+      undoUrl = `${appBaseUrl(env)}/?undoEmailChange=${undoToken}`;
+    } catch (err) {
+      console.error('email change undo link not stored', err);
+    }
+    const noticeSent = await sendEmail(env, { to: user.email, ...emailChangedNotice(email, undoUrl) });
+    // Local development only (no mail provider): the link is handed back, as devVerifyUrl is, so the flow can be walked.
+    if (!noticeSent && !env.RESEND_API_KEY) devUndoUrl = undoUrl;
+  }
   const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, user.user_id, email);
   const row = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(user.user_id).first();
   if (!row) return json({ error: 'Account no longer exists' }, 404);
-  return json({ user: userFromRow(row), verificationEmailSent: emailSent, ...(devVerifyUrl ? { devVerifyUrl } : {}) });
+  return json({ user: userFromRow(row), verificationEmailSent: emailSent, ...(devVerifyUrl ? { devVerifyUrl } : {}), ...(devUndoUrl ? { devUndoUrl } : {}) });
+}
+
+const UNDO_EMAIL_CHANGE_RATE_LIMIT_MAX = 20;
+
+// #4866: the "this was not me" link from the old address's notice. No session needed (the person may have none): the token is
+// the proof. It puts the address the account had back as its verified address, signs out every device, and makes the password
+// unusable until it is reset through a link sent to that restored address (whoever changed the address knew the password or held a
+// session). The address that was removed is told, in one sentence, that the change was undone. Nothing here makes a new undo row.
+export async function handleUndoEmailChange(request, env, db) {
+  await checkRateLimit(db, `undo-email-change:${clientIp(request)}`, UNDO_EMAIL_CHANGE_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const token = stringValue(input.token, 'token');
+  const tokenHash = await sha256Hex(token);
+  const invalid = () => new HttpError('This link has already been used or has expired.', 400, { code: ERROR_CODES.UNDO_LINK_INVALID });
+
+  const row = await db.prepare(`
+    SELECT * FROM email_change_undos
+    WHERE token_hash = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  `).bind(tokenHash).first();
+  if (!row) throw invalid();
+  // A deleted account is not brought back, and its address is not put on it: the link reads as used.
+  const holder = await db.prepare('SELECT 1 AS live FROM users WHERE user_id = ? AND deleted_at IS NULL').bind(row.user_id).first();
+  if (!holder) throw invalid();
+
+  // Consume the link first, as reset-password does, so two taps cannot both win.
+  const claimed = await db.prepare(`
+    UPDATE email_change_undos SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE token_hash = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  `).bind(tokenHash).run();
+  if (claimed.meta.changes !== 1) throw invalid();
+
+  const unusablePasswordHash = await hashPassword(generateToken()); // nobody holds this password
+  const results = await db.batch([
+    // The users row changes only if the previous address is still free: someone may have registered it inside the window.
+    db.prepare(`
+      UPDATE users SET email = ?, email_canonical = ?, email_verified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+        password_hash = ?, failed_login_attempts = 0, locked_until = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE user_id = ? AND deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM users WHERE (email = ? OR email_canonical = ?) AND user_id != ?)
+    `).bind(row.previous_email, row.previous_email_canonical, unusablePasswordHash, row.user_id,
+      row.previous_email, row.previous_email_canonical, row.user_id),
+    // Everything else follows only when that row changed (the address and the new password hash are now the account's).
+    db.prepare(`
+      DELETE FROM sessions WHERE user_id = ?
+        AND EXISTS (SELECT 1 FROM users WHERE user_id = ? AND email = ? AND password_hash = ?)
+    `).bind(row.user_id, row.user_id, row.previous_email, unusablePasswordHash),
+    db.prepare(`
+      DELETE FROM password_reset_tokens WHERE user_id = ?
+        AND EXISTS (SELECT 1 FROM users WHERE user_id = ? AND email = ? AND password_hash = ?)
+    `).bind(row.user_id, row.user_id, row.previous_email, unusablePasswordHash),
+    db.prepare(`
+      DELETE FROM email_verification_tokens WHERE user_id = ?
+        AND EXISTS (SELECT 1 FROM users WHERE user_id = ? AND email = ? AND password_hash = ?)
+    `).bind(row.user_id, row.user_id, row.previous_email, unusablePasswordHash),
+    db.prepare(`
+      UPDATE email_change_undos SET used_at = COALESCE(used_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      WHERE user_id = ?
+        AND EXISTS (SELECT 1 FROM users WHERE user_id = ? AND email = ? AND password_hash = ?)
+    `).bind(row.user_id, row.user_id, row.previous_email, unusablePasswordHash),
+  ]);
+  if (results[0].meta.changes !== 1) {
+    // Nothing changed: give the link back and say why.
+    await db.prepare('UPDATE email_change_undos SET used_at = NULL WHERE token_hash = ?').bind(tokenHash).run();
+    throw new HttpError(
+      "That address is now on another account, so it can't be put back from here. An assistant in the app's Help can lend a hand.",
+      409,
+      { code: ERROR_CODES.UNDO_ADDRESS_TAKEN },
+    );
+  }
+
+  // Best effort from here on, never undoing anything: the way back in is a normal reset link to the restored address, and the
+  // address that was removed is told the change was undone.
+  const resetToken = generateToken();
+  await db.prepare('INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+    .bind(await sha256Hex(resetToken), row.user_id, new Date(Date.now() + PASSWORD_RESET_TTL_MS).toISOString()).run();
+  const resetUrl = `${appBaseUrl(env)}/?resetPassword=${resetToken}`;
+  const resetSent = await sendEmail(env, { to: row.previous_email, ...passwordResetMessage(resetUrl) });
+  await sendEmail(env, { to: row.removed_email, ...emailChangeUndoneNotice() });
+  return json({ undone: true, ...(!resetSent && !env.RESEND_API_KEY ? { devResetUrl: resetUrl } : {}) });
 }
 
 const LOGIN_RATE_LIMIT_MAX = 10;
@@ -367,7 +486,7 @@ export async function handleDeleteAccount(request, db, url, env = null) {
 
 const CHANGE_PASSWORD_RATE_LIMIT_MAX = 5;
 
-export async function handleChangePassword(request, db) {
+export async function handleChangePassword(request, db, env = {}) {
   const user = await requireCurrentUser(request, db);
   await checkRateLimit(db, `change-password:${user.user_id}`, CHANGE_PASSWORD_RATE_LIMIT_MAX);
   const input = await readJson(request);
@@ -391,7 +510,31 @@ export async function handleChangePassword(request, db) {
     db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(user.user_id, currentTokenHash),
     db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').bind(user.user_id),
   ]);
+  // #4830 follow-up: the account's address is told, best-effort (a failed send never undoes the change).
+  if (user.is_fleet !== 1) await sendEmail(env, { to: user.email, ...passwordChangedNotice() });
   return json({ changed: true });
+}
+
+const SIGN_OUT_OTHER_DEVICES_RATE_LIMIT_MAX = 5;
+
+// #4830: end every OTHER session of the account and keep this one, without changing the password. A person who lost a
+// phone, or signed in on a borrowed laptop, had only change-password to do this. Same bar as change-password: a session, and
+// the current password re-entered. A fleet account refuses it: twelve sessions share the one account, and "never change that
+// account's password" would be undone by ending their sessions from underneath them.
+export async function handleSignOutOtherDevices(request, db) {
+  const user = await requireCurrentUser(request, db);
+  // (not assertNotFleetAccount: fleet.js imports this module, so it would be a cycle)
+  if (user.is_fleet === 1) throw new HttpError('A fleet account cannot sign out its other devices.', 403);
+  await checkRateLimit(db, `sign-out-other-devices:${user.user_id}`, SIGN_OUT_OTHER_DEVICES_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const password = typeof input.password === 'string' ? input.password : '';
+  if (!(await verifyPassword(password, user.password_hash))) {
+    throw new HttpError('Incorrect password', 401);
+  }
+  const cookies = parseCookies(request.headers.get('cookie'));
+  const currentTokenHash = await sha256Hex(cookies[SESSION_COOKIE_NAME]);
+  const ended = await db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(user.user_id, currentTokenHash).run();
+  return json({ signedOut: ended.meta?.changes ?? 0 });
 }
 
 export async function handleMe(request, db) {
@@ -549,7 +692,7 @@ export async function handleRequestPasswordReset(request, env, db, ctx) {
 
 const PASSWORD_RESET_CONSUME_RATE_LIMIT_MAX = 20;
 
-export async function handleResetPassword(request, db) {
+export async function handleResetPassword(request, db, env = {}) {
   await checkRateLimit(db, `password-reset-consume:${clientIp(request)}`, PASSWORD_RESET_CONSUME_RATE_LIMIT_MAX);
   const input = await readJson(request);
   const token = stringValue(input.token, 'token');
@@ -578,5 +721,8 @@ export async function handleResetPassword(request, db) {
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.user_id),
     db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').bind(row.user_id),
   ]);
+  // #4866: the account's address is told, best-effort (a failed send never undoes the reset). A fleet account's address is not a mailbox.
+  const account = await db.prepare('SELECT email, is_fleet FROM users WHERE user_id = ?').bind(row.user_id).first();
+  if (account && account.is_fleet !== 1) await sendEmail(env, { to: account.email, ...passwordWasResetNotice() });
   return json({ reset: true });
 }

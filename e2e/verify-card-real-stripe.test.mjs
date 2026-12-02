@@ -53,7 +53,7 @@ const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
 await page.waitForSelector('#auth-modal.visible', { timeout: 8000 });
 
 await page.click('.auth-tab-btn[data-auth-view="signup"]');
-await page.fill('#auth-signup-username', LABEL);
+await page.fill('#auth-signup-username', LABEL.replace(/ /g, ''));
 await page.fill('#auth-signup-email', emailForLabel(LABEL));
 await page.fill('#auth-signup-password', 'e2e-test-password-123');
 // Age-attest only — leaving the verify-card step itself to run for real

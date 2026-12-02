@@ -371,7 +371,7 @@ ground.
 1. Walk or fly to a product somewhere in the world and tap it.
 2. A small card blooms beside the product with its name, its price and any notes
    about it (for example that it ships to the United States only, or that it has no
-   returns).
+   returns). If the price reads "(shipping included)", it already counts sending the product to the address you saved, and nothing more is added for shipping.
 3. When the product is for sale and you are standing near it, the card has a yellow
    "Buy" button. "More" opens "Rate this product" and "Return policy". If you have turned on "Dim what cannot ship to me" (see "How do I keep a shipping address?"), a product the seller does not send to your country is drawn pale, and its card has no "Buy" and says "This does not ship to your country. Choose a different address in Settings to change that."
 4. Tap anywhere else in the world, or the cross at the top right of the card, when
@@ -412,7 +412,7 @@ behind it.
    in and tap "Continue". Nothing is charged yet, and the order keeps its own copy of the address, so
    changing or removing an address in Settings later does not change an order already made.
 3. A sheet titled "Checkout" shows what you are buying. Enter your card in the card
-   box.
+   box. Where the sheet's price reads "(shipping included)", that one price is what the card is charged: there is no separate shipping line.
 4. Tap "Pay".
 
 **You will see:** the sheet closes when the payment goes through, and the product
@@ -665,7 +665,13 @@ your messages when you tap "Message". Until then the panel says "No friends yet.
   not told. For anything worse, use the runbook's hand-off.
 - Like chat and voice, messages are only for people whose age and identity the app
   has checked.
-- "Show map" in the Friends panel shows where friends are.
+- "Show map" in the Friends panel draws a picture of the whole world: a green dot marked "You"
+  and a blue dot with the name of each friend, for every friend who has claimed a lándlet. It
+  is a picture only: tapping a dot does nothing, so to get to a friend, read the line under
+  their name in the Friends panel. It says their lándlet and how far and which way from where
+  you are looking, like "Moss lándlet · 340 m, ahead and to the left". With no friends
+  who have a lándlet, the map says: None of your friends have claimed a lándlet yet. There is no way
+  yet to search for a lándlet, a builder or a product by name; Nearby lists only products close by.
 
 ```controls any
 #account-menu-toggle | Account menu
@@ -1121,10 +1127,14 @@ lándlets are shown here.
    tap "Upload a model file I already have" under it, and choose the .glb or .fbx file with
    "Choose File" (up to 20MB). Tick "This is a digital good" only for things like an avatar or an
    art file that is delivered, not placed.
-   A product that is sent by post also has a row that reads "Ships worldwide". Tapping it opens one tick per
+   A product that is sent by post also has a row that reads "Ships United States only" to start. Tapping it opens one tick per
    place (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and
-   South Korea, Everywhere else) under "Untick any place you do not ship to."; at least one has to stay ticked
+   South Korea, Everywhere else) under "Tick each place you ship to, and untick any you do not."; only the United States is ticked to start and at least one has to stay ticked
    ("Choose at least one place this ships to."). A digital good has no such row.
+   Once shipping amounts are on, each ticked place also has two boxes, "Shipping cost, $" and "Each additional item, $ (optional)",
+   and a ticked United States has a tick box "Different amounts by region" that opens the same two boxes for East, South, Midwest and West
+   (a region left empty uses the United States amount). If those boxes are not there, there is no shipping amount to fill in. Either
+   way a buyer never sees a separate shipping line: the price they see already includes it.
 4. Tap "Generate model" for a video, or "Add product" for a file. The app shows a preview; this can
    take a moment, and a video takes a couple of minutes.
 5. The window is now called "Confirm dimensions". Set the product's real size with
@@ -1199,7 +1209,7 @@ price and stock. The original maker's listing is not changed.
 4. To change its price, tap "Edit price" on the product (it sits right under the price, or under
    "Not priced" for a product with no price yet), type the new price and tap "Save price". The
    other "Edit" lines (size, shipping, returns) are under "More settings" and work the same way:
-   open it, change it, tap its own Save button. "Edit shipping" is one tick box for each place the product is sent to (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and South Korea, Everywhere else); at least one has to stay ticked ("Choose at least one place this ships to."), and "Save shipping" keeps the choice. Buyers in a place that is not ticked see the product dimmed if they have turned on "Dim what cannot ship to me".
+   open it, change it, tap its own Save button. "Edit shipping" is one tick box for each place the product is sent to (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and South Korea, Everywhere else); at least one has to stay ticked ("Choose at least one place this ships to."), and "Save shipping" keeps the choice. With shipping amounts on, the same boxes as in the upload step ("Shipping cost, $", "Each additional item, $ (optional)", and "Different amounts by region" under the United States) sit by each ticked place and are kept by "Save shipping" too; a refused amount is told in the line under the choices, with the cursor put in the box to fix (for example "Enter the shipping cost as dollars, like 12.50, or leave it empty for none."). Buyers in a place that is not ticked see the product dimmed if they have turned on "Dim what cannot ship to me".
 5. To change how many are in stock, tap the product in your showroom. A small card opens
    beside it showing its price and its stock ("No limit on stock", "3 in stock" or "Sold out").
    Tap "Stock" on that card, type how many you have left (a whole number, 0 or more) and
@@ -1289,7 +1299,7 @@ nobody owns and nothing uses is removed completely.
 1. Switch to Sell (tap the round logo at the top left, then the "Sell" petal), then tap the logo again and the "Sell" petal to open Sell's menu.
 2. Tap "Orders". Every sale of every product they have for sale is one row, newest first: the product's name, who bought it, how many, the total, what they earned and when. A physical product's row also says "Ship to" with the name and address the buyer gave for that order (plain text, so it can be copied onto a label). An order that has been refunded shows no address.
 3. For a real-money sale of a physical product, "Mark shipped" starts the clock that lets the money be cashed out. It has two optional boxes, "Carrier (optional)" and "Tracking number (optional)", which the buyer then sees under the order in "My purchases". After it, the row says "Shipped" with the date, and that the money is available 7 days after shipping if the buyer has not confirmed delivery sooner; once they have, it says "Delivery confirmed — available to cash out." A shipped row shows the carrier and tracking number, or "No carrier or tracking number given.", with "Add tracking" or "Edit tracking" to give or correct them ("Save tracking" keeps them).
-4. "Refund" on a row asks "Refund this order?" first, names the buyer and the amount, and says it cannot be undone. A sale that has been refunded says "Refunded". A product with returns turned off says "Returns are turned off for this product" instead of the button, and a sale already paid out says "Paid out — contact support for a refund".
+4. "Refund" on a row asks "Refund this order?" first, names the buyer and the amount, and says it cannot be undone. When two products from the same seller were bought together and one is refunded, the amount is that product's price plus the part of the shipping the other product no longer needs, at 99%: the buyer ends up having paid what the product they kept would have cost on its own, whichever of the two is refunded, and the two refunds add up to everything that was charged. The row says so in the same line. A sale that has been refunded says "Refunded". A product with returns turned off says "Returns are turned off for this product" instead of the button, and a sale already paid out says "Paid out — contact support for a refund".
 5. An order the buyer's bank has questioned says "Disputed:" with the reason in plain words, and "Evidence is due" with a date. They are told once when it opens, in a notice that opens Orders. If the order has no tracking number yet, the row says to add the carrier and tracking number; that is the one thing a seller can do. When the bank decides in their favour the row says "Won: the money counts toward your earnings again."
 
 **You will see:** "No orders yet. When someone buys one of your products, it will show up here." until something sells.

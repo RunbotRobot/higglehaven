@@ -1,0 +1,33 @@
+// #4877: at doubled text the Shop / Build / Sell petals grow with it, so each word sits inside its own petal and the
+// three words do not run into each other (they were cut off and overlapping). Phone viewport; the root text size is set
+// the way the browser's own setting scales it.
+import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish } from './helpers.mjs';
+
+const NAME = 'Petal Large Text';
+const session = await launchPage({ promptAnswer: NAME });
+const page = session.page;
+await chooseIdentity(page, { mode: 'build', label: NAME, isNew: true });
+await claimLandlet(page);
+await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; window.dispatchEvent(new Event('resize')); });
+await openAccountMenu(page);
+await page.waitForSelector('#bud-modes .mode-nav-btn', { state: 'visible', timeout: 10000 });
+await page.waitForTimeout(1200);
+const boxes = await page.evaluate(() => [...document.querySelectorAll('#bud-modes .mode-nav-btn')].map((btn) => {
+  const label = btn.querySelector('.mode-nav-label').getBoundingClientRect();
+  const petal = btn.getBoundingClientRect();
+  return {
+    mode: btn.dataset.mode,
+    label: { l: label.left, r: label.right, t: label.top, b: label.bottom },
+    petalW: parseFloat(getComputedStyle(btn).width),
+    labelW: label.width,
+    wordsFit: [...btn.querySelectorAll('.mode-nav-label')].every((el) => el.scrollWidth <= el.clientWidth + 1),
+    petalBox: { l: petal.left, r: petal.right },
+  };
+}));
+const overlap = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+let anyOverlap = false;
+for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) if (overlap(boxes[i].label, boxes[j].label)) anyOverlap = true;
+const grown = boxes.every((b) => b.petalW > 84);
+const fit = boxes.every((b) => b.labelW <= b.petalW);
+console.log({ boxes: boxes.map((b) => ({ mode: b.mode, petalW: Math.round(b.petalW), labelW: Math.round(b.labelW) })), anyOverlap, grown, fit });
+await finish(session.browser, { pass: boxes.length === 3 && grown && fit && !anyOverlap, label: '#4877: the Shop/Build/Sell petals grow with the text; each word fits and none overlap', errors: [] });

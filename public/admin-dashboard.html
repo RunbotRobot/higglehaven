@@ -29,6 +29,7 @@
 <main>
   <section class="panel active" id="panel-roster">
     <p class="sub">Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/1817" target="_blank" rel="noopener">#1817</a></p>
+    <p class="sub" id="voiceRelayLine" role="status">Voice relay: checking…</p>
     <p class="err" id="rosterErr" hidden></p>
     <div class="toolbar">
       <input id="grantEmailInput" placeholder="Email to grant admin" aria-label="Email to grant admin" />
@@ -280,6 +281,11 @@
     <p class="err" id="refundBuyersErr" hidden></p>
     <div id="refundBuyersTableWrap"></div>
 
+    <h3>Suspended sellers: refund open orders</h3>
+    <p class="sub">A suspended seller cannot ship, so a buyer's paid, unshipped order stands still. For each suspended seller with such orders, Refund open orders shows the count and total first, then repays every buyer (99% of each order) and tells them why. It is written to the admin log (<a href="https://github.com/RunbotRobot/higglehaven/issues/4823" target="_blank" rel="noopener">#4823</a>).</p>
+    <p class="err" id="suspendedRefundsErr" hidden></p>
+    <div id="suspendedRefundsTableWrap"></div>
+
     <!-- #4376: Refund buyers is confirmed in its own in-app dialog, never a browser dialog. -->
     <dialog id="refundBuyersDialog" class="confirm-dialog" aria-labelledby="refundBuyersTitle">
       <form method="dialog" id="refundBuyersForm">
@@ -468,6 +474,7 @@
   </section>
 </main>
 <script src="/admin-money.js"></script>
+<script src="/admin-dates.js"></script>
 <script src="/admin-dashboard-0.js"></script>
 <script src="/admin-dashboard-1.js"></script>
 <script src="/admin-dashboard-2.js"></script>

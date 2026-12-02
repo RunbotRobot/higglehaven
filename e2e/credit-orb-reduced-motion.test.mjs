@@ -1,6 +1,6 @@
 // #4574 (walk: the five main jobs with no touch and no motion): under prefers-reduced-motion the orb a person
 // collects simply goes, with no scale-up pop, as it already does for someone looking on (#4387). The collect still
-// counts: the orb is gone and the person's credits go up.
+// counts: the orb is gone (and the orb stands still while it waits) and the person's credits go up.
 import { launchPage, chooseIdentity, createGreenbeltLandletAsAdmin, seedCreditOrbAsAdmin, finish, shopStickBox } from './helpers.mjs';
 
 const LABEL = 'Orb Reduced Motion Tester';
@@ -27,6 +27,12 @@ await page.mouse.move(cx + 25, cy, { steps: 5 });
 await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(100);
 await page.evaluate(([x, y]) => { window.__testTeleportShopAvatar(x, y, 0); window.__testForceShopProximityCheck(); }, [mine.center.x, mine.center.y]);
 await page.waitForFunction((id) => window.__testActiveCreditOrbIds().includes(id), orbId, { timeout: 15000 });
+
+// The ambient spin stops too: two readings half a second apart are the same.
+const spinA = await page.evaluate(() => window.__testCreditOrbRotations());
+await page.waitForTimeout(500);
+const spinB = await page.evaluate(() => window.__testCreditOrbRotations());
+check(spinA.length > 0 && JSON.stringify(spinA) === JSON.stringify(spinB), `the orb does not spin under reduced motion (${spinA} -> ${spinB})`);
 
 const popsBefore = await page.evaluate(() => window.__testCreditOrbPopsSpawned());
 await page.evaluate(([x, y]) => { window.__testTeleportShopAvatar(x, y); window.__testForceShopProximityCheck(); }, [mine.center.x + 2, mine.center.y - 1]);

@@ -142,6 +142,7 @@
     },
     "avatar_presence": {
       "afk": "INTEGER|1|0|0",
+      "engaged": "INTEGER|1|0|0",
       "flying": "INTEGER|1|0|0",
       "heading": "REAL|0||0",
       "landlet_id": "TEXT|0||0",
@@ -173,6 +174,9 @@
       "product_name": "TEXT|0||0",
       "quantity": "INTEGER|1||0",
       "seller_id": "TEXT|0||0",
+      "shipping_additional_cents": "INTEGER|0||0",
+      "shipping_cents": "INTEGER|1|0|0",
+      "shipping_first_cents": "INTEGER|0||0",
       "template_id": "TEXT|1||0",
       "total_cents": "INTEGER|1||0",
       "unit_price_cents": "INTEGER|1||0"
@@ -227,6 +231,13 @@
       "user_id": "TEXT|0||0",
       "video_generation_credits": "INTEGER|1|0|0"
     },
+    "bundle_reports": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0"
+    },
     "bundles": {
       "builder_id": "TEXT|1||0",
       "bundle_id": "TEXT|0||1",
@@ -235,6 +246,13 @@
       "name": "TEXT|1||0",
       "shared": "INTEGER|1|0|0",
       "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+    },
+    "calendar_event_reports": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0"
     },
     "calendar_events": {
       "author_label": "TEXT|1||0",
@@ -367,6 +385,16 @@
       "builder_id": "TEXT|0||1",
       "claimed_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "purchase_id": "TEXT|1||0"
+    },
+    "email_change_undos": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "expires_at": "TEXT|1||0",
+      "previous_email": "TEXT|1||0",
+      "previous_email_canonical": "TEXT|1||0",
+      "removed_email": "TEXT|1||0",
+      "token_hash": "TEXT|0||1",
+      "used_at": "TEXT|0||0",
+      "user_id": "TEXT|1||0"
     },
     "email_verification_tokens": {
       "consumed_at": "TEXT|0||0",
@@ -619,6 +647,13 @@
       "template_id": "TEXT|1||0",
       "weight": "REAL|1|1|0"
     },
+    "product_review_reports": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0"
+    },
     "product_reviews": {
       "author_label": "TEXT|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -690,6 +725,7 @@
       "product_name": "TEXT|0||0",
       "purchase_id": "TEXT|0||1",
       "quantity": "INTEGER|1|1|0",
+      "refund_gross_cents": "INTEGER|0||0",
       "refunded_amount_cents": "INTEGER|1|0|0",
       "refunded_at": "TEXT|0||0",
       "seller_id": "TEXT|0||0",
@@ -699,6 +735,7 @@
       "shipping_address_cleared_at": "TEXT|0||0",
       "shipping_address_json": "TEXT|0||0",
       "shipping_carrier": "TEXT|0||0",
+      "shipping_cents": "INTEGER|1|0|0",
       "stripe_payout_id": "TEXT|0||0",
       "stripe_transfer_id": "TEXT|0||0",
       "template_id": "TEXT|1||0",
@@ -983,6 +1020,13 @@
       "reported_user_id": "TEXT|0||0",
       "reporter_user_id": "TEXT|0||0"
     },
+    "voice_relay_health": {
+      "checked_at": "TEXT|1||0",
+      "failing_since": "TEXT|0||0",
+      "id": "INTEGER|0||1",
+      "last_ok_at": "TEXT|0||0",
+      "state": "TEXT|1||0"
+    },
     "voice_signaling_messages": {
       "channel_owner_user_id": "TEXT|0||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1123,6 +1167,14 @@
       "tbl": "builders",
       "sql": "CREATE UNIQUE INDEX idx_builders_user_id ON builders(user_id) WHERE user_id IS NOT NULL"
     },
+    "index:idx_bundle_reports_pair": {
+      "tbl": "bundle_reports",
+      "sql": "CREATE UNIQUE INDEX idx_bundle_reports_pair ON bundle_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_bundle_reports_reported_user": {
+      "tbl": "bundle_reports",
+      "sql": "CREATE INDEX idx_bundle_reports_reported_user ON bundle_reports(reported_user_id, created_at)"
+    },
     "index:idx_bundles_builder_created": {
       "tbl": "bundles",
       "sql": "CREATE INDEX idx_bundles_builder_created ON bundles(builder_id, created_at, bundle_id)"
@@ -1130,6 +1182,14 @@
     "index:idx_bundles_shared_created": {
       "tbl": "bundles",
       "sql": "CREATE INDEX idx_bundles_shared_created ON bundles(created_at, bundle_id) WHERE shared = 1"
+    },
+    "index:idx_calendar_event_reports_pair": {
+      "tbl": "calendar_event_reports",
+      "sql": "CREATE UNIQUE INDEX idx_calendar_event_reports_pair ON calendar_event_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_calendar_event_reports_reported_user": {
+      "tbl": "calendar_event_reports",
+      "sql": "CREATE INDEX idx_calendar_event_reports_reported_user ON calendar_event_reports(reported_user_id, created_at)"
     },
     "index:idx_calendar_events_instance_id": {
       "tbl": "calendar_events",
@@ -1246,6 +1306,10 @@
     "index:idx_direct_messages_sender_user": {
       "tbl": "direct_messages",
       "sql": "CREATE INDEX idx_direct_messages_sender_user ON direct_messages(sender_user_id, created_at, message_id)"
+    },
+    "index:idx_email_change_undos_user": {
+      "tbl": "email_change_undos",
+      "sql": "CREATE INDEX idx_email_change_undos_user ON email_change_undos(user_id, expires_at)"
     },
     "index:idx_email_verification_tokens_user": {
       "tbl": "email_verification_tokens",
@@ -1442,6 +1506,14 @@
     "index:idx_product_flags_template_status": {
       "tbl": "product_flags",
       "sql": "CREATE INDEX idx_product_flags_template_status ON product_flags(template_id, status)"
+    },
+    "index:idx_product_review_reports_pair": {
+      "tbl": "product_review_reports",
+      "sql": "CREATE UNIQUE INDEX idx_product_review_reports_pair ON product_review_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_product_review_reports_reported_user": {
+      "tbl": "product_review_reports",
+      "sql": "CREATE INDEX idx_product_review_reports_reported_user ON product_review_reports(reported_user_id, created_at)"
     },
     "index:idx_product_reviews_purchase_id": {
       "tbl": "product_reviews",

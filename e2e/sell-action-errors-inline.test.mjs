@@ -43,6 +43,8 @@ const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: $
 const json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 // One real-money, physical, unshipped, unpaid-out sale: shows both buttons.
+// (shippedElsewhere: #4816, the order was marked shipped from another device after this list was first read.)
+let shippedElsewhere = false;
 await page.route('**/api/purchases?*', (route) => {
   if (route.request().method() !== 'GET') return route.continue();
   return json(route, 200, {
@@ -50,7 +52,7 @@ await page.route('**/api/purchases?*', (route) => {
     purchases: [{
       purchaseId: 'purchase-inline-1', buyerLabel: 'A Buyer', quantity: 1, totalCents: 4000, builderShareCents: 200,
       createdAt: '2026-11-01T00:00:00.000Z', paymentIntentId: 'pi_test', isDigitalGood: false,
-      shippedAt: null, deliveryConfirmedAt: null, refundedAt: null, paidOutAt: null,
+      shippedAt: shippedElsewhere ? '2026-11-02T00:00:00.000Z' : null, deliveryConfirmedAt: null, refundedAt: null, paidOutAt: null,
     }],
   });
 });
@@ -67,6 +69,15 @@ await row().locator('.product-sale-row-ship-btn').click();
 await page.waitForSelector('.product-sale-row-shipping .inline-action-status:not([hidden])', { timeout: 5000 });
 check(/Shipping could not be recorded/.test(await row().locator('.product-sale-row-shipping .inline-action-status').innerText()), 'mark-shipped failure shown in the row');
 check(await row().locator('.product-sale-row-ship-btn').isEnabled(), 'Mark shipped usable again');
+
+// #4816: another device marked it shipped first. The server refuses with a 409; the row then reads the order again and shows
+// that it is shipped, instead of keeping a Mark shipped button that can only refuse.
+shippedElsewhere = true;
+await page.unroute('**/api/purchases/purchase-inline-1/mark-shipped');
+await page.route('**/api/purchases/purchase-inline-1/mark-shipped', (route) => json(route, 409, { error: 'This purchase is already marked shipped' }));
+await row().locator('.product-sale-row-ship-btn').click();
+await page.waitForFunction(() => document.querySelector('.product-sale-row-ship-btn') === null, null, { timeout: 5000 });
+check(/Shipped/.test(await row().locator('.product-sale-row').innerText()), 'after a 409 the row reads the order again and says it was shipped');
 
 await row().locator('.product-sale-row-refund-btn').click();
 // The refund is asked about in the app's own modal; the server's refusal is shown there, and nothing is silent.

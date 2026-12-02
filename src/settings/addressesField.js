@@ -4,6 +4,7 @@
 // is wrong, the cap, which countries need a region); the client only shows what it says. Required fields start empty
 // with one helper line, and a refusal names the field, stays until dismissed and can be selected.
 import { fetchAddresses, addAddress, editAddress, removeAddress, makeAddressDefault } from '../api.js';
+import { notifySavedAddressesChanged } from '../shop/addressChange.js'; // #4958: an open product card prices for the address Buy starts on
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 
@@ -29,6 +30,10 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
   const body = el('div');
   body.appendChild(el('div', 'settings-empty-note', 'Loading…'));
   field.appendChild(body);
+  // #4750: a result (saved, default changed, removed) is said to a screen reader; this node outlives every redraw of `body`.
+  const announce = el('div', 'settings-empty-note');
+  announce.setAttribute('role', 'status');
+  field.appendChild(announce);
   host.appendChild(field);
 
   let facts;
@@ -44,7 +49,9 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
   let { addresses } = facts;
   const countryName = (code) => facts.countries.find((country) => country.code === code)?.name;
 
-  function draw() {
+  // #4750: every redraw replaces the button that was pressed, so focus went to the page behind Settings. `focusOn` says
+  // where it belongs now: an address id and action, or nothing for the Add button.
+  function draw(focusOn) {
     body.replaceChildren();
     if (addresses.length === 0) {
       body.appendChild(el('div', 'settings-empty-note', 'No addresses yet.'));
@@ -54,11 +61,16 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
       const add = el('button', 'version-action-btn', 'Add an address');
       add.type = 'button';
       add.id = 'settings-address-add-btn';
-      add.addEventListener('click', () => openForm(null, add));
+      add.addEventListener('click', () => openForm(null));
       body.appendChild(add);
     } else {
       body.appendChild(el('div', 'settings-empty-note', `You can keep up to ${facts.maxAddresses} addresses. Remove one to add another.`));
     }
+    if (!focusOn) return;
+    const row = focusOn.addressId && body.querySelector(`[data-address-id="${focusOn.addressId}"]`);
+    const target = (row && (row.querySelector(`[data-action="${focusOn.action}"]`) || row.querySelector('[data-action="edit"]')))
+      || body.querySelector('#settings-address-add-btn') || body.querySelector('[data-action="edit"]');
+    target?.focus();
   }
 
   function drawRow(address) {
@@ -73,16 +85,24 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
     const actions = el('div', 'settings-radio-row');
     const edit = el('button', 'version-action-btn', 'Edit');
     edit.type = 'button';
-    edit.addEventListener('click', () => openForm(address, edit));
+    edit.dataset.action = 'edit';
+    edit.setAttribute('aria-label', `Edit address for ${address.recipientName}`);
+    edit.addEventListener('click', () => openForm(address));
     actions.appendChild(edit);
     if (!address.isDefault) {
       const makeDefault = el('button', 'version-action-btn', 'Make default');
       makeDefault.type = 'button';
+      makeDefault.dataset.action = 'default';
+      makeDefault.setAttribute('aria-label', `Make the address for ${address.recipientName} your default`);
       makeDefault.addEventListener('click', async () => {
         makeDefault.disabled = true;
         try {
           addresses = (await makeAddressDefault(address.addressId)).addresses;
-          if (isCurrent()) draw();
+          notifySavedAddressesChanged();
+          if (isCurrent()) {
+            draw({ addressId: address.addressId, action: 'edit' });
+            announce.textContent = 'Default address changed.';
+          }
         } catch (err) {
           makeDefault.disabled = false;
           showInlineActionStatus(row, err.message || "Couldn't change your default address.");
@@ -92,6 +112,8 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
     }
     const remove = el('button', 'version-action-btn', 'Remove');
     remove.type = 'button';
+    remove.dataset.action = 'remove';
+    remove.setAttribute('aria-label', `Remove address for ${address.recipientName}`);
     remove.addEventListener('click', async () => {
       const confirmed = await confirmDestructive({
         title: 'Remove this address?',
@@ -104,7 +126,9 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
       if (!confirmed || !isCurrent()) return;
       try {
         addresses = (await fetchAddresses()).addresses;
-        draw();
+        notifySavedAddressesChanged();
+        draw({});
+        announce.textContent = 'Address removed.';
       } catch (err) {
         showInlineActionStatus(row, err.message || "Couldn't reload your addresses.");
       }
@@ -114,7 +138,7 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
     return row;
   }
 
-  function openForm(existing, returnFocusEl) {
+  function openForm(existing) {
     body.replaceChildren();
     const form = el('div', 'stripe-onboarding-form');
     form.id = 'settings-address-form';
@@ -165,7 +189,7 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
     status.setAttribute('role', 'status');
     body.append(save, cancel, status);
 
-    cancel.addEventListener('click', () => { draw(); returnFocusEl?.focus?.(); });
+    cancel.addEventListener('click', () => { draw(existing ? { addressId: existing.addressId, action: 'edit' } : {}); });
     save.addEventListener('click', async () => {
       const payload = {};
       for (const [key, input] of Object.entries(inputs)) payload[key] = input.value;
@@ -176,7 +200,11 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
         if (existing) await editAddress(existing.addressId, payload);
         else await addAddress(payload);
         addresses = (await fetchAddresses()).addresses;
-        if (isCurrent()) draw();
+        notifySavedAddressesChanged();
+        if (isCurrent()) {
+          draw(existing ? { addressId: existing.addressId, action: 'edit' } : {});
+          announce.textContent = existing ? 'Address saved.' : 'Address added.';
+        }
       } catch (err) {
         status.textContent = err.message || "Couldn't save this address.";
         status.classList.add('error');

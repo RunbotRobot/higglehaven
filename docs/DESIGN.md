@@ -174,6 +174,7 @@ active state and one coral for danger.
 | `--brand-green-rgb` | `108 164 46` | `--brand-green` as channels, for its tints on an expanded row or a brush |
 | `--spring-green-rgb` | `62 199 91` | the movement controls' resting state, brighter than the brand green |
 | `--danger` | `#e2694f` | the one accent for destructive actions: a friendly coral, not a dark red |
+| `--on-danger` | ink | text on a coral-filled destructive button (5.4:1; white on the coral was 3.3:1) |
 | `--danger-rgb` | `226 105 79` | `--danger` as channels, for a destructive form's outline |
 | `--denied-rgb` | `255 92 92` | a muted or refused voice control |
 | `--danger-line-rgb` | `255 120 100` | the outline of a destructive row action |

@@ -24,6 +24,7 @@
 // trimUnitLabelEls stays declared in main.js (it also needs an independent,
 // Settings-unrelated initial paint there at load) -- exported, imported
 // back here for refreshUnitDisplays' own repaint.
+import { mountLegalLinks } from '../ui/legalLinks.js';
 import { firstBlankFieldMessage, plainPayoutMessage } from '../payoutFormText.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
@@ -43,6 +44,7 @@ import { trimUnitLabelEls } from '../main.js';
 import { renderShopSettingsSection } from '../shop/mode.js';
 import { renderAddressesField } from './addressesField.js';
 import { renderBuildSettingsSection, resetBuildSettingsFolds } from '../build/scene.js';
+import { dateText } from '../dateText.js';
 
 // Settings: local, per-device display preferences — nothing here is ever
 // sent to the server (see settings.js). Four sections exist as fixed tabs
@@ -374,11 +376,11 @@ async function renderTaxPaperworkField() {
   function refreshStatusNote() {
     if (currentAuthUser.taxFormType) {
       const formLabel = currentAuthUser.taxFormType === 'w9' ? 'W-9' : 'W-8BEN';
-      const completedDate = new Date(currentAuthUser.taxFormCompletedAt).toLocaleDateString();
-      statusNote.textContent = `${formLabel} on file since ${completedDate}. Submitting again below replaces it.`;
+      const completedDate = dateText(currentAuthUser.taxFormCompletedAt);
+      statusNote.textContent = `${formLabel} on file${completedDate ? ` since ${completedDate}` : ''}. Submitting again below replaces it.`;
     } else {
       statusNote.textContent = 'Not needed yet. No tax paperwork on file; it is required once your combined earnings ' +
-        'cross this year\'s reporting threshold (the account menu shows where you stand).';
+        'cross this year\'s reporting threshold. Your Account screen tells you when you are getting close.'; // #4948: it only shows from half the threshold, so it is not promised as a place to see where you stand
     }
   }
   refreshStatusNote();
@@ -738,9 +740,16 @@ export function closeSettingsModal() {
   settingsModalEl.classList.remove('visible');
   closeModalA11y(settingsModalEl);
 }
+// #4498: a tap on an auction notice opens Settings on the Build tab, where Active Auctions and bidding live.
+export function openSettingsOnBuildTab() {
+  openSettingsModal();
+  activeSettingsTab = 'build';
+  renderSettingsSection();
+}
 settingsBtn.addEventListener('click', openSettingsModal);
 // #3302: Send feedback, in every mode. Opens the Submit feedback modal over
 // Settings; closing it returns to Settings (see openFeedbackModal's returnTo).
+mountLegalLinks(document.getElementById('settings-legal-links')); // #4983: Terms and Privacy, once the pages may be shown
 document.getElementById('settings-feedback-btn').addEventListener('click', () => {
   // #3676: Settings steps aside while the feedback card is the thing being done
   // (two cards stacked pushed the description and Submit off a phone screen), and

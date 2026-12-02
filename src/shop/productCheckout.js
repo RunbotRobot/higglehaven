@@ -39,6 +39,7 @@ import { ensureBuilderIdentity } from '../account/identity.js';
 import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser } from '../account/auth.js';
 import { buyTimeAccountRefusal } from './buyAccountRefusal.js';
 import { loadStripeJs, formatPriceCents } from '../main.js';
+import { checkoutSummaryLines } from './shippingDisplay.js';
 import { createCheckoutPayState, runPayAttempt, describePayFailure, canLeaveAfterCharge, CHARGED_CLOSED_MESSAGE, PAY_STAGES } from './checkoutPayAttempt.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
@@ -197,9 +198,12 @@ function closeCheckoutModal() {
 // cancels -- it deliberately does NOT resolve just because the modal was
 // shown, so a caller's own `finally` (e.g. re-enabling the button that
 // opened this) covers the whole checkout, not just the initial setup.
-function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { name, totalCents }) {
+// `totalCents` is what Pay charges, shipping included (#4603); `shippingCents` (0 unless the server added shipping, #4812) is the
+// part of it that is shipping, so the sheet can mark the price as including it (src/shop/shippingDisplay.js).
+function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { name, totalCents, shippingCents = 0 }) {
   return new Promise((resolve, reject) => {
-    checkoutSummaryEl.textContent = `${name} — ${formatPriceCents(totalCents)}`;
+    const summary = checkoutSummaryLines({ name, totalCents, shippingCents }, formatPriceCents);
+    checkoutSummaryEl.replaceChildren(...summary.map((text) => { const line = document.createElement('div'); line.textContent = text; return line; }));
     checkoutStatusEl.textContent = 'Loading payment form…';
     checkoutStatusEl.classList.remove('error');
     checkoutPayBtn.disabled = true;
@@ -309,8 +313,8 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { na
 // #4666 slice 2: the same sheet, card form, stages and retry rules Buy uses, for a basket's one payment ("One model, not
 // a hybrid"). Resolves with finalizePurchase's answer (purchases and one delivery link per physical line); rejects when
 // the person cancels, with the same 'Checkout cancelled.' message Buy's flow uses.
-export function runBasketCheckoutFlow(intent, { totalCents }) {
-  return runCheckoutFlow(intent, { name: 'Your basket', totalCents });
+export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0 }) {
+  return runCheckoutFlow(intent, { name: 'Your basket', totalCents, shippingCents });
 }
 
 // #3116: e2e-only hook (same window.__test* convention as the other hooks in
@@ -415,7 +419,8 @@ export async function handleShopProductBuyClick() {
     const result = await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress });
     if (result.requiresPayment) {
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say (#4461)
-      const finalized = await runCheckoutFlow(result, { name, totalCents: priceCents });
+      // #4812: what Pay charges is the server's own figure (goods plus any shipping), never the card's price alone.
+      const finalized = await runCheckoutFlow(result, { name, totalCents: Number.isInteger(result.chargeCents) ? result.chargeCents : priceCents, shippingCents: result.shippingCents || 0 });
       // #473: only clear the persisted idempotency key (see purchaseInstance
       // in src/api.js) once the purchase has genuinely finalized -- a
       // network failure anywhere before this point should leave it in

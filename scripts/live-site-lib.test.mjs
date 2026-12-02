@@ -42,6 +42,13 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('settings')).toEqual({ command: 'settings', args: [] });
   });
 
+  it('parses textsize:<percent> and refuses nonsense (#4815)', () => {
+    expect(parseStep('textsize:200')).toEqual({ command: 'textsize', args: [200] });
+    expect(() => parseStep('textsize')).toThrow(/needs 1 argument/);
+    expect(() => parseStep('textsize:10')).toThrow(/from 50 to 400/);
+    expect(() => parseStep('textsize:big')).toThrow(/from 50 to 400/);
+  });
+
   it('parses viewport:<w>:<h>, the phone with its keyboard open, and refuses nonsense (#4674)', () => {
     expect(parseStep('viewport:390:480')).toEqual({ command: 'viewport', args: [390, 480] });
     expect(() => parseStep('viewport:390')).toThrow(/needs 2 argument/);

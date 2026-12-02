@@ -33,6 +33,7 @@
 // catalog-thumbnail pipeline) -- stay in main.js, imported back.
 // updateSelectionUI moved to src/build/scene.js (#2559, landed after this
 // leaf's own work started) -- imported from there directly.
+import { digitalNoticeText } from '../shop/digitalNotice.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
@@ -61,7 +62,7 @@ import { rescaleModelFile } from '../modelOptimizer.js';
 import {
   createCatalogListing, createCatalogTemplate, deleteCatalogTemplate, deleteProductReview,
   fetchProductReviews, fetchPurchases, fetchSellerFeedback,
-  updateCatalogTemplate, uploadModelFile,
+  updateCatalogTemplate, fetchCatalogTemplate, uploadModelFile,
   fetchMySeller, renameSeller, deleteSeller,
 } from '../api.js';
 import { buildCatalogPickerButtons } from '../catalog/picker.js';
@@ -89,6 +90,11 @@ import { duplicateName } from './duplicateName.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
+import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
+import { buyerPaysSentence } from '../catalog/buyerPays.js';
+import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
+loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
+import { dateTimeText } from '../dateText.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
 const sellerFeedbackSummaryEl = document.getElementById('seller-feedback-summary');
@@ -135,6 +141,31 @@ export function hasDuplicateProductName(name, excludeTemplateId) {
 // differently-cased templates for what the server treats as one category
 // don't splinter into separate filter options that only ever show their
 // own casing's listings.
+// #4816: a product's settings (shipping zones, returns policy, digital good, flooring, extensible axes, sit and lean targets) are
+// one metadata object, and every Save sends the whole object it built. Built from the page's copy, a save from a page that had been
+// open since before another device changed some other setting put that setting back (a silent loss). So each save starts from the
+// product as the server holds it now; the page's copy is brought up to date with it. If the read fails the save goes on from the
+// copy this page has, as it always did.
+async function freshMetadata(template) {
+  try {
+    const live = await fetchCatalogTemplate(template.templateId);
+    if (live?.metadata) template.metadata = live.metadata;
+  } catch (err) {
+    console.warn('Could not read the product before saving its settings:', err);
+  }
+  return { ...template.metadata };
+}
+
+// #4967: the saved and refusal line of a My products edit panel. Already in the page, empty, when its text lands, which is what makes a
+// screen reader announce it (the Payouts leaf does the same); a bare div said nothing when a save was refused or done.
+function sellerStatusLine(className) {
+  const line = document.createElement('div');
+  line.className = className;
+  line.setAttribute('role', 'status');
+  line.setAttribute('aria-live', 'polite');
+  return line;
+}
+
 function populateSellerCategoryFilterOptions(templates) {
   const categoriesByKey = new Map();
   for (const t of templates) {
@@ -653,8 +684,7 @@ function renderSellerList() {
     // line and the preview they produce right beside them. They are created
     // here so their place in the block is fixed; the buttons are filled in
     // further down.
-    const rowStatus = document.createElement('div');
-    rowStatus.className = 'seller-row-status';
+    const rowStatus = sellerStatusLine('seller-row-status');
 
     const actions = document.createElement('div');
     actions.className = 'seller-row-actions';
@@ -686,19 +716,39 @@ function renderSellerList() {
 
     const priceText = document.createElement('div');
     priceText.className = 'seller-row-price';
+    // #4985: what a buyer actually pays, in the seller's own view only (the shopper's card is the owner's call, #4603): drawn while
+    // the shipping-cost switch is on and the product has a stored amount, empty otherwise.
+    const buyerPaysText = document.createElement('div');
+    buyerPaysText.className = 'seller-row-buyer-pays';
+    const refreshBuyerPaysText = () => {
+      const sentence = shippingCostFieldsOn() ? buyerPaysSentence(template.metadata, template.priceCents) : '';
+      buyerPaysText.textContent = sentence;
+      buyerPaysText.hidden = sentence === '';
+    };
     const refreshPriceText = () => {
       priceText.textContent = template.priceCents == null ? 'Not priced' : formatPriceCents(template.priceCents);
+      refreshBuyerPaysText();
     };
     refreshPriceText();
     details.appendChild(priceText);
+    details.appendChild(buyerPaysText);
+
+    // #4746: an avatar or an animation says so on its card; nothing else did, so once listed it read as a prop.
+    if (template.category === 'avatar' || template.category === 'animation') {
+      const kindText = document.createElement('div');
+      kindText.className = 'seller-row-kind';
+      kindText.textContent = template.category === 'avatar' ? 'Avatar' : 'Animation';
+      details.appendChild(kindText);
+    }
 
     // Digital good disclosure (docs/SPEC.md §4) — shown right under price
     // when set, same "Not X" convention as price's own "Not priced".
     const digitalGoodText = document.createElement('div');
     digitalGoodText.className = 'seller-row-digital-good';
     const refreshDigitalGoodText = () => {
-      const key = template.metadata?.digitalGoodDisclaimer;
-      digitalGoodText.textContent = key ? `Digital good: ${DIGITAL_GOOD_DISCLAIMER_TEXT[key]}` : 'Not a digital good';
+      // #4803: an avatar or an animation is a digital good whether or not a disclaimer was chosen.
+      const notice = digitalNoticeText(template, DIGITAL_GOOD_DISCLAIMER_TEXT);
+      digitalGoodText.textContent = notice ? `Digital good: ${notice}` : 'Not a digital good';
     };
     refreshDigitalGoodText();
     details.appendChild(digitalGoodText);
@@ -743,8 +793,7 @@ function renderSellerList() {
       digitalGoodSelect.hidden = !digitalGoodCheckbox.checked;
     });
 
-    const digitalGoodStatus = document.createElement('div');
-    digitalGoodStatus.className = 'seller-digital-good-status';
+    const digitalGoodStatus = sellerStatusLine('seller-digital-good-status');
 
     const digitalGoodSaveBtn = document.createElement('button');
     digitalGoodSaveBtn.className = 'seller-digital-good-save-btn metadata-save-btn';
@@ -755,7 +804,7 @@ function renderSellerList() {
       if (isMetadataSaveBusy()) return;
       digitalGoodStatus.textContent = '';
       digitalGoodStatus.classList.remove('error');
-      const nextMetadata = { ...template.metadata };
+      const nextMetadata = await freshMetadata(template);
       if (digitalGoodCheckbox.checked) {
         nextMetadata.digitalGoodDisclaimer = digitalGoodSelect.value;
         // #4601: a digital good has no shipping settings; none are kept.
@@ -828,8 +877,7 @@ function renderSellerList() {
     noReturnsCheckboxLabel.appendChild(document.createTextNode('This product does not accept returns'));
     noReturnsPanel.appendChild(noReturnsCheckboxLabel);
 
-    const noReturnsStatus = document.createElement('div');
-    noReturnsStatus.className = 'seller-no-returns-status';
+    const noReturnsStatus = sellerStatusLine('seller-no-returns-status');
 
     const noReturnsSaveBtn = document.createElement('button');
     noReturnsSaveBtn.className = 'seller-no-returns-save-btn metadata-save-btn';
@@ -840,7 +888,7 @@ function renderSellerList() {
       if (isMetadataSaveBusy()) return;
       noReturnsStatus.textContent = '';
       noReturnsStatus.classList.remove('error');
-      const nextMetadata = { ...template.metadata };
+      const nextMetadata = await freshMetadata(template);
       if (noReturnsCheckbox.checked) {
         nextMetadata.noReturns = true;
       } else {
@@ -877,6 +925,7 @@ function renderSellerList() {
     domesticOnlyText.className = 'seller-row-domestic-only';
     const refreshDomesticOnlyText = () => {
       domesticOnlyText.textContent = `Ships: ${shippingPlaces(template.metadata)}`;
+      refreshBuyerPaysText();
     };
     refreshDomesticOnlyText();
     details.appendChild(domesticOnlyText);
@@ -893,6 +942,9 @@ function renderSellerList() {
     details.appendChild(domesticOnlyPanel);
 
     const zoneCheckboxes = new Map();
+    const zoneCostInputs = new Map(); // #4812: a cost per zone, drawn only while the shipping-cost switch is on
+    const zoneAdditionalInputs = new Map(); // #4603: an optional lower amount for each item after the first
+    let usRegions = null; // #4603 (slice 4): the opt-in regional amounts inside the United States zone
     for (const zone of SHIPPING_ZONES) {
       const zoneLabel = document.createElement('label');
       zoneLabel.className = 'seller-domestic-only-checkbox-label seller-shipping-zone-label';
@@ -902,15 +954,46 @@ function renderSellerList() {
       zoneCheckboxes.set(zone.id, zoneCheckbox);
       zoneLabel.appendChild(zoneCheckbox);
       zoneLabel.appendChild(document.createTextNode(zone.label));
+      if (shippingCostFieldsOn()) {
+        const costInput = document.createElement('input');
+        costInput.type = 'text';
+        costInput.inputMode = 'decimal';
+        costInput.className = 'upload-shipping-cost';
+        costInput.placeholder = 'Shipping cost, $';
+        costInput.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
+        zoneLabel.appendChild(shippingAmountField(costInput, SHIPPING_COST_CAPTION));
+        zoneCostInputs.set(zone.id, costInput);
+        const additionalInput = document.createElement('input');
+        additionalInput.type = 'text';
+        additionalInput.inputMode = 'decimal';
+        additionalInput.className = 'upload-shipping-additional';
+        additionalInput.placeholder = 'Each additional item, $ (optional)';
+        additionalInput.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
+        zoneLabel.appendChild(shippingAmountField(additionalInput, SHIPPING_ADDITIONAL_CAPTION));
+        zoneAdditionalInputs.set(zone.id, additionalInput);
+      }
       domesticOnlyPanel.appendChild(zoneLabel);
+      if (zone.id === 'us' && shippingCostFieldsOn()) {
+        usRegions = buildUsRegionFields();
+        domesticOnlyPanel.appendChild(usRegions.el);
+        zoneCheckbox.addEventListener('change', () => usRegions.setVisible(zoneCheckbox.checked));
+      }
     }
     const syncZoneCheckboxes = () => {
       const zones = shippingZonesOf(template.metadata);
       for (const [id, box] of zoneCheckboxes) box.checked = zones.includes(id);
+      for (const [id, input] of zoneCostInputs) {
+        const cents = template.metadata?.shippingZoneCosts?.[id];
+        input.value = Number.isInteger(cents) && cents > 0 ? (cents / 100).toFixed(2) : '';
+      }
+      if (usRegions) { usRegions.load(template.metadata); usRegions.setVisible(zones.includes('us')); }
+      for (const [id, input] of zoneAdditionalInputs) {
+        const cents = template.metadata?.shippingZoneAdditionalCosts?.[id];
+        input.value = Number.isInteger(cents) && cents >= 0 ? (cents / 100).toFixed(2) : '';
+      }
     };
 
-    const domesticOnlyStatus = document.createElement('div');
-    domesticOnlyStatus.className = 'seller-domestic-only-status';
+    const domesticOnlyStatus = sellerStatusLine('seller-domestic-only-status');
 
     const domesticOnlySaveBtn = document.createElement('button');
     domesticOnlySaveBtn.className = 'seller-domestic-only-save-btn metadata-save-btn';
@@ -927,8 +1010,49 @@ function renderSellerList() {
         domesticOnlyStatus.classList.add('error');
         return;
       }
-      const nextMetadata = { ...template.metadata };
+      const costs = {};
+      const additionalCosts = {};
+      for (const [id, input] of zoneCostInputs) {
+        if (!chosen.includes(id)) continue; // a cost only for a zone it ships to
+        const cents = shippingCostCentsFromInput(input.value);
+        if (Number.isNaN(cents)) {
+          domesticOnlyStatus.textContent = 'Enter the shipping cost as dollars, like 12.50, or leave it empty for none.';
+          domesticOnlyStatus.classList.add('error');
+          input.focus();
+          return;
+        }
+        if (cents > 0) costs[id] = cents;
+        const additionalInput = zoneAdditionalInputs.get(id);
+        const additionalCents = shippingAdditionalCentsFromInput(additionalInput.value);
+        const problem = shippingAdditionalProblem(cents, additionalCents);
+        if (problem) {
+          domesticOnlyStatus.textContent = problem;
+          domesticOnlyStatus.classList.add('error');
+          additionalInput.focus();
+          return;
+        }
+        const more = shippingAdditionalToStore(cents, additionalCents);
+        if (more !== null) additionalCosts[id] = more;
+      }
+      let regional = null;
+      if (usRegions && chosen.includes('us')) {
+        regional = usRegions.read();
+        if (regional.problem) {
+          domesticOnlyStatus.textContent = regional.problem;
+          domesticOnlyStatus.classList.add('error');
+          regional.focus.focus();
+          return;
+        }
+      }
+      const nextMetadata = await freshMetadata(template);
       delete nextMetadata.domesticOnly; // the one model is shippingZones now
+      if (zoneCostInputs.size > 0) { // with the switch off, costs a seller set elsewhere are left as they are
+        if (Object.keys(costs).length > 0) nextMetadata.shippingZoneCosts = costs;
+        else delete nextMetadata.shippingZoneCosts;
+        if (Object.keys(additionalCosts).length > 0) nextMetadata.shippingZoneAdditionalCosts = additionalCosts;
+        else delete nextMetadata.shippingZoneAdditionalCosts;
+        applyUsRegionAmounts(nextMetadata, regional || { costs: {}, additional: {} }); // nothing stored for a seller who did not opt in, or no longer ships to the United States
+      }
       if (chosen.length === SHIPPING_ZONES.length) {
         delete nextMetadata.shippingZones;
       } else {
@@ -1041,8 +1165,7 @@ function renderSellerList() {
     // classes comment above the toggle/panel) — several tests read "the"
     // row status or click "the" save button by class alone, assuming just
     // one of each per row.
-    const sizeStatus = document.createElement('div');
-    sizeStatus.className = 'seller-size-status';
+    const sizeStatus = sellerStatusLine('seller-size-status');
 
     const sizeSaveBtn = document.createElement('button');
     sizeSaveBtn.className = 'seller-size-save-btn metadata-save-btn';
@@ -1181,8 +1304,7 @@ function renderSellerList() {
     }
     fillPriceInput();
 
-    const priceStatus = document.createElement('div');
-    priceStatus.className = 'seller-price-status';
+    const priceStatus = sellerStatusLine('seller-price-status');
 
     const priceSaveBtn = document.createElement('button');
     priceSaveBtn.className = 'seller-price-save-btn metadata-save-btn';
@@ -1376,7 +1498,8 @@ function renderSellerList() {
       setMetadataSaveBusy(true);
       for (const btn of metadataSaveButtons) btn.disabled = true;
       try {
-        const nextMetadata = { ...template.metadata, flooring: !isFlooringTemplate(template) };
+        const wantFlooring = !isFlooringTemplate(template); // flipped from what the seller sees, not from the refreshed record
+        const nextMetadata = { ...(await freshMetadata(template)), flooring: wantFlooring };
         if (!nextMetadata.flooring) delete nextMetadata.flooring;
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
@@ -1498,7 +1621,7 @@ function renderSellerList() {
         // new metadata, so any OTHER keys already there (like
         // placeholder: true) have to be carried through here rather than
         // just sending the one key this form actually edits.
-        const nextMetadata = { ...template.metadata };
+        const nextMetadata = await freshMetadata(template);
         if (Object.keys(nextExtensible).length > 0) {
           nextMetadata.extensible = nextExtensible;
         } else {
@@ -1615,8 +1738,7 @@ function renderSellerList() {
       sitLeanFields[key] = { checkbox, offsetXInput, offsetYInput, heightInput, facingInput };
     }
 
-    const sitLeanStatus = document.createElement('div');
-    sitLeanStatus.className = 'seller-sit-lean-status';
+    const sitLeanStatus = sellerStatusLine('seller-sit-lean-status');
 
     const sitLeanSaveBtn = document.createElement('button');
     sitLeanSaveBtn.className = 'seller-sit-lean-save-btn metadata-save-btn';
@@ -1663,7 +1785,7 @@ function renderSellerList() {
       try {
         // A full replace, not a merge -- same reasoning as Extensibility's
         // own save handler above.
-        const nextMetadata = { ...template.metadata };
+        const nextMetadata = await freshMetadata(template);
         for (const { key } of SIT_LEAN_TARGETS) {
           if (nextTargets[key]) nextMetadata[key] = nextTargets[key];
           else delete nextMetadata[key];
@@ -1727,9 +1849,6 @@ function renderSellerList() {
     // each other's still-in-flight loads.
     let reviewLoadToken = 0;
     async function renderReviews() {
-      reviewListEl.innerHTML = '';
-      reviewSummaryEl.textContent = '';
-      reviewTruncatedEl.hidden = true;
       const myLoadToken = ++reviewLoadToken;
       let reviews;
       let averageRating;
@@ -1738,11 +1857,19 @@ function renderSellerList() {
         ({ reviews, averageRating, count } = await fetchProductReviews(template.templateId));
       } catch (err) {
         if (myLoadToken !== reviewLoadToken) return; // superseded while fetching
+        reviewListEl.innerHTML = '';
+        reviewSummaryEl.textContent = '';
+        reviewTruncatedEl.hidden = true;
         reviewEmptyEl.textContent = err.message || 'Couldn\'t load reviews.';
         reviewEmptyEl.hidden = false;
         return;
       }
       if (myLoadToken !== reviewLoadToken) return; // superseded — a newer call owns the list now
+      // The list stands as it was until the new one is here: a refused delete re-reads the list, and an
+      // emptied list while it does reads as the review being gone (the #4548 e2e counted rows in that gap).
+      reviewListEl.innerHTML = '';
+      reviewSummaryEl.textContent = '';
+      reviewTruncatedEl.hidden = true;
       // #1128: reset back to the friendly default on every successful load —
       // the catch branch above is the only other place this gets written,
       // and without this a single past fetch failure would leave this
@@ -1779,8 +1906,7 @@ function renderSellerList() {
         }
         const time = document.createElement('div');
         time.className = 'product-review-row-time';
-        const date = new Date(review.createdAt);
-        time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+        time.textContent = dateTimeText(review.createdAt);
         body.appendChild(time);
         reviewRow.appendChild(body);
         const deleteRowBtn = document.createElement('button');
@@ -2223,8 +2349,7 @@ export async function renderSellerFeedbackSummary(id) {
     }
     const time = document.createElement('div');
     time.className = 'seller-feedback-row-time';
-    const date = new Date(entry.createdAt);
-    time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+    time.textContent = dateTimeText(entry.createdAt);
     body.appendChild(time);
     row.appendChild(body);
     sellerFeedbackListEl.appendChild(row);

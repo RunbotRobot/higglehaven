@@ -128,6 +128,12 @@ const cardRect = () => page.evaluate(() => {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, side: el.dataset.side, edge: el.dataset.edge, state: el.dataset.state };
 });
 const cardOpen = async () => (await cardRect()) !== null;
+// #4693: a fold is checked by waiting for it (up to 4 s), not by sleeping a fixed 300 to 400 ms first, which a loaded CI
+// runner's frame rate could outrun (the card folding away failed attempt 1 and passed on retry).
+const waitFolded = () => page.waitForFunction(() => {
+  const el = document.getElementById('product-card');
+  return !el || el.hidden;
+}, null, { timeout: 4000 }).catch(() => {});
 const inside = (rect, p) => p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom;
 
 // Stand where the camera looks at both products, so real taps can reach them.
@@ -251,6 +257,34 @@ await page.click('#report-reason-submit-btn');
 await page.waitForFunction(() => /already reported/.test(document.getElementById('product-card-state')?.textContent || ''), null, { timeout: 10000 });
 check(true, 'a second report from the same account says it was already reported');
 
+// #4767: Report a review sits in More beside it. The reviews other people wrote are listed in the same dialog, none chosen,
+// Report waits for one, and the report names that review. (Reviews and the report route are served from fixtures here; the
+// route itself is covered by worker/product-review-report.test.js.)
+const reviewReports = [];
+await page.route('**/api/catalog/*/reviews', (route) => (route.request().method() === 'GET'
+  ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reviews: [
+    { reviewId: 'rv1', authorLabel: 'Fern', rating: 5, text: 'Lovely', userId: 'user-other-1' },
+    { reviewId: 'rv2', authorLabel: 'Moss', rating: 1, text: 'Rude words', userId: 'user-other-2' },
+  ], averageRating: 3, count: 2 }) })
+  : route.continue()));
+await page.route('**/api/catalog/*/reviews/*/reports', (route) => {
+  reviewReports.push({ url: route.request().url(), body: route.request().postDataJSON() });
+  return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ reportId: 'r1' }) });
+});
+check(await page.locator('#product-card-report-review-btn').isVisible(), 'More offers Report a review');
+await page.click('#product-card-report-review-btn');
+await page.waitForSelector('#report-reason-modal.visible', { timeout: 5000 });
+check((await page.locator('#report-reason-choices input[type=radio]').count()) === 2, 'the dialog lists the reviews by other people');
+check((await page.locator('#report-reason-choices input:checked').count()) === 0, 'none is chosen to begin with');
+await page.click('#report-reason-submit-btn');
+check(await page.locator('#report-reason-modal.visible').count() === 1 && reviewReports.length === 0, 'Report waits until a review is chosen and sends nothing');
+await page.check('#report-reason-choices input[value="rv2"]');
+await page.fill('#report-reason-input', 'Abusive');
+await page.click('#report-reason-submit-btn');
+await page.waitForFunction(() => /Report sent/.test(document.getElementById('product-card-state')?.textContent || ''), null, { timeout: 10000 });
+check(reviewReports.length === 1 && /reviews\/rv2\/reports$/.test(reviewReports[0].url) && reviewReports[0].body.reason === 'Abusive', 'the report names the chosen review and carries the reason');
+check(await cardOpen(), 'reporting a review leaves the card open');
+
 // #3946: Buy asks the server first what the purchase will do. This product's seller has no real
 // payments set up and the shopper is not an admin, so the answer is a refusal: the reason comes up at
 // once in the notice, with no "Buy this item?" confirm and no payment sheet, and the card stays open.
@@ -267,7 +301,7 @@ check(await cardOpen(), 'closing the refusal leaves the card open');
 
 // Escape folds the card (and the tapped product's highlight goes with it).
 await page.keyboard.press('Escape');
-await page.waitForTimeout(300);
+await waitFolded();
 check(!(await cardOpen()), 'Escape folds the card away');
 check(await page.evaluate(() => window.__testShopTappedInstanceId()) === null, 'the tapped product is forgotten too');
 
@@ -324,13 +358,25 @@ let emptyPoint = null;
 for (const [x, y] of candidates) {
   const rect = await cardRect();
   const nearProduct = [aPoint, bPoint].some((p) => p && Math.hypot(p.x - x, p.y - y) < 120);
-  if (!nearProduct && !(rect && inside(rect, { x, y }))) { emptyPoint = { x, y }; break; }
+  // #4693: the tap only folds the card when it lands on the world itself. A note, hint or pill drawn over the point
+  // (CI caught one over 47,186) takes the click instead, so the point has to be one where the canvas is what is there.
+  const onWorld = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName === 'CANVAS', [x, y]);
+  if (onWorld && !nearProduct && !(rect && inside(rect, { x, y }))) { emptyPoint = { x, y }; break; }
 }
 check(emptyPoint !== null, 'there is an empty patch of world to tap');
 if (emptyPoint) {
   await page.mouse.click(emptyPoint.x, emptyPoint.y);
-  await page.waitForTimeout(400);
-  check(!(await cardOpen()), 'tapping the world folds the card away');
+  await waitFolded();
+  // #4693: say where the tap went and what is open if it fails, so a failure can be read.
+  const afterTap = await page.evaluate(() => ({
+    name: document.getElementById('product-card-name')?.textContent?.trim() || null,
+    hidden: document.getElementById('product-card')?.hidden,
+    tapped: window.__testShopTappedInstanceId?.() ?? null,
+  }));
+  // #4693: what the ray at the tap point hits now (a tap that opens a product from 300 px away is the failure to read).
+  const rayAt = await page.evaluate(([px, py]) => window.__testShopRayAt?.(px, py) ?? null, [emptyPoint.x, emptyPoint.y]);
+  console.log('ray at the tap point:', JSON.stringify(rayAt));
+  check(!(await cardOpen()), `tapping the world folds the card away (tap ${Math.round(emptyPoint.x)},${Math.round(emptyPoint.y)}; products ${JSON.stringify([aPoint, bPoint])}; after ${JSON.stringify(afterTap)})`);
 }
 
 // #3824: without touching the world. N opens the card of the nearest product, N again the next
@@ -359,7 +405,7 @@ await page.keyboard.press('Shift+KeyN');
 await page.waitForTimeout(300);
 check((await nameNow()) === secondByKey, 'Shift+N steps back');
 await page.keyboard.press('Escape');
-await page.waitForTimeout(300);
+await waitFolded();
 check(!(await cardOpen()), 'Escape folds the card opened by key');
 check(!(await focusInCard()), 'and focus is no longer inside it');
 

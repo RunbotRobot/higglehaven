@@ -23,7 +23,7 @@
 //   look:<dx>:<dy>                        drag the page by that many pixels
 //   tap:<x>:<y> | tap:<css selector>      tap a point or a named control (the first visible match;
 //                                         `tap:text=Orders` works on a label too)
-//   type:<selector>:<text>                 tap a text box and type into it (the selector holds no ":"; send with a tap step) (#4572)
+//   type:<selector>:<text>                 tap a text box and type into it, replacing what is there (the selector holds no ":"; send with a tap step) (#4572, #3545)
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
 //   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
 //   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
@@ -61,6 +61,7 @@
 //   others                                the other people this page has drawn: afk, animState, playing clip (#4509)
 //   idle                                  wait until the network and frames settle
 //   viewport:<w>:<h>                      resize the window (viewport:390:480 is the phone with its keyboard open), #4674
+//   textsize:<percent>                    the root text size (textsize:200 is doubled text, as the browser's own setting makes it), #4815
 //   wait:<ms>                             wait
 //   key:<name>                            press one key, e.g. key:KeyN, key:Escape, key:Shift+KeyN
 //   shot[:name]                           screenshot at CSS-pixel scale (390x844 on a phone)
@@ -814,6 +815,10 @@ async function runStepAction(step, index) {
       await page.setViewportSize({ width: a, height: b });
       await page.waitForTimeout(300);
       return null;
+    case 'textsize':
+      await page.evaluate((percent) => document.documentElement.style.setProperty('font-size', `${percent}%`, 'important'), a);
+      await page.waitForTimeout(300);
+      return null;
     case 'wait':
       await page.waitForTimeout(a);
       return null;
@@ -853,6 +858,9 @@ async function runStepAction(step, index) {
       // typed one key at a time, which fires the page's own input events. Press Send with a tap step after it.
       const box = await controlOrFail(a, `"${a}"`);
       await press(box);
+      // #3545: what is already in the box is replaced, as a person selects a prefilled number before typing (a length
+      // field starts at "1.50"; typing "0.90" after it made "1.500.90").
+      await page.keyboard.press('ControlOrMeta+A');
       await page.keyboard.type(String(b), { delay: 20 });
       await page.waitForTimeout(300);
       return null;

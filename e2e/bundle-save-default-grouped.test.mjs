@@ -111,8 +111,10 @@ const reloadedA = positionsAfterReload.find((p) => p.instanceId === instanceAId)
 // as an explicitly-Grouped selection would.
 await page.mouse.click(reloadedA.x, reloadedA.y);
 await page.waitForTimeout(300);
+// #4859: the saved bundle's own name is the card title once the builder's bundle list has answered.
+await page.waitForFunction((name) => document.getElementById('item-card-name').textContent === name, LABEL, { timeout: 15000 }).catch(() => {});
 const selectionAfterTappingOneMember = await page.textContent('#item-card-name');
-console.log('status after tapping only A post-reload (should say Bundle, #4335 -- Save bundle\'s grouping expanded the selection to the whole bundle):', selectionAfterTappingOneMember);
+console.log('status after tapping only A post-reload (should be the saved name, #4335/#4859 -- Save bundle\'s grouping expanded the selection to the whole bundle):', selectionAfterTappingOneMember);
 
 const pass =
   multiSelectInfo.includes('2 items selected') &&
@@ -122,7 +124,7 @@ const pass =
   afterSaveFetch.groupIdA === afterSaveFetch.groupIdB &&
   ungroupEnabledAfterSave &&
   !!reloadedA &&
-  selectionAfterTappingOneMember === 'Bundle' &&
+  selectionAfterTappingOneMember === LABEL &&
   errors.length === 0;
 await finish(browser, {
   pass,

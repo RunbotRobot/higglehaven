@@ -28,8 +28,8 @@ async function addPurchase(templateId, { buyerUserId = null, buyerBuilderId = nu
   await env.DB.prepare(`
     INSERT INTO purchases
       (purchase_id, instance_id, template_id, builder_id, buyer_label, buyer_builder_id, buyer_user_id,
-       unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents)
-    VALUES (?, ?, ?, ?, 'someone', ?, ?, 500, 1, 500, 10, 5, 5)
+       unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents, shipped_at)
+    VALUES (?, ?, ?, ?, 'someone', ?, ?, 500, 1, 500, 10, 5, 5, '2026-11-20T00:00:00.000Z')
   `).bind(purchaseId, `instance-${crypto.randomUUID()}`, templateId, host.builderId, buyerBuilderId, buyerUserId).run();
   return purchaseId;
 }

@@ -93,6 +93,7 @@ import {
   deleteSignPost,
   editSignPost,
   reportSignPost,
+  reportCalendarEvent,
   fetchCalendarEvents,
   createCalendarEvent,
   deleteCalendarEvent,
@@ -307,7 +308,7 @@ import { showAssistantTapRing } from './shop/assistantTapRing.js';
 // (#2565) -- spawnConfettiBurst is still pending its own future extraction.
 import {
   shopSigns, shopCalendars, shopReviews,
-  nearestActiveSign, nearestActiveCalendar,
+  nearestActiveSign, nearestActiveCalendar, calendarIsOwnedByViewer,
   shopTappedProduct, setShopTappedProduct,
   rebuildSignSprites, rebuildCalendarSprites,
   findTappedShopProductFromHit,
@@ -1691,6 +1692,36 @@ window.__testShopLeanPose = () => ({
 // click listener, the sign/calendar hint click listeners, and
 // unloadShopLandletInstances, which all stay here (unloadShopLandletInstances'
 // own forward-import shape already established by #2626).
+// What a tap in Shop can hit: the review meshes, plus every batch's instanced meshes.
+function shopTapTargets() {
+  // #3402: items drawn by a shared instanced mesh have a geometry-free handle
+  // as their review mesh; the batch's instanced meshes are what a tap can hit.
+  const tapTargets = shopReviews.map((r) => r.mesh);
+  for (const entry of shopLandlets.values()) {
+    // #3403: a batch's placements may be drawn from its mid or far set, whose meshes a tap can hit too.
+    for (const batch of entry.batches) {
+      for (const tier of Object.values(batch.tiers ?? { full: { meshes: batch.meshes } })) tapTargets.push(...tier.meshes);
+      // #4062: a placement changing version is drawn by transient meshes while it dissolves.
+      if (batch.fadeMeshes) tapTargets.push(...batch.fadeMeshes);
+    }
+  }
+  return tapTargets;
+}
+
+// #4693: e2e-only, what the real click listener's ray hits at a client point (first three hits: the placement it
+// resolves to, how far, and where), so a tap that opened a product from far away can be read instead of guessed.
+window.__testShopRayAt = (clientX, clientY) => {
+  const rect = renderer.domElement.getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
+  return raycaster.intersectObjects(shopTapTargets(), true).slice(0, 3).map((hit) => ({
+    instanceId: findTappedShopProductFromHit(hit)?.mesh.userData.instanceId ?? null,
+    distance: Math.round(hit.distance * 100) / 100,
+    point: [hit.point.x, hit.point.y, hit.point.z].map((v) => Math.round(v * 100) / 100),
+    object: hit.object.name || hit.object.type,
+    instance: hit.instanceId ?? null,
+  }));
+};
+
 // Tap-to-inspect: Shop mode has no other use for a plain single-finger tap
 // on open canvas (a finger that moves walks and a second one looks, see
 // src/shop/worldGestures.js; a tap that does not move is a click), so this is
@@ -1705,18 +1736,7 @@ renderer.domElement.addEventListener('click', (event) => {
     if (Math.hypot(dx, dy) > CLICK_DRAG_THRESHOLD_PX) return;
   }
   raycaster.setFromCamera(ndcFromEvent(event), camera);
-  // #3402: items drawn by a shared instanced mesh have a geometry-free handle
-  // as their review mesh; the batch's instanced meshes are what a tap can hit.
-  const tapTargets = shopReviews.map((r) => r.mesh);
-  for (const entry of shopLandlets.values()) {
-    // #3403: a batch's placements may be drawn from its mid or far set, whose meshes a tap can hit too.
-    for (const batch of entry.batches) {
-      for (const tier of Object.values(batch.tiers ?? { full: { meshes: batch.meshes } })) tapTargets.push(...tier.meshes);
-      // #4062: a placement changing version is drawn by transient meshes while it dissolves.
-      if (batch.fadeMeshes) tapTargets.push(...batch.fadeMeshes);
-    }
-  }
-  const hits = raycaster.intersectObjects(tapTargets, true);
+  const hits = raycaster.intersectObjects(shopTapTargets(), true);
   // #3447: an assistant standing in front of a product is what was tapped, so
   // it is checked first and wins only when it is the nearer hit.
   const assistantHit = raycaster.intersectObjects(assistantGroups(), true)[0];
@@ -1877,7 +1897,7 @@ shopSignHintEl.addEventListener('click', async () => {
         .filter((post) => post.userId && post.userId !== currentAuthUser?.userId)
         .slice(-5)
         .map((post) => ({ postId: post.postId, label: post.authorLabel, text: post.text })),
-      onReport: (other) => reportSignPost(sign.instanceId, other.postId),
+      onReport: (other, reason) => reportSignPost(sign.instanceId, other.postId, reason),
       onSubmit: async ({ text }) => {
         if (!myPost) {
           const post = await createSignPost(sign.instanceId, { text });
@@ -1922,6 +1942,29 @@ shopSignHintEl.addEventListener('click', async () => {
 shopCalendarHintEl.addEventListener('click', async () => {
   const calendar = nearestActiveCalendar;
   if (!calendar) return;
+  // #4907: only the lándlet's own builder can post here (the server refuses anyone else), so anyone else gets the list of
+  // events to read and Report, with no form to fill in and be refused.
+  if (!calendarIsOwnedByViewer(calendar)) {
+    shopCalendarHintEl.disabled = true;
+    try {
+      await openTextNoteModal({
+        title: 'Events on this calendar',
+        readOnly: true,
+        readOnlyEmptyText: 'No events on this calendar yet.',
+        returnFocusEl: shopCalendarHintEl,
+        othersLabel: 'Events on this calendar',
+        reportNoun: 'event',
+        others: calendar.events
+          .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
+          .slice(-5)
+          .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
+        onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
+      });
+    } finally {
+      shopCalendarHintEl.disabled = false;
+    }
+    return;
+  }
   // Unlike signs (a real logged-in shopper, since #1830), docs/SPEC.md §6
   // calls calendar events "builder-authored" — the server derives
   // authorLabel from a real logged-in builder and rejects anyone but the
@@ -1942,6 +1985,14 @@ shopCalendarHintEl.addEventListener('click', async () => {
       submitLabel: 'Post event',
       emptyMessage: 'Describe the event first.',
       returnFocusEl: shopCalendarHintEl,
+      // #4768: other people's events on this calendar, each with a Report (silent to the organiser).
+      othersLabel: 'Other events on this calendar',
+      reportNoun: 'event',
+      others: calendar.events
+        .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
+        .slice(-5)
+        .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
+      onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
       onSubmit: async ({ text, scheduledAt }) => {
         const event = await createCalendarEvent(calendar.instanceId, { text, scheduledAt });
         // The window while the modal is open (and the ensureBuilderIdentity()
@@ -2568,6 +2619,14 @@ async function bootstrap() {
 // than lifting it onto a half-built page.
 markLoadingStage('scripts');
 export const bootstrapPromise = bootstrap();
-bootstrapPromise.then(hideLoadingScreen, () => {
+bootstrapPromise.then(hideLoadingScreen, (err) => {
+  // #4817: a suspended account is refused Sell and Build (their identity calls answer 403 { suspended: true }), which is not a
+  // connection problem. Say what happened; the button's reload lands on Shop (a plain load always does), so it says that.
+  if (err?.body?.suspended) {
+    failLoadingStage('Your account is suspended, so this part of higglehaven cannot open right now.');
+    const retry = document.getElementById('loading-retry');
+    if (retry) retry.textContent = 'Back to Shop';
+    return;
+  }
   failLoadingStage('higglehaven did not finish opening. Check your connection, then tap Try again.');
 });

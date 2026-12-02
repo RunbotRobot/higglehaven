@@ -8,29 +8,42 @@ import { markPurchaseShipped, setPurchaseTracking, refundPurchase } from '../api
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { formatPriceCents } from '../main.js';
-import { sellerKeepsCents } from './saleEarnings.js';
+import { sellerKeepsCents, saleSummaryText } from './saleEarnings.js';
 import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.js';
 import { disputeSentence } from './saleDispute.js'; // #4651
+import { dateText, dateTimeText } from '../dateText.js';
 
 // #4600: the two optional boxes a seller can fill when they ship an order (and later correct): who carried it and the
 // number the buyer can follow it by. Both start empty, with their words in the box and as the accessible name.
 function buildTrackingBoxes(carrier, trackingNumber) {
   const box = document.createElement('div');
   box.className = 'product-sale-row-tracking';
-  const make = (label, value, max) => {
+  // #4815: the box is about 170px wide beside Refund on a 320px phone, where "Tracking number (optional)" showed as
+  // "Tracking number (op"; the box says the short words, the accessible name keeps "(optional)".
+  const make = (label, value, max, shortWords) => {
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'product-sale-row-tracking-input';
     input.maxLength = max;
-    input.placeholder = label;
+    input.placeholder = shortWords;
     input.setAttribute('aria-label', label);
     input.value = value || '';
     return input;
   };
-  const carrierInput = make('Carrier (optional)', carrier, 40);
-  const numberInput = make('Tracking number (optional)', trackingNumber, 64);
+  const carrierInput = make('Carrier (optional)', carrier, 40, 'Carrier');
+  const numberInput = make('Tracking number (optional)', trackingNumber, 64, 'Tracking number');
   box.append(carrierInput, numberInput);
   return { box, values: () => ({ carrier: carrierInput.value, trackingNumber: numberInput.value }) };
+}
+
+
+// #4340, #4982: a card order sends back 99% of what it is worth, and the server says how much. When items were bought
+// together and the seller still has to ship the others, the part of shipping those need is kept, so the figure is not
+// 99% of this line's total; say which it is, in the seller's terms.
+function refundNote(purchase) {
+  if (purchase.refundCents == null || purchase.refundCents === purchase.totalCents) return '';
+  if (purchase.refundCents === Math.round(purchase.totalCents * 0.99)) return ` (99% of ${formatPriceCents(purchase.totalCents)})`;
+  return ' (99% of the price, with the shipping the buyer\'s other items still need kept)';
 }
 
 export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
@@ -47,7 +60,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   }
   const summary = document.createElement('div');
   summary.className = 'product-sale-row-summary';
-  summary.textContent = `${purchase.buyerLabel || 'Anonymous'} — ${purchase.quantity}x, ${formatPriceCents(purchase.totalCents)} total`;
+  summary.textContent = saleSummaryText(purchase, formatPriceCents);
   body.appendChild(summary);
   const commission = document.createElement('div');
   commission.className = 'product-sale-row-commission';
@@ -59,8 +72,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   body.appendChild(commission);
   const time = document.createElement('div');
   time.className = 'product-sale-row-time';
-  const date = new Date(purchase.createdAt);
-  time.textContent = Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  time.textContent = dateTimeText(purchase.createdAt);
   body.appendChild(time);
   // #4600: where to send it, from the order's own copy of the address the buyer gave, as plain selectable text (a
   // seller copies it onto a label). Nothing for a digital good, an older order, or one already refunded.
@@ -99,7 +111,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
     if (purchase.deliveryConfirmedAt) {
       shipping.textContent = 'Delivery confirmed — available to cash out.';
     } else if (purchase.shippedAt) {
-      shipping.textContent = `Shipped ${new Date(purchase.shippedAt).toLocaleDateString()} — available 7 days after shipping if not confirmed sooner.`;
+      shipping.textContent = `Shipped ${dateText(purchase.shippedAt)} — available 7 days after shipping if not confirmed sooner.`;
       // #4600: the carrier and tracking number the buyer reads, with a way to add or correct them.
       const line = document.createElement('div');
       line.className = 'product-sale-row-tracking-line';
@@ -128,6 +140,8 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           }
         });
         editBtn.replaceWith(box, saveBtn);
+        // #4750: the button that was pressed is gone; keyboard focus goes to the first box instead of the page.
+        box.querySelector('input')?.focus();
       });
       shipping.appendChild(editBtn);
     } else {
@@ -147,6 +161,10 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
           // #3249: in the row, not alert() (a suppressed dialog is silent).
           showInlineActionStatus(shipping, err.message || 'Couldn\'t mark this purchase shipped.');
           shipBtn.disabled = false;
+          // #4816: a 409 means the order changed since this row was drawn (marked shipped from another device). The row
+          // reads the order again, so it shows what is true now (shipped, with the tracking the other device entered)
+          // instead of offering a button that can only refuse again.
+          if (err.status === 409) await onChanged();
         }
       });
       shipping.appendChild(shipBtn);
@@ -181,24 +199,28 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
     refundBtn.type = 'button';
     refundBtn.textContent = 'Refund';
     refundBtn.addEventListener('click', async () => {
+      let changedElsewhere = false;
       showInlineActionStatus(body, '');
       // Giving a buyer their money back cannot be taken back, so it is confirmed in the app's own modal (owner
       // decision "A destructive action is confirmed in its own in-app modal"); a refusal shows in that modal.
       const confirmed = await confirmDestructive({
         title: 'Refund this order?',
         // #4340: a card order sends back 99% of its total (the server says how much); say that figure.
-        message: `Refund ${purchase.buyerLabel || 'the buyer'} ${formatPriceCents(purchase.refundCents ?? purchase.totalCents)}${purchase.refundCents != null && purchase.refundCents !== purchase.totalCents ? ` (99% of ${formatPriceCents(purchase.totalCents)})` : ''} for ${purchase.productName || 'this order'}? This can't be undone.`,
+        message: `Refund ${purchase.buyerLabel || 'the buyer'} ${formatPriceCents(purchase.refundCents ?? purchase.totalCents)}${refundNote(purchase)} for ${purchase.productName || 'this order'}? This can't be undone.`,
         confirmLabel: 'Refund',
         returnFocusEl: refundBtn,
         onConfirm: async () => {
           try {
             await refundPurchase(purchase.purchaseId);
           } catch (err) {
+            // #4816: a 409 is the order having changed since this row was drawn (refunded or paid out from another device).
+            if (err.status === 409) changedElsewhere = true;
             throw new Error(err.message || 'Couldn\'t refund this purchase.');
           }
         },
       });
-      if (confirmed) await onChanged();
+      // After the person has read the refusal and closed the dialog, the row reads the order again.
+      if (confirmed || changedElsewhere) await onChanged();
     });
     saleRow.appendChild(refundBtn);
   }

@@ -32,7 +32,7 @@ async function hostBuilderId() {
 async function addPurchase(buyer, {
   templateId = `template-${crypto.randomUUID()}`, sellerId = null, createdAt = new Date().toISOString(),
   refundedAt = null, paidOutAt = null, totalCents = 500, quantity = 1, digital = 0, linkBuilder = true,
-  productName = null, productKind = null, sellerName = null,
+  productName = null, productKind = null, sellerName = null, shipped = true,
 } = {}) {
   const purchaseId = `purchase-${crypto.randomUUID()}`;
   const userId = (await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first()).user_id;
@@ -40,10 +40,10 @@ async function addPurchase(buyer, {
     INSERT INTO purchases
       (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id, buyer_user_id,
        unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
-       is_digital_good, created_at, refunded_at, paid_out_at, product_name, product_kind, seller_name)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 10, 5, 5, ?, ?, ?, ?, ?, ?, ?)
+       is_digital_good, created_at, refunded_at, paid_out_at, product_name, product_kind, seller_name, shipped_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 10, 5, 5, ?, ?, ?, ?, ?, ?, ?, ?)
   `).bind(purchaseId, `instance-${crypto.randomUUID()}`, templateId, await hostBuilderId(), sellerId, buyer.builder.label,
-    linkBuilder ? buyer.builderId : null, userId, totalCents, quantity, totalCents, digital, createdAt, refundedAt, paidOutAt, productName, productKind, sellerName).run();
+    linkBuilder ? buyer.builderId : null, userId, totalCents, quantity, totalCents, digital, createdAt, refundedAt, paidOutAt, productName, productKind, sellerName, shipped ? '2026-11-20T00:00:00.000Z' : null).run();
   return purchaseId;
 }
 
@@ -115,8 +115,8 @@ describe('GET /api/purchases/mine (#3196)', () => {
 
     // The list must not become a way to read anything the buyer did not already see.
     const allowed = [
-      'purchaseId', 'createdAt', 'productName', 'productKind', 'sellerName', 'quantity', 'totalCents', 'isDigitalGood', 'shippedAt',
-      'refundedAt', 'shippingCarrier', 'trackingNumber', 'refundedAmountCents', 'canLeaveFeedback', 'feedback', 'canDispute', 'templateId', 'productReview', 'canReviewProduct', 'shippingAddress', 'addressClearedAt', 'basketOrderId',
+      'purchaseId', 'createdAt', 'productName', 'productKind', 'sellerName', 'quantity', 'totalCents', 'shippingCents', 'isDigitalGood', 'shippedAt',
+      'refundedAt', 'shippingCarrier', 'trackingNumber', 'refundedAmountCents', 'canLeaveFeedback', 'feedback', 'canDispute', 'templateId', 'productReview', 'canReviewProduct', 'shippingAddress', 'addressClearedAt', 'basketOrderId', 'sellerCannotShip',
     ].sort();
     for (const purchase of res.body.purchases) expect(Object.keys(purchase).sort()).toEqual(allowed);
     expect(JSON.stringify(res.body)).not.toMatch(/paymentIntent|payment_intent|tokenHash|commission|builderShare|platformShare/i);
@@ -232,5 +232,18 @@ describe('an order is its own record (#3776)', () => {
     expect(deleted.body).toEqual({ deleted: true, delisted: false });
     const gone = await env.DB.prepare('SELECT 1 AS one FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
     expect(gone).toBeNull();
+  });
+
+  // #4918: a physical order is offered for rating once it has shipped; a digital good at once.
+  it('offers a rating on a physical order only after it has shipped, and on a digital good at once', async () => {
+    const buyer = await signupBuilder('mine-rate-after-ship');
+    const seller = await signupSeller('mine-rate-after-ship-seller');
+    const unshipped = await addPurchase(buyer, { shipped: false, sellerId: seller.sellerId });
+    const digital = await addPurchase(buyer, { shipped: false, digital: 1, sellerId: seller.sellerId });
+    const byId = Object.fromEntries((await mine(buyer)).body.purchases.map((p) => [p.purchaseId, p]));
+    expect(byId[unshipped]).toMatchObject({ canLeaveFeedback: false, canReviewProduct: false });
+    expect(byId[digital]).toMatchObject({ canLeaveFeedback: true });
+    await env.DB.prepare("UPDATE purchases SET shipped_at = '2026-11-21T00:00:00.000Z' WHERE purchase_id = ?").bind(unshipped).run();
+    expect((await mine(buyer)).body.purchases.find((p) => p.purchaseId === unshipped)).toMatchObject({ canLeaveFeedback: true });
   });
 });

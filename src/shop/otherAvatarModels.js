@@ -37,7 +37,7 @@ export function normalizeEquippedAvatar(raw) {
   // #3230: skeletonSignature rides along (null from an older server, or a
   // model with no skeleton) so animationForAvatar can run the compatibility
   // check without another request.
-  // #3314: the seller's chosen idle/walk/fly clips (null when nobody chose, or
+  // #3314: the seller's chosen idle/walk/fly/engaged clips (null when nobody chose, or
   // from an older server), so this body plays the same clips its owner's does.
   return { templateId, modelUrl, skeletonSignature: normalizeSignature(raw.skeletonSignature), clipRoles: normalizeClipRoles(raw.clipRoles) };
 }

@@ -39,11 +39,21 @@ const SEED_SHIPPING_ADDRESS = { name: 'Looker', line1: '1 Seed Street', line2: '
 export async function seedLocalWorld(baseUrl, log = console.log) {
   async function call(method, route, cookie, body) {
     const isForm = body instanceof FormData;
-    const response = await fetch(`${baseUrl}/api${route}`, {
+    const init = {
       method,
       headers: { ...(body && !isForm ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
       body: body === undefined ? undefined : (isForm ? body : JSON.stringify(body)),
-    });
+    };
+    // The seed's direct database writes (wrangler d1 execute, a few seconds each) can leave a kept-alive connection idle
+    // long enough for the dev server to close it; the next request then fails with a socket error before anything is
+    // sent. One retry on a fresh connection is safe and keeps the seed from dying half way (#4570 walk).
+    let response;
+    try {
+      response = await fetch(`${baseUrl}/api${route}`, init);
+    } catch (error) {
+      if (error?.cause?.code !== 'UND_ERR_SOCKET') throw error;
+      response = await fetch(`${baseUrl}/api${route}`, init);
+    }
     const data = await response.json().catch(() => ({}));
     return { status: response.status, ok: response.ok, data, response };
   }
@@ -133,10 +143,37 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
   async function modelUrl(file) {
     if (modelUrls.has(file)) return modelUrls.get(file);
     const form = new FormData();
-    form.set('file', new Blob([await readFile(path.join(repoRoot, 'public', 'models', file))], { type: 'model/gltf-binary' }), file);
+    // #4749: `fixtures/<name>` is a model from e2e/fixtures (the rigged avatar, which has a skin and idle/walk/fly clips);
+    // anything else is a real model in public/models.
+    const fromFixtures = file.startsWith('fixtures/');
+    const modelPath = fromFixtures ? path.join(repoRoot, 'e2e', file) : path.join(repoRoot, 'public', 'models', file);
+    form.set('file', new Blob([await readFile(modelPath)], { type: 'model/gltf-binary' }), path.basename(file));
     const url = (await must('POST', '/models', null, form)).data.modelUrl;
     modelUrls.set(file, url);
     return url;
+  }
+  // #4749: what the upload wizard works out in the browser and sends with a rigged model: the skeleton signature (the
+  // same digest as src/skeletonSignature.js: sorted root bone names and parent>child edges, SHA-256) and, for an
+  // avatar, which clip plays as idle, walk and fly. The server never opens the model, so without these an avatar has no
+  // rig and an animation cannot be matched to it.
+  async function riggedMeta(file) {
+    const bytes = await readFile(path.join(repoRoot, 'e2e', file));
+    const json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8'));
+    const joints = new Set(json.skins?.[0]?.joints ?? []);
+    const parentOf = new Map();
+    json.nodes.forEach((node, index) => (node.children ?? []).forEach((child) => parentOf.set(child, index)));
+    const roots = []; const edges = [];
+    for (const index of joints) {
+      const parent = parentOf.get(index);
+      if (parent !== undefined && joints.has(parent)) edges.push(`${json.nodes[parent].name}>${json.nodes[index].name}`);
+      else roots.push(json.nodes[index].name);
+    }
+    const canonical = JSON.stringify({ roots: roots.sort(), edges: edges.sort() });
+    const { createHash } = await import('node:crypto');
+    const clipNames = (json.animations ?? []).map((a) => a.name);
+    const clipRoles = {};
+    for (const role of ['idle', 'walk', 'fly']) if (clipNames.includes(role)) clipRoles[role] = role;
+    return { skeletonSignature: createHash('sha256').update(canonical).digest('hex'), clipRoles };
   }
   async function ensureProducts(person, specs) {
     const sellerId = (await must('GET', '/sellers/me', person.cookie)).data.seller.sellerId;
@@ -149,6 +186,10 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
           name: spec.name, category: spec.category, subcategory: spec.subcategory, color: spec.color,
           dimensions: spec.dimensions, priceCents: spec.priceCents, sellerId, modelUrl: await modelUrl(spec.model),
           metadata: spec.metadata ?? {}, ...(spec.stockQuantity !== undefined ? { stockQuantity: spec.stockQuantity } : {}),
+          ...(spec.model.startsWith('fixtures/') ? await (async () => {
+            const meta = await riggedMeta(spec.model);
+            return { skeletonSignature: meta.skeletonSignature, ...(spec.category === 'avatar' ? { clipRoles: meta.clipRoles } : {}) };
+          })() : {}),
         })).data.template;
         log(`${person.name} listed "${spec.name}"${spec.stockQuantity === 0 ? ' (sold out)' : ''}.`);
       }
@@ -158,15 +199,22 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
   }
   const mine = await ensureProducts(looker, [
     { name: 'Oak Bookshelf', model: 'bookshelf.glb', category: 'furniture', subcategory: 'storage', color: '#654321', dimensions: { width: 0.9, depth: 0.3, height: 1.8 }, priceCents: 15900 },
-    { name: 'Garden Bench', model: 'bench.glb', category: 'furniture', subcategory: 'seating', color: '#8b5a2b', dimensions: { width: 1.5, depth: 0.5, height: 0.8 }, priceCents: 8900 },
+    // #3545: the bench can be cut to length along its width (down to half a metre), so Build's crop handle and the card's
+    // length field can be walked on a placed one; every other seeded product is a plain, uncuttable item.
+    { name: 'Garden Bench', model: 'bench.glb', category: 'furniture', subcategory: 'seating', color: '#8b5a2b', dimensions: { width: 1.5, depth: 0.5, height: 0.8 }, priceCents: 8900, metadata: { extensible: { x: { minM: 0.5 } } } },
     { name: 'Warm Glow Floor Lamp', model: 'lamp.glb', category: 'lighting', color: '#f4d03f', dimensions: { width: 0.4, depth: 0.4, height: 1.6 }, priceCents: 6500, stockQuantity: 0 },
   ]);
   const theirs = await ensureProducts(neighbor, [
     { name: 'Terracotta Planter', model: 'planter.glb', category: 'garden', color: '#c0653a', dimensions: { width: 0.5, depth: 0.5, height: 0.5 }, priceCents: 2400 },
     { name: 'Rustic Storage Crate', model: 'crate.glb', category: 'furniture', subcategory: 'storage', color: '#a0522d', dimensions: { width: 0.8, depth: 0.6, height: 0.6 }, priceCents: 3500 },
-    // #4043: an avatar for looker to own besides the default (the model is a stand-in; what a look needs is
-    // an owned avatar to wear and take off, and the picker's second row).
-    { name: 'Moss Walker', model: 'crate.glb', category: 'avatar', color: '#6ca42e', dimensions: { width: 0.8, depth: 0.6, height: 0.6 }, priceCents: 500 },
+    // #4043: an avatar for looker to own besides the default (what a look needs is an owned avatar to wear and take
+    // off, and the picker's second row). #4749: the model is the rigged test avatar (skin, idle/walk/fly clips), so
+    // wearing it can be walked with the avatar actually moving; it was a crate, which cannot animate.
+    { name: 'Moss Walker', model: 'fixtures/test-rigged-avatar.glb', category: 'avatar', color: '#6ca42e', dimensions: { width: 0.8, depth: 0.6, height: 0.6 }, priceCents: 500 },
+    // #4749: an animation for looker to own (what a look needs is an owned animation to choose and clear in Settings >
+    // Shop > My animations). Its model is the same rigged file, whose idle/walk/fly clips are what an animation product
+    // carries, so applying it to Moss Walker has clips to play.
+    { name: 'Gentle Sway', model: 'fixtures/test-rigged-avatar.glb', category: 'animation', color: '#9ec27a', dimensions: { width: 0.8, depth: 0.6, height: 0.6 }, priceCents: 300 },
   ]);
 
   // ---- A dozen items placed on looker's lándlet, one bundle, published ----
@@ -242,11 +290,41 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     log('looker\'s two orders are recorded as one paid basket order.');
   }
 
+  // ---- An animation looker owns (bought through the same no-card path, after the basket order above so it is not in it) ----
+  const animationRows = (await must('GET', '/builders/me/animations', looker.cookie)).data.animations ?? [];
+  if (!animationRows.some((a) => a.templateId === theirs['Gentle Sway'].templateId)) {
+    const theirPlaced = (await must('GET', `/instances?landletId=${neighbor.landletId}`, neighbor.cookie)).data.instances ?? [];
+    let instance = theirPlaced.find((i) => i.templateId === theirs['Gentle Sway'].templateId);
+    if (!instance) {
+      instance = (await must('POST', '/instances', neighbor.cookie, { landletId: neighbor.landletId, templateId: theirs['Gentle Sway'].templateId, x: 4, y: 1, z: 0 })).data.instance;
+    }
+    await must('POST', `/instances/${instance.instanceId}/purchase`, looker.cookie, { quantity: 1 });
+    log('looker bought the animation "Gentle Sway".');
+  }
+
   // ---- A notice: a seller changes the size of a product looker has placed ----
   if (theirs['Terracotta Planter'].dimensions.width === 0.5) {
     await must('PATCH', `/catalog/${theirs['Terracotta Planter'].templateId}`, neighbor.cookie, { dimensions: { width: 0.6, depth: 0.6, height: 0.6 } });
     log('neighbor resized the Terracotta Planter, so looker has a notice.');
   }
+
+  // ---- One notice of every kind a tap can open, plus one with nothing to open (#4756, #4680) ----
+  // Written straight into the table (fixed ids, so a second run adds nothing) because most of these come from
+  // money, moderation or another person's act that a seed should not stage for real. The kinds are the ones
+  // NOTICE_DESTINATIONS in src/account/menu.js opens; the last has none and a tap only marks it read.
+  const sampleNotices = [
+    ['friends', 'neighbor sent you a friend request.'],
+    ['messages', 'neighbor sent you a message.'],
+    ['purchases', '"Terracotta Planter" has shipped!'],
+    ['orders', '"Warm Glow Floor Lamp" sold (1x, $59.00 total) — you earned $5.90 in higgles.'],
+    ['payouts', 'Stripe needs more information before it can pay you out. Open Payouts to finish.'],
+    ['assistant', 'About what you passed on: the team has fixed it.'],
+    [null, 'Your account suspension has been lifted. You can use higglehaven again.'],
+  ];
+  for (const [kind, message] of sampleNotices) {
+    localSql(`INSERT OR IGNORE INTO notifications (notification_id, builder_id, message, kind) VALUES ('notification-seed-${kind ?? 'plain'}', '${looker.builderId}', '${message.replace(/'/g, "''")}', ${kind ? `'${kind}'` : 'NULL'})`);
+  }
+  log('looker has one notice of every kind.');
 
   // ---- A pending friend request, neighbor to looker ----
   const friendships = (await must('GET', '/friendships', looker.cookie)).data.friendships ?? [];

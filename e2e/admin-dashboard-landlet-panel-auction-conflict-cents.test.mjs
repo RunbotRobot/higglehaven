@@ -100,6 +100,8 @@ console.log('reassign section visible for a claimed landlet (should be true):', 
 
 await adminPage.fill('#landletReassignTargetInput', bidderBuilderId);
 await adminPage.click('#landletReassignBtn');
+await adminPage.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
+await adminPage.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await adminPage.waitForFunction(
   () => !document.getElementById('landletAuctionConflictWrap').hidden,
   null,

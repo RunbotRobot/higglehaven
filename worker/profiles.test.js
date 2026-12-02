@@ -1904,6 +1904,9 @@ describe('Friendships', () => {
     const aNoticesAfterDecline = await api('/notifications', a.session());
     expect(aNoticesAfterDecline.body.notifications.some(
       (n) => n.message === 'friendship-decline-b declined your friend request.')).toBe(true);
+    // #4756: a tap on the decline notice opens Friends.
+    expect(aNoticesAfterDecline.body.notifications.find(
+      (n) => n.message === 'friendship-decline-b declined your friend request.').kind).toBe('friends');
 
     // Declining frees the pair up to request again — proves the DELETE
     // really removed the row rather than just marking it something else.

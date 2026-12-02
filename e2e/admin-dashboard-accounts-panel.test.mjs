@@ -80,7 +80,19 @@ await page.fill('#suspendForm input[name="reason"]', reason);
 await page.fill('#suspendForm input[name="graceDays"]', '14');
 await page.fill('#suspendForm input[name="evidenceNote"]', evidenceNote);
 await page.check('#suspendForm input[name="removeContent"]');
+// #4757: the suspension is confirmed in the in-app dialog first; it names the account and says the removal cannot be undone,
+// and Cancel leaves the account as it was.
 await page.click('#suspendForm button[type="submit"]');
+await page.waitForSelector('dialog.admin-confirm-dialog', { timeout: 10000 });
+const suspendDialogText = await page.textContent('dialog.admin-confirm-dialog');
+const dialogNamesAccount = suspendDialogText.includes(targetEmail) && suspendDialogText.includes('14 days') && /cannot be undone/.test(suspendDialogText);
+await page.click('dialog.admin-confirm-dialog .admin-confirm-cancel');
+await page.waitForSelector('dialog.admin-confirm-dialog', { state: 'detached', timeout: 5000 });
+const afterCancel = await api(`/auth/suspension-status?email=${encodeURIComponent(targetEmail)}`, adminCookie);
+const cancelLeftAlone = !afterCancel.body?.suspension;
+console.log('suspend dialog names the account, the grace period and the removal:', dialogNamesAccount, '; cancel left the account alone:', cancelLeftAlone);
+await page.click('#suspendForm button[type="submit"]');
+await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await page.waitForSelector('#suspendOk:not([hidden])', { timeout: 10000 });
 const suspendOkText = await page.textContent('#suspendOk');
 console.log('suspend success message (should mention grace period ending):', suspendOkText);
@@ -107,6 +119,7 @@ console.log('suspension status after suspending (should show the reason and evid
 await page.fill('#suspendForm input[name="email"]', 'no-such-account-e2e@example.com');
 await page.fill('#suspendForm input[name="reason"]', 'irrelevant');
 await page.click('#suspendForm button[type="submit"]');
+await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await page.waitForSelector('#suspendErr:not([hidden])', { timeout: 10000 });
 const suspendErrText = await page.textContent('#suspendErr');
 console.log('suspend error message for unknown email (should mention no account found):', suspendErrText);
@@ -141,6 +154,8 @@ const pass =
   panelVisible &&
   statusBeforeText.includes('No active suspension.') &&
   /grace period/i.test(suspendOkText) &&
+  dialogNamesAccount &&
+  cancelLeftAlone &&
   reallySuspended &&
   statusAfterText.includes('counterfeit listing report') &&
   statusAfterText.includes(evidenceNote) &&

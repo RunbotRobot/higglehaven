@@ -73,4 +73,10 @@ describe('basketReceiptMessage (#4617)', () => {
     expect(m.html).toContain('Shop &lt;B&gt;');
     expect(m.html).not.toContain('Shop <B>');
   });
+
+  it('reads right for one purchase from one seller (#4981)', () => {
+    const m = basketReceiptMessage([{ sellerName: 'Shop A', lines: [{ name: 'Lamp', quantity: 2, totalCents: 2000 }] }], 2000);
+    expect(m.text).toContain('1 product from 1 seller');
+    expect(m.text).toContain('Total paid: $20.00.');
+  });
 });

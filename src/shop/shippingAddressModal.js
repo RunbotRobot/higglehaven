@@ -71,22 +71,27 @@ function readForm() {
   return address;
 }
 
+// #4979: the refusal is drawn under the line that was refused, not at the foot of the form, so on a short screen or at large
+// text (where the form scrolls and the focused line is far from the foot) the reason is on screen with the field it is about.
+function showAddressError(text, field) {
+  field.closest('label').after(errorEl);
+  errorEl.hidden = false;
+  errorEl.textContent = text;
+  field.focus();
+}
+
 formEl.addEventListener('submit', (event) => {
   event.preventDefault();
   const address = readForm();
   const missing = missingAddressLine(address);
   if (missing) {
-    errorEl.hidden = false;
-    errorEl.textContent = `Add ${LABELS[missing]}.`;
-    (missing === 'region' ? FIELDS.region : FIELDS[missing]).focus();
+    showAddressError(`Add ${LABELS[missing]}.`, missing === 'region' ? FIELDS.region : FIELDS[missing]);
     return;
   }
   // The same postal-code check the server and Settings > Addresses make (shared/address-rules.js), said here, where it is typed.
   const postalProblem = postalCodeProblem(address.postalCode, address.country);
   if (postalProblem) {
-    errorEl.hidden = false;
-    errorEl.textContent = `${postalProblem}.`;
-    FIELDS.postalCode.focus();
+    showAddressError(`${postalProblem}.`, FIELDS.postalCode);
     return;
   }
   errorEl.hidden = true;

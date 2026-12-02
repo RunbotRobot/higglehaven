@@ -52,10 +52,12 @@
 // (#2565) -- imported from there instead now; a circular import with that
 // module (which itself imports several things back from this one), same
 // shape every other extracted leaf here already uses.
+import { digitalNoticeText } from './digitalNotice.js';
 import { loadWhileInScene } from './loadWhileInScene.js';
 import { SHIPPING_ZONE_IDS, shippingNote, shippingZonesOf } from '../../shared/shipping-zones.js';
 import * as THREE from 'three';
 import { camera } from '../world/scene.js';
+import { builderId } from '../world/state.js';
 import { meshDimensions } from '../world/models.js';
 import { handleForInstanceHit } from './instanceBatching.js';
 import { addSelectionOutline, removeSelectionOutline } from '../build/scene.js';
@@ -256,8 +258,14 @@ function makeSignPostSprite(text) {
 // rebuildSignSprites), reusing makeSignPostSprite directly since it's
 // generic single-line text-sprite rendering with nothing sign-specific in
 // its implementation despite the name.
+// #4907: the server accepts an event only from the lándlet's own builder (requireOwnedLandlet).
+export function calendarIsOwnedByViewer(calendar) {
+  const owner = calendar?.entry?.record?.ownerBuilderId;
+  return Boolean(owner) && owner === builderId;
+}
+
 export function registerShopCalendar(mesh, entry) {
-  const calendar = { mesh, group: entry.group, instanceId: mesh.userData.instanceId, events: [], sprites: [] };
+  const calendar = { mesh, group: entry.group, entry, instanceId: mesh.userData.instanceId, events: [], sprites: [] };
   shopCalendars.push(calendar);
   loadWhileInScene({
     fetch: () => fetchCalendarEvents(calendar.instanceId),
@@ -345,6 +353,8 @@ export function updateCalendarFade() {
   }
   if (nearest !== nearestActiveCalendar) {
     nearestActiveCalendar = nearest;
+    // #4907: only the lándlet's own builder can post an event, so anyone else is offered the list (and Report), not a form.
+    if (nearest) shopCalendarHintEl.textContent = calendarIsOwnedByViewer(nearest) ? 'Add an event' : 'Events';
     shopCalendarHintEl.classList.toggle('visible', !!nearest);
   }
 }
@@ -520,8 +530,9 @@ export function productInfoParts(template) {
   // The "clear higglehaven-controlled disclaimer" digital goods require
   // (docs/SPEC.md §4) — shown to the shopper right where they'd otherwise
   // assume every placed item is a physical one.
-  const disclaimerKey = metadata?.digitalGoodDisclaimer;
-  if (disclaimerKey) notes.push(DIGITAL_GOOD_DISCLAIMER_TEXT[disclaimerKey]);
+  // #4803: an avatar or an animation carries the notice for its category when the seller chose none.
+  const digitalNotice = digitalNoticeText(template, DIGITAL_GOOD_DISCLAIMER_TEXT);
+  if (digitalNotice) notes.push(digitalNotice);
   // docs/SPEC.md §5's shipping disclosure ("ships to United States only")
   // — same tap-to-inspect treatment as the digital-goods disclaimer above,
   // shown right where a shopper would otherwise assume every item ships

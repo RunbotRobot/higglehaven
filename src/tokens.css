@@ -48,6 +48,7 @@
   --brand-green: #6ca42e;
   --danger: #e2694f;
   --brand-green-rgb: 108 164 46;       /* --brand-green as channels, for its tints */
+  --on-danger: rgb(var(--ink-rgb));    /* text on a coral-filled destructive button: 5.4:1 (white was 3.3:1, #4911) */
   --danger-rgb: 226 105 79;            /* --danger as channels, for its lines */
   --denied-rgb: 255 92 92;             /* a muted or refused voice control */
   --danger-line-rgb: 255 120 100;      /* the outline of a destructive row action */
@@ -96,13 +97,15 @@
      platform's own sans-serif, as the app always has. */
   --font-sans: sans-serif;
   --font-mono: monospace;
-  --text-2xs: 11px;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --text-2xl: 20px;
+  /* #4815: in rem, so the browser's own text size reaches every line. At the default 16px they are the same 11 to 20px
+     they always were. */
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.25rem;
   --leading-none: 1;
   --leading-tight: 1.3;
   --leading-normal: 1.4;

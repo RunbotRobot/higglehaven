@@ -24,6 +24,7 @@ import {
 import { consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt } from '../stripeStep.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { formatPriceCents, daysInMonth } from '../main.js';
+import { dateText } from '../dateText.js';
 
 // A render that was superseded (the leaf closed, or it redrew after a submit) must not write into
 // a body that is no longer the current one.
@@ -251,8 +252,15 @@ function buildOwed(account) {
       total.textContent = `${formatPriceCents(payouts.availableCents + payouts.heldCents)} owed to you so far`;
       const parts = [`Available to cash out: ${formatPriceCents(payouts.availableCents)}`];
       if (payouts.heldCents > 0) parts.push(`Held: ${formatPriceCents(payouts.heldCents)}`);
-      if (payouts.nextEligibleAt) parts.push(`Next eligible: ${new Date(payouts.nextEligibleAt).toLocaleDateString()}`);
+      if (dateText(payouts.nextEligibleAt)) parts.push(`Next eligible: ${dateText(payouts.nextEligibleAt)}`);
       note.textContent = parts.join(' · ');
+      // #4745: held money says what releases it, with the length from the server (never a second copy here).
+      if (payouts.heldCents > 0 && payouts.holdDays) {
+        const why = document.createElement('div');
+        why.className = 'payout-note';
+        why.textContent = `Held money is released once the buyer confirms delivery, or ${payouts.holdDays} days after you mark the order shipped.`;
+        note.append(why);
+      }
       note.classList.remove('error');
       if (cashOutBtn) cashOutBtn.hidden = payouts.availableCents <= 0;
     } catch (err) {

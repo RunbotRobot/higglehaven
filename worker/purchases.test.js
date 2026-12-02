@@ -979,6 +979,12 @@ describe('Simulated purchases', () => {
       productName: 'Orders leaf product',
     }));
 
+    // #4812: the seller's list carries what the buyer paid for shipping, apart from the goods, so the sale row can say it.
+    expect(mine.body.purchases[0].shippingCents).toBe(0);
+    await env.DB.prepare('UPDATE purchases SET shipping_cents = 500 WHERE purchase_id = ?').bind(purchased.body.purchase.purchaseId).run();
+    const withShipping = await api('/purchases?mine=seller', owningSeller.session());
+    expect(withShipping.body.purchases[0]).toEqual(expect.objectContaining({ shippingCents: 500, totalCents: 1500 }));
+
     const theirs = await api('/purchases?mine=seller', otherSeller.session());
     expect(theirs.response.status).toBe(200);
     expect(theirs.body.totalCount).toBe(0);
@@ -1565,7 +1571,7 @@ describe('Simulated purchases', () => {
       const blocked = await api(`/sellers/${seller.sellerId}`, seller.session({ method: 'DELETE' }));
       expect(blocked.response.status).toBe(409);
       expect(blocked.body).toEqual({
-        error: "Cannot delete this seller while a real-money purchase's proceeds are still unpaid — request a payout first",
+        error: 'Cannot delete this seller while the money from a real-money sale is still unpaid. Cash out what is available in Payouts first; money still held is released once the buyer confirms delivery, or 7 days after you mark the order shipped.',
       });
       const stillThere = await env.DB.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?')
         .bind(seller.sellerId).first();

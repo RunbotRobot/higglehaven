@@ -108,7 +108,7 @@
           <thead><tr><th>Recorded</th><th>Decision</th><th>Reported account</th><th>Content</th><th>Note</th></tr></thead>
           <tbody>${reports.map((r) => `
             <tr>
-              <td>${escapeHtml(r.createdAt)}</td>
+              <td>${escapeHtml(window.hhDateTime(r.createdAt) || '—')}</td>
               <td>${escapeHtml(r.decisionType)}<br><small>${escapeHtml(r.decisionId)}</small></td>
               <td>${escapeHtml(r.reportedUserId)}</td>
               <td>${r.contentRefs.length ? r.contentRefs.map((c) => escapeHtml(c.sourceTable + ':' + c.sourceId)).join('<br>') : '—'}</td>
@@ -135,9 +135,9 @@
       const suspensionRows = suspensions.length
         ? suspensions.map((s) => `
           <tr>
-            <td>${escapeHtml(s.suspendedAt)}</td>
+            <td>${escapeHtml(window.hhDateTime(s.suspendedAt) || '—')}</td>
             <td>${escapeHtml(s.reason)}</td>
-            <td>${escapeHtml(s.gracePeriodEndsAt)}</td>
+            <td>${escapeHtml(window.hhDateTime(s.gracePeriodEndsAt) || '—')}</td>
             <td>${s.escalatedAt ? 'Escalated ' + escapeHtml(s.escalatedAt) : (s.liftedAt ? 'Lifted ' + escapeHtml(s.liftedAt) : 'Active')}</td>
             <td><button class="secondary use-for-ncmec-btn" type="button" data-suspension-id="${escapeHtml(s.suspensionId)}">Report</button></td>
           </tr>
@@ -153,7 +153,7 @@
             <td class="mono">${escapeHtml(l.landletId)}</td>
             <td>${escapeHtml(Math.round(l.centerXM))}, ${escapeHtml(Math.round(l.centerYM))} (${escapeHtml(Math.round(l.areaM2))} m²)</td>
             <td>${l.publishedVersion ? 'Version ' + escapeHtml(l.publishedVersion) : 'None'}</td>
-            <td>${escapeHtml(l.updatedAt)}</td>
+            <td>${escapeHtml(window.hhDateTime(l.updatedAt) || '—')}</td>
             <td><button class="secondary open-landlet-btn" type="button" data-landlet-id="${escapeHtml(l.landletId)}">Open</button></td>
           </tr>
         `).join('')
@@ -163,7 +163,7 @@
           <div class="stat"><div class="n">${escapeHtml(user.username)}</div><div class="l">Username</div></div>
           <div class="stat"><div class="n">${escapeHtml(user.email)}</div><div class="l">Email</div></div>
           <div class="stat"><div class="n">${escapeHtml(user.trustTier)}</div><div class="l">Trust tier</div></div>
-          <div class="stat"><div class="n">${escapeHtml(user.createdAt)}</div><div class="l">Account created</div></div>
+          <div class="stat"><div class="n">${escapeHtml(window.hhDateTime(user.createdAt) || '—')}</div><div class="l">Account created</div></div>
           <div class="stat"><div class="n">${user.builderId ? escapeHtml(user.builderLabel) : '—'}</div><div class="l">Builder profile</div></div>
           <div class="stat"><div class="n">${user.sellerId ? escapeHtml(user.sellerLabel) : '—'}</div><div class="l">Seller profile</div></div>
           <div class="stat"><div class="n">${user.cardRefusal ? escapeHtml(user.cardRefusal.code + (user.cardRefusal.declineCode ? ' / ' + user.cardRefusal.declineCode : '') + ' x' + user.cardRefusal.count + ', last ' + user.cardRefusal.at) : '—'}</div><div class="l">Card refusals (Stripe)</div></div>
@@ -290,6 +290,16 @@
       const graceDaysRaw = suspendForm.elements.graceDays.value.trim();
       const removeContent = suspendForm.elements.removeContent.checked;
       const submitBtn = suspendForm.querySelector('button[type="submit"]');
+      // #4757: the owner's rule (#3278) is that an action with consequences is confirmed in the in-app dialog, naming the thing;
+      // Delete account and Rename already were, this was the one that posted straight from the form.
+      const confirmed = await window.adminConfirm({
+        title: 'Suspend account',
+        message: 'Suspend ' + email + '? Their listings and placed content leave the world right away and they cannot sign in until it is lifted. '
+          + 'The grace period is ' + (graceDaysRaw ? graceDaysRaw + ' days' : '30 days (the default)') + '. Reason on record: ' + reason + '.'
+          + (removeContent ? ' Every sign post and calendar event they wrote is also removed, and that cannot be undone.' : ''),
+        confirmLabel: 'Suspend account',
+      });
+      if (!confirmed) return;
       submitBtn.disabled = true;
       try {
         const body = await fetchJson('/api/auth/suspend-account', {

@@ -77,7 +77,7 @@ import {
   fetchLandletVersions, saveLandletVersion, clearVersionIdempotencyKey,
   fetchLandletVersion, activateLandletVersion, replaceLandletDraft, clearDraftIdempotencyKey,
   fetchArchivedVersions, restoreArchivedVersion,
-  fetchSavedLayouts, deleteSavedLayout, fetchInstances, fetchBundles, updateBundle,
+  fetchSavedLayouts, deleteSavedLayout, fetchInstances, fetchBundles, fetchSharedBundles, updateBundle, savedBundleNames,
 } from '../api.js';
 import { bundleEditDecision } from './bundleEdit.js';
 import { refresh as refreshPendingRestorations, setPendingSlotsListener } from './pendingRestoration.js';
@@ -133,6 +133,7 @@ import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
+import { dateTimeText } from '../dateText.js';
 
 // Vertical construction (issue #167/#168/#169): the current lándlet's own
 // ground-level area (needed to preview a level's cap cost client-side
@@ -1251,6 +1252,15 @@ function queueTrimEdit(task) {
   return run;
 }
 
+// #3545 (the rule of #3372: a gesture that is stopped at a limit says so, once, for a limit that is not on screen): a cut
+// that was held at its floor or at the product's full length says which, in the person's own units. The floor is a
+// number the seller chose, so nothing on screen shows it; a field that quietly rewrote 0.30 to 0.50 was left unexplained.
+function noteTrimLimit(requestedLength, minLength, maxLength) {
+  const tolerance = 1e-6;
+  if (requestedLength < minLength - tolerance) showSelectionActionStatus(`That's as short as this can be cut: ${formatLength(minLength)}.`);
+  else if (requestedLength > maxLength + tolerance) showSelectionActionStatus(`That's its full length: ${formatLength(maxLength)}.`);
+}
+
 // Converts the gizmo's live (still-unclamped, still just a raw multiplier
 // of trimStartLength) scale factor into the actual crop length it
 // represents right now. Dividing out trimStartScale cancels any
@@ -1413,6 +1423,14 @@ trimControls.addEventListener('dragging-changed', (event) => {
   }
   if (!trimAxis) return; // an invalid grab (see above) never hid the object or started a preview to undo
   const clampedLength = currentDragCropLength(object);
+  {
+    const releasedTemplate = object.userData.template;
+    noteTrimLimit(
+      trimStartLength * (object.scale[trimAxis] / trimStartScale),
+      extensibleAxes(releasedTemplate)[trimAxis].minM,
+      releasedTemplate.dimensions[AXIS_DIMENSION_KEY[trimAxis]],
+    );
+  }
   const axis = trimAxis;
   const instanceId = object.userData.instanceId;
   clearTrimPreview(object);
@@ -3798,6 +3816,7 @@ for (const field of trimAxisFieldEls) {
     const requestedLength = fromDisplayLength(requestedDisplayLength);
     const clampedRealLength = THREE.MathUtils.clamp(requestedLength, extensible.minM * scale, maxLength * scale);
     const clampedLength = clampedRealLength / scale;
+    noteTrimLimit(requestedLength, extensible.minM * scale, maxLength * scale);
     const instanceId = mesh.userData.instanceId;
     // #402's shared-gate fix for this exact race (a drag-start pushUndoSnapshot()
     // capturing productMeshes while another mutation is still mid-flight
@@ -4477,6 +4496,7 @@ function meshIsOffOutline(mesh) {
   const { width, depth } = meshDimensions(mesh);
   return !itemLegalAt(outline, { width, depth, rotationZ: mesh.rotation.z }, mesh.position.x, mesh.position.y, mesh.position.z, footprintScaleAtHeight);
 }
+let sharedBundleNamesRequestedAt = 0;
 export function updateSelectionUI() {
   // #3328: edit mode ends as soon as nothing from the bundle is selected.
   if (editingGroupId && ![...selectedMeshes].some((mesh) => mesh.userData.groupId === editingGroupId)) {
@@ -4537,7 +4557,16 @@ export function updateSelectionUI() {
   // #4335: exactly one bundle is one item to the builder ("a placed bundle is one item"), so its card says so rather
   // than counting its members. While a bundle is being edited its members are the selection and are counted.
   const wholeBundle = count > 1 && !editingGroupId && isSingleBundleSelection();
-  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? 'Bundle' : `${count} items selected`), { passThrough: multiSelectMode });
+  // #4859: a placed copy of a bundle the builder saved is titled with its saved name, so several saved bundles
+  // (a reading corner, a fence) can be told apart; an unsaved bundle, or one saved by another builder, stays "Bundle".
+  const savedBundleName = wholeBundle ? savedBundleNames.get(selectedBundleInfo()?.bundleId) : null;
+  // #4859: a copy of another builder's shared bundle is not in the list of this builder's own; read the shared names (at most once a minute, best effort, the card says "Bundle" until they arrive) and repaint the card.
+  const unnamedBundleId = wholeBundle && !savedBundleName ? selectedBundleInfo()?.bundleId : null;
+  if (unnamedBundleId && Date.now() - sharedBundleNamesRequestedAt > 60000) {
+    sharedBundleNamesRequestedAt = Date.now();
+    fetchSharedBundles().then(() => { if (savedBundleNames.has(unnamedBundleId)) updateSelectionUI(); }).catch(() => { sharedBundleNamesRequestedAt = 0; });
+  }
+  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} items selected`), { passThrough: multiSelectMode });
   modeControlsEl.classList.add('visible');
   const singleMesh = count === 1 ? [...selectedMeshes][0] : null;
   refreshCardNumbers(singleMesh);
@@ -6711,7 +6740,7 @@ export function renderBuildSettingsSection() {
       row.className = 'version-row';
       const info = document.createElement('div');
       info.className = 'version-row-info';
-      info.textContent = `${archived.name} — ${archived.instanceCount} ${archived.instanceCount === 1 ? 'item' : 'items'} — ${new Date(archived.createdAt).toLocaleString()}`;
+      info.textContent = `${archived.name} — ${archived.instanceCount} ${archived.instanceCount === 1 ? 'item' : 'items'} — ${dateTimeText(archived.createdAt)}`;
       row.appendChild(info);
       const actions = document.createElement('div');
       actions.className = 'version-row-actions';
@@ -6905,7 +6934,7 @@ export function renderBuildSettingsSection() {
     info.className = 'version-row-info';
     const itemWord = version.instanceCount === 1 ? 'item' : 'items';
     const liveTag = version.versionId === activeVersionId ? ' — live' : '';
-    info.textContent = `${version.name} — ${version.instanceCount} ${itemWord} — ${new Date(version.createdAt).toLocaleString()}${liveTag}`;
+    info.textContent = `${version.name} — ${version.instanceCount} ${itemWord} — ${dateTimeText(version.createdAt)}${liveTag}`;
     row.appendChild(info);
 
     const actions = document.createElement('div');
@@ -7092,7 +7121,8 @@ function formatAuctionTimeRemaining(isoString) {
 // row must not be told it stays theirs.
 function formatAuctionSummary(auction, { isMine = true } = {}) {
   const bidText = auction.highestBidCents !== null
-    ? `high bid ${formatHiggles(auction.highestBidCents)} (${auction.bidCount} bid${auction.bidCount === 1 ? '' : 's'})`
+    // #4897: a bidder whose bid is the high one is told so (the server says it per signed-in viewer, never who leads).
+    ? `${auction.youLead ? 'your bid leads at' : 'high bid'} ${formatHiggles(auction.highestBidCents)} (${auction.bidCount} bid${auction.bidCount === 1 ? '' : 's'})`
     : `no bids yet, starts at ${formatHiggles(auction.startingBidCents)}`;
   const outcomeText = auction.startingBidCents === 0
     ? 'free to the highest bidder, or released if unsold'
@@ -7139,6 +7169,8 @@ async function renderAuctionSection() {
   startField.appendChild(startLabel);
   const startStatus = document.createElement('div');
   startStatus.className = 'settings-empty-note';
+  // #4750: a refusal ("Enter a starting bid") is said to a screen reader as well as drawn.
+  startStatus.setAttribute('role', 'status');
   startField.appendChild(startStatus);
   higglesHost().appendChild(startField);
 
@@ -7188,7 +7220,8 @@ async function renderAuctionSection() {
       row.className = 'auction-row auction-row-mine';
       const info = document.createElement('div');
       info.className = 'auction-row-info';
-      info.textContent = `Your auction is live — ${formatAuctionSummary(activeForMine[0])}`;
+      // #4897: the numbers (bids, time left, View bids) are in this auction's row under Active auctions; saying them twice hid which one to act on.
+      info.textContent = 'Your auction is live — its bids and time left are under Active auctions.';
       row.appendChild(info);
       startField.appendChild(row);
       return;
@@ -7453,7 +7486,7 @@ async function renderAuctionSection() {
             const bidRow = document.createElement('div');
             bidRow.className = 'auction-bid-history-row';
             const label = labels.get(bid.bidderBuilderId) || 'an unknown builder';
-            bidRow.textContent = `${formatHiggles(bid.amountCents)} — ${label} — ${new Date(bid.createdAt).toLocaleString()}`;
+            bidRow.textContent = `${formatHiggles(bid.amountCents)} — ${label} — ${dateTimeText(bid.createdAt)}`;
             bidHistoryList.appendChild(bidRow);
           }
           // #1275: the server caps this list at 200 rows — flag it when

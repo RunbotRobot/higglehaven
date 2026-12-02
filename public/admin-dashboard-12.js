@@ -23,7 +23,7 @@
   }
   function evidenceText(d) {
     if (d.evidenceSent) return 'Sent';
-    if (d.evidenceError) return 'Not sent: ' + d.evidenceError;
+    if (d.evidenceError) return /^sending /.test(d.evidenceError) ? 'Being sent' : 'Not sent: ' + d.evidenceError;
     if (d.outcome === 'won') return 'Not needed';
     return d.shipped || d.isDigitalGood ? 'Not sent yet' : 'Not sent; the order is not shipped';
   }

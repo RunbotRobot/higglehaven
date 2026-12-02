@@ -57,6 +57,10 @@ check((await rowOf('rated').locator('.my-purchase-product-rating .my-purchase-fe
 
 // Rate it: the rating is recorded against this very order.
 await rowOf('open').getByRole('button', { name: 'Rate this product' }).click();
+// #4772: a new rating starts with nothing chosen, and Save says so instead of posting a 5.
+check((await rowOf('open').getByLabel('Product rating').inputValue()) === '', 'a new product rating starts with nothing chosen');
+await rowOf('open').getByRole('button', { name: 'Save product rating' }).click();
+check((await rowOf('open').getByText('Choose a rating.').count()) === 1, 'Save with no rating asks for one');
 await rowOf('open').getByLabel('Product rating').selectOption('4');
 await rowOf('open').getByLabel('Product comment').fill('Sturdy');
 await rowOf('open').getByRole('button', { name: 'Save product rating' }).click();
@@ -71,6 +75,9 @@ await rowOf('rated').getByLabel('Product rating').selectOption('5');
 await rowOf('rated').getByRole('button', { name: 'Save product rating' }).click();
 await page.waitForFunction(() => document.querySelector('[data-purchase-id="rated"] .my-purchase-product-rating .my-purchase-feedback-summary')?.textContent.includes('★★★★★'), null, { timeout: 5000 });
 await rowOf('rated').getByRole('button', { name: 'Delete product rating' }).click();
+// #4758: deleting asks first, in the in-app modal.
+await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
+await page.click('#confirm-modal-confirm-btn');
 await rowOf('rated').getByRole('button', { name: 'Rate this product' }).waitFor({ timeout: 5000 });
 
 check(calls.join(',') === 'POST open for open,PATCH rated,DELETE rated', `calls: ${calls.join(',')}`);

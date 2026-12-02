@@ -559,6 +559,26 @@ describe('buildModelTiersSync', () => {
     expect(countTriangles(meshesOf(model)[0].geometry)).toBe(5120);
   });
 
+  // #4813: a texture two materials share is shrunk once, so the mid model carries one picture, not one per material.
+  it('shrinks a texture that several materials share once, so they keep sharing one copy', () => {
+    const shared = checkerTexture(64, [200, 40, 40], [40, 40, 200]);
+    const group = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const geometry = mergeVertices(new THREE.IcosahedronGeometry(1, 15));
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, map: shared }));
+      mesh.position.set(i * 3, 0, 0);
+      group.add(mesh);
+    }
+    const made = [];
+    const makeImage = (data, width, height) => { const image = { width, height }; made.push(image); return image; };
+    const { mid } = buildModelTiersSync(group, { midTextureMaxSize: 16, makeImage });
+    const maps = meshesOf(mid.object).map((mesh) => mesh.material.map);
+    expect(maps.every((map) => map.image.width === 16)).toBe(true);
+    expect(new Set(maps).size).toBe(1);
+    expect(made).toHaveLength(1);
+  });
+
   // #3521: the glTF exporter merges separate metalness and roughness maps by
   // drawing both into a canvas, so a downsized map has to be drawable, not a bare
   // pixel array, wherever a canvas exists.

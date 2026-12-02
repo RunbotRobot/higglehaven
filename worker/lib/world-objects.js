@@ -1447,8 +1447,52 @@ function calendarEventIdempotencyKey(instanceId, builderId, rawKey) {
   return `event:${instanceId}:${builderId}:${rawKey}`;
 }
 
+// #4768: a reader reports a community calendar event, the same conduct-style report as a sign-post (#4722): one row
+// and one Control Room card per reporter and organiser, the card quoting the event as it read when reported,
+// invisible to the organiser. A report alone hides or removes nothing; removing an event stays the moderation route.
+const CALENDAR_EVENT_REPORT_CREATE_RATE_LIMIT_MAX = 20;
+
+async function handleCalendarEventReportCreate(request, db, instanceId, eventId) {
+  const user = await requireVerifiedSession(request, db);
+  await checkRateLimit(db, `calendar-event-report-create:${user.user_id}`, CALENDAR_EVENT_REPORT_CREATE_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const reason = input.reason === undefined || input.reason === null || input.reason === ''
+    ? null
+    : stringValue(input.reason, 'reason');
+  if (reason && reason.length > 280) throw new HttpError('reason must be 280 characters or fewer', 400);
+  const event = await db.prepare(`
+    SELECT e.event_id, e.text, e.user_id, e.author_label, u.username AS current_author_label
+    FROM calendar_events e LEFT JOIN users u ON u.user_id = e.user_id
+    WHERE e.event_id = ? AND e.instance_id = ?
+  `).bind(eventId, instanceId).first();
+  if (!event) return json({ error: 'Event not found' }, 404);
+  if (!event.user_id) throw new HttpError('This event has no organiser on record to report', 400);
+  if (event.user_id === user.user_id) throw new HttpError('You cannot report your own event', 400);
+  const label = event.current_author_label ?? event.author_label;
+  const excerpt = String(event.text).slice(0, 280);
+  const reportId = `calendar-event-report-${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const noteLines = [
+    `Reported account: ${event.user_id} — "${label}"`,
+    `Event ${eventId} on instance ${instanceId}, as it read when reported: "${excerpt}"`,
+  ];
+  if (reason) noteLines.push(`Reason: ${reason}`);
+  noteLines.push('Reported from a community calendar. Removing an event is the calendar moderation route; a report alone hides nothing.');
+  const storedReportId = await fileConductReport(db, {
+    table: 'calendar_event_reports', kind: 'calendar-event-report', reportId,
+    reporterUserId: user.user_id, reportedUserId: event.user_id, reason,
+    title: `Calendar event conduct report against "${label}"`, noteLines, now,
+    repeatDetail: `Event ${eventId}: "${excerpt}"`,
+  });
+  return json({ reportId: storedReportId }, 201);
+}
+
 export async function handleCalendarEvents(request, db, route) {
   const instanceId = route[1];
+
+  if (request.method === 'POST' && route.length === 5 && route[4] === 'reports') {
+    return handleCalendarEventReportCreate(request, db, instanceId, route[3]);
+  }
 
   if (request.method === 'GET' && route.length === 3) {
     const instance = await db.prepare('SELECT instance_id FROM placed_instances WHERE instance_id = ?').bind(instanceId).first();

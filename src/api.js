@@ -210,11 +210,32 @@ export async function changePassword(currentPassword, newPassword) {
   });
 }
 
+// #4830: end every other session of this account and keep this one (worker/lib/auth-routes.js handleSignOutOtherDevices).
+// Resolves to how many other sessions were ended.
+export async function signOutOtherDevices(password) {
+  const body = await requestJson('/auth/sign-out-other-devices', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  return body.signedOut ?? 0;
+}
+
 export async function requestPasswordReset(email) {
   return requestJson('/auth/request-password-reset', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email }),
+  });
+}
+
+// #4866: the "this was not me" link in the notice to the address an account had until now. A POST, never a GET, so a mail
+// scanner that opens the link does nothing; the page asks first.
+export async function undoEmailChange(token) {
+  return requestJson('/auth/undo-email-change', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
   });
 }
 
@@ -450,14 +471,28 @@ export async function fetchBasketConfig() {
   return requestJson('/basket-config');
 }
 
+// #4983 (slice 2): whether the Terms and Privacy pages may be linked to yet (public, no session).
+export async function fetchLegalConfig() {
+  return requestJson('/legal-config');
+}
+
+// #4603 (slice 5): whether a stored shipping cost can be charged yet (public, no session).
+export async function fetchShippingConfig() {
+  return requestJson('/shipping-config');
+}
+
 // #4612 (Basket 2/7, part of #4604): the lines of a person's own basket. The server holds the caps and says which one was hit.
 export async function fetchBasket() {
   return requestJson('/basket');
 }
 
 // #4666: the server's quote of the basket (#4613). `expected` is [[instanceId, unitPriceCents], ...] of prices the person saw.
-export async function fetchBasketQuote(expected = []) {
-  const query = expected.map(([id, cents]) => `expected=${encodeURIComponent(`${id}:${cents}`)}`).join('&');
+// #4970: `priceForMe` (asked only while shipping costs are on) has the server price the basket for the buyer's own saved address, so the
+// total is the one price the payment sheet carries; it answers `shippingIncluded` or `needsDestination`, never the address.
+export async function fetchBasketQuote(expected = [], { priceForMe = false } = {}) {
+  const parts = expected.map(([id, cents]) => `expected=${encodeURIComponent(`${id}:${cents}`)}`);
+  if (priceForMe) parts.push('priceForMe=1');
+  const query = parts.join('&');
   return requestJson(`/basket/quote${query ? `?${query}` : ''}`);
 }
 
@@ -1129,6 +1164,13 @@ export async function createCatalogTemplate(template) {
   return created;
 }
 
+// #4816: one product as the server holds it now (GET /api/catalog/:id), so a save can start from the live record and not from
+// what a page read earlier.
+export async function fetchCatalogTemplate(templateId) {
+  const { template } = await requestJson(`/catalog/${encodeURIComponent(templateId)}`);
+  return template;
+}
+
 export async function updateCatalogTemplate(templateId, patch) {
   const { template: updated } = await requestJson(`/catalog/${encodeURIComponent(templateId)}`, {
     method: 'PATCH',
@@ -1543,6 +1585,11 @@ export async function replaceLandletDraft(landletId, { instances, versionName, v
 // already fixed for landlets/auctions, just applied in-place here (rather
 // than a separate fetchAll* export) since no caller ever wants only the
 // first page.
+// #4859: the names of the bundles this builder has saved or listed this session, kept current by every call below that
+// reads or changes one, so a placed copy's card can be titled with its saved name (src/build/scene.js) without a second
+// fetch and without going stale after a rename.
+export const savedBundleNames = new Map();
+
 export async function fetchBundles() {
   const all = [];
   let cursor;
@@ -1551,6 +1598,7 @@ export async function fetchBundles() {
     if (cursor) query.set('cursor', cursor);
     const { bundles, nextCursor } = await requestJson(`/bundles?${query.toString()}`);
     all.push(...bundles);
+    for (const b of bundles) savedBundleNames.set(b.bundleId, b.name);
     if (!nextCursor) return all;
     cursor = nextCursor;
   }
@@ -1602,6 +1650,7 @@ export async function createBundle({ name, items, shared }) {
     body: JSON.stringify({ name, items, shared, idempotencyKey: bundleIdempotencyKey(name, items) }),
   });
   clearBundleIdempotencyKey(name, items);
+  if (bundle?.bundleId) savedBundleNames.set(bundle.bundleId, bundle.name);
   return bundle;
 }
 
@@ -1614,7 +1663,17 @@ export async function updateBundle(bundleId, patch) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(patch),
   });
+  if (bundle?.bundleId) savedBundleNames.set(bundle.bundleId, bundle.name);
   return bundle;
+}
+
+// #4769: report another builder's shared bundle to the team (silent to its author).
+export async function reportBundle(bundleId, reason) {
+  await requestJson(`/bundles/${encodeURIComponent(bundleId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
+  });
 }
 
 // The community tab: every builder's shared bundles, not just one
@@ -1630,6 +1689,8 @@ export async function fetchSharedBundles() {
     if (cursor) query.set('cursor', cursor);
     const { bundles, nextCursor } = await requestJson(`/bundles?${query.toString()}`);
     all.push(...bundles);
+    // #4859: another builder's shared bundle placed here is titled by its name too.
+    for (const b of bundles) savedBundleNames.set(b.bundleId, b.name);
     if (!nextCursor) return all;
     cursor = nextCursor;
   }
@@ -1705,11 +1766,20 @@ export async function deleteSignPost(instanceId, postId, { category } = {}) {
 }
 
 // #4722: report another person's sign note to the team (silent to its author).
-export async function reportSignPost(instanceId, postId) {
+export async function reportSignPost(instanceId, postId, reason) {
   await requestJson(`/instances/${encodeURIComponent(instanceId)}/posts/${encodeURIComponent(postId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
+  });
+}
+
+// #4768: report another person's calendar event to the team (silent to its organiser).
+export async function reportCalendarEvent(instanceId, eventId, reason) {
+  await requestJson(`/instances/${encodeURIComponent(instanceId)}/events/${encodeURIComponent(eventId)}/reports`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}), // the optional reason a person gave (#4769)
   });
 }
 
@@ -2132,6 +2202,13 @@ export async function getPurchaseQuote(instanceId) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase-quote`);
 }
 
+// #4958: the figure a shipped product costs this signed-in buyer, shipping included, for their saved default address (the product
+// card's price). Answers `shippingIncluded: { totalCents }` only when the server's shipping switch is on and there is one to
+// say; never the address. Asked apart from Buy's own quote so looking at products does not use up its allowance.
+export async function getPurchasePriceForMe(instanceId) {
+  return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase-quote?priceForMe=1`);
+}
+
 export async function purchaseInstance(instanceId, { quantity, buyerLabel, expectedUnitPriceCents, shippingAddress } = {}) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase`, {
     method: 'POST',
@@ -2252,11 +2329,11 @@ export async function deleteSavedLayout(savedLayoutId) {
 // own live position. Server-side rate-limited — #1100's own client loop is
 // what keeps calls to this infrequent in practice, this is just the plain
 // request.
-export async function reportPresence({ x, y, z, heading, landletId, flying, afk }) {
+export async function reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }) {
   const { presence } = await requestJson('/presence', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk }),
+    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged }),
   });
   return presence;
 }
@@ -2342,6 +2419,16 @@ export function closeAssistantQuestion() {
 // rate limit, the weighting, the auto-hide); the answer is only "recorded" or an error whose message says why.
 export async function reportProduct(templateId, reason) {
   await requestJson(`/catalog/${encodeURIComponent(templateId)}/flags`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+// #4767: report one product review (invisible to its author; nothing is hidden by a report alone). The server holds the
+// rules (verified account, one report per account and author, the rate limit) and says why in its own words.
+export async function reportProductReview(templateId, reviewId, reason) {
+  await requestJson(`/catalog/${encodeURIComponent(templateId)}/reviews/${encodeURIComponent(reviewId)}/reports`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(reason ? { reason } : {}),

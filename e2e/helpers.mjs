@@ -1142,6 +1142,10 @@ export function localD1(sql, { json = false, attempts = 8 } = {}) {
 // until the avatar stands still, put it back, and wait for the target; if the episode began empty anyway, start
 // another. Returns true when the target was picked.
 export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6, waitMs = 15000 }) {
+  // #4802: three first-attempt failures in one day ended with only "never picked a target in 6 tries", which does not say whether
+  // the wall was never findable from here or was found and the episode still chose nothing. Each try now keeps what it saw, and
+  // the final error carries them all.
+  const seen = [];
   for (let attempt = 0; attempt < tries; attempt += 1) {
     await deflect(page);
     let last = await page.evaluate(() => window.__testShopAvatarPosition());
@@ -1156,9 +1160,27 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
       window.__testTeleportShopAvatar(px, py, 0);
       window.__testForceShopProximityCheck();
     }, [x, y]);
-    const picked = await page.waitForFunction((k) => window.__testShopIdleInteractionTarget()?.kind === k, kind, { timeout: waitMs })
+    // #4802 (again): the idle delay is counted in frames, each at most 0.1 s of simulated time, so a runner drawing a few
+    // frames a second needs more than the real wait below to cross it (the lean-randomization test failed all six tries on
+    // CI after its wall was findable). Wait until the target can be found where the avatar now stands (the landlet's items
+    // arrive over several frames), then run the idle clock forward in test time (#3016), in steps of 0.1 s that stop the
+    // moment the episode has its target, so a test reading the settle clock right after selection finds it unspent.
+    const found = await page.waitForFunction(([k, px, py]) => window.__testFindShopIdleInteractionTarget(px, py)?.kind === k, [kind, x, y], { timeout: waitMs })
+      .then(() => true, () => false);
+    if (found) {
+      await page.evaluate((k) => {
+        for (let i = 0; i < 80 && window.__testShopIdleInteractionTarget()?.kind !== k; i += 1) window.__testAdvanceShopIdle(0.1);
+      }, kind);
+    }
+    const picked = found && await page.waitForFunction((k) => window.__testShopIdleInteractionTarget()?.kind === k, kind, { timeout: waitMs })
       .then(() => true, () => false);
     if (picked) return true;
+    seen.push(await page.evaluate(([k, px, py]) => ({
+      avatar: (({ x: ax, y: ay }) => ({ x: Math.round(ax * 100) / 100, y: Math.round(ay * 100) / 100 }))(window.__testShopAvatarPosition()),
+      findableNow: window.__testFindShopIdleInteractionTarget(px, py)?.kind ?? null,
+      episodeTarget: window.__testShopIdleInteractionTarget()?.kind ?? null,
+      wanted: k,
+    }), [kind, x, y]).then((state) => ({ try: attempt + 1, foundWithinWait: found, picked, ...state }), (error) => ({ try: attempt + 1, foundWithinWait: found, picked, unreadable: String(error.message).slice(0, 80) })));
   }
-  throw new Error(`#4281: the idle episode never picked a ${kind} target at (${x}, ${y}) in ${tries} tries`);
+  throw new Error(`#4281: the idle episode never picked a ${kind} target at (${x}, ${y}) in ${tries} tries. What each try saw: ${JSON.stringify(seen)}`);
 }

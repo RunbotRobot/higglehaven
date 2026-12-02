@@ -59,6 +59,19 @@ console.log('Trigger visible again after Cancel (should be true):', triggerVisib
 const stillLoggedInAfterCancel = await waitForText(page, '#account-auth-btn', 'Change password Suite');
 console.log('Still logged in after Cancel (should still show the username):', stillLoggedInAfterCancel);
 
+// --- #4571: the account modal's collapsed forms open one at a time, so it never grows taller than the screen ---
+await page.click('#auth-change-password-btn');
+await page.waitForSelector('#auth-change-password-form:not([hidden])', { timeout: 5000 });
+await page.click('#auth-sign-out-others-btn');
+await page.waitForSelector('#auth-sign-out-others-form:not([hidden])', { timeout: 5000 });
+const passwordFormFoldedByOther = await page.locator('#auth-change-password-form').isHidden();
+const passwordTriggerBackByOther = await page.locator('#auth-change-password-btn').isVisible();
+await page.click('#auth-change-email-btn');
+await page.waitForSelector('#auth-change-email-form:not([hidden])', { timeout: 5000 });
+const othersFoldedByEmail = (await page.locator('#auth-sign-out-others-form').isHidden()) && (await page.locator('#auth-sign-out-others-btn').isVisible());
+await page.click('#auth-change-email-cancel-btn');
+console.log('Opening another form folds this one (should be true):', passwordFormFoldedByOther, passwordTriggerBackByOther, othersFoldedByEmail);
+
 // --- The real happy path: confirm with the correct current password ---
 await page.click('#auth-change-password-btn');
 await page.waitForSelector('#auth-change-password-form:not([hidden])', { timeout: 5000 });
@@ -73,7 +86,8 @@ console.log('Status after changing (should confirm the change):', changedStatus)
 const stillLoggedInAfterChange = await page.locator('#account-auth-btn').textContent();
 console.log('Still logged in after changing password (should show the username):', stillLoggedInAfterChange);
 
-const pass = changeBtnVisibleBefore &&
+const pass = passwordFormFoldedByOther && passwordTriggerBackByOther && othersFoldedByEmail &&
+  changeBtnVisibleBefore &&
   formHiddenBefore &&
   triggerHiddenAfterOpen &&
   triggerVisibleAfterCancel &&

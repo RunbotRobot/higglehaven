@@ -20,6 +20,7 @@ const NOT_EXPORTED = {
   sessions: 'login session tokens',
   email_verification_tokens: 'one-time secrets',
   password_reset_tokens: 'one-time secrets',
+  email_change_undos: 'one-time secrets (token hashes) and a security record of an email change, never exported',
   // Moderation, safety and legal: the person is shown the decision and its
   // reasoning (account_moderation_decisions, #2385), never how enforcement works
   // or who reported them; legal evidence is segregated and admin-only (#3041).
@@ -31,6 +32,9 @@ const NOT_EXPORTED = {
   voice_conduct_reports: 'conduct reports are invisible to the reported person and to others',
   direct_message_reports: 'conduct reports are invisible to the reported person and to others',
   sign_post_reports: 'conduct reports are invisible to the reported person and to others',
+  calendar_event_reports: 'conduct reports are invisible to the reported person and to others',
+  product_review_reports: 'conduct reports are invisible to the reported person and to others',
+  bundle_reports: 'conduct reports are invisible to the reported person and to others',
   ncmec_reports: 'segregated legal record, admin-only (#3041)',
   ncmec_evidence: 'segregated legal record, admin-only (#3041)',
   moderation_removal_snapshots: 'moderation plumbing; the person is told of a removal when it happens',

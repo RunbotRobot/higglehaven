@@ -91,7 +91,7 @@ export async function handleAdminDeleteAccount(request, db, env = null) {
     throw new HttpError('Type the account\'s username to confirm.', 400);
   }
 
-  await cascadeDeleteAccount(db, user.user_id, env);
+  await cascadeDeleteAccount(db, user.user_id, env, 'this account'); // #4847: the refusal names the account as the admin's, not their own
 
   await adminActionLogStatement(db, admin.user_id, 'delete_account', 'user', user.user_id, {
     username: user.username,

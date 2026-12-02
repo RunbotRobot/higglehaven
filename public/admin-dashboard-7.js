@@ -12,7 +12,8 @@
   // handleSuspendAccount fix formats its own *EndsAt field, rather than
   // interpolating the raw instant.
   function formatEndsAt(isoString) {
-    return new Date(isoString).toLocaleString();
+    const date = isoString ? new Date(isoString) : null;
+    return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'an unknown time';
   }
 
   // #1822: landlet override panel -- look up a landlet by id, then
@@ -65,7 +66,7 @@
         <div class="stat"><div class="n">${escapeHtml(landlet.status)}</div><div class="l">status</div></div>
         <div class="stat"><div class="n mono">${escapeHtml(landlet.ownerBuilderId || '—')}</div><div class="l">owner</div></div>
         <div class="stat"><div class="n">${escapeHtml(landlet.areaM2)}</div><div class="l">area m²</div></div>
-        <div class="stat"><div class="n">${escapeHtml(landlet.generatedAt || '—')}</div><div class="l">generated</div></div>
+        <div class="stat"><div class="n">${escapeHtml(window.hhDateTime(landlet.generatedAt) || '—')}</div><div class="l">generated</div></div>
       `;
       detailWrap.hidden = false;
       forceCompleteWrap.hidden = landlet.status !== 'generating';
@@ -250,9 +251,15 @@
     document.getElementById('landletLookupBtn').addEventListener('click', lookupLandlet);
     lookupInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') lookupLandlet(); });
     document.getElementById('landletForceCompleteBtn').addEventListener('click', forceComplete);
-    document.getElementById('landletReassignBtn').addEventListener('click', () => reassign(false));
+    document.getElementById('landletReassignBtn').addEventListener('click', async () => {
+      // #4757: reassigning moves a lándlet and everything on it to another builder, so it names both first.
+      const target = reassignTargetInput.value.trim();
+      if (!currentLandlet || !target) return;
+      if (!(await window.adminConfirm({ title: 'Reassign landlet', message: 'Reassign landlet ' + currentLandlet.landletId + ' (owner ' + currentLandlet.ownerBuilderId + ') to builder ' + target + '? What stands on it moves with it. This is written to the admin log.', confirmLabel: 'Reassign' }))) return;
+      reassign(false);
+    });
     document.getElementById('landletCancelAuctionReassignBtn').addEventListener('click', async () => {
-      if (!(await window.adminConfirm({ title: 'Cancel auction', message: 'Cancel the active auction and reassign this landlet?', confirmLabel: 'Cancel auction' }))) return;
+      if (!(await window.adminConfirm({ title: 'Cancel auction', message: 'Cancel the active auction on ' + (currentLandlet ? currentLandlet.landletId : 'this landlet') + ' and reassign it to ' + (reassignTargetInput.value.trim() || 'the new owner') + '?', confirmLabel: 'Cancel auction' }))) return;
       reassign(true);
     });
     document.getElementById('landletAuctionAbortBtn').addEventListener('click', () => {

@@ -10,9 +10,30 @@ import {
 } from './disputeOutcome.js';
 
 import { formatCents as money } from '../../shared/money.js'; // #4681
+import { dateText } from '../dateText.js';
+import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
+// #4772: a rating is a choice with consequences for the seller and the next shopper, so a new one starts with nothing
+// chosen and Save refuses until it is; an existing rating being edited keeps its own value.
+const RATING_CHOICE_NEEDED = 'Choose a rating.';
+function fillRatingOptions(select, existingRating) {
+  if (existingRating == null) {
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'Choose a rating';
+    select.appendChild(none);
+  }
+  for (let n = 5; n >= 1; n -= 1) {
+    const option = document.createElement('option');
+    option.value = String(n);
+    option.textContent = `${n} ${n === 1 ? 'star' : 'stars'}`;
+    select.appendChild(option);
+  }
+  select.value = existingRating == null ? '' : String(existingRating);
+}
+
 export function basketHeadText(purchases) {
   const count = purchases.length;
   const total = purchases.reduce((sum, p) => sum + (p.totalCents || 0), 0);
@@ -22,8 +43,8 @@ export function basketHeadText(purchases) {
 // #4636: what a view says where an order's address copy has been cleared; the date is when it was removed (older orders
 // have none, and then the line says only that it is gone).
 export function addressRemovedText(clearedAt) {
-  const d = clearedAt ? new Date(clearedAt) : null;
-  return d && !Number.isNaN(d.getTime()) ? `Address removed on ${d.toLocaleDateString()}` : 'Address no longer kept';
+  const day = dateText(clearedAt);
+  return day ? `Address removed on ${day}` : 'Address no longer kept';
 }
 
 // #4599: the address an order was bought for, on one line, in the order it is read aloud. Null for a digital good or an
@@ -38,6 +59,8 @@ export function purchaseStatusText(purchase) {
   if (purchase.refundedAt) return 'Refunded';
   if (isDigitalPurchase(purchase)) return 'Digital: ready';
   if (purchase.shippedAt) return 'Shipped';
+  // #4823: the seller cannot ship right now; no reason is given and the word suspended is never used.
+  if (purchase.sellerCannotShip) return 'Order placed · The seller cannot ship it right now';
   return 'Order placed';
 }
 
@@ -81,9 +104,9 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
   name.textContent = purchase.productName;
   const meta = document.createElement('div');
   meta.className = 'my-purchase-meta';
-  const date = new Date(purchase.createdAt).toLocaleDateString();
+  const date = dateText(purchase.createdAt);
   const renderMeta = () => {
-    meta.textContent = `${purchase.sellerName} · ${date} · Qty ${purchase.quantity} · ${money(purchase.totalCents)} · ${purchaseStatusText(purchase)}`;
+    meta.textContent = `${purchase.sellerName} · ${date} · Qty ${purchase.quantity} · ${orderAmountText(purchase, money)} · ${purchaseStatusText(purchase)}`;
   };
   renderMeta();
   row.append(name, meta);
@@ -142,13 +165,20 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
 
   async function remove() {
     status.textContent = '';
-    try {
-      await deleteSellerFeedback(purchase.purchaseId);
-    } catch (err) {
-      status.textContent = feedbackErrorText(err);
-      if (err.status === 409) onReload();
-      return;
-    }
+    // #4758: deleting is confirmed in the shared in-app modal, which shows the server's refusal if there is one. Loaded
+    // here, not at the top, so this file's wording helpers stay importable without the modal's page elements.
+    const { confirmDestructive } = await import('../ui/confirmModal.js');
+    let refused = null;
+    const deleted = await confirmDestructive({
+      title: 'Delete your feedback?',
+      message: 'Your rating and comment for this seller will be removed.',
+      confirmLabel: 'Delete feedback',
+      onConfirm: async () => {
+        try { await deleteSellerFeedback(purchase.purchaseId); } catch (err) { refused = err; throw new Error(feedbackErrorText(err)); }
+      },
+    });
+    if (refused?.status === 409) onReload();
+    if (!deleted) return;
     onReload(); // whether it can be rated again is the server's call
   }
 
@@ -161,13 +191,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     const select = document.createElement('select');
     select.name = 'rating';
     select.setAttribute('aria-label', 'Rating');
-    for (let n = 5; n >= 1; n -= 1) {
-      const option = document.createElement('option');
-      option.value = String(n);
-      option.textContent = `${n} ${n === 1 ? 'star' : 'stars'}`;
-      select.appendChild(option);
-    }
-    select.value = String(purchase.feedback ? purchase.feedback.rating : 5);
+    fillRatingOptions(select, purchase.feedback ? purchase.feedback.rating : null);
     label.appendChild(select);
     const text = document.createElement('textarea');
     text.name = 'text';
@@ -187,6 +211,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       status.textContent = '';
+      if (!select.value) { status.textContent = RATING_CHOICE_NEEDED; return; } // #4772
       save.disabled = true;
       const input = { rating: Number(select.value), text: text.value.trim() };
       try {
@@ -241,12 +266,17 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
 
   async function removeProductRating() {
     productStatus.textContent = '';
-    try {
-      await deleteProductReview(purchase.templateId, purchase.productReview.reviewId);
-    } catch (err) {
-      productStatus.textContent = feedbackErrorText(err);
-      return;
-    }
+    // #4758: same in-app confirmation as the seller feedback above.
+    const { confirmDestructive } = await import('../ui/confirmModal.js');
+    const deleted = await confirmDestructive({
+      title: 'Delete your product rating?',
+      message: 'Your star rating and comment will be removed from this product.',
+      confirmLabel: 'Delete rating',
+      onConfirm: async () => {
+        try { await deleteProductReview(purchase.templateId, purchase.productReview.reviewId); } catch (err) { throw new Error(feedbackErrorText(err)); }
+      },
+    });
+    if (!deleted) return;
     document.dispatchEvent(new CustomEvent('higglehaven:orders-changed'));
     onReload();
   }
@@ -260,13 +290,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     const select = document.createElement('select');
     select.name = 'rating';
     select.setAttribute('aria-label', 'Product rating');
-    for (let n = 5; n >= 1; n -= 1) {
-      const option = document.createElement('option');
-      option.value = String(n);
-      option.textContent = `${n} ${n === 1 ? 'star' : 'stars'}`;
-      select.appendChild(option);
-    }
-    select.value = String(purchase.productReview ? purchase.productReview.rating : 5);
+    fillRatingOptions(select, purchase.productReview ? purchase.productReview.rating : null);
     label.appendChild(select);
     const text = document.createElement('textarea');
     text.name = 'text';
@@ -286,6 +310,7 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       productStatus.textContent = '';
+      if (!select.value) { productStatus.textContent = RATING_CHOICE_NEEDED; return; } // #4772
       save.disabled = true;
       const input = { rating: Number(select.value), text: text.value.trim() };
       try {

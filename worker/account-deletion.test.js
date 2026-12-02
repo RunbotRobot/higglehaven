@@ -284,7 +284,7 @@ describe('Account deletion (#1146)', () => {
       }));
       expect(deletion.response.status).toBe(409);
       expect(deletion.body).toEqual({
-        error: "Cannot delete your account while a real-money purchase's proceeds are still unpaid — request a payout first",
+        error: 'Cannot delete your account while the money from a real-money sale is still unpaid. Cash out what is available in Payouts first; money still held is released once the buyer confirms delivery, or 7 days after you mark the order shipped.',
       });
 
       const sellerRow = await env.DB.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?')

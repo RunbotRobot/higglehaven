@@ -282,3 +282,81 @@ describe('who can read an order\'s address (#4599, #4673)', () => {
     expect(JSON.stringify(sales.body)).not.toContain('Test Street');
   });
 });
+
+// #4812 (slice 3b): a zone's stored shipping cost is charged, apart from the goods, only while the server switch is on.
+describe('a card purchase charges the destination zone\'s shipping cost only while the switch is on (#4812)', () => {
+  it('charges goods alone with the switch off, goods plus shipping with it on, takes no fee on shipping, and keeps shipping apart on the order', async () => {
+    const seller = await signupSeller('shipcost-card-seller');
+    const buyer = await signupAdmin('shipcost-card-buyer');
+    const landletId = 'shipcost-card-landlet';
+    expect((await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }))).response.status).toBe(201);
+    expect((await api(`/landlets/${landletId}/claim`, buyer.session({ method: 'POST' }))).response.status).toBe(200);
+    const templateId = 'shipcost-card-template';
+    expect((await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+      templateId, name: 'Costed thing', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 2000, sellerId: seller.sellerId,
+      metadata: { shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 } },
+    }) }))).response.status).toBe(201);
+    const instanceId = 'shipcost-card-instance';
+    expect((await api('/instances', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: 1, y: 0 }) }))).response.status).toBe(201);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_shipcost', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+      .bind(new Date().toISOString(), seller.sellerId).run();
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    let created = null;
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (url.includes('stripe.com')) {
+        if (url.endsWith('/payment_intents')) created = new URLSearchParams(String(init?.body || ''));
+        return new Response(JSON.stringify({ id: 'pi_shipcost', client_secret: 'cs_shipcost' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return originalFetch(input, init);
+    };
+    const charge = async (country) => {
+      created = null;
+      const started = await buy(instanceId, buyer, { shippingAddress: { ...TEST_SHIPPING_ADDRESS, country, ...(country === 'CA' ? { region: 'BC', postalCode: 'V6B 1A1' } : {}) } });
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      lastBody = started.body;
+      return created;
+    };
+    let off; let onUs; let onCa; let lastBody; let offBody; let onUsBody;
+    try {
+      off = await charge('US');
+      offBody = lastBody;
+      env.SHIPPING_COSTS_ENABLED = 'true';
+      onUs = await charge('US');
+      onUsBody = lastBody;
+      onCa = await charge('CA');
+    } finally {
+      delete env.SHIPPING_COSTS_ENABLED;
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    // The sheet is told the real charge and how much of it is shipping (what Pay and the summary show).
+    expect(offBody).toMatchObject({ chargeCents: 2000, shippingCents: 0 });
+    expect(onUsBody).toMatchObject({ chargeCents: 2500, shippingCents: 500 });
+    expect(off.get('amount')).toBe('2000');
+    expect(off.get('metadata[shippingCents]')).toBe('0');
+    expect(onUs.get('amount')).toBe('2500');
+    expect(onUs.get('metadata[shippingCents]')).toBe('500');
+    expect(onUs.get('metadata[totalCents]')).toBe('2500'); // the one price, shipping included (#4603)
+    expect(onCa.get('amount')).toBe('3250');
+    // The platform's 2% is on the full amount charged, shipping included (the owner's answer on #4603).
+    expect(off.get('application_fee_amount')).toBe('40');
+    expect(onUs.get('application_fee_amount')).toBe('50');
+    expect(onCa.get('application_fee_amount')).toBe('65');
+
+    const buyerBuilder = (await api('/builders/me', buyer.session())).body.builder;
+    await finalizeSucceededPaymentIntent(env, {
+      id: 'pi_shipcost', status: 'succeeded',
+      metadata: {
+        instanceId, templateId, builderId: buyerBuilder.builderId, sellerId: seller.sellerId, quantity: '1', buyerLabel: '', unitPriceCents: '2000', totalCents: '2500',
+        shippingCents: '500', commissionCents: '50', builderShareCents: '25', platformShareCents: '25', isDigitalGood: 'false', buyerBuilderId: buyerBuilder.builderId,
+        isAvatarCategory: 'false', isAnimationCategory: 'false', shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS),
+      },
+    });
+    const row = await env.DB.prepare('SELECT total_cents, shipping_cents, commission_cents FROM purchases WHERE payment_intent_id = ?').bind('pi_shipcost').first();
+    expect(row).toEqual({ total_cents: 2500, shipping_cents: 500, commission_cents: 50 });
+    const mine = await api('/purchases/mine', buyer.session());
+    expect(mine.body.purchases.find((p) => p.shippingCents === 500)).toBeTruthy();
+  });
+});

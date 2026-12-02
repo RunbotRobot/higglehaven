@@ -147,6 +147,10 @@ await page.waitForSelector('#pending-restoration-modal.visible', { timeout: 5000
 await page.waitForSelector('.pending-restoration-row', { timeout: 5000 });
 const rowText = await page.locator('.pending-restoration-row').first().textContent();
 const rowCount = await page.locator('.pending-restoration-row').count();
+// #4817: the intro covers every reason a row can have (suspended, permanently closed, could not be put back), so it does
+// not say they were all removed because their seller was suspended; the row itself carries the reason.
+const introText = await page.locator('#pending-restoration-intro').textContent();
+const introNeutral = !/seller was suspended/.test(introText) && /Each one says why/.test(introText) && /suspended/.test(rowText);
 console.log('exactly one row listed (should be 1):', rowCount);
 console.log('row names the removed product (should include the product name):', rowText);
 
@@ -220,6 +224,7 @@ const pass = placeRes.status === 201
   && goneIsNamedOutline
   && tapOpenedList
   && rowText.includes(PRODUCT_NAME)
+  && introNeutral
   && emptyShown
   && buttonHiddenAfterClear
   && unsuspend.body.instancesRestored === 0

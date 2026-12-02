@@ -96,7 +96,7 @@
     }
     const rows = filtered.map((p) => `
       <tr data-purchase-id="${escapeHtml(p.purchaseId)}">
-        <td>${escapeHtml(p.createdAt)}</td>
+        <td>${escapeHtml(window.hhDateTime(p.createdAt) || '—')}</td>
         <td>${escapeHtml(p.purchaseId)}</td>
         <td>${escapeHtml(p.templateId)}</td>
         <td>${escapeHtml(p.sellerId)} (deleted)</td>

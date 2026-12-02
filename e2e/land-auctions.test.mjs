@@ -73,7 +73,9 @@ await sellerPage.waitForFunction(
   null,
   { timeout: 30000 },
 );
-const sellerOwnAuctionText = await sellerPage.locator('.auction-row-mine').first().textContent();
+// #4897: the line under Sell your lándlet only says it is live; its numbers are in the seller's own Active auctions row.
+await sellerPage.waitForFunction(() => document.querySelector('.auction-list .auction-row')?.textContent.includes('$10.00'), null, { timeout: 30000 });
+const sellerOwnAuctionText = (await sellerPage.locator('.auction-row-mine').first().textContent()) + ' | ' + (await sellerPage.locator('.auction-list .auction-row').first().textContent());
 console.log('seller\'s own auction row (should mention "Your auction is live" and "$10.00"):', sellerOwnAuctionText);
 
 // Reopening Start doesn't offer a second form — the landlet already has
@@ -123,6 +125,14 @@ const listedAuctionText = await auctionsListItems.first().textContent();
 console.log('auction as seen by the bidder (should mention $10.00 starting bid, no bids yet):', listedAuctionText);
 
 const bidInput = auctionsListItems.first().locator('.auction-row-bid-input');
+// #4897: the row's controls are as tall as every other button (44 px), so a thumb can hit them.
+const auctionControlHeights = await auctionsListItems.first().evaluate((row) => Object.fromEntries(
+  ['.auction-row-bid-input', '.auction-bid-btn', '.auction-refresh-btn', '.auction-bid-history-btn']
+    .map((sel) => [sel, row.querySelector(sel)?.getBoundingClientRect().height ?? null]),
+));
+console.log('auction row control heights (each should be at least 44):', auctionControlHeights);
+const auctionControlsTouchSized = Object.values(auctionControlHeights).every((h) => h === null || h >= 43.5)
+  && auctionControlHeights['.auction-bid-btn'] !== null && auctionControlHeights['.auction-refresh-btn'] !== null;
 
 // A negative bid input used to silently no-op the Place Bid click — no
 // status text, no alert, nothing (#443). Note an actually-EMPTY input
@@ -153,7 +163,7 @@ await bidderPage.waitForFunction(
   { timeout: 30000 },
 );
 const afterBidText = await auctionsListItems.first().textContent();
-console.log('auction after bidding (should mention high bid $15.00, 1 bid):', afterBidText);
+console.log('auction after bidding (should say your bid leads at $15.00, 1 bid (#4897)):', afterBidText);
 
 // A bid lower than the current high bid is now rejected client-side
 // (#1921) against the same minCents already used for the input's min/
@@ -227,11 +237,11 @@ await sellerPage.click('.settings-tab-btn[data-section="build"]');
 // #2607: .auction-row-mine, not the ambiguous .auction-row (see the
 // earlier occurrence of this same comment above).
 await sellerPage.waitForFunction(
-  () => document.querySelector('.auction-row-mine')?.textContent.includes('$15.00'),
+  () => document.querySelector('.auction-list .auction-row')?.textContent.includes('$15.00'),
   null,
   { timeout: 30000 },
 );
-const sellerSeesBidText = await sellerPage.locator('.auction-row-mine').first().textContent();
+const sellerSeesBidText = await sellerPage.locator('.auction-list .auction-row').first().textContent();
 console.log('seller\'s own view after the bid (should mention $15.00):', sellerSeesBidText);
 
 // The bid also fired a real builder-facing notification (see
@@ -305,9 +315,10 @@ const pass = sellerOwnAuctionText.includes('Your auction is live') && sellerOwnA
   bidderOwnStartFormVisible === 1 &&
   listedAuctionText.includes('$10.00') &&
   invalidBidAlertOk &&
-  afterBidText.includes('$15.00') && afterBidText.includes('1 bid') &&
+  afterBidText.includes('your bid leads at $15.00') && afterBidText.includes('1 bid') &&
   lowBidAlertOk &&
   noNativeDialogForBids &&
+  auctionControlsTouchSized &&
   afterRejectedBidText.includes('$15.00') && !afterRejectedBidText.includes('$12.00') &&
   bidHistoryLabelBeforeExpand.includes('View bids (1)') &&
   bidHistoryRowText.includes('$15.00') && bidHistoryRowText.includes(BIDDER) &&

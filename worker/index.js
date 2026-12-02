@@ -93,7 +93,9 @@ import { handleAdminUsers } from './lib/admin-users-table.js';
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
+import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
+import { handleLegalPage, handleLegalConfig, withLegalFooter } from './lib/legal-pages.js';
 import { handleAdminDeleteAccountPreview, handleAdminDeleteAccount } from './lib/admin-delete-account.js';
 import { handleAdminRenameAccount } from './lib/admin-rename-account.js';
 import { handleAdminLandletSearch } from './lib/admin-landlet-search.js';
@@ -118,7 +120,7 @@ import { handleAssistant } from './lib/assistant-shift.js';
 // instead (the lifecycle actions and sold-out-marker/self-dealing-review
 // siblings this leaf doesn't own).
 import { createD1Timing } from './lib/d1-timing.js';
-import { handleInstancePurchase, handlePurchaseFinalize, purchaseFromRow, trackingFromRow } from './lib/purchase-creation.js';
+import { handleInstancePurchase, handlePurchaseFinalize, purchaseFromRow, trackingFromRow, handleShippingConfig } from './lib/purchase-creation.js';
 import { shippingAddressFromRow, clearSettledOrderAddresses } from './lib/shipping-address.js';
 // #2615: the purchase lifecycle actions domain (mark-shipped, confirm-
 // delivery, refund, buyer-initiated dispute auto-resolve) and the
@@ -145,12 +147,13 @@ import {
   handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete, handleSellerFeedbackList,
 } from './lib/reputation.js';
 import { handleCounterfeitRefundBuyers } from './lib/counterfeit-refunds.js';
+import { handleSuspendedSellerRefunds, handleSuspendedSellerRefundList } from './lib/suspended-seller-refunds.js';
 // #2619 (leaf of #2536): seller-payout claim/resume, builder
 // higgles-redemption, W-9/W-8BEN tax-ID collection, and 1099
 // tax-reporting/e-filing handlers, extracted into
 // worker/lib/seller-payouts-tax.js -- see that module's own comment for
 // what deliberately stayed here instead (and why).
-import { handleBuilderRedeem, handleSellerPayouts, handleTax } from './lib/seller-payouts-tax.js';
+import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock } from './lib/seller-payouts-tax.js';
 // #2618 (leaf of #2536): the seller profile & Stripe onboarding domain --
 // see that module's own header comment for why sellerFromRow/
 // getOrCreateSellerForUser/stripeAccountStatusJson stay here instead.
@@ -164,8 +167,8 @@ import {
 // what deliberately stayed here instead (handleAuth itself, handleExportData,
 // and the handful of helpers auth-routes.js imports back).
 import {
-  handleSignup, handleLogin, handleLogout, handleDeleteAccount, handleChangePassword, handleMe,
-  handleVerifyEmail, handleRequestPasswordReset, handleResetPassword, handleResendVerification,
+  handleSignup, handleLogin, handleLogout, handleDeleteAccount, handleChangePassword, handleSignOutOtherDevices, handleMe,
+  handleVerifyEmail, handleRequestPasswordReset, handleResetPassword, handleResendVerification, handleUndoEmailChange,
   handleChangeEmail, handleAgeAttest, handleLoadingTips, handleFirstHints,
 } from './lib/auth-routes.js';
 // #2537: presence/friendships/direct-messages/notifications route handlers,
@@ -447,6 +450,10 @@ async function routeRequest(request, env, ctx) {
     });
   }
 
+  // #4983: the Terms and Privacy drafts, admin-only until the owner switches them on.
+  const legalPage = await handleLegalPage(request, env, url);
+  if (legalPage) return legalPage;
+
   if (url.pathname.startsWith('/api/')) {
     return handleApi(request, env, url, ctx).catch((error) => {
       const httpError = error instanceof HttpError ? error : databaseHttpError(error);
@@ -553,6 +560,10 @@ export default {
     // but its webhook secret is not.
     ctx.waitUntil(checkWebhookSecrets(env).catch((error) => {
       console.error('checkWebhookSecrets failed', error);
+    }));
+    // #4955: ask the voice relay whether it answers (at most every fifteen minutes; one row and an admin log line on a change).
+    ctx.waitUntil(runVoiceRelayCheck(env).catch((error) => {
+      console.error('runVoiceRelayCheck failed', error);
     }));
     // #848: without this, only a manually-triggered admin POST ever
     // reclaims unreferenced R2 uploads (most notably concept-image's own
@@ -821,6 +832,16 @@ async function handleApi(request, env, url, ctx) {
     return handleBasketConfig(env);
   }
 
+  // #4983: whether the Terms and Privacy pages may be linked to yet.
+  if (route[0] === 'legal-config' && route.length === 1 && request.method === 'GET') {
+    return handleLegalConfig(env);
+  }
+
+  // #4603 (slice 5): whether a stored shipping cost can be charged yet, read by the client before it draws a seller's cost fields.
+  if (route[0] === 'shipping-config' && route.length === 1 && request.method === 'GET') {
+    return handleShippingConfig(env);
+  }
+
   // #4611 (Basket 1/7, part of #4604): the lines of a person's own basket.
   // #4613 (Basket 3/7): the read-only quote of that basket, before the lines routes so `quote` is never an instance id.
   if (route[0] === 'basket' && route[1] === 'quote' && route.length === 2 && request.method === 'GET') {
@@ -935,6 +956,11 @@ async function handleApi(request, env, url, ctx) {
     return handleAdminVideoJobs(request, env, env.DB, route);
   }
 
+  // #4955: the admin dashboard's one line about the voice relay (answering, or not answering since).
+  if (route[0] === 'admin-voice-relay' && route.length === 1) {
+    return handleAdminVoiceRelay(request, env, env.DB);
+  }
+
   if (route[0] === 'credit-orbs') {
     return handleCreditOrbs(request, env.DB, route, url);
   }
@@ -959,6 +985,14 @@ async function handleApi(request, env, url, ctx) {
   // #4376: Refund buyers, on an approved counterfeit flag.
   if (route.length === 3 && route[0] === 'product-flags' && route[2] === 'refund-buyers') {
     return handleCounterfeitRefundBuyers(request, env, route);
+  }
+
+  // #4823: Refund open orders, on a suspended seller (the same shape as Refund buyers just above).
+  if (route.length === 2 && route[0] === 'suspensions' && route[1] === 'refund-open-orders') {
+    return handleSuspendedSellerRefundList(request, env);
+  }
+  if (route.length === 3 && route[0] === 'suspensions' && route[2] === 'refund-open-orders') {
+    return handleSuspendedSellerRefunds(request, env, route);
   }
 
   if (request.method === 'GET' && route.length === 1 && route[0] === 'product-flags') {
@@ -2294,9 +2328,9 @@ function buildAuctionWinnerSettlementStatements(db, auction, winner) {
 function auctionWinnerNotifications(auction, winner) {
   return [
     { builderId: auction.seller_builder_id,
-      message: `Your auction for ${auction.landlet_id} sold for ${formatCents(winner.amount_cents)} — credited to your higgles balance.` },
+      message: `Your auction for ${auction.landlet_id} sold for ${formatCents(winner.amount_cents)} — credited to your higgles balance.`, kind: 'auctions' },
     { builderId: winner.bidder_builder_id,
-      message: `You won the auction for ${auction.landlet_id} at ${formatCents(winner.amount_cents)}! It's yours to build on now.` },
+      message: `You won the auction for ${auction.landlet_id} at ${formatCents(winner.amount_cents)}! It's yours to build on now.`, kind: 'auctions' },
   ];
 }
 
@@ -2739,6 +2773,7 @@ async function pruneExpiredAuthState(db) {
     db.prepare("DELETE FROM sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"),
     db.prepare("DELETE FROM email_verification_tokens WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"),
     db.prepare("DELETE FROM password_reset_tokens WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"),
+    db.prepare("DELETE FROM email_change_undos WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')"), // #4866
     // Defense-in-depth alongside handleModelUpload's own inline prune —
     // covers the case where a reservation is abandoned (a crashed
     // request) and no further upload ever arrives to trigger that inline
@@ -3022,6 +3057,7 @@ export function escapeHtml(value) {
 // stays here rather than moving with the auth routes themselves.
 export async function sendEmail(env, { to, subject, html, text }) {
   if (!env.RESEND_API_KEY) return false;
+  ({ html, text } = withLegalFooter(env, appBaseUrl(env), { html, text }));
   // #1283: fetch itself can reject (DNS failure, connection reset, TLS
   // error, timeout) rather than merely resolving with a non-2xx response —
   // every caller treats this function as best-effort and never wraps it in
@@ -3260,7 +3296,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
     return handleDeleteAccount(request, db, url, env);
   }
   if (request.method === 'POST' && route.length === 2 && route[1] === 'change-password') {
-    return handleChangePassword(request, db);
+    return handleChangePassword(request, db, env);
+  }
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'sign-out-other-devices') {
+    return handleSignOutOtherDevices(request, db);
   }
   if (request.method === 'GET' && route.length === 2 && route[1] === 'me') return handleMe(request, db);
   if (request.method === 'GET' && route.length === 2 && route[1] === 'export-data') return handleExportData(request, db);
@@ -3268,7 +3307,8 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'POST' && route.length === 2 && route[1] === 'request-password-reset') {
     return handleRequestPasswordReset(request, env, db, ctx);
   }
-  if (request.method === 'POST' && route.length === 2 && route[1] === 'reset-password') return handleResetPassword(request, db);
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'reset-password') return handleResetPassword(request, db, env);
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'undo-email-change') return handleUndoEmailChange(request, env, db); // #4866
   if (request.method === 'POST' && route.length === 2 && route[1] === 'resend-verification') {
     return handleResendVerification(request, env, db);
   }
@@ -3442,7 +3482,9 @@ const STRIPE_ACCOUNT_RESET_RATE_LIMIT_MAX = 20;
 // #4266: `env` (optional) lets the cascade also remove the person's bug-report
 // screenshots from the FEEDBACK bucket; without it the report rows are still
 // detached and the screenshot link cleared.
-export async function cascadeDeleteAccount(db, userId, env = null) {
+// `subject` is how a refusal names the account: "your account" for the person's own deletion, "this account" when an admin deletes
+// someone else's (#4847: an admin used to be told it was their own account that could not be deleted).
+export async function cascadeDeleteAccount(db, userId, env = null, subject = 'your account') {
   // Freed rather than hard-deleted, per #1145's "email/username freed ...
   // per the owner's chosen approach" -- rewritten to a placeholder unique
   // to this user_id so the real email/username are available again for a
@@ -3467,6 +3509,7 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
   const sellerRow = await db.prepare('SELECT seller_id FROM sellers WHERE user_id = ?').bind(userId).first();
   const builderId = builderRow?.builder_id ?? null;
   const sellerId = sellerRow?.seller_id ?? null;
+  const departingUsername = (await db.prepare('SELECT username FROM users WHERE user_id = ?').bind(userId).first())?.username ?? null; // #4837
 
   // #4266: bug reports keep their description (the team triaged from it) but
   // not the person: no account link, no device details, no screenshot. Read
@@ -3510,7 +3553,7 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
   // reports the account filed (a deleted reporter's own reports have no
   // durable evidentiary role; the reported side is kept by user id, #3121).
   // Gated like the statements around it.
-  for (const reportsTable of ['voice_conduct_reports', 'nearby_chat_reports', 'direct_message_reports', 'sign_post_reports']) {
+  for (const reportsTable of ['voice_conduct_reports', 'nearby_chat_reports', 'direct_message_reports', 'sign_post_reports', 'product_review_reports', 'calendar_event_reports', 'bundle_reports']) {
     statements.push(db.prepare(`
       DELETE FROM ${reportsTable}
       WHERE reporter_user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
@@ -3540,6 +3583,19 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
       render_state_buffer_json = NULL, screenshot_url = NULL
     WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
   `).bind(userId, ...guardBinds));
+
+  // #4837: notices that name the account ("<name> sent you a message.", "... a friend request.") are plain text with no
+  // sender link, so they would keep the freed name in other people's Notices. A username is unique and has no spaces
+  // (#4407), so the exact text matches only this person's notices; an older name from before a rename is not tracked.
+  // Gated like the statements around it.
+  if (departingUsername) {
+    for (const [kind, tail] of [['messages', 'sent you a message.'], ['friends', 'sent you a friend request.']]) {
+      statements.push(db.prepare(`
+        UPDATE notifications SET message = ?
+        WHERE kind = ? AND message = ? AND ${builderOkClause} AND ${sellerOkClause}
+      `).bind(`Someone who has left higglehaven ${tail}`, kind, `${departingUsername} ${tail}`, ...guardBinds));
+    }
+  }
 
   const usersUpdateIndex = statements.length;
   statements.push(
@@ -3577,6 +3633,10 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
     db.prepare(`
       DELETE FROM user_addresses WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
     `).bind(userId, ...guardBinds),
+    // #4866: and any email-change undo links (account deletion is a soft delete, so the foreign key's cascade never fires).
+    db.prepare(`
+      DELETE FROM email_change_undos WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
+    `).bind(userId, ...guardBinds),
     // #4611: and so do the lines of their basket.
     db.prepare(`
       DELETE FROM basket_lines WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
@@ -3593,12 +3653,12 @@ export async function cascadeDeleteAccount(db, userId, env = null) {
     // were added to the batch above.
     if (builderId) {
       const builderStillExists = await db.prepare('SELECT builder_id FROM builders WHERE builder_id = ?').bind(builderId).first();
-      if (builderStillExists) throw new HttpError(await builderDeletionBlockMessage(db, builderId, 'your account'), 409);
+      if (builderStillExists) throw new HttpError(await builderDeletionBlockMessage(db, builderId, subject), 409);
     }
     if (sellerId) {
       const sellerStillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
       if (sellerStillExists) {
-        throw new HttpError("Cannot delete your account while a real-money purchase's proceeds are still unpaid — request a payout first", 409);
+        throw new HttpError(unpaidProceedsBlockMessage(subject), 409);
       }
     }
     // Neither row still exists, so this wasn't actually a real-money block
@@ -3685,7 +3745,13 @@ export async function escalateExpiredSuspensions(db, env = null) {
       // undo its marks and re-arm.
       if (closedRecord) await closedRecord.rollback().catch((rollbackError) => console.error('escalateExpiredSuspensions: failed to roll back closed-seller record', row.suspension_id, rollbackError));
       if (closure) await closure.rollback().catch((rollbackError) => console.error('escalateExpiredSuspensions: failed to roll back permanent-closure marks', row.suspension_id, rollbackError));
-      console.error('escalateExpiredSuspensions: failed to escalate suspension, re-arming for a future retry', row.suspension_id, error);
+      if (isUnpaidProceedsBlock(error)) {
+        // #4927: held back by a sale whose money is not yet released, not a fault. The owner is told once, where they look (the
+        // admin log), instead of an error line on every cron run; the escalation stays re-armed and runs when the money clears.
+        await noteHeldBackEscalation(db, row).catch((noteError) => console.error('escalateExpiredSuspensions: failed to log a held-back escalation', row.suspension_id, noteError));
+      } else {
+        console.error('escalateExpiredSuspensions: failed to escalate suspension, re-arming for a future retry', row.suspension_id, error);
+      }
       await db.prepare(
         'UPDATE account_suspensions SET escalated_at = NULL WHERE suspension_id = ?',
       ).bind(row.suspension_id).run();
@@ -3705,6 +3771,20 @@ export async function escalateExpiredSuspensions(db, env = null) {
       console.error('escalateExpiredSuspensions: failed to log an auto-escalation that already committed', row.suspension_id, error);
     }
   }
+}
+
+// #4927: one admin-log row per held-back suspension (not one per cron run), naming what unblocks it.
+async function noteHeldBackEscalation(db, row) {
+  const already = await db.prepare(
+    "SELECT 1 AS logged FROM admin_action_log WHERE action_type = 'suspension_closure_held' AND target_id = ? AND detail_json LIKE ? LIMIT 1",
+  ).bind(row.user_id, `%${row.suspension_id}%`).first();
+  if (already) return;
+  console.warn('escalateExpiredSuspensions: closure held back by money from a sale that is not yet released', row.suspension_id);
+  await adminActionLogStatement(db, null, 'suspension_closure_held', 'user', row.user_id, {
+    suspensionId: row.suspension_id,
+    reason: 'a real-money sale of this seller is still unpaid, so the permanent closure waits',
+    unblockedBy: 'Refund open orders for this seller, or the buyer confirming delivery',
+  }).run();
 }
 
 // #1181 (sub-issue of #1126, owner decision via its own GitHub comment):
@@ -4320,6 +4400,8 @@ async function autoAuctionInactiveLandlets(db) {
   // cascading to the rest.
   for (const row of inserted.results) {
     try {
+      // The person reads the lándlet's name, never its internal id.
+      const landletName = (await db.prepare('SELECT name FROM landlets WHERE landlet_id = ?').bind(row.landlet_id).first())?.name;
       await fireNotification(
         db,
         row.seller_builder_id,
@@ -4328,7 +4410,7 @@ async function autoAuctionInactiveLandlets(db) {
         // means the owner loses the land to a bidder or to greenbelt either
         // way once it resolves (resolveAuction's own no-bid/winner branches),
         // never back to themselves. Purely informational.
-        `Your lándlet at ${row.landlet_id} has been inactive for ${INACTIVITY_AUCTION_DAYS}+ days and was automatically put up for a $0 starting-bid auction — it will go to a bidder, or revert to greenbelt, once the auction resolves.`,
+        `Your lándlet ${landletName ? `"${landletName}" ` : ''}has been inactive for ${INACTIVITY_AUCTION_DAYS}+ days and was automatically put up for a $0 starting-bid auction — it will go to a bidder, or revert to greenbelt, once the auction resolves.`,
       );
     } catch (err) {
       console.error('autoAuctionInactiveLandlets: failed to notify', row.seller_builder_id, err);

@@ -15,6 +15,7 @@ import {
 } from '../world/models.js';
 import { computeSellerShowcasePages, layoutSellerShowcasePage } from '../sellerShowcase.js';
 import { myProducts } from '../sell/mode.js';
+import { createBuildArrival } from '../build/arrival.js';
 
 // Separate array from productMeshes (a genuine builder-owned landlet's
 // content, driven by persistLayout/sync) since these are read-only,
@@ -52,7 +53,27 @@ const sellerShowcaseNextBtn = document.getElementById('seller-showcase-next-btn'
 // after it had been closed is gone; the My products petal of the bud (src/sell/mode.js) is the
 // one way back to it.
 
+// #4841: a page that has just been turned to resolves out of soft fog instead of appearing in one frame
+// ("Things arrive in the world through fog; nothing pops in"). This is the same helper Build's first
+// draw uses (src/build/arrival.js over src/shop/arrivalFog.js), not a second one: one fog per cluster of
+// products, capped, a plain short fade under reduced motion. The page is centred on the origin, so the
+// products nearest it are the ones dissolved first.
+const showcaseArrival = createBuildArrival({ parent: scene });
+// Driven by this file's own frame loop for as long as something is arriving (and not at all after), so a
+// page can never be left half-dissolved whatever view is mounted.
+let showcaseArrivalFrame = 0;
+function pumpShowcaseArrival() {
+  showcaseArrivalFrame = 0;
+  showcaseArrival.update();
+  if (showcaseArrival.arrivingCount() > 0) showcaseArrivalFrame = requestAnimationFrame(pumpShowcaseArrival);
+}
+// e2e-only: how many of the page's products are still dissolving in, and how many fogs stand over them.
+window.__sellerShowcaseArrival = () => ({ arriving: showcaseArrival.arrivingCount(), fogs: showcaseArrival.fogCount() });
+
 function disposeSellerShowcaseMeshes() {
+  showcaseArrival.dispose();
+  if (showcaseArrivalFrame) { cancelAnimationFrame(showcaseArrivalFrame); showcaseArrivalFrame = 0; }
+  // every fog goes and every original material is back before the meshes go
   for (const mesh of sellerShowcaseMeshes) {
     scene.remove(mesh);
     disposeObject(mesh);
@@ -102,12 +123,13 @@ export function sellerShowcaseMaxHalfDiagonalM() {
 // after setSellerShowcasePages (below).
 export async function loadSellerShowcasePage(pageIndex) {
   const myToken = ++sellerShowcaseLoadToken;
-  disposeSellerShowcaseMeshes();
+  // The pager answers the tap at once; the page itself waits (below).
   sellerShowcasePageIndex = pageIndex;
   updateSellerShowcasePagerUI();
 
   const templates = sellerShowcasePages[pageIndex] || [];
   if (templates.length === 0) {
+    disposeSellerShowcaseMeshes();
     // Nothing to show — leave the ground as whatever plain placeholder
     // square it already was rather than building a zero-size shape.
     sellerShowcasePageLoadedListener?.();
@@ -115,18 +137,9 @@ export async function loadSellerShowcasePage(pageIndex) {
   }
   const { groundWidth, groundDepth, placements } = layoutSellerShowcasePage(templates);
 
-  const oldGeometry = landlet.geometry;
-  const groundShape = new THREE.Shape([
-    new THREE.Vector2(-groundWidth / 2, -groundDepth / 2),
-    new THREE.Vector2(groundWidth / 2, -groundDepth / 2),
-    new THREE.Vector2(groundWidth / 2, groundDepth / 2),
-    new THREE.Vector2(-groundWidth / 2, groundDepth / 2),
-  ]);
-  landlet.geometry = new THREE.ShapeGeometry(groundShape);
-  normalizeGroundShapeUVs(landlet.geometry);
-  curveGroundGeometry(landlet.geometry);
-  oldGeometry.dispose();
-
+  // #4841: the old page stays standing, ground and products, until every model of the new page is built,
+  // so turning the page never shows an empty ground ("nothing that was built is ever left out"); the swap
+  // below is one step. Nothing of the old page is disposed before then.
   const meshes = await Promise.all(placements.map(({ template, x, y }) => createMeshForInstance({
     instanceId: `sell-showcase-${template.templateId}`,
     templateId: template.templateId,
@@ -162,11 +175,34 @@ export async function loadSellerShowcasePage(pageIndex) {
     return;
   }
 
+  // The swap: the old page's products and ground go, the new page's come in, in the same step.
+  disposeSellerShowcaseMeshes();
+  const oldGeometry = landlet.geometry;
+  const groundShape = new THREE.Shape([
+    new THREE.Vector2(-groundWidth / 2, -groundDepth / 2),
+    new THREE.Vector2(groundWidth / 2, -groundDepth / 2),
+    new THREE.Vector2(groundWidth / 2, groundDepth / 2),
+    new THREE.Vector2(-groundWidth / 2, groundDepth / 2),
+  ]);
+  landlet.geometry = new THREE.ShapeGeometry(groundShape);
+  normalizeGroundShapeUVs(landlet.geometry);
+  curveGroundGeometry(landlet.geometry);
+  oldGeometry.dispose();
   for (const mesh of meshes) {
     if (!mesh) continue;
     scene.add(mesh);
     sellerShowcaseMeshes.push(mesh);
   }
+  // The page's products arrive through fog; each one's size (half its declared diagonal) is what the cluster
+  // and its fog are measured from.
+  placements.forEach(({ template }, index) => {
+    const mesh = meshes[index];
+    if (!mesh) return;
+    const d = template.dimensions;
+    mesh.userData.lodRadiusM = Math.max(0.3, 0.5 * Math.hypot(d.width ?? 1, d.depth ?? 1, d.height ?? 1));
+  });
+  showcaseArrival.start(sellerShowcaseMeshes.filter(Boolean));
+  if (showcaseArrival.arrivingCount() > 0 && !showcaseArrivalFrame) showcaseArrivalFrame = requestAnimationFrame(pumpShowcaseArrival);
   sellerShowcasePageLoadedListener?.();
 }
 

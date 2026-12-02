@@ -7,16 +7,24 @@
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
-import { resolvePurchaseTarget, computePurchaseAmounts } from './purchase-creation.js';
-import { requiresShippingAddress } from './shipping-address.js';
+import { resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled } from './purchase-creation.js';
+import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
+import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
 
 const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 
-// Per-item shipping, in the buyer's zone. #4603 (a seller sets a cost for each zone, and an optional "each additional
-// item" amount) will read those here; until it exists nothing has a shipping cost, so every amount is zero and the
-// rule below runs on zeros. This is the one place that changes when it lands.
-export function shippingAmountsFor() {
-  return { firstCents: 0, additionalCents: null };
+// Per-item shipping, in the buyer's zone: the cost the seller stored for that zone (#4812; a product with none costs
+// nothing). Read only while the server switch is on and only when the buyer's destination country is known, so with the
+// switch off, or no country given, every amount is zero and the rule below runs on zeros exactly as before. The seller's
+// "each additional item" amount for the zone (#4603), when one is set, is read here too and nowhere else.
+export function shippingAmountsFor(template, destinationCountry = null, enabled = false, destinationPostalCode = null) {
+  // #4951: a digital good, avatar or animation is never sent anywhere, so it has no shipping even when a seller stored
+  // zone costs on it before ticking the digital disclaimer; checkout gives it no address, so the quote must not either.
+  const live = enabled && destinationCountry && requiresShippingAddress(template);
+  return {
+    firstCents: live ? shippingCostCentsOf(template, destinationCountry, destinationPostalCode) : 0,
+    additionalCents: live ? shippingAdditionalCostCentsOf(template, destinationCountry, destinationPostalCode) : null,
+  };
 }
 
 // The rule (#4604 design, section 5): for one seller, the buyer pays each item's per-item amount, except that every
@@ -25,18 +33,55 @@ export function shippingAmountsFor() {
 // changes the price. `lines` are { quantity, firstCents, additionalCents } for ONE seller; a quantity of 3 is three
 // items. Nothing is netted across sellers: the caller groups by seller first.
 export function combinedShippingCents(lines) {
-  const items = lines.filter((l) => l.quantity > 0);
-  if (!items.length) return 0;
+  return shippingSharesCents(lines).reduce((sum, cents) => sum + cents, 0);
+}
+
+// #4951: the same rule split per line, so a basket's lines add up to the seller's one amount: the line with the
+// largest per-item amount carries the first item (its first amount, then its own additional items), every other line
+// carries its additional amount for each of its items. The quote and the checkout both read this one function, so what
+// is shown and what is charged cannot differ. Returns one amount per input line, in the same order (0 for a line with
+// no items). Like the rule above, for ONE seller.
+export function shippingSharesCents(lines) {
+  const shares = lines.map(() => 0);
+  const indexes = lines.map((l, i) => (l.quantity > 0 ? i : -1)).filter((i) => i >= 0);
+  if (!indexes.length) return shares;
   const additionalOf = (l) => (Number.isInteger(l.additionalCents) ? l.additionalCents : l.firstCents);
-  // The line whose per-item amount is largest supplies the first item; ties go to the cheaper additional amount so
-  // the result does not depend on the order of `lines` either.
-  let lead = items[0];
-  for (const l of items) {
-    if (l.firstCents > lead.firstCents || (l.firstCents === lead.firstCents && additionalOf(l) < additionalOf(lead))) lead = l;
+  // The line whose per-item amount is largest supplies the first item; ties go to the cheaper additional amount, and a
+  // full tie (two products with the same amounts) to the smaller `key` (the placed item's id, #4982), so the result
+  // never depends on the order the lines were added to the basket: the same two items always split the same way, and
+  // so refund the same figures, whichever went in first. A line with no `key` keeps the first-line-wins result.
+  const keyOf = (l) => (typeof l.key === 'string' ? l.key : null);
+  const beats = (l, cur) => {
+    if (l.firstCents !== cur.firstCents) return l.firstCents > cur.firstCents;
+    if (additionalOf(l) !== additionalOf(cur)) return additionalOf(l) < additionalOf(cur);
+    return keyOf(l) !== null && keyOf(cur) !== null && keyOf(l) < keyOf(cur);
+  };
+  let lead = indexes[0];
+  for (const i of indexes) if (beats(lines[i], lines[lead])) lead = i;
+  for (const i of indexes) {
+    const l = lines[i];
+    shares[i] = i === lead ? l.firstCents + additionalOf(l) * (l.quantity - 1) : additionalOf(l) * l.quantity;
   }
-  let total = lead.firstCents;
-  for (const l of items) total += additionalOf(l) * (l === lead ? l.quantity - 1 : l.quantity);
-  return total;
+  return shares;
+}
+
+// #4951: the shipping each line of a basket is charged, from the per-line inputs of `shippingAmountsFor`
+// (`{ sellerId, quantity, firstCents, additionalCents }`): grouped by seller (nothing is netted across sellers), then split
+// by `shippingSharesCents`. One amount per input line, in order. The checkout calls this for the lines it charges and the
+// quote calls it for the lines it shows, so the two are the same figure by construction.
+export function basketShippingShares(lines) {
+  const shares = lines.map(() => 0);
+  const bySeller = new Map();
+  lines.forEach((l, i) => {
+    const key = l.sellerId ?? '';
+    if (!bySeller.has(key)) bySeller.set(key, []);
+    bySeller.get(key).push(i);
+  });
+  for (const indexes of bySeller.values()) {
+    const part = shippingSharesCents(indexes.map((i) => lines[i]));
+    indexes.forEach((i, n) => { shares[i] = part[n]; });
+  }
+  return shares;
 }
 
 // What a refusal from the shared purchase checks means for one line of a basket.
@@ -54,53 +99,71 @@ function statusFor(error) {
 
 // Prices the signed-in person's own basket. `expectedUnitPriceCents` maps instanceId to the unit price the person last
 // saw; a line whose live price differs is "price_changed" with the new price, like Buy's own check (#4456).
-export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map()) {
+export async function priceBasket(env, user, lines, expectedUnitPriceCents = new Map(), destinationCountry = null, destinationPostalCode = null, report = null) {
   const db = env.DB;
-  const priced = [];
+  const shippingOn = shippingCostsEnabled(env);
+  // First every line is judged on its own (the shared function), then shipping is split across each seller's lines
+  // (#4951), then each line is priced with its share, so the lines add up to the seller's one amount and the commission
+  // is on the full amount charged, shipping included, exactly as the checkout takes it.
+  const resolved = [];
   for (const line of lines) {
     const base = { instanceId: line.instance_id, quantity: line.quantity };
     try {
       const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, line.instance_id);
-      const amounts = computePurchaseAmounts(template, { quantity: line.quantity }, null);
       const expected = expectedUnitPriceCents.get(line.instance_id);
-      const common = {
-        ...base,
-        productName: template.name,
-        sellerId: template.seller_id ?? null,
-        unitPriceCents: template.price_cents,
-        lineTotalCents: amounts.totalCents,
-        commissionCents: amounts.commissionCents,
-        paysWithCard,
-        requiresShippingAddress: requiresShippingAddress(template),
-      };
-      if (Number.isInteger(expected) && expected !== template.price_cents) {
-        priced.push({ ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: expected, shipping: shippingAmountsFor(template) });
-      } else {
-        priced.push({ ...common, status: 'ok', shipping: shippingAmountsFor(template) });
-      }
+      const changed = Number.isInteger(expected) && expected !== template.price_cents;
+      resolved.push({ base, template, paysWithCard, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
-      priced.push({ ...base, status: statusFor(error), code: error.code, message: error.message });
+      resolved.push({ base, error });
     }
   }
+  // #4970: `report`, when given, is told whether a shipped line is not sent to the destination (its seller's list leaves that country
+  // out), so the caller can say the figures are not final: the checkout refuses such a line, and a figure of 0 shipping for it is not a price.
+  if (report) report.cannotShipThere = !!destinationCountry && resolved.some((r) => !r.error && requiresShippingAddress(r.template) && !shipsToCountryOf(r.template, destinationCountry));
+  // A line that can be bought shares its seller's amount with that seller's other buyable lines; one that cannot is
+  // priced on its own for display (it counts toward no total).
+  const buyable = resolved.filter((r) => !r.error && !r.changed);
+  const buyableShares = basketShippingShares(buyable.map((r) => ({ sellerId: r.template.seller_id ?? null, key: r.base.instanceId, quantity: r.base.quantity, ...r.shipping })));
+  buyable.forEach((r, i) => { r.shippingCents = buyableShares[i]; });
+  for (const r of resolved) {
+    if (!r.error && r.changed) r.shippingCents = shippingSharesCents([{ quantity: r.base.quantity, ...r.shipping }])[0];
+  }
+  const priced = resolved.map((r) => {
+    if (r.error) return { ...r.base, status: statusFor(r.error), code: r.error.code, message: r.error.message, shipping: null };
+    const amounts = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents, enabled: shippingOn });
+    const common = {
+      ...r.base,
+      productName: r.template.name,
+      sellerId: r.template.seller_id ?? null,
+      unitPriceCents: r.template.price_cents,
+      lineTotalCents: amounts.totalCents - amounts.shippingCents, // the goods; the shipping is the seller's `shippingCents` below
+      commissionCents: amounts.commissionCents, // #4603: on the full amount charged, shipping included, as the purchase takes it
+      paysWithCard: r.paysWithCard,
+      requiresShippingAddress: requiresShippingAddress(r.template),
+    };
+    return r.changed
+      ? { ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: r.expected, shippingCentsOfLine: r.shippingCents }
+      : { ...common, status: 'ok', shippingCentsOfLine: r.shippingCents };
+  });
 
   // Only lines that can be bought count toward the totals; a line that cannot is still listed, with its status.
   const bySeller = new Map();
   for (const line of priced) {
     if (line.status !== 'ok') continue;
     const key = line.sellerId ?? '';
-    if (!bySeller.has(key)) bySeller.set(key, { sellerId: line.sellerId, goodsCents: 0, commissionCents: 0, lineCount: 0, shippingInputs: [] });
+    if (!bySeller.has(key)) bySeller.set(key, { sellerId: line.sellerId, goodsCents: 0, commissionCents: 0, lineCount: 0, shippingCents: 0 });
     const group = bySeller.get(key);
     group.goodsCents += line.lineTotalCents;
     group.commissionCents += line.commissionCents;
     group.lineCount += 1;
-    group.shippingInputs.push({ quantity: line.quantity, firstCents: line.shipping.firstCents, additionalCents: line.shipping.additionalCents });
+    group.shippingCents += line.shippingCentsOfLine;
   }
-  const sellers = [...bySeller.values()].map(({ shippingInputs, ...group }) => ({ ...group, shippingCents: combinedShippingCents(shippingInputs) }));
+  const sellers = [...bySeller.values()];
   const goodsCents = sellers.reduce((sum, s) => sum + s.goodsCents, 0);
   const shippingCents = sellers.reduce((sum, s) => sum + s.shippingCents, 0);
   return {
-    lines: priced.map(({ shipping, ...line }) => line),
+    lines: priced.map(({ shipping, shippingCentsOfLine, ...line }) => line),
     sellers,
     totals: { goodsCents, shippingCents, totalCents: goodsCents + shippingCents },
     // Every line can be bought and there is something to buy; paying (#4614) refuses anything less.
@@ -108,7 +171,15 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   };
 }
 
-// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...]
+// GET /api/basket/quote[?expected=<instanceId>:<unitPriceCents>&...][&country=US[&zip=97201]][&priceForMe=1]  (#4812: the destination country, for shipping; #4603: the ZIP, for regional amounts)
+//
+// #4970: with `?priceForMe=1` (the Basket leaf) and shipping costs switched on, the quote is priced for the signed-in buyer's own
+// saved address, the one the address step starts on (the same choice as the product card's price, #4958), so Total and Pay are the one
+// price, shipping included, that the payment sheet and the order carry. It also says `shippingIncluded` (shipping is in the figures) or
+// `needsDestination` (something in the basket is shipped and there is no usable destination: the buyer has no saved address, or a shipped
+// line is not sent to the one the address step starts on, which the checkout would refuse; the figures are then not a final amount).
+// Only those two booleans come back, never the address. With the switch off, or without `priceForMe`, the
+// answer is exactly what it was before.
 export async function handleBasketQuote(request, env) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
@@ -122,5 +193,20 @@ export async function handleBasketQuote(request, env) {
   const { results } = await db.prepare(
     'SELECT instance_id, quantity FROM basket_lines WHERE user_id = ? ORDER BY added_at ASC, instance_id',
   ).bind(user.user_id).all();
-  return json(await priceBasket(env, user, results, expected));
+  const country = (new URL(request.url).searchParams.get('country') || '').trim().toUpperCase();
+  // #4603 (slice 4): the ZIP, for a seller's regional amounts inside the United States (ignored for anywhere else).
+  const zip = (new URL(request.url).searchParams.get('zip') || '').trim().slice(0, 20);
+  let destinationCountry = /^[A-Z]{2}$/.test(country) ? country : null;
+  let destinationZip = zip || null;
+  const priceForMe = new URL(request.url).searchParams.get('priceForMe') === '1' && shippingCostsEnabled(env);
+  if (priceForMe && !destinationCountry) {
+    // No country filter: the address step of a basket starts on the default address, else the first saved one (shared choice).
+    const where = await startingAddressPriceFieldsFor(db, user.user_id, null);
+    if (where) { destinationCountry = where.country; destinationZip = where.postalCode; }
+  }
+  const report = {};
+  const quote = await priceBasket(env, user, results, expected, destinationCountry, destinationZip, report);
+  if (!priceForMe) return json(quote);
+  const shipped = quote.lines.some((line) => line.status === 'ok' && line.requiresShippingAddress);
+  return json({ ...quote, shippingIncluded: quote.totals.shippingCents > 0, needsDestination: (shipped && !destinationCountry) || report.cannotShipThere === true });
 }

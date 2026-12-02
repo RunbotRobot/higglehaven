@@ -9,8 +9,11 @@ further `PATCH`/`PUT`/`DELETE`, and cannot be purchased (`400`, "This product
 is no longer for sale"); `GET /api/catalog/:templateId` still returns it so
 owners' lookups keep working. A template nobody owns is hard-deleted as
 before. The placed-instance, saved-layout, version-history, backup-chain and
-archived-version `409`s above apply either way. `DELETE /api/catalog/batch`
-does the same per id.
+archived-version `409`s above apply only to a template that would really be
+deleted (#4887): a template that anyone owns or has bought is delisted even
+while it is still placed on a builder's lándlet or held by a snapshot, since
+delisting changes no row that anything points at (the placement stays, and the
+builder sees it as a ghost). `DELETE /api/catalog/batch` does the same per id.
 
 # higglehaven backend API
 
@@ -682,7 +685,12 @@ own connected Stripe account (if any) is snapshotted into
 `retained_stripe_accounts` exactly as the builder/seller DELETE endpoints
 already do, never touched directly.
 
-On success: the `email` and `username` are rewritten to a placeholder
+A `409` for unpaid sales says what releases the money, with the hold length from the server (#4835): cash out what is available in
+Payouts first; money still held is released once the buyer confirms delivery, or `holdDays` (7) after the order is marked shipped.
+
+On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
+are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
+The `email` and `username` are rewritten to a placeholder
 unique to that account (`deleted-<last 8 chars of userId>@deleted.invalid`
 / `deleted-<same suffix>`) — freed rather than retained, so the real
 address/handle are available again for a brand-new signup immediately,
@@ -952,6 +960,31 @@ on the response path, so a real account's request returns in comparable
 time to a nonexistent one instead of paying a real Resend API round-trip
 first.
 
+### `POST /api/auth/undo-email-change`
+
+**New in #4866.** The "this was not me" link in the notice sent to the address an account had until now.
+
+```json
+{ "token": "..." }
+```
+
+No session is needed (the token is the proof); the page asks in an in-app dialog first and then posts, so a mail scanner
+opening the link does nothing. `change-email` writes one `email_change_undos` row (migration 0261, only the sha256 of the
+token) and puts the link, good once for 72 hours (`UNDO_WINDOW_MS`), in that notice; none for a fleet account. On success
+(`200 { undone: true }`): the previous address is the account's again with `email_verified_at` set (the link came from that
+mailbox), the password becomes one nobody holds (the account is reachable only through the reset link below), every session
+and every pending verification or reset token for the account is deleted, every other live undo row is marked used, a normal
+reset link is emailed to the restored address, and the address that was removed is told in one sentence that the change was
+undone (best-effort, never undoing anything; no new undo row, so an undo is not undone). `400` ("This link has already been used
+or has expired.", code `undo_link_invalid`) for an unknown, used or expired token. `409` (code `undo_address_taken`, the link is
+given back) when the previous address was registered by another account inside the window; nothing changes. Rate-limited per
+IP (20 per window). In local development, with no mail provider, `change-email` hands the link back as `devUndoUrl` (as
+`devVerifyUrl`) so the flow can be walked. `worker/email-change-undo.test.js` and `e2e/email-undo-link.test.mjs` own the contract.
+
+**`POST /api/auth/change-email` while a link is live:** `409` (with `retryAfterSeconds`, no code: the message itself states the hours left) with "You changed
+your email recently, so it can't be changed again for about N more hours. That keeps a change you didn't make from being hidden
+under another one." The address changes freely again once the link is used or its 72 hours pass.
+
 ### `POST /api/auth/reset-password`
 
 ```json
@@ -965,7 +998,9 @@ verification's 24 hours, since a leaked reset link is higher-stakes).
 updates the password, clears any lockout, marks the token consumed, and —
 deliberately — deletes every existing session for that account, signing
 out every device. If the reset was prompted by a compromised password, an
-attacker riding an existing session loses it too. `429` after 20 attempts
+attacker riding an existing session loses it too. #4866: a notice then goes to the account's email saying the
+password was reset and every device was signed out (best-effort, never undoes the reset; none for a fleet account),
+the same notice `change-password` already sends. `429` after 20 attempts
 from the same IP within 15 minutes (#1323), the same resource-exhaustion
 guard as `verify-email` above.
 
@@ -994,7 +1029,22 @@ preserve). Here the caller just re-typed their current password a moment
 ago, so signing them out of their own in-progress action would be pure
 friction, not a real security improvement — the actual risk being closed
 (an old password still working on some other device/session) is the same
-either way. Returns `{ "changed": true }`.
+either way. #4830 follow-up: a notice goes to the account's email saying the password was changed and the other devices were signed out
+(best-effort: a failed send never undoes the change; never for a fleet account). Returns `{ "changed": true }`.
+
+### `POST /api/auth/sign-out-other-devices`
+
+```json
+{ "password": "correct horse battery staple" }
+```
+
+#4830: ends every *other* session of the account and keeps the one making the request, without changing the password (a lost
+phone, a borrowed laptop; `change-password` above did this as a side effect and was the only way). Session-gated (`401`
+without one), and requires re-entering the current password (`401 "Incorrect password"` on a mismatch, nothing changed), the
+same bar as `change-password`. Rate-limited per account (5 attempts per 15 minutes). A fleet account is refused (`403`): up
+to twelve sessions share one, and ending their sessions from underneath them is exactly what its "never change that
+account's password" rule guards against. Returns `{ "signedOut": <how many other sessions were ended> }`; `0` when there was
+no other session.
 
 ### `POST /api/auth/resend-verification`
 
@@ -1019,6 +1069,11 @@ verification email goes to the new address; the answer is
 `{ "user", "verificationEmailSent", "devVerifyUrl"? }`, the same shape
 signup and `resend-verification` use. Rate-limited per account (5 attempts
 per 15 minutes, the `change-password` bucket shape).
+
+#4830 follow-up: the address the account had until now also gets a notice that the email was changed (the new one named with
+the middle of its name hidden, `j***@example.org`), so a change the owner did not make is seen by the owner. Best-effort: a
+failed send never undoes the change; never for a fleet account. The other sessions stay signed in (see
+`sign-out-other-devices` and `change-password`).
 
 ### `POST /api/auth/card-refusal`
 
@@ -1310,6 +1365,13 @@ notice). A pre-#1092 free-text builder with no linked `user_id` has no
 builder row to notify and is silently skipped — the same existing
 FK-swallow `fireNotification` already relies on elsewhere.
 
+**Buyers with an open order (#4823).** Each buyer with a paid, unshipped, unrefunded, physical order from the suspended
+seller gets one notice (one per buyer, however many orders): `The seller of "<product>" cannot ship it right now. We will
+tell you what happens next.` for one order, `The seller cannot ship <n> of your orders right now. ...` for several. It
+gives no reason and never says suspended. `POST /api/auth/unsuspend-account` sends the same buyers (orders still open)
+`The seller of "<product>" can ship it again.` Digital goods, shipped and refunded orders get nothing. What happens to
+the money is not decided here (refunds of open orders are #4823's second slice).
+
 An optional `"removeContent": true` in the request body (#2032) also
 removes every sign post and calendar event the suspended user themselves
 authored, across every landlet/instance — not just the one, if any, the
@@ -1444,7 +1506,7 @@ cannot be deleted, or `null`. The POST takes `{ userId, confirmUsername, include
 `cascadeDeleteAccount` a person's own deletion runs, and answers `{ accountDeleted: true, userId }`.
 Refused with `409` and a reason: the caller's own account, any admin, an already deleted account, an
 account that still owns a lándlet, a fleet account or assistant unless `includeFleet` is `true`, and
-money still owed (the cascade's own guards). `400` when `confirmUsername` is not the exact username.
+money still owed (the cascade's own guards, worded for the admin: "Cannot delete this account while …", #4847, where the person's own deletion says "your account"). `400` when `confirmUsername` is not the exact username.
 Recorded in the admin action log as `delete_account` (username, email, kind and the counts) after it succeeds.
 
 ### `POST /api/auth/admin-rename-account` (#4407)
@@ -1577,6 +1639,13 @@ original suspending admin and the suspension itself, so the audit trail
 stays complete even though the final step wasn't a person's direct action.
 A suspension lifted before its grace period passes is never escalated,
 regardless of how long it's been lifted.
+A seller with a real-money sale whose money is not yet released cannot be
+deleted, so the closure is held back and re-armed (#4927): the first time
+for a suspension it writes one `admin_action_log` row
+(`action_type: "suspension_closure_held"`, `adminUserId: null`, naming the
+suspension and what unblocks it: Refund open orders, or the buyer
+confirming delivery), not one per cron run and not an error log line. The
+closure runs on a later cron once the money is gone.
 
 ## Builders
 
@@ -2650,7 +2719,8 @@ is actually allowed to request payout of it, since a Custom account
 doesn't get Stripe's own automatic payout scheduling.
 
 Hold policy (owner-confirmed): a digital good (`metadata.digitalGoodDisclaimer`
-set) pays out instantly, no hold at all — it's delivered the moment it's
+set, or a product in the `avatar` or `animation` category: one rule,
+`isDigitalGoodTemplate`, #4739, also the rule for not asking an address) pays out instantly, no hold at all — it's delivered the moment it's
 bought, so there's no chargeback window where non-delivery is plausible. A
 physical good holds until whichever comes first: the buyer confirms
 delivery (see "Purchase delivery confirmation" below), or 7 days after the
@@ -2681,12 +2751,14 @@ plus the payout-specific ones:
   "updatedAt": "2026-01-01T00:00:00.000Z",
   "availableCents": 4900,
   "heldCents": 9800,
+  "holdDays": 7,
   "nextEligibleAt": "2026-01-08T00:00:00.000Z"
 }
 ```
 
 `availableCents` is what a `POST` here would currently try to cash out;
-`heldCents` is everything else still on hold. `nextEligibleAt` is the
+`heldCents` is everything else still on hold, and `holdDays` is how long after shipping a physical sale is held when
+the buyer does not confirm delivery sooner (the Payouts leaf says so beside the held amount). `nextEligibleAt` is the
 earliest a currently-held, already-shipped purchase becomes eligible via
 the 7-day fallback (`null` if nothing held has shipped yet, or nothing is
 held at all) — informational only, since a buyer confirming delivery
@@ -2772,6 +2844,18 @@ function, so it refuses with the same status and code, and answers:
 `paysWithCard` is true exactly when the purchase would create a PaymentIntent.
 It creates nothing, charges nothing and never calls Stripe. Rate-limited
 separately from the purchase itself.
+
+**`?priceForMe=1` (#4958, the product card's price).** Asked this way the answer also carries `"shippingIncluded": { "totalCents": 2500 }`
+when, and only when, the buy would be a card payment (`paysWithCard`; the no-card purchase records the goods price alone), `SHIPPING_COSTS_ENABLED`
+is on, the product is shipped (not a digital good), the signed-in buyer has a saved address the product is sent to, and that destination has a
+cost. The address is the one the Buy form starts on, from one shared choice (`shared/saved-address-choice.js`): the default if the product is
+sent to its country, otherwise the first saved address it is sent to (default first, then oldest first). `totalCents` is
+`computePurchaseAmounts(...).chargeCents` for that address's country and postal code, the same function the card checkout charges with, so
+the card, the payment sheet and the order carry one figure for the same address; the sheet's own price is for the address the buyer sends at
+Buy, which is that starting one unless they pick another. Anything else (the switch off, a no-card buy, no saved address that fits, a digital
+good, a country with no cost) leaves `shippingIncluded` out and the card shows the goods price. The answer never carries the address or any
+field of it. It has its own rate limit (`purchase-price`, 120 per window; Buy's own quote keeps its 30), so looking at products does not use up
+the allowance of Buy's own quote.
 
 `POST /api/instances/:id/purchase` also takes an optional integer `expectedUnitPriceCents` (#4456): the price the
 shopper saw. If the template's live `price_cents` is different, the purchase is refused with `409`, code
@@ -3303,12 +3387,13 @@ fresh `modelMidUrl`/`modelFarUrl` clears whichever it omits, so a reduction of
 the old file never keeps standing in for the new one at a distance.
 
 `clipRoles` (#3312, part of #3301) is the seller's own choice of which clip
-of an avatar model plays as idle, walk and fly, for a model whose clip names
+of an avatar model plays as idle, walk, fly and (#4960, optional) engaged, the
+pose other people see while its person holds a product's card open, for a model whose clip names
 cannot say (a Mixamo export names every clip `mixamo.com`). On create,
-`PUT`/`PATCH` it is `{ "idle": <clip name|null>, "walk": ..., "fly": ... }`
-(any subset of those three keys; each value a clip name of 1 to 200
+`PUT`/`PATCH` it is `{ "idle": <clip name|null>, "walk": ..., "fly": ..., "engaged": ... }`
+(any subset of those four keys; each value a clip name of 1 to 200
 characters or `null`; one clip cannot be given to two roles; anything else is
-a `400`) and is returned normalised, with all three keys, as `clipRoles`; it
+a `400`) and is returned normalised, with all four keys, as `clipRoles`; it
 is `null` when nobody chose, in which case clients keep matching clips by
 name. A stored value is authoritative: a role set to `null` plays nothing. It
 is only accepted for a product in the `avatar` category (`400` otherwise).
@@ -5590,6 +5675,12 @@ such as moderation and admin ones). `GET /api/notifications` returns it as `kind
 - A product sale or its refund (see "Simulated purchases" below): the
   builder hosting the sold instance is notified of the commission earned,
   or clawed back on refund.
+- A physical order waiting to ship (#4980): when one is bought, the seller's builder gets one notice, kind `orders` (a tap
+  opens Orders): `"<product>" (<n>x) was bought and is ready to ship. Open Orders to see where it goes.` The name is the
+  order's own recorded name; it carries no amount and no address (the address is read in Orders only). It is sent after the
+  purchase has committed and never affects it, once per order line (a retried or repeated finalize sends nothing new), and
+  not for a digital good, an avatar or an animation. When the seller is also the hosting builder they get only the sale
+  notice above, which also opens Orders. A basket across several sellers tells each seller, one notice per line.
 - Land cap and refunds (#836): a full refund or chargeback also removes the
   sale's `higgles_earnings_events` rows (linked by `purchase_id`, migration
   0189), so a refunded sale no longer counts toward the trailing-window
@@ -5995,7 +6086,8 @@ client loaded it) returns an empty thread, not an error.
 
 Requires an ID-verified session. Returns `{ "count": N }`, the number of
 the caller's own received messages with `readAt` still `null` — the
-badge count behind `#dm-badge` (#1661).
+badge count behind `#dm-badge` (#1661). A message whose sender's account was deleted is not counted
+(#4836): it stays in the history but its thread can no longer be opened, so it could never be read to clear the badge.
 
 ### `POST /api/direct-messages`
 
@@ -6176,6 +6268,16 @@ nothing can pay for ("a control is not drawn for a person it can only refuse"). 
 The variable is the plain `vars` entry in `wrangler.jsonc` (#4666 step 3), so it is read there and switched off by reverting it; the test suite starts with it off (`vitest.config.js`). Flipping the variable is the whole release of the basket's buttons; until then the routes above still answer, they are
 just not reached from the app.
 
+### `GET /api/shipping-config` (#4603, slice 5)
+
+Public, no session: `{ "costsEnabled": true|false }`, true only when `SHIPPING_COSTS_ENABLED` is the string `true`, the same
+switch the card purchase and the basket read before they add a stored shipping cost. The client reads it once per page and
+draws a seller's shipping-cost fields (a cost and an each-additional amount per zone, and the opt-in regional amounts under the
+United States row) only while it is true, so a seller is never offered a field nothing will charge ("a control is not drawn
+for a person it can only refuse"); until the answer is in, or when it cannot be read, nothing is drawn. It replaces the
+`?shipcost=included` address the fields were tried behind. A seller's stored costs are kept whatever it says. Turning the
+variable on is the owner's own yes: it is the plain `vars` entry in `wrangler.jsonc`, switched off by reverting it, and the test suite starts with it off (`vitest.config.js`).
+
 ### `GET /api/basket/quote` (#4613)
 
 What paying the basket would do, without doing it: nothing is created and no card is touched. Needs a verified session
@@ -6203,10 +6305,25 @@ Totals, `sellers` and commission cover only the `ok` lines; `payable` is true wh
 `ok`. Commission is the single purchase's own math (`computePurchaseAmounts`), per line, so a basket is the sum of the
 purchases it replaces.
 
+`?priceForMe=1` (#4970, part of #4603; the Basket leaf asks this way, and only while shipping costs are switched on): with
+`SHIPPING_COSTS_ENABLED` on, the quote is priced for the signed-in buyer's own saved address, the one the address step of a
+basket starts on (the default, else the first saved one: the same shared choice as the product card's price, #4958), so
+`totals.totalCents` is the one price, shipping included, that the payment sheet and the order carry for that address (the
+same `basketShippingShares` and `computePurchaseAmounts` the checkout runs). The answer adds two booleans: `shippingIncluded`
+(shipping is part of the figures) and `needsDestination` (something in the basket is shipped and there is no usable
+destination: the buyer has no saved address, or a shipped line is not sent to the one the address step starts on, which the
+checkout would refuse; the figures are then not a final amount, and the leaf draws no Total and Pay names no amount).
+It never carries the address or any field of it, and only the signed-in buyer's own addresses are read. A `country=` in
+the query (the older way to ask for a destination) still wins over the saved address. With the switch off, or without
+`priceForMe`, the answer is exactly what it was and carries neither boolean.
+
 **Shipping** is per seller, never netted across sellers: each item pays its per-item amount, except that every item after
 the first pays its "each additional item" amount when the seller set one; the first item is the one with the largest
 per-item amount, so the order things were added never changes the price (`combinedShippingCents`, with the three worked
-examples of #4604's design as tests). Until a seller can set a cost per zone (#4603) every amount is zero, so
+examples of #4604's design as tests). Each line carries its own share of its seller's one amount (`shippingSharesCents`),
+so a refund of one line returns what that line was charged; when two lines tie exactly (the same per-item and additional
+amounts), the placed item with the smaller id carries the first-item amount, so the split never depends on which was added
+to the basket first (#4982). Until a seller can set a cost per zone (#4603) every amount is zero, so
 `shippingCents` is `0` today.
 
 ### `POST /api/basket/checkout` (#4614)
@@ -6221,6 +6338,14 @@ as the basket quote; if any line cannot be bought, or one cannot be paid by card
 (`transfer_group` = the order id; its metadata is only `basketOrderId` and the address) and the answer is
 `{ requiresPayment, basketOrderId, totalCents, clientSecret, paymentIntentId, publishableKey }`.
 
+**A repeat is handed the same payment (#4789).** If this person already has a `pending` order, started in the last 15
+minutes, for exactly the same lines (same products, quantities and line totals, in order) and the same address, and its
+PaymentIntent is still payable at Stripe (`requires_payment_method`, `requires_confirmation` or `requires_action`, for the
+same amount), the answer is that order's own fields (same `basketOrderId`, `paymentIntentId` and `clientSecret`) and no
+second order or PaymentIntent is made. A double tap, or a retry after a response that never arrived, therefore cannot leave
+two payments the person could confirm. Any trouble finding or reading the earlier payment starts a new one, as before.
+Two requests that arrive at the same instant, before the first has its PaymentIntent, can still make two orders.
+
 Finalize is the existing `POST /api/purchases/finalize` and the `payment_intent.succeeded` webhook (both reach
 `finalizeSucceededPaymentIntent`, which branches on `metadata.basketOrderId`). It records each line as an ordinary
 purchase (`purchases.basket_order_id`, `basket_line_no`), once per line however often it runs, then makes one Stripe
@@ -6230,6 +6355,8 @@ throws so the webhook is redelivered. The call that marks the order `paid` (once
 the buyer one receipt email, a part per seller and the total, best effort: a mail failure never fails the payment (#4617).
 `GET /api/purchases/mine` carries `basketOrderId` on each line of a basket order (null otherwise), so My purchases shows
 the lines as one order.
+
+`GET /api/purchases/mine` also carries `sellerCannotShip` on each order (#4823): true for a paid, unshipped, unrefunded, physical order whose seller has an unlifted suspension, so My purchases can say "The seller cannot ship it right now" in plain words (no reason, never the word suspended); it clears by itself when the suspension is lifted.
 
 Refunds and disputes (#4616) work per line. `POST /api/purchases/:id/refund` on a basket line refunds the buyer's 99% from
 the shared payment and pulls that line's seller part (price minus commission) back out of the order's Transfer; the
@@ -6775,6 +6902,7 @@ returned by `GET /api/presence`.
   "heading": 1.57,
   "flying": false,
   "afk": false,
+  "engaged": false,
   "updatedAt": "2026-10-01T00:00:00.000Z"
 }
 ```
@@ -6885,8 +7013,12 @@ Request body:
   person has stepped away (#4441: no label is drawn for it any more; it is the state behind the idle pose). It rides every nearby row so the
   other avatar can idle too; where someone is looking is not carried. The
   client reports a change of it at once (a person standing still sends nothing else).
+- `engaged` is optional (#4390), defaults to `false`, same literal-`true` rule: whether the person has had a
+  product's card open for a few seconds. One bit: **which product is never sent, stored or returned**, so an
+  onlooker learns only that they are looking at something. It rides every nearby row and is drawn as a pose
+  on the other avatar (a lean and a bowed head), never a label.
 
-Response: `{ "presence": { "landletId", "x", "y", "z", "heading", "flying", "afk",
+Response: `{ "presence": { "landletId", "x", "y", "z", "heading", "flying", "afk", "engaged",
 "updatedAt" } }` — the row as stored, after the upsert.
 
 Rate-limited server-side (`presence-report:<userId>`, 1500 per the
@@ -7061,6 +7193,21 @@ again:
 `name` in the body gets the same prohibited-content check as `POST` (a
 request that omits `name` is not re-checked).
 
+### `POST /api/bundles/:bundleId/reports`
+
+**New in #4769.** A reader's report of another builder's shared bundle, by its name (the one piece of free text a
+saved bundle shows the community): the conduct-report shape sign-posts, nearby chat, voice and direct messages
+already have (`bundle_reports`, migration 0257, `kind: "bundle-report"`). Body `{ "reason"?: string }` (at most
+280 characters). Requires a verified session (`401` with none); `404` if the bundle does not exist or is not
+shared and the caller is not its author (a bundle a reader cannot see does not exist for them); `400` for the
+caller's own bundle, for a bundle whose author is not on record, or a reason over 280 characters.
+Rate-limited per reporting account (20 per window). It files one row and one Control Room card per reporter and
+reported author (`fileConductReport` in `worker/lib/social.js`): the card's note names the bundle and quotes its
+name as it read when reported, a repeat from the same reporter appends a dated line naming the other bundle and
+re-queues a done card, and the author is told nothing. A report alone hides or removes nothing (whether a
+weighted threshold should ever hide a bundle is undecided); removing a bundle stays the admin route below.
+Answers `201 { reportId }`. `worker/bundle-report.test.js` owns the contract.
+
 ### `DELETE /api/bundles/:bundleId`
 
 Requires a session logged in as the bundle's own builder (`403`
@@ -7096,7 +7243,7 @@ has shared one. Tapping a tile arms placement with
 same pending-placement shape a Paste uses, so `handlePlacementClick`'s
 existing clipboard-placement path needs no changes to place a bundle.
 
-A tile only shows its rename (✎), share-toggle (⇧/⇩), and delete (×)
+A tile only shows its rename (✎), share-toggle (a pill that says "Share" or "Stop sharing", #4935), and delete (×)
 buttons when `bundle.builderId` matches the active builder — the one place
 the frontend actually enforces the ownership the backend doesn't (see this
 section's own opening paragraph). All three use separate CSS classes
@@ -7232,6 +7379,29 @@ Rate-limited per reporting account. It files one row and one Control Room card p
 reported, a repeat from the same reporter appends a dated line naming the other post and re-queues a done card,
 and the author is told nothing. A report alone hides or removes nothing; removing a post stays the moderation
 route below. Answers `201 { reportId }`. `worker/sign-post-report.test.js` owns the contract.
+
+### `POST /api/catalog/:templateId/reviews/:reviewId/reports`
+
+**New in #4767.** A reader's report of a product review, the same conduct-report shape sign-posts, nearby chat, voice
+and direct messages have (`product_review_reports`, migration 0255, `kind: "product-review-report"`). Body
+`{ "reason"?: string }` (at most 280 characters). Requires a verified session; `404` if the review does not exist on
+that product; `400` for the author's own review, a review with no author on record, or a reason over 280 characters.
+Rate-limited per reporting account. One row and one Control Room card per reporter and reported author
+(`fileConductReport`): the card's note names the review and quotes it as it read when reported, a repeat appends a
+dated line, and the author is told nothing. A report alone hides or removes nothing; removal stays the moderation
+route in "Product reviews". Answers `201 { reportId }`. `worker/product-review-report.test.js` owns the contract.
+
+### `POST /api/instances/:instanceId/events/:eventId/reports`
+
+**New in #4768.** A reader's report of a community calendar event, the same conduct-report shape as the sign-post
+report above (`calendar_event_reports`, migration 0256, `kind: "calendar-event-report"`). Body `{ "reason"?: string }`
+(at most 280 characters). Requires a verified session (`401` with none); `404` if the event does not exist on that
+instance; `400` for the organiser's own event, for an event with no organiser on record, or a reason over 280
+characters. Rate-limited per reporting account. It files one row and one Control Room card per reporter and reported
+organiser (`fileConductReport` in `worker/lib/social.js`): the card's note names the event and quotes it as it read
+when reported, a repeat from the same reporter appends a dated line naming the other event and re-queues a done card,
+and the organiser is told nothing. A report alone hides or removes nothing. Answers `201 { reportId }`.
+`worker/calendar-event-report.test.js` owns the contract.
 
 ### `DELETE /api/instances/:instanceId/posts/:postId`
 
@@ -8284,6 +8454,12 @@ and resolves every due auction first (see "Deliberate scope boundary"
 above), so an expired-but-not-yet-resolved auction never appears in an
 `active` listing.
 
+**`youLead` (#4897).** For a signed-in caller each auction in the list also carries
+`youLead: boolean`, true only when the caller's own bid is the leading one (the highest
+amount, the earliest among equal ones, the order resolution uses). It says nothing about who
+else leads, and a caller with no session gets no `youLead` field at all. The Build settings
+row reads "your bid leads at $X" for it. The single-auction read does not carry it.
+
 ### `GET /api/auctions/:auctionId`
 
 A single auction, resolving it first if it's due. `404` if it doesn't
@@ -9071,7 +9247,19 @@ the real-money path below.
 
 `refundCents` (#4340) is what refunding the order sends back to the buyer: 99% of
 `totalCents` for a card order (`paymentIntentId` set), `null` otherwise. The
-Sell > Orders refund confirmation shows it.
+Sell > Orders refund confirmation shows it. (#4982) For a line of a basket that
+holds more than one line of the same seller, with the shipping-cost switch on, it
+is 99% of the line's price plus the part of the seller's combined shipping that
+the lines still standing would no longer need (`worker/lib/refund-amounts.js`):
+after a refund the buyer has paid what the items they kept would have cost on
+their own, whichever line carried the first-item amount, and refunds taken one
+after another add up to the whole shipping charged. The seller's Transfer is
+reversed, and the builder's share taken back, in proportion to that refunded
+amount. Each line's own `shipping_first_cents` / `shipping_additional_cents`
+(migration 0263) are what that needs; a line without them keeps 99% of its own
+total. The seller's order lists show the figure for each line as if it were
+refunded on its own now; the admin "Refund buyers" plans work through the lines in the order
+they will be taken.
 
 `noReturns` (#4341) is added to the rows of `GET /api/purchases?mine=seller` and
 `?templateId=`: true when the product is set to not accept returns, so the sale
@@ -9194,6 +9382,11 @@ itself doesn't exist.
   entry and compacts every later entry's `position` down by one, so the
   chain stays contiguous (the next `POST`'s own tail position is a plain
   count of the chain, not a max).
+
+A product that anyone has bought (an owned avatar or animation, or any order) is delisted, not deleted, when its seller
+removes it (#3279, #3776), so the delete-time reference checks below (placed instances, saved layouts, version history,
+backups) do not apply to it: being still placed on a builder's lándlet, which is how it was bought, does not stop its seller
+removing it (#4887). A product nobody has bought is still refused with the reason when something references it.
 
 A catalog template still referenced by any `placed_instance_backups` row
 cannot be deleted (`409`, same `assertCatalogTemplatesDeletable` guard
@@ -9693,7 +9886,12 @@ own comment on the `E2E_SIMULATE_PAID_PURCHASES` Worker var), and
 structurally incapable of affecting a real deployment: once the owner sets
 `STRIPE_SECRET_KEY`, a connected seller's purchases already route through
 `createPurchaseCheckout` above instead, so this branch becomes permanently
-unreachable regardless of the var's value. `e2e/purchase-shipping.test.mjs`
+unreachable regardless of the var's value. (#4954) A simulated paid purchase
+prices the order the way the card checkout does: with `SHIPPING_COSTS_ENABLED`
+on, its `totalCents` is the goods plus the cost for the address in the body
+(`shippingCents` is that part), through the same `computePurchaseAmounts` call;
+with the switch off, or without `simulatePaidPurchaseForTests`, it is the goods
+alone (`worker/purchase-simulated-shipping.test.js`). `e2e/purchase-shipping.test.mjs`
 uses it to cover the Sales panel's "Mark shipped" button and the
 `?confirmDelivery=` link (including a same-link revisit, which is
 idempotent — see "Purchase delivery confirmation" above) through the real
@@ -10027,6 +10225,35 @@ POST /api/product-flags/:templateId/refund-buyers   { line?: "seller"|"platform"
   Recovering the money from the seller's later payouts (option C) is not built.
 - One `counterfeit_refund_buyers` row per call in the admin action log; the platform line writes `counterfeit_refund_platform`
   with `platformFundedCents`, so what higglehaven covered can be totalled.
+
+### Refund open orders on a suspended seller (#4823)
+
+A seller under an unlifted suspension cannot ship (every seller route answers `403`), so a buyer's paid, unshipped,
+physical order stands still. Refunding them is the same shape as "Refund buyers" above ("Money that goes back to people
+after a wrong is sent by the owner's own tap", #4376; the platform line, #4422) and shares its batch of refunds
+(`refundPurchaseBatch` in `worker/lib/counterfeit-refunds.js`).
+
+```
+GET  /api/suspensions/:userId/refund-open-orders   -> { refundOpenOrders: { userId, sellerName, refundCount, refundCents, orderTotalCents, platformCount, platformRefundCents, platformOrderTotalCents, notRefundableCount, notRefundableCents } }
+POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform", expectedCount, expectedRefundCents } -> { refunded, refundedCents, failed, firstError, refundOpenOrders }
+```
+
+- `GET /api/suspensions/refund-open-orders` (a full admin or a look-only admin) lists the suspended sellers that have at
+  least one such order: `{ sellers: [{ userId, sellerName, openOrders, suspendedAt }] }`, oldest suspension first, no
+  amounts (those come from the per-seller GET). The dashboard's Trust & safety tab lists them under "Suspended sellers:
+  refund open orders" and opens the same confirmation dialog as Refund buyers (`e2e/admin-refund-open-orders.test.mjs`).
+- `:userId` is the suspended seller's account. `404` if it has no seller profile; `409` unless the account has an
+  active (not lifted, not escalated) suspension. GET takes a full admin or a look-only admin; POST a full admin only.
+- An open order is a paid (`total_cents > 0`), unshipped, unrefunded, physical order of that seller with no delivery
+  confirmed. Digital goods and shipped or refunded orders are never listed. Two lines, each confirmed on its own: the orders
+  the seller's money still backs (refunded at 99%, the seller's transfer reversed), and `platform*`, the orders whose seller
+  was already paid out (refunded from higglehaven's own balance, the seller's earnings left as paid). An order already
+  partly refunded is left alone and counted in `notRefundable*`.
+- POST refunds only if `expectedCount` and `expectedRefundCents` still match what a GET would say for the line named,
+  otherwise `409` and nothing moves; at most 8 orders a call (press again until `remaining` is 0). Each buyer is told
+  "It was refunded because the seller could not ship it." through the existing refund notice; no one is refunded twice.
+- Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
+  `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
 ### Self-dealing flags (#2019, sub-issue of #1212)
 
@@ -10438,7 +10665,10 @@ has one (see "Builders"), so this is never absent, just possibly `0`.
 `sellerPayoutCents` sums `purchases.total_cents - purchases.
 refunded_amount_cents` — the full buyer-paid transaction amount, **not**
 the seller's own net share after commission — for every non-refunded,
-real-money (`payment_intent_id NOT NULL`) purchase of the account's own
+real-money (`payment_intent_id NOT NULL`) purchase (a refunded one counts
+what its refund did not take: `total_cents - refund_gross_cents`, #4997, so
+a basket line refunded while its sibling stays still counts the shipping
+the sibling needs; one refunded before that column existed counts `0`) of the account's own
 seller profile, if it has one (`0` if it doesn't). This is deliberate,
 not an oversight: Form 1099-K's own "gross amount" instructions define
 gross as the full transaction total "without regard to any adjustments
@@ -12209,6 +12439,22 @@ The same rule now guards writes (#4198): `POST /api/instances`, `PUT /api/instan
 the older square check. Only items whose position, size, level, lándlet or product changed are re-checked, so an item
 already standing off the outline does not block saving something else; a lándlet with no usable polygon keeps the square.
 
+### `GET /api/admin-voice-relay` (#4955, admin or look-only admin)
+
+The one line the dashboard's first panel shows about the voice relay (the coturn server on Google Cloud that
+`GET /api/voice/ice-config` hands out as `TURN_SERVER_URL`). Returns `{ configured, state, checkedAt, lastOkAt,
+failingSince }`: `configured` is whether `TURN_SERVER_URL` is set; `state` is `answering`, `refused`, `timeout`, `error`
+or `not_configured`, or `null` before the first check; the three times are ISO strings or `null`. Nothing is personal in
+it, so a look-only admin may read it; any other caller is refused (401/403).
+
+The row (`voice_relay_health`, migration 0262, one row, nothing else kept) is written by the scheduled handler, which
+asks no more often than every fifteen minutes (it runs every ten, so in practice every other run): a TCP connection to
+the relay's host and port (coturn listens on TCP 3478 as well as UDP; `turns:` uses TLS on 5349) and a STUN binding
+request over it, with a five second limit. **What it proves:** the server is up and speaking STUN at that address.
+**What it does not:** that UDP relaying works, or that the credentials do (a Worker cannot open UDP). Each change of state
+writes one admin log row (`voice_relay_state`, no admin user: `from`, `to`), never one per check; there is no email and
+no other alert channel. With no `TURN_SERVER_URL` the check is skipped and the state is `not_configured`.
+
 ### `GET /api/admin-video-jobs`, `POST /api/admin-video-jobs/:jobId/check` (#4122, admin only)
 
 The dashboard's Video-to-3D jobs panel. The list returns the latest 50 jobs, newest first: `jobId`, `status`,
@@ -12655,8 +12901,10 @@ writes made through the API.
 
 ### Digital goods
 
-There is no separate `isDigitalGood` boolean — a catalog template *is* a
-digital good exactly when `metadata.digitalGoodDisclaimer` is set, the
+There is no separate `isDigitalGood` boolean on the template — a catalog template *is* a
+digital good exactly when `metadata.digitalGoodDisclaimer` is set, or (for what a
+sale is stored as, `purchases.is_digital_good`, and so for its payout hold and the
+address step) when its category is `avatar` or `animation` (#4739), the
 same single-flag-in-metadata simplicity flooring (`migrations/0035`) and
 extensibility already use. The value is one of a small, platform-controlled
 set of keys — never freeform seller text, matching the spec's own "clear
@@ -12768,6 +13016,59 @@ key). Both keys are accepted while products still carry the old flag; `shippingZ
 reader (`domesticOnly: true` is `["us"]`, absent or false is every zone), so nothing changes for a product until
 its seller edits shipping. The Sell panel, the card's note and the purchase check move to the zones in the
 following pieces.
+
+**Cost per zone (#4812, part of #4394).** `metadata.shippingZoneCosts` is `{ zoneId: cents }`: whole cents from 0 to
+1,000,000, only for zones the product ships to (`400` naming the key otherwise). A zone with no entry costs nothing, so
+nothing a shopper pays or sees changes yet; `shippingCostCents(metadata, countryCode)` in `shared/shipping-zones.js` is
+the one reader. The seller's fields (upload step and Edit shipping), the quote and the charge taking a destination are built
+below; the owner chose one display only (shipping is included in the price, 2026-11-30), so there is no Separate display.
+
+**Each additional item (#4603, slice 3).** `metadata.shippingZoneAdditionalCosts` is an optional `{ zoneId: cents }` beside the
+zone costs: what each item AFTER the first costs to send to that zone. It may not be more than the zone's own amount (a zone
+with no amount has nothing to be lower than, so anything above 0 is refused) and is only for zones the product ships to; `400`
+naming the key otherwise.
+With none set every item costs the zone's amount, as before. `shippingCostCentsForQuantity(metadata, countryCode, quantity)`
+in `shared/shipping-zones.js` is the one reader for a card purchase; the basket quote reads the same figure through
+`combinedShippingCents`. Nothing is charged while `SHIPPING_COSTS_ENABLED` is off. The seller sets it beside each zone's cost in the upload step and Edit shipping (#4945), drawn only while `GET /api/shipping-config` says costs are on.
+
+**Charging it (#4812, slice 3b; #4603, slice 2).** Shipping is INCLUDED in the price (owner, 2026-11-30): one price that already
+includes sending it to where the shopper is. With the server switch `SHIPPING_COSTS_ENABLED=true` (off by default; a stored
+cost is never charged while it is off), a single card purchase adds the cost for the shipping address's country zone, for each
+item, to the order's total: `computePurchaseAmounts` returns `totalCents` (goods + shipping, the one price, what the card is
+charged as `chargeCents`) and `shippingCents` (the part of it that was shipping). The commission (2%), the builder's share and the
+platform's share are all taken on that full amount, so a one-cent item with the real price in its shipping cannot avoid the
+fee. `purchases.total_cents` therefore includes the shipping; `purchases.shipping_cents` (migration 0259, default 0) records the
+part that was shipping and is informational only, and the PaymentIntent metadata carries both `totalCents` and `shippingCents`.
+Refunds, the seller's share, the payout transfers and the yearly gross have no shipping special case: they read `total_cents`
+(`refundAmountCents(total)` is 99% of it). Worked examples, $20.00 each, to the US at $5.00 an item: 1 item = $25.00, 2% = $0.50,
+builder $0.25, higglehaven $0.25, the seller keeps $24.50, a refund returns $24.75; 2 items = $50.00, 2% = $1.00, the seller
+keeps $49.00, a refund returns $49.50. A partial refund typed in Stripe's dashboard records Stripe's amount against the one total.
+
+**Regional amounts inside the United States zone (#4603, slice 4).** The United States stays one zone with one amount by default;
+a seller who wants more precision opts in to four regional amounts, read from the destination's ZIP (the address's validated
+postal code) by its first digit: East (0 to 2), South (3 and 7), Midwest (4 to 6), West (8 and 9, which also holds Alaska and
+Hawaii). `metadata.shippingUsRegionCosts` is `{ east?, south?, midwest?, west? }` in cents (0 is a real "free here") and
+`metadata.shippingUsRegionAdditionalCosts` is the optional lower each-additional amount per region (never above its region's
+amount, and only for a region that has one); both validate on every catalog write (`shippingUsRegionCostsProblem`: known
+regions, whole cents 0 to 1,000,000, only on a product that ships to the United States). A region with no entry costs the zone's
+amount, a ZIP outside the United States or none read costs the zone's amount, and a product with no regional amounts reads
+exactly as before. One reader, `shippingCostCents` / `shippingAdditionalCostCents` / `shippingCostCentsForQuantity` in
+`shared/shipping-zones.js`, takes the ZIP as an optional last argument; the card purchase and the basket checkout pass the
+address's `postalCode`, and `GET /api/basket/quote` takes `zip=` beside `country=`. Worked example, $20.00 x 2 to the West where
+the seller set $9.00 with $3.00 for each additional item (zone amount $5.00 an item): shipping $12.00, one price $52.00, 2% =
+$1.04 (builder $0.52, higglehaven $0.52), the seller keeps $50.96; the same order to the Midwest has shipping $10.00 (the zone's
+amount) and a price of $50.00.
+
+**Per item, and the basket (#4812, slice 3d; #4603).** Shipping is the zone's cost for each item (a quantity of 3 is three
+times it; the optional lower "each additional item" amount is `metadata.shippingZoneAdditionalCosts`, set beside each zone's cost in the upload step and Edit shipping). `GET /api/basket/quote` takes an
+optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
+`combinedShippingCents` (its `commissionCents` is on the goods plus that shipping, as a purchase takes it); with the switch off
+or no country the shipping stays 0. With the switch on, `POST /api/basket/checkout` adds each line's zone cost (per item, by the
+address that line is sent to; none for a digital good) into that line's `total_cents`, so a line's commission, transfer and
+refund read the one price; `basket_order_lines.shipping_cents` (migration 0260) and the purchase row record the part that was
+shipping. The receipt lists each line at its price and one total; there is no shipping line. Which of those figures shows as
+"shipping" to a shopper is nothing: the checkout sheet marks a price "(shipping included)" and nothing more. One consequence the owner knows about (#4603): with a seller's each-additional amount an item can cost less in a basket, beside another of that seller's items, than it does bought alone; the app does not explain it unasked. Switching the server
+switch on stays the owner's call.
 
 A seller opts a product into domestic-only shipping via its own row's
 "Edit Shipping" panel (checkbox + Save, same collapsed-panel idiom as that
@@ -13836,8 +14137,8 @@ template's live `model_url`:
 ```
 
 `clipRoles` (#3313, part of #3301) is the seller's own choice of which of the
-model's clips plays as idle/walk/fly, `{ "idle": <clip name|null>, "walk": ...,
-"fly": ... }`, or `null` when nobody chose and the client matches clips by name
+model's clips plays as idle/walk/fly/engaged, `{ "idle": <clip name|null>, "walk": ...,
+"fly": ..., "engaged": ... }`, or `null` when nobody chose and the client matches clips by name
 (see `clipRoles` on the catalog endpoints). It is `null` too when no avatar is
 equipped.
 
@@ -14350,3 +14651,14 @@ D1. Test storage does not modify the local development D1 state.
   "Builders" above). Unlike the annular-ring-generation gap above, this
   isn't a small follow-up: see AGENTS.md's "Proposing big feature work"
   for how this project breaks work this size into a claimable backlog.
+
+## Terms and Privacy pages (#4983)
+
+`GET /terms` and `GET /privacy` (static pages, `public/terms.html`, `public/privacy.html`) are served only to a signed-in admin
+until the Worker variable `LEGAL_PAGES_PUBLIC` is `'true'`; everyone else gets the plain `404` any unknown path gets. The text is a
+draft for the owner's review: the operator, contact address and governing law are marked as still theirs to fill in. `worker/legal-pages.test.js`
+pins the retention terms the Privacy page names (address 180 days after shipping, assistant thread 30 days, reported-content evidence one year) to the
+constants in the code.
+
+`GET /api/legal-config` is public and returns `{ "public": boolean }`, the same switch, so a later link in sign-up, Settings and Help is
+drawn only while the pages may be shown.

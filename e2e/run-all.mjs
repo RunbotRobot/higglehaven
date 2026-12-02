@@ -55,7 +55,7 @@ const PORT = process.env.E2E_PORT || '8787';
 // #2861: purchase-checkout-real-stripe.test.mjs added alongside
 // verify-card-real-stripe.test.mjs -- the other real-Stripe-Elements call
 // site #2859 asked for coverage of, see that file's own header comment.
-const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs']);
+const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs']);
 function realStripeWranglerVars(testFile) {
   if (!REAL_STRIPE_TEST_FILES.has(testFile)) return [];
   const { E2E_STRIPE_SECRET_KEY, E2E_STRIPE_PUBLISHABLE_KEY } = process.env;
@@ -73,6 +73,11 @@ const FLEET_KEY_TEST_FILES = new Set(['live-site-script.test.mjs', 'assistant-sh
 const E2E_FLEET_ACCESS_KEY = 'e2e-fleet-key-not-a-secret';
 function fleetWranglerVars(testFile) {
   return FLEET_KEY_TEST_FILES.has(testFile) ? ['--var', `FLEET_ACCESS_KEY:${E2E_FLEET_ACCESS_KEY}`] : [];
+}
+// #4603: wrangler.jsonc switches shipping costs on for the live Worker (the owner's yes); the e2e files mean "off unless a file
+// answers GET /api/shipping-config as on itself" (upload-shipping-costs does), so every file starts with it off, as the unit suite does.
+function shippingWranglerVars() {
+  return ['--var', 'SHIPPING_COSTS_ENABLED:false'];
 }
 // A literal IP, not the "localhost" hostname — Node/Chromium's dual-stack
 // DNS resolution can intermittently try ::1 first (Happy Eyeballs), and a
@@ -285,7 +290,7 @@ async function runOneTest(testFile) {
   }
 
   const wranglerLogFilesBefore = listWranglerLogFiles();
-  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile)], {
+  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...shippingWranglerVars()], {
     cwd: repoRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,

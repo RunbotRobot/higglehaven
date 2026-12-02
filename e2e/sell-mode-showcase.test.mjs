@@ -260,5 +260,44 @@ console.log('page label settles back on page 1 after Next-then-Prev (should be "
 const raceSectionPass = multiPage && disposedCountAfterRace > disposedCountBeforeRace &&
   (pageLabelAfterRace || '').startsWith('Page 1 of');
 
-const pass = firstSectionPass && raceSectionPass && errors.length === 0;
+// #4841: turning the page never leaves the ground empty: the old page stays standing until the new page's
+// models are ready and the swap is one step. Sample the number of standing products on every drawn frame
+// while Next is tapped (the models may be cached already, so timing is not what is asserted, only that
+// the count is never zero) and again for Prev.
+async function minStandingWhileTapping(buttonId) {
+  return page.evaluate(async (id) => {
+    const counts = [];
+    const end = performance.now() + 2500;
+    document.getElementById(id).click();
+    while (performance.now() < end) {
+      counts.push(window.__testSellerShowcaseCount());
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return { min: Math.min(...counts), last: counts.at(-1), frames: counts.length };
+  }, buttonId);
+}
+const turnedNext = await minStandingWhileTapping('seller-showcase-next-btn');
+const turnedPrev = await minStandingWhileTapping('seller-showcase-prev-btn');
+console.log('products standing, min over every frame while turning Next / Prev:', turnedNext, turnedPrev);
+const keepsOldPageUp = turnedNext.min > 0 && turnedNext.last > 0 && turnedPrev.min > 0 && turnedPrev.last > 0;
+
+// #4841: the turned-to page resolves out of fog: while it arrives some products are dissolving (and a fog stands
+// over them), and a few seconds later nothing is left arriving, every original material back.
+const arrivalSeen = await page.evaluate(async () => {
+  let peakArriving = 0;
+  let peakFogs = 0;
+  document.getElementById('seller-showcase-next-btn').click();
+  const end = performance.now() + 4500;
+  while (performance.now() < end) {
+    const a = window.__sellerShowcaseArrival();
+    peakArriving = Math.max(peakArriving, a.arriving);
+    peakFogs = Math.max(peakFogs, a.fogs);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  return { peakArriving, peakFogs, finalArriving: window.__sellerShowcaseArrival().arriving, finalFogs: window.__sellerShowcaseArrival().fogs };
+});
+console.log('page arrival through fog (peak arriving > 0, ends at 0):', arrivalSeen);
+const arrivesThroughFog = arrivalSeen.peakArriving > 0 && arrivalSeen.finalArriving === 0 && arrivalSeen.finalFogs === 0;
+
+const pass = firstSectionPass && raceSectionPass && keepsOldPageUp && arrivesThroughFog && errors.length === 0;
 await finish(browser, { pass, label: '#540/#1427: Sell mode showcase array — pager, click-to-Manage, and a superseded Next/Prev page load disposing its own just-built meshes instead of leaking them', errors });

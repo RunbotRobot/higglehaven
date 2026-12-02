@@ -78,7 +78,7 @@
         <td>${escapeHtml(l.templateId)}</td>
         <td>${escapeHtml(l.sellerId)}</td>
         <td>${l.pendingCount}</td>
-        <td>${escapeHtml(l.lastFlaggedAt)}</td>
+        <td>${escapeHtml(window.hhDateTime(l.lastFlaggedAt) || '—')}</td>
         <td>
           <button class="danger action-approve">Approve (remove)</button>
           <button class="secondary action-reject">Reject</button>
@@ -113,6 +113,25 @@
   const rbCancel = document.getElementById('refundBuyersCancel');
   let rbPlan = null;
   let rbBusy = false;
+  // #4823: the same dialog serves two lists, counterfeit-flag listings and suspended sellers' open orders; the context says
+  // which endpoint it talks to, which key the answer carries, and how the intro and the subject are worded.
+  const RB_CONTEXTS = {
+    flag: {
+      url: (id) => '/api/product-flags/' + encodeURIComponent(id) + '/refund-buyers',
+      key: 'refundBuyers',
+      idOf: (plan) => plan.templateId,
+      subject: (plan) => escapeHtml(plan.productName),
+      intro: (plan) => 'This repays the buyers of <strong>' + escapeHtml(plan.productName) + '</strong>, a listing removed after a confirmed counterfeit report.',
+    },
+    suspended: {
+      url: (id) => '/api/suspensions/' + encodeURIComponent(id) + '/refund-open-orders',
+      key: 'refundOpenOrders',
+      idOf: (plan) => plan.userId,
+      subject: (plan) => 'the open orders of ' + escapeHtml(plan.sellerName),
+      intro: (plan) => 'This repays the buyers whose paid, unshipped orders from <strong>' + escapeHtml(plan.sellerName) + '</strong> cannot ship while the seller is suspended.',
+    },
+  };
+  let rbCtx = RB_CONTEXTS.flag;
   const dollars = window.hhFormatCents; // #4681
   const orders = (n) => n + (n === 1 ? ' order' : ' orders');
 
@@ -133,10 +152,37 @@
       return;
     }
     rbTableWrap.innerHTML = '<table><thead><tr><th>Listing</th><th>Seller id</th><th>Approved</th><th>Orders to repay</th><th>Action</th></tr></thead><tbody>'
-      + listings.map((l) => `<tr data-template-id="${escapeHtml(l.templateId)}"><td>${escapeHtml(l.templateName)}<br><small>${escapeHtml(l.templateId)}</small></td><td>${escapeHtml(l.sellerId)}</td><td>${escapeHtml(l.resolvedAt)}</td><td>${l.openOrders}</td><td><button class="danger action-refund-buyers">Refund buyers…</button></td></tr>`).join('')
+      + listings.map((l) => `<tr data-template-id="${escapeHtml(l.templateId)}"><td>${escapeHtml(l.templateName)}<br><small>${escapeHtml(l.templateId)}</small></td><td>${escapeHtml(l.sellerId)}</td><td>${escapeHtml(window.hhDateTime(l.resolvedAt) || '—')}</td><td>${l.openOrders}</td><td><button class="danger action-refund-buyers">Refund buyers…</button></td></tr>`).join('')
       + '</tbody></table>';
     rbTableWrap.querySelectorAll('tr[data-template-id]').forEach((row) => {
       row.querySelector('.action-refund-buyers').addEventListener('click', () => openRefundBuyers(row.dataset.templateId));
+    });
+  }
+
+  // #4823: suspended sellers with orders to repay.
+  const srErr = document.getElementById('suspendedRefundsErr');
+  const srTableWrap = document.getElementById('suspendedRefundsTableWrap');
+  async function loadSuspendedRefunds() {
+    srErr.hidden = true;
+    let body;
+    try {
+      body = await apiFetch('/api/suspensions/refund-open-orders');
+    } catch (error) {
+      srErr.hidden = false;
+      srErr.textContent = error.message;
+      srTableWrap.innerHTML = '';
+      return;
+    }
+    const sellers = body.sellers || [];
+    if (!sellers.length) {
+      srTableWrap.innerHTML = '<p class="empty">No suspended seller has orders left to refund.</p>';
+      return;
+    }
+    srTableWrap.innerHTML = '<table><thead><tr><th>Seller</th><th>Suspended</th><th>Orders to repay</th><th>Action</th></tr></thead><tbody>'
+      + sellers.map((x) => `<tr data-user-id="${escapeHtml(x.userId)}"><td>${escapeHtml(x.sellerName)}</td><td>${escapeHtml(window.hhDateTime(x.suspendedAt) || '—')}</td><td>${x.openOrders}</td><td><button class="danger action-refund-open-orders">Refund open orders…</button></td></tr>`).join('')
+      + '</tbody></table>';
+    srTableWrap.querySelectorAll('tr[data-user-id]').forEach((row) => {
+      row.querySelector('.action-refund-open-orders').addEventListener('click', () => openRefundBuyers(row.dataset.userId, RB_CONTEXTS.suspended));
     });
   }
 
@@ -146,10 +192,10 @@
       : '';
     // #4422: buyers whose seller was already paid out are a second line of their own, covered from higglehaven's balance.
     const platform = plan.platformCount
-      ? `<hr><p><strong>higglehaven would cover ${dollars(plan.platformRefundCents)} for ${plan.platformCount} ${plan.platformCount === 1 ? 'buyer' : 'buyers'}</strong> whose seller was already paid out (99% of ${dollars(plan.platformOrderTotalCents)} paid). It comes from higglehaven's own balance; the sellers keep what they were paid. This is confirmed separately from the refunds above.</p>
+      ? `<hr><p><strong>higglehaven would cover ${dollars(plan.platformRefundCents)} for ${plan.platformCount} ${plan.platformCount === 1 ? 'buyer' : 'buyers'}</strong> whose seller was already paid out (99% of ${dollars(plan.platformOrderTotalCents)} paid${plan.platformShippingCents ? `, plus ${dollars(plan.platformShippingCents)} shipping in full` : ''}). It comes from higglehaven's own balance; the sellers keep what they were paid. This is confirmed separately from the refunds above.</p>
         <p><button type="button" class="danger" id="refundBuyersPlatformBtn">Cover ${dollars(plan.platformRefundCents)} from higglehaven's balance…</button></p>`
       : '';
-    return `<p>This repays the buyers of <strong>${escapeHtml(plan.productName)}</strong>, a listing removed after a confirmed counterfeit report.</p>
+    return `<p>${rbCtx.intro(plan)}</p>
       <ul>
         <li><strong>${plan.refundCount}</strong> ${plan.refundCount === 1 ? 'buyer' : 'buyers'} will be refunded</li>
         <li><strong>${dollars(plan.refundCents)}</strong> goes back to them (99% of ${dollars(plan.orderTotalCents)} paid)</li>
@@ -169,7 +215,7 @@
   // The second line's own confirmation: what higglehaven pays, to how many, and that it cannot be taken back.
   function askPlatform() {
     rbDialogErr.hidden = true;
-    rbBody.innerHTML = `<p><strong>higglehaven pays ${dollars(rbPlan.platformRefundCents)} from its own balance to ${rbPlan.platformCount} ${rbPlan.platformCount === 1 ? 'buyer' : 'buyers'}</strong> of ${escapeHtml(rbPlan.productName)}.</p>
+    rbBody.innerHTML = `<p><strong>higglehaven pays ${dollars(rbPlan.platformRefundCents)} from its own balance to ${rbPlan.platformCount} ${rbPlan.platformCount === 1 ? 'buyer' : 'buyers'}</strong> for ${rbCtx.subject(rbPlan)}.</p>
       <p>Their sellers were already paid and keep it, so this money is higglehaven's loss. Each buyer is told why. A refund cannot be taken back.</p>
       <p><button type="button" class="secondary" id="refundBuyersPlatformBack">Back</button> <button type="button" class="danger" id="refundBuyersPlatformGo">Pay ${dollars(rbPlan.platformRefundCents)}</button></p>`;
     rbConfirm.hidden = true;
@@ -177,18 +223,19 @@
     document.getElementById('refundBuyersPlatformGo').addEventListener('click', () => runRefund('platform'));
   }
 
-  async function openRefundBuyers(templateId) {
+  async function openRefundBuyers(id, ctx = RB_CONTEXTS.flag) {
     rbDialogErr.hidden = true; rbDialogErr.textContent = '';
     rbErr.hidden = true;
+    rbCtx = ctx;
     let body;
     try {
-      body = await apiFetch('/api/product-flags/' + encodeURIComponent(templateId) + '/refund-buyers');
+      body = await apiFetch(ctx.url(id));
     } catch (error) {
       rbErr.hidden = false;
       rbErr.textContent = error.message;
       return;
     }
-    rbPlan = body.refundBuyers;
+    rbPlan = body[ctx.key];
     showPlan();
     rbDialog.showModal();
     rbCancel.focus();
@@ -214,13 +261,13 @@
     try {
       for (let guard = 0; guard < 200 && countOf(expect) > 0; guard += 1) {
         rbBody.innerHTML = `<p>Refunding… ${refunded} done, ${countOf(expect)} to go.</p>`;
-        const result = await apiFetch('/api/product-flags/' + encodeURIComponent(rbPlan.templateId) + '/refund-buyers', {
+        const result = await apiFetch(rbCtx.url(rbCtx.idOf(rbPlan)), {
           method: 'POST',
           body: JSON.stringify({ line, expectedCount: countOf(expect), expectedRefundCents: centsOf(expect) }),
         });
         refunded += result.refunded; refundedCents += result.refundedCents; failed += result.failed;
         firstError = firstError || result.firstError;
-        expect = result.refundBuyers;
+        expect = result[rbCtx.key];
         if (result.refunded === 0) break; // no progress this press: stop and say why instead of looping
       }
     } catch (error) {
@@ -236,6 +283,7 @@
     rbConfirm.disabled = true;
     rbCancel.textContent = 'Close';
     await loadRefundBuyers();
+    await loadSuspendedRefunds();
   }
 
   // --- Self-dealing flags (#2019) ---
@@ -288,7 +336,7 @@
     }
     const rows = flags.map((f) => `
       <tr data-flag-id="${escapeHtml(f.flagId)}">
-        <td>${escapeHtml(f.createdAt)}</td>
+        <td>${escapeHtml(window.hhDateTime(f.createdAt) || '—')}</td>
         <td>${escapeHtml(f.purchaseId)}</td>
         <td>${escapeHtml(f.templateId)}</td>
         <td>${escapeHtml(f.buyerBuilderId)}</td>
@@ -318,12 +366,13 @@
     });
   }
 
-  document.getElementById('productFlagsRefreshBtn').addEventListener('click', () => { loadProductFlags(); loadRefundBuyers(); });
+  document.getElementById('productFlagsRefreshBtn').addEventListener('click', () => { loadProductFlags(); loadRefundBuyers(); loadSuspendedRefunds(); });
   document.getElementById('selfDealingFlagsRefreshBtn').addEventListener('click', loadSelfDealingFlags);
 
   window.__adminDashboardPanels.flags = function initFlagsPanel() {
     loadProductFlags();
     loadRefundBuyers();
+    loadSuspendedRefunds();
     loadSelfDealingFlags();
   };
 })();

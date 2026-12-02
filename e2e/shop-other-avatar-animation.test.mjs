@@ -85,13 +85,14 @@ await pageA.route('**/models/rigged-*.glb', (route) => {
 let equippedAvatarForB = null;
 let equippedAnimationForB = null;
 let walkerOn = false;
+let engagedForB = false; // #4960
 let walkerX = 3;
 await pageA.route('**/api/presence*', async (route) => {
   if (route.request().method() !== 'GET') return route.continue();
   const res = await route.fetch();
   const body = await res.json();
   body.avatars = (body.avatars ?? []).map((a) => (a.builderId === builderB.builderId
-    ? { ...a, equippedAvatar: equippedAvatarForB, equippedAnimation: equippedAnimationForB }
+    ? { ...a, equippedAvatar: equippedAvatarForB, equippedAnimation: equippedAnimationForB, engaged: engagedForB }
     : a));
   if (walkerOn) {
     walkerX += 3;
@@ -148,9 +149,9 @@ console.log('moving avatar plays walk (should be true):', walkerWalks, '| the st
 walkerOn = false;
 const waitClip = (clip) => waitFor(([id, c]) => (window.__shopOtherAvatars ?? []).find((a) => a.builderId === id)?.playingClip === c, [builderB.builderId, clip]);
 const byNameClip = await waitClip('idle');
-equippedAvatarForB = { ...AVATAR, clipRoles: { idle: 'walk', walk: 'idle', fly: null } };
+equippedAvatarForB = { ...AVATAR, clipRoles: { idle: 'walk', walk: 'idle', fly: null, engaged: null } };
 const swappedClip = await waitClip('walk');
-equippedAvatarForB = { ...AVATAR, clipRoles: { idle: null, walk: null, fly: null } };
+equippedAvatarForB = { ...AVATAR, clipRoles: { idle: null, walk: null, fly: null, engaged: null } };
 const notUsed = await waitFor((id) => {
   const a = (window.__shopOtherAvatars ?? []).find((x) => x.builderId === id);
   return a && a.animationSource === null && a.playingClip === null;
@@ -159,6 +160,22 @@ equippedAvatarForB = AVATAR;
 const backToNames = await waitClip('idle');
 console.log('by name, standing plays idle (should be true):', byNameClip, '| roles swapped plays the walk clip (should be true):', swappedClip,
   '| everything "not used" plays nothing (should be true):', notUsed, '| no roles back to name matching (should be true):', backToNames);
+
+// 6b. #4960: the engaged slot. With a clip chosen for it, a still person whose card is open
+// plays that clip; with the card closed it goes back to idle; with no engaged clip it stays on idle.
+equippedAvatarForB = { ...AVATAR, clipRoles: { idle: 'idle', walk: 'walk', fly: null, engaged: 'walk' } };
+engagedForB = true;
+const engagedClip = await waitClip('walk');
+const engagedState = (await stateOf(builderB.builderId))?.anim;
+engagedForB = false;
+const engagedEnds = await waitClip('idle');
+equippedAvatarForB = { ...AVATAR, clipRoles: { idle: 'idle', walk: 'walk', fly: null, engaged: null } };
+engagedForB = true;
+await pageA.waitForTimeout(3000);
+const noEngagedClip = (await stateOf(builderB.builderId))?.clip;
+engagedForB = false;
+equippedAvatarForB = AVATAR;
+console.log('engaged plays the chosen clip (should be true):', engagedClip, engagedState, '| back to idle (should be true):', engagedEnds, '| no engaged clip stays idle (should be idle):', noEngagedClip);
 
 // 7. Back to the default body: clips are dropped.
 walkerOn = false;
@@ -178,6 +195,7 @@ const pass =
   brokenState?.source === 'own' && brokenState?.body === AVATAR.templateId &&
   walkerWalks && bStillIdle === 'idle' &&
   byNameClip && swappedClip && notUsed && backToNames &&
+  engagedClip && engagedState === 'engaged' && engagedEnds && noEngagedClip === 'idle' &&
   droppedClips &&
   errors.length === 0;
 

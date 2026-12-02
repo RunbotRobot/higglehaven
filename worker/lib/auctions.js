@@ -32,7 +32,8 @@ import {
   relayoutLinkedPlacements, countLinkedPlacements, assertNewTemplatesFromActiveSellers, sameItems,
   RELAYOUT_MAX_LANDLETS, RELAYOUT_MAX_ROWS, RELAYOUT_TOO_MANY_MESSAGE,
 } from './bundle-relayout-db.js';
-import { requireSessionBuilder, assertOwner, currentUser, adminInGoodStanding } from './auth.js';
+import { requireSessionBuilder, requireVerifiedSession, assertOwner, currentUser, adminInGoodStanding, builderIdForUser } from './auth.js';
+import { fileConductReport } from './social.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { moderationRemovalCategory, recordModerationRemovalSnapshot } from './content-moderation.js';
 import { assertNotProhibitedContent } from './prohibited-content.js';
@@ -94,7 +95,56 @@ function bundleIdempotencyKey(builderId, rawKey) {
   return `bundle:${builderId}:${rawKey}`;
 }
 
+// #4769: a reader reports another builder's shared bundle by its name (the one piece of free text a saved bundle
+// shows the community). A conduct-style report against the author's account, the shape #4722 gave sign-posts: one
+// row and one Control Room card per reporter and author, the card's note naming the bundle and quoting its name as
+// it read when reported, invisible to the author. An admin decides (the removal route below); nothing is hidden
+// by a report alone, and whether a weighted threshold should ever hide a bundle is undecided.
+const BUNDLE_REPORT_CREATE_RATE_LIMIT_MAX = 20;
+
+async function handleBundleReportCreate(request, db, bundleId) {
+  const user = await requireVerifiedSession(request, db);
+  await checkRateLimit(db, `bundle-report-create:${user.user_id}`, BUNDLE_REPORT_CREATE_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const reason = input.reason === undefined || input.reason === null || input.reason === ''
+    ? null
+    : stringValue(input.reason, 'reason');
+  if (reason && reason.length > 280) throw new HttpError('reason must be 280 characters or fewer', 400);
+  const bundle = await db.prepare(`
+    SELECT bundles.bundle_id, bundles.name, bundles.shared, b.user_id, u.username AS author_label
+    FROM bundles
+    LEFT JOIN builders b ON b.builder_id = bundles.builder_id
+    LEFT JOIN users u ON u.user_id = b.user_id
+    WHERE bundles.bundle_id = ?
+  `).bind(bundleId).first();
+  // A bundle that is not shared is not something a reader can see, so for anyone but its author it does not exist.
+  if (!bundle || (!bundle.shared && bundle.user_id !== user.user_id)) return json({ error: 'Bundle not found' }, 404);
+  if (!bundle.user_id) throw new HttpError('This bundle has no author on record to report', 400);
+  if (bundle.user_id === user.user_id) throw new HttpError('You cannot report your own bundle', 400);
+  const label = bundle.author_label ?? 'unknown';
+  const excerpt = String(bundle.name).slice(0, 280);
+  const reportId = `bundle-report-${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const noteLines = [
+    `Reported account: ${bundle.user_id} — "${label}"`,
+    `Bundle ${bundleId}, its name as it read when reported: "${excerpt}"`,
+  ];
+  if (reason) noteLines.push(`Reason: ${reason}`);
+  noteLines.push('Reported from the Community bundles tab. Removing a bundle is the bundle moderation route; a report alone hides nothing.');
+  const storedReportId = await fileConductReport(db, {
+    table: 'bundle_reports', kind: 'bundle-report', reportId,
+    reporterUserId: user.user_id, reportedUserId: bundle.user_id, reason,
+    title: `Bundle conduct report against "${label}"`, noteLines, now,
+    repeatDetail: `Bundle ${bundleId}: "${excerpt}"`,
+  });
+  return json({ reportId: storedReportId }, 201);
+}
+
 export async function handleBundles(request, db, route, url) {
+  if (request.method === 'POST' && route.length === 3 && route[2] === 'reports') {
+    return handleBundleReportCreate(request, db, route[1]);
+  }
+
   if (request.method === 'GET' && route.length === 1) {
     const limit = queryLimit(url.searchParams.get('limit'), 100);
     const cursor = decodeCursor(url.searchParams.get('cursor'));
@@ -104,7 +154,13 @@ export async function handleBundles(request, db, route, url) {
     // builder owns, shared or not) — a builder's own shared bundles should
     // keep showing in their own private list too, not move out of it.
     if (url.searchParams.get('shared') === 'true') {
-      const conditions = ['shared = 1'];
+      // #4769: a suspended builder's shared bundles leave the Community list while the suspension stands ("Nothing that
+      // isn't actively for sale is visible to shoppers or builders" applied to builder content; "Suspension is a hard
+      // removal from the world"), and come back when it is lifted. Their own list is untouched.
+      const conditions = ['shared = 1', `NOT EXISTS (
+        SELECT 1 FROM builders b JOIN account_suspensions s ON s.user_id = b.user_id
+        WHERE b.builder_id = bundles.builder_id AND s.lifted_at IS NULL AND s.escalated_at IS NULL
+      )`];
       const bindings = [];
       // Newest-first, same tiebreak-on-id shape GET /api/notifications
       // already uses for its own DESC cursor pagination.
@@ -557,8 +613,11 @@ export async function handleAuctions(request, db, route, url) {
     const hasMore = results.length > limit;
     const page = results.slice(0, limit);
     const last = page.at(-1);
+    // #4897: the list is public, but a signed-in bidder is told whether theirs is the leading bid (never who leads).
+    const viewer = await currentUser(request, db);
+    const viewerBuilderId = viewer ? await builderIdForUser(db, viewer.user_id) : null;
     return json({
-      auctions: await auctionsFromRowsBatch(db, page),
+      auctions: await auctionsFromRowsBatch(db, page, viewerBuilderId),
       nextCursor: hasMore ? encodeCursor(last.created_at, last.auction_id) : null,
     });
   }
@@ -785,11 +844,11 @@ async function requireAuction(db, auctionId) {
 async function notifyOfNewBid(db, auction, amountCents, bidderBuilderId, previousHighest) {
   const notifications = [
     { builderId: auction.seller_builder_id,
-      message: `New bid of ${formatCents(amountCents)} on your auction for ${auction.landlet_id}.` },
+      message: `New bid of ${formatCents(amountCents)} on your auction for ${auction.landlet_id}.`, kind: 'auctions' },
   ];
   if (previousHighest && previousHighest.bidder_builder_id !== bidderBuilderId) {
     notifications.push({ builderId: previousHighest.bidder_builder_id,
-      message: `You've been outbid on ${auction.landlet_id} — new high bid ${formatCents(amountCents)}.` });
+      message: `You've been outbid on ${auction.landlet_id} — new high bid ${formatCents(amountCents)}.`, kind: 'auctions' });
   }
   await fireNotifications(db, notifications);
 }
@@ -827,7 +886,7 @@ async function auctionFromRow(db, row) {
 // grouped query, then shapes each row in memory. Auctions with no bids at
 // all simply have no row in the grouped results, matching auctionFromRow's
 // `null`/`0` fallback.
-async function auctionsFromRowsBatch(db, rows) {
+async function auctionsFromRowsBatch(db, rows, viewerBuilderId = null) {
   if (rows.length === 0) return [];
   const placeholders = rows.map(() => '?').join(', ');
   const { results } = await db.prepare(`
@@ -835,9 +894,24 @@ async function auctionsFromRowsBatch(db, rows) {
     FROM auction_bids WHERE auction_id IN (${placeholders}) GROUP BY auction_id
   `).bind(...rows.map((row) => row.auction_id)).all();
   const byAuction = new Map(results.map((row) => [row.auction_id, row]));
+  // #4897: the leading bid is the highest amount, the earliest of equal ones (the order resolveAuction and auctionFromRow
+  // use). Only read for a signed-in viewer, and only to say whether it is theirs.
+  const leaderByAuction = new Map();
+  if (viewerBuilderId) {
+    const { results: leaders } = await db.prepare(`
+      SELECT ab.auction_id, ab.bidder_builder_id FROM auction_bids ab
+      WHERE ab.auction_id IN (${placeholders}) AND NOT EXISTS (
+        SELECT 1 FROM auction_bids b2 WHERE b2.auction_id = ab.auction_id AND (
+          b2.amount_cents > ab.amount_cents
+          OR (b2.amount_cents = ab.amount_cents AND b2.created_at < ab.created_at)
+          OR (b2.amount_cents = ab.amount_cents AND b2.created_at = ab.created_at AND b2.bid_id < ab.bid_id)))
+    `).bind(...rows.map((row) => row.auction_id)).all();
+    for (const leader of leaders) leaderByAuction.set(leader.auction_id, leader.bidder_builder_id);
+  }
   return rows.map((row) => {
     const bids = byAuction.get(row.auction_id);
-    return auctionShape(row, bids ? bids.highest : null, bids ? bids.n : 0);
+    const shaped = auctionShape(row, bids ? bids.highest : null, bids ? bids.n : 0);
+    return viewerBuilderId ? { ...shaped, youLead: leaderByAuction.get(row.auction_id) === viewerBuilderId } : shaped;
   });
 }
 

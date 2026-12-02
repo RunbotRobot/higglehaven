@@ -8,10 +8,11 @@ export function newBasketOrderId() {
 
 // lines: [{ instanceId, templateId, sellerId, landletOwnerBuilderId, productName, buyerLabel, quantity, unitPriceCents,
 //           totalCents, commissionCents, builderShareCents, platformShareCents, isDigitalGood, isAvatarCategory,
-//           isAnimationCategory }] in basket order; line numbers are 1.. in that order.
+//           isAnimationCategory, shippingCents, shippingFirstCents, shippingAdditionalCents }] in basket order; line numbers are 1.. in that order.
 export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines }) {
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
   const basketOrderId = newBasketOrderId();
+  // #4812: the order's total is what is charged, goods plus each line's shipping (0 while the switch is off).
   const totalCents = lines.reduce((sum, l) => sum + l.totalCents, 0);
   const db = env.DB;
   const statements = [
@@ -21,14 +22,39 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
       INSERT INTO basket_order_lines
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
          quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents,
-         is_digital_good, is_avatar_category, is_animation_category)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         is_digital_good, is_avatar_category, is_animation_category, shipping_cents, shipping_first_cents, shipping_additional_cents)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(basketOrderId, i + 1, l.instanceId, l.templateId, l.sellerId ?? null, l.landletOwnerBuilderId ?? null,
       l.productName ?? null, l.buyerLabel ?? null, l.quantity, l.unitPriceCents, l.totalCents, l.commissionCents,
-      l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0)),
+      l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0, l.shippingCents || 0,
+      // #4982: the amounts the line was charged with, so a refund can re-split the seller's shipping over the lines that remain.
+      Number.isInteger(l.shippingFirstCents) ? l.shippingFirstCents : null, Number.isInteger(l.shippingAdditionalCents) ? l.shippingAdditionalCents : null)),
   ];
   await db.batch(statements);
   return { basketOrderId, totalCents };
+}
+
+// #4789: this buyer's pending order for exactly these lines (same products, quantities and line totals, in order),
+// started in the last few minutes and already holding a PaymentIntent: what a double tap or a retry after a lost
+// response should be handed again instead of a second order. Returns { basketOrderId, totalCents, paymentIntentId } or null.
+export const BASKET_RETRY_WINDOW_MINUTES = 15;
+export async function findPendingBasketOrderForLines(env, { userId, lines }) {
+  const { results: candidates } = await env.DB.prepare(`
+    SELECT basket_order_id, total_cents, payment_intent_id FROM basket_orders
+    WHERE user_id = ? AND status = 'pending' AND payment_intent_id IS NOT NULL
+      AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
+    ORDER BY created_at DESC LIMIT 5
+  `).bind(userId, `-${BASKET_RETRY_WINDOW_MINUTES} minutes`).all();
+  for (const candidate of candidates) {
+    const { results: stored } = await env.DB.prepare(
+      'SELECT instance_id, quantity, total_cents, shipping_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
+    ).bind(candidate.basket_order_id).all();
+    const same = stored.length === lines.length
+      && stored.every((row, i) => row.instance_id === lines[i].instanceId && row.quantity === lines[i].quantity && row.total_cents === lines[i].totalCents
+        && row.shipping_cents === (lines[i].shippingCents || 0));
+    if (same) return { basketOrderId: candidate.basket_order_id, totalCents: candidate.total_cents, paymentIntentId: candidate.payment_intent_id };
+  }
+  return null;
 }
 
 export async function attachBasketPaymentIntent(env, basketOrderId, paymentIntentId) {

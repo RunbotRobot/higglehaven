@@ -238,6 +238,25 @@ describe('Bundles', () => {
     expect(unedited.body.bundle.bundleId).toBe(first.body.bundle.bundleId);
   });
 
+  it('hides a suspended builder\'s shared bundles from the Community list until the suspension is lifted (#4769)', async () => {
+    const carol = await signupBuilder('bundle-suspended-carol');
+    const dave = await signupBuilder('bundle-suspended-dave');
+    const carolBundle = await api('/bundles', carol.session({ method: 'POST', body: JSON.stringify(bundleBody({ name: 'Carol shared', shared: true })) }));
+    const daveBundle = await api('/bundles', dave.session({ method: 'POST', body: JSON.stringify(bundleBody({ name: 'Dave shared', shared: true })) }));
+    const suspensionId = `susp-${crypto.randomUUID()}`;
+    await env.DB.prepare(`
+      INSERT INTO account_suspensions (suspension_id, user_id, admin_user_id, reason, grace_period_ends_at)
+      SELECT ?, user_id, 'admin-test', 'test', '2099-01-01T00:00:00Z' FROM builders WHERE builder_id = ?
+    `).bind(suspensionId, carol.builderId).run();
+    const during = await api('/bundles?shared=true');
+    const duringIds = during.body.bundles.map((b) => b.bundleId);
+    expect(duringIds).not.toContain(carolBundle.body.bundle.bundleId);
+    expect(duringIds).toContain(daveBundle.body.bundle.bundleId);
+    await env.DB.prepare('UPDATE account_suspensions SET lifted_at = ? WHERE suspension_id = ?').bind('2026-11-29T00:00:00Z', suspensionId).run();
+    const after = await api('/bundles?shared=true');
+    expect(after.body.bundles.map((b) => b.bundleId)).toContain(carolBundle.body.bundle.bundleId);
+  });
+
   it('lists only the session builder\'s own bundles by default, defaulting builderId to the session', async () => {
     const owner = await signupBuilder('bundle-list-owner');
     const other = await signupBuilder('bundle-list-other');
@@ -829,6 +848,73 @@ describe('Shipping', () => {
       });
       expect(rejected.response.status).toBe(400);
       expect(rejected.body.error).toMatch(/shippingZones/);
+    }
+  });
+
+  it('accepts metadata.shippingZoneCosts (#4812) for shipped zones, and refuses anything else', async () => {
+    const post = (templateId, metadata) => api('/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ templateId, name: 'Costed product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, metadata }),
+    });
+    const ok = await post('shipping-costs-ok', { shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 } });
+    expect(ok.response.status).toBe(201);
+    expect((await api('/catalog/shipping-costs-ok')).body.template.metadata.shippingZoneCosts).toEqual({ us: 500, ca: 1250 });
+    const bads = [
+      ['a', { shippingZones: ['us'], shippingZoneCosts: { ca: 100 } }],
+      ['b', { shippingZones: ['us'], shippingZoneCosts: { us: 1.5 } }],
+      ['c', { shippingZones: ['us'], shippingZoneCosts: { us: -1 } }],
+      ['d', { shippingZones: ['us'], shippingZoneCosts: { mars: 1 } }],
+      ['e', { shippingZones: ['us'], shippingZoneCosts: [] }],
+    ];
+    for (const [tag, metadata] of bads) {
+      const rejected = await post(`shipping-costs-bad-${tag}`, metadata);
+      expect(rejected.response.status).toBe(400);
+      expect(rejected.body.error).toMatch(/shippingZoneCosts/);
+    }
+  });
+
+  it('accepts metadata.shippingZoneAdditionalCosts (#4603) not above the zone amount, and refuses anything else', async () => {
+    const post = (templateId, metadata) => api('/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ templateId, name: 'Each-additional product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, metadata }),
+    });
+    const ok = await post('shipping-additional-ok', { shippingZones: ['us', 'ca'], shippingZoneCosts: { us: 500, ca: 1250 }, shippingZoneAdditionalCosts: { us: 200, ca: 0 } });
+    expect(ok.response.status).toBe(201);
+    expect((await api('/catalog/shipping-additional-ok')).body.template.metadata.shippingZoneAdditionalCosts).toEqual({ us: 200, ca: 0 });
+    const bads = [
+      ['a', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 501 } }],
+      ['b', { shippingZones: ['us'], shippingZoneAdditionalCosts: { us: 1 } }],
+      ['c', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { ca: 0 } }],
+      ['d', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 1.5 } }],
+      ['e', { shippingZones: ['us'], shippingZoneAdditionalCosts: [] }],
+    ];
+    for (const [tag, metadata] of bads) {
+      const rejected = await post(`shipping-additional-bad-${tag}`, metadata);
+      expect(rejected.response.status).toBe(400);
+      expect(rejected.body.error).toMatch(/shippingZoneAdditionalCosts/);
+    }
+  });
+
+  it('accepts the opt-in regional amounts inside the United States zone (#4603, slice 4), and refuses anything else', async () => {
+    const post = (templateId, metadata) => api('/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ templateId, name: 'Regional product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, metadata }),
+    });
+    const ok = await post('shipping-regions-ok', { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingUsRegionCosts: { west: 900, east: 0 }, shippingUsRegionAdditionalCosts: { west: 300, midwest: 500 } });
+    expect(ok.response.status, JSON.stringify(ok.body)).toBe(201);
+    const stored = (await api('/catalog/shipping-regions-ok')).body.template.metadata;
+    expect(stored.shippingUsRegionCosts).toEqual({ west: 900, east: 0 });
+    const bads = [
+      ['a', { shippingZones: ['us'], shippingUsRegionCosts: { north: 100 } }, /shippingUsRegionCosts/],
+      ['b', { shippingZones: ['ca'], shippingUsRegionCosts: { west: 100 } }, /shippingUsRegionCosts/],
+      ['c', { shippingZones: ['us'], shippingUsRegionCosts: { west: 1.5 } }, /shippingUsRegionCosts/],
+      ['d', { shippingZones: ['us'], shippingUsRegionCosts: { west: 900 }, shippingUsRegionAdditionalCosts: { west: 901 } }, /shippingUsRegionAdditionalCosts/],
+      ['e', { shippingZones: ['us'], shippingUsRegionCosts: [] }, /shippingUsRegionCosts/],
+    ];
+    for (const [tag, metadata, message] of bads) {
+      const rejected = await post(`shipping-regions-bad-${tag}`, metadata);
+      expect(rejected.response.status).toBe(400);
+      expect(rejected.body.error).toMatch(message);
     }
   });
 

@@ -390,6 +390,8 @@ export async function handlePresence(request, db, route, url) {
     const flying = input.flying === true;
     // #4390: whether the person has stepped away (their own avatar's AFK badge, shown to others).
     const afk = input.afk === true;
+    // #4390: whether they have had a product's card open for a few seconds. One bit, never which product.
+    const engaged = input.engaged === true;
     let landletId = null;
     if (input.landletId !== undefined && input.landletId !== null) {
       landletId = stringValue(input.landletId, 'landletId');
@@ -406,14 +408,14 @@ export async function handlePresence(request, db, route, url) {
     // account vanished); the follow-up below only runs on that rare path and
     // raises the same "Lándlet not found" error requireLandlet always did.
     const { results: written } = await db.prepare(`
-      INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, updated_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, engaged, updated_at)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE ?2 IS NULL OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2)
       ON CONFLICT(user_id) DO UPDATE SET
         landlet_id = excluded.landlet_id, x = excluded.x, y = excluded.y, z = excluded.z,
-        heading = excluded.heading, flying = excluded.flying, afk = excluded.afk, updated_at = excluded.updated_at
+        heading = excluded.heading, flying = excluded.flying, afk = excluded.afk, engaged = excluded.engaged, updated_at = excluded.updated_at
       RETURNING *
-    `).bind(sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0).all();
+    `).bind(sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0, engaged ? 1 : 0).all();
     const row = written[0];
     if (!row && landletId !== null) await requireLandlet(db, landletId);
     // #2492: not found here means a concurrent account deletion (which now
@@ -433,6 +435,7 @@ export async function handlePresence(request, db, route, url) {
         heading: row.heading,
         flying: Boolean(row.flying),
         afk: Boolean(row.afk), // #4390
+        engaged: Boolean(row.engaged), // #4390
         updatedAt: row.updated_at,
       },
     });
@@ -882,7 +885,7 @@ async function handleFriendVoiceChannels(request, db, route) {
     // gates adding a member through in the first place.
     if (ownerBuilderId !== sessionBuilder.builder_id) {
       await assertAcceptedFriendship(db, sessionBuilder.builder_id, ownerBuilderId,
-        'Joining a friend voice channel requires an existing accepted friendship with its owner');
+        'You can only join the voice channel of a friend.');
     }
     // #3147: the channel is keyed by its owner's account. An accepted
     // friendship (above) already implies the owner has one; the 403 mirrors
@@ -891,7 +894,7 @@ async function handleFriendVoiceChannels(request, db, route) {
       ? sessionBuilder.user_id
       : await userIdForBuilder(db, ownerBuilderId);
     if (!ownerUserId) {
-      throw new HttpError('Joining a friend voice channel requires an existing accepted friendship with its owner', 403);
+      throw new HttpError('You can only join the voice channel of a friend.', 403);
     }
     // Always ensures the owner's own row exists too, even when the owner
     // isn't the one calling this -- that row is what marks the channel
@@ -1306,6 +1309,7 @@ function avatarPresenceFromRow(row) {
     heading: row.heading,
     flying: Boolean(row.flying),
     afk: Boolean(row.afk), // #4390
+    engaged: Boolean(row.engaged), // #4390: one bit; which product is never carried
     updatedAt: row.updated_at,
     // #3445: an assistant account is shown as a named assistant. Derived here
     // from users.is_fleet plus the username being one of the assistants' agent
@@ -1402,7 +1406,7 @@ export async function handleFriendships(request, db, route, url) {
     await checkRateLimit(db, `friend-request:${sessionBuilder.user_id}`, FRIEND_REQUEST_RATE_LIMIT_MAX);
     const recipientBuilderId = stringValue(input.recipientBuilderId, 'recipientBuilderId');
     if (requesterBuilderId === recipientBuilderId) {
-      throw new HttpError('requesterBuilderId and recipientBuilderId must be different builders', 400);
+      throw new HttpError("You can't send a friend request to yourself.", 400);
     }
     await assertReferenceExists(db, 'builders', 'builder_id', requesterBuilderId, 'requesterBuilderId');
     await assertReferenceExists(db, 'builders', 'builder_id', recipientBuilderId, 'recipientBuilderId');
@@ -1416,7 +1420,7 @@ export async function handleFriendships(request, db, route, url) {
       throw new HttpError(`recipientBuilderId "${recipientBuilderId}" does not exist`, 400);
     }
     if (requesterUserId === recipientUserId) {
-      throw new HttpError('requesterBuilderId and recipientBuilderId must be different builders', 400);
+      throw new HttpError("You can't send a friend request to yourself.", 400);
     }
     // #3143: the blocker themself can't request someone they blocked (they
     // would have to unblock first); a request *to* a blocker is stored like
@@ -1445,7 +1449,7 @@ export async function handleFriendships(request, db, route, url) {
       requesterUserId, recipientUserId, recipientUserId, requesterUserId,
     ).run();
     if (inserted.meta.changes === 0) {
-      throw new HttpError('A friendship or pending request already exists between these builders', 409);
+      throw new HttpError('You already have a friend request or friendship with this person.', 409);
     }
     // Found via backlog audit (#319): a new request/an acceptance had no
     // passive way to reach the other side — they'd have to proactively
@@ -1552,7 +1556,7 @@ export async function handleFriendships(request, db, route, url) {
       const requesterBuilderId = await builderIdForUser(db, existing.requester_user_id);
       if (requesterBuilderId) {
         await fireNotification(db, requesterBuilderId,
-          `${sessionBuilder.label} declined your friend request.`);
+          `${sessionBuilder.label} declined your friend request.`, null, 'friends'); // #4756: a tap opens Friends
       }
     } else if (isDecline && result.meta.changes === 0) {
       // #1197: the response below used to be unconditional, so a decline
@@ -1738,7 +1742,7 @@ async function acceptedFriendshipExists(db, builderIdA, builderIdB) {
   return !!row;
 }
 
-async function assertAcceptedFriendship(db, builderIdA, builderIdB, message = 'Direct messages require an existing accepted friendship between these builders') {
+async function assertAcceptedFriendship(db, builderIdA, builderIdB, message = 'You can only message friends.') {
   if (!(await acceptedFriendshipExists(db, builderIdA, builderIdB))) {
     throw new HttpError(message, 403);
   }
@@ -1794,6 +1798,9 @@ export async function handleDirectMessages(request, db, route, url) {
       SELECT COUNT(*) AS count FROM direct_messages
       WHERE recipient_user_id = ? AND read_at IS NULL
         AND ${notBlockedByUserSql('direct_messages.recipient_user_id', 'direct_messages.sender_user_id')}
+        -- #4836: a deleted sender's message stays in the history but its thread cannot be opened (the friendship went with the
+        -- account), so counting it left a message badge nobody could clear.
+        AND NOT EXISTS (SELECT 1 FROM users su WHERE su.user_id = direct_messages.sender_user_id AND su.deleted_at IS NOT NULL)
     `).bind(sessionBuilder.user_id).first();
     return json({ count: count.count });
   }
@@ -1931,7 +1938,7 @@ export async function handleDirectMessages(request, db, route, url) {
       senderBuilderId, recipientBuilderId, recipientBuilderId, senderBuilderId,
     ).run();
     if (insertResult.meta.changes === 0) {
-      throw new HttpError('Direct messages require an existing accepted friendship between these builders', 403);
+      throw new HttpError('You can only message friends.', 403);
     }
     // Same "no passive way to find out" gap #319 already fixed for friend
     // requests — best-effort, after the write it's about, not batched

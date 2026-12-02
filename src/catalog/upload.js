@@ -57,6 +57,8 @@ import {
 } from '../main.js';
 import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
+import { buildUsRegionFields, applyUsRegionAmounts } from './shippingRegionFields.js';
+import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from './shippingCostSwitch.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -105,7 +107,7 @@ const uploadClipRolesEl = document.getElementById('upload-clip-roles');
 const uploadClipRolesListEl = document.getElementById('upload-clip-roles-list');
 let uploadClipNames = [];
 let uploadClipPicks = [];
-const CLIP_PICK_LABELS = { idle: 'Idle', walk: 'Walk', fly: 'Fly', none: 'Not used' };
+const CLIP_PICK_LABELS = { idle: 'Idle', walk: 'Walk', fly: 'Fly', engaged: 'Looking at a product', none: 'Not used' }; // #4960: engaged is optional
 function refreshClipRolePicker() {
   const show = uploadAvatarCategoryCheckbox.checked && uploadClipNames.length > 0;
   uploadClipRolesEl.hidden = !show;
@@ -119,7 +121,7 @@ function refreshClipRolePicker() {
     nameEl.textContent = String(name).trim() || '(unnamed)';
     const select = document.createElement('select');
     select.className = 'upload-clip-role-select';
-    for (const choice of ['idle', 'walk', 'fly', 'none']) {
+    for (const choice of ['idle', 'walk', 'fly', 'engaged', 'none']) {
       const option = document.createElement('option');
       option.value = choice;
       option.textContent = CLIP_PICK_LABELS[choice];
@@ -160,25 +162,65 @@ uploadDigitalGoodCheckbox.addEventListener('change', () => {
   uploadShippingDetailsEl.hidden = uploadDigitalGoodCheckbox.checked; // #4601: a digital good has no shipping
 });
 
-// #4601 (part of #4394): where a physical product ships, one tick per zone, all ticked by default (the permissive
-// default, stored as nothing). Asked on the step that holds the price and the digital-good tick, and checked
+// #4601 (part of #4394): where a physical product ships, one tick per zone, only the United States ticked to start (#4763: ticking
+// every zone by default committed a seller who never opened the row to ship everywhere; all zones ticked is stored as nothing). Asked on the step that holds the price and the digital-good tick, and checked
 // before the person can leave it.
 const uploadShippingDetailsEl = document.getElementById('upload-shipping-details');
 const uploadShippingSummaryEl = document.getElementById('upload-shipping-summary');
 const uploadShippingZonesEl = document.getElementById('upload-shipping-zones');
 const uploadShippingBoxes = new Map();
+const uploadShippingLabels = new Map();
+// #4812: a cost per zone, drawn only while the server can charge a stored cost (src/catalog/shippingCostSwitch.js).
+const uploadShippingCostInputs = new Map();
+let uploadUsRegions = null; // #4603 (slice 4)
+const uploadShippingAdditionalInputs = new Map(); // #4603: an optional lower amount for each item after the first
 for (const zone of SHIPPING_ZONES) {
   const label = document.createElement('label');
   label.className = 'upload-shipping-zone';
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.value = zone.id;
-  box.checked = true;
+  box.checked = zone.id === 'us';
   box.addEventListener('change', refreshUploadShippingSummary);
   label.append(box, document.createTextNode(zone.label));
   uploadShippingZonesEl.appendChild(label);
   uploadShippingBoxes.set(zone.id, box);
+  uploadShippingLabels.set(zone.id, label);
 }
+// #4603 (slice 5): the cost fields are drawn when the server says a stored cost can be charged (once per page, possibly after this
+// module ran), never before: a field nothing will charge is not offered.
+function drawUploadShippingCostFields() {
+  if (!shippingCostFieldsOn() || uploadShippingCostInputs.size > 0) return;
+  for (const zone of SHIPPING_ZONES) {
+    const label = uploadShippingLabels.get(zone.id);
+    const cost = document.createElement('input');
+    cost.type = 'text';
+    cost.inputMode = 'decimal';
+    cost.className = 'upload-shipping-cost';
+    cost.placeholder = 'Shipping cost, $';
+    cost.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
+    label.append(shippingAmountField(cost, SHIPPING_COST_CAPTION));
+    uploadShippingCostInputs.set(zone.id, cost);
+    const additional = document.createElement('input');
+    additional.type = 'text';
+    additional.inputMode = 'decimal';
+    additional.className = 'upload-shipping-additional';
+    additional.placeholder = 'Each additional item, $ (optional)';
+    additional.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
+    label.append(shippingAmountField(additional, SHIPPING_ADDITIONAL_CAPTION));
+    uploadShippingAdditionalInputs.set(zone.id, additional);
+    // #4603 (slice 4): the opt-in regional amounts sit under the United States row, shown only while it is ticked.
+    if (zone.id === 'us') {
+      uploadUsRegions = buildUsRegionFields();
+      label.after(uploadUsRegions.el);
+      const box = uploadShippingBoxes.get('us');
+      uploadUsRegions.setVisible(box.checked);
+      box.addEventListener('change', () => uploadUsRegions.setVisible(box.checked));
+    }
+  }
+}
+onShippingConfig(drawUploadShippingCostFields);
+loadShippingConfig().then(drawUploadShippingCostFields);
 function chosenUploadShippingZones() {
   return SHIPPING_ZONES.filter((zone) => uploadShippingBoxes.get(zone.id).checked).map((zone) => zone.id);
 }
@@ -187,14 +229,43 @@ function refreshUploadShippingSummary() {
   uploadShippingSummaryEl.textContent = chosen.length === 0 ? 'Choose where it ships' : `Ships ${shippingPlaces({ shippingZones: chosen })}`;
 }
 function resetUploadShipping() {
-  for (const box of uploadShippingBoxes.values()) box.checked = true;
+  for (const [id, box] of uploadShippingBoxes) box.checked = id === 'us';
+  for (const input of uploadShippingCostInputs.values()) input.value = '';
+  for (const input of uploadShippingAdditionalInputs.values()) input.value = '';
+  if (uploadUsRegions) { uploadUsRegions.reset(); uploadUsRegions.setVisible(true); }
   uploadShippingDetailsEl.open = false;
   uploadShippingDetailsEl.hidden = false;
   refreshUploadShippingSummary();
 }
 // The refusal, on the step that holds the choice (null when fine): a physical product ships somewhere.
 function uploadShippingProblem() {
-  if (uploadDigitalGoodCheckbox.checked || chosenUploadShippingZones().length > 0) return null;
+  if (uploadDigitalGoodCheckbox.checked) return null;
+  for (const id of chosenUploadShippingZones()) {
+    const input = uploadShippingCostInputs.get(id);
+    if (input && Number.isNaN(shippingCostCentsFromInput(input.value))) {
+      uploadShippingDetailsEl.open = true;
+      input.focus();
+      return 'Enter the shipping cost as dollars, like 12.50, or leave it empty for none.';
+    }
+    const additionalInput = uploadShippingAdditionalInputs.get(id);
+    if (input && additionalInput) {
+      const problem = shippingAdditionalProblem(shippingCostCentsFromInput(input.value), shippingAdditionalCentsFromInput(additionalInput.value));
+      if (problem) {
+        uploadShippingDetailsEl.open = true;
+        additionalInput.focus();
+        return problem;
+      }
+    }
+  }
+  if (uploadUsRegions && chosenUploadShippingZones().includes('us')) {
+    const regional = uploadUsRegions.read();
+    if (regional.problem) {
+      uploadShippingDetailsEl.open = true;
+      regional.focus.focus();
+      return regional.problem;
+    }
+  }
+  if (chosenUploadShippingZones().length > 0) return null;
   uploadShippingDetailsEl.open = true;
   return 'Choose at least one place this ships to.';
 }
@@ -422,7 +493,55 @@ function setUploadFileMode(mode) {
   if (mode === 'video') refreshUploadVideoCredits();
 }
 uploadModeVideoBtn.addEventListener('click', () => setUploadFileMode('video'));
+
+// #4828 (found by the #4814 desktop walk): a model file dragged onto the page used to make the browser open the file
+// and leave the app, taking the open wizard with it. A file dropped while the wizard's model step is open is taken the
+// way the file chooser takes one (the same checks run when Continue is pressed); a file dropped anywhere else is
+// ignored, never navigated to.
+function dragCarriesFiles(event) {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+}
+document.addEventListener('dragover', (event) => {
+  if (dragCarriesFiles(event)) event.preventDefault();
+});
+document.addEventListener('drop', (event) => {
+  if (!dragCarriesFiles(event)) return;
+  event.preventDefault();
+  if (!uploadModalEl.classList.contains('visible') || uploadStep !== 'file' || uploadSubmitBtn.disabled) return;
+  const dropped = event.dataTransfer.files[0];
+  if (!dropped) return;
+  if (!isUploadableModelName(dropped.name)) {
+    setUploadStatus('Only .glb and .fbx files can be uploaded. Choose one of those.', true);
+    return;
+  }
+  if (uploadFileMode !== 'file') setUploadFileMode('file');
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(dropped);
+  uploadFileInput.files = dataTransfer.files;
+  setUploadStatus('');
+});
 uploadModeFileBtn.addEventListener('click', () => setUploadFileMode('file'));
+
+// #4828: a model file dragged out of a folder window onto the Add a product dialog is taken like one picked with the
+// chooser (same extension rule, same checks later). Without this the browser's own behaviour for a dropped file is to
+// navigate the tab to it, leaving the app. A file dropped anywhere else on the page is ignored for the same reason.
+const dragHasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
+window.addEventListener('dragover', (event) => { if (dragHasFiles(event)) event.preventDefault(); });
+window.addEventListener('drop', (event) => { if (dragHasFiles(event)) event.preventDefault(); });
+uploadModalEl.addEventListener('drop', (event) => {
+  if (!dragHasFiles(event) || uploadStepFileEl.hidden) return;
+  const file = event.dataTransfer.files[0];
+  if (!file) return;
+  if (!/\.(glb|fbx)$/i.test(file.name)) {
+    setUploadStatus('Only .glb and .fbx files can be uploaded. Drop one of those.', true);
+    return;
+  }
+  setUploadFileMode('file');
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  uploadFileInput.files = dataTransfer.files;
+  setUploadStatus('');
+});
 
 // mode lets a caller land back on step 'file' already in video mode
 // (uploadRetryVideoBtn below) rather than always defaulting to the plain
@@ -1072,7 +1191,7 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
     }
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while deciding whether to reschedule
     if (Date.now() >= deadline) {
-      setUploadStatus('Still generating — this is taking longer than expected. Try again later, or fall back to a manual upload.', true);
+      setUploadStatus('Still generating — this is taking longer than expected. Your free generation is safe: if it does not finish it is returned, and choosing Generate model again picks this one up where it left off. Or upload a model yourself.', true);
       uploadSubmitBtn.disabled = false;
       return;
     }
@@ -1222,6 +1341,22 @@ async function handleUploadDimensionsStep() {
       // #4601: all zones ticked is stored as nothing; an avatar or an animation is digital and has no shipping.
       const zones = chosenUploadShippingZones();
       if (zones.length < SHIPPING_ZONES.length) metadata.shippingZones = zones;
+      // #4812: only a zone that has a cost is stored (no entry is no cost), and only for a zone ticked.
+      const costs = {};
+      const additionalCosts = {};
+      for (const id of zones) {
+        const cents = uploadShippingCostInputs.has(id) ? shippingCostCentsFromInput(uploadShippingCostInputs.get(id).value) : 0;
+        if (cents > 0) costs[id] = cents;
+        const more = uploadShippingAdditionalInputs.has(id) ? shippingAdditionalToStore(cents, shippingAdditionalCentsFromInput(uploadShippingAdditionalInputs.get(id).value)) : null;
+        if (more !== null) additionalCosts[id] = more;
+      }
+      if (Object.keys(costs).length > 0) metadata.shippingZoneCosts = costs;
+      if (Object.keys(additionalCosts).length > 0) metadata.shippingZoneAdditionalCosts = additionalCosts;
+      // #4603 (slice 4): the opt-in regional amounts, only for a product that ships to the United States.
+      if (uploadUsRegions && zones.includes('us')) {
+        const regional = uploadUsRegions.read();
+        if (!regional.problem) applyUsRegionAmounts(metadata, regional);
+      }
     }
     const template = await createCatalogTemplate({
       name,

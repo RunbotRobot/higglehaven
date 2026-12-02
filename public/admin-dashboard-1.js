@@ -60,6 +60,9 @@
         return;
       }
       const amountCents = Math.round(dollars * 100);
+      // #4757: a grant changes a person's balance or cap, so it names who and how much first.
+      const grantWhat = grantType === 'higgles-grants' ? window.hhFormatCents(amountCents) + ' of higgles' : 'a land cap grant of ' + dollars + ' (' + window.hhFormatCents(amountCents) + ' as typed)';
+      if (!(await window.adminConfirm({ title: 'Grant to builder', message: 'Grant ' + grantWhat + ' to builder ' + builderId + '?', confirmLabel: 'Grant' }))) return;
       submitBtn.disabled = true;
       let body;
       try {
@@ -152,7 +155,7 @@
       <tr>
         <td>${escapeHtml(admin.email)}</td>
         <td>${escapeHtml(admin.username || '—')}</td>
-        <td>${escapeHtml(admin.adminGrantedAt || admin.createdAt)}</td>
+        <td>${escapeHtml(window.hhDateTime(admin.adminGrantedAt || admin.createdAt) || '—')}</td>
         <td><button class="secondary revoke-btn" data-email="${escapeHtml(admin.email)}">Revoke</button></td>
       </tr>
     `).join('');
@@ -184,6 +187,8 @@
   async function grantAdmin() {
     const email = grantEmailInput.value.trim();
     if (!email) return;
+    // #4757: granting is confirmed the way revoking is: a typo here hands the whole dashboard to the wrong person.
+    if (!(await window.adminConfirm({ title: 'Grant admin access', message: 'Give ' + email + ' full admin access? They can see and change everything in this dashboard. This is written to the admin log.', confirmLabel: 'Grant admin access' }))) return;
     clearError();
     try {
       await apiFetch('/api/auth/grant-admin', { method: 'POST', body: JSON.stringify({ email }) });
@@ -200,6 +205,24 @@
   grantEmailInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') grantAdmin(); });
 
   loadRoster();
+})();
+
+// #4955: one line about the voice relay (the Google Cloud server calls fall back to): answering as of when, or not
+// answering since when. Read from the row the scheduled handler keeps; no alert channel, the dashboard and the admin log only.
+(function () {
+  const line = document.getElementById('voiceRelayLine');
+  function say(data) {
+    const when = (value) => window.hhDateTime(value) || '—';
+    if (!data.configured) return 'Voice relay: not configured, so calls use direct connections only.';
+    if (!data.state) return 'Voice relay: not checked yet (it is asked about every fifteen minutes or so).';
+    if (data.state === 'answering') return `Voice relay: answering as of ${when(data.checkedAt)}.`;
+    if (data.state === 'not_configured') return 'Voice relay: not configured, so calls use direct connections only.';
+    return `Voice relay: NOT answering since ${when(data.failingSince)} (last answered ${data.lastOkAt ? when(data.lastOkAt) : 'never seen'}; checked ${when(data.checkedAt)}).`;
+  }
+  fetch('/api/admin-voice-relay', { credentials: 'same-origin' })
+    .then((response) => (response.ok ? response.json() : Promise.reject(new Error('refused'))))
+    .then((data) => { line.textContent = say(data); })
+    .catch(() => { line.textContent = 'Voice relay: could not be read.'; });
 })();
 
 // #1821: world settings + land-candidate/ring generation and browse/CRUD
@@ -342,6 +365,8 @@
   }
 
   async function expandWorld() {
+    // #4757: expanding promotes landlets to greenbelt and starts generating new ones; it is not undone by a second tap.
+    if (!(await window.adminConfirm({ title: 'Expand world', message: 'Expand the world by one step? Landlets the new edge encloses become greenbelt and new ones start generating. This is written to the admin log and cannot be undone here.', confirmLabel: 'Expand world' }))) return;
     clearError();
     const myLoadToken = ++worldLoadToken;
     try {
@@ -564,7 +589,7 @@
         <td>${escapeHtml(candidate.landClass)}</td>
         <td>${escapeHtml(candidate.landType)}</td>
         <td>${escapeHtml(candidate.ringId || '—')}</td>
-        <td>${escapeHtml(candidate.materializedAt || '—')}</td>
+        <td>${escapeHtml(window.hhDateTime(candidate.materializedAt) || '—')}</td>
         <td>
           <button class="secondary candidate-edit-btn" data-id="${escapeHtml(candidate.landletId)}">Edit</button>
           <button class="secondary candidate-delete-btn" data-id="${escapeHtml(candidate.landletId)}">Delete</button>

@@ -88,7 +88,7 @@ describe('POST /api/presence', () => {
     // proves that if the statement ever returned nothing the caller would get
     // the same clean 404. Same env.DB.prepare hijack idiom as the other
     // POST-then-reselect tests in this suite, swapping the write for a
-    // statement that returns no row (it keeps the eight bound parameters the
+    // statement that returns no row (it keeps the nine bound parameters the
     // real one takes).
     const builder = await signupBuilder('presence-post-reselect-race');
 
@@ -97,7 +97,7 @@ describe('POST /api/presence', () => {
     env.DB.prepare = (sql) => {
       if (armed && sql.includes('INSERT INTO avatar_presence') && sql.includes('RETURNING')) {
         armed = false;
-        return originalPrepare('SELECT * FROM avatar_presence WHERE 0 AND ?1 IS ?2 AND ?3 IS ?4 AND ?5 IS ?6 AND ?7 IS NULL AND ?8 IS NULL');
+        return originalPrepare('SELECT * FROM avatar_presence WHERE 0 AND ?1 IS ?2 AND ?3 IS ?4 AND ?5 IS ?6 AND ?7 IS NULL AND ?8 IS NULL AND ?9 IS NULL');
       }
       return originalPrepare(sql);
     };
@@ -165,6 +165,28 @@ describe('POST /api/presence', () => {
       method: 'POST', body: JSON.stringify({ x: 0, y: 0, z: 0, afk: false }),
     }));
     expect(back.body.presence.afk).toBe(false);
+  });
+
+  // #4390: the engaged bit (a product card held open for a few seconds): one bit, never which product.
+  it('engaged is optional, defaults to false, is stored and returned as a boolean, and carries no product', async () => {
+    const builder = await signupBuilder('presence-engaged');
+    const defaulted = await api('/presence', builder.session({
+      method: 'POST', body: JSON.stringify({ x: 0, y: 0, z: 0 }),
+    }));
+    expect(defaulted.body.presence.engaged).toBe(false);
+    const looking = await api('/presence', builder.session({
+      method: 'POST', body: JSON.stringify({ x: 0, y: 0, z: 0, engaged: true, productId: 'a-secret-product', templateId: 'x' }),
+    }));
+    expect(looking.response.status).toBe(200);
+    expect(looking.body.presence.engaged).toBe(true);
+    expect((await presenceRow(builder.builderId)).engaged).toBe(1);
+    // Nothing about what is being looked at is stored or answered.
+    expect(JSON.stringify(looking.body)).not.toContain('a-secret-product');
+    expect(Object.keys(await presenceRow(builder.builderId)).some((k) => /product|template|item/i.test(k))).toBe(false);
+    const done = await api('/presence', builder.session({
+      method: 'POST', body: JSON.stringify({ x: 0, y: 0, z: 0, engaged: false }),
+    }));
+    expect(done.body.presence.engaged).toBe(false);
   });
 
   it('accepts a real landletId and stores it on the row', async () => {

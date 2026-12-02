@@ -96,6 +96,7 @@ async function expectListingsClosed({ seller, builder, landletId, templateId, in
   expect(notices).toHaveLength(1);
   expect(notices[0]).toContain(`"Self-delete fixture ${templateId}"`);
   expect(notices[0]).not.toMatch(/#\d|docs\/|closed_sellers|snapshot/i);
+  expect(notices[0]).not.toContain(' -- '); // #4817
 }
 
 describe('A seller deleting themselves takes their products out of circulation (#3065)', () => {

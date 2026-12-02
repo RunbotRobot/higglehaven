@@ -63,6 +63,10 @@ check((await rowOf('refunded').locator('.my-purchase-action').count()) === 0, 'r
 
 // Leave feedback.
 await rowOf('open').getByRole('button', { name: 'Rate this seller' }).click();
+// #4772: a new rating starts with nothing chosen, and Save says so instead of posting a 5.
+check((await rowOf('open').getByLabel('Rating').inputValue()) === '', 'a new seller rating starts with nothing chosen');
+await rowOf('open').getByRole('button', { name: 'Save feedback' }).click();
+check((await rowOf('open').getByText('Choose a rating.').count()) === 1, 'Save with no rating asks for one');
 await rowOf('open').getByLabel('Rating').selectOption('4');
 await rowOf('open').getByLabel('Comment').fill('Great');
 await rowOf('open').getByRole('button', { name: 'Save feedback' }).click();
@@ -86,6 +90,9 @@ await page.waitForFunction(() => document.querySelector('[data-purchase-id="rate
 
 // Delete: the row offers rating again (server's call after the reload).
 await rowOf('rated').getByRole('button', { name: 'Delete feedback' }).click();
+// #4758: deleting asks first, in the in-app modal.
+await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
+await page.click('#confirm-modal-confirm-btn');
 await rowOf('rated').getByRole('button', { name: 'Rate this seller' }).waitFor({ timeout: 5000 });
 check(calls.join(',') === 'POST open,PATCH rated,PATCH rated,DELETE rated', `calls: ${calls.join(',')}`);
 

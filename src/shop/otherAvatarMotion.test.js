@@ -9,6 +9,7 @@ import {
   OTHER_IDLE_ARM_SWAY_AMPLITUDE_RAD, OTHER_IDLE_HEAD_TURN_MAX_RAD,
   OTHER_IDLE_HEAD_TURN_INTERVAL_MIN_S, OTHER_IDLE_HEAD_TURN_INTERVAL_MAX_S,
   OTHER_IDLE_HEAD_TURN_EASE_PER_S, OTHER_IDLE_BLEND_IN_PER_S, OTHER_IDLE_BLEND_OUT_PER_S,
+  OTHER_ENGAGED_LEAN_RAD, OTHER_ENGAGED_HEAD_PITCH_RAD,
 } from './otherAvatarMotion.js';
 import { createBuiltinMotion, stepBuiltinMotion } from './builtinMotion.js';
 
@@ -213,5 +214,22 @@ describe('what a crowd of people who have stepped away costs a frame (#4509)', (
     const msPerFrame = (performance.now() - start) / frames;
     console.log(`100 away fidgets: ${msPerFrame.toFixed(5)} ms per frame of pure motion maths`);
     expect(msPerFrame).toBeLessThan(0.5);
+  });
+  // #4390: the engaged pose (a product's card held open): a lean and a bowed head that ease in and out.
+  it('an engaged person leans and bows the head, easing in and back out, then costs nothing', () => {
+    const motion = createOtherIdleMotion(idleSeedFor('builder-a'));
+    expect(otherIdleActive(motion, false, false)).toBe(false);
+    expect(otherIdleActive(motion, false, true)).toBe(true);
+    stepOtherIdleMotion(motion, 1 / 60, false, true);
+    expect(motion.leanRad).toBeGreaterThan(0);
+    expect(motion.leanRad).toBeLessThan(OTHER_ENGAGED_LEAN_RAD * 0.2); // eased in, not a cut
+    for (let i = 0; i < 180; i++) stepOtherIdleMotion(motion, 1 / 60, false, true);
+    expect(motion.leanRad).toBeCloseTo(OTHER_ENGAGED_LEAN_RAD, 3);
+    expect(motion.headPitchRad).toBeCloseTo(OTHER_ENGAGED_HEAD_PITCH_RAD, 3);
+    expect(Math.abs(motion.yawRad)).toBe(0); // the away fidget is not part of it
+    for (let i = 0; i < 300; i++) stepOtherIdleMotion(motion, 1 / 60, false, false);
+    expect(motion.leanRad).toBe(0);
+    expect(motion.headPitchRad).toBe(0);
+    expect(otherIdleActive(motion, false, false)).toBe(false);
   });
 });
