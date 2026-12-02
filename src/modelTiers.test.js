@@ -1009,10 +1009,11 @@ describe('reading a texture in strips (#5018)', () => {
   // A canvas that remembers each read, with pixel values that say which row they came from.
   function fakeCanvas() {
     const reads = [];
+    const calls = [];
     let drawnFrom = 0;
     const ctx = {
-      clearRect() {},
-      drawImage(image, sx, sy) { drawnFrom = sy; },
+      clearRect(...args) { calls.push(['clearRect', ...args]); },
+      drawImage(image, ...args) { drawnFrom = args[1]; calls.push(['drawImage', ...args]); },
       getImageData(x, y, w, h) {
         reads.push({ from: drawnFrom, h });
         const data = new Uint8ClampedArray(w * h * 4);
@@ -1020,7 +1021,7 @@ describe('reading a texture in strips (#5018)', () => {
         return { data };
       },
     };
-    return { reads, getContext: () => ctx };
+    return { reads, calls, getContext: () => ctx };
   }
 
   it('reads the whole picture in several strips, one task each, and puts the rows back in order', () => {
@@ -1037,6 +1038,31 @@ describe('reading a texture in strips (#5018)', () => {
     expect(got.height).toBe(1024);
     expect(got.data.length).toBe(2048 * 1024 * 4);
     for (const row of [0, 127, 128, 500, 1023]) expect(got.data[row * 2048 * 4]).toBe(row % 256);
+    // Each strip clears the one-strip canvas, then draws source rows y..y+128 to its top, with no scaling.
+    expect(canvas.calls.slice(0, 4)).toEqual([
+      ['clearRect', 0, 0, 2048, 128], ['drawImage', 0, 0, 2048, 128, 0, 0, 2048, 128],
+      ['clearRect', 0, 0, 2048, 128], ['drawImage', 0, 128, 2048, 128, 0, 0, 2048, 128],
+    ]);
+  });
+
+  it('modelTierSteps reads each picture of a model once in strips before the tier builder asks for its pixels, and skips data textures', () => {
+    const canvases = [];
+    const original = globalThis.OffscreenCanvas;
+    globalThis.OffscreenCanvas = class { constructor() { const c = fakeCanvas(); canvases.push(c); this.getContext = c.getContext; this.c = c; } };
+    try {
+      const shared = new THREE.Texture({ width: 64, height: 64 });
+      const raw = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+      const a = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: shared }));
+      const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: shared, emissiveMap: raw }));
+      const group = new THREE.Group();
+      group.add(a, b);
+      const steps = modelTierSteps(group);
+      let next = steps.next();
+      while (!next.done) next = steps.next();
+      expect(canvases.length).toBe(1); // the shared picture is read once; the data texture makes no canvas
+      expect(canvases[0].reads.length).toBe(1); // 64 x 64 is one strip
+      expect(canvases[0].c.calls).toEqual([['clearRect', 0, 0, 64, 64], ['drawImage', 0, 0, 64, 64, 0, 0, 64, 64]]); // the strip read, not the old whole-image draw (drawImage(image, 0, 0))
+    } finally { globalThis.OffscreenCanvas = original; }
   });
 
   it('reads a last strip that is shorter than the others, and a picture smaller than one strip in one read', () => {
