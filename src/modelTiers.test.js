@@ -1061,7 +1061,7 @@ describe('reading a texture in strips (#5018)', () => {
       while (!next.done) next = steps.next();
       expect(canvases.length).toBe(1); // the shared picture is read once; the data texture makes no canvas
       expect(canvases[0].reads.length).toBe(1); // 64 x 64 is one strip
-      expect(canvases[0].c.calls).toEqual([['clearRect', 0, 0, 64, 64], ['drawImage', 0, 0, 64, 64, 0, 0, 64, 64]]); // the strip read, not the old whole-image draw (drawImage(image, 0, 0))
+      expect(canvases[0].calls).toEqual([['clearRect', 0, 0, 64, 64], ['drawImage', 0, 0, 64, 64, 0, 0, 64, 64]]); // the strip read, not the old whole-image draw (drawImage(image, 0, 0))
     } finally { globalThis.OffscreenCanvas = original; }
   });
 
