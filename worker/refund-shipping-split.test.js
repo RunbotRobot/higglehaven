@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { refundDetailsForBatch, refundCentsEach } from './lib/refund-amounts.js';
+import { transferSellerShares } from './lib/basket-checkout.js';
 
 let adminSession;
 beforeAll(async () => {
@@ -14,8 +15,9 @@ beforeAll(async () => {
 });
 afterEach(() => { delete env.BASKET_CHECKOUT_ENABLED; delete env.SHIPPING_COSTS_ENABLED; });
 
-function mockStripe() {
+function mockStripe(hooks = {}) {
   const calls = [];
+  const transfers = new Map();
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   globalThis.fetch = async (input, init) => {
@@ -25,10 +27,24 @@ function mockStripe() {
     const form = new URLSearchParams(String(init?.body || ''));
     calls.push({ path, method: init?.method, body: form });
     let body = { id: `tr_${calls.length}` };
+    // #5003: a transfer remembers what it was made for and what has been reversed out of it, like Stripe's own.
+    const transferPath = path.match(/^transfers\/([^/]+)(\/reversals)?$/);
+    if (path === 'transfers' && init?.method === 'POST') { body = { id: `tr_${calls.length}`, amount: Number(form.get('amount')), amount_reversed: 0 }; transfers.set(body.id, { amount: body.amount, reversals: [] }); }
+    else if (transferPath && transfers.has(transferPath[1])) {
+      const t = transfers.get(transferPath[1]);
+      const reversed = () => t.reversals.reduce((a, r) => a + r.amount, 0);
+      if (transferPath[2] && init?.method === 'POST') {
+        if (Number(form.get('amount')) > t.amount - reversed()) return new Response(JSON.stringify({ error: { message: 'Reversal amount exceeds the transfer.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+        t.reversals.push({ id: `trr_${calls.length}`, amount: Number(form.get('amount')), metadata: { purchaseId: form.get('metadata[purchaseId]') } });
+        body = t.reversals.at(-1);
+      } else if (transferPath[2]) body = { data: t.reversals };
+      else body = { id: transferPath[1], amount: t.amount, amount_reversed: reversed() };
+    }
+    if (hooks.onRefund && path === 'refunds') await hooks.onRefund();
     if (path === 'payment_intents') body = { id: `pi_rf_${crypto.randomUUID()}`, client_secret: 'cs', amount: Number(form.get('amount')), metadata: {} };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
-  return { calls, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; } };
+  return { calls, transfers, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; } };
 }
 
 const usCosts = (first, additional) => ({ shippingZones: ['us'], shippingZoneCosts: { us: first }, shippingZoneAdditionalCosts: { us: additional } });
@@ -174,5 +190,61 @@ describe('refunding one of two items bought together (#4982)', () => {
       expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
       expect(refundAmounts(w)).toEqual([Math.round(w.rows[0].total_cents * 0.99)]);
     } finally { w.stripe.restore(); }
+  });
+
+  // #5003: a line refunded before the seller's Transfer was made is not in it, yet its shipping now falls on the other line.
+  it('refunds the second line when the first was refunded before the Transfer existed, taking back no more than the Transfer holds', async () => {
+    const w = await paidOrder('pre', [{ priceCents: 2000, first: 500, additional: 200 }, { priceCents: 2000, first: 500, additional: 200 }]);
+    try {
+      const [a, b] = w.rows;
+      await env.DB.prepare('UPDATE purchases SET stripe_transfer_id = NULL WHERE basket_order_id = ?').bind(w.orderId).run();
+      expect((await refundOf(w, a.purchase_id)).response.status).toBe(200); // no Transfer yet: nothing to reverse
+      expect(w.stripe.calls.filter((c) => c.path.endsWith('/reversals'))).toHaveLength(0);
+      const order = await env.DB.prepare('SELECT * FROM basket_orders WHERE basket_order_id = ?').bind(w.orderId).first();
+      expect(await transferSellerShares(env, order, { id: 'pi_x', latest_charge: 'ch_rf' })).toBeNull();
+      const transfer = [...w.stripe.transfers.values()].at(-1);
+      expect(transfer.amount).toBe(b.total_cents - b.commission_cents); // only the standing line is in it
+      const done = await refundOf(w, b.purchase_id);
+      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+      const reversed = transfer.reversals.reduce((x, r) => x + r.amount, 0);
+      expect(reversed).toBeLessThanOrEqual(transfer.amount);
+      expect(reversed).toBe(transfer.amount); // the seller's whole share of the line is taken back, no more
+      const rows = await env.DB.prepare('SELECT refunded_at FROM purchases WHERE basket_order_id = ?').bind(w.orderId).all();
+      expect(rows.results.every((r) => r.refunded_at)).toBe(true);
+      // the buyer is refunded the full 99% of each figure, as before; only the seller's part was clamped
+      expect(refundAmounts(w)).toEqual([2178, Math.round(2500 * 0.99)]);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('does not reverse twice when the same refund is repeated, and a reversal that already landed is not repeated', async () => {
+    const w = await paidOrder('twice-once', [{ priceCents: 2000, first: 500, additional: 200 }, { priceCents: 2000, first: 500, additional: 200 }]);
+    try {
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(409);
+      expect(refundAmounts(w)).toEqual([2178]);
+      expect(w.stripe.calls.filter((c) => c.path.endsWith('/reversals') && c.method === 'POST')).toHaveLength(1);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('names to the buyer, and claws back, the figure that was sent even if a sibling is refunded in between', async () => {
+    let w;
+    let fired = false;
+    w = await paidOrder('interleave', [{ priceCents: 2000, first: 500, additional: 200 }, { priceCents: 2000, first: 500, additional: 200 }]);
+    w.stripe.restore();
+    const stripe = mockStripe({ onRefund: async () => {
+      if (fired) return;
+      fired = true;
+      await env.DB.prepare('UPDATE purchases SET refunded_at = ? WHERE purchase_id = ?').bind(new Date().toISOString(), w.rows[1].purchase_id).run();
+    } });
+    w.stripe = stripe;
+    try {
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      expect(refundAmounts(w)).toEqual([2178]);
+      const buyerBuilder = await env.DB.prepare('SELECT buyer_builder_id AS id FROM purchases WHERE purchase_id = ?').bind(w.rows[0].purchase_id).first();
+      const { results } = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE '%refunded%'").bind(buyerBuilder.id).all();
+      const text = results.map((r) => r.message).join(' ');
+      expect(text).toContain('$21.78'); // not the $24.75 a re-read after the sibling's refund would have named
+      expect(text).not.toContain('$24.75');
+    } finally { stripe.restore(); }
   });
 });

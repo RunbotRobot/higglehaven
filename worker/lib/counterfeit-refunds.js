@@ -22,7 +22,7 @@ import { readJson } from './validation.js';
 import { requireAdmin, requireAdminOrViewer } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { purchaseProductName } from './purchase-record.js';
-import { refundDetailsForBatch, refundDetailsFor } from './refund-amounts.js'; // #4982
+import { refundDetailsForBatch } from './refund-amounts.js'; // #4982
 import { finalizeRefundReversal, finalizePlatformRefund, clawBackPurchaseCommission } from './purchase-lifecycle.js';
 
 const COUNTERFEIT_REFUND_RATE_LIMIT_MAX = 20;
@@ -42,11 +42,11 @@ export async function refundPurchaseBatch(env, purchases, { platformLine, fallba
   let firstError = null;
   for (const purchase of purchases.slice(0, COUNTERFEIT_REFUND_BATCH)) {
     try {
-      // #4982: worked out before the money step, from the lines still standing, exactly as that step works it out.
-      const details = await refundDetailsFor(db, purchase);
       // false: a concurrent refund or payout got there first; nothing is owed from this call for that purchase.
       const done = platformLine ? await finalizePlatformRefund(env, purchase) : await finalizeRefundReversal(env, purchase);
       if (!done) continue;
+      // #4982, #5003: the figures the money step itself sent.
+      const details = done;
       await clawBackPurchaseCommission(db, purchase, (await purchaseProductName(db, purchase)) || fallbackName, {
         buyerReason,
         buyerRefundCents: purchase.payment_intent_id ? details.refundCents : null,
