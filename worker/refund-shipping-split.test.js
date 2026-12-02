@@ -34,7 +34,7 @@ function mockStripe() {
 const usCosts = (first, additional) => ({ shippingZones: ['us'], shippingZoneCosts: { us: first }, shippingZoneAdditionalCosts: { us: additional } });
 
 // One seller, one buyer, the given products (in this basket order), paid in full. `spec`: [{ priceCents, first, additional, quantity }].
-async function paidOrder(tag, spec) {
+async function paidOrder(tag, spec, { address = TEST_SHIPPING_ADDRESS } = {}) {
   env.BASKET_CHECKOUT_ENABLED = 'true';
   env.SHIPPING_COSTS_ENABLED = 'true';
   const host = await signupBuilder(`rfsp-host-${tag}`);
@@ -51,16 +51,16 @@ async function paidOrder(tag, spec) {
       templateId, name: `Item ${n} ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: line.priceCents, sellerId: seller.sellerId,
     }) }));
     expect(made.response.status).toBe(201);
-    await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify(usCosts(line.first, line.additional)), templateId).run();
+    await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify({ ...usCosts(line.first, line.additional), ...(line.metadata || {}) }), templateId).run();
     const instanceId = line.instanceId ?? `rfsp-i${n}-${tag}`;
     expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: n, y: 0 }) }))).response.status).toBe(201);
     expect((await api('/basket', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId, quantity: line.quantity ?? 1 }) }))).response.status).toBe(201);
   }
   const stripe = mockStripe();
-  const started = await api('/basket/checkout', buyer.session({ method: 'POST', body: JSON.stringify({ shippingAddress: TEST_SHIPPING_ADDRESS }) }));
+  const started = await api('/basket/checkout', buyer.session({ method: 'POST', body: JSON.stringify({ shippingAddress: address }) }));
   expect(started.response.status, JSON.stringify(started.body)).toBe(200);
   const pi = { id: started.body.paymentIntentId, status: 'succeeded', amount: started.body.totalCents, latest_charge: 'ch_rf', metadata: {
-    basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } };
+    basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(address) } };
   await finalizeSucceededPaymentIntent(env, pi);
   const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
   return { seller, rows, stripe, charged: started.body.totalCents, orderId: started.body.basketOrderId };
@@ -209,6 +209,22 @@ describe('refunding one of two items bought together (#4982)', () => {
       const again = await refundOf(w, w.rows[0].purchase_id);
       expect(again.response.status).toBeGreaterThanOrEqual(400);
       expect(refundAmounts(w)).toEqual([2178]);
+    } finally { w.stripe.restore(); }
+  });
+
+  // #5005: a destination whose stored amounts differ from the default. The refund reads what the order stored, so changing the
+  // product's costs afterwards moves nothing.
+  it('refunds from the amounts the order stored for a West address, not from the product as it stands now', async () => {
+    const west = { ...TEST_SHIPPING_ADDRESS, region: 'CA', postalCode: '94103' };
+    const lamp = { priceCents: 2000, first: 500, additional: 200, metadata: { shippingUsRegionCosts: { east: 300, west: 900 } } };
+    const w = await paidOrder('west', [lamp, lamp], { address: west });
+    try {
+      expect(w.charged).toBe(4000 + 900 + 900); // a regional amount is the same for every item
+      expect(w.rows.map((r) => r.shipping_cents)).toEqual([900, 900]);
+      await env.DB.prepare("UPDATE catalog_templates SET metadata_json = ? WHERE template_id LIKE 'rfsp-t%-west'")
+        .bind(JSON.stringify(usCosts(100, 50))).run();
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      expect(refundAmounts(w)).toEqual([Math.round(2900 * 0.99)]); // the other lamp alone would have cost $20 + $9.00 of the $58.00 charged
     } finally { w.stripe.restore(); }
   });
 });
