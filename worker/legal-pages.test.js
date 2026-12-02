@@ -8,6 +8,7 @@ import { THREAD_KEPT_MS } from './lib/assistant-chat.js';
 import { NCMEC_EVIDENCE_RETENTION_MS } from './lib/ncmec-evidence.js';
 import privacyHtml from '../public/privacy.html?raw';
 import termsHtml from '../public/terms.html?raw';
+import legalCss from '../public/legal.css?raw';
 
 let admin;
 let person;
@@ -57,5 +58,12 @@ describe('the Privacy page says what the code does', () => {
   it('is linked from the Terms, and both link back to the world', () => {
     expect(termsHtml).toContain('href="/privacy"');
     expect(privacyHtml).toContain('href="/"');
+  });
+});
+
+describe('the legal pages at doubled text (walked at 320 wide, 200% text, #4983)', () => {
+  it('keeps the wordmark inside the card and the card padding in pixels, so the page never scrolls sideways', () => {
+    expect(legalCss).toMatch(/\.wordmark \{[^}]*max-width: 100%/);
+    expect(legalCss).toMatch(/main \{[^}]*padding: 28px 20px 32px/);
   });
 });
