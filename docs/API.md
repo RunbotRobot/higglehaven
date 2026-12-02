@@ -14636,3 +14636,14 @@ D1. Test storage does not modify the local development D1 state.
   "Builders" above). Unlike the annular-ring-generation gap above, this
   isn't a small follow-up: see AGENTS.md's "Proposing big feature work"
   for how this project breaks work this size into a claimable backlog.
+
+## Terms and Privacy pages (#4983)
+
+`GET /terms` and `GET /privacy` (static pages, `public/terms.html`, `public/privacy.html`) are served only to a signed-in admin
+until the Worker variable `LEGAL_PAGES_PUBLIC` is `'true'`; everyone else gets the plain `404` any unknown path gets. The text is a
+draft for the owner's review: the operator, contact address and governing law are marked as still theirs to fill in. `worker/legal-pages.test.js`
+pins the retention terms the Privacy page names (address 180 days after shipping, assistant thread 30 days, reported-content evidence one year) to the
+constants in the code.
+
+`GET /api/legal-config` is public and returns `{ "public": boolean }`, the same switch, so a later link in sign-up, Settings and Help is
+drawn only while the pages may be shown.
