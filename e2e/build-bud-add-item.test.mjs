@@ -48,7 +48,7 @@ const strip = await page.evaluate(() => {
 check(strip.oneRow && strip.count >= 2, `the items are one row (${JSON.stringify(strip)})`);
 check(strip.height < 260, `the strip is short (${Math.round(strip.height)}px)`);
 
-// Placing: pick the last item in catalog order, Tree. The petal then says Cancel placing.
+// Placing: pick Tree. The petal then says Cancel placing.
 await page.locator('#catalog-picker-grid .catalog-tile').filter({ hasText: 'Tree' }).click();
 await page.waitForTimeout(300);
 check((await page.textContent('#add-item-btn')).trim() === 'Cancel placing', 'while placing, the petal says "Cancel placing"');
