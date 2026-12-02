@@ -125,4 +125,35 @@ describe('Refund open orders on a suspended seller (#4823)', () => {
     expect((await api('/suspensions/refund-open-orders', viewer.session())).response.status).toBe(200);
     expect((await api('/suspensions/refund-open-orders', (await signupBuilder('sro-person-e')).session())).response.status).toBe(403);
   });
+
+  // #5005: the button end to end through Stripe's mock. A card order whose price included shipping goes back as one amount, 99%
+  // of the whole price, and the figure the confirmation showed first is the figure Stripe was asked for; a second press asks Stripe for nothing.
+  it('asks Stripe for 99% of the whole price, shipping included, once', async () => {
+    const seller = await signupSeller('sro-seller-z');
+    const userId = await userIdOf(seller.email);
+    const buyer = await signupBuilder('sro-buyer-z');
+    await order('sro-z-1', seller, buyer, { totalCents: 1500 });
+    await env.DB.prepare("UPDATE purchases SET payment_intent_id = 'pi_sro_d1', shipping_cents = 500 WHERE purchase_id = 'sro-z-1'").run();
+    await suspend(seller);
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (!url.includes('stripe.com')) return originalFetch(input, init);
+      calls.push({ url, body: String(init?.body || '') });
+      return new Response(JSON.stringify({ id: 're_sro_d' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+      expect((await look(userId)).body.refundOpenOrders).toMatchObject({ refundCount: 1, orderTotalCents: 1500, refundCents: 1485 });
+      const done = await post(userId, { expectedCount: 1, expectedRefundCents: 1485 });
+      expect(done.body).toMatchObject({ refunded: 1, refundedCents: 1485, failed: 0 });
+      const refunds = calls.filter((c) => c.url.endsWith('/refunds'));
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0].body).toContain('amount=1485');
+      expect(refunds[0].body).toContain('payment_intent=pi_sro_d1');
+      await post(userId, { expectedCount: 0, expectedRefundCents: 0 });
+      expect(calls.filter((c) => c.url.endsWith('/refunds'))).toHaveLength(1);
+    } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
+  });
 });
