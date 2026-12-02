@@ -5,6 +5,7 @@
 // says can never disagree.
 import { openLeaf, closeLeaf, addBudPetals } from './bud.js';
 import { MANUALS, buildManuals } from './helpManuals.js';
+import { mountLegalLinks } from './legalLinks.js';
 import { parseHandbook } from '../../scripts/assistant-handbook-lib.mjs';
 import { openAssistantQuestions, warmAssistantThread } from '../shop/assistantChat.js';
 import { LOADING_TIPS } from './loadingTips.js';
@@ -63,6 +64,10 @@ function renderList(body) {
   warmAssistantThread(); // #3773: so most opens find the thread already fetched
   ask.appendChild(askRow);
   list.appendChild(ask);
+  // #4983: Terms and Privacy, once the server says the pages may be shown (src/ui/legalLinks.js).
+  const legal = el('li', 'help-legal-links');
+  list.appendChild(legal);
+  mountLegalLinks(legal);
   body.appendChild(list);
 }
 

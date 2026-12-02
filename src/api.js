@@ -471,6 +471,11 @@ export async function fetchBasketConfig() {
   return requestJson('/basket-config');
 }
 
+// #4983 (slice 2): whether the Terms and Privacy pages may be linked to yet (public, no session).
+export async function fetchLegalConfig() {
+  return requestJson('/legal-config');
+}
+
 // #4603 (slice 5): whether a stored shipping cost can be charged yet (public, no session).
 export async function fetchShippingConfig() {
   return requestJson('/shipping-config');

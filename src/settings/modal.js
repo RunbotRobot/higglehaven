@@ -24,6 +24,7 @@
 // trimUnitLabelEls stays declared in main.js (it also needs an independent,
 // Settings-unrelated initial paint there at load) -- exported, imported
 // back here for refreshUnitDisplays' own repaint.
+import { mountLegalLinks } from '../ui/legalLinks.js';
 import { firstBlankFieldMessage, plainPayoutMessage } from '../payoutFormText.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
@@ -748,6 +749,7 @@ export function openSettingsOnBuildTab() {
 settingsBtn.addEventListener('click', openSettingsModal);
 // #3302: Send feedback, in every mode. Opens the Submit feedback modal over
 // Settings; closing it returns to Settings (see openFeedbackModal's returnTo).
+mountLegalLinks(document.getElementById('settings-legal-links')); // #4983: Terms and Privacy, once the pages may be shown
 document.getElementById('settings-feedback-btn').addEventListener('click', () => {
   // #3676: Settings steps aside while the feedback card is the thing being done
   // (two cards stacked pushed the description and Submit off a phone screen), and
