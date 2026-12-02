@@ -72,6 +72,7 @@ import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, i
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
 import { pickAvatarClips } from '../avatarClipNames.js';
+import { closeClipLoop } from './loopClip.js';
 import { isNetworkError } from '../build/scene.js';
 import { currentAuthUser } from '../account/auth.js';
 import {
@@ -1684,7 +1685,7 @@ async function setUpOtherAvatarClips(entry, body, appliedAnimation, animationId,
     // they apply only when this body plays its own clips, not an applied animation's.
     const picked = pickAvatarClips(animations, ['idle', 'walk', 'engaged'], source === 'own' ? JSON.parse(rolesKey) : null);
     for (const state of ['idle', 'walk', 'engaged']) { // #4960: engaged is optional
-      if (picked[state]) actions[state] = mixer.clipAction(picked[state]);
+      if (picked[state]) actions[state] = mixer.clipAction(closeClipLoop(picked[state])); // #5024: the same seam as the shopper's own avatar
     }
     if (Object.keys(actions).length === 0) { mixer = null; actions = null; }
   }
