@@ -452,22 +452,6 @@
       #layout-preview-marquee.visible {
         display: block;
       }
-      /* #3219: a raw camera-pose readout is a developer aid, not something an
-         ordinary builder should see; hidden unless src/build/scene.js's
-         updateCameraDebug adds .admin-visible for an admin account. */
-      #camera-debug-panel {
-        position: fixed;
-        bottom: 44px;
-        right: 8px;
-        z-index: 10;
-        display: none;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: var(--space-2xs);
-      }
-      #camera-debug-panel.admin-visible {
-        display: flex;
-      }
             /* #3889: the lost-connection and graphics-interrupted messages are words beside the head that
          open to a sentence (src/ui/headSaying.js); the red button that stood on the world is gone. */
       .bud-leaf .saying-action {
@@ -2282,23 +2266,6 @@
       #undo-redo-panel button svg { width: 22px; height: 22px; }
       #undo-redo-panel button:disabled {
         opacity: 0.4;
-      }
-      #camera-debug {
-        color: rgb(var(--white-rgb) / 0.75);
-        font: var(--text-2xs)/var(--leading-normal) var(--font-mono);
-        text-shadow: var(--shadow-text-over-world);
-        text-align: right;
-        white-space: pre;
-        user-select: text;
-        -webkit-user-select: text;
-      }
-      #camera-debug-copy {
-        padding: var(--space-2xs) var(--space-md);
-        border-radius: var(--radius-md);
-        border: none;
-        background: rgb(var(--pill-rgb) / 0.6);
-        color: var(--pill-text-soft);
-        font: var(--text-2xs)/var(--leading-normal) var(--font-sans);
       }
       #product-info {
         position: fixed;
