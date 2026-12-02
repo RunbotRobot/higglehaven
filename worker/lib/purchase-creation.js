@@ -1039,7 +1039,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
       `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
-  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId });
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
 
   const row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
   // #4981: a basket sends its buyer one receipt; a single card purchase sends the same one, with one section. Real
@@ -1316,7 +1316,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
       `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
-  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId });
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
   // #2019: soft self-dealing signal, never blocks or affects this purchase
   // itself -- a side effect after the real write already committed, same
   // "fired after the batch, not inside it" placement as the notification

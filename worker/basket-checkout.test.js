@@ -38,6 +38,13 @@ async function world(tag) {
   return { buyer, sellers, instances };
 }
 
+// #4993: the "ready to ship" notices the seller's own builder holds.
+async function shipNotices(sellerId) {
+  const owner = await env.DB.prepare('SELECT b.builder_id AS builder_id FROM sellers s JOIN builders b ON b.user_id = s.user_id WHERE s.seller_id = ?').bind(sellerId).first();
+  const { results } = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE '%ready to ship%'").bind(owner.builder_id).all();
+  return results;
+}
+
 function mockStripe({ failTransferTo = null } = {}) {
   const calls = [];
   const intents = new Map(); // #4789: what was created, so a GET can read it back
@@ -416,6 +423,25 @@ describe('refunds, disputes and a stopped seller for a basket line (#4616)', () 
       const refund = stripe.calls.find((c) => c.path === 'refunds');
       expect(refund.body.get('amount')).toBe(String(rows[0].total_cents));
       expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(1);
+      // #4993: the seller who was stopped is not told "ready to ship" for a line that was refunded; the other seller is.
+      expect(await shipNotices(w.sellers[0].sellerId)).toHaveLength(0);
+      expect(await shipNotices(w.sellers[1].sellerId)).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('still tells each seller of a standing line, and still tells one whose line is recorded as an orphan (#4980, #4993)', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const w = await world('orphan');
+    const stripe = mockStripe();
+    try {
+      const started = await checkout(w.buyer);
+      // The second seller's product leaves its place after the payment, so its line is written by the orphan path.
+      await env.DB.prepare('DELETE FROM placed_instances WHERE instance_id = ?').bind(w.instances[1]).run();
+      await finalizeSucceededPaymentIntent(env, { id: started.body.paymentIntentId, status: 'succeeded', amount: 3500, latest_charge: 'ch_bk2', metadata: { basketOrderId: started.body.basketOrderId, shippingAddress: '' } });
+      const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
+      expect(rows).toHaveLength(2);
+      expect(await shipNotices(w.sellers[0].sellerId)).toHaveLength(1);
+      expect(await shipNotices(w.sellers[1].sellerId)).toHaveLength(1);
     } finally { stripe.restore(); }
   });
 });
