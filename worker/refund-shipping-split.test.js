@@ -175,4 +175,40 @@ describe('refunding one of two items bought together (#4982)', () => {
       expect(refundAmounts(w)).toEqual([Math.round(w.rows[0].total_cents * 0.99)]);
     } finally { w.stripe.restore(); }
   });
+
+  // #5005: more cases for rule (c). Three lines of one seller, refunded in each rotation: whichever goes first, the refunds
+  // add up to 99% of what the order charged, to the cent within the rounding of three separate refunds.
+  it('three lines of one seller, refunded in every rotation, add up to what was charged (at 99%)', async () => {
+    const lamp = { priceCents: 2000, first: 500, additional: 200 };
+    for (const order of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) {
+      const w = await paidOrder(`three-${order.join('')}`, [lamp, lamp, lamp]);
+      try {
+        expect(w.charged).toBe(6900); // 3 x $20.00 + $5.00 for the first + $2.00 for each of the other two
+        for (const i of order) expect((await refundOf(w, w.rows[i].purchase_id)).response.status).toBe(200);
+        const amounts = refundAmounts(w);
+        expect(amounts).toHaveLength(3);
+        expect(Math.abs(amounts.reduce((a, b) => a + b, 0) - 6900 * 0.99)).toBeLessThanOrEqual(2);
+      } finally { w.stripe.restore(); }
+    }
+  });
+
+  it('a line with a quantity above one is refunded whole, its shipping the first item plus the additional ones', async () => {
+    const w = await paidOrder('qty', [{ priceCents: 1000, first: 500, additional: 200, quantity: 3 }]);
+    try {
+      expect(w.charged).toBe(3000 + 500 + 2 * 200);
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      expect(refundAmounts(w)).toEqual([Math.round(3900 * 0.99)]);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('a second tap on a refunded line pays nothing more', async () => {
+    const lamp = { priceCents: 2000, first: 500, additional: 200 };
+    const w = await paidOrder('double', [lamp, lamp]);
+    try {
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      const again = await refundOf(w, w.rows[0].purchase_id);
+      expect(again.response.status).toBeGreaterThanOrEqual(400);
+      expect(refundAmounts(w)).toEqual([2178]);
+    } finally { w.stripe.restore(); }
+  });
 });
