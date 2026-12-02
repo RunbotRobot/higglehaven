@@ -322,6 +322,13 @@ function parseStepWithoutBurst(token, command, args) {
       if (!(Number(args[0]) >= 0.02 && Number(args[0]) <= 1)) throw new Error(`step "${token}": slow needs a rate from 0.02 to 1 (slow:0.1 is ten times slower, slow:1 is normal)`);
       return { command, args: [Number(args[0])] };
     }
+    case 'cpuprofile': {
+      // cpuprofile:start / cpuprofile:stop (#5018): Chrome's own sampling profiler around part of a walk, so a long task
+      // can be named by function and milliseconds. `stop` writes the .cpuprofile file and reports the busiest functions.
+      need(1);
+      if (!['start', 'stop'].includes(args[0])) throw new Error(`step "${token}": cpuprofile needs start or stop`);
+      return { command, args: [args[0]] };
+    }
     case 'fail': {
       // fail:<401|403|429|500|503|offline>[:<route text>] (#4576): from now on every /api call (or only those whose
       // path contains the route text) is answered with that failure, so a walk can see what a person reads when
@@ -409,7 +416,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, nudge, place, key, slow, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, nudge, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
   }
 }
 
@@ -567,4 +574,26 @@ export function summariseServerTimings(samples) {
     tripsMedian: median(samples.map((s) => s.trips)),
     ...(withRows.length ? { rowsReadMedian: median(withRows.map((s) => s.rowsRead)) } : {}),
   };
+}
+
+// #5018: the functions a CPU profile spent its own time in, busiest first. `profile` is the object Chrome's
+// Profiler.stop returns: nodes with a callFrame, samples (node ids) and timeDeltas (microseconds between samples).
+// Self time only (the time in the function itself, not what it called), summed by function name, file and line.
+export function summariseCpuProfile(profile, limit = 25) {
+  const nodes = new Map((profile?.nodes || []).map((node) => [node.id, node]));
+  const selfUs = new Map();
+  const samples = profile?.samples || [];
+  const deltas = profile?.timeDeltas || [];
+  let totalUs = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const node = nodes.get(samples[i]);
+    if (!node) continue;
+    const us = deltas[i + 1] ?? deltas[i] ?? 0; // the gap after a sample is what that sample stood for
+    totalUs += us;
+    const { functionName, url, lineNumber } = node.callFrame;
+    const key = `${functionName || '(anonymous)'} ${String(url || '').split('/').pop()}:${(lineNumber ?? 0) + 1}`;
+    selfUs.set(key, (selfUs.get(key) || 0) + us);
+  }
+  const top = [...selfUs.entries()].sort((x, y) => y[1] - x[1]).slice(0, limit).map(([where, us]) => ({ where, ms: Math.round(us / 100) / 10 }));
+  return { totalMs: Math.round(totalUs / 100) / 10, top };
 }
