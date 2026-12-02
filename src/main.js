@@ -180,8 +180,12 @@ import {
   AXIS_DIMENSION_KEY, AXIS_LIST, FLOORING_THICKNESS_M, isFlooringTemplate,
   createMeshForInstance,
   disposeObject,
+  setModelPreupload,
 } from './world/models.js';
+import { createTexturePreuploader } from './world/texturePreupload.js';
 scene.add(landlet);
+// #5018: a loaded model's textures reach the graphics card one frame at a time, before its first draw, not all inside it.
+setModelPreupload(createTexturePreuploader({ renderer }));
 // #2648 (sub-issue of #2562, part of #2504/#2500's src/main.js module
 // split): Sell mode's in-world showcase display now lives in
 // src/sell/showcase.js -- this file still owns the showcase click-handler

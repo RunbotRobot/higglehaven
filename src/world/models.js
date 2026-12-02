@@ -199,12 +199,24 @@ const modelGltfCache = new Map(); // modelUrl -> Promise<GLTF>
 // for the same url finds the cache empty again and genuinely retries.
 function loadModelGltf(url) {
   if (!modelGltfCache.has(url)) {
-    modelGltfCache.set(url, gltfLoader.loadAsync(url).catch((err) => {
-      modelGltfCache.delete(url);
-      throw err;
-    }));
+    modelGltfCache.set(url, gltfLoader.loadAsync(url)
+      // #5018: a model's textures are sent to the graphics card one frame at a time before it is handed out (see texturePreupload.js).
+      .then(async (gltf) => {
+        if (modelPreupload) await modelPreupload(gltf.scene);
+        return gltf;
+      })
+      .catch((err) => {
+        modelGltfCache.delete(url);
+        throw err;
+      }));
   }
   return modelGltfCache.get(url);
+}
+
+// #5018: set once by the app (src/main.js) with the renderer's pre-upload; left null in tests and anywhere there is no renderer.
+let modelPreupload = null;
+export function setModelPreupload(fn) {
+  modelPreupload = typeof fn === 'function' ? fn : null;
 }
 
 function loadModelScene(url) {
