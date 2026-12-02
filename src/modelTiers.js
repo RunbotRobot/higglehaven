@@ -240,6 +240,47 @@ function readImagePixelsWithCanvas(image) {
   }
 }
 
+// #5018: the same read in horizontal strips, yielding between them, so a 2048 x 2048 texture (about 16 MB of pixels) is
+// not one 70 to 85 ms task on a phone-class CPU, which the frame budget above (#3483) cannot split. The picture is
+// drawn and read a strip at a time (on one canvas a strip tall), about BOX_SLICE_SOURCE_PIXELS pixels each. `makeCanvas(width, height)` is injectable for
+// tests and defaults to an OffscreenCanvas or a canvas element. A canvas that was made to be read from is software-backed,
+// so the strips do not each wait on the GPU. Returns { data, width, height } or null, like readImagePixelsWithCanvas.
+export function* readImagePixelsInSlices(image, makeCanvas = defaultMakeCanvas) {
+  const width = image && image.width;
+  const height = image && image.height;
+  if (!(width > 0) || !(height > 0)) return null;
+  const rows = Math.max(1, Math.min(height, Math.floor(BOX_SLICE_SOURCE_PIXELS / width)));
+  // One strip tall, used again for every strip: a canvas as big as the picture is itself a 40 ms task to make at a phone's speed.
+  const canvas = makeCanvas(width, rows);
+  if (!canvas) return null;
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const data = new Uint8ClampedArray(width * height * 4);
+    yield; // zero-filling the 16 MB the strips are copied into is a task of its own
+    for (let y = 0; y < height; y += rows) {
+      const strip = Math.min(rows, height - y);
+      ctx.clearRect(0, 0, width, rows);
+      ctx.drawImage(image, 0, y, width, strip, 0, 0, width, strip);
+      data.set(ctx.getImageData(0, 0, width, strip).data, y * width * 4);
+      if (y + strip < height) yield;
+    }
+    return { data, width, height };
+  } catch {
+    return null;
+  }
+}
+
+function defaultMakeCanvas(width, height) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  }
+  return null;
+}
+
 // #3521: a canvas holding RGBA8 pixels, or null where no canvas exists. The
 // glTF exporter merges a separate metalness map and roughness map by drawing
 // both into a canvas (`drawImage`), which a DataTexture's raw pixel array cannot
@@ -1152,6 +1193,19 @@ export function* modelTierSteps(model, options = {}) {
   }
 
   const pixelCache = new Map();
+  // #5018: read each decoded picture in strips before anything asks for its pixels, so the reads below find them cached.
+  // A reader a test passes in keeps its own (whole-image) read.
+  if (!options.readImagePixels) {
+    for (const mesh of meshes) {
+      for (const material of [].concat(mesh.material || [])) {
+        for (const key of Object.keys(material || {})) {
+          const texture = material[key];
+          if (!texture || !texture.isTexture || pixelCache.has(texture) || !texture.image || texture.image.data) continue;
+          pixelCache.set(texture, yield* readImagePixelsInSlices(texture.image));
+        }
+      }
+    }
+  }
   const getPixels = (texture) => {
     if (!pixelCache.has(texture)) pixelCache.set(texture, readTexturePixels(texture, options.readImagePixels));
     return pixelCache.get(texture);

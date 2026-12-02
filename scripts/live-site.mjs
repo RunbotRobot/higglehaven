@@ -55,6 +55,8 @@
 //                                         `:burst:<name>:<count>:<ms>` to the end of any step to take
 //                                         them while it runs (walk:forward:2000:burst:walk:4:500 shows
 //                                         the walk's legs; tap:... shows a leaf unfolding)
+//   cpuprofile:start | cpuprofile:stop    Chrome's sampling profiler around part of a walk (#5018): stop saves the .cpuprofile and
+//                                         reports the functions that spent the most time in themselves, so a long task has a name
 //   slow:<rate>                           run the page's CSS animations at that fraction of their
 //                                         speed (slow:0.1 = ten times slower) so a burst catches an
 //                                         unfold or a bloom; slow:1 puts them back
@@ -99,7 +101,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  PHONE, DESKTOP, WALK_VECTORS, AIM_VECTORS, LEAF_BUTTONS, parseArgs, summariseCover, coverTable, safeShotName, summarizeTimings, routeOf, durationFromTiming, gateRefusalMessage, profileFor, applyProfile, parseServerTiming, summariseServerTimings, evaluateBudget,
+  PHONE, DESKTOP, WALK_VECTORS, AIM_VECTORS, LEAF_BUTTONS, parseArgs, summariseCover, coverTable, safeShotName, summarizeTimings, routeOf, durationFromTiming, gateRefusalMessage, profileFor, applyProfile, parseServerTiming, summariseServerTimings, evaluateBudget, summariseCpuProfile,
 } from './live-site-lib.mjs';
 
 const fail = (message) => {
@@ -412,6 +414,7 @@ const settle = async (page = mainPage) => {
 // (#3749: the half it lands on decides, so each works alone); a fly is two quick taps.
 let touchSession = null;
 let animationSession = null;
+let profileSession = null;
 let failHandler = null; // #4576: the route handler `fail:` installed, so `unfail` can take it off
 async function sendTouch(type, points) {
   touchSession ||= await page.context().newCDPSession(page);
@@ -829,6 +832,21 @@ async function runStepAction(step, index) {
       await animationSession.send('Animation.enable');
       await animationSession.send('Animation.setPlaybackRate', { playbackRate: a });
       return null;
+    }
+    case 'cpuprofile': {
+      // #5018: start or stop Chrome's sampling profiler (0.5 ms between samples). stop writes the profile (open it in the
+      // browser's Performance panel) and reports the functions that spent the most time in themselves.
+      profileSession ||= await page.context().newCDPSession(page);
+      if (a === 'start') {
+        await profileSession.send('Profiler.enable');
+        await profileSession.send('Profiler.setSamplingInterval', { interval: 500 });
+        await profileSession.send('Profiler.start');
+        return null;
+      }
+      const { profile } = await profileSession.send('Profiler.stop');
+      const file = path.join(outDir, safeShotName('cpuprofile', index).replace(/\.png$/, '.cpuprofile'));
+      fs.writeFileSync(file, JSON.stringify(profile));
+      return { file, ...summariseCpuProfile(profile) };
     }
     case 'fail': {
       // #4576: answer /api calls with a failure from here on (see parseStep), to read what a person sees.

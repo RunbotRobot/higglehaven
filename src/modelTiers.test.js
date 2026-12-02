@@ -10,6 +10,7 @@ import {
   buildModelTiers,
   buildModelTiersSync,
   modelTierSteps,
+  readImagePixelsInSlices,
   simplifyToTarget,
   textureMeanOverSurface,
 } from './modelTiers.js';
@@ -1001,5 +1002,61 @@ describe('far colour of a model with a metalness map (#4111)', () => {
     // Fully metal keeps 35% of the colour (1 - FAR_METAL_DARKENING); not metal keeps all of it.
     expect(metallic.r / matte.r).toBeGreaterThan(0.3);
     expect(metallic.r / matte.r).toBeLessThan(0.4);
+  });
+});
+
+describe('reading a texture in strips (#5018)', () => {
+  // A canvas that remembers each read, with pixel values that say which row they came from.
+  function fakeCanvas() {
+    const reads = [];
+    let drawnFrom = 0;
+    const ctx = {
+      clearRect() {},
+      drawImage(image, sx, sy) { drawnFrom = sy; },
+      getImageData(x, y, w, h) {
+        reads.push({ from: drawnFrom, h });
+        const data = new Uint8ClampedArray(w * h * 4);
+        for (let row = 0; row < h; row++) for (let col = 0; col < w; col++) data[(row * w + col) * 4] = (drawnFrom + row) % 256;
+        return { data };
+      },
+    };
+    return { reads, getContext: () => ctx };
+  }
+
+  it('reads the whole picture in several strips, one task each, and puts the rows back in order', () => {
+    const canvas = fakeCanvas();
+    const steps = readImagePixelsInSlices({ width: 2048, height: 1024 }, () => canvas);
+    let pauses = 0;
+    let next = steps.next();
+    while (!next.done) { pauses += 1; next = steps.next(); }
+    const got = next.value;
+    expect(canvas.reads.length).toBe(8); // 128 rows of 2048 pixels a strip (about 262,000 pixels)
+    expect(canvas.reads.every((read) => read.h === 128)).toBe(true);
+    expect(pauses).toBe(canvas.reads.length); // one for the allocation, then a pause after every strip but the last
+    expect(got.width).toBe(2048);
+    expect(got.height).toBe(1024);
+    expect(got.data.length).toBe(2048 * 1024 * 4);
+    for (const row of [0, 127, 128, 500, 1023]) expect(got.data[row * 2048 * 4]).toBe(row % 256);
+  });
+
+  it('reads a last strip that is shorter than the others, and a picture smaller than one strip in one read', () => {
+    const tall = fakeCanvas();
+    const steps = readImagePixelsInSlices({ width: 2048, height: 300 }, () => tall);
+    let next = steps.next();
+    while (!next.done) next = steps.next();
+    expect(tall.reads.map((read) => read.h)).toEqual([128, 128, 44]);
+    const small = fakeCanvas();
+    const one = readImagePixelsInSlices({ width: 16, height: 16 }, () => small);
+    let last = one.next();
+    while (!last.done) last = one.next();
+    expect(small.reads).toEqual([{ from: 0, h: 16 }]);
+  });
+
+  it('returns null where there is no canvas or no size, as the whole read does', () => {
+    const none = readImagePixelsInSlices({ width: 8, height: 8 }, () => null);
+    let next = none.next();
+    while (!next.done) next = none.next();
+    expect(next.value).toBeNull();
+    expect(readImagePixelsInSlices({ width: 0, height: 8 }, () => fakeCanvas()).next().value).toBeNull();
   });
 });
