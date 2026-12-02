@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import flightSource from './flightMovement.js?raw';
 import {
   setMovementWorld, movementWorld, createShopMovementWorld, createSellMovementWorld,
-  positionBlockedIn, landingObstructionTopZIn, clampRadiusIn,
+  positionBlockedIn, landingObstructionTopZIn, clampRadiusIn, overlappedObstacleCentersIn, stepLeavesOverlap,
 } from './movementWorld.js';
 
 // Axis-aligned boxes: enough geometry to exercise the seam without three.js.
@@ -289,5 +289,33 @@ describe('createSellMovementWorld', () => {
     expect(positionBlockedIn(world, geometry, avatarCorners(2, 0), 0, 1.7)).toBe(true);
     expect(positionBlockedIn(world, geometry, avatarCorners(-3, 0), 0, 1.7)).toBe(false);
     expect(landingObstructionTopZIn(world, geometry, avatarCorners(2, 0))).toBe(1);
+  });
+});
+
+// #5020: a person standing inside a product (a recording showed one held against a door in every direction) can walk out
+// in any direction that takes them away from what they overlap, and not deeper in.
+describe('walking out of an overlap (#5020)', () => {
+  const crate = mesh({ x: 0, y: 0, width: 2, depth: 2 });
+  const world = fakeWorld([crate]);
+  const inside = (x, y) => overlappedObstacleCentersIn(world, geometry, avatarCorners(x, y), 0, 1.7);
+
+  it('finds the centre of each obstacle the footprint overlaps, and none when clear', () => {
+    expect(inside(0.9, 0)).toEqual([{ x: 0, y: 0 }]);
+    expect(inside(3, 0)).toEqual([]);
+  });
+
+  it('allows a step away from the overlapped centre in every direction that leaves, and refuses one that goes deeper', () => {
+    const centers = inside(0.9, 0.2);
+    expect(stepLeavesOverlap(0.9, 0.2, 0.1, 0, centers)).toBe(true); // out through the near side
+    expect(stepLeavesOverlap(0.9, 0.2, 0, 0.1, centers)).toBe(true); // along the side, away from the centre
+    expect(stepLeavesOverlap(0.9, 0.2, -0.1, 0, centers)).toBe(false); // into the product
+    expect(stepLeavesOverlap(3, 0, 0.1, 0, [])).toBe(false); // nothing overlapped: nothing to allow
+  });
+
+  it('with two overlapped products, a step must leave both', () => {
+    const both = overlappedObstacleCentersIn(fakeWorld([crate, mesh({ x: 1.6, y: 0, width: 2, depth: 2 })]), geometry, avatarCorners(0.8, 0), 0, 1.7);
+    expect(both).toHaveLength(2);
+    expect(stepLeavesOverlap(0.8, 0, 0, 0.1, both)).toBe(false); // exactly between them: moving sideways leaves neither further
+    expect(stepLeavesOverlap(0.8, 0, 0.1, 0.1, both)).toBe(false); // away from one is toward the other
   });
 });

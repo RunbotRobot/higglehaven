@@ -20,7 +20,9 @@ export const SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES = 1 * 1024 * 1024;
 // sizing that item's grid cell — keeps adjacent real (not scaled-down)
 // product meshes from visually touching even at their widest declared
 // dimension.
-export const SELLER_SHOWCASE_CELL_MARGIN_M = 1.5;
+// #5020: 3 m (was 1.5 m). The owner wanted "a larger margin around their products to walk around" after being held against
+// one; the clear gap between the two largest neighbours is now 3 m, room for a person and the camera behind them.
+export const SELLER_SHOWCASE_CELL_MARGIN_M = 3;
 
 // Greedy bin-packing by cumulative model size, in whatever order
 // `templates` already arrives in (myProducts()'s own order, so this
