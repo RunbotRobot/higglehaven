@@ -82,6 +82,7 @@ import {
 import { bundleEditDecision } from './bundleEdit.js';
 import { refresh as refreshPendingRestorations, setPendingSlotsListener } from './pendingRestoration.js';
 import { planSelectionBoxes, writeBoxEdges, BOX_EDGE_VERTICES, BOX_EDGE_FLOATS, batchCapacity } from './selectionBoxes.js';
+import { placementRotation } from './placementRotation.js';
 import {
   hideItemCard, setItemCardCloseHandler, showItemCard, updateItemCard,
 } from './itemCard.js';
@@ -2252,9 +2253,7 @@ async function spawnInstanceAt(template, x, y, z, overrides = {}, { sync = true,
     x,
     y,
     z,
-    rotationX: overrides.rotationX ?? 0,
-    rotationY: overrides.rotationY ?? 0,
-    rotationZ: overrides.rotationZ ?? 0,
+    ...placementRotation(template, overrides), // #5027: a fresh catalog placement stands as its seller set; a copy keeps its own
     crop: overrides.crop,
     scale: overrides.scale ?? 1,
   };
