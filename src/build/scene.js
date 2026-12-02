@@ -2369,6 +2369,7 @@ const copyBtn = document.getElementById('copy-item');
 // than threaded through as an export, same precedent as #2550's
 // accountMenuToggle fallback and this module's own addItemBtn import.
 const communitySignBtn = document.getElementById('toggle-community-sign');
+const itemCardNotesBtn = document.getElementById('item-card-notes-btn');
 const communityCalendarBtn = document.getElementById('toggle-community-calendar');
 const backupChainBtn = document.getElementById('toggle-backup-chain');
 // #2764
@@ -4588,6 +4589,8 @@ export function updateSelectionUI() {
   // the off-label (index.html's data-width-sizer reserves the off-label's
   // width), so flipping the toggle never re-wraps the selection toolbar.
   communitySignBtn.textContent = singleMesh?.userData.isCommunitySign ? 'Sign ✓ Manage' : 'Community sign';
+  // #5025: a sign's notes are one tap from its card, not three; drawn only for an item that is a sign.
+  itemCardNotesBtn.hidden = !isCommunitySign;
   // Community calendar (docs/API.md's "Community calendar") — same
   // reasoning and same toggle-then-manage button design as Community sign
   // just above, independent of it.
