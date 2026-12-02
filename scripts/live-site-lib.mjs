@@ -498,7 +498,7 @@ const PEER_STEPS = ['join', 'shot', 'pos', 'say'];
 export function parseArgs(argv, env = {}) {
   const options = {
     url: env.LIVE_SITE_URL || 'https://higglehaven.com',
-    query: '', // #4440: a query string for the landing page, such as ?bloom=ring, for a look behind a switch in the address
+    query: '', // #4440: a query string for the landing page, for a look behind a switch in the address
     name: env.LIVE_SITE_NAME || null,
     desktop: false,
     size: null,

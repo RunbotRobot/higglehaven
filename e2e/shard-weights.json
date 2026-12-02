@@ -69,7 +69,6 @@
   "axis-preview-close-race-leak.test.mjs": 35686,
   "backup-chain.test.mjs": 32872,
   "blocks-friends-list.test.mjs": 36287,
-  "bloom-variants.test.mjs": 18530,
   "bud-a11y.test.mjs": 36429,
   "bud-head-row-clears-undo-row.test.mjs": 15564,
   "bud-leaf-folds-away.test.mjs": 11840,
