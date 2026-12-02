@@ -7104,13 +7104,12 @@
         overflow-y: auto;
         overscroll-behavior: contain;
       }
-      /* #5023: the cut edge of a card that scrolls fades through the fog while there is more that way. A zero-height sticky
-         element at the scrollport's edge casts the fade (a soft shadow in the card's own colour), so it takes no room and moves
-         nothing in the card, and it is not a mask (a mask would clip the card's shadow and pointer). The negative margin takes
-         back the flex gap the element would otherwise add. */
-      .world-card[data-fade-top]::before,
-      .world-card[data-fade-bottom]::after {
-        content: '';
+      /* #5023: the cut edge of a card that scrolls fades through the fog while there is more that way. src/ui/scrollFade.js adds
+         two zero-height sticky children (not the card's own ::before and ::after, which draw its pointer and mist); each casts a soft
+         shadow in the card's colour at the scrollport's edge, so it takes no room and moves nothing, and it is not a mask (a mask
+         would clip the card's shadow). The negative margin takes back the flex gap the child would otherwise add. */
+      .scroll-fade-edge {
+        display: none;
         position: sticky;
         flex: none;
         height: 0;
@@ -7119,13 +7118,17 @@
         z-index: 1;
         box-shadow: 0 0 var(--space-2xl) calc(var(--space-2xl) * 1.5) rgb(var(--panel-rgb) / 0.95);
       }
-      .world-card[data-fade-top]::before {
+      .scroll-fade-edge[data-edge='top'] {
         top: 0;
         margin-bottom: calc(-1 * var(--space-xs));
       }
-      .world-card[data-fade-bottom]::after {
+      .scroll-fade-edge[data-edge='bottom'] {
         bottom: 0;
         margin-top: calc(-1 * var(--space-xs));
+      }
+      [data-fade-top] > .scroll-fade-edge[data-edge='top'],
+      [data-fade-bottom] > .scroll-fade-edge[data-edge='bottom'] {
+        display: block;
       }
       .world-card[data-side='left'] {
         transform-origin: right center;

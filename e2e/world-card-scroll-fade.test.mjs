@@ -15,7 +15,7 @@ const card = () => page.evaluate(() => {
   const el = document.getElementById('item-card');
   return { shown: !el.hidden, capped: el.dataset.capped, top: el.hasAttribute('data-fade-top'), bottom: el.hasAttribute('data-fade-bottom'),
     tabindex: el.getAttribute('tabindex'), scrollTop: el.scrollTop, scrollable: el.scrollHeight > el.clientHeight + 2,
-    afterContent: getComputedStyle(el, '::after').content };
+    fadeShown: [...el.querySelectorAll(':scope > .scroll-fade-edge')].filter((m) => getComputedStyle(m).display !== 'none').map((m) => m.dataset.edge) };
 });
 
 await page.click('#add-item-btn');
@@ -43,7 +43,7 @@ if (short.shown && short.capped === 'true') {
   check(short.scrollable, 'a shortened card scrolls');
   check(short.bottom && !short.top, 'at rest the bottom fades and the top does not');
   check(short.tabindex === '0', 'the scrolling card can take focus');
-  check(short.afterContent !== 'none' && short.afterContent !== 'normal', 'the fade is drawn');
+  check(short.fadeShown.join() === 'bottom', 'only the bottom fade is drawn at rest');
   await page.screenshot({ path: process.env.CARD_FADE_SHOT || '/tmp/card-fade-rest.png' });
   await page.evaluate(() => { const el = document.getElementById('item-card'); el.scrollTop = 40; });
   await page.waitForTimeout(200);
