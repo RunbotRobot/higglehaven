@@ -8,6 +8,7 @@ import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { refundDetailsForBatch, refundCentsEach } from './lib/refund-amounts.js';
 import { transferSellerShares } from './lib/basket-checkout.js';
 import { refundPurchaseBatch } from './lib/counterfeit-refunds.js';
+import { sellerReversalNotice } from './lib/purchase-lifecycle.js';
 
 let adminSession;
 beforeAll(async () => {
@@ -484,5 +485,15 @@ describe('what a refunded line leaves the seller (#4997)', () => {
       await env.DB.prepare('UPDATE purchases SET refund_gross_cents = NULL WHERE purchase_id = ?').bind(w.rows[0].purchase_id).run();
       expect(await grossOf(w)).toBe(w.rows[1].total_cents); // the old row reads as the whole total taken, as it always did
     } finally { w.stripe.restore(); }
+  });
+});
+
+describe('the seller\'s refund notice (#4997)', () => {
+  const row = { total_cents: 2500, commission_cents: 50, refunded_amount_cents: 0 };
+  it('says the whole share is lost when the refund took the whole total, and the part taken when the seller keeps shipping', () => {
+    expect(sellerReversalNotice(row)('Lamp')).toContain('$24.50'); // 2500 less 2%
+    expect(sellerReversalNotice(row, 2500)('Lamp')).toContain('$24.50');
+    expect(sellerReversalNotice(row, 2200)('Lamp')).toContain('$21.56'); // 88% of 2450
+    expect(sellerReversalNotice(row, 0)).toBeNull();
   });
 });

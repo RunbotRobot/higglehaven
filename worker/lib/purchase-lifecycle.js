@@ -615,8 +615,12 @@ export async function notifyBuyerOfRefund(db, purchase, amountCents, { partial =
 // The seller's earnings a full reversal removes: whatever their share still
 // was after any earlier partial refund (purchaseSellerShareCents is the same
 // math the payout and 1099-K figures use).
-export function sellerReversalNotice(purchase) {
-  const lostCents = purchaseSellerShareCents(purchase);
+// #4997: `refundGrossCents`, when the refund took less than the line's whole total (the seller keeps the shipping the
+// remaining items still need), scales the figure to the part taken, like the builder's clawback above.
+export function sellerReversalNotice(purchase, refundGrossCents = null) {
+  const wholeCents = purchaseSellerShareCents(purchase);
+  const partTaken = refundGrossCents != null && purchase.total_cents > 0 && refundGrossCents < purchase.total_cents ? Math.max(0, refundGrossCents) / purchase.total_cents : 1;
+  const lostCents = Math.round(wholeCents * partTaken);
   if (lostCents <= 0) return null;
   return (name) => `A sale of "${name}" was refunded or disputed, so ${formatCents(lostCents)} will no longer be part of your earnings from it.`;
 }
@@ -738,7 +742,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
     { reason: buyerReason || (refundGrossCents != null && refundGrossCents < purchase.total_cents ? 'It includes the part of the shipping your other items do not need.' : '') });
 
   // #3072: the seller's side of the same reversal -- see notifySellerOfSaleChange.
-  const sellerNotice = sellerKeepsEarnings ? null : (sellerNoticeOverride || sellerReversalNotice(purchase)); // #4651: a dispute words its own
+  const sellerNotice = sellerKeepsEarnings ? null : (sellerNoticeOverride || sellerReversalNotice(purchase, refundGrossCents)); // #4651: a dispute words its own
   if (sellerNotice) await notifySellerOfSaleChange(db, purchase, sellerNotice);
 
   // #754: without this, a refunded avatar purchase left the buyer holding
