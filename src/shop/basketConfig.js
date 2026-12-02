@@ -1,3 +1,4 @@
+// The customer-facing word is "cart" (#5022); basket stays the internal name (routes, tables, switch, files).
 // #4664: whether a basket can be paid for yet. Add to basket and the Basket petal are drawn only when it can (a control is
 // not drawn for a person it can only refuse), and they appear together on the day the server's switch flips. Read once
 // per page, from the public GET /api/basket-config; until the answer is in, and when it cannot be read, nothing is drawn

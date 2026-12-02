@@ -51,7 +51,7 @@ export async function handleBasketCheckout(request, env) {
   const { results: basketLines } = await db.prepare(
     'SELECT instance_id, quantity FROM basket_lines WHERE user_id = ? ORDER BY added_at ASC, instance_id',
   ).bind(user.user_id).all();
-  if (!basketLines.length) throw new HttpError('Your basket is empty.', 400, { code: ERROR_CODES.NOT_FOR_SALE });
+  if (!basketLines.length) throw new HttpError('Your cart is empty.', 400, { code: ERROR_CODES.NOT_FOR_SALE });
   const expected = new Map(Object.entries(input.expected && typeof input.expected === 'object' ? input.expected : {})
     .filter(([, cents]) => Number.isInteger(cents)));
 
@@ -59,10 +59,10 @@ export async function handleBasketCheckout(request, env) {
   // charged and each line says why. Never a partial charge.
   const quote = await priceBasket(env, user, basketLines, expected);
   if (!quote.payable) {
-    throw new HttpError('Some items in your basket cannot be bought right now. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
+    throw new HttpError('Some items in your cart cannot be bought right now. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
   if (!quote.lines.every((l) => l.paysWithCard)) {
-    throw new HttpError('Your basket has an item that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
+    throw new HttpError('Your cart has an item that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
   if (!stripeConfigured(env)) throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.PAYMENTS_UNAVAILABLE });
 

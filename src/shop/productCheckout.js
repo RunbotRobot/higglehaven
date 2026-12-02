@@ -314,7 +314,7 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { na
 // a hybrid"). Resolves with finalizePurchase's answer (purchases and one delivery link per physical line); rejects when
 // the person cancels, with the same 'Checkout cancelled.' message Buy's flow uses.
 export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0 }) {
-  return runCheckoutFlow(intent, { name: 'Your basket', totalCents, shippingCents });
+  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents });
 }
 
 // #3116: e2e-only hook (same window.__test* convention as the other hooks in
