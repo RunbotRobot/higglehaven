@@ -910,17 +910,14 @@ export async function finalizeRefundReversal(env, purchase) {
           // refuse every retry. Only when the part is larger than this line's own share of the Transfer is that looked up.
           let reverseCents = sellerPartCents;
           let alreadyReversed = false;
+          let looked = false;
           if (sellerPartCents > purchase.total_cents - purchase.commission_cents) {
+            looked = true;
             const held = await transferStillHolds(env, purchase.stripe_transfer_id, purchase.purchase_id);
             alreadyReversed = held.alreadyReversed;
             if (held.remainingCents !== null) reverseCents = Math.min(sellerPartCents, Math.max(0, held.remainingCents));
           }
           unreversedCents = alreadyReversed ? 0 : sellerPartCents - reverseCents;
-          if (unreversedCents > 0) {
-            // The difference is shipping the seller was never sent (the earlier refunded line was left out of the Transfer),
-            // so it is still in higglehaven's own balance and nobody is out of pocket; recorded here for an admin to see.
-            console.warn('refund reversal clamped to what the transfer holds', purchase.purchase_id, { sellerPartCents, reverseCents, unreversedCents });
-          }
           if (!alreadyReversed && reverseCents > 0) {
             try {
               await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(purchase.stripe_transfer_id)}/reversals`, {
@@ -928,8 +925,21 @@ export async function finalizeRefundReversal(env, purchase) {
                 metadata: { purchaseId: purchase.purchase_id },
               }, reverseCents === sellerPartCents ? `refund-reversal:${purchase.purchase_id}` : `refund-reversal:${purchase.purchase_id}:${reverseCents}`);
             } catch (err) {
-              throw new HttpError(`${err.message} The buyer's refund was not completed. An admin can take the seller's share back from their transfer in Stripe, then press refund again.`, err.status || 400);
+              // Only the order-aware lookup path is reworded; an ordinary reversal failure keeps its own message and status.
+              if (!looked) throw err;
+              throw new HttpError(`${err.message} The buyer's refund was sent; only the seller's share of the transfer is still to be taken back. Press refund again, and do not reverse the transfer by hand in Stripe.`, err.status || 400, err.extra);
             }
+          }
+          if (unreversedCents > 0) {
+            // #5003 "no silent loss": the difference is shipping the seller was never sent (the earlier refunded line was
+            // left out of the Transfer), so it is still in higglehaven's own balance and nobody is out of pocket. One row,
+            // written only after the guard won and the reversal landed, so a retried refund cannot write it twice.
+            try {
+              await adminActionLogStatement(db, null, 'refund_reversal_clamped', 'purchase', purchase.purchase_id, {
+                buyerRefundedCents: refundCents, sellerPartCents, reversedCents: reverseCents, unreversedCents,
+                note: "The unreversed difference stays in higglehaven's own balance; it was never sent to the seller.",
+              }).run();
+            } catch (logError) { console.error('could not log a clamped refund reversal', purchase.purchase_id, logError); }
           }
         }
       } else {

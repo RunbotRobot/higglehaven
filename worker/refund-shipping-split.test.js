@@ -7,6 +7,7 @@ import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } 
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { refundDetailsForBatch, refundCentsEach } from './lib/refund-amounts.js';
 import { transferSellerShares } from './lib/basket-checkout.js';
+import { refundPurchaseBatch } from './lib/counterfeit-refunds.js';
 
 let adminSession;
 beforeAll(async () => {
@@ -41,6 +42,7 @@ function mockStripe(hooks = {}) {
       else body = { id: transferPath[1], amount: t.amount, amount_reversed: reversed() };
     }
     if (hooks.onRefund && path === 'refunds') await hooks.onRefund();
+    if (hooks.failReversals && path.endsWith('/reversals') && init?.method === 'POST') return new Response(JSON.stringify({ error: { message: 'Stripe is unavailable.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
     if (path === 'payment_intents') body = { id: `pi_rf_${crypto.randomUUID()}`, client_secret: 'cs', amount: Number(form.get('amount')), metadata: {} };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
@@ -79,7 +81,7 @@ async function paidOrder(tag, spec) {
     basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } };
   await finalizeSucceededPaymentIntent(env, pi);
   const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
-  return { seller, rows, stripe, charged: started.body.totalCents, orderId: started.body.basketOrderId };
+  return { seller, buyer, rows, stripe, charged: started.body.totalCents, orderId: started.body.basketOrderId };
 }
 
 const refundOf = (w, purchaseId) => api(`/purchases/${purchaseId}/refund`, w.seller.session({ method: 'POST' }));
@@ -246,5 +248,145 @@ describe('refunding one of two items bought together (#4982)', () => {
       expect(text).toContain('$21.78'); // not the $24.75 a re-read after the sibling's refund would have named
       expect(text).not.toContain('$24.75');
     } finally { stripe.restore(); }
+  });
+
+  // Refund A before the Transfer exists, then make the Transfer (it holds the standing lines only).
+  async function transferAfterRefundingFirst(w, firstIndex = 0) {
+    await env.DB.prepare('UPDATE purchases SET stripe_transfer_id = NULL WHERE basket_order_id = ?').bind(w.orderId).run();
+    expect((await refundOf(w, w.rows[firstIndex].purchase_id)).response.status).toBe(200);
+    const order = await env.DB.prepare('SELECT * FROM basket_orders WHERE basket_order_id = ?').bind(w.orderId).first();
+    expect(await transferSellerShares(env, order, { id: 'pi_x', latest_charge: 'ch_rf' })).toBeNull();
+    return [...w.stripe.transfers.entries()].at(-1);
+  }
+  const lamps2 = [{ priceCents: 2000, first: 500, additional: 200 }, { priceCents: 2000, first: 500, additional: 200 }];
+  const clampRows = (id) => env.DB.prepare("SELECT * FROM admin_action_log WHERE target_id = ? AND action_type = 'refund_reversal_clamped'").bind(id).all();
+
+  it('writes one admin-log row for a clamped reversal, carrying the figures, and none for an ordinary refund', async () => {
+    const w = await paidOrder('log', lamps2);
+    try {
+      const [, transfer] = await transferAfterRefundingFirst(w);
+      const b = w.rows[1];
+      expect((await refundOf(w, b.purchase_id)).response.status).toBe(200);
+      expect((await refundOf(w, b.purchase_id)).response.status).toBe(409); // a repeat writes nothing more
+      const { results } = await clampRows(b.purchase_id);
+      expect(results).toHaveLength(1);
+      const detail = JSON.parse(results[0].detail_json);
+      expect(detail.buyerRefundedCents).toBe(Math.round(2500 * 0.99));
+      expect(detail.reversedCents).toBe(transfer.amount);
+      expect(detail.sellerPartCents - detail.reversedCents).toBe(detail.unreversedCents);
+      expect(detail.unreversedCents).toBeGreaterThan(0);
+      expect(detail.note).toContain("higglehaven's own balance");
+      expect((await clampRows(w.rows[0].purchase_id)).results).toHaveLength(0);
+    } finally { w.stripe.restore(); }
+    const o = await paidOrder('log-ordinary', lamps2);
+    try {
+      expect((await refundOf(o, o.rows[0].purchase_id)).response.status).toBe(200);
+      expect((await clampRows(o.rows[0].purchase_id)).results).toHaveLength(0);
+    } finally { o.stripe.restore(); }
+  });
+
+  it('puts the order\'s purchase id on the reversal it sends', async () => {
+    const w = await paidOrder('meta', lamps2);
+    try {
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      const reversal = w.stripe.calls.find((c) => c.path.endsWith('/reversals') && c.method === 'POST');
+      expect(reversal.body.get('metadata[purchaseId]')).toBe(w.rows[0].purchase_id);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('does not repeat a reversal that already landed (a lost response), and writes no log row for it', async () => {
+    const w = await paidOrder('lost', lamps2);
+    try {
+      const [, transfer] = await transferAfterRefundingFirst(w);
+      const b = w.rows[1];
+      transfer.reversals.push({ id: 'trr_landed', amount: 1500, metadata: { purchaseId: b.purchase_id } });
+      expect((await refundOf(w, b.purchase_id)).response.status).toBe(200);
+      expect(transfer.reversals).toHaveLength(1);
+      expect((await clampRows(b.purchase_id)).results).toHaveLength(0);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('keeps the status, says the buyer\'s refund was sent, and releases the guard when the clamped reversal fails', async () => {
+    const w = await paidOrder('fail', lamps2);
+    try {
+      await transferAfterRefundingFirst(w);
+      w.stripe.restore();
+      const failing = mockStripe({ failReversals: true });
+      failing.transfers.set([...w.stripe.transfers.keys()].at(-1), [...w.stripe.transfers.values()].at(-1));
+      w.stripe = failing;
+      const b = w.rows[1];
+      const done = await refundOf(w, b.purchase_id);
+      expect(done.response.status).toBe(400);
+      expect(done.body.error).toContain("The buyer's refund was sent");
+      expect(done.body.error).toContain('do not reverse the transfer by hand');
+      expect(done.body.error).not.toContain('was not completed');
+      const row = await env.DB.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(b.purchase_id).first();
+      expect(row.refunded_at).toBeNull();
+      expect((await clampRows(b.purchase_id)).results).toHaveLength(0);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('leaves an ordinary reversal failure with its own message', async () => {
+    const w = await paidOrder('fail-plain', lamps2);
+    try {
+      w.stripe.restore();
+      w.stripe = mockStripe({ failReversals: true });
+      const done = await refundOf(w, w.rows[0].purchase_id);
+      expect(done.response.status).toBe(400);
+      expect(done.body.error).toContain('Stripe is unavailable.');
+      expect(done.body.error).not.toContain('refund was sent');
+    } finally { w.stripe.restore(); }
+  });
+
+  it('adds up the same when the second line is refunded first, both after the Transfer exists', async () => {
+    const w = await paidOrder('reverse-order', lamps2);
+    try {
+      expect((await refundOf(w, w.rows[1].purchase_id)).response.status).toBe(200);
+      expect((await refundOf(w, w.rows[0].purchase_id)).response.status).toBe(200);
+      expect(refundAmounts(w)).toEqual([2178, 2475]);
+      expect((await clampRows(w.rows[0].purchase_id)).results).toHaveLength(0);
+      expect((await clampRows(w.rows[1].purchase_id)).results).toHaveLength(0);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('pins what three lines do when the first is refunded before the Transfer (a design question for rule (c), #4982)', async () => {
+    const lamps3 = [0, 1, 2].map(() => ({ priceCents: 2000, first: 500, additional: 200 }));
+    const w = await paidOrder('three', lamps3);
+    try {
+      const [, transfer] = await transferAfterRefundingFirst(w);
+      const [, b, c] = w.rows;
+      expect(transfer.amount).toBe(b.total_cents + c.total_cents - b.commission_cents - c.commission_cents);
+      expect((await refundOf(w, b.purchase_id)).response.status).toBe(200);
+      const reversedByB = transfer.reversals.reduce((x, r) => x + r.amount, 0);
+      // Today B's whole seller part is taken back from the shared Transfer and nothing is clamped, since the Transfer
+      // (B + C, 4312) still holds it; what that leaves is what C's own refund can then take. Pinned so a change is deliberate.
+      expect({ reversedByB, remaining: transfer.amount - reversedByB }).toEqual({ reversedByB: 2156, remaining: 2156 });
+      expect((await clampRows(b.purchase_id)).results).toHaveLength(0);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('returns the figures sent from a seller batch refund and from a platform-funded one', async () => {
+    const w = await paidOrder('batch', lamps2);
+    try {
+      const seller = await refundPurchaseBatch(env, [w.rows[0]], { platformLine: false, fallbackName: 'Lamp', buyerReason: 'test' });
+      expect(seller).toMatchObject({ refunded: 1, refundedCents: 2178, failed: 0 });
+      const b = w.rows[1];
+      await env.DB.prepare("UPDATE purchases SET paid_out_at = '2026-01-01T00:00:00.000Z' WHERE purchase_id = ?").bind(b.purchase_id).run();
+      const platform = await refundPurchaseBatch(env, [{ ...b, paid_out_at: '2026-01-01T00:00:00.000Z' }], { platformLine: true, fallbackName: 'Lamp', buyerReason: 'test' });
+      expect(platform).toMatchObject({ refunded: 1, refundedCents: 2475, failed: 0 });
+    } finally { w.stripe.restore(); }
+  });
+
+  it('names the sent figure from the buyer\'s own dispute path', async () => {
+    const w = await paidOrder('dispute', lamps2.map((l) => ({ ...l, priceCents: 1000 }))); // low value, so it auto-resolves
+    try {
+      const done = await api(`/purchases/${w.rows[0].purchase_id}/dispute`, w.buyer.session({ method: 'POST' }));
+      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+      expect(done.body.autoResolved).toBe(true);
+      const [sent] = refundAmounts(w);
+      expect(sent).toBe(1188);
+      const { results } = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE '%refunded%'").bind(w.rows[0].buyer_builder_id).all();
+      expect(results.map((r) => r.message).join(' ')).toContain('$11.88');
+    } finally { w.stripe.restore(); }
   });
 });
