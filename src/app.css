@@ -7356,6 +7356,22 @@
       #seller-product-card-stock-edit button:disabled {
         opacity: 0.5;
       }
+      /* #5025: the number of notes on a sign, a badge on the Notes button's corner; it adds no width to the action row. */
+      #item-card-notes-btn { position: relative; }
+      #item-card-notes-btn .item-card-notes-count {
+        position: absolute;
+        top: 1px;
+        right: 1px;
+        min-width: 14px;
+        padding: 0 4px;
+        border-radius: var(--radius-pill);
+        background: var(--petal-yellow);
+        color: var(--ink);
+        font-size: 10px;
+        line-height: 14px;
+        text-align: center;
+        pointer-events: none;
+      }
       #item-card-actions button.active,
       #item-card-more button.active {
         background: var(--petal-yellow);

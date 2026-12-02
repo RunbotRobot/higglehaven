@@ -47,11 +47,28 @@ const backupChainBtn = document.getElementById('toggle-backup-chain');
 // row entirely.
 // #5025: Notes on the card of a sign opens the same list as More > Sign Manage.
 // #5025 (slice 2): the button says how many notes are on the sign ("Notes (3)"), read when the card of a sign opens and again whenever the
-// list is drawn (a delete changes it). Plain "Notes" until the count is in, and when it cannot be read: the button works either way.
+// list is drawn (a delete changes it). Plain "Notes" (no badge) until the count is in, and when it cannot be read: the button works either way.
 const itemCardNotesBtn = document.getElementById('item-card-notes-btn');
 let signNotesCountToken = 0;
 function setSignNotesCount(count) {
-  itemCardNotesBtn.textContent = Number.isInteger(count) ? `Notes (${count})` : 'Notes';
+  // The count is a small badge on the button's corner, not more text in it: the card's action row has no room for a wider label
+  // (a wider one wraps More onto a second line and moves everything under it, #3576), and the accessible name carries the number.
+  let badge = itemCardNotesBtn.querySelector('.item-card-notes-count');
+  if (!Number.isInteger(count)) {
+    badge?.remove();
+    itemCardNotesBtn.removeAttribute('aria-label');
+    itemCardNotesBtn.removeAttribute('data-count');
+    return;
+  }
+  if (!badge) {
+    badge = document.createElement('span');
+    badge.className = 'item-card-notes-count';
+    badge.setAttribute('aria-hidden', 'true');
+    itemCardNotesBtn.appendChild(badge);
+  }
+  badge.textContent = count > 99 ? '99+' : String(count);
+  itemCardNotesBtn.dataset.count = String(count);
+  itemCardNotesBtn.setAttribute('aria-label', `Notes, ${count}`);
 }
 async function refreshSignNotesCount(mesh) {
   const myToken = ++signNotesCountToken;
