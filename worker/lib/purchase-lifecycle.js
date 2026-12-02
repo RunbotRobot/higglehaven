@@ -12,8 +12,9 @@
 // creation" leaf, #2614, since this leaf's own functions only call it, not
 // the other way around): purchaseFromRow, handlePurchaseFinalize, and
 // every other helper exclusive to that leaf.
-import { purchaseProductName, ORPHANED_PRODUCT_NAME, ORPHANED_SELLER_NAME, refundAmountCents } from './purchase-record.js';
+import { purchaseProductName, ORPHANED_PRODUCT_NAME, ORPHANED_SELLER_NAME } from './purchase-record.js';
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
+import { refundDetailsFor, refundCentsEach } from './refund-amounts.js'; // #4982
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import {
@@ -239,10 +240,11 @@ export async function handlePurchases(request, env, route, url) {
       const last = page.at(-1);
       const total = await db.prepare('SELECT COUNT(*) AS count FROM purchases WHERE seller_id = ?').bind(sessionSeller.seller_id).first();
       const disputes = await latestDisputesByPurchase(db, page.map((row) => row.purchase_id)); // #4651
+      const refundOf = await refundCentsEach(db, page.filter((row) => !row.refunded_at)); // #4982: what a refund would return, line by line
       return json({
         // #3776: the order's own recorded name first, then the live product, so a delisted product
         // is still named on the seller's side too.
-        purchases: page.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(row.template_metadata_json), productName: row.product_name || row.live_name || ORPHANED_PRODUCT_NAME, dispute: disputes.get(row.purchase_id) ?? null })),
+        purchases: page.map((row) => ({ ...purchaseFromRow(row), refundCents: row.payment_intent_id ? (refundOf.get(row.purchase_id) ?? purchaseFromRow(row).refundCents) : null, ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(row.template_metadata_json), productName: row.product_name || row.live_name || ORPHANED_PRODUCT_NAME, dispute: disputes.get(row.purchase_id) ?? null })),
         nextCursor: hasMore ? encodeCursor(last.created_at, last.purchase_id) : null,
         totalCount: total.count,
       });
@@ -316,7 +318,8 @@ export async function handlePurchases(request, env, route, url) {
       `).bind(id).all();
       const total = await db.prepare('SELECT COUNT(*) AS count FROM purchases WHERE template_id = ?').bind(id).first();
       const disputes = await latestDisputesByPurchase(db, results.map((row) => row.purchase_id)); // #4651
-      return json({ purchases: results.map((row) => ({ ...purchaseFromRow(row), ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(template.metadata_json), dispute: disputes.get(row.purchase_id) ?? null })), totalCount: total.count });
+      const refundOf = await refundCentsEach(db, results.filter((row) => !row.refunded_at)); // #4982
+      return json({ purchases: results.map((row) => ({ ...purchaseFromRow(row), refundCents: row.payment_intent_id ? (refundOf.get(row.purchase_id) ?? purchaseFromRow(row).refundCents) : null, ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(template.metadata_json), dispute: disputes.get(row.purchase_id) ?? null })), totalCount: total.count });
     }
     throw new HttpError('builderId, templateId, mine=seller, or danglingSeller is required', 400);
   }
@@ -644,7 +647,7 @@ export function sellerDisputeNotice(purchase, evidenceDueBy) {
 // buyer did not ask for.
 // #4422: `sellerKeepsEarnings` is the platform-covered refund of a counterfeit order whose seller was already paid: the
 // seller's earnings stay as paid, so they are not told they were reduced.
-export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null } = {}) {
+export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null } = {}) {
   // builder_id can be null (migrations/0062 — SET NULL on the host
   // builder's account deletion, not CASCADE, so this purchase's own record
   // survives). Nothing to claw a balance back from in that case, and
@@ -687,7 +690,10 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
       RETURNING amount_cents
     `).bind(purchase.purchase_id).first();
     const activeHoldAmountCents = revokedHold?.amount_cents ?? 0;
-    const creditedCents = purchase.builder_share_cents - activeHoldAmountCents;
+    // #4982: a refund that returns less than the line's whole total (the seller keeps the shipping the remaining items still
+    // need) takes back the builder's share of what was refunded, not of the whole line: "the shares are taken on all of it".
+    const refundShare = refundGrossCents != null && purchase.total_cents > 0 && refundGrossCents < purchase.total_cents ? refundGrossCents / purchase.total_cents : 1;
+    const creditedCents = Math.round((purchase.builder_share_cents - activeHoldAmountCents) * refundShare);
     // #2247: an earlier PARTIAL refund (handlePartialRefundWebhookEvent,
     // worker/lib/stripe.js) may already have proportionally clawed back
     // part of this same commission before this full reversal landed --
@@ -728,7 +734,8 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
   // `buyerRefundCents`: what really goes back when it is not the order's total (this app's own refund sends 99%, #651).
   await notifyBuyerOfRefund(db, purchase,
     buyerRefundCents ?? purchase.total_cents - (purchase.refunded_amount_cents || 0),
-    { reason: buyerReason });
+    // #4982: when part of the line's shipping stays because the items they kept still need it, say so in one sentence.
+    { reason: buyerReason || (refundGrossCents != null && refundGrossCents < purchase.total_cents ? 'It includes the part of the shipping your other items do not need.' : '') });
 
   // #3072: the seller's side of the same reversal -- see notifySellerOfSaleChange.
   const sellerNotice = sellerKeepsEarnings ? null : (sellerNoticeOverride || sellerReversalNotice(purchase)); // #4651: a dispute words its own
@@ -828,6 +835,9 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
 // responsible for re-reading the row to report why.
 export async function finalizeRefundReversal(env, purchase) {
   const db = env.DB;
+  // #4982: what this refund returns is worked out first, from the lines of the order that are still standing (this one
+  // included), so it is the same figure whether or not this purchase's own guard below has already run.
+  const { grossCents, refundCents } = await refundDetailsFor(db, purchase);
   // The refunded_at read at each caller's own top is a fast-path only — two
   // concurrent reversal requests (a double-click, a client retry, or a
   // buyer's dispute racing a seller's own refund) can both pass it before
@@ -865,7 +875,6 @@ export async function finalizeRefundReversal(env, purchase) {
       await db.prepare('UPDATE purchases SET refunded_at = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
       throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
     }
-    const refundCents = refundAmountCents(purchase.total_cents);
     try {
       if (purchase.basket_order_id) {
         // #4616: a line of a basket was paid by one charge on the platform's own account (no destination, no
@@ -879,7 +888,10 @@ export async function finalizeRefundReversal(env, purchase) {
           payment_intent: purchase.payment_intent_id,
           amount: refundCents,
         }, refundIdempotencyKey(purchase.purchase_id));
-        const sellerPartCents = purchase.total_cents - purchase.commission_cents;
+        // #4982: only the part of the line that is refunded comes back out of the seller's transfer, with the commission
+        // taken off it in proportion, so a seller who keeps the shipping the remaining items still need is not docked it.
+        const commissionPartCents = purchase.total_cents > 0 ? Math.round(purchase.commission_cents * grossCents / purchase.total_cents) : 0;
+        const sellerPartCents = grossCents - commissionPartCents;
         if (purchase.stripe_transfer_id && sellerPartCents > 0) {
           await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(purchase.stripe_transfer_id)}/reversals`, {
             amount: sellerPartCents,
@@ -913,7 +925,7 @@ export function platformRefundIdempotencyKey(purchaseId) {
 }
 export async function finalizePlatformRefund(env, purchase) {
   const db = env.DB;
-  const refundCents = refundAmountCents(purchase.total_cents);
+  const { refundCents } = await refundDetailsFor(db, purchase); // #4982
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), platform_refund_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NOT NULL AND refunded_amount_cents = 0`,
@@ -1041,7 +1053,8 @@ async function handlePurchaseRefund(request, env, purchaseId) {
   // than drifting out of sync with it over time.
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null });
+  const refundDetails = await refundDetailsFor(db, purchase); // #4982
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
 
   // Logged last, only once every step above (including the real Stripe
   // reversal) has actually completed — not batched with any of them, since
@@ -1152,7 +1165,8 @@ async function handlePurchaseDispute(request, env, purchaseId) {
   }
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundAmountCents(purchase.total_cents) : null });
+  const refundDetails = await refundDetailsFor(db, purchase); // #4982
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
   // null adminUserId, same convention adminActionLogStatement's own video-
   // generation-sweep caller uses for a system/automated action with no
   // human admin in the loop — this is exactly that: nobody reviewed it.

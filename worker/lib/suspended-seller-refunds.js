@@ -17,7 +17,7 @@ import { checkRateLimit } from './rate-limit.js';
 import { readJson } from './validation.js';
 import { requireAdmin, requireAdminOrViewer } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
-import { refundAmountCents } from './purchase-record.js';
+import { refundDetailsForBatch } from './refund-amounts.js'; // #4982
 import { refundPurchaseBatch } from './counterfeit-refunds.js';
 
 const SUSPENDED_SELLER_REFUND_RATE_LIMIT_MAX = 20;
@@ -43,6 +43,9 @@ async function loadPlan(db, userId) {
     else refundable.push(purchase);
   }
   const sum = (rows, f) => rows.reduce((total, row) => total + f(row), 0);
+  // #4982: each line's refund is worked out in the order the buttons will take them, from the lines still standing.
+  const refundOf = await refundDetailsForBatch(db, refundable);
+  const platformRefundOf = await refundDetailsForBatch(db, platform);
   return {
     seller,
     refundable,
@@ -51,10 +54,10 @@ async function loadPlan(db, userId) {
       userId,
       sellerName: seller.label,
       refundCount: refundable.length,
-      refundCents: sum(refundable, (row) => refundAmountCents(row.total_cents)),
+      refundCents: sum(refundable, (row) => refundOf.get(row.purchase_id).refundCents),
       orderTotalCents: sum(refundable, (row) => row.total_cents),
       platformCount: platform.length,
-      platformRefundCents: sum(platform, (row) => refundAmountCents(row.total_cents)),
+      platformRefundCents: sum(platform, (row) => platformRefundOf.get(row.purchase_id).refundCents),
       platformOrderTotalCents: sum(platform, (row) => row.total_cents),
       notRefundableCount: blocked.length,
       notRefundableCents: sum(blocked, (row) => row.total_cents),

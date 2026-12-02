@@ -36,6 +36,16 @@ function buildTrackingBoxes(carrier, trackingNumber) {
   return { box, values: () => ({ carrier: carrierInput.value, trackingNumber: numberInput.value }) };
 }
 
+
+// #4340, #4982: a card order sends back 99% of what it is worth, and the server says how much. When items were bought
+// together and the seller still has to ship the others, the part of shipping those need is kept, so the figure is not
+// 99% of this line's total; say which it is, in the seller's terms.
+function refundNote(purchase) {
+  if (purchase.refundCents == null || purchase.refundCents === purchase.totalCents) return '';
+  if (purchase.refundCents === Math.round(purchase.totalCents * 0.99)) return ` (99% of ${formatPriceCents(purchase.totalCents)})`;
+  return ' (99% of the price, with the shipping the buyer\'s other items still need kept)';
+}
+
 export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   const saleRow = document.createElement('div');
   saleRow.className = 'product-sale-row';
@@ -196,7 +206,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
       const confirmed = await confirmDestructive({
         title: 'Refund this order?',
         // #4340: a card order sends back 99% of its total (the server says how much); say that figure.
-        message: `Refund ${purchase.buyerLabel || 'the buyer'} ${formatPriceCents(purchase.refundCents ?? purchase.totalCents)}${purchase.refundCents != null && purchase.refundCents !== purchase.totalCents ? ` (99% of ${formatPriceCents(purchase.totalCents)})` : ''} for ${purchase.productName || 'this order'}? This can't be undone.`,
+        message: `Refund ${purchase.buyerLabel || 'the buyer'} ${formatPriceCents(purchase.refundCents ?? purchase.totalCents)}${refundNote(purchase)} for ${purchase.productName || 'this order'}? This can't be undone.`,
         confirmLabel: 'Refund',
         returnFocusEl: refundBtn,
         onConfirm: async () => {
