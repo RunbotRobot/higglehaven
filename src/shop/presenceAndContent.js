@@ -2581,6 +2581,7 @@ const creditOrbPopEffects = [];
 // frame can remove it before a sampler looks, so a test reads this instead of catching it playing.
 let creditOrbPopsSpawned = 0;
 window.__testCreditOrbPopsSpawned = () => creditOrbPopsSpawned;
+window.__testCreditOrbRotations = () => shopCreditOrbs.map((o) => o.mesh.rotation.y); // added for #4574 -- e2e checks the ambient spin stops under reduced motion
 function spawnCreditOrbPopEffect(orb) {
   creditOrbPopsSpawned += 1;
   const mesh = new THREE.Mesh(orb.mesh.geometry.clone(), orb.mesh.material.clone());
@@ -2655,8 +2656,11 @@ function applyCreditOrbStanding(reply) {
 export function updateCreditOrbs(dt) {
   creditOrbFades.update(dt); // #4174
   creditOrbShimmerElapsedS += dt;
+  // #4574: under prefers-reduced-motion an orb stands still and steady (no spin, no pulsing glow);
+  // collecting it already skips the pop (#4657).
+  const stillOrbs = otherAvatarReducedMotion();
   const shimmer = CREDIT_ORB_SHIMMER_MIN + (CREDIT_ORB_SHIMMER_MAX - CREDIT_ORB_SHIMMER_MIN)
-    * (0.5 + 0.5 * Math.sin(creditOrbShimmerElapsedS * CREDIT_ORB_SHIMMER_SPEED_RAD_S));
+    * (stillOrbs ? 0.5 : 0.5 + 0.5 * Math.sin(creditOrbShimmerElapsedS * CREDIT_ORB_SHIMMER_SPEED_RAD_S));
   const standingLimit = creditOrbLimitNow(creditOrbStanding, performance.now());
   const rateLimited = standingLimit !== null
     || (creditOrbRateLimitedUntilMs !== null && performance.now() < creditOrbRateLimitedUntilMs);
@@ -2671,7 +2675,7 @@ export function updateCreditOrbs(dt) {
   creditOrbPreviousAvatarXY = to;
   const reachM = shopAvatarCollisionHalfM() + CREDIT_ORB_RADIUS_M;
   for (const orb of [...shopCreditOrbs]) {
-    orb.mesh.rotation.y += CREDIT_ORB_ROTATION_SPEED_RAD_S * dt;
+    if (!stillOrbs) orb.mesh.rotation.y += CREDIT_ORB_ROTATION_SPEED_RAD_S * dt;
     orb.mesh.material.emissiveIntensity = shimmer;
     // #3392: a returned orb (429 / unconfirmed) scales back in rather than appearing.
     if (orb.appearT !== undefined && orb.appearT < 1) {
