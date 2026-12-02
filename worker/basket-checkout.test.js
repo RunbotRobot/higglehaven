@@ -14,7 +14,7 @@ beforeAll(async () => {
 });
 afterEach(() => { env.BASKET_CHECKOUT_ENABLED = undefined; });
 
-async function world(tag) {
+async function world(tag, { digitalSecond = false } = {}) { // #4993: digitalSecond makes the second seller's product a digital good
   const host = await signupBuilder(`bkco-host-${tag}`);
   const buyer = await signupBuilder(`bkco-buyer-${tag}`);
   const sellers = [await signupSeller(`bkco-s1-${tag}`), await signupSeller(`bkco-s2-${tag}`)];
@@ -28,6 +28,7 @@ async function world(tag) {
       templateId, name: `Thing ${i} ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: i ? 2500 : 1000, sellerId: seller.sellerId,
     }) }));
     expect(made.response.status).toBe(201);
+    if (digitalSecond && i === 1) await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify({ digitalGoodDisclaimer: true }), templateId).run();
     await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
       .bind(`acct_${i}_${tag}`, new Date().toISOString(), seller.sellerId).run();
     const instanceId = `bkco-i${i}-${tag}`;
@@ -442,6 +443,23 @@ describe('refunds, disputes and a stopped seller for a basket line (#4616)', () 
       expect(rows).toHaveLength(2);
       expect(await shipNotices(w.sellers[0].sellerId)).toHaveLength(1);
       expect(await shipNotices(w.sellers[1].sellerId)).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+});
+
+describe('the seller order notice for a mixed basket (#4993)', () => {
+  it('tells the seller of the physical line to ship and tells the seller of the digital line nothing', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { buyer, sellers } = await world('mixed-notice', { digitalSecond: true });
+    const stripe = mockStripe();
+    try {
+      const started = await checkout(buyer);
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      await finalizeSucceededPaymentIntent(env, { id: started.body.paymentIntentId, status: 'succeeded', amount: started.body.totalCents, latest_charge: 'ch_mixed', metadata: { basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) } });
+      const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
+      expect(rows).toHaveLength(2);
+      expect(await shipNotices(sellers[0].sellerId)).toHaveLength(1);
+      expect(await shipNotices(sellers[1].sellerId)).toHaveLength(0);
     } finally { stripe.restore(); }
   });
 });
