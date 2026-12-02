@@ -99,7 +99,8 @@ let opened = false;
 // ahead of and above the avatar rather than at the screen centre: scan the
 // whole open canvas.
 scan: for (const fy of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7]) {
-  for (const fx of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+  // #5020: products stand 3 m apart now (was 1.5 m), so on arrival they sit nearer the screen's sides: scan out to the edges.
+  for (const fx of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.12, 0.88, 0.05, 0.95]) {
     await page.mouse.click(420 * fx, 860 * fy);
     // Slower than a double-tap (320 ms, #3650), which would fly instead.
     await page.waitForTimeout(420);
