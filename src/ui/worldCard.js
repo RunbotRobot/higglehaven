@@ -13,6 +13,7 @@
 // placement actually changes ("Moving, looking and drawing never wait on loading").
 import * as THREE from 'three';
 import { camera } from '../world/scene.js';
+import { watchScrollFade, updateScrollFade } from './scrollFade.js';
 import { clampAnchorRadius, placeProductCard } from '../shop/productCardLayout.js';
 
 // The bloom's own length (--motion-bloom is 0.45s) plus a little: how long a card
@@ -38,6 +39,7 @@ export function createWorldCard(cardEl) {
   // recomputed every frame the card is open.
   let lastAnchor = null;
   let held = false;
+  const restTabIndex = cardEl.getAttribute('tabindex');
 
   function setBloomState(state) {
     clearTimeout(bloomTimer);
@@ -48,6 +50,9 @@ export function createWorldCard(cardEl) {
       }, BLOOM_FALLBACK_MS);
     }
   }
+
+  // #5023: a shortened card scrolls inside; its cut edge fades while there is more (and the region is reachable by keyboard).
+  watchScrollFade(cardEl);
 
   cardEl.addEventListener('animationend', (event) => {
     if (event.target === cardEl && cardEl.dataset.state === 'blooming') setBloomState('open');
@@ -145,6 +150,14 @@ export function createWorldCard(cardEl) {
       if (maxHeight === null) cardEl.style.removeProperty('--card-max-height');
       else cardEl.style.setProperty('--card-max-height', `${maxHeight}px`);
       cardEl.dataset.capped = maxHeight === null ? 'false' : 'true';
+      // A card that scrolls is reachable by keyboard (its region role and name are in index.html); one that does not goes back to
+      // what its markup said.
+      if (maxHeight === null) {
+        if (restTabIndex === null) cardEl.removeAttribute('tabindex'); else cardEl.setAttribute('tabindex', restTabIndex);
+      } else {
+        cardEl.tabIndex = 0;
+      }
+      updateScrollFade(cardEl);
       cardEl.style.setProperty('--card-x', `${left}px`);
       cardEl.style.setProperty('--card-y', `${top}px`);
       cardEl.style.setProperty('--pointer-y', `${pointerY}px`);
