@@ -2092,29 +2092,29 @@ conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
 **Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
-allowance for the whole week, so the fleet runs at about six tenths of last week's speed
-(owner, 2026-11-19, "Usage is paced to last the whole week").** Last week was doubled. The
-fleet spent about one point an hour when every session had work and about 0.6 an hour when
-most check-ins found nothing. One allowance over 168 hours is 0.6 of a point an hour. So
-this week the same fifteen sessions work, half as often, and each check-in has to count.
-Until higglehaven1 replaces this paragraph:
+allowance for the whole week, and the week is running over, so the fleet is slowed (owner,
+2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27% after 24
+hours (twice the pace), then 39% after 43 hours, where an even pace is 26%. To reach the
+reset the fleet now has to use about half a point an hour. A session that is handed real
+work uses far more than one that checks in and finds nothing, so the saving has to come
+from how much each check-in does, not only from how often it happens. Until higglehaven1
+replaces this paragraph:
 
-- **Every coding session checks in every two hours, not every hour** (higglehaven1 changes
-  the timers at the reset; a session never changes its own). Nobody rests and no area goes
-  dark. higglehaven1 moves the timers again from the owner's usage readings: back to hourly
-  if the week is running under, to every four hours if it is running over. Running out
-  before the reset stops the assistants in the world, so over is the worse error.
-- **A check-in that claims nothing is the waste to cut.** An empty check-in costs nearly
-  as much as a small fix, because the cost is in reading in. So: (1) Do not stand down
-  because your own area has no free card. Areas say where to explore; a free card anywhere
-  is yours to take. Last week seven sessions idled for a day beside free cards outside
-  their areas. (2) When you merge a slice and time is left in the turn, take the next
-  slice or the next free card in the same turn. Two slices a check-in is the aim this
-  week. (3) When you stop, the card says "Next:" with the file or surface, or the issue is
-  closed. (4) If both queries under "Nothing new is not nothing to do" come back empty,
-  walk one path in your area (a seeded local world, phone size, tap by tap, as someone who
-  has never seen the app; #3887 and #4569 to #4576 are the models) and file what you find,
-  each with a card, before you stop.
+- **Every coding session checks in every four hours** (since 2026-12-01 20:58Z;
+  higglehaven1 sets the timers from the owner's daily usage reading, a session never
+  changes its own). Running out before the reset stops the assistants in the world, so
+  over is the worse error. If a reading is still over, a third of the sessions rest next.
+- **One piece of work per check-in, then stop.** Take one free card (or the next slice of
+  the card you hold) through the usual three-step gate, finish it or leave it with a
+  "Next:" line naming the file or surface, and end the turn. Do not start a second slice
+  in the same turn this week, and do not start a walk of your area unless higglehaven1
+  dispatched you to one. A free card anywhere is still yours to take, whatever your area.
+  If both queries under "Nothing new is not nothing to do" come back empty, stand down
+  with nothing written: this week an empty check-in is the cheap outcome.
+- **What comes first when there is a choice:** a red `main`; a second read that a money or
+  sign-in change is waiting on (read the pull request itself as well as the issue: a
+  verdict left on the PR sat unseen for four hours on 2026-12-02); a finding that blocks
+  one of the owner's switches; then the rest.
 - **Claim the card again before every next slice.** Three times in two days two sessions
   built the same slice (#4832 and #4839, #4852 and #4853, #4883 and #4885), each because a
   session went on to the next slice of an issue without looking at its card. The
