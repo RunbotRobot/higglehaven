@@ -378,7 +378,7 @@ async function applyPurchaseReversalEvent(db, event, purchase) {
 async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
   const preDisputeRefundedCents = purchase.pre_dispute_refunded_amount_cents || 0;
   const guard = await db.prepare(
-    'UPDATE purchases SET refunded_at = NULL, refunded_amount_cents = ?, pre_dispute_refunded_amount_cents = NULL WHERE purchase_id = ? AND refunded_at IS NOT NULL',
+    'UPDATE purchases SET refunded_at = NULL, refund_gross_cents = NULL, refunded_amount_cents = ?, pre_dispute_refunded_amount_cents = NULL WHERE purchase_id = ? AND refunded_at IS NOT NULL',
   ).bind(preDisputeRefundedCents, purchase.purchase_id).run();
   if (guard.meta.changes === 0) return;
 
