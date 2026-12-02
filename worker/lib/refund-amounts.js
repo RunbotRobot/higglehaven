@@ -51,7 +51,12 @@ export async function refundDetailsForBatch(db, purchases, groups = new Map()) {
     const standing = group.rows.filter((r) => r.purchase_id === target.purchase_id || (!r.refunded_at && !group.gone.has(r.purchase_id)));
     const remaining = standing.filter((r) => r.purchase_id !== target.purchase_id);
     const shippingBack = combined(standing) - combined(remaining);
-    const grossCents = Math.max(0, target.total_cents - target.shipping_cents + shippingBack);
+    // #5004: a line is never given back more shipping than the whole order charged the seller's lines for it. The
+    // shares telescope to the combined figure, so this only bites on an older row whose recorded shipping is below what
+    // its first and each-additional amounts now work out to (a first amount under the additional one); a running cap on
+    // the sum of grosses across separate refunds needs the refunded gross recorded per purchase (#4997).
+    const orderShippingCents = group.rows.reduce((sum, r) => sum + r.shipping_cents, 0);
+    const grossCents = Math.max(0, target.total_cents - target.shipping_cents + Math.min(shippingBack, orderShippingCents));
     details.set(purchase.purchase_id, { grossCents, refundCents: refundAmountCents(grossCents) });
     group.gone.add(target.purchase_id);
   }
