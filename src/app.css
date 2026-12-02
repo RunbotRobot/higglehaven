@@ -7137,6 +7137,27 @@
         overflow-y: auto;
         overscroll-behavior: contain;
       }
+      /* #5023: the cut edge of a card that scrolls fades through the fog while there is more that way. Sticky pseudo-elements
+         hold the fade at the scrollport's edge without masking the card (a mask would clip its shadow and pointer). */
+      .world-card[data-fade-top]::before,
+      .world-card[data-fade-bottom]::after {
+        content: '';
+        position: sticky;
+        flex: none;
+        height: calc(var(--space-2xl) * 2);
+        pointer-events: none;
+        z-index: 1;
+      }
+      .world-card[data-fade-top]::before {
+        top: 0;
+        margin-bottom: calc(-1 * calc(var(--space-2xl) * 2) - var(--space-xs));
+        background: linear-gradient(to top, transparent, rgb(var(--panel-rgb) / 0.95));
+      }
+      .world-card[data-fade-bottom]::after {
+        bottom: 0;
+        margin-top: calc(-1 * calc(var(--space-2xl) * 2) - var(--space-xs));
+        background: linear-gradient(to bottom, transparent, rgb(var(--panel-rgb) / 0.95));
+      }
       .world-card[data-side='left'] {
         transform-origin: right center;
       }
