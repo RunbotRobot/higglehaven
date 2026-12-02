@@ -3711,7 +3711,8 @@
         flex-direction: column;
         gap: var(--space-md);
       }
-      #shipping-address-form h2 { margin: 0; font-size: var(--text-lg); }
+      /* #4979 walk: at 200% text the title wraps to a second line and ran under the Close button; keep clear of it. */
+      #shipping-address-form h2 { margin: 0; font-size: var(--text-lg); padding-right: 2.5rem; }
       #shipping-address-form label {
         display: flex;
         flex-direction: column;

@@ -98,6 +98,18 @@ await page.waitForSelector('#product-card-buy-btn.visible', { timeout: 8000 });
 await page.click('#product-card-buy-btn');
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 10000 });
 check((await page.locator('#confirm-modal.visible').count()) === 0, 'the address is asked before any confirmation');
+// #4979 walk: the title never runs under the Close button (at doubled text it wraps to a second line).
+const titleClear = await page.evaluate(() => {
+  document.documentElement.style.fontSize = '32px'; // doubled text, as a browser's own setting scales it
+  const title = document.getElementById('shipping-address-modal-title');
+  const close = document.getElementById('shipping-address-cancel-btn').getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(title);
+  const textRight = Math.max(...[...range.getClientRects()].map((r) => r.right));
+  document.documentElement.style.fontSize = '';
+  return textRight <= close.left;
+});
+check(titleClear, 'the form title ends before the Close button');
 
 // An empty form says what is missing and stays open.
 await page.click('#shipping-address-continue-btn');
