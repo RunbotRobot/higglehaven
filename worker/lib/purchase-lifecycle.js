@@ -833,11 +833,23 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
 // apart from each other. Returns false if a concurrent request (a refund,
 // a payout claim, or another dispute) already won the race; the caller is
 // responsible for re-reading the row to report why.
+// #5003: what a seller's Transfer can still give back. `alreadyReversed`: a reversal for this purchase already landed (a
+// retry after a lost response), so none is made again. `remainingCents` is null when Stripe does not say.
+async function transferStillHolds(env, transferId, purchaseId) {
+  const id = encodeURIComponent(transferId);
+  const reversals = await stripeRequest(env, 'GET', `transfers/${id}/reversals?limit=100`); // a basket can hold 20 lines, so one Transfer can carry more than Stripe's default 10 reversals
+  if ((reversals?.data || []).some((r) => r?.metadata?.purchaseId === purchaseId)) return { alreadyReversed: true, remainingCents: null };
+  const transfer = await stripeRequest(env, 'GET', `transfers/${id}`);
+  const remainingCents = Number.isFinite(transfer?.amount) ? transfer.amount - (Number(transfer.amount_reversed) || 0) : null;
+  return { alreadyReversed: false, remainingCents };
+}
+
 export async function finalizeRefundReversal(env, purchase) {
   const db = env.DB;
   // #4982: what this refund returns is worked out first, from the lines of the order that are still standing (this one
   // included), so it is the same figure whether or not this purchase's own guard below has already run.
   const { grossCents, refundCents } = await refundDetailsFor(db, purchase);
+  let unreversedCents = 0; // #5003: the part of the seller's share the transfer could not give back
   // The refunded_at read at each caller's own top is a fast-path only — two
   // concurrent reversal requests (a double-click, a client retry, or a
   // buyer's dispute racing a seller's own refund) can both pass it before
@@ -893,9 +905,42 @@ export async function finalizeRefundReversal(env, purchase) {
         const commissionPartCents = purchase.total_cents > 0 ? Math.round(purchase.commission_cents * grossCents / purchase.total_cents) : 0;
         const sellerPartCents = grossCents - commissionPartCents;
         if (purchase.stripe_transfer_id && sellerPartCents > 0) {
-          await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(purchase.stripe_transfer_id)}/reversals`, {
-            amount: sellerPartCents,
-          }, `refund-reversal:${purchase.purchase_id}`);
+          // #5003: a sibling line refunded BEFORE the Transfer was made is not in it, yet the shipping it carried is now
+          // charged to this line (rule (c)), so the seller part can exceed what the Transfer still holds and Stripe would
+          // refuse every retry. Only when the part is larger than this line's own share of the Transfer is that looked up.
+          let reverseCents = sellerPartCents;
+          let alreadyReversed = false;
+          let looked = false;
+          if (sellerPartCents > purchase.total_cents - purchase.commission_cents) {
+            looked = true;
+            const held = await transferStillHolds(env, purchase.stripe_transfer_id, purchase.purchase_id);
+            alreadyReversed = held.alreadyReversed;
+            if (held.remainingCents !== null) reverseCents = Math.min(sellerPartCents, Math.max(0, held.remainingCents));
+          }
+          unreversedCents = alreadyReversed ? 0 : sellerPartCents - reverseCents;
+          if (!alreadyReversed && reverseCents > 0) {
+            try {
+              await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(purchase.stripe_transfer_id)}/reversals`, {
+                amount: reverseCents,
+                metadata: { purchaseId: purchase.purchase_id },
+              }, reverseCents === sellerPartCents ? `refund-reversal:${purchase.purchase_id}` : `refund-reversal:${purchase.purchase_id}:${reverseCents}`);
+            } catch (err) {
+              // Only the order-aware lookup path is reworded; an ordinary reversal failure keeps its own message and status.
+              if (!looked) throw err;
+              throw new HttpError(`${err.message} The buyer's refund was sent; only the seller's share of the transfer is still to be taken back. Press refund again, and do not reverse the transfer by hand in Stripe.`, err.status || 400, err.extra);
+            }
+          }
+          if (unreversedCents > 0) {
+            // #5003 "no silent loss": the difference is shipping the seller was never sent (the earlier refunded line was
+            // left out of the Transfer), so it is still in higglehaven's own balance and nobody is out of pocket. One row,
+            // written only after the guard won and the reversal landed, so a retried refund cannot write it twice.
+            try {
+              await adminActionLogStatement(db, null, 'refund_reversal_clamped', 'purchase', purchase.purchase_id, {
+                buyerRefundedCents: refundCents, sellerPartCents, reversedCents: reverseCents, unreversedCents,
+                note: "The unreversed difference stays in higglehaven's own balance; it was never sent to the seller.",
+              }).run();
+            } catch (logError) { console.error('could not log a clamped refund reversal', purchase.purchase_id, logError); }
+          }
         }
       } else {
         await stripeRequest(env, 'POST', 'refunds', {
@@ -910,7 +955,8 @@ export async function finalizeRefundReversal(env, purchase) {
       throw err;
     }
   }
-  return true;
+  // #5003: the figures actually sent, so a caller's notice and clawback never re-read a figure a sibling refund moved.
+  return { grossCents, refundCents, unreversedCents };
 }
 
 // #4422 (owner chose B, 2026-11-27): the refund of a counterfeit order whose seller was already paid out, funded by
@@ -925,7 +971,7 @@ export function platformRefundIdempotencyKey(purchaseId) {
 }
 export async function finalizePlatformRefund(env, purchase) {
   const db = env.DB;
-  const { refundCents } = await refundDetailsFor(db, purchase); // #4982
+  const { grossCents, refundCents } = await refundDetailsFor(db, purchase); // #4982
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), platform_refund_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NOT NULL AND refunded_amount_cents = 0`,
@@ -947,7 +993,7 @@ export async function finalizePlatformRefund(env, purchase) {
       throw err;
     }
   }
-  return true;
+  return { grossCents, refundCents }; // #5003: the figures sent
 }
 
 // Refund + higgles-commission clawback (migrations/0052_purchase_refunds.sql
@@ -1036,7 +1082,8 @@ async function handlePurchaseRefund(request, env, purchaseId) {
   // UPDATE loses the race (see finalizeRefundReversal's own comment on the
   // guard it runs) affects 0 rows and gets rejected here before it can
   // touch the builder's balance at all.
-  if (!(await finalizeRefundReversal(env, purchase))) {
+  const sent = await finalizeRefundReversal(env, purchase); // #5003: the figures it actually sent
+  if (!sent) {
     const current = await db.prepare('SELECT refunded_at, paid_out_at FROM purchases WHERE purchase_id = ?')
       .bind(purchaseId).first();
     if (current?.paid_out_at) {
@@ -1053,7 +1100,7 @@ async function handlePurchaseRefund(request, env, purchaseId) {
   // than drifting out of sync with it over time.
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
-  const refundDetails = await refundDetailsFor(db, purchase); // #4982
+  const refundDetails = sent; // #4982, #5003
   await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
 
   // Logged last, only once every step above (including the real Stripe
@@ -1147,7 +1194,7 @@ async function handlePurchaseDispute(request, env, purchaseId) {
     return json({ autoResolved: false, purchase: purchaseFromRow(purchase) });
   }
 
-  let refundSucceeded;
+  let refundSucceeded; // #5003: the figures sent, or false
   try {
     refundSucceeded = await finalizeRefundReversal(env, purchase);
   } catch (err) {
@@ -1165,7 +1212,7 @@ async function handlePurchaseDispute(request, env, purchaseId) {
   }
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
-  const refundDetails = await refundDetailsFor(db, purchase); // #4982
+  const refundDetails = refundSucceeded; // #4982, #5003
   await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
   // null adminUserId, same convention adminActionLogStatement's own video-
   // generation-sweep caller uses for a system/automated action with no
