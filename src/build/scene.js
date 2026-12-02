@@ -121,7 +121,6 @@ import {
   START_MODE_KEY, PREVIEW_SAVED_LAYOUT_ID_KEY,
 } from '../main.js';
 import { addItemBtn, closeCatalogPicker } from '../catalog/picker.js';
-import { copyTextWithFeedback } from '../ui/copyText.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { worldWorkQueue } from '../world/frameBudgetQueue.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
@@ -5900,34 +5899,7 @@ controls.addEventListener('change', () => {
   lastKnownDistance = camera.position.distanceTo(controls.target);
 });
 
-const cameraDebugEl = document.getElementById('camera-debug');
-const cameraDebugCopyBtn = document.getElementById('camera-debug-copy');
 const cameraDirection = new THREE.Vector3();
-let lastDebugUpdate = 0;
-
-const cameraDebugPanelEl = document.getElementById('camera-debug-panel');
-
-function updateCameraDebug(now) {
-  if (now - lastDebugUpdate < 200) return;
-  lastDebugUpdate = now;
-  // #3219: developer-vocabulary pose readout, shown to admins only (an
-  // ordinary builder has Submit feedback, which captures the camera pose in
-  // its diagnostic payload). Checked each tick because the account settles
-  // after this module loads; nothing to format while hidden.
-  const visible = Boolean(currentAuthUser?.isAdmin);
-  cameraDebugPanelEl.classList.toggle('admin-visible', visible);
-  if (!visible) return;
-  camera.getWorldDirection(cameraDirection);
-  const fmt = (v) => v.toFixed(2);
-  cameraDebugEl.textContent =
-    `cam  ${fmt(camera.position.x)}, ${fmt(camera.position.y)}, ${fmt(camera.position.z)}\n` +
-    `tgt  ${fmt(controls.target.x)}, ${fmt(controls.target.y)}, ${fmt(controls.target.z)}\n` +
-    `dir  ${fmt(cameraDirection.x)}, ${fmt(cameraDirection.y)}, ${fmt(cameraDirection.z)}`;
-}
-
-cameraDebugCopyBtn.addEventListener('click', () => {
-  copyTextWithFeedback(cameraDebugCopyBtn, cameraDebugEl.textContent);
-});
 
 // Auto-pan the camera while dragging a product near a screen edge, so it
 // can be moved further than what's currently in view — same idea as
@@ -6204,7 +6176,6 @@ export function buildModeFrameUpdate(now) {
   buildLod.update(now); // #3929: what each item is drawn from, a quarter-second tick
   buildBatching.update(now); // #4115: a change of version dissolves; nothing when none is running
   buildArrival.update(); // #4003: fog and dissolve of the items just let in; nothing when none
-  updateCameraDebug(now);
   // A selected item's box must track it live while the translate/rotate
   // gizmo drags it, so the boxes are recomputed here every frame rather than
   // only on selection change (#3324: one union box per bundle, the fill
