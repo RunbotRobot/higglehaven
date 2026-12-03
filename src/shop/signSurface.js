@@ -3,7 +3,7 @@
 // item, and carries the notes newest first, wrapped to its width. One canvas texture per sign, redrawn only when its notes
 // change. The layout is src/shop/signSurfaceLayout.js (pure, unit-tested); this file draws it.
 import * as THREE from 'three';
-import { chooseSignFace, writingArea, flowNotes } from './signSurfaceLayout.js';
+import { chooseSignFace, writingArea, flowNotes, signSizeFactor } from './signSurfaceLayout.js';
 
 const PIXELS_PER_METRE = 256;
 const MAX_TEXTURE_PX = 1024;
@@ -43,7 +43,8 @@ export function makeSignSurface(object, notes, { asChild = false } = {}) {
   if (!notes.length) return null;
   const box = localBoundingBox(object);
   if (!box) return null;
-  const face = chooseSignFace(box);
+  const style = object.userData?.signStyle || {}; // #5026 leaf b: the builder's printing surface and size (null = defaults)
+  const face = chooseSignFace(box, style.surface);
   if (!face) return null;
   const area = writingArea(face);
 
@@ -52,7 +53,7 @@ export function makeSignSurface(object, notes, { asChild = false } = {}) {
   canvas.width = Math.max(8, Math.round(area.width * scale));
   canvas.height = Math.max(8, Math.round(area.height * scale));
   const ctx = canvas.getContext('2d');
-  const fontPx = Math.max(10, Math.round(LETTER_HEIGHT_M * scale));
+  const fontPx = Math.max(10, Math.round(LETTER_HEIGHT_M * signSizeFactor(style.size) * scale));
   const linePx = fontPx * LINE_SPACING;
   const padding = fontPx * 0.4;
   ctx.fillStyle = '#f7f3df'; // the brand's cream, so the lettering reads on any colour of item

@@ -7,17 +7,35 @@
 // frame, Z up. Returns the outward normal (a horizontal axis, as +-1), the face's centre, its width along the reading
 // direction and its height, or null when no face is big enough to write on.
 export const MIN_FACE_M = 0.15;
-export function chooseSignFace(box) {
+
+// #5026 leaf b: `surface` is the builder's choice (shared/sign-style.js): 'auto' is the largest upright face; 'pos-x', 'neg-x',
+// 'pos-y' and 'neg-y' name one face by the direction it looks. A named face too small to write on gives null, so the builder's
+// choice is never silently replaced by another face.
+export function chooseSignFace(box, surface = 'auto') {
   const size = { x: box.max.x - box.min.x, y: box.max.y - box.min.y, z: box.max.z - box.min.z };
   const centre = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 };
   // The faces on the +/-Y sides are size.x wide, the faces on the +/-X sides are size.y wide; both are size.z tall.
   const alongY = { axis: 'y', width: size.x, height: size.z };
   const alongX = { axis: 'x', width: size.y, height: size.z };
-  const best = alongY.width * alongY.height >= alongX.width * alongX.height ? alongY : alongX;
+  let axis;
+  let sign = 1;
+  if (surface === 'pos-x' || surface === 'neg-x') { axis = 'x'; sign = surface === 'neg-x' ? -1 : 1; }
+  else if (surface === 'pos-y' || surface === 'neg-y') { axis = 'y'; sign = surface === 'neg-y' ? -1 : 1; }
+  else axis = alongY.width * alongY.height >= alongX.width * alongX.height ? 'y' : 'x';
+  const best = axis === 'y' ? alongY : alongX;
   if (!(best.width >= MIN_FACE_M && best.height >= MIN_FACE_M)) return null;
-  const normal = best.axis === 'y' ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
-  const faceCentre = best.axis === 'y' ? { x: centre.x, y: box.max.y, z: centre.z } : { x: box.max.x, y: centre.y, z: centre.z };
+  const edge = (lo, hi) => (sign > 0 ? hi : lo);
+  const normal = axis === 'y' ? { x: 0, y: sign, z: 0 } : { x: sign, y: 0, z: 0 };
+  const faceCentre = axis === 'y'
+    ? { x: centre.x, y: edge(box.min.y, box.max.y), z: centre.z }
+    : { x: edge(box.min.x, box.max.x), y: centre.y, z: centre.z };
   return { normal, centre: faceCentre, width: best.width, height: best.height };
+}
+
+// #5026 leaf b: how big the lettering is for each size choice, as a multiple of the default letter height.
+export const SIGN_SIZE_FACTOR = Object.freeze({ small: 0.7, medium: 1, large: 1.5 });
+export function signSizeFactor(size) {
+  return SIGN_SIZE_FACTOR[size] ?? 1;
 }
 
 // The writing area inside a face: a margin all round, so lettering never touches the edge of the item.

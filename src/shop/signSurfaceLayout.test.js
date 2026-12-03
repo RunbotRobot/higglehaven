@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chooseSignFace, writingArea, wrapText, flowNotes } from './signSurfaceLayout.js';
+import { chooseSignFace, writingArea, wrapText, flowNotes, signSizeFactor } from './signSurfaceLayout.js';
 
 const box = (x, y, z) => ({ min: { x: -x / 2, y: -y / 2, z: -z / 2 }, max: { x: x / 2, y: y / 2, z: z / 2 } });
 const measure = (s) => s.length; // one unit per character
@@ -49,5 +49,32 @@ describe('flowNotes', () => {
   });
   it('draws nothing when not even one line fits', () => {
     expect(flowNotes(['hello'], 10, 0, measure)).toEqual([]);
+  });
+});
+
+describe('a builder-chosen face and size (#5026 leaf b)', () => {
+  it('puts the words on the named face, looking the way it is named', () => {
+    const b = box(2, 0.1, 1);
+    const neg = chooseSignFace(b, 'neg-y');
+    expect(neg.normal).toEqual({ x: 0, y: -1, z: 0 });
+    expect(neg.centre.y).toBeCloseTo(-0.05);
+    expect(chooseSignFace(b, 'pos-y').centre.y).toBeCloseTo(0.05);
+    const side = chooseSignFace(box(0.5, 2, 1), 'neg-x');
+    expect(side.normal).toEqual({ x: -1, y: 0, z: 0 });
+    expect(side.width).toBe(2);
+    expect(side.centre.x).toBeCloseTo(-0.25);
+  });
+  it('treats auto and an unknown choice as the largest face', () => {
+    expect(chooseSignFace(box(2, 0.1, 1), 'auto')).toEqual(chooseSignFace(box(2, 0.1, 1)));
+    expect(chooseSignFace(box(2, 0.1, 1), undefined).normal).toEqual({ x: 0, y: 1, z: 0 });
+  });
+  it('never swaps a named face that is too small for another one', () => {
+    expect(chooseSignFace(box(2, 0.1, 1), 'pos-x')).toBeNull(); // the thin side, 0.1 wide
+  });
+  it('scales the lettering by size', () => {
+    expect(signSizeFactor('small')).toBeLessThan(1);
+    expect(signSizeFactor('medium')).toBe(1);
+    expect(signSizeFactor('large')).toBeGreaterThan(1);
+    expect(signSizeFactor(undefined)).toBe(1);
   });
 });

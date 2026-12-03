@@ -1539,6 +1539,7 @@ async function replaceMeshWithCrop(mesh, crop) {
     scale: mesh.userData.scale ?? 1,
     isCommunitySign: mesh.userData.isCommunitySign ?? false,
     isCommunityCalendar: mesh.userData.isCommunityCalendar ?? false,
+    signStyle: mesh.userData.signStyle ?? null, // #5026 leaf b
   };
   const newMesh = await createMeshForInstance(instanceLike);
   if (!newMesh) return mesh;
@@ -1638,6 +1639,7 @@ export function persistLayout() {
     scale: mesh.userData.scale ?? 1,
     isCommunitySign: mesh.userData.isCommunitySign ?? false,
     isCommunityCalendar: mesh.userData.isCommunityCalendar ?? false,
+    signStyle: mesh.userData.signStyle ?? null, // #5026 leaf b
   }));
   saveInstances(instances);
 }
@@ -1663,6 +1665,7 @@ function instanceFromMesh(mesh) {
     scale: mesh.userData.scale ?? 1,
     isCommunitySign: mesh.userData.isCommunitySign ?? false,
     isCommunityCalendar: mesh.userData.isCommunityCalendar ?? false,
+    signStyle: mesh.userData.signStyle ?? null, // #5026 leaf b
     // #2959: restoreSnapshot's recreate branch (undoing a Delete) rebuilds a
     // mesh from a captured snapshot with no other way to know its prior
     // groupId -- carrying it through here is what lets that recreated
@@ -2791,6 +2794,7 @@ async function applySnapshotLocally(snapshot) {
       // Community sign/Calendar flag change leaves the flag untouched.
       mesh.userData.isCommunitySign = inst.isCommunitySign ?? false;
       mesh.userData.isCommunityCalendar = inst.isCommunityCalendar ?? false;
+      mesh.userData.signStyle = inst.signStyle ?? null; // #5026 leaf b
       syncBuildSignSurface(mesh); // #5026 leaf c: an undo across a sign flag adds or removes the writing
       mesh.userData.safePosition = mesh.position.clone();
       updatedMeshes.push(mesh);
