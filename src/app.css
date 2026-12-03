@@ -7521,7 +7521,7 @@
       /* #3702: the showroom product card's own parts: the price line, the inline price field
          with its Save, and the status line. The shell, pointer and bloom are the shared
          .world-card rules; its text is selectable like every text surface. */
-      /* Five actions on one row (Rename, Price, Stock, Delete, More): wider than the 240px shared
+      /* Six actions on one row (Rename, Turn, Price, Stock, Delete, More; Turn added by #5027): wider than the 240px shared
          width, and snug buttons, so they never wrap (the audit's finding on the old row of buttons,
          #3589) and "More" is not cut off at the card's edge (seen live at 390px after Stock was
          added, #3702). */
@@ -7533,7 +7533,7 @@
         flex-wrap: nowrap;
       }
       #seller-product-card-actions button {
-        padding: var(--space-xs) var(--space-md);
+        padding: var(--space-xs) var(--space-sm);
         white-space: nowrap;
       }
       #seller-product-card-price,
