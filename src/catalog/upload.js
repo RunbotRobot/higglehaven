@@ -27,6 +27,7 @@
 // Edit price panel, Start Auction form, auction bidding), same reasoning
 // #2614's own issue gives for the identical worker-side const.
 import * as THREE from 'three';
+import { nextOrientation } from '../sell/orientationStep.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
@@ -335,6 +336,10 @@ let uploadModelFarUrl = null;
 let uploadSkeletonSignature = null;
 let uploadOriginalDimensions = null;
 let uploadDimensionPreview = null;
+// #5027: how the seller stood the product in this wizard (the same quarter turns My products has); null until they turn it. Stored as the product's own
+// `metadata.orientation` when it is created, so a builder's first placement and the catalog stand it that way.
+let uploadOrientation = null;
+const uploadTurnBtn = document.getElementById('upload-turn-btn');
 // #1620 (sub-issue of #1616): within step 'file', the seller picks either
 // a .glb/.fbx file (mode 'file', the original flow) or a short video to
 // generate one from (mode 'video') -- mutually exclusive input methods
@@ -410,6 +415,7 @@ function disposeUploadDimensionPreview() {
     sprite.material.dispose();
   }
   uploadDimensionPreview = null;
+  uploadOrientation = null;
 }
 
 // #2442: `builders.video_generation_credits` (migrations/0127) was never
@@ -769,7 +775,10 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
     window.__supersededUploadPreviewDisposals = (window.__supersededUploadPreviewDisposals ?? 0) + 1;
     return;
   }
-  scene.add(previewObject);
+  // #5027: the model, its axis arrows and their labels turn together, so the labels keep naming the model's own axes.
+  const turnGroup = new THREE.Group();
+  scene.add(turnGroup);
+  turnGroup.add(previewObject);
 
   // #1162: awaited (unlike the animation detection just below, which is
   // fire-and-forget since it only drives a hint label) because
@@ -854,19 +863,27 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
     const length = axisDims[axis] / 2 + radius * 0.35;
     const color = AXIS_ARROW_COLORS[axis];
     const arrow = new THREE.ArrowHelper(dirs[axis], new THREE.Vector3(0, 0, 0), length, color, length * 0.3, length * 0.18);
-    scene.add(arrow);
+    turnGroup.add(arrow);
     arrows.push(arrow);
     const label = makeDimensionLabelSprite('', color);
     label.position.copy(dirs[axis]).multiplyScalar(length * 1.25);
     const labelScale = radius * 0.5;
     label.scale.set(labelScale, labelScale * 0.4, labelScale);
-    scene.add(label);
+    turnGroup.add(label);
     labels.push(label);
   }
 
-  uploadDimensionPreview = { renderer, scene, camera, controls, previewObject, arrows, labels, render, resizeObserver };
+  uploadDimensionPreview = { renderer, scene, camera, controls, previewObject, turnGroup, arrows, labels, render, resizeObserver };
   updateUploadDimensionLabels();
 }
+
+// #5027: a quarter turn about the left-right axis each tap (four come back to upright), shown on the preview at once.
+uploadTurnBtn.addEventListener('click', () => {
+  if (!uploadDimensionPreview) return;
+  uploadOrientation = nextOrientation({ orientation: uploadOrientation });
+  uploadDimensionPreview.turnGroup.rotation.x = uploadOrientation.rotationX;
+  uploadDimensionPreview.render();
+});
 
 function updateUploadDimensionLabels() {
   if (!uploadDimensionPreview) return;
@@ -1335,6 +1352,7 @@ async function handleUploadDimensionsStep() {
     const uploaderSellerId = await ensureSellerIdentity();
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while resolving the seller identity
     const metadata = {};
+    if (uploadOrientation && uploadOrientation.rotationX !== 0) metadata.orientation = uploadOrientation; // #5027: how the seller stood it
     if (uploadDigitalGoodCheckbox.checked) {
       metadata.digitalGoodDisclaimer = uploadDigitalGoodDisclaimerSelect.value;
     } else if (!uploadAvatarCategoryCheckbox.checked && !uploadAnimationCategoryCheckbox.checked) {
