@@ -26,7 +26,7 @@ await page.waitForSelector('#account-menu-panel.expanded');
 const list = await timings();
 const by = (k) => list.filter((e) => e.kind === k);
 console.log('beats:', JSON.stringify(Object.fromEntries(['petal', 'row', 'stem', 'leaf'].map((k) => [k, [Math.min(...by(k).map((e) => e.start)), Math.max(...by(k).map((e) => e.end))]]))));
-check(by('petal').length === 3 && by('row').length === 1 && by('stem').length >= 1 && by('leaf').length >= 3, `petals, row, stem and leaves all grow (${list.map((e) => e.kind).join()})`);
+check(by('petal').length === 5 && by('row').length === 1 && by('stem').length >= 1 && by('leaf').length >= 3, `petals, row, stem and leaves all grow (${list.map((e) => e.kind).join()})`);
 const firstStart = (k) => Math.min(...by(k).map((e) => e.start));
 const lastEnd = (k) => Math.max(...by(k).map((e) => e.end));
 check(firstStart('petal') <= 1 && firstStart('row') <= 1, 'the petals and the top row start at once');
