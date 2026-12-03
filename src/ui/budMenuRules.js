@@ -13,7 +13,7 @@ export const BUD_ROW = 'row';
 export const BUD_ALL = 'all';
 
 export const ROW_IDS = new Set([
-  'account-auth-btn', 'assistant-menu-btn', 'settings-btn', 'help',
+  'assistant-menu-btn', 'settings-btn', 'help',
 ]);
 
 // What is wrong with registering `petal` under `menu` (a place, or the row), or null. A tool of a place

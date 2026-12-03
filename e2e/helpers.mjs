@@ -749,6 +749,16 @@ export async function claimLandlet(page) {
   await page.waitForSelector('#claim-modal:not(.visible)', { state: 'attached', timeout: 10000 });
 }
 
+// #5021 leaf c: the account is the first row of Settings, so reaching it is the open menu's Settings petal first, then the row.
+// The menu is already open when this is called (callers open it as they always did); a Settings sheet that is open is used as it is.
+export async function clickAccountEntry(page, options = {}) {
+  if ((await page.locator('#settings-modal.visible').count()) === 0) {
+    await page.click('#settings-btn', options);
+    await page.waitForSelector('#settings-modal.visible', { timeout: 5000 });
+  }
+  await page.click('#account-auth-btn', options);
+}
+
 // Identity/Notices/Friends/Settings live inside the collapsed account menu
 // (#account-menu-toggle/#account-menu-panel in index.html) rather than as
 // independent always-visible pills — open it before clicking any of the

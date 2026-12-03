@@ -6,6 +6,7 @@
 // not a real Didit round trip — that has no test double to drive here.
 import {
   launchPage, finish, waitForText, openAccountMenu, clearVerifyModalIfShown,
+  clickAccountEntry,
 } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
@@ -44,7 +45,7 @@ await openAccountMenu(page);
 // config in this deployment to drive one, per this file's own top
 // comment).
 const diditStatusRequest = page.waitForRequest('**/api/auth/didit-verification-status', { timeout: 5000 });
-await page.click('#account-auth-btn');
+await clickAccountEntry(page);
 await waitForText(page, '#account-auth-btn', 'Didit Suite');
 await diditStatusRequest;
 

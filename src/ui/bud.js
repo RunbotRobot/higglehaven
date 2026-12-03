@@ -44,7 +44,6 @@ const MENU_WORD = 'Menu';
 // each belongs to. Everything else in the panel is a registered petal, which carries its own menu.
 // #4025: three menus (Shop, Build, Sell) and one row along the top (BUD_ROW) for what belongs to no place.
 const STATIC_MENU = {
-  'account-auth-btn': BUD_ROW,
   'notifications-btn': BUD_ALL, // #5021 leaf c: Notices is a leaf on every stem, not an icon in the row
   'assistant-menu-btn': BUD_ROW,
   'settings-btn': BUD_ROW,
@@ -299,7 +298,7 @@ function homeRow(inBud) {
   const host = panel();
   if (!host) return;
   const home = inBud ? rowEl() : host;
-  for (const el of document.querySelectorAll('[data-bud-menu="row"], #account-auth-btn, #assistant-menu-btn, #settings-btn')) {
+  for (const el of document.querySelectorAll('[data-bud-menu="row"], #assistant-menu-btn, #settings-btn')) {
     if (el.parentElement !== home) home.appendChild(el);
   }
 }
@@ -347,9 +346,7 @@ function decorateLeaf(el) {
     const word = rowWord(el);
     if (word && el.title !== word) el.title = word;
   }
-  // The sign-in leaf says "Log in / Sign up" before an account and the person's name after it: an
-  // arrow into a door, then a person.
-  const key = el.id === 'account-auth-btn' && !/log in|sign up/i.test(el.textContent) ? 'person' : iconKeyFor(el);
+  const key = iconKeyFor(el);
   const have = el.querySelector(':scope > .bud-icon');
   if (have && have.dataset.icon === key) return;
   have?.remove();

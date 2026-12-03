@@ -58,13 +58,13 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 ### How do I sign up for an account?
 
-1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once). When nobody is signed in, the first picture along the top says "Log in / Sign up"; tap it.
+1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once). Tap the Settings petal; at the top of Settings, the first row says "Log in / Sign up" when nobody is signed in; tap it.
 2. Tap the "Sign up" tab.
 3. Fill in "Username" (the name other people see; no spaces, so "Benjamin_Chae" or "BenjaminChae"), "Email" and "Password (8+ characters)".
 4. Tick "I confirm I am at least 18 years old". Nobody under 18 can have an account.
 5. Tap "Sign up".
 
-**You will see:** the window closes, and the first leaf of the menu now shows the person's username instead of "Log in / Sign up". Tapping it opens their account. A verification email is sent to the address they gave.
+**You will see:** the window closes, and the account row at the top of Settings now shows the person's username instead of "Log in / Sign up". Tapping it opens their account. A verification email is sent to the address they gave.
 
 **If something goes wrong:**
 - The app says "Account created, but the verification email failed to send": the account exists; in their account panel, "Resend verification email" sends it again.
@@ -83,7 +83,7 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 ### How do I log in, or get back in if I forgot my password?
 
-1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then "Log in / Sign up". The "Log in" tab is the first one.
+1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then the Settings petal, then the account row "Log in / Sign up" at the top. The "Log in" tab is the first one.
 2. Fill in "Email" and "Password", then tap "Log in".
 3. If they forgot the password, tap "Forgot password?" instead, type their email and tap "Send reset link".
 4. The email carries a link. It opens a screen that says "Choose a new password": type one (8 or more characters) and tap "Reset password".
@@ -224,7 +224,7 @@ motion, not the only way to move. Other people see the same.
 2. To change the password, tap "Change password". Fill in "Current password" and "New password (8+ characters)" and tap "Change password" again. This signs them out of every other device, but keeps this one signed in.
 3. To log out, tap "Log out".
 
-**You will see:** after a password change, the app says "Your password has been changed. You have been signed out of your other devices." After "Log out", the first leaf of the menu says "Log in / Sign up" again.
+**You will see:** after a password change, the app says "Your password has been changed. You have been signed out of your other devices." After "Log out", the account row at the top of Settings says "Log in / Sign up" again.
 
 **If something goes wrong:**
 - The app says the current password is wrong: they can log out and use "Forgot password?" from the log in screen.

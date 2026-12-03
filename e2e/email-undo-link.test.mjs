@@ -1,7 +1,7 @@
 // #4866: the "this was not me" link from the notice sent to the address an account had until now. A person opens it, is asked
 // in the app's own dialog, and is told what happened. Local development hands the link back from change-email (devUndoUrl), as
 // it does the verification link, since no mail provider is configured here.
-import { launchPage, finish, waitForText, clearVerifyModalIfShown } from './helpers.mjs';
+import { launchPage, finish, waitForText, clearVerifyModalIfShown, clickAccountEntry } from './helpers.mjs';
 
 const { browser, page, errors } = await launchPage({ promptAnswer: 'Undo Link Suite' });
 const email = `undo-link-suite-${Date.now()}@example.com`;
@@ -11,7 +11,7 @@ async function openAuthModal() {
   if ((await page.locator('#auth-modal.visible').count()) > 0) return;
   await page.click('#account-menu-toggle');
   await page.waitForSelector('#account-menu-panel.expanded', { timeout: 5000 });
-  await page.click('#account-auth-btn');
+  await clickAccountEntry(page);
   await page.waitForSelector('#auth-modal.visible', { timeout: 5000 });
 }
 
