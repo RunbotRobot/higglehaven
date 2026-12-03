@@ -5,6 +5,7 @@
 // (one per frame), before the model is ever placed, so by its first draw they are already there. Textures are shared between every placed copy of a model, so this runs once per texture, not once per copy.
 //
 // The renderer and the frame clock are passed in. A texture that cannot be sent early is simply left to the first draw, as before.
+import { Sphere, Vector3 } from 'three';
 const done = new WeakSet(); // textures already handed over
 
 const TEXTURE_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'lightMap', 'displacementMap'];
@@ -36,6 +37,40 @@ export function nextFrame() {
   });
 }
 
+// #5018: the same first-frame cost for a rigged model (an avatar): the renderer's frustum test needs the skinned mesh's bounding
+// sphere, and three works it out the first time the mesh is drawn by sending EVERY vertex through its bones (122 ms in one frame at a
+// phone's speed, seen in the arrival profile). A clone copies its source's sphere (SkinnedMesh.copy), so the sphere of the loaded
+// scene is worked out here instead, the same way three does it, a few milliseconds of vertices at a time across frames, and every
+// avatar cloned from the scene starts with it. Once per loaded scene, not once per copy.
+const SPHERE_SLICE_MS = 4;
+const SPHERE_CHECK_EVERY = 256;
+const spheres = new WeakSet();
+export async function boundSkinnedMeshes(root, { frame = nextFrame, now = () => performance.now() } = {}) {
+  const meshes = [];
+  root.traverse((node) => { if (node.isSkinnedMesh && node.boundingSphere === null && !spheres.has(node)) meshes.push(node); });
+  if (meshes.length === 0) return 0;
+  root.updateMatrixWorld(true);
+  const point = new Vector3();
+  for (const mesh of meshes) {
+    spheres.add(mesh);
+    mesh.skeleton.update();
+    const position = mesh.geometry.getAttribute('position');
+    const sphere = new Sphere();
+    sphere.makeEmpty();
+    let sliceStart = now();
+    for (let i = 0; i < position.count; i++) {
+      mesh.getVertexPosition(i, point);
+      sphere.expandByPoint(point);
+      if (i % SPHERE_CHECK_EVERY === SPHERE_CHECK_EVERY - 1 && now() - sliceStart >= SPHERE_SLICE_MS) {
+        await frame();
+        sliceStart = now();
+      }
+    }
+    if (mesh.boundingSphere === null) mesh.boundingSphere = sphere;
+  }
+  return meshes.length;
+}
+
 // Returns a function: given a loaded scene, resolves once every one of its textures has had its own frame.
 export function createTexturePreuploader({ renderer, frame = nextFrame }) {
   return async function preupload(root) {
@@ -45,6 +80,7 @@ export function createTexturePreuploader({ renderer, frame = nextFrame }) {
       await frame();
       try { renderer.initTexture(texture); } catch (error) { /* left to the first draw, as before */ }
     }
+    try { await boundSkinnedMeshes(root, { frame }); } catch (error) { /* left to the first draw, as before */ }
     return textures.length;
   };
 }
