@@ -1,7 +1,7 @@
 // #5023: a card shortened to fit scrolls inside, and its cut edge shows it: the bottom fades while there is more below, the top once
 // scrolled, each going when that end is reached; a card that does not scroll has no fade; the scrolling card is reachable by keyboard.
 // Build's item card, docked while zoomed in on an item at doubled text, is the card that has to be shortened.
-import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish } from './helpers.mjs';
 
 const LABEL = 'Card Fade Tester';
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
@@ -78,5 +78,20 @@ await page.evaluate(() => { const el = document.querySelector('.bud-leaf'); el.s
 await page.waitForTimeout(200);
 const leafEnd = await leaf();
 check(leafEnd.top && !leafEnd.bottom, 'at the end of the leaf only the top fades');
+
+// A modal panel that scrolls (Friends, short screen, doubled text) fades its cut edge too.
+await page.keyboard.press('Escape');
+await page.setViewportSize({ width: 390, height: 240 });
+await page.waitForTimeout(600);
+await openAccountMenu(page);
+await page.click('#friends-btn');
+await page.waitForSelector('#friends-modal.visible', { timeout: 10000 });
+await page.waitForTimeout(800);
+const panel = await page.evaluate(() => {
+  const el = document.getElementById('friends-modal-content');
+  return { scrollable: el.scrollHeight > el.clientHeight + 2, bottom: el.hasAttribute('data-fade-bottom'), top: el.hasAttribute('data-fade-top') };
+});
+console.log('friends panel:', JSON.stringify(panel));
+check(panel.scrollable && panel.bottom && !panel.top, 'a modal panel that scrolls fades its bottom at rest');
 
 await finish(browser, { pass, label: 'A card that scrolls fades its cut edge (#5023)', errors });
