@@ -350,6 +350,9 @@ export function instantiateScene(cachedScene, { skeletonSafe = false, template =
     model.traverse((child) => {
       if (!child.isSkinnedMesh) return;
       child.skeleton.update();
+      // #5018: a source whose bounds were worked out at load (texturePreupload.js boundSkinnedMeshes, bones up to date, in the mesh's
+      // own space) hands them to every copy; only a source without them has its copy work them out afresh.
+      if (child.userData.boundsAtBind) return;
       child.boundingBox = null;
       child.boundingSphere = null;
     });
