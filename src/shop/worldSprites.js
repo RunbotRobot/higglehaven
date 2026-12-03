@@ -54,6 +54,7 @@
 // shape every other extracted leaf here already uses.
 import { digitalNoticeText } from './digitalNotice.js';
 import { loadWhileInScene } from './loadWhileInScene.js';
+import { makeSignSurface } from './signSurface.js';
 import { SHIPPING_ZONE_IDS, shippingNote, shippingZonesOf } from '../../shared/shipping-zones.js';
 import * as THREE from 'three';
 import { camera } from '../world/scene.js';
@@ -182,46 +183,31 @@ export function registerShopSign(mesh, entry) {
 }
 
 export function disposeSignSprites(sign) {
-  for (const sprite of sign.sprites) {
-    sign.group.remove(sprite);
-    sprite.material.map?.dispose();
-    sprite.material.dispose();
+  for (const surface of sign.sprites) {
+    sign.group.remove(surface);
+    surface.material.map?.dispose();
+    surface.material.dispose();
+    surface.geometry?.dispose?.();
   }
   sign.sprites = [];
 }
 
-// Renders a canvas-texture Sprite per post (THREE Sprites always face the
-// camera on their own, so this needs no manual billboarding) stacked
-// vertically above the sign's own footprint. Capped at
-// SIGN_MAX_VISIBLE_POSTS most-recent posts — an unbounded stack would
-// eventually tower well past where the fade radius could ever make it
-// readable anyway. Opacity starts at 0 and is driven entirely by
-// updateSignFade() every frame, not set here.
+// #5026 leaf a: a sign's notes are written on a face of the item itself (src/shop/signSurface.js), newest first, in place
+// of the floating text that used to stand above it. `sign.sprites` keeps its name and holds the one panel (or nothing),
+// so the per-frame fade and the disposal on unload still reach it. Opacity starts at 0 and is driven entirely by
+// updateSignFade() every frame, not set here. A sign with no notes draws nothing in Shop.
 export function rebuildSignSprites(sign) {
   disposeSignSprites(sign);
-  const baseHeight = meshDimensions(sign.mesh).height;
-  const recent = sign.posts.slice(-SIGN_MAX_VISIBLE_POSTS);
-  recent.forEach((post, i) => {
-    const sprite = makeSignPostSprite(`${post.authorLabel}: ${post.text}`);
-    // #1594: sign.mesh.position.z is the mesh's own vertical *center*, per
-    // this codebase's ground-rest convention (createMeshForInstance sets
-    // position.z = height / 2 by default) — the same convention
-    // supportZ/itemZMax elsewhere in this file rely on to find a mesh's top
-    // surface (mesh.position.z + height / 2). This used to add the mesh's
-    // *full* height instead of half of it, overshooting the actual top
-    // surface by another half-height and leaving posts hovering well above
-    // the sign instead of just above its surface.
-    sprite.position.set(sign.mesh.position.x, sign.mesh.position.y, sign.mesh.position.z + baseHeight / 2 + 0.4 + i * 0.5);
-    sprite.material.opacity = 0;
-    sign.group.add(sprite);
-    sign.sprites.push(sprite);
-  });
-  // #1594: e2e-only hook (same "expose computed state purely for
-  // verification" convention as window.__shopInstanceDisposedCount) --
-  // lets a test confirm a post sprite's world-space z actually sits just
-  // above the sign mesh's own top surface, without needing visual
-  // inspection of the real 3D render.
-  window.__lastSignSpriteDebug = { meshZ: sign.mesh.position.z, meshHeight: baseHeight, spriteZs: sign.sprites.map((s) => s.position.z) };
+  const surface = makeSignSurface(sign.mesh, sign.posts.map((post) => post.text));
+  if (surface) {
+    sign.group.add(surface.panel);
+    sign.sprites.push(surface.panel);
+  }
+  // e2e-only hook (the same "expose computed state purely for verification" convention as before, #1594): what was
+  // drawn and where, so a test can confirm the panel stands on a face of the sign's own box without reading pixels.
+  window.__lastSignSpriteDebug = surface
+    ? { onSurface: true, lines: surface.lines, faceWidthM: surface.faceWidthM, faceHeightM: surface.faceHeightM, panelCount: sign.sprites.length, meshZ: sign.mesh.position.z, meshHeight: meshDimensions(sign.mesh).height, panelZ: surface.panel.matrix.elements[14] }
+    : { onSurface: false, lines: 0, panelCount: 0 };
 }
 
 // A single line of white-on-dark text baked into a canvas texture — the

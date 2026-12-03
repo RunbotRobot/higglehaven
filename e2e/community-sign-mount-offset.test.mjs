@@ -1,4 +1,4 @@
-// #1594: owner report -- a community sign's floating post text rendered
+// #1594 (superseded by #5026 leaf a, see the end of this file): owner report -- a community sign's floating post text rendered
 // well above the model it's attached to, not just above its surface.
 // rebuildSignSprites (src/main.js) computed each post sprite's z as
 // `sign.mesh.position.z + baseHeight + 0.4 + i * 0.5` -- but
@@ -92,29 +92,18 @@ await page.evaluate(([x, y]) => {
 // (rather than just matching the old default) since this condition depends
 // on the sign-sprite render pipeline actually running a frame, not just a
 // cheap DOM/local-store update.
-await page.waitForFunction(() => (window.__lastSignSpriteDebug?.spriteZs?.length ?? 0) > 0, null, { timeout: 60000 });
+await page.waitForFunction(() => (window.__lastSignSpriteDebug?.panelCount ?? 0) > 0, null, { timeout: 60000 });
 
 const debug = await page.evaluate(() => window.__lastSignSpriteDebug);
 console.log('sign mesh z / measured height / post sprite z values:', debug);
 
-// meshZ should be the ground-rest center (height / 2) for a freshly
-// placed instance with no explicit z. The correct first-post sprite z
-// sits meshZ + height/2 (the model's real top surface) + 0.4 above that
-// -- the pre-fix code instead landed a full extra height/2 higher
-// (meshZ + height + 0.4), which this directly rules out rather than just
-// re-deriving the already-fixed formula.
-const expectedTopSurfaceZ = debug.meshZ + debug.meshHeight / 2;
-const expectedFirstSpriteZ = expectedTopSurfaceZ + 0.4;
-const buggyFirstSpriteZ = debug.meshZ + debug.meshHeight + 0.4;
-const firstSpriteZ = debug.spriteZs[0];
-console.log(`first post sprite z (should be ~${expectedFirstSpriteZ}, just above the real top surface ~${expectedTopSurfaceZ} -- NOT the pre-fix ~${buggyFirstSpriteZ}):`, firstSpriteZ);
-
-const pass =
-  Math.abs(firstSpriteZ - expectedFirstSpriteZ) < 0.001 &&
-  Math.abs(firstSpriteZ - buggyFirstSpriteZ) > 1 &&
-  errors.length === 0;
+// #5026 leaf a: the notes are written on a face of the sign's own box now, so nothing hovers above it. The panel's centre
+// sits within the model's own vertical extent (meshZ is its centre), and it carries at least one line of the note.
+console.log('sign debug:', debug);
+const withinModel = Math.abs(debug.panelZ - debug.meshZ) <= debug.meshHeight / 2 + 0.001;
+const pass = debug.onSurface === true && debug.lines > 0 && withinModel && debug.panelCount === 1 && errors.length === 0;
 await finish(browser, {
   pass,
-  label: '#1594: community-sign post sprites sit just above the model\'s real top surface, not hovering a full extra half-height above it',
+  label: '#5026: a community sign\'s note is written on a face of the model itself (centre within the model, not hovering above it)',
   errors,
 });
