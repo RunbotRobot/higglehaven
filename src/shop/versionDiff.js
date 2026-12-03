@@ -24,7 +24,7 @@ export function instanceIdOf(instance) {
 // versionInstanceFromRow), so comparing every key called every item changed on the first publish of a lándlet.
 const VISIBLE_FIELDS = [
   'templateId', 'x', 'y', 'z', 'rotationX', 'rotationY', 'rotationZ', 'scale', 'crop', 'label',
-  'groupId', 'bundleId', 'isCommunitySign', 'isCommunityCalendar',
+  'groupId', 'bundleId', 'isCommunitySign', 'isCommunityCalendar', 'signStyle',
 ];
 
 // An absent crop is an empty crop, an absent flag is false, and null and missing are the same for the rest.

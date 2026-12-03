@@ -76,7 +76,7 @@ describe('placementUserData (#3401)', () => {
   it('carries every field a placed object exposes, with the same defaults', () => {
     expect(placementUserData(place('a', 'brick'), brick)).toEqual({
       instanceId: 'a', template: brick, crop: {}, scale: 1,
-      isCommunitySign: false, isCommunityCalendar: false, groupId: null, bundleId: null, label: null,
+      isCommunitySign: false, isCommunityCalendar: false, signStyle: null, groupId: null, bundleId: null, label: null,
     });
   });
 
