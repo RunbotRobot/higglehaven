@@ -7294,6 +7294,20 @@ set/cleared through the same `PATCH /api/instances/:id` every other
 per-instance change already goes through, nothing new on that endpoint
 itself.
 
+`signStyle` (object, optional; #5026) is how the sign's words are written on
+the item, set through the same `POST`/`PATCH` as `isCommunitySign`: any of
+`surface` (`auto`, `pos-x`, `neg-x`, `pos-y`, `neg-y`), `lettering`, `size`
+(`small`, `medium`, `large`) and `colour`, with the ids defined once in
+`shared/sign-style.js`. A missing choice is its default, and the instance
+answers with a `signStyle` (all four choices, filled in) only when the sign
+has been styled; nothing is stored, and the field is absent, while every choice
+is the default. An unknown id, an unknown key or a non-object is refused with a
+`400` whose message names the choice ("That size is not one of the choices.").
+Only a community sign keeps one: it is dropped when the item is not a sign or
+stops being one, and `null` resets it. An edit that does not mention it keeps
+what is stored. (Carrying it into published versions, saved layouts and
+archives is the next slice, so a published snapshot does not have it yet.)
+
 ### `GET /api/instances/:instanceId/posts`
 
 Lists the newest 200 posts on that sign, oldest first (within that window),
