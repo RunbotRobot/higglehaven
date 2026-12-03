@@ -344,6 +344,15 @@ function parseStepWithoutBurst(token, command, args) {
       need(1);
       if (!/^[A-Za-z0-9+]+$/.test(args[0])) throw new Error(`step "${token}": key needs a key name such as KeyN, Escape or Shift+KeyN`);
       return { command, args: [args[0]] };
+    case 'hold': {
+      // #5026: hold:<key>[:ms]: a key held down, then let go (default 1000 ms), for what moves while a key is held,
+      // such as Build's camera (hold:PageUp zooms in, hold:KeyW pans) so a still can stand next to a small thing.
+      if (args.length < 1 || args.length > 2) throw new Error(`step "${token}": hold needs a key name and an optional time in ms, such as hold:PageUp:1500`);
+      if (!/^[A-Za-z0-9]+$/.test(args[0])) throw new Error(`step "${token}": hold needs one key name such as PageUp or KeyW`);
+      const ms = args.length === 2 ? Number(args[1]) : 1000;
+      if (!Number.isFinite(ms) || ms < 50 || ms > 10000) throw new Error(`step "${token}": hold time must be 50 to 10000 ms`);
+      return { command, args: [args[0], Math.round(ms)] };
+    }
     case 'type': {
       // #4572: type:<selector>:<text>: put real key presses into a text box (a message, a search). The selector
       // is the first argument and holds no ":" (an id or a class is enough); everything after it is the text,

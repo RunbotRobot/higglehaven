@@ -134,6 +134,13 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('pushpeer')).toEqual({ command: 'pushpeer', args: [] });
   });
 
+  it('parses hold:<key>[:ms] and refuses nonsense (#5026)', () => {
+    expect(parseStep('hold:PageUp')).toMatchObject({ command: 'hold', args: ['PageUp', 1000] });
+    expect(parseStep('hold:KeyW:2500')).toMatchObject({ command: 'hold', args: ['KeyW', 2500] });
+    expect(() => parseStep('hold')).toThrow(/needs a key name/);
+    expect(() => parseStep('hold:PageUp:5')).toThrow(/50 to 10000/);
+    expect(() => parseStep('hold:Shift+KeyN')).toThrow(/one key name/);
+  });
   it('parses a key press and refuses a bad key name', () => {
     expect(parseStep('key:KeyN')).toMatchObject({ command: 'key', args: ['KeyN'] });
     expect(parseStep('key:Shift+KeyN')).toMatchObject({ command: 'key', args: ['Shift+KeyN'] });

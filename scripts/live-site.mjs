@@ -883,6 +883,15 @@ async function runStepAction(step, index) {
       await page.waitForTimeout(300);
       return null;
     }
+    case 'hold': {
+      // #5026: a key held down for ms, then let go (see parseStep).
+      const [key, ms] = step.args;
+      await page.keyboard.down(key);
+      await page.waitForTimeout(ms);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(300);
+      return null;
+    }
     case 'key':
       // A real key press (a Playwright key name: KeyN, Escape, Shift+KeyN), for the keyboard ways
       // in (#3824). The page's own handlers see an ordinary keydown.
