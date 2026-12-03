@@ -7086,18 +7086,18 @@
         position: sticky;
         flex: none;
         height: 0;
-        margin-inline: calc(-1 * var(--space-2xl));
+        margin-inline: calc(-1 * var(--fade-inset, var(--space-2xl)));
         pointer-events: none;
         z-index: 1;
         box-shadow: 0 0 var(--space-2xl) calc(var(--space-2xl) * 1.5) rgb(var(--panel-rgb) / 0.95);
       }
       .scroll-fade-edge[data-edge='top'] {
         top: 0;
-        margin-bottom: calc(-1 * var(--space-xs));
+        margin-bottom: calc(-1 * var(--fade-gap, 0px));
       }
       .scroll-fade-edge[data-edge='bottom'] {
         bottom: 0;
-        margin-top: calc(-1 * var(--space-xs));
+        margin-top: calc(-1 * var(--fade-gap, 0px));
       }
       [data-fade-top] > .scroll-fade-edge[data-edge='top'],
       [data-fade-bottom] > .scroll-fade-edge[data-edge='bottom'] {

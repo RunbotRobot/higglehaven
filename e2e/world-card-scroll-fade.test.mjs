@@ -57,4 +57,26 @@ if (short.shown && short.capped === 'true') {
   check(false, 'the docked card at doubled text should have been shortened');
 }
 
+// #5023 item 3: a leaf that scrolls (Help, short screen, doubled text) fades the same way and takes no room doing it.
+await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+await page.setViewportSize({ width: 390, height: 420 });
+await page.click('#account-menu-toggle');
+await page.waitForTimeout(600);
+await page.click('#bud-petal-row-help');
+await page.waitForSelector('#bud-leaf-help', { timeout: 5000 });
+await page.waitForTimeout(800);
+const leaf = () => page.evaluate(() => {
+  const el = document.querySelector('.bud-leaf');
+  return { scrollable: el.scrollHeight > el.clientHeight + 2, top: el.hasAttribute('data-fade-top'), bottom: el.hasAttribute('data-fade-bottom'),
+    edges: [...el.querySelectorAll(':scope > .scroll-fade-edge')].filter((m) => getComputedStyle(m).display !== 'none').map((m) => `${m.dataset.edge}:${m.getBoundingClientRect().height}`) };
+});
+const leafRest = await leaf();
+console.log('leaf at rest:', JSON.stringify(leafRest));
+check(leafRest.scrollable && leafRest.bottom && !leafRest.top, 'a leaf that scrolls fades its bottom at rest');
+check(leafRest.edges.join() === 'bottom:0', 'the fade takes no height');
+await page.evaluate(() => { const el = document.querySelector('.bud-leaf'); el.scrollTop = el.scrollHeight; });
+await page.waitForTimeout(200);
+const leafEnd = await leaf();
+check(leafEnd.top && !leafEnd.bottom, 'at the end of the leaf only the top fades');
+
 await finish(browser, { pass, label: 'A card that scrolls fades its cut edge (#5023)', errors });
