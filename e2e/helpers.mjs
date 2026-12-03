@@ -750,9 +750,10 @@ export async function claimLandlet(page) {
 }
 
 // #5021 leaf c: the account is the first row of Settings, so reaching it is the open menu's Settings petal first, then the row.
-// The menu is already open when this is called (callers open it as they always did); a Settings sheet that is open is used as it is.
+// Opens the menu if it is shut; a Settings sheet that is open is used as it is.
 export async function clickAccountEntry(page, options = {}) {
   if ((await page.locator('#settings-modal.visible').count()) === 0) {
+    await openAccountMenu(page);
     await page.click('#settings-btn', options);
     await page.waitForSelector('#settings-modal.visible', { timeout: 5000 });
   }

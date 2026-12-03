@@ -1,12 +1,13 @@
 // #3761 (part of #3759): the Person leaf shows the account's name as its one small word. A long
 // name stays on one line and is cut at the leaf's edge, never broken mid-word ("higglehaven1" over
 // "0", seen live on a fleet account). Shop, 390x844.
-import { launchPage, chooseIdentity, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, openAccountMenu, finish } from './helpers.mjs';
 
 const LABEL = 'A Very Long Account Name Indeed';
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
 await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: true });
 await page.waitForSelector('body.shop-ready', { timeout: 20000 });
+await openAccountMenu(page);
 await page.click('#settings-btn');
 await page.waitForSelector('#settings-modal.visible', { timeout: 5000 });
 await page.waitForTimeout(500);
