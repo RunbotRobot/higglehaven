@@ -480,7 +480,7 @@ export async function handleInstances(request, env, route, url) {
         rotation_x_rad = excluded.rotation_x_rad, rotation_y_rad = excluded.rotation_y_rad,
         rotation_z_rad = excluded.rotation_z_rad, label = excluded.label, crop_json = excluded.crop_json,
         scale = excluded.scale, is_community_sign = excluded.is_community_sign,
-        is_community_calendar = excluded.is_community_calendar,
+        is_community_calendar = excluded.is_community_calendar, sign_style_json = excluded.sign_style_json,
         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       ${expectedUpdatedAtById.has(instance.instanceId) ? 'WHERE placed_instances.updated_at = ?' : ''}
     ` : '');
@@ -489,8 +489,8 @@ export async function handleInstances(request, env, route, url) {
     // point-in-time requireOwnedLandlets check above alone.
     const batchResults = await db.batch(instances.map((instance) => db.prepare(`
       INSERT INTO placed_instances
-        (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_x_rad, rotation_y_rad, rotation_z_rad, label, crop_json, scale, is_community_sign, is_community_calendar, group_id, bundle_id)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT bundle_id FROM bundles WHERE bundle_id = ?)
+        (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_x_rad, rotation_y_rad, rotation_z_rad, label, crop_json, scale, is_community_sign, is_community_calendar, sign_style_json, group_id, bundle_id)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT bundle_id FROM bundles WHERE bundle_id = ?)
       WHERE EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ? AND owner_builder_id IS ?)
       ${conflictClauseFor(instance)}
     `).bind(
@@ -661,8 +661,8 @@ export async function handleInstances(request, env, route, url) {
     // Same "fold the ownership re-check into the write itself" idiom #415
     // already used for handleLandletVersions/handleLandletDraft.
     const created = await db.prepare(`
-      INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_x_rad, rotation_y_rad, rotation_z_rad, label, crop_json, scale, is_community_sign, is_community_calendar)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_x_rad, rotation_y_rad, rotation_z_rad, label, crop_json, scale, is_community_sign, is_community_calendar, sign_style_json)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ? AND owner_builder_id IS ?)
     `).bind(...instanceParams(instance), instance.landletId, sessionBuilder.builder_id).run();
     if (created.meta.changes === 0) {
@@ -768,11 +768,11 @@ export async function handleInstances(request, env, route, url) {
     // instances.
     const updated = await db.prepare(`
       UPDATE placed_instances
-      SET landlet_id = ?, template_id = ?, x_m = ?, y_m = ?, z_m = ?, rotation_x_rad = ?, rotation_y_rad = ?, rotation_z_rad = ?, label = ?, crop_json = ?, scale = ?, is_community_sign = ?, is_community_calendar = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      SET landlet_id = ?, template_id = ?, x_m = ?, y_m = ?, z_m = ?, rotation_x_rad = ?, rotation_y_rad = ?, rotation_z_rad = ?, label = ?, crop_json = ?, scale = ?, is_community_sign = ?, is_community_calendar = ?, sign_style_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE instance_id = ?
         AND EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ? AND owner_builder_id IS ?)
         AND (? IS NULL OR updated_at = ?)
-    `).bind(instance.landletId, instance.templateId, instance.x, instance.y, instance.z, instance.rotationX, instance.rotationY, instance.rotationZ, instance.label, JSON.stringify(instance.crop), instance.scale, instance.isCommunitySign ? 1 : 0, instance.isCommunityCalendar ? 1 : 0, route[1], instance.landletId, sessionBuilder.builder_id, expectedUpdatedAt, expectedUpdatedAt).run();
+    `).bind(instance.landletId, instance.templateId, instance.x, instance.y, instance.z, instance.rotationX, instance.rotationY, instance.rotationZ, instance.label, JSON.stringify(instance.crop), instance.scale, instance.isCommunitySign ? 1 : 0, instance.isCommunityCalendar ? 1 : 0, instance.signStyle ? JSON.stringify(instance.signStyle) : null, route[1], instance.landletId, sessionBuilder.builder_id, expectedUpdatedAt, expectedUpdatedAt).run();
     if (updated.meta.changes === 0) {
       throw new HttpError('Lándlet changed concurrently — refetch and retry', 409, { code: ERROR_CODES.CHANGED_CONCURRENTLY });
     }

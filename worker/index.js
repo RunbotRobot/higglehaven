@@ -1,5 +1,6 @@
 import { withNotFoundPage } from './lib/not-found-page.js';
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
+import { validateSignStyle, isDefaultSignStyle, normalizeSignStyle } from '../shared/sign-style.js'; // #5026 leaf b
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './lib/username-rules.js';
 import { ensureUsernameSkeletons } from './lib/username-store.js';
 import { landletMaxWorldRadius } from './geometry.js';
@@ -4910,6 +4911,14 @@ export function validateWorld(input) {
   return world;
 }
 
+// #5026 leaf b: the stored form of a sign's writing choices: the normalised object, or null when the item is not a sign or
+// every choice is the default. An unknown choice or key is refused in words (400), never stored as if it had been honoured.
+export function validateInstanceSignStyle(input, isSign) {
+  const checked = validateSignStyle(input);
+  if (!checked.ok) throw new HttpError(checked.error, 400);
+  return isSign && !isDefaultSignStyle(checked.style) ? checked.style : null;
+}
+
 export function validateInstance(input, fallbackId) {
   return {
     instanceId: stringValue(input.instanceId || input.id || fallbackId, 'instanceId'),
@@ -4931,6 +4940,9 @@ export function validateInstance(input, fallbackId) {
     // docs/API.md's "Community calendar" — same per-instance opt-in
     // reasoning as isCommunitySign, independent of it.
     isCommunityCalendar: input.isCommunityCalendar === true,
+    // #5026 leaf b: how a sign's words are written on the item (shared/sign-style.js). Only a community sign has one, and
+    // null stands for "every choice is the default", so nothing is stored for a sign nobody has styled.
+    signStyle: validateInstanceSignStyle(input.signStyle, input.isCommunitySign === true),
     // #2959: round-tripped through purely so a Delete+Undo cycle (which
     // recreates the instance via POST /instances/batch) can restore the
     // groupId it had before the delete — worker/lib/world-objects.js's
@@ -5007,7 +5019,7 @@ export function instanceParams(instance) {
   return [instance.instanceId, instance.landletId, instance.templateId, instance.x, instance.y,
     instance.z, instance.rotationX, instance.rotationY, instance.rotationZ, instance.label,
     JSON.stringify(instance.crop), instance.scale, instance.isCommunitySign ? 1 : 0,
-    instance.isCommunityCalendar ? 1 : 0];
+    instance.isCommunityCalendar ? 1 : 0, instance.signStyle ? JSON.stringify(instance.signStyle) : null];
 }
 
 export function templateFromRow(row) {
@@ -5085,6 +5097,8 @@ export function instanceFromRow(row) {
     scale: row.scale,
     isCommunitySign: Boolean(row.is_community_sign),
     isCommunityCalendar: Boolean(row.is_community_calendar),
+    // #5026 leaf b: present only when the builder has styled the sign (migrations/0265); absent means every choice is the default.
+    ...(row.sign_style_json ? { signStyle: normalizeSignStyle(JSON.parse(row.sign_style_json)) } : {}),
     // #2764: never settable through POST/PATCH's own generic field merge
     // (validateInstance/instanceParams deliberately don't read or write
     // this column) -- same "not ordinary-self-service-settable" treatment
