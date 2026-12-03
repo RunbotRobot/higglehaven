@@ -522,10 +522,14 @@ async function renderCatalogThumbnailNow(template) {
   // Same instance shape showAxisPreview uses — origin, no crop, no
   // rotation — so this shows the product's real full-size appearance
   // (actual model/texture when it has one) the same way Build mode would.
+  // #5027 (slice 3): the picture stands as the seller stood the product (metadata.orientation), the same angles a fresh
+  // placement takes (src/build/placementRotation.js), so the catalog tile shows what a builder will get.
+  const standing = placementRotation(template);
+  window.__lastCatalogThumbnailRotation = { templateId: template.templateId, ...standing }; // e2e-only, as the other __last* hooks
   const previewObject = await createMeshForInstance({
     templateId: template.templateId,
     x: 0, y: 0, z: 0,
-    rotationX: 0, rotationY: 0, rotationZ: 0,
+    rotationX: standing.rotationX, rotationY: standing.rotationY, rotationZ: standing.rotationZ,
     crop: {},
   });
   if (!previewObject) return null;
@@ -667,6 +671,7 @@ export async function persistCatalogThumbnail(template) {
 // the Seller modal's own "Save size" resize handler below needs this exact
 // same check, not just this modal's own handleUploadDimensionsStep.
 import { dimensionsChanged } from './catalog/upload.js';
+import { placementRotation } from './build/placementRotation.js';
 import { promptBundleName } from './ui/bundleNameModal.js';
 import { showNotice } from './ui/noticeModal.js';
 import { openTextNoteModal } from './ui/textNoteModal.js';
