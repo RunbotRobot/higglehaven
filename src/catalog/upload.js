@@ -28,6 +28,7 @@
 // #2614's own issue gives for the identical worker-side const.
 import * as THREE from 'three';
 import { nextOrientation } from '../sell/orientationStep.js';
+import { standUpGuess } from './standUpGuess.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
@@ -339,6 +340,8 @@ let uploadDimensionPreview = null;
 // #5027: how the seller stood the product in this wizard (the same quarter turns My products has); null until they turn it. Stored as the product's own
 // `metadata.orientation` when it is created, so a builder's first placement and the catalog stand it that way.
 let uploadOrientation = null;
+let uploadOrientationByHand = false; // #5027 leaf 6: once the seller has used Turn, the first guess never overrides them
+let uploadOrientationGuessed = false;
 const uploadTurnBtn = document.getElementById('upload-turn-btn');
 // #1620 (sub-issue of #1616): within step 'file', the seller picks either
 // a .glb/.fbx file (mode 'file', the original flow) or a short video to
@@ -416,6 +419,8 @@ function disposeUploadDimensionPreview() {
   }
   uploadDimensionPreview = null;
   uploadOrientation = null;
+  uploadOrientationByHand = false;
+  uploadOrientationGuessed = false;
 }
 
 // #2442: `builders.video_generation_credits` (migrations/0127) was never
@@ -877,9 +882,29 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
   updateUploadDimensionLabels();
 }
 
+// #5027 leaf 6: ticking Avatar or Animation on a model that lies down stands it up on the preview (a guess, shown at once, that Turn
+// can undo or refine); unticking takes back a guess the seller never touched. Nothing is said: the preview shows what happened.
+function applyStandUpGuess() {
+  if (!uploadDimensionPreview || uploadOrientationByHand) return;
+  const guess = standUpGuess(uploadOriginalDimensions, { avatar: uploadAvatarCategoryCheckbox.checked, animation: uploadAnimationCategoryCheckbox.checked });
+  if (guess) {
+    uploadOrientation = guess;
+    uploadOrientationGuessed = true;
+  } else if (uploadOrientationGuessed) {
+    uploadOrientation = null;
+    uploadOrientationGuessed = false;
+  }
+  uploadDimensionPreview.turnGroup.rotation.x = uploadOrientation?.rotationX ?? 0;
+  uploadDimensionPreview.render();
+}
+uploadAvatarCategoryCheckbox.addEventListener('change', applyStandUpGuess);
+uploadAnimationCategoryCheckbox.addEventListener('change', applyStandUpGuess);
+
 // #5027: a quarter turn about the left-right axis each tap (four come back to upright), shown on the preview at once.
 uploadTurnBtn.addEventListener('click', () => {
   if (!uploadDimensionPreview) return;
+  uploadOrientationByHand = true; // the seller has taken over: a later guess leaves it alone
+  uploadOrientationGuessed = false;
   uploadOrientation = nextOrientation({ orientation: uploadOrientation });
   uploadDimensionPreview.turnGroup.rotation.x = uploadOrientation.rotationX;
   uploadDimensionPreview.render();
