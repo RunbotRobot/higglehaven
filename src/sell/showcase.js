@@ -7,6 +7,7 @@
 //
 // myProducts now lives in #2647's src/sell/mode.js, which landed after
 // this leaf's own work started -- imported from there directly.
+import { placementRotation } from '../build/placementRotation.js';
 import * as THREE from 'three';
 import { currentMode } from '../world/state.js';
 import { scene } from '../world/scene.js';
@@ -119,6 +120,15 @@ export function sellerShowcaseMaxHalfDiagonalM() {
   }
   return max;
 }
+// A turned model's lowest point is no longer half its height below its centre; shift it so it rests at z = 0.
+const seatBox = new THREE.Box3();
+function seatOnGround(mesh) {
+  if (!mesh) return mesh;
+  seatBox.setFromObject(mesh);
+  if (!seatBox.isEmpty() && Number.isFinite(seatBox.min.z)) mesh.position.z -= seatBox.min.z;
+  return mesh;
+}
+
 // Exported for src/main.js's own enterSellMode, which calls this directly
 // after setSellerShowcasePages (below).
 export async function loadSellerShowcasePage(pageIndex) {
@@ -146,12 +156,11 @@ export async function loadSellerShowcasePage(pageIndex) {
     x,
     y,
     z: template.dimensions.height / 2,
-    rotationX: 0,
-    rotationY: 0,
-    rotationZ: 0,
+    // #5027: the product stands as its seller stood it (metadata.orientation), and rests on the grass.
+    ...placementRotation(template),
     crop: {},
     scale: 1,
-  })));
+  }).then((mesh) => seatOnGround(mesh))));
   if (myToken !== sellerShowcaseLoadToken) {
     // A newer page load superseded this one while models were loading.
     // `meshes` already finished building (geometry + material + textures)
