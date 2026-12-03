@@ -29,6 +29,7 @@
 // without being rebuilt, and the id the e2e suite drives is unchanged.
 
 import { stemPathD } from './stemPath.js';
+import { watchScrollFade } from './scrollFade.js';
 import { iconKeyFor, svgIcon } from './budIcons.js';
 import { BUD_MENUS, BUD_ROW, budMenuProblem } from './budMenuRules.js';
 
@@ -567,6 +568,7 @@ export function openLeaf({ id, title, render, onClose = null }) {
   body.className = 'bud-leaf-body';
   leaf.append(close, heading, body);
   document.body.appendChild(leaf);
+  watchScrollFade(leaf); // #5023: the leaf's cut edge fades while there is more to read
   leafEl = leaf;
   leafId = id;
   render(body);
