@@ -508,6 +508,11 @@ export async function turnSellerProduct(template) {
   try {
     const updated = await updateCatalogTemplate(template.templateId, { metadata: metadataWithNextOrientation(template.metadata) });
     Object.assign(template, updated);
+    // #5027 (slice 3): the catalog picture stands as the product now stands, so the cached render and its embedding are
+    // stale (the same invalidation as a resize, #544/#327); drawn again, stored again, and the tile redrawn once it is.
+    catalogThumbnailCache.delete(template.templateId);
+    catalogThumbnailEmbeddingCache.delete(template.templateId);
+    persistCatalogThumbnail(template).then(() => buildCatalogPickerButtons());
     return { saved: true };
   } catch (err) {
     return { error: err.message || 'Couldn\'t save.' };
