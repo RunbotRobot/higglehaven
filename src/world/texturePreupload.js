@@ -5,7 +5,7 @@
 // (one per frame), before the model is ever placed, so by its first draw they are already there. Textures are shared between every placed copy of a model, so this runs once per texture, not once per copy.
 //
 // The renderer and the frame clock are passed in. A texture that cannot be sent early is simply left to the first draw, as before.
-import { Sphere, Vector3 } from 'three';
+import { Box3, Sphere, Vector3 } from 'three';
 const done = new WeakSet(); // textures already handed over
 
 const TEXTURE_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'lightMap', 'displacementMap'];
@@ -57,16 +57,22 @@ export async function boundSkinnedMeshes(root, { frame = nextFrame, now = () => 
     const position = mesh.geometry.getAttribute('position');
     const sphere = new Sphere();
     sphere.makeEmpty();
+    const box = new Box3(); // the bounding box is the same walk through the bones: Box3.setFromObject asks for it (70 ms a copy at a phone's speed)
     let sliceStart = now();
     for (let i = 0; i < position.count; i++) {
       mesh.getVertexPosition(i, point);
       sphere.expandByPoint(point);
+      box.expandByPoint(point);
       if (i % SPHERE_CHECK_EVERY === SPHERE_CHECK_EVERY - 1 && now() - sliceStart >= SPHERE_SLICE_MS) {
         await frame();
         sliceStart = now();
       }
     }
     if (mesh.boundingSphere === null) mesh.boundingSphere = sphere;
+    if (mesh.boundingBox === null) mesh.boundingBox = box;
+    // Worked out on a scene whose bones were brought up to date first, in the mesh's own space: a clone's are the same, so
+    // instantiateScene keeps what the clone copied instead of working them out again per placed copy (userData is copied by clone()).
+    mesh.userData.boundsAtBind = true;
   }
   return meshes.length;
 }

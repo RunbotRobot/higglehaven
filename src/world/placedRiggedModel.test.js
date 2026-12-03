@@ -9,6 +9,7 @@ globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => new Proxy({}, { get: () => noop, set: () => true }) }),
 };
 const { instantiateScene } = await import('./models.js');
+const { boundSkinnedMeshes } = await import('./texturePreupload.js');
 
 // A two-bone skinned figure, 1.8 tall along Z (a Z-up file whose armature carries an offset), like test-rigged-avatar.glb.
 function riggedScene({ armatureOffset = 0 } = {}) {
@@ -47,9 +48,10 @@ function drawnBox(object) {
 }
 
 describe('a placed rigged model (#5030)', () => {
-  for (const armatureOffset of [0, 1.5]) {
-    it(`is drawn where Build's box says it stands (armature offset ${armatureOffset})`, () => {
+  for (const [armatureOffset, precomputed] of [[0, false], [1.5, false], [0, true], [1.5, true]]) {
+    it(`is drawn where Build's box says it stands (armature offset ${armatureOffset}, bounds worked out at load: ${precomputed})`, async () => {
       const cached = riggedScene({ armatureOffset });
+      if (precomputed) await boundSkinnedMeshes(cached, { frame: async () => {} }); // #5018: what loading a model does
       const placed = instantiateScene(cached);
       placed.position.set(10, 20, 0.9);
       placed.rotation.z = Math.PI / 3;
@@ -62,6 +64,32 @@ describe('a placed rigged model (#5030)', () => {
       expect(drawn.getSize(new THREE.Vector3()).distanceTo(box.getSize(new THREE.Vector3()))).toBeLessThan(0.01);
     });
   }
+
+  it('copies the bounds worked out at load instead of working them out again for each placed copy (#5018)', async () => {
+    const original = { box: THREE.SkinnedMesh.prototype.computeBoundingBox, sphere: THREE.SkinnedMesh.prototype.computeBoundingSphere };
+    let worked = 0;
+    THREE.SkinnedMesh.prototype.computeBoundingBox = function counted(...args) { worked += 1; return original.box.apply(this, args); };
+    THREE.SkinnedMesh.prototype.computeBoundingSphere = function counted(...args) { worked += 1; return original.sphere.apply(this, args); };
+    try {
+      const withBounds = riggedScene({ armatureOffset: 1.5 });
+      await boundSkinnedMeshes(withBounds, { frame: async () => {} });
+      const before = worked;
+      for (let i = 0; i < 3; i++) {
+        const placed = instantiateScene(withBounds);
+        placed.updateMatrixWorld(true);
+        new THREE.Box3().setFromObject(placed);
+      }
+      expect(worked).toBe(before); // three copies, no vertex walked again
+      const without = riggedScene({ armatureOffset: 1.5 });
+      const placed = instantiateScene(without);
+      placed.updateMatrixWorld(true);
+      new THREE.Box3().setFromObject(placed);
+      expect(worked).toBeGreaterThan(before); // a source with no bounds still has its copy work them out, as before
+    } finally {
+      THREE.SkinnedMesh.prototype.computeBoundingBox = original.box;
+      THREE.SkinnedMesh.prototype.computeBoundingSphere = original.sphere;
+    }
+  });
 
   it('has its own skeleton, so placing one never moves another or the cached original', () => {
     const cached = riggedScene();

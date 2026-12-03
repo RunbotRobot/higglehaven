@@ -95,6 +95,10 @@ describe('a rigged model\'s bounding sphere is worked out before its first draw 
     await boundSkinnedMeshes(scene, { frame: async () => {} });
     expect(mesh.boundingSphere.center.distanceTo(reference.boundingSphere.center)).toBeLessThan(1e-5);
     expect(mesh.boundingSphere.radius).toBeCloseTo(reference.boundingSphere.radius, 5);
+    reference.computeBoundingBox();
+    expect(mesh.boundingBox.min.distanceTo(reference.boundingBox.min)).toBeLessThan(1e-5);
+    expect(mesh.boundingBox.max.distanceTo(reference.boundingBox.max)).toBeLessThan(1e-5);
+    expect(mesh.userData.boundsAtBind).toBe(true);
   });
 
   it('works a few milliseconds of vertices at a time, waiting for a frame between slices', async () => {
