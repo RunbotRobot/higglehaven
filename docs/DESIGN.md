@@ -507,8 +507,8 @@ by touching the world. The module is `src/ui/bud.js`:
 
 - **Three menus and one row (#4025, part of #3759; replaces #3760's four menus).** One tap on the head
   opens everything together: the three petals (Shop, Build, Sell), the stem and leaves of the place the
-  person is in, and a row of icons along the top for what belongs to no place: the account, Notices,
-  Settings and Help (an Assistant leaf joins the row while a conversation is minimised). There is no Menu
+  person is in, and a row of icons along the top for what belongs to no place: the account,
+  Settings and Help (Notices is a leaf on every place's stem since #5021 leaf c; an Assistant leaf joins the row while a conversation is minimised). There is no Menu
   petal. Each place has its own menu and it never changes with circumstance: Shop's (Friends, My purchases,
   Chat, Nearby: the products within reach, nearest first, each a row that opens its card, for a screen
   reader on a phone, #3824), Build's (Add item, My Lándlets, Levels, Undo and Redo, Tools, and the

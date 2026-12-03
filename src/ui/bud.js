@@ -31,7 +31,7 @@
 import { stemPathD } from './stemPath.js';
 import { watchScrollFade } from './scrollFade.js';
 import { iconKeyFor, svgIcon } from './budIcons.js';
-import { BUD_MENUS, BUD_ROW, budMenuProblem } from './budMenuRules.js';
+import { BUD_MENUS, BUD_ROW, BUD_ALL, budMenuProblem } from './budMenuRules.js';
 
 export { BUD_MENUS };
 
@@ -45,7 +45,7 @@ const MENU_WORD = 'Menu';
 // #4025: three menus (Shop, Build, Sell) and one row along the top (BUD_ROW) for what belongs to no place.
 const STATIC_MENU = {
   'account-auth-btn': BUD_ROW,
-  'notifications-btn': BUD_ROW,
+  'notifications-btn': BUD_ALL, // #5021 leaf c: Notices is a leaf on every stem, not an icon in the row
   'assistant-menu-btn': BUD_ROW,
   'settings-btn': BUD_ROW,
   'friends-btn': 'shop',
@@ -230,7 +230,7 @@ function markMenus(host) {
     el.dataset.budMenu = menu;
   }
   for (const el of host.querySelectorAll('[data-bud-menu]')) {
-    el.toggleAttribute('data-menu-off', el.dataset.budMenu !== openMenu);
+    el.toggleAttribute('data-menu-off', el.dataset.budMenu !== BUD_ALL && el.dataset.budMenu !== openMenu);
   }
 }
 
@@ -299,7 +299,7 @@ function homeRow(inBud) {
   const host = panel();
   if (!host) return;
   const home = inBud ? rowEl() : host;
-  for (const el of document.querySelectorAll('[data-bud-menu="row"], #account-auth-btn, #notifications-btn, #assistant-menu-btn, #settings-btn')) {
+  for (const el of document.querySelectorAll('[data-bud-menu="row"], #account-auth-btn, #assistant-menu-btn, #settings-btn')) {
     if (el.parentElement !== home) home.appendChild(el);
   }
 }

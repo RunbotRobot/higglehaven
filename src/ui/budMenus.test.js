@@ -1,6 +1,6 @@
 // #3760, reshaped by #4025 (part of #3759): three menus, one per place, and one row the same everywhere.
 import { describe, it, expect } from 'vitest';
-import { BUD_MENUS, BUD_ROW, budMenuProblem } from './budMenuRules.js';
+import { BUD_MENUS, BUD_ROW, BUD_ALL, budMenuProblem } from './budMenuRules.js';
 
 describe('the bud\'s menus (#4025)', () => {
   it('are one per place, and there is no general menu', () => {
@@ -18,9 +18,14 @@ describe('the bud\'s menus (#4025)', () => {
   it('accepts the row\'s own members, by id or by the id of the button it adopts', () => {
     expect(budMenuProblem(BUD_ROW, { id: 'help', label: '?' })).toBeNull();
     expect(budMenuProblem(BUD_ROW, { id: 'settings', domId: 'settings-btn' })).toBeNull();
-    for (const domId of ['account-auth-btn', 'notifications-btn', 'assistant-menu-btn']) {
+    for (const domId of ['account-auth-btn', 'assistant-menu-btn']) {
       expect(budMenuProblem(BUD_ROW, { id: 'row', domId })).toBeNull();
     }
+  });
+
+  it('has Notices on every stem and no longer in the row (#5021 leaf c)', () => {
+    expect(BUD_ALL).toBe('all');
+    expect(budMenuProblem(BUD_ROW, { id: 'row', domId: 'notifications-btn' })).toMatch(/not a member of the top row/);
   });
 
   it('accepts any tool in a place\'s own menu, and refuses a petal that names another menu', () => {

@@ -8,9 +8,12 @@
 
 export const BUD_MENUS = ['shop', 'build', 'sell'];
 export const BUD_ROW = 'row';
+// #5021 leaf c: a leaf that belongs to no place and stands on every place's stem (Notices); the row is going (its members move
+// into Settings, Help and the stems), so this is the one place left that is the same everywhere.
+export const BUD_ALL = 'all';
 
 export const ROW_IDS = new Set([
-  'account-auth-btn', 'notifications-btn', 'assistant-menu-btn', 'settings-btn', 'help',
+  'account-auth-btn', 'assistant-menu-btn', 'settings-btn', 'help',
 ]);
 
 // What is wrong with registering `petal` under `menu` (a place, or the row), or null. A tool of a place
