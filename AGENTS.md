@@ -1875,8 +1875,9 @@ most likely to come up again.
 
 - **The business is Runbot LLC.** (2026-12-02.) A Washington limited
   liability company, effective 2026-12-01, with higglehaven as its trade
-  name; it has its federal number, and the state business license is the
-  owner's next step. Legal pages, receipts and tax forms name the company,
+  name; it has its federal number, and the state business license was
+  applied for on 2026-12-02 (approval pending). Its bank is to be Mercury,
+  one account for every division. Legal pages, receipts and tax forms name the company,
   never the owner as a person. The owner never types the federal number to a
   session, and no session asks for it.
 
@@ -2161,18 +2162,23 @@ conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
 **Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
-allowance for the whole week, and the week is running over, so the fleet is slowed (owner,
-2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27% after 24
-hours (twice the pace), then 39% after 43 hours, where an even pace is 26%. To reach the
-reset the fleet now has to use about half a point an hour. A session that is handed real
-work uses far more than one that checks in and finds nothing, so the saving has to come
-from how much each check-in does, not only from how often it happens. Until higglehaven1
-replaces this paragraph:
+allowance for the whole week, the week is running well over, and eight sessions are resting
+(owner, 2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27%
+after 24 hours, 39% after 43 hours, 56% after 65 hours, where an even pace is 39%. The last
+day used 17 points, faster than the day before, although every session was already down to
+one piece of work every four hours: a day of the owner's own reports became about 37 merged
+changes. To reach the reset the fleet now has to use about 0.43 of a point an hour, a little
+over half of what it has been using. Until higglehaven1 replaces this paragraph:
 
-- **Every coding session checks in every four hours** (since 2026-12-01 20:58Z;
-  higglehaven1 sets the timers from the owner's daily usage reading, a session never
-  changes its own). Running out before the reset stops the assistants in the world, so
-  over is the worse error. If a reading is still over, a third of the sessions rest next.
+- **Seven sessions check in every four hours; eight check in once a day** (since 2026-12-03
+  15:28Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
+  changes its own). Working: higglehaven3, 7, 9, 11, 12, 13 and 14, on the owner's reports
+  first. Resting: higglehaven2, 4, 5, 6, 8, 10, 15 and 16. A resting session still does one
+  piece of work at its daily check-in; if it holds a card it will not finish that day, it
+  releases the card (status `queued`, session empty, a "Next:" line) so a working session can
+  take it. Running out before the reset stops the assistants in the world, so over is the
+  worse error. If the next reading is still over, more sessions rest; if it is under, some
+  come back.
 - **One piece of work per check-in, then stop.** Take one free card (or the next slice of
   the card you hold) through the usual three-step gate, finish it or leave it with a
   "Next:" line naming the file or surface, and end the turn. Do not start a second slice
