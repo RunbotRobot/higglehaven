@@ -87,6 +87,7 @@ import {
   hideItemCard, setItemCardCloseHandler, showItemCard, updateItemCard,
 } from './itemCard.js';
 import { setShopBuilderLabel } from '../shop/presenceAndContent.js';
+import { syncBuildSignSurface } from './signSurface.js';
 import { isNavigationKeyEvent, keyboardAxes, keyboardRise } from '../shop/keyboardInput.js';
 import { stepBuildCamera } from './keyboardCamera.js';
 import { buildEditKeyAction } from './keyboardEdit.js';
@@ -1617,6 +1618,8 @@ export async function addInstanceToScene(instance) {
   if (activeLowStockTemplateIds?.has(object.userData.template?.templateId)) {
     addLowStockHighlight(object);
   }
+  // #5026 leaf c: a sign is drawn with its notes written on it, here as in Shop (read once as it comes into the scene).
+  if (object.userData.isCommunitySign) syncBuildSignSurface(object);
   return object;
 }
 
@@ -2788,6 +2791,7 @@ async function applySnapshotLocally(snapshot) {
       // Community sign/Calendar flag change leaves the flag untouched.
       mesh.userData.isCommunitySign = inst.isCommunitySign ?? false;
       mesh.userData.isCommunityCalendar = inst.isCommunityCalendar ?? false;
+      syncBuildSignSurface(mesh); // #5026 leaf c: an undo across a sign flag adds or removes the writing
       mesh.userData.safePosition = mesh.position.clone();
       updatedMeshes.push(mesh);
     } else {
@@ -3404,6 +3408,7 @@ function pressIsInItemCore(event) {
   const core = itemScreenCore(mesh);
   return !core || Math.hypot(event.clientX - core.x, event.clientY - core.y) <= core.core;
 }
+window.__testSelectedSignPanels = () => (selectedMeshes.size === 1 ? [...selectedMeshes][0].children.filter((c) => c.userData?.isSignSurface).length : -1); // e2e (#5026 leaf c): how many sign panels the selected item wears
 window.__testItemScreenCore = () => (selectedMeshes.size === 1 ? itemScreenCore([...selectedMeshes][0]) : null); // e2e (#4410)
 window.__testSelectedItemHitAt = (x, y) => !!selectedItemHitAt({ clientX: x, clientY: y }); // e2e (#4410): is this point on the selected item's body
 window.addEventListener('pointerdown', (event) => {

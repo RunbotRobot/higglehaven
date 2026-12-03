@@ -97,6 +97,7 @@ communitySignBtn.addEventListener('click', async () => {
     return;
   }
   mesh.userData.isCommunitySign = true;
+  document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } })); // #5026 leaf c: Build draws the sign's notes on it
   updateSelectionUI();
   persistLayout();
   await syncUpdate(mesh);
@@ -189,6 +190,7 @@ async function renderSignPosts() {
       deleteRowBtn.disabled = true;
       try {
         await deleteSignPost(instanceId, post.postId, { category });
+        document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh: signPostsTargetMesh } })); // #5026 leaf c: redraw without the note
         await renderSignPosts();
       } catch (err) {
         // #3889 (shape b): said in this panel, kept and selectable (was a
@@ -225,6 +227,7 @@ signPostsUnflagBtn.addEventListener('click', async () => {
   if (!signPostsTargetMesh) return;
   const mesh = signPostsTargetMesh;
   mesh.userData.isCommunitySign = false;
+  document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } })); // #5026 leaf c: the writing comes off the item
   signPostsModalEl.classList.remove('visible');
   signPostsTargetMesh = null;
   closeModalA11y(signPostsModalEl);

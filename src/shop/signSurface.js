@@ -39,7 +39,7 @@ export function faceTransform(face) {
 
 // The panel for `object`'s notes (an array of strings, oldest first), or null when there is nothing to write or no face to
 // write on. The panel is placed in the same parent frame as `object` (copying its transform), so it needs no per-frame work.
-export function makeSignSurface(object, notes) {
+export function makeSignSurface(object, notes, { asChild = false } = {}) {
   if (!notes.length) return null;
   const box = localBoundingBox(object);
   if (!box) return null;
@@ -76,9 +76,14 @@ export function makeSignSurface(object, notes) {
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(area.width, area.height), material);
 
   const local = faceTransform(face);
-  object.updateMatrix();
   panel.matrixAutoUpdate = false;
-  panel.matrix.multiplyMatrices(object.matrix, local);
+  if (asChild) {
+    // #5026 leaf c: Build puts the panel on the item itself, so it moves, turns and scales with it and is disposed with it.
+    panel.matrix.copy(local);
+  } else {
+    object.updateMatrix();
+    panel.matrix.multiplyMatrices(object.matrix, local);
+  }
   panel.userData.isSignSurface = true;
   return { panel, lines: lines.length, faceWidthM: face.width, faceHeightM: face.height };
 }
