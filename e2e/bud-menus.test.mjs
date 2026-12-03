@@ -36,8 +36,8 @@ async function closeBud() {
 
 // One tap opens the petals, Sell's own stem and the row, together.
 await openBud();
-const ring = await page.evaluate(() => [...document.querySelectorAll('#bud-modes button')].map((b) => b.dataset.mode));
-check(ring.length === 3 && ['shop', 'build', 'sell'].every((m) => ring.includes(m)), `three petals around the head and no Menu petal (${ring})`);
+const ring = await page.evaluate(() => [...document.querySelectorAll('#bud-modes button')].map((b) => b.dataset.mode || b.dataset.petal));
+check(ring.join() === 'shop,build,sell,settings,help', `five petals around the head (the three places, Settings, Help) and no Menu petal (${ring})`); // #5021 leaf b
 check((await page.locator('#bud-menu-general').count()) === 0, 'there is no Menu petal');
 const sellStem = await leaves();
 console.log('Sell stem:', JSON.stringify(sellStem));
