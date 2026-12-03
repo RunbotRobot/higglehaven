@@ -533,7 +533,8 @@ by touching the world. The module is `src/ui/bud.js`:
   starts below them. Settings and Help are petals that tap the row's own buttons until leaf c takes the row away. While the
   flower is open the corner it hangs from moves in (`--bloom-lift-x/y` on `#topbar-left`, its top and left, never a
   transform: a transformed ancestor would pull the screen-fixed row of icons into the flower) so no petal is cut by the screen
-  edge, and it eases back when the petals have folded. `e2e/bud-five-petals.test.mjs` holds the five whole at 390 and 320 wide.
+  edge (it stays in while a place loads), and it eases back as soon as the fold starts, so a leaf that opens from a petal does
+  not find the head still lowered over it. `e2e/bud-five-petals.test.mjs` holds the five whole at 390 and 320 wide.
 - `registerBudPetals(mode, [{ id, label, run }])`: one definition per menu
   (`shop`, `build`, `sell`, and `row` for the top row's own members). A mode with none has no bud, and keeps its old
   controls until its own leaf. `body[data-mode]` says which mode is showing and
