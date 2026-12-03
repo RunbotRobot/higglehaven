@@ -53,6 +53,7 @@ describe('the Privacy page says what the code does', () => {
     expect(privacyHtml).toContain('30 days after its last message');
     expect(NCMEC_EVIDENCE_RETENTION_MS).toBe(365 * 24 * 60 * 60 * 1000);
     expect(privacyHtml).toContain('for one year');
+    expect(privacyHtml).toContain('Deleting your account'); // #4983: what a deletion does and when it is refused, read from cascadeDeleteAccount
   });
   it('is linked from the Terms, and both link back to the world', () => {
     expect(termsHtml).toContain('href="/privacy"');
