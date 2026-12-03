@@ -953,9 +953,6 @@
         <button id="delete-item" type="button">Delete</button>
         <!-- #5025: the way to a sign's notes, drawn only for an item that is a sign, directly under its name; it opens the same list as More > Sign Manage (src/build/metadataModals.js). -->
         <button id="item-card-notes-btn" type="button" hidden>Notes</button>
-        <!-- #5026 leaf b: how a sign's words are written on it; drawn only for a sign. Face cycles the upright faces the words fit on (the sign redraws on each tap, so the face is seen on the thing, never named by a direction); Size cycles the letter size. -->
-        <button id="item-card-sign-face-btn" type="button" hidden>Face</button>
-        <button id="item-card-sign-size-btn" type="button" hidden>Size</button>
         <button id="item-card-more-btn" type="button" aria-expanded="false" aria-controls="item-card-more">More</button>
       </div>
       <span id="edit-bundle-reason" hidden></span>
@@ -976,6 +973,9 @@
         <button id="toggle-community-sign" type="button" data-width-sizer="Community sign">Community sign</button>
         <button id="toggle-community-calendar" type="button" data-width-sizer="Community calendar">Community calendar</button>
         <button id="toggle-backup-chain" type="button">Backup chain</button>
+        <!-- #5026 leaf b: how a sign's words are written on it. In More, after the toggles, so showing them never moves a button above (#3576); drawn only for a sign. Face cycles the upright faces the words fit on (the sign redraws on each tap, so the face is seen on the thing, never named by a direction); Size cycles the letter size. -->
+        <button id="item-card-sign-face-btn" type="button" hidden>Face</button>
+        <button id="item-card-sign-size-btn" type="button" hidden>Size</button>
       </div>
       <button id="item-card-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
     </div>
