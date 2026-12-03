@@ -16,7 +16,28 @@ function parse(base64) {
 const VIEWS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const UPS = [[0, 1, 0], [0, 1, 0], [0, 0, 1], [0, 0, 1], [0, 1, 0], [0, 1, 0]];
 
-async function compareObjects(full, tier, sizePx, wantStills) {
+// #5019: a wall of cols x rows copies of the model, each a gap apart (a fraction of its own size), in the x-y plane: what
+// a person meets at the distance a wall changes version is the set as placed, gaps and shaded sides included, which one
+// model drawn alone never shows. Each copy keeps its own on-screen size (sizePx), so the canvas grows with the wall.
+function asWall(model, cols, rows, gap) {
+  const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+  const wall = new THREE.Group();
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const copy = model.clone(true);
+      copy.position.add(new THREE.Vector3(c * size.x * (1 + gap), r * size.y * (1 + gap), 0));
+      wall.add(copy);
+    }
+  }
+  return wall;
+}
+
+async function compareObjects(full, tier, sizePx, wantStills, wall = null) {
+  if (wall) {
+    sizePx = Math.min(1024, Math.round(sizePx * Math.max(wall.cols, wall.rows)));
+    full = asWall(full, wall.cols, wall.rows, wall.gap);
+    tier = asWall(tier, wall.cols, wall.rows, wall.gap);
+  }
   const box = new THREE.Box3().setFromObject(full);
   box.union(new THREE.Box3().setFromObject(tier));
   const centre = box.getCenter(new THREE.Vector3());
@@ -99,19 +120,19 @@ async function compareObjects(full, tier, sizePx, wantStills) {
   return { colourShift: +worstColour.toFixed(3), pixelDiff: +worstPixels.toFixed(3), views, stills };
 }
 
-window.compareRendered = async (fullBase64, tierBase64, sizePx, wantStills = false) => {
-  return compareObjects(await parse(fullBase64), await parse(tierBase64), sizePx, wantStills);
+window.compareRendered = async (fullBase64, tierBase64, sizePx, wantStills = false, wall = null) => {
+  return compareObjects(await parse(fullBase64), await parse(tierBase64), sizePx, wantStills, wall);
 };
 
 // --regenerate: the versions the current src/modelTiers.js would make from this full model (not the stored ones),
 // compared the same way, so a change to the generator can be looked at before anything is regenerated or stored.
-window.compareGenerated = async (fullBase64, sizes, wantStills = false) => {
+window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null) => {
   const model = await parse(fullBase64);
   const { mid, far, stats } = await buildModelTiers(model);
   const out = { stats };
   for (const [tier, version] of [['mid', mid], ['far', far]]) {
     if (!version || version.sharesFullModel) { out[tier] = { sharesFullModel: true }; continue; }
-    out[tier] = await compareObjects(await parse(fullBase64), version.object, sizes[tier], wantStills);
+    out[tier] = await compareObjects(await parse(fullBase64), version.object, sizes[tier], wantStills, wall);
   }
   return out;
 };

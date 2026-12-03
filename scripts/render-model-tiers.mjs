@@ -13,7 +13,8 @@
 //       model, version and view (the full model on the left, its version on the right, enlarged without smoothing)
 //       so the call "can they be told apart" is made by looking; [--regenerate] builds mid and far in the browser from
 //       the full model with the current src/modelTiers.js and compares those, not the stored ones (nothing is stored:
-//       for looking at a generator change before anything is regenerated); [--only <text>] keeps the models whose name has <text>.
+//       for looking at a generator change before anything is regenerated); [--wall CxR[:gap]] compares a wall of C x R copies
+//       as placed instead of one model (#5019); [--only <text>] keeps the models whose name has <text>.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +28,10 @@ const showViews = args.includes('--views');
 const stillsDir = valueOf('--stills', null);
 const only = valueOf('--only', null);
 const regenerate = args.includes('--regenerate'); // compare the versions today's generator would make, not the stored ones
+// #5019: --wall CxR[:gap] draws a wall of C x R copies (gap = a fraction of the model's own size, default 0.1) of the full
+// model and of each version as placed, so the colour and pixel figures are of the set a person sees, not of one model alone.
+const wallArg = valueOf('--wall', null);
+const wall = wallArg ? (() => { const [grid, gap = '0.1'] = wallArg.split(':'); const [cols, rows] = grid.split('x').map(Number); return { cols, rows, gap: Number(gap) }; })() : null;
 const SIZES = { mid: Number(valueOf('--mid-px', 80)), far: Number(valueOf('--far-px', 24)) };
 const LIMITS = { colourShift: 0.08, pixelDiff: 0.12 }; // a first reading of "cannot be told apart"; tune against the stills
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -78,7 +83,7 @@ try {
     try {
       const full = await loadBase64(template.modelUrl);
       if (regenerate) {
-        const generated = await page.evaluate(([b, sizes, wantStills]) => window.compareGenerated(b, sizes, wantStills), [full, SIZES, Boolean(stillsDir)]);
+        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions]) => window.compareGenerated(b, sizes, wantStills, wallOptions), [full, SIZES, Boolean(stillsDir), wall]);
         row.stats = generated.stats;
         for (const [tier, result] of Object.entries(generated)) {
           if (tier === 'stats') continue;
@@ -98,7 +103,7 @@ try {
       }
       for (const [tier, url] of [['mid', template.modelMidUrl], ['far', template.modelFarUrl]]) {
         if (!url) continue;
-        const result = await page.evaluate(([a, b, size, wantStills]) => window.compareRendered(a, b, size, wantStills), [full, await loadBase64(url), SIZES[tier], Boolean(stillsDir)]);
+        const result = await page.evaluate(([a, b, size, wantStills, wallOptions]) => window.compareRendered(a, b, size, wantStills, wallOptions), [full, await loadBase64(url), SIZES[tier], Boolean(stillsDir), wall]);
         if (stillsDir) {
           await fs.mkdir(stillsDir, { recursive: true });
           for (const still of result.stills) {
