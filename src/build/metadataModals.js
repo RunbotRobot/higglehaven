@@ -24,6 +24,9 @@ import {
 import { findTemplate, createMeshForInstance, disposeObject } from '../world/models.js';
 import { currentAuthUser } from '../account/auth.js';
 import { openCatalogPickerForPick } from '../catalog/picker.js';
+import { localBoundingBox } from '../shop/signSurface.js';
+import { chooseSignFace } from '../shop/signSurfaceLayout.js';
+import { nextSignSurface, nextSignSize, storedSignStyle } from './signStyleChoice.js';
 import { selectedMeshes, updateSelectionUI, persistLayout, syncUpdate, landletElevationGroup } from './scene.js';
 import { dateTimeText } from '../dateText.js';
 
@@ -87,6 +90,33 @@ itemCardNotesBtn.addEventListener('click', () => {
   if (selectedMeshes.size !== 1) return;
   const [mesh] = selectedMeshes;
   if (mesh.userData.isCommunitySign) openSignPostsModal(mesh);
+});
+
+// #5026 leaf b: the sign's writing choices from its card. Each tap steps to the next choice, the sign redraws on the item at
+// once, and the change is saved like any other edit to the item (undoable, sent with the layout and the single-item update).
+const signFaceBtn = document.getElementById('item-card-sign-face-btn');
+const signSizeBtn = document.getElementById('item-card-sign-size-btn');
+async function changeSignStyle(mesh, patch) {
+  mesh.userData.signStyle = storedSignStyle(mesh.userData.signStyle, patch);
+  document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } }));
+  updateSelectionUI();
+  persistLayout();
+  await syncUpdate(mesh);
+}
+signFaceBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  const box = localBoundingBox(mesh);
+  const fits = (id) => !!box && chooseSignFace(box, id) !== null;
+  const current = mesh.userData.signStyle?.surface ?? 'auto';
+  changeSignStyle(mesh, { surface: nextSignSurface(current, fits) });
+});
+signSizeBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  changeSignStyle(mesh, { size: nextSignSize(mesh.userData.signStyle?.size ?? 'medium') });
 });
 
 communitySignBtn.addEventListener('click', async () => {
@@ -227,6 +257,7 @@ signPostsUnflagBtn.addEventListener('click', async () => {
   if (!signPostsTargetMesh) return;
   const mesh = signPostsTargetMesh;
   mesh.userData.isCommunitySign = false;
+  mesh.userData.signStyle = null; // #5026 leaf b: the server keeps no writing choices for a non-sign, so neither does the item here
   document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } })); // #5026 leaf c: the writing comes off the item
   signPostsModalEl.classList.remove('visible');
   signPostsTargetMesh = null;

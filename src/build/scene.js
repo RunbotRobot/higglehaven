@@ -56,6 +56,7 @@
 // state directly.
 import { worldCanvasName } from '../world/canvasName.js';
 import * as THREE from 'three';
+import { signSizeLabel } from './signStyleChoice.js';
 import { selectionStops, stepIndex, announceStop, isStepKeyEvent, isDeselectKeyEvent } from './keyboardSelect.js';
 import { isBudOpen } from '../ui/bud.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -2375,6 +2376,8 @@ const copyBtn = document.getElementById('copy-item');
 // accountMenuToggle fallback and this module's own addItemBtn import.
 const communitySignBtn = document.getElementById('toggle-community-sign');
 const itemCardNotesBtn = document.getElementById('item-card-notes-btn');
+const itemCardSignFaceBtn = document.getElementById('item-card-sign-face-btn');
+const itemCardSignSizeBtn = document.getElementById('item-card-sign-size-btn');
 const communityCalendarBtn = document.getElementById('toggle-community-calendar');
 const backupChainBtn = document.getElementById('toggle-backup-chain');
 // #2764
@@ -4599,6 +4602,10 @@ export function updateSelectionUI() {
   communitySignBtn.textContent = singleMesh?.userData.isCommunitySign ? 'Sign ✓ Manage' : 'Community sign';
   // #5025: a sign's notes are one tap from its card, not three; drawn only for an item that is a sign.
   itemCardNotesBtn.hidden = !isCommunitySign;
+  // #5026 leaf b: the writing choices, drawn only for a sign; Size says which size it is on now.
+  itemCardSignFaceBtn.hidden = !isCommunitySign;
+  itemCardSignSizeBtn.hidden = !isCommunitySign;
+  if (isCommunitySign) itemCardSignSizeBtn.textContent = `Size: ${signSizeLabel(singleMesh.userData.signStyle)}`;
   // #5025: the count on that button is read by src/build/metadataModals.js (it imports this module, so the two talk by event, not import).
   if (isCommunitySign) document.dispatchEvent(new CustomEvent('hh-sign-card-opened', { detail: { mesh: singleMesh } }));
   // Community calendar (docs/API.md's "Community calendar") — same
