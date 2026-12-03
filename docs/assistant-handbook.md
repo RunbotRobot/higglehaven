@@ -270,8 +270,9 @@ everything else.
 1. Tap the round logo at the top left (the bud).
 2. Five petals grow out of it in an arc: "Shop", "Build", "Sell", "Settings" and "Help". The place you
    are in is shaded green, and the flower moves in from the corner a little while it is open so every
-   petal is whole on screen. A row of four small pictures also opens along the top (your name,
-   Notices, Settings and "Help"), and the menu of the place you are in opens below the petals.
+   petal is whole on screen. A row of three small pictures also opens along the top (your name,
+   Settings and "Help"), and the menu of the place you are in opens below the petals; "Notices" is a
+   leaf at the top of that menu, in every place.
 3. Tap the place you want. Tapping the place you are already in does nothing more, because its menu
    is already open.
 
@@ -279,7 +280,7 @@ everything else.
 place loads; when it is on screen they fold back into the bud. With the petals out, the menu of the place
 you are in is open below them (Build's has "Add item", "Levels", "Tools" and so on; Sell's has "My
 products", "Add a product", "Payouts", "Storefront" and "Orders"; Shop's has "Friends", "My purchases", "Cart", "Chat" and "Nearby"). Each place has its own menu, and it is the same every time. The row along the top
-(your name, Notices, Settings and "Help") is the same in all three places.
+(your name, Settings and "Help") and the "Notices" leaf are the same in all three places.
 
 **If something goes wrong:**
 - The petals are not there: the bud is folded. Tap the round logo once.

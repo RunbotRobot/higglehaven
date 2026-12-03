@@ -1591,10 +1591,14 @@
          leaves also sit 4px closer (a pitch of 30 instead of 34; leaves on the same side are still 60
          apart, a leaf is 56), which brings Help up from 396 to about 376 on a 390px screen. */
       @media (max-height: 520px) {
-        body[data-bud="on"] #account-menu-panel { margin-top: 84px; }
+        /* #5021 leaf c: Notices is the top leaf of every stem, so Shop's has six. The flower's corner move-in (leaf b)
+           already carries the stem 30px lower than the 84px above assumed, so the first leaf now starts 30px
+           higher than that (54px: the same four pixels of stalk under the lowest petal) and the sign and compass
+           stay where they were. */
+        body[data-bud="on"] #account-menu-panel { margin-top: 54px; }
         body[data-bud="on"] #account-menu-panel > button,
         body[data-bud="on"] #account-menu-panel > .bud-pair { margin-bottom: -26px; }
-        body[data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 92px) + 80px); }
+        body[data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 92px) + 110px); }
       }
       /* #4891: the flower on a screen 360px wide or less. The row of four icons becomes two by two at the right
          edge (88px wide, 8 to 96px down), clear of the Shop petal's word, which it covered from x 136 at 320px
