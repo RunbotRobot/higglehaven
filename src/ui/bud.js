@@ -474,10 +474,35 @@ function modesRing() {
   // The ring may already exist (public/bud-switch.js draws it from the first paint), so its label is set here.
   ring.setAttribute('aria-label', 'Places');
   ring.dataset.wired = '1';
+  addRingPetals(ring);
   // Another place: the page reloads and keeps the ring out (beginBudModeSwitch). The place you are
   // already in: its menu is already open (the bud always opens on the current place's menu), so its
   // petal only says where you are and does nothing more (#4025).
   return ring;
+}
+
+// #5021 leaf b: the open flower is five whole petals, so Settings and Help stand in the ring beside the three places.
+// They are the fourth and fifth petals in reading order and do what the row's buttons do (tapping one taps that
+// button), so nothing is wired twice; leaf c moves the account and Notices in and takes the row away.
+const RING_PETALS = [
+  { petal: 'settings', label: 'Settings', target: 'settings-btn' },
+  { petal: 'help', label: 'Help', target: 'bud-petal-row-help' },
+];
+function addRingPetals(ring) {
+  for (const spec of RING_PETALS) {
+    if (ring.querySelector(`[data-petal="${spec.petal}"]`)) continue;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ring-petal-btn';
+    btn.dataset.petal = spec.petal;
+    const label = document.createElement('span');
+    label.className = 'mode-nav-label';
+    label.textContent = spec.label;
+    btn.appendChild(label);
+    btn.addEventListener('click', () => document.getElementById(spec.target)?.click());
+    ring.appendChild(btn);
+    decoratePetal(btn);
+  }
 }
 
 export function currentBudMenu() {
@@ -486,7 +511,7 @@ export function currentBudMenu() {
 
 // The petal of the place you are in is the lit one: its menu is the open one.
 function markOpenPetal(menu) {
-  for (const btn of document.querySelectorAll('#bud-modes button')) {
+  for (const btn of document.querySelectorAll('#bud-modes .mode-nav-btn')) {
     btn.setAttribute('aria-expanded', String(btn.dataset.mode === menu));
   }
 }

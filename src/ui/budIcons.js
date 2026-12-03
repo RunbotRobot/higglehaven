@@ -71,12 +71,12 @@ const BY_ID = {
   'bud-petal-shop-nearby': 'nearby',
   'bud-petal-shop-basket': 'basket',
 };
-const BY_MODE = { shop: 'shop', build: 'build', sell: 'sell' };
+const BY_MODE = { shop: 'shop', build: 'build', sell: 'sell', settings: 'gear', help: 'help' }; // #5021: the last two are the ring's Settings and Help petals (data-petal)
 
 const warned = new Set();
 
 export function iconKeyFor(el) {
-  const mode = el.dataset?.mode;
+  const mode = el.dataset?.mode || el.dataset?.petal;
   if (mode && BY_MODE[mode]) return BY_MODE[mode];
   if (el.id && BY_ID[el.id]) return BY_ID[el.id];
   if (el.id && !warned.has(el.id)) {

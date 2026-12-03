@@ -528,8 +528,12 @@ by touching the world. The module is `src/ui/bud.js`:
   current place's); the row's buttons are in `#bud-row`. The rules are in `src/ui/budMenuRules.js`: the
   row's members are a fixed list, and registering a place's tool into it is refused (an error in
   development and in tests, logged and skipped in the shipped app), so adding a member to the row is a
-  deliberate edit of that list and of this paragraph, never an accident. The ring's three petals sit
-  30 degrees apart (6, 36 and 66 degrees); the stem starts below them.
+  deliberate edit of that list and of this paragraph, never an accident. The ring's five petals (Shop, Build, Sell,
+  Settings, Help: #5021 leaf b) sit 30 degrees apart (-22, 8, 38, 68 and 98 degrees; 36 apart at larger text); the stem
+  starts below them. Settings and Help are petals that tap the row's own buttons until leaf c takes the row away. While the
+  flower is open the corner it hangs from moves in (`--bloom-lift-x/y` on `#topbar-left`, its top and left, never a
+  transform: a transformed ancestor would pull the screen-fixed row of icons into the flower) so no petal is cut by the screen
+  edge, and it eases back when the petals have folded. `e2e/bud-five-petals.test.mjs` holds the five whole at 390 and 320 wide.
 - `registerBudPetals(mode, [{ id, label, run }])`: one definition per menu
   (`shop`, `build`, `sell`, and `row` for the top row's own members). A mode with none has no bud, and keeps its old
   controls until its own leaf. `body[data-mode]` says which mode is showing and

@@ -268,8 +268,9 @@ everything else.
 ### How do I go between Shop, Build and Sell?
 
 1. Tap the round logo at the top left (the bud).
-2. Three petals grow out of it in an arc: "Shop", "Build" and "Sell". The place you
-   are in is shaded green. A row of four small pictures also opens along the top (your name,
+2. Five petals grow out of it in an arc: "Shop", "Build", "Sell", "Settings" and "Help". The place you
+   are in is shaded green, and the flower moves in from the corner a little while it is open so every
+   petal is whole on screen. A row of four small pictures also opens along the top (your name,
    Notices, Settings and "Help"), and the menu of the place you are in opens below the petals.
 3. Tap the place you want. Tapping the place you are already in does nothing more, because its menu
    is already open.
@@ -723,8 +724,8 @@ The message box starts one line tall and grows as you type, up to about five lin
 
 ### How do I get my own lándlet?
 
-1. Tap the round logo at the top left (the bud). Three petals grow out of it:
-   "Shop", "Build" and "Sell". Tap "Build".
+1. Tap the round logo at the top left (the bud). Five petals grow out of it:
+   "Shop", "Build", "Sell", "Settings" and "Help". Tap "Build".
 2. The first time, a sheet opens with the title "Claim a lándlet" and a small map.
    Green squares are "Available", grey are "Claimed", blue is "Water".
 3. Tap an available green square on the map. The line under the map names it and
@@ -1088,8 +1089,8 @@ top of the screen.
 
 ### What does Sell mode show, and where is my showroom?
 
-1. Tap the round logo at the top left (the bud). Three petals grow out of it:
-   "Shop", "Build" and "Sell". Tap "Sell".
+1. Tap the round logo at the top left (the bud). Five petals grow out of it:
+   "Shop", "Build", "Sell", "Settings" and "Help". Tap "Sell".
 2. Your showroom opens: a small, empty piece of the world with your products
    standing on shelves. A pill at the top reads "Page 1 of 1"; use "Previous page"
    and "Next page" (the two small arrows) when you have more than one page.
