@@ -742,8 +742,8 @@
          living thing in the corner that carries the logo; the old top row (wordmark pill and
          Shop/Build/Sell pills) is gone there. Build and Sell keep their row until their own
          leaves give them petals. src/ui/bud.js sets body[data-bud] once a mode is known. */
-      .bud-logo, .bud-word { display: none; }
-      #account-menu-toggle .bud-logo, #account-menu-toggle .bud-word, #account-menu-toggle .bud-gear { pointer-events: none; }
+      .bud-logo, .bud-pollen, .bud-word { display: none; }
+      #account-menu-toggle .bud-logo, #account-menu-toggle .bud-pollen, #account-menu-toggle .bud-word, #account-menu-toggle .bud-gear { pointer-events: none; }
       body[data-bud="on"] #wordmark-panel,
       body[data-bud="on"] #mode-nav { display: none; }
       body[data-bud="on"] #account-menu-toggle .bud-gear { display: none; }
@@ -773,6 +773,24 @@
         animation: bud-head-breathe var(--motion-breath) ease-in-out infinite;
       }
       body[data-bud="on"] #account-menu-toggle.active .bud-logo { animation: none; }
+      /* #5021 leaf a: the head opens. Folded it is the green bud with the logo; open, the bud gives way to the
+         flower's pollen centre (public/bud-pollen.svg), which swells out of it as the bud closes up into nothing
+         (and the other way when it folds). Both are drawn in the same 56px, so no part of the head moves. */
+      body[data-bud="on"] #account-menu-toggle { position: relative; }
+      body[data-bud="on"] .bud-pollen {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        transform: scale(0.35) rotate(-40deg);
+        filter: var(--filter-head);
+        transition: opacity var(--motion-fold) var(--ease-fold), transform var(--motion-fold) var(--ease-fold);
+      }
+      body[data-bud="on"] .bud-logo { transition: opacity var(--motion-fold) var(--ease-fold), transform var(--motion-fold) var(--ease-fold); }
+      body[data-bud="on"] #account-menu-toggle.active .bud-pollen { opacity: 1; transform: none; }
+      body[data-bud="on"] #account-menu-toggle.active .bud-logo { opacity: 0; transform: scale(1.35) rotate(25deg); }
       body[data-bud="on"][data-bud-new] .bud-word,
       body[data-bud="on"][data-bud-word] .bud-word {
         display: block;
@@ -1229,9 +1247,11 @@
       @media (prefers-reduced-motion: reduce) {
         body[data-bud="on"] #account-menu-toggle,
         body[data-bud="on"] .bud-logo,
+        body[data-bud="on"] .bud-pollen,
         body[data-bud="on"] #account-menu-panel button,
         body[data-bud="on"] #bud-row button,
         #bud-stem path { animation: none; }
+        body[data-bud="on"] .bud-logo, body[data-bud="on"] .bud-pollen { transition: none; } /* #5021: the head swaps at once */
         body[data-bud="on"] #bud-modes .mode-nav-btn { animation: bud-fade var(--motion-reduced) linear both; }
         body[data-bud-ring="held"] #bud-modes .mode-nav-btn,
         body[data-bud-ring="staged"] #bud-modes .mode-nav-btn { animation: none; }
