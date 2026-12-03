@@ -68,7 +68,7 @@ const info = await page.evaluate(() => {
 console.log('card:', JSON.stringify({ name: info.name, price: info.price, buttons: info.buttons, tops: info.rowsTops }));
 check(info.name === 'Card Crate', `the card is titled with the product's name (${info.name})`);
 check(info.price === '$5.00', `the price is on the card (${info.price})`);
-check(info.buttons.join() === 'Rename,Price,Stock,Delete,More', `the actions are Rename, Price, Stock, Delete, More (${info.buttons})`);
+check(info.buttons.join() === 'Rename,Turn,Price,Stock,Delete,More', `the actions are Rename, Turn, Price, Stock, Delete, More (${info.buttons})`);
 check(info.actions.top >= info.nameBox.bottom - 1, 'the actions sit directly under the name');
 check(new Set(info.rowsTops).size === 1, `the card's buttons do not wrap (tops ${info.rowsTops})`);
 check(info.card.left >= 0 && info.card.right <= info.vw && info.card.top >= 0 && info.card.bottom <= info.vh, 'the card is inside the screen');

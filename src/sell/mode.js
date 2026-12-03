@@ -33,6 +33,7 @@
 // catalog-thumbnail pipeline) -- stay in main.js, imported back.
 // updateSelectionUI moved to src/build/scene.js (#2559, landed after this
 // leaf's own work started) -- imported from there directly.
+import { metadataWithNextOrientation } from './orientationStep.js';
 import { digitalNoticeText } from '../shop/digitalNotice.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -495,6 +496,24 @@ export async function renameSellerProduct(template, inlineHost) {
     return { changed: true };
   } catch (err) {
     return { error: err.message || 'Couldn\'t rename.' };
+  }
+}
+
+// #5027 (slice 2): one quarter turn of how the product stands, saved with the same busy guard as the other saves.
+// The caller redraws the showroom (it reads the template). Returns { saved: true }, { busy: true } or { error }.
+export async function turnSellerProduct(template) {
+  if (metadataSaveBusyByTemplateId.get(template.templateId) === true) return { busy: true };
+  metadataSaveBusyByTemplateId.set(template.templateId, true);
+  syncMetadataSaveButtonsDisabled(template.templateId);
+  try {
+    const updated = await updateCatalogTemplate(template.templateId, { metadata: metadataWithNextOrientation(template.metadata) });
+    Object.assign(template, updated);
+    return { saved: true };
+  } catch (err) {
+    return { error: err.message || 'Couldn\'t save.' };
+  } finally {
+    metadataSaveBusyByTemplateId.delete(template.templateId);
+    syncMetadataSaveButtonsDisabled(template.templateId);
   }
 }
 
