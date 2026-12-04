@@ -1089,8 +1089,8 @@
       body[data-bud="on"] #bud-modes .mode-nav-label {
         display: block;
         /* #5074: the word sits where the petal is widest, a little in from the tip. It had been pushed 30px out, so "Settings" ran past the
-           outline at both ends; the box is now centred on x = 54 of the 96px petal, in from the tip but clear of the next petal, which crosses the inner part. */
-        margin-left: 12px;
+           outline at both ends; the box is now centred on x = 68 of the 96px petal, out where the next petal (thirty degrees on) has parted from this one. */
+        margin-left: 40px;
         /* A steep petal is only as wide, across the page, as it is thick (52px, so about 55px at 72 degrees), and the word, the lower
            line of the label, sat 13px off the petal's middle line: "Settings" was cut at both ends. The label slides along the
            middle line by that much, more the steeper the petal, so the word is centred on it (and the picture rides further up). */
@@ -1109,14 +1109,20 @@
       body[data-petal-large][data-bud="on"] #bud-modes .mode-nav-label { margin-left: 0; } /* the grown petal is an oval: its word is centred on it */
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
-      /* #5021 leaf b: five petals, thirty-six degrees apart (#5074: thirty left the near-upright Settings and Help petals touching, with no room for their words), Shop first and Help last (the reading order). The head sits in
+      /* #5021 leaf b: five petals, thirty degrees apart (thirty-six at larger text; #5074: the wider ring would push the flower a further 28px right and the compass off a 390px screen), Shop first and Help last (the reading order). The head sits in
          the corner, so the whole flower moves in while it is open (--bloom-lift-x/y, below) until no petal is cut by the
          screen edge: a petal drawn down over the stem is the flower's own, the stem goes on behind it. */
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -36; }
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 0; animation-delay: 0.03s; }
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 36; animation-delay: 0.06s; }
-      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 72; animation-delay: 0.09s; }
-      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 108; animation-delay: 0.12s; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -22; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 8; animation-delay: 0.03s; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 38; animation-delay: 0.06s; }
+      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 68; animation-delay: 0.09s; }
+      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 98; animation-delay: 0.12s; }
+      /* Grown petals are wider and further out, so the ring opens a little more: thirty-six degrees apart. */
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -36; }
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 0; }
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 36; }
+      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 72; }
+      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 108; }
       /* The flower moves in while it is open and eases back as soon as it starts to fold (a leaf that opens from a petal must not find the head still lowered over it). The distance is what the outermost petals
          need: the first petal's rise above the head's centre (sin of its angle) and the last petal's reach to its left,
          plus half a petal's width and a margin, less where the head already sits (38px down, 40px across). It is the
@@ -1128,6 +1134,10 @@
       body:has(#account-menu-panel.expanded) #topbar-left { z-index: 24; }
       #topbar-left {
         --bloom-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px + 96px * var(--petal-scale, 1));
+        --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.3746 + 24.1px * var(--petal-scale, 1) + 8px - 38px));
+        --bloom-lift-x: max(0px, calc(var(--bloom-reach) * 0.1392 + 25.7px * var(--petal-scale, 1) + 8px - 40px));
+      }
+      body[data-petal-large] #topbar-left {
         --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.5878 + 21px * var(--petal-scale, 1) + 8px - 38px));
         --bloom-lift-x: max(0px, calc(var(--bloom-reach) * 0.3090 + 24.7px * var(--petal-scale, 1) + 8px - 40px));
       }
