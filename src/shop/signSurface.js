@@ -4,6 +4,8 @@
 // change. The layout is src/shop/signSurfaceLayout.js (pure, unit-tested); this file draws it.
 import * as THREE from 'three';
 import { chooseSignFace, writingArea, flowNotes, signSizeFactor } from './signSurfaceLayout.js';
+import { SIGN_PANEL_COLOUR, signInk, signFace, signFont } from './signWriting.js';
+import { loadWordmarkFace } from '../ui/wordmark.js';
 
 const PIXELS_PER_METRE = 256;
 const MAX_TEXTURE_PX = 1024;
@@ -56,23 +58,36 @@ export function makeSignSurface(object, notes, { asChild = false } = {}) {
   const fontPx = Math.max(10, Math.round(LETTER_HEIGHT_M * signSizeFactor(style.size) * scale));
   const linePx = fontPx * LINE_SPACING;
   const padding = fontPx * 0.4;
-  ctx.fillStyle = '#f7f3df'; // the brand's cream, so the lettering reads on any colour of item
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.font = `${fontPx}px sans-serif`;
-  ctx.fillStyle = '#1d261b';
-  ctx.textBaseline = 'top';
-  const measure = (text) => ctx.measureText(text).width;
-  const lineCount = Math.floor((canvas.height - padding * 2) / linePx);
-  const lines = flowNotes(notes, canvas.width - padding * 2, lineCount, measure);
-  let y = padding;
-  for (const line of lines) {
-    y += line.gapBefore * linePx;
-    ctx.fillText(line.text, padding, y);
-    y += linePx;
-  }
+  // #5026 leaf b: the builder's lettering and colour (the lándlet wordmark's faces and inks). Drawn once in the plain face while
+  // the chosen one loads (off the frame, with the FontFace API), then again when it arrives; nothing waits on the download.
+  const paint = () => {
+    ctx.fillStyle = SIGN_PANEL_COLOUR;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.font = signFont(style.lettering, fontPx);
+    ctx.fillStyle = signInk(style.colour);
+    ctx.textBaseline = 'top';
+    const measure = (text) => ctx.measureText(text).width;
+    const lineCount = Math.floor((canvas.height - padding * 2) / linePx);
+    const lines = flowNotes(notes, canvas.width - padding * 2, lineCount, measure);
+    let y = padding;
+    for (const line of lines) {
+      y += line.gapBefore * linePx;
+      ctx.fillText(line.text, padding, y);
+      y += linePx;
+    }
+    return lines;
+  };
+  const lines = paint();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  if (signFace(style.lettering)) {
+    loadWordmarkFace(style.lettering).then((ok) => {
+      if (!ok) return;
+      paint();
+      texture.needsUpdate = true;
+    });
+  }
   const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, metalness: 0, transparent: true, opacity: 0 });
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(area.width, area.height), material);
 

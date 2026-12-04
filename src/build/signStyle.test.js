@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { WORDMARK_STYLE_CANDIDATE_IDS, WORDMARK_COLOR_CANDIDATE_IDS } from '../../shared/wordmark-set.js';
 import { SIGN_SURFACE_IDS, SIGN_LETTERING_IDS, SIGN_SIZE_IDS, SIGN_COLOUR_IDS, DEFAULT_SIGN_STYLE, normalizeSignStyle, validateSignStyle, isDefaultSignStyle } from '../../shared/sign-style.js';
 
 // #5026 leaf b, slice 1: the one definition of a sign's writing choices.
@@ -30,5 +31,15 @@ describe('sign style choices', () => {
     expect(isDefaultSignStyle(null)).toBe(true);
     expect(isDefaultSignStyle({ size: 'medium' })).toBe(true);
     expect(isDefaultSignStyle({ size: 'large' })).toBe(false);
+  });
+  // #5026 leaf b, lettering and colour: the lándlet wordmark's set, from one definition.
+  it('offers lettering and colour from the wordmark set: the default first, then every candidate until the owner picks', () => {
+    expect(SIGN_LETTERING_IDS).toEqual(['default', ...WORDMARK_STYLE_CANDIDATE_IDS]);
+    expect(SIGN_COLOUR_IDS).toEqual(['default', ...WORDMARK_COLOR_CANDIDATE_IDS]);
+  });
+  it('accepts a candidate lettering and colour and refuses one that is not offered', () => {
+    expect(validateSignStyle({ lettering: 'round', colour: 'berry' })).toEqual({ ok: true, style: { ...DEFAULT_SIGN_STYLE, lettering: 'round', colour: 'berry' } });
+    expect(validateSignStyle({ lettering: 'comic' })).toEqual({ ok: false, error: 'That lettering is not one of the choices.' });
+    expect(validateSignStyle({ colour: 'neon' })).toEqual({ ok: false, error: 'That colour is not one of the choices.' });
   });
 });

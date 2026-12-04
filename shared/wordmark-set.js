@@ -7,6 +7,21 @@ export const DEFAULT_WORDMARK_ID = 'default';
 export const WORDMARK_STYLE_IDS = [DEFAULT_WORDMARK_ID];
 export const WORDMARK_COLOR_IDS = [DEFAULT_WORDMARK_ID];
 
+
+// #5026 leaf b (higglehaven1, 2026-12-04: "use the same lettering and colour set a lándlet wordmark offers, from one
+// definition that both read"): the candidates on the lettering page (#3780), whose faces and colours the renderer
+// already defines (src/ui/wordmark.js). A builder's words on a sign are set in whatever the offered list above holds
+// beyond the default, and until the owner has picked (the lists above hold only `default`) in every candidate, so the sign
+// and the wordmark read one set and the owner's pick narrows both. Ids only, like the lists above.
+export const WORDMARK_STYLE_CANDIDATE_IDS = ['round', 'airy', 'serif', 'slab', 'script', 'stencil', 'hand'];
+export const WORDMARK_COLOR_CANDIDATE_IDS = ['meadow', 'ink', 'berry', 'sky', 'clay', 'bark'];
+const widenedBy = (offered, candidates) => {
+  const picked = offered.filter((id) => id !== DEFAULT_WORDMARK_ID);
+  return [DEFAULT_WORDMARK_ID, ...(picked.length > 0 ? picked : candidates)];
+};
+export const writingStyleIds = () => widenedBy(WORDMARK_STYLE_IDS, WORDMARK_STYLE_CANDIDATE_IDS);
+export const writingColourIds = () => widenedBy(WORDMARK_COLOR_IDS, WORDMARK_COLOR_CANDIDATE_IDS);
+
 export function isWordmarkStyleId(id) {
   return WORDMARK_STYLE_IDS.includes(id);
 }

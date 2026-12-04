@@ -26,7 +26,7 @@ import { currentAuthUser } from '../account/auth.js';
 import { openCatalogPickerForPick } from '../catalog/picker.js';
 import { localBoundingBox } from '../shop/signSurface.js';
 import { chooseSignFace } from '../shop/signSurfaceLayout.js';
-import { nextSignSurface, nextSignSize, storedSignStyle } from './signStyleChoice.js';
+import { nextSignSurface, nextSignSize, nextSignLettering, nextSignColour, storedSignStyle } from './signStyleChoice.js';
 import { selectedMeshes, updateSelectionUI, persistLayout, syncUpdate, landletElevationGroup } from './scene.js';
 import { dateTimeText } from '../dateText.js';
 
@@ -118,6 +118,22 @@ signSizeBtn.addEventListener('click', () => {
   if (!mesh.userData.isCommunitySign) return;
   changeSignStyle(mesh, { size: nextSignSize(mesh.userData.signStyle?.size ?? 'medium') });
 });
+// Lettering and Colour step through the same set the lándlet wordmark offers (shared/wordmark-set.js), so a pick by the owner
+// narrows both; the sign redraws on the item at once, in the chosen face once it has arrived.
+const signLetteringBtn = document.getElementById('item-card-sign-lettering-btn');
+const signColourBtn = document.getElementById('item-card-sign-colour-btn');
+signLetteringBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  changeSignStyle(mesh, { lettering: nextSignLettering(mesh.userData.signStyle?.lettering ?? 'default') });
+});
+signColourBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  changeSignStyle(mesh, { colour: nextSignColour(mesh.userData.signStyle?.colour ?? 'default') });
+});
 
 communitySignBtn.addEventListener('click', async () => {
   if (selectedMeshes.size !== 1) return;
@@ -133,7 +149,7 @@ communitySignBtn.addEventListener('click', async () => {
   // coordinate on the clipped part landed on the world). Marking the item as a sign is the moment a builder wants them, so bring
   // them into view once; nothing above them moves (#3576). Centred, not "nearest": the card fades its cut edges (#5023), and a
   // button scrolled only just into view sits half under the fade (seen live after #5070).
-  signFaceBtn.scrollIntoView?.({ block: 'center' });
+  signSizeBtn.scrollIntoView?.({ block: 'center' }); // Size is the second of four (Face, Size, Lettering, Colour): centred, the whole group is in view
   persistLayout();
   await syncUpdate(mesh);
 });

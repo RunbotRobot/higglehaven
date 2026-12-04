@@ -36,6 +36,15 @@ describe('a sign\'s writing choices on a placed instance (#5026)', () => {
     expect(fetched.body.instance.signStyle).toEqual(created.body.instance.signStyle);
   });
 
+  it('stores a candidate lettering and colour and refuses one that is not offered (#5026, lettering and colour)', async () => {
+    const created = await place('ss-letters', { isCommunitySign: true, signStyle: { lettering: 'round', colour: 'berry' } }, 13);
+    expect(created.response.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.instance.signStyle).toEqual({ surface: 'auto', lettering: 'round', size: 'medium', colour: 'berry' });
+    const refused = await place('ss-bad-letters', { isCommunitySign: true, signStyle: { lettering: 'comic' } }, 14);
+    expect(refused.response.status).toBe(400);
+    expect(refused.body.error).toBe('That lettering is not one of the choices.');
+  });
+
   it('keeps the choices through an edit that does not mention them, and changes them when it does', async () => {
     await place('ss-edit', { isCommunitySign: true, signStyle: { size: 'small' } }, 4);
     const moved = await patch('ss-edit', { x: 5 });

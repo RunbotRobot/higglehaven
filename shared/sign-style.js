@@ -3,18 +3,21 @@
 // refuse any other id when the choices are stored on the placed instance, slice 2) and by Build's card (which will offer
 // only these, slice 3). Ids only: the faces, sizes in metres and colours belong to the renderer (src/shop/signSurface.js).
 //
-// A choice the owner has not made yet is built up to the choice (AGENTS.md): the lettering and colour sets hold only
-// `default` until the owner picks from a page of brand lettering and inks, exactly as shared/wordmark-set.js does for a
-// lándlet's name, and the pick is added here in one place. No uploaded fonts: an upload shown to every visitor needs the
-// reporting and removal every other upload has.
+// A choice the owner has not made yet is built up to the choice (AGENTS.md): lettering and colour are the lándlet
+// wordmark's set, from one definition (shared/wordmark-set.js), so a later pick by the owner narrows both. No uploaded
+// fonts: an upload shown to every visitor needs the reporting and removal every other upload has.
+import { writingStyleIds, writingColourIds } from './wordmark-set.js';
+
 export const DEFAULT_SIGN_CHOICE = 'default';
 
 // The printing surface: `auto` is the largest upright face (today's behaviour, src/shop/signSurfaceLayout.js
 // chooseSignFace); the others name one of the four upright faces of the item's own box by the direction it looks.
 export const SIGN_SURFACE_IDS = ['auto', 'pos-x', 'neg-x', 'pos-y', 'neg-y'];
-export const SIGN_LETTERING_IDS = [DEFAULT_SIGN_CHOICE];
+// Lettering and colour are the lándlet wordmark's set (shared/wordmark-set.js writingStyleIds/writingColourIds): the default
+// first, then the candidates until the owner's pick narrows both lists together.
+export const SIGN_LETTERING_IDS = writingStyleIds();
 export const SIGN_SIZE_IDS = ['small', 'medium', 'large'];
-export const SIGN_COLOUR_IDS = [DEFAULT_SIGN_CHOICE];
+export const SIGN_COLOUR_IDS = writingColourIds();
 
 export const DEFAULT_SIGN_STYLE = Object.freeze({ surface: 'auto', lettering: DEFAULT_SIGN_CHOICE, size: 'medium', colour: DEFAULT_SIGN_CHOICE });
 
