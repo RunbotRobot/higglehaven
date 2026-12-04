@@ -11,19 +11,12 @@ import { requireAdmin } from './auth.js';
 import { footprintScaleAtHeight } from '../earthCurvature.js';
 import { parseOutline, scaleOutline, footprintCorners, footprintInsideOutline } from '../../shared/landlet-outline.js';
 import { instanceFromRow, templateFromRow } from '../index.js';
+import { instanceFootprintSize } from '../../shared/standing-dimensions.js';
 
 const EXAMPLES_PER_LANDLET = 5;
 
-// The footprint an item claims, by the same rules the square check has always used: crop and scale applied, except
-// flooring, which is always its template's raw width and depth.
-export function instanceFootprintSize(instance, template) {
-  if (!template) return { width: 0, depth: 0 };
-  if (template.metadata?.flooring === true) return { width: template.dimensions.width, depth: template.dimensions.depth };
-  return {
-    width: (instance.crop?.x ?? template.dimensions.width) * instance.scale,
-    depth: (instance.crop?.y ?? template.dimensions.depth) * instance.scale,
-  };
-}
+// The footprint an item claims is one shared definition (shared/standing-dimensions.js), kept under its old name here.
+export { instanceFootprintSize };
 
 export async function handleAdminItemsOutsideLandlets(request, db) {
   await requireAdmin(request, db);

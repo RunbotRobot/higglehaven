@@ -195,6 +195,7 @@ import { handleLandlets } from './lib/land.js';
 import { handleFarPlacements, invalidateFarPlacementsForLandlets } from './lib/far-placements.js';
 import { landletLevelZRange } from '../shared/level-range.js';
 import { itemInsideLandletOutline, turnedReach, footprintWithinSquare } from '../shared/landlet-outline.js';
+import { instanceFootprintSize } from '../shared/standing-dimensions.js'; // #5027 leaf 5
 import { DEFAULT_WORDMARK_ID, isWordmarkStyleId, isWordmarkColorId } from '../shared/wordmark-set.js';
 import { CSP_POLICY, isHtmlResponse, handleCspReport } from './lib/csp.js';
 // #2538: bundle and land-acquisition-auction route handlers, extracted into
@@ -4779,17 +4780,10 @@ export async function assertInstanceXYWithinLandlet(db, instances) {
   for (const instance of instances) {
     const halfSpan = (LANDLET_SIDE_M / 2) * footprintScaleAtHeight(instance.z);
     const template = templatesById.get(instance.templateId);
-    let halfWidth = 0;
-    let halfDepth = 0;
-    if (template) {
-      if (template.metadata?.flooring === true) {
-        halfWidth = template.dimensions.width / 2;
-        halfDepth = template.dimensions.depth / 2;
-      } else {
-        halfWidth = ((instance.crop?.x ?? template.dimensions.width) * instance.scale) / 2;
-        halfDepth = ((instance.crop?.y ?? template.dimensions.depth) * instance.scale) / 2;
-      }
-    }
+    // #5027 leaf 5: the one shared footprint (crop, scale, flooring's exemption, and a stood-up model's quarter turn).
+    const footprint = instanceFootprintSize(instance, template);
+    const halfWidth = footprint.width / 2;
+    const halfDepth = footprint.depth / 2;
     // #4403: the turned footprint's reach along x and y (shared/landlet-outline.js), not its unturned width and
     // depth: a long item turned a quarter way round lies along the other axis, and Build's own stop measures it
     // the same way through the same function, so the two agree.
@@ -4804,12 +4798,11 @@ export async function assertInstanceXYWithinLandlet(db, instances) {
       );
     }
     if (template) {
-      const flooring = template.metadata?.flooring === true;
       const inside = itemInsideLandletOutline(polygonsByLandlet.get(instance.landletId), {
         x: instance.x,
         y: instance.y,
-        width: flooring ? template.dimensions.width : (instance.crop?.x ?? template.dimensions.width) * instance.scale,
-        depth: flooring ? template.dimensions.depth : (instance.crop?.y ?? template.dimensions.depth) * instance.scale,
+        width: footprint.width,
+        depth: footprint.depth,
         rotationZ: instance.rotationZ ?? 0,
       }, footprintScaleAtHeight(instance.z));
       if (!inside) {
