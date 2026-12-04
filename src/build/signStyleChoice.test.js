@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { nextSignSurface, nextSignSize, storedSignStyle, signSizeLabel } from './signStyleChoice.js';
+import { nextSignSurface, nextSignSize, nextSignLettering, nextSignColour, signLetteringLabel, signColourLabel, storedSignStyle, signSizeLabel } from './signStyleChoice.js';
+import { SIGN_LETTERING_IDS, SIGN_COLOUR_IDS } from '../../shared/sign-style.js';
 
 describe('sign card writing choices (#5026 leaf b)', () => {
   it('steps through the surfaces and back to auto', () => {
@@ -23,5 +24,20 @@ describe('sign card writing choices (#5026 leaf b)', () => {
   it('names the size for the button', () => {
     expect(signSizeLabel(null)).toBe('Medium');
     expect(signSizeLabel({ size: 'large' })).toBe('Large');
+  });
+  it('steps lettering and colour through the whole shared set and round to the default', () => {
+    let id = 'default';
+    const lettering = [];
+    for (let i = 0; i < SIGN_LETTERING_IDS.length; i += 1) { id = nextSignLettering(id); lettering.push(id); }
+    expect(lettering).toEqual([...SIGN_LETTERING_IDS.slice(1), 'default']);
+    id = 'default';
+    const colours = [];
+    for (let i = 0; i < SIGN_COLOUR_IDS.length; i += 1) { id = nextSignColour(id); colours.push(id); }
+    expect(colours).toEqual([...SIGN_COLOUR_IDS.slice(1), 'default']);
+  });
+  it('names the lettering and colour for the buttons, as the wordmark picker does', () => {
+    expect(signLetteringLabel(null)).toBe('Default');
+    expect(signLetteringLabel({ lettering: 'round' })).toBe('Round');
+    expect(signColourLabel({ colour: 'berry' })).toBe('Berry');
   });
 });

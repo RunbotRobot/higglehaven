@@ -45,18 +45,18 @@ console.log('label after toggling on:', label);
 console.log('before:', JSON.stringify(before));
 console.log('after: ', JSON.stringify(afterSign));
 
-// #5026 (leaf b): Face and Size come into view when the item becomes a sign, and clear of the card's faded edges (a button
+// #5026 (leaf b): Face, Size, Lettering and Colour come into view when the item becomes a sign, and clear of the card's faded edges (a button
 // only just inside the scroll area sits half under the fade).
 const clearance = await page.evaluate(() => {
   const card = document.getElementById('item-card').getBoundingClientRect();
-  return ['item-card-sign-face-btn', 'item-card-sign-size-btn'].map((id) => {
+  return ['item-card-sign-face-btn', 'item-card-sign-size-btn', 'item-card-sign-lettering-btn', 'item-card-sign-colour-btn'].map((id) => {
     const el = document.getElementById(id);
     if (!el || el.offsetParent === null) return { id, shown: false };
     const r = el.getBoundingClientRect();
     return { id, shown: true, above: Math.round(r.top - card.top), below: Math.round(card.bottom - r.bottom) };
   });
 });
-console.log('Face and Size clearance inside the card:', JSON.stringify(clearance));
+console.log('Face, Size, Lettering and Colour clearance inside the card:', JSON.stringify(clearance));
 const FADE_CLEARANCE_PX = 12;
 const signChoicesClear = clearance.every((c) => c.shown && c.above >= FADE_CLEARANCE_PX && c.below >= FADE_CLEARANCE_PX);
 

@@ -7298,7 +7298,10 @@ itself.
 the item, set through the same `POST`/`PATCH` as `isCommunitySign`: any of
 `surface` (`auto`, `pos-x`, `neg-x`, `pos-y`, `neg-y`), `lettering`, `size`
 (`small`, `medium`, `large`) and `colour`, with the ids defined once in
-`shared/sign-style.js`. A missing choice is its default, and the instance
+`shared/sign-style.js`. `lettering` and `colour` are the lándlet wordmark's set
+(`shared/wordmark-set.js`): `default`, then every candidate (`round`, `airy`,
+`serif`, `slab`, `script`, `stencil`, `hand`; `meadow`, `ink`, `berry`, `sky`,
+`clay`, `bark`) until the owner's pick narrows both lists together. A missing choice is its default, and the instance
 answers with a `signStyle` (all four choices, filled in) only when the sign
 has been styled; nothing is stored, and the field is absent, while every choice
 is the default. An unknown id, an unknown key or a non-object is refused with a
