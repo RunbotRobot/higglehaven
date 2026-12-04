@@ -129,6 +129,10 @@ communitySignBtn.addEventListener('click', async () => {
   mesh.userData.isCommunitySign = true;
   document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } })); // #5026 leaf c: Build draws the sign's notes on it
   updateSelectionUI();
+  // #5026 leaf b: Face and Size come last in More, below the fold of a card that scrolls (seen live at 390x844, where a tap by
+  // coordinate on the clipped part landed on the world). Marking the item as a sign is the moment a builder wants them, so bring
+  // them into view once; nothing above them moves (#3576).
+  signFaceBtn.scrollIntoView?.({ block: 'nearest' });
   persistLayout();
   await syncUpdate(mesh);
 });
