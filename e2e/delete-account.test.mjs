@@ -16,6 +16,7 @@
 // full happy path flipping the panel back to logged-out.
 import {
   launchPage, finish, waitForText, clearVerifyModalIfShown,
+  clickAccountEntry,
 } from './helpers.mjs';
 
 const { browser, page, errors } = await launchPage({ promptAnswer: 'Delete account Suite' });
@@ -26,7 +27,7 @@ async function openAuthModal(page) {
   if ((await page.locator('#auth-modal.visible').count()) > 0) return;
   await page.click('#account-menu-toggle');
   await page.waitForSelector('#account-menu-panel.expanded', { timeout: 5000 });
-  await page.click('#account-auth-btn');
+  await clickAccountEntry(page);
   await page.waitForSelector('#auth-modal.visible', { timeout: 5000 });
 }
 

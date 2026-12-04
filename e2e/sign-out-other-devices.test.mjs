@@ -2,7 +2,7 @@
 // without changing the password. Two devices are two browser contexts signed in to one account. The wrong-password
 // refusal is covered at the API level (worker/sign-out-other-devices.test.js): through the page a real 401 is logged by
 // Chrome as an error, which this suite's no-errors check would count (same reasoning as change-password.test.mjs).
-import { launchPage, finish, waitForText, clearVerifyModalIfShown } from './helpers.mjs';
+import { launchPage, finish, waitForText, clearVerifyModalIfShown, clickAccountEntry } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const NAME = 'Sign Out Others Suite';
@@ -14,7 +14,7 @@ async function openAuthModal(p) {
   if ((await p.locator('#auth-modal.visible').count()) > 0) return;
   await p.click('#account-menu-toggle');
   await p.waitForSelector('#account-menu-panel.expanded', { timeout: 5000 });
-  await p.click('#account-auth-btn');
+  await clickAccountEntry(p);
   await p.waitForSelector('#auth-modal.visible', { timeout: 5000 });
 }
 

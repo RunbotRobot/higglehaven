@@ -8,7 +8,9 @@ const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewpo
 await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: true });
 await page.waitForSelector('body.shop-ready', { timeout: 20000 });
 await openAccountMenu(page);
-await page.waitForTimeout(800);
+await page.click('#settings-btn');
+await page.waitForSelector('#settings-modal.visible', { timeout: 5000 });
+await page.waitForTimeout(500);
 
 const m = await page.evaluate(() => {
   const b = document.getElementById('account-auth-btn');
@@ -20,8 +22,8 @@ const m = await page.evaluate(() => {
 console.log(JSON.stringify(m));
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
-check(!/log in|sign up/i.test(m.text) && m.text.length > 12, `the leaf carries a long name (${m.text})`);
+check(!/log in|sign up/i.test(m.text) && m.text.length > 12, `the account row carries a long name (${m.text})`);
 check(m.nowrap && m.overflow === 'ellipsis', 'the name is one line, cut with an ellipsis');
-check(m.h < m.iconH + m.lineH * 2 + 24, `the leaf is one word line tall, not wrapped (height ${Math.round(m.h)})`);
-check(m.w <= 80, `the leaf keeps its width (${Math.round(m.w)})`);
+check(m.h < m.lineH * 2 + 24, `the account row is one line tall, not wrapped (height ${Math.round(m.h)})`);
+check(m.w <= 390, `the account row fits the phone (${Math.round(m.w)})`);
 await finish(browser, { pass: pass && errors.length === 0, label: 'Person leaf: a long account name is cut, not wrapped (#3761)', errors });

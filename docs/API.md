@@ -1128,7 +1128,7 @@ for an account with none of this activity.
 
 Also covered by `e2e/auth.test.mjs`: the full real-UI signup → verify-email
 link → logout → login and forgot-password → reset link → reset → old-
-password-rejected loops, driven through `#account-auth-btn`/`#auth-modal`
+password-rejected loops, driven through Settings' `#account-auth-btn` row and `#auth-modal`
 exactly the way a real visitor would. This is also where a real, easy-to-
 miss regression first surfaced: `GET /api/auth/me` originally returned
 `401` for "nobody's logged in," which is called unconditionally on every

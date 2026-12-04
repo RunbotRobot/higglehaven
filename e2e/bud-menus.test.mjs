@@ -21,7 +21,7 @@ const rowIds = () => page.evaluate(() => [...document.querySelectorAll('#bud-row
   .filter((el) => getComputedStyle(el).display !== 'none' && !el.hidden).map((el) => el.id));
 const ringState = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#bud-modes button')]
   .map((b) => [b.dataset.mode, b.getAttribute('aria-expanded')])));
-const ROW = ['account-auth-btn', 'settings-btn', 'bud-petal-row-help'];
+const ROW = ['settings-btn', 'bud-petal-row-help'];
 
 async function openBud() {
   await page.click('#account-menu-toggle');
@@ -45,7 +45,7 @@ check(sellStem.includes('bud-petal-sell-my-products') && sellStem.includes('bud-
 check(!sellStem.includes('friends-btn') && !sellStem.includes('my-purchases-btn'), "Friends and My purchases are Shop's, not Sell's");
 const sellRow = await rowIds();
 console.log('Sell row:', JSON.stringify(sellRow));
-check(ROW.every((id) => sellRow.includes(id)), 'the top row has the account, Settings and Help');
+check(ROW.every((id) => sellRow.includes(id)), 'the top row has Settings and Help (the account is inside Settings, #5021 slice 2)');
 check(!sellRow.includes('notifications-btn') && sellStem.includes('notifications-btn'), 'Notices is a leaf on the stem, not an icon in the row (#5021 leaf c)');
 check(sellRow.every((id) => !sellStem.includes(id)), 'a row member is not also in the stem');
 check((await ringState()).sell === 'true', "Sell's petal shows it is the open one");
@@ -78,7 +78,7 @@ const rowWords = await page.evaluate(() => [...document.querySelectorAll('#bud-r
   title: b.title,
   name: [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(),
 })));
-check(rowWords.length >= 3 && rowWords.every((w) => w.drawn === '0px' && w.name && w.title === w.name), `the row draws no words and keeps each as its title (${JSON.stringify(rowWords)})`);
+check(rowWords.length >= 2 && rowWords.every((w) => w.drawn === '0px' && w.name && w.title === w.name), `the row draws no words and keeps each as its title (${JSON.stringify(rowWords)})`);
 const stemBelowRing = await page.evaluate(() => {
   const ringBottom = Math.max(...[...document.querySelectorAll('#bud-modes button')].map((b) => b.getBoundingClientRect().bottom));
   return [...document.querySelectorAll('#account-menu-panel > button')].filter((b) => b.offsetParent !== null).every((b) => b.getBoundingClientRect().top >= ringBottom - 1);

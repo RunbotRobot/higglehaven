@@ -53,7 +53,6 @@ const BY_ID = {
   'my-purchases-btn': 'bag',
   'my-lands-btn': 'plot',
   'assistant-menu-btn': 'assistant',
-  'account-auth-btn': 'login',
   'add-item-btn': 'cube',
   'undo-btn': 'undo',
   'redo-btn': 'redo',

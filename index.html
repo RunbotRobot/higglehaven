@@ -131,7 +131,6 @@
         <button id="account-menu-toggle" type="button" aria-label="Account menu" aria-expanded="false"><span class="bud-gear" aria-hidden="true">&#9881;&#65039;</span><img class="bud-logo" src="/bud-head.svg" alt="" width="56" height="56" /><img class="bud-pollen" src="/bud-pollen.svg" alt="" width="56" height="56" /><span class="bud-word">Menu</span></button>
         <div id="account-menu-panel" role="group" aria-label="Menu">
           <button id="add-item-btn" type="button" hidden>Add item</button>
-          <button id="account-auth-btn" type="button">Log in / Sign up</button>
           <button id="notifications-btn" type="button">Notices<span id="notifications-badge" hidden>0</span></button>
           <!-- #1661: dm-badge is a second, independent count (unread direct
                messages) sharing this same button, since that's the only
@@ -1030,6 +1029,8 @@
       <div id="settings-modal-content">
         <button id="settings-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
         <h2 id="settings-modal-title">Settings</h2>
+        <!-- #5021 leaf c: the account lives here, the first row of Settings (it was the person picture in the top row of the open flower). -->
+        <div id="settings-account"><button id="account-auth-btn" type="button">Log in / Sign up</button></div>
         <div id="settings-tabs">
           <button class="settings-tab-btn" type="button" data-section="general">General</button>
           <button class="settings-tab-btn" type="button" data-section="shop">Shop</button>

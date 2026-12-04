@@ -563,7 +563,7 @@ async function refreshCurrentUser() {
       const untilFormatted = dateText(currentAuthUser.suspension.gracePeriodEndsAt);
       showNotice({
         title: 'Your account is suspended',
-        message: `Reason: ${currentAuthUser.suspension.reason}. This suspension is in effect ${untilFormatted ? `until ${untilFormatted} ` : ''}unless lifted sooner. To dispute this, contact our customer service team — they handle all suspension disputes and appeals. (You can see this notice again anytime from the Account menu.)`,
+        message: `Reason: ${currentAuthUser.suspension.reason}. This suspension is in effect ${untilFormatted ? `until ${untilFormatted} ` : ''}unless lifted sooner. To dispute this, contact our customer service team — they handle all suspension disputes and appeals. (You can see this notice again anytime from Settings.)`,
       });
     }
   } else {
@@ -685,7 +685,7 @@ authForms.signup.addEventListener('submit', async (event) => {
       // Resend failure shows up here instead, as verificationEmailSent:
       // false, and was previously never checked, silently closing the
       // modal as if the email had gone out.
-      setAuthStatus('Account created, but the verification email failed to send — use "Resend verification email" from your account menu.', 'error');
+      setAuthStatus('Account created, but the verification email failed to send — use "Resend verification email" from Settings.', 'error');
     } else {
       // #1730: same disarm as the login handler above -- the real
       // notifyAuthResult(currentAuthUser) call just below must be what
@@ -994,7 +994,7 @@ authChangeEmailForm.addEventListener('submit', async (event) => {
       setAuthStatus(`Email changed! (dev mode, no email configured) Verify at: ${result.devVerifyUrl}`, 'success');
     } else if (!result.verificationEmailSent) {
       // #1451: same real-Resend-failure gap as the signup handler above.
-      setAuthStatus('Email changed, but the verification email failed to send — use "Resend verification email" from your account menu.', 'error');
+      setAuthStatus('Email changed, but the verification email failed to send — use "Resend verification email" from Settings.', 'error');
     } else {
       setAuthStatus('Email changed! Check your inbox to verify it.', 'success');
     }

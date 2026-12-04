@@ -16,7 +16,7 @@
 // whether the app itself handled it gracefully) — the same reasoning
 // other rejection-path tests already document avoiding elsewhere in this
 // suite.
-import { launchPage, finish, waitForText, clearVerifyModalIfShown, goToMode, showMyProductsAfterEntry } from './helpers.mjs';
+import { launchPage, finish, waitForText, clearVerifyModalIfShown, goToMode, showMyProductsAfterEntry, clickAccountEntry } from './helpers.mjs';
 
 const { browser, page, errors } = await launchPage({ promptAnswer: 'Auth Suite' });
 const email = `auth-suite-${Date.now()}@example.com`;
@@ -62,7 +62,7 @@ async function openAuthModal(page) {
   // click, leaving #account-auth-btn covered by the modal's own overlay --
   // same guard shape as the #account-menu-toggle click just above.
   try {
-    await page.click('#account-auth-btn', { timeout: 5000 });
+    await clickAccountEntry(page, { timeout: 5000 });
   } catch (error) {
     if ((await page.locator('#auth-modal.visible').count()) > 0) return;
     throw error;

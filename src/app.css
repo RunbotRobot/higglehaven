@@ -993,22 +993,6 @@
         word-break: keep-all;
       }
       body[data-bud="on"] #account-menu-panel .bud-pair button { flex: 1; min-width: 44px; padding: var(--space-xs); }
-      /* #3761: the Person leaf's word is the account's name, which can be long: one line, cut with an
-         ellipsis at the leaf's edge, not broken in the middle of a word ("higglehaven1" over "0"). A
-         block rather than a column so the cut can be drawn. */
-      body[data-bud="on"] #account-menu-panel #account-auth-btn,
-      body[data-bud="on"] #bud-row #account-auth-btn {
-        display: block;
-        text-align: center;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        /* #3762: the name keeps a little air on both sides of the leaf, so a long one is cut short of
-           the edge instead of running to it. */
-        padding-inline: var(--space-xs);
-      }
-      body[data-bud="on"] #bud-row #account-auth-btn .bud-icon,
-      body[data-bud="on"] #account-menu-panel #account-auth-btn .bud-icon { margin: 0 auto var(--space-3xs); width: max-content; }
       body[data-bud="on"] #account-menu-panel .bud-icon,
       body[data-bud="on"] #bud-row .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #account-menu-panel .bud-icon svg,
@@ -1075,8 +1059,7 @@
       body[data-bud="on"][data-bud-ring="staged"] #bud-row,
       body[data-bud="on"][data-bud-ring="folding"] #bud-row { display: flex; }
       /* The words keep whole ("Settings" never breaks in two); the account's name is the one that gives way. */
-      body[data-bud="on"] #bud-row button:not(#account-auth-btn) { flex: 0 0 auto; min-width: 44px; padding-inline: 0; overflow-wrap: normal; word-break: keep-all; }
-      body[data-bud="on"] #bud-row #account-auth-btn { flex: 1 1 0; min-width: 0; max-width: 80px; }
+      body[data-bud="on"] #bud-row button { flex: 0 0 auto; min-width: 44px; padding-inline: 0; overflow-wrap: normal; word-break: keep-all; }
       body[data-bud="on"] #bud-row button { position: relative; flex: 1 1 0; min-width: 0; width: auto; height: 60px; min-height: 0; border-radius: var(--radius-leaf); }
       body[data-bud="on"] #bud-row button[hidden] { display: none; }
       /* #4412: the row is one small pill in the upper right: a single background and shadow behind four bare
@@ -1101,8 +1084,7 @@
       }
       body[data-bud-ring="staged"] #bud-row { animation: none; }
       body[data-bud-ring="folding"] #bud-row { animation: bud-row-pill-fold var(--motion-fold) var(--ease-fold) both; }
-      body[data-bud="on"] #bud-row button,
-      body[data-bud="on"] #bud-row #account-auth-btn {
+      body[data-bud="on"] #bud-row button {
         flex: 0 0 auto;
         display: flex;
         align-items: center;
@@ -1120,7 +1102,6 @@
       }
       /* bare icons on the pill: no fill or outline of their own (a separate rule, so it is not a new button look) */
       body[data-bud="on"] #bud-row > [id] { background: none; border: 0; border-radius: var(--radius-round); }
-      body[data-bud="on"] #bud-row #account-auth-btn .bud-icon,
       body[data-bud="on"] #bud-row .bud-icon { margin: 0; }
       body[data-bud="on"] #bud-row .bud-icon svg { width: 22px; height: 22px; }
       /* #4443: the bell's count is a small yellow chip drawn whole inside the pill: the base dot is 10px with
@@ -5457,6 +5438,26 @@
         background: var(--brand-green);
         border-color: transparent;
         color: var(--ink);
+      }
+      /* #5021 leaf c: the account is the first row of Settings: the person's name once there is one, "Log in / Sign up" before. */
+      #settings-account {
+        flex-shrink: 0;
+        display: flex;
+        margin-block: var(--space-sm);
+      }
+      #settings-account #account-auth-btn {
+        min-height: 44px;
+        max-width: 100%;
+        padding: var(--space-xs) var(--space-lg);
+        border-radius: var(--radius-pill);
+        border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
+        background: transparent;
+        color: var(--ink);
+        font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
       }
       #settings-section {
         display: flex;
