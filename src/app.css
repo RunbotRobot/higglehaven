@@ -1119,6 +1119,10 @@
          plus half a petal's width and a margin, less where the head already sits (38px down, 40px across). It is the
          corner's own top and left that move, not a transform: a transformed ancestor would make the row of icons (fixed to
          the screen) fixed to the flower instead. */
+      /* #5021 leaf c: Settings and Help are petals of the ring now (they were icons in a pill at the far corner), and a
+         panel opened from the flower (Friends, z-index 22) reaches across the ring's corner, so while the flower is open
+         it stands above those panels and a person can still reach every petal (the modals that ask a question stay above). */
+      body:has(#account-menu-panel.expanded) #topbar-left { z-index: 24; }
       #topbar-left {
         --bloom-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px + 84px * var(--petal-scale, 1));
         --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.3746 + 20.4px * var(--petal-scale, 1) + 8px - 38px));
