@@ -131,8 +131,9 @@ communitySignBtn.addEventListener('click', async () => {
   updateSelectionUI();
   // #5026 leaf b: Face and Size come last in More, below the fold of a card that scrolls (seen live at 390x844, where a tap by
   // coordinate on the clipped part landed on the world). Marking the item as a sign is the moment a builder wants them, so bring
-  // them into view once; nothing above them moves (#3576).
-  signFaceBtn.scrollIntoView?.({ block: 'nearest' });
+  // them into view once; nothing above them moves (#3576). Centred, not "nearest": the card fades its cut edges (#5023), and a
+  // button scrolled only just into view sits half under the fade (seen live after #5070).
+  signFaceBtn.scrollIntoView?.({ block: 'center' });
   persistLayout();
   await syncUpdate(mesh);
 });
