@@ -817,7 +817,7 @@
         padding: 0 var(--space-2xl);
         border: 0;
         border-radius: var(--radius-pill);
-        /* #4443: the same cream surface and shadow as the top bar's pill (#bud-row), so the word the head wears
+        /* #4443: the same cream surface and shadow as a leaf, so the word the head wears
            is part of the flower and not a stock tooltip. */
         background: linear-gradient(160deg, rgb(var(--pill-rgb) / 0.96), rgb(var(--panel-rgb) / 0.94));
         box-shadow: var(--shadow-petal);
@@ -902,8 +902,7 @@
       }
       #bud-stem .bud-stem-edge { stroke: rgb(var(--panel-rgb) / 0.95); stroke-width: 10px; }
       #bud-stem .bud-stem-core { stroke: var(--brand-green); stroke-width: 6px; }
-      body[data-bud="on"] #account-menu-panel button,
-      body[data-bud="on"] #bud-row button {
+      body[data-bud="on"] #account-menu-panel button {
         min-height: 44px;
         padding: 10px 18px;
         border-radius: var(--radius-petal);
@@ -918,7 +917,6 @@
          shape, which would cut a ring off: they invert instead, #4581, below.) */
       body[data-bud="on"] #account-menu-toggle:focus-visible,
       body[data-bud="on"] #account-menu-panel button:focus-visible,
-      body[data-bud="on"] #bud-row button:focus-visible,
       body[data-bud="on"] .bud-petal:focus-visible {
         outline: 3px solid var(--ink);
         outline-offset: 2px;
@@ -977,8 +975,7 @@
       body[data-bud="on"] #account-menu-panel [data-side="right"]::before { left: -4px; }
       body[data-bud="on"] #account-menu-panel [data-side="left"]::before { right: -4px; }
       body[data-bud="on"] #account-menu-panel > button,
-      body[data-bud="on"] #account-menu-panel .bud-pair button,
-      body[data-bud="on"] #bud-row button {
+      body[data-bud="on"] #account-menu-panel .bud-pair button {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -993,15 +990,12 @@
         word-break: keep-all;
       }
       body[data-bud="on"] #account-menu-panel .bud-pair button { flex: 1; min-width: 44px; padding: var(--space-xs); }
-      body[data-bud="on"] #account-menu-panel .bud-icon,
-      body[data-bud="on"] #bud-row .bud-icon { display: block; line-height: 0; color: var(--ink); }
-      body[data-bud="on"] #account-menu-panel .bud-icon svg,
-      body[data-bud="on"] #bud-row .bud-icon svg { display: block; }
+      body[data-bud="on"] #account-menu-panel .bud-icon { display: block; line-height: 0; color: var(--ink); }
+      body[data-bud="on"] #account-menu-panel .bud-icon svg { display: block; }
       /* A mark (unread notices, a friend request) sits on the leaf's corner. */
       body[data-bud="on"] #account-menu-panel button #notifications-badge,
       body[data-bud="on"] #account-menu-panel button #friends-badge,
-      body[data-bud="on"] #account-menu-panel button #dm-badge,
-      body[data-bud="on"] #bud-row button #notifications-badge {
+      body[data-bud="on"] #account-menu-panel button #dm-badge {
         position: absolute;
         top: var(--space-xs);
         right: var(--space-xs);
@@ -1043,70 +1037,9 @@
       body[data-bud-corner="bottom-right"] #bud-modes { --ring-flip: 1; }
       body[data-bud="on"] #account-menu-panel.expanded ~ #bud-modes,
       body[data-bud="on"][data-bud-ring] #bud-modes { display: block; }
-      /* #4025: the row of icons along the top, to the right of the head: the account, Notices, Settings, Help.
-         The same in every place. It is part of the flower: it opens with the petals (it is drawn whenever
-         the bud is open) and folds with them (while the ring is folding), staying put while the stem draws up. */
-      #bud-row {
-        display: none;
-        position: absolute;
-        top: -2px;
-        left: 148px;
-        width: min(248px, calc(100vw - 166px));
-        gap: var(--space-3xs);
-        justify-content: flex-start;
-      }
-      body[data-bud="on"] #account-menu-panel.expanded ~ #bud-row,
-      body[data-bud="on"][data-bud-ring="staged"] #bud-row,
-      body[data-bud="on"][data-bud-ring="folding"] #bud-row { display: flex; }
-      /* The words keep whole ("Settings" never breaks in two); the account's name is the one that gives way. */
-      body[data-bud="on"] #bud-row button { flex: 0 0 auto; min-width: 44px; padding-inline: 0; overflow-wrap: normal; word-break: keep-all; }
-      body[data-bud="on"] #bud-row button { position: relative; flex: 1 1 0; min-width: 0; width: auto; height: 60px; min-height: 0; border-radius: var(--radius-leaf); }
-      body[data-bud="on"] #bud-row button[hidden] { display: none; }
-      /* #4412: the row is one small pill in the upper right: a single background and shadow behind four bare
-         icons, 44px targets with the icons drawn smaller (budIcons.js), no outline each. The word stays in each
-         button for a screen reader and shows as its title. The pill grows from its own corner and folds back
-         into it as one piece, in step with the petals. */
-      body[data-bud="on"] #bud-row {
-        position: fixed;
-        top: calc(8px + env(safe-area-inset-top, 0px));
-        right: calc(8px + env(safe-area-inset-right, 0px));
-        left: auto;
-        width: auto;
-        max-width: none;
-        align-items: center;
-        gap: 0;
-        border-radius: var(--radius-round);
-        background: linear-gradient(160deg, rgb(var(--pill-rgb) / 0.96), rgb(var(--panel-rgb) / 0.94));
-        box-shadow: var(--shadow-petal);
-        transform-origin: top right;
-        animation: bud-row-pill-grow var(--motion-open-petals) var(--ease-soft) both;
-        z-index: 21;
-      }
-      body[data-bud-ring="staged"] #bud-row { animation: none; }
-      body[data-bud-ring="folding"] #bud-row { animation: bud-row-pill-fold var(--motion-fold) var(--ease-fold) both; }
-      body[data-bud="on"] #bud-row button {
-        flex: 0 0 auto;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 44px;
-        min-width: 44px;
-        max-width: none;
-        height: 44px;
-        min-height: 44px;
-        padding: 0;
-        font-size: 0;
-        overflow: visible;
-        box-shadow: none;
-        animation: none;
-      }
-      /* bare icons on the pill: no fill or outline of their own (a separate rule, so it is not a new button look) */
-      body[data-bud="on"] #bud-row > [id] { background: none; border: 0; border-radius: var(--radius-round); }
-      body[data-bud="on"] #bud-row .bud-icon { margin: 0; }
-      body[data-bud="on"] #bud-row .bud-icon svg { width: 22px; height: 22px; }
-      /* #4443: the bell's count is a small yellow chip drawn whole inside the pill: the base dot is 10px with
+      /* #4443: the bell's count is a small yellow chip drawn whole on its leaf: the base dot is 10px with
          overflow hidden and a zero line height, which cut the digit in half. */
-      body[data-bud="on"] #bud-row span#notifications-badge {
+      body[data-bud="on"] #account-menu-panel span#notifications-badge {
         top: 2px;
         right: 2px;
         width: auto;
@@ -1248,8 +1181,6 @@
       /* The petals grow from the bud's centre: turned out from the base and scaled up. */
       @keyframes bud-grow { from { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } to { opacity: 1; transform: rotate(var(--petal-turn)) translateX(var(--petal-reach, calc(var(--bud-size) / 2))) scale(1); } }
       @keyframes bud-fold { from { opacity: 1; transform: rotate(var(--petal-turn)) translateX(var(--petal-reach, calc(var(--bud-size) / 2))) scale(1); } to { opacity: 0; transform: rotate(calc(var(--petal-turn) - 40deg)) translateX(0) scale(0.2); } }
-      @keyframes bud-row-pill-grow { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: none; } }
-      @keyframes bud-row-pill-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.3); } }
       @keyframes bud-fade { from { opacity: 0; } to { opacity: 1; } }
       @keyframes bud-stem-grow { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
       @media (prefers-reduced-motion: reduce) {
@@ -1258,16 +1189,12 @@
         body[data-bud="on"] .bud-logo,
         body[data-bud="on"] .bud-pollen,
         body[data-bud="on"] #account-menu-panel button,
-        body[data-bud="on"] #bud-row button,
-        #bud-stem path { animation: none; }
+          #bud-stem path { animation: none; }
         body[data-bud="on"] .bud-logo, body[data-bud="on"] .bud-pollen { transition: none; } /* #5021: the head swaps at once */
         body[data-bud="on"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) { animation: bud-fade var(--motion-reduced) linear both; }
         body[data-bud-ring="held"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn),
         body[data-bud-ring="staged"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) { animation: none; }
         body[data-bud-ring="folding"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) { animation: bud-fade var(--motion-reduced) linear reverse both; }
-        body[data-bud="on"] #bud-row { animation: bud-fade var(--motion-reduced) linear both; }
-        body[data-bud-ring="staged"] #bud-row { animation: none; }
-        body[data-bud-ring="folding"] #bud-row { animation: bud-fade var(--motion-reduced) linear reverse both; }
       }
       /* The leaf: a soft sheet by the bud, close control upper right (#3649). */
       .bud-leaf {
@@ -1372,7 +1299,6 @@
          slight dimming under it). Touch is unchanged: the hover rule only applies to a pointer that can hover. */
       body[data-bud="on"] #account-menu-toggle,
       body[data-bud="on"] #account-menu-panel button,
-      body[data-bud="on"] #bud-row button,
       body[data-bud="on"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn),
       body[data-bud="on"] #bud-note,
       .bud-leaf button,
@@ -1580,20 +1506,6 @@
         body[data-bud="on"] #account-menu-panel > button,
         body[data-bud="on"] #account-menu-panel > .bud-pair { margin-bottom: -26px; }
         body[data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 92px) + 110px); }
-      }
-      /* #4891: the flower on a screen 360px wide or less. The row of four icons becomes two by two at the right
-         edge (88px wide, 8 to 96px down), clear of the Shop petal's word, which it covered from x 136 at 320px
-         wide with doubled text; the lándlet plate and compass start below it. */
-      @media (max-width: 360px) {
-        body[data-bud="on"] #bud-row { display: none; }
-        body[data-bud="on"] #account-menu-panel.expanded ~ #bud-row,
-        body[data-bud="on"][data-bud-ring="staged"] #bud-row,
-        body[data-bud="on"][data-bud-ring="folding"] #bud-row {
-          display: grid;
-          grid-template-columns: repeat(2, 44px);
-          border-radius: var(--radius-leaf);
-        }
-        body[data-bud="on"] #bud-head-row { top: calc(-1 * (var(--bud-size) + 8px + 80px) + 8px); }
       }
       body[data-bud="on"] #account-menu-landlet-info::-webkit-scrollbar { display: none; }
       body[data-bud="on"] #account-menu-landlet-info[data-clipped] {

@@ -18,16 +18,19 @@ describe('the bud\'s menus (#4025)', () => {
   it('accepts the row\'s own members, by id or by the id of the button it adopts', () => {
     expect(budMenuProblem(BUD_ROW, { id: 'help', label: '?' })).toBeNull();
     expect(budMenuProblem(BUD_ROW, { id: 'settings', domId: 'settings-btn' })).toBeNull();
-    expect(budMenuProblem(BUD_ROW, { id: 'row', domId: 'assistant-menu-btn' })).toBeNull();
   });
 
-  it('has the account inside Settings and no longer in the row (#5021 leaf c)', () => {
-    expect(budMenuProblem(BUD_ROW, { id: 'row', domId: 'account-auth-btn' })).toMatch(/not a member of the top row/);
+  it('has the account inside Settings, and Notices and the Assistant on every stem, none of them in the row (#5021 leaf c)', () => {
+    for (const domId of ['account-auth-btn', 'assistant-menu-btn']) {
+      expect(budMenuProblem(BUD_ROW, { id: 'row', domId })).toMatch(/not a member of the top row/);
+    }
   });
 
-  it('has Notices on every stem and no longer in the row (#5021 leaf c)', () => {
+  it('has Notices and the Assistant on every stem and no longer in the row (#5021 leaf c)', () => {
     expect(BUD_ALL).toBe('all');
-    expect(budMenuProblem(BUD_ROW, { id: 'row', domId: 'notifications-btn' })).toMatch(/not a member of the top row/);
+    for (const domId of ['notifications-btn', 'assistant-menu-btn', 'account-auth-btn']) {
+      expect(budMenuProblem(BUD_ROW, { id: 'row', domId })).toMatch(/not a member of the top row/);
+    }
   });
 
   it('accepts any tool in a place\'s own menu, and refuses a petal that names another menu', () => {

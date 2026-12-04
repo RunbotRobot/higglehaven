@@ -1,10 +1,11 @@
 // #3760, reshaped by #4025 (part of #3759, the flower): three menus, one per place (Shop, Build, Sell),
 // and one row. The open menu is always the menu of the place a person is in, so it never changes with
 // circumstance (the owner: "all menus always show the same options"). What belongs to no place (the
-// account, Notices, Settings, Help) is the row of icons along the top, the same in every place. A petal
-// belongs to the menu it is registered for; the row's members are fixed here, so putting a place's tool
-// in the row is a deliberate edit of this list and of docs/DESIGN.md ("The bud"), never an accident of
-// registration. Pure, so it is testable without a page.
+// account, Notices, Settings, Help) was the row of icons along the top and, since #5021, is Settings and Help
+// as the ring's fourth and fifth petals (BUD_ROW's members), with Notices and the Assistant on every stem
+// (BUD_ALL). A petal belongs to the menu it is registered for; the ring's members are fixed here, so putting a
+// place's tool among them is a deliberate edit of this list and of docs/DESIGN.md ("The bud"), never an
+// accident of registration. Pure, so it is testable without a page.
 
 export const BUD_MENUS = ['shop', 'build', 'sell'];
 export const BUD_ROW = 'row';
@@ -13,7 +14,7 @@ export const BUD_ROW = 'row';
 export const BUD_ALL = 'all';
 
 export const ROW_IDS = new Set([
-  'assistant-menu-btn', 'settings-btn', 'help',
+  'settings-btn', 'help',
 ]);
 
 // What is wrong with registering `petal` under `menu` (a place, or the row), or null. A tool of a place

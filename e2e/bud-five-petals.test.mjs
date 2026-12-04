@@ -44,7 +44,6 @@ for (const viewport of SIZES) {
   check(open.head.y > headBefore.y || open.head.x > headBefore.x, `${tag}: the flower has moved in while it is open (${JSON.stringify(headBefore)} -> ${JSON.stringify(open.head)})`);
   const named = await page.evaluate(() => [...document.querySelectorAll('#bud-modes button')].map((b) => b.getAttribute('aria-label') || b.textContent.trim()));
   check(named.every((n) => /^(Shop|Build|Sell|Settings|Help)$/.test(n)), `${tag}: every petal is named by its word (${named})`);
-  if (process.env.DEBUG_ROW) console.log('ROW', tag, JSON.stringify(await page.evaluate(() => { const r = document.querySelector('#bud-row'); const b = r.getBoundingClientRect(); const cs = getComputedStyle(r); const am = getComputedStyle(document.querySelector('#account-menu')); return { x: b.x, y: b.y, w: b.width, h: b.height, left: cs.left, top: cs.top, pos: cs.position, tf: cs.transform, amTf: am.transform, op: cs.opacity, parent: r.parentElement.id, off: r.offsetParent && r.offsetParent.id }; })));
   if (STILLS) await page.screenshot({ path: `${STILLS}/flower-open-${tag}.png` });
 
   // Help does what the Help petal of the row does: it opens the Help leaf.
