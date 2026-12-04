@@ -530,7 +530,7 @@ by touching the world. The module is `src/ui/bud.js`:
   ring's extra petals (Settings and Help) are a fixed list, and registering a place's tool among them is refused (an error in
   development and in tests, logged and skipped in the shipped app), so adding one is a
   deliberate edit of that list and of this paragraph, never an accident. The ring's five petals (Shop, Build, Sell,
-  Settings, Help: #5021 leaf b) sit 30 degrees apart (-22, 8, 38, 68 and 98 degrees; 36 apart at larger text); the stem
+  Settings, Help: #5021 leaf b) sit 30 degrees apart (-22, 8, 38, 68 and 98 degrees; 36 apart at larger text; #5074: wider than that and the flower moves a further 28px right, off a 390px screen); each petal's word sits out toward the petal's tip, where the neighbour has parted, on its middle line, the more so the steeper the petal, and grows with the petal, not past it; the stem
   starts below them. Settings and Help are the real buttons, standing in the ring (`adoptRingPetal`), not copies. While the
   flower is open the corner it hangs from moves in (`--bloom-lift-x/y` on `#topbar-left`, its top and left, never a
   transform: a transformed ancestor would pull screen-fixed parts into the flower) so no petal is cut by the screen
