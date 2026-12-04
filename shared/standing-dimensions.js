@@ -24,3 +24,19 @@ export function standingDimensions({ width, depth, height }, rotationX = 0, rota
   if (isQuarterTurn(rotationY)) [w, h] = [h, w];
   return { width: w, depth: d, height: h };
 }
+
+// The ground an instance claims, by the rules the client measures it with (src/world/models.js meshDimensions) and the
+// server's boundary checks use: crop and scale applied, flooring always its template's raw width and depth, and a model stood
+// up by a quarter turn about X or Y read through that turn. One function so the client's stop and the server's refusal
+// cannot disagree about a stood-up item. `template` is { dimensions: {width, depth, height}, metadata }.
+export function instanceFootprintSize(instance, template) {
+  if (!template) return { width: 0, depth: 0 };
+  if (template.metadata?.flooring === true) return { width: template.dimensions.width, depth: template.dimensions.depth };
+  const scale = instance.scale ?? 1;
+  const { width, depth } = standingDimensions({
+    width: (instance.crop?.x ?? template.dimensions.width) * scale,
+    depth: (instance.crop?.y ?? template.dimensions.depth) * scale,
+    height: (instance.crop?.z ?? template.dimensions.height) * scale,
+  }, instance.rotationX, instance.rotationY);
+  return { width, depth };
+}
