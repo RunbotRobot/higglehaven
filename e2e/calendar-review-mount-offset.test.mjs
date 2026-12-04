@@ -133,7 +133,7 @@ await page.evaluate(([x, y]) => {
 // the explicit null reaches the options slot; without it the timeout
 // below silently fell back to Playwright's actual default (30000ms).
 await page.waitForFunction(
-  () => (window.__lastCalendarSpriteDebug?.spriteZs?.length ?? 0) > 0 && (window.__lastReviewSpriteDebug?.spriteZs?.length ?? 0) > 0,
+  () => (window.__lastCalendarSpriteDebug?.panelCount ?? 0) > 0 && (window.__lastReviewSpriteDebug?.spriteZs?.length ?? 0) > 0,
   null,
   { timeout: 30000 },
 );
@@ -159,7 +159,11 @@ function checkFirstSpriteZ(debug, label) {
   return Math.abs(firstSpriteZ - expectedFirstSpriteZ) < 0.001 && Math.abs(firstSpriteZ - buggyFirstSpriteZ) > 0.001;
 }
 
-const calendarOk = checkFirstSpriteZ(calendarDebug, 'calendar event');
+// #5026 leaf e: calendar events are written on a face of the item itself now (as a sign's notes are), so nothing hovers above
+// it: the panel's centre sits within the model's own vertical extent (meshZ is its centre) and carries at least one line.
+const calendarOk = calendarDebug.onSurface === true && calendarDebug.lines > 0 && calendarDebug.panelCount === 1
+  && Math.abs(calendarDebug.panelZ - calendarDebug.meshZ) <= calendarDebug.meshHeight / 2 + 0.001;
+console.log('calendar event panel on the model:', calendarOk);
 const reviewOk = checkFirstSpriteZ(reviewDebug, 'product review');
 
 const pass = calendarOk && reviewOk && errors.length === 0;

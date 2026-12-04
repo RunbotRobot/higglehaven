@@ -7700,9 +7700,10 @@ per-row delete button opens the same `#moderation-category-modal` sign
 posts' own delete button does, collecting the required removal category
 before calling `DELETE .../events/:eventId` with it. In Shop mode, `registerShopCalendar`/
 `rebuildCalendarSprites`/`updateCalendarFade` mirror their sign
-counterparts exactly, down to reusing `makeSignPostSprite` directly (it's
-generic single-line text-sprite rendering with nothing sign-specific in
-its implementation) and the same `SIGN_FADE_NEAR_M`/`SIGN_FADE_FAR_M`/
+counterparts exactly: since #5026 (leaves e and f) a calendar's events are
+written on a face of the item itself, through `makeSignSurface` (the same
+surface a sign's notes use, with the default writing choices), and the old
+floating text is gone; the same `SIGN_FADE_NEAR_M`/`SIGN_FADE_FAR_M`/
 `SIGN_INTERACT_RADIUS_M`/`SIGN_MAX_VISIBLE_POSTS` constants — these are
 generic "how far can you read floating in-world text" thresholds, not
 anything sign-specific, so there was nothing calendar-specific to tune
