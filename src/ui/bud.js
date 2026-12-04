@@ -372,6 +372,9 @@ function layoutStem() {
   const petalScale = Math.round(Math.min(leafScale, 1.35) * 100) / 100;
   document.body.style.setProperty('--petal-scale', String(petalScale));
   document.body.toggleAttribute('data-petal-large', petalScale > 1);
+  // #5074: the petal stops growing at 1.35 (the ring has to fit the screen) but the text may go on, so the word under a petal grows
+  // with the petal, not past it: at doubled text it is 1.35 times the usual size, not twice, and still whole inside its oval.
+  document.body.style.setProperty('--petal-word-scale', String(Math.round((petalScale / Math.max(1, rootPx / 16)) * 1000) / 1000));
   if (host.classList.contains('bud-folding')) return; // #4012: the leaves are folding, so their boxes are not the stem's length
   let index = 0;
   let first = null;

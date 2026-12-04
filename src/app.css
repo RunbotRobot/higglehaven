@@ -1064,22 +1064,22 @@
         /* The petal's pointed base starts at the bud's centre and is pushed out to the bud's edge,
            so the ring follows --bud-size and any shape the bud takes, not a fixed circle. */
         left: calc(var(--bud-size) / 2);
-        top: calc(var(--bud-size) / 2 - 22px * var(--petal-scale, 1));
-        width: calc(84px * var(--petal-scale, 1));
-        height: calc(44px * var(--petal-scale, 1));
+        top: calc(var(--bud-size) / 2 - 26px * var(--petal-scale, 1));
+        width: calc(96px * var(--petal-scale, 1)); /* #5074: 96, not 84: the longest word (Settings) needs the room */
+        height: calc(52px * var(--petal-scale, 1)); /* #5074: 52, not 44: a near-upright petal is only as wide across the page as it is thick */
         /* #4877: at larger text the petal grows with it (set on <body> by src/ui/bud.js) and moves out so the
-           three stay apart; at 100% these are the plain 84 x 44 petal on the bud's edge. */
+           three stay apart; at 100% these are the plain 96 x 52 petal on the bud's edge. */
         --petal-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px);
         padding: 0;
         border: none;
         /* The petal: a point at the bud, widest about two thirds out, a soft tip. The clip also
            decides where a tap lands, so a tap on the empty corner of the box falls through. */
-        clip-path: path('M0 22 C 10 6, 34 0, 58 2 C 74 4, 84 13, 84 22 C 84 31, 74 40, 58 42 C 34 44, 10 38, 0 22 Z');
+        clip-path: path('M0 26 C 10 7, 38 0, 66 2 C 84 4, 96 15, 96 26 C 96 37, 84 48, 66 50 C 38 52, 10 45, 0 26 Z');
         background: linear-gradient(160deg, rgb(var(--pill-rgb) / 0.96), rgb(var(--panel-rgb) / 0.94));
         color: var(--pill-text);
         font: var(--text-md)/1 var(--font-sans);
         text-align: center;
-        transform-origin: 0 calc(22px * var(--petal-scale, 1));
+        transform-origin: 0 calc(26px * var(--petal-scale, 1));
         transform: rotate(var(--petal-turn)) translateX(var(--petal-reach));
         animation: bud-grow var(--motion-open-petals) var(--ease-soft) both; /* a petal travels out from the head, so it takes the plain curve: an overshoot would lift it off the head (#3876) */
       }
@@ -1088,7 +1088,14 @@
       /* The word stays upright however the petal is turned, and sits where the petal is wide. */
       body[data-bud="on"] #bud-modes .mode-nav-label {
         display: block;
-        margin-left: 30px;
+        /* #5074: the word sits where the petal is widest, a little in from the tip. It had been pushed 30px out, so "Settings" ran past the
+           outline at both ends; the box is now centred on x = 54 of the 96px petal, in from the tip but clear of the next petal, which crosses the inner part. */
+        margin-left: 12px;
+        /* A steep petal is only as wide, across the page, as it is thick (52px, so about 55px at 72 degrees), and the word, the lower
+           line of the label, sat 13px off the petal's middle line: "Settings" was cut at both ends. The label slides along the
+           middle line by that much, more the steeper the petal, so the word is centred on it (and the picture rides further up). */
+        --word-lift: calc(13px * var(--petal-scale, 1) * abs(sin(var(--petal-turn))));
+        translate: calc(sin(var(--petal-turn)) * var(--word-lift) * -1) calc(cos(var(--petal-turn)) * var(--word-lift) * -1);
         transform: rotate(calc(var(--petal-turn) * -1));
         pointer-events: none;
         /* #3761: the picture first, its one small word under it. */
@@ -1097,23 +1104,19 @@
         align-items: center;
         gap: 1px;
         font: var(--text-xs)/1 var(--font-sans);
+        font-size: calc(var(--text-xs) * var(--petal-word-scale, 1)); /* #5074: the word grows with the petal, see layoutStem() */
       }
+      body[data-petal-large][data-bud="on"] #bud-modes .mode-nav-label { margin-left: 0; } /* the grown petal is an oval: its word is centred on it */
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
-      /* #5021 leaf b: five petals, thirty degrees apart, Shop first and Help last (the reading order). The head sits in
+      /* #5021 leaf b: five petals, thirty-six degrees apart (#5074: thirty left the near-upright Settings and Help petals touching, with no room for their words), Shop first and Help last (the reading order). The head sits in
          the corner, so the whole flower moves in while it is open (--bloom-lift-x/y, below) until no petal is cut by the
          screen edge: a petal drawn down over the stem is the flower's own, the stem goes on behind it. */
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -22; }
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 8; animation-delay: 0.03s; }
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 38; animation-delay: 0.06s; }
-      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 68; animation-delay: 0.09s; }
-      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 98; animation-delay: 0.12s; }
-      /* Grown petals are wider and further out, so the ring opens a little more: thirty-six degrees apart. */
-      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -36; }
-      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 0; }
-      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 36; }
-      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 72; }
-      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 108; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -36; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 0; animation-delay: 0.03s; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 36; animation-delay: 0.06s; }
+      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 72; animation-delay: 0.09s; }
+      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 108; animation-delay: 0.12s; }
       /* The flower moves in while it is open and eases back as soon as it starts to fold (a leaf that opens from a petal must not find the head still lowered over it). The distance is what the outermost petals
          need: the first petal's rise above the head's centre (sin of its angle) and the last petal's reach to its left,
          plus half a petal's width and a margin, less where the head already sits (38px down, 40px across). It is the
@@ -1124,13 +1127,9 @@
          it stands above those panels and a person can still reach every petal (the modals that ask a question stay above). */
       body:has(#account-menu-panel.expanded) #topbar-left { z-index: 24; }
       #topbar-left {
-        --bloom-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px + 84px * var(--petal-scale, 1));
-        --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.3746 + 20.4px * var(--petal-scale, 1) + 8px - 38px));
-        --bloom-lift-x: max(0px, calc(var(--bloom-reach) * 0.1392 + 21.8px * var(--petal-scale, 1) + 8px - 40px));
-      }
-      body[data-petal-large] #topbar-left {
-        --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.5878 + 17.8px * var(--petal-scale, 1) + 8px - 38px));
-        --bloom-lift-x: max(0px, calc(var(--bloom-reach) * 0.3090 + 20.9px * var(--petal-scale, 1) + 8px - 40px));
+        --bloom-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px + 96px * var(--petal-scale, 1));
+        --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.5878 + 21px * var(--petal-scale, 1) + 8px - 38px));
+        --bloom-lift-x: max(0px, calc(var(--bloom-reach) * 0.3090 + 24.7px * var(--petal-scale, 1) + 8px - 40px));
       }
       body[data-bud="on"] #topbar-left { transition: top var(--motion-open-petals) var(--ease-soft), left var(--motion-open-petals) var(--ease-soft); }
       body[data-bud="on"] #topbar-left:has(#account-menu-panel.expanded),
