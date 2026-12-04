@@ -3599,6 +3599,17 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     }
   }
 
+  // #5086: a sale keeps the buyer's username as a snapshot (purchases.buyer_label), and the cascade frees that username for
+  // anyone to register, so a seller's order rows would name a handle with no account behind it. The label is rewritten to the
+  // same placeholder the users row gets (never NULL: worker/lib/commission-caps.js counts a counterparty as
+  // COALESCE(buyer_builder_id, buyer_label), so two orders from one deleted buyer must still read as one). Keyed on the
+  // account (buyer_user_id, which the users row keeps), not on the label, so it can only touch this person's orders. Gated
+  // like the statements around it, so a blocked deletion leaves the orders exactly as they were.
+  statements.push(db.prepare(`
+    UPDATE purchases SET buyer_label = ?
+    WHERE buyer_user_id = ? AND buyer_label IS NOT NULL AND ${builderOkClause} AND ${sellerOkClause}
+  `).bind(deletedUsername, userId, ...guardBinds));
+
   const usersUpdateIndex = statements.length;
   statements.push(
     db.prepare(`
