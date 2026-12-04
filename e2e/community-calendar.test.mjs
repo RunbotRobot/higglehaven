@@ -2,8 +2,8 @@
 // identical pattern [as community signs], builder-authored") — structurally
 // a near-twin of community signs (e2e/community-signs.test.mjs), but unlike
 // signs' anonymous shopper-authored posts, only the hosting landlet's own
-// builder may post an event (rendered in-world as fading floating text in
-// Shop mode, via the same updateCalendarFade/makeSignPostSprite machinery
+// builder may post an event (rendered in-world, since #5026, written on a face of the calendar item in
+// Shop mode, via the same sign surface (src/shop/signSurface.js) and updateCalendarFade fade
 // signs use — not covered here for the same reason: real camera movement
 // and native browser dialogs are exercised manually instead, documented in
 // docs/API.md). This test covers the pieces that ARE reliably automatable:

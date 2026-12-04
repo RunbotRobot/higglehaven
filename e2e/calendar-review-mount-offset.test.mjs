@@ -133,7 +133,7 @@ await page.evaluate(([x, y]) => {
 // the explicit null reaches the options slot; without it the timeout
 // below silently fell back to Playwright's actual default (30000ms).
 await page.waitForFunction(
-  () => (window.__lastCalendarSpriteDebug?.spriteZs?.length ?? 0) > 0 && (window.__lastReviewSpriteDebug?.spriteZs?.length ?? 0) > 0,
+  () => (window.__lastCalendarSpriteDebug?.panelCount ?? 0) > 0 && (window.__lastReviewSpriteDebug?.spriteZs?.length ?? 0) > 0,
   null,
   { timeout: 30000 },
 );
@@ -159,12 +159,15 @@ function checkFirstSpriteZ(debug, label) {
   return Math.abs(firstSpriteZ - expectedFirstSpriteZ) < 0.001 && Math.abs(firstSpriteZ - buggyFirstSpriteZ) > 0.001;
 }
 
-const calendarOk = checkFirstSpriteZ(calendarDebug, 'calendar event');
+// #5026 leaves e and f: the calendar's events are written on a face of its own box, so the panel's centre sits within the
+// model's own vertical extent and carries at least one line (the review sprites still float above the top surface).
+const calendarOk = calendarDebug.onSurface === true && calendarDebug.lines > 0 && calendarDebug.panelCount === 1
+  && Math.abs(calendarDebug.panelZ - calendarDebug.meshZ) <= calendarDebug.meshHeight / 2 + 0.001;
 const reviewOk = checkFirstSpriteZ(reviewDebug, 'product review');
 
 const pass = calendarOk && reviewOk && errors.length === 0;
 await finish(browser, {
   pass,
-  label: '#1642: calendar-event and product-review sprites sit just above the model\'s real top surface, not hovering a full extra half-height above it',
+  label: '#5026/#1642: a calendar\'s events are written on a face of the model itself, and product-review sprites sit just above its real top surface',
   errors,
 });

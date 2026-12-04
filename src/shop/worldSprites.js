@@ -264,32 +264,31 @@ export function registerShopCalendar(mesh, entry) {
 }
 
 export function disposeCalendarSprites(calendar) {
-  for (const sprite of calendar.sprites) {
-    calendar.group.remove(sprite);
-    sprite.material.map?.dispose();
-    sprite.material.dispose();
+  for (const surface of calendar.sprites) {
+    calendar.group.remove(surface);
+    surface.material.map?.dispose();
+    surface.material.dispose();
+    surface.geometry?.dispose?.();
   }
   calendar.sprites = [];
 }
 
+// #5026 leaves e and f: a community calendar's events are written on a face of the item itself, the same surface a sign's
+// notes use (src/shop/signSurface.js), in place of the floating text that stood above it. `calendar.sprites` keeps its name
+// and holds the one panel (or nothing), so updateCalendarFade and the disposal on unload still reach it. A calendar with no
+// events draws nothing in Shop.
 export function rebuildCalendarSprites(calendar) {
   disposeCalendarSprites(calendar);
-  const baseHeight = meshDimensions(calendar.mesh).height;
-  const recent = calendar.events.slice(-SIGN_MAX_VISIBLE_POSTS);
-  recent.forEach((event, i) => {
-    const sprite = makeSignPostSprite(`${event.authorLabel}: ${event.text}`);
-    // #1642: calendar.mesh.position.z is the mesh's own vertical *center*
-    // (createMeshForInstance's ground-rest convention) — see
-    // rebuildSignSprites' own comment just above (#1594) for the full
-    // reasoning this sibling function was missing.
-    sprite.position.set(calendar.mesh.position.x, calendar.mesh.position.y, calendar.mesh.position.z + baseHeight / 2 + 0.4 + i * 0.5);
-    sprite.material.opacity = 0;
-    calendar.group.add(sprite);
-    calendar.sprites.push(sprite);
-  });
-  // #1642: same e2e-verification hook as rebuildSignSprites' own
-  // window.__lastSignSpriteDebug (#1594).
-  window.__lastCalendarSpriteDebug = { meshZ: calendar.mesh.position.z, meshHeight: baseHeight, spriteZs: calendar.sprites.map((s) => s.position.z) };
+  const surface = makeSignSurface(calendar.mesh, calendar.events.map((event) => `${event.authorLabel}: ${event.text}`));
+  if (surface) {
+    calendar.group.add(surface.panel);
+    calendar.sprites.push(surface.panel);
+  }
+  // #1642, reworked for #5026: e2e-only hook, what was drawn and where, so a test can confirm the panel stands on a face of
+  // the calendar's own box without reading pixels.
+  window.__lastCalendarSpriteDebug = surface
+    ? { onSurface: true, lines: surface.lines, panelCount: calendar.sprites.length, meshZ: calendar.mesh.position.z, meshHeight: meshDimensions(calendar.mesh).height, panelZ: surface.panel.matrix.elements[14] }
+    : { onSurface: false, lines: 0, panelCount: 0 };
 }
 
 const scratchSignWorldPos = new THREE.Vector3();
