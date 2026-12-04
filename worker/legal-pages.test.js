@@ -50,6 +50,12 @@ describe('the Privacy page says what the code does', () => {
   it('names the retention terms the code uses', () => {
     expect(ADDRESS_KEPT_AFTER_SHIPPING_DAYS).toBe(180);
     expect(privacyHtml).toContain('180 days after the order ships');
+    // #4983: deleting an account does NOT clear the address copy on an order that is not refunded (account-deletion.test.js pins the
+    // code: refunded clears, shipped and still-to-ship keep it until the sweep's term). The page must not say otherwise.
+    expect(privacyHtml).toContain('Deleting your account does not remove it from an order that has not been refunded');
+    expect(privacyHtml).not.toMatch(/not at all once the order is refunded or your account is deleted/);
+    expect(privacyHtml).toContain('Your saved addresses are deleted with the account');
+    expect(privacyHtml).toContain('A bug report you sent keeps only what you wrote in it'); // #4266: cascadeDeleteAccount detaches the report and deletes its screenshot
     expect(THREAD_KEPT_MS).toBe(30 * 24 * 60 * 60 * 1000);
     expect(privacyHtml).toContain('30 days after its last message');
     expect(NCMEC_EVIDENCE_RETENTION_MS).toBe(365 * 24 * 60 * 60 * 1000);
