@@ -9,7 +9,7 @@ await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: true });
 await page.waitForSelector('body[data-bud="on"]', { timeout: 30000 });
 
 await openAccountMenu(page);
-await page.locator('#bud-row button:visible', { hasText: /^Help$/ }).first().click();
+await page.locator('#bud-petal-row-help:visible').first().click();
 await page.waitForSelector('#bud-leaf-help', { timeout: 5000 });
 const flowerFoldedWithLeaf = await page.evaluate(() => !document.getElementById('account-menu-panel').classList.contains('expanded'));
 

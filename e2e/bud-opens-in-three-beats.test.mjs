@@ -13,11 +13,11 @@ await page.waitForTimeout(1500);
 
 // The timing of every animation the opening starts, in ms from the press (delay included).
 const timings = async () => page.evaluate(() => document.getAnimations()
-  .filter((a) => /bud-grow|bud-unfold|bud-stem-grow|bud-row-pill-grow/.test(a.animationName || ''))
+  .filter((a) => /bud-grow|bud-unfold|bud-stem-grow/.test(a.animationName || ''))
   .map((a) => {
     const t = a.effect.getComputedTiming();
     const el = a.effect.target;
-    const kind = el.closest?.('#bud-stem') ? 'stem' : el.closest?.('#bud-modes') ? 'petal' : el.closest?.('#bud-row') ? 'row' : el.closest?.('#account-menu-panel') ? 'leaf' : 'other';
+    const kind = el.closest?.('#bud-stem') ? 'stem' : el.closest?.('#bud-modes') ? 'petal' : el.closest?.('#account-menu-panel') ? 'leaf' : 'other';
     return { kind, start: t.delay, end: t.endTime };
   }));
 
@@ -25,16 +25,13 @@ await page.click('#account-menu-toggle');
 await page.waitForSelector('#account-menu-panel.expanded');
 const list = await timings();
 const by = (k) => list.filter((e) => e.kind === k);
-console.log('beats:', JSON.stringify(Object.fromEntries(['petal', 'row', 'stem', 'leaf'].map((k) => [k, [Math.min(...by(k).map((e) => e.start)), Math.max(...by(k).map((e) => e.end))]]))));
-check(by('petal').length === 5 && by('row').length === 1 && by('stem').length >= 1 && by('leaf').length >= 3, `petals, row, stem and leaves all grow (${list.map((e) => e.kind).join()})`);
+console.log('beats:', JSON.stringify(Object.fromEntries(['petal', 'stem', 'leaf'].map((k) => [k, [Math.min(...by(k).map((e) => e.start)), Math.max(...by(k).map((e) => e.end))]]))));
+check(by('petal').length === 5 && by('stem').length >= 1 && by('leaf').length >= 3, `petals, stem and leaves all grow (${list.map((e) => e.kind).join()})`);
 const firstStart = (k) => Math.min(...by(k).map((e) => e.start));
 const lastEnd = (k) => Math.max(...by(k).map((e) => e.end));
-check(firstStart('petal') <= 1 && firstStart('row') <= 1, 'the petals and the top row start at once');
+check(firstStart('petal') <= 1, 'the petals start at once');
 check(firstStart('stem') > firstStart('petal') && firstStart('stem') < lastEnd('petal'), 'the stem starts after the petals begin and before they are done (the beats overlap)');
 check(firstStart('leaf') > firstStart('stem') && firstStart('leaf') < lastEnd('stem'), 'the leaves start after the stem begins and before it is done');
-// #4412: the row is one pill that grows from its own corner as a single piece (one animation, on the pill), not
-// four separate chips.
-check(await page.evaluate(() => document.getAnimations().filter((a) => a.animationName === 'bud-row-pill-grow' && a.effect.target.id === 'bud-row').length === 1), 'the row grows as one pill');
 const starts = by('leaf').map((e) => e.start).sort((a, b) => a - b);
 check(starts.every((s, i) => i === 0 || s > starts[i - 1]), 'the leaves unfurl one after another, top to bottom');
 const total = Math.max(...list.map((e) => e.end));

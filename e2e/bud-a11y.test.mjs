@@ -43,13 +43,12 @@ for (const mode of ['shop', 'build', 'sell']) {
 
   // The tree: the help leaf is Help, the modes are a group with the current one marked, no compass.
   const menuTree = await page.locator('#account-menu-panel').ariaSnapshot();
-  const rowTree = await page.locator('#bud-row').ariaSnapshot();
   const ringTree = await page.locator('#bud-modes').ariaSnapshot();
-  check(/button "Help"/.test(rowTree), `${mode}: the "?" leaf is named Help (got ${JSON.stringify(rowTree)})`);
+  check(/button "Help"/.test(ringTree), `${mode}: the Help petal is named Help (got ${JSON.stringify(ringTree)})`); // #5021 leaf c: Help is a ring petal
   check(!/\bN E S W\b|compass/i.test(menuTree), `${mode}: the compass is not read out`);
   check(new RegExp(`button "${mode[0].toUpperCase()}${mode.slice(1)}"(?: \\[expanded\\])? \\[pressed\\]`).test(ringTree), `${mode}: the current mode's petal is announced as current (got ${JSON.stringify(ringTree)})`);
   check(/group "Places"/.test(ringTree), `${mode}: the places are a named group`);
-  check(/group "Account and help"/.test(await page.locator('#account-menu').ariaSnapshot()), `${mode}: the top row is a named group`); // #4025
+  check((await page.locator('#bud-row').count()) === 0, `${mode}: there is no top row any more`); // #5021 leaf c
 
   // Sizes: no text under 12px; every control to tap is at least 44px in both directions.
   const small = await smallText();

@@ -123,6 +123,6 @@ export function openHelpLeaf() {
 
 // The petal is registered here (a module that imports the bud cannot be imported by it).
 if (typeof document !== 'undefined') {
-  // #4025: "?" is a member of the top row, registered once, the same in every mode.
+  // #4025, #5021: Help is one of the ring's extra petals, registered once, the same in every mode.
   addBudPetals('row', [{ id: 'help', label: 'Help', run: openHelpLeaf }]);
 }
