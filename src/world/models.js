@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { standingDimensions } from '../../shared/standing-dimensions.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { cropGeometryFromEnd } from '../meshCrop.js';
@@ -421,11 +422,13 @@ export function meshDimensions(mesh) {
   if (isFlooringTemplate(template)) {
     return { width: template.dimensions.width, depth: template.dimensions.depth, height: FLOORING_THICKNESS_M };
   }
-  return {
+  // #5027: a model stood up by a quarter turn about X or Y takes the ground
+  // (and the height) it has standing, read from the instance's own rotation.
+  return standingDimensions({
     width: (crop?.x ?? template.dimensions.width) * scale,
     depth: (crop?.y ?? template.dimensions.depth) * scale,
     height: (crop?.z ?? template.dimensions.height) * scale,
-  };
+  }, mesh.rotation?.x, mesh.rotation?.y);
 }
 
 // #3412 / #3416 (Model tiers): a placed item is always its own model, in one of
