@@ -317,6 +317,7 @@ import {
   rebuildSignSprites, rebuildCalendarSprites,
   findTappedShopProductFromHit,
 } from './shop/worldSprites.js';
+import { otherNotesForCard } from './shop/signSurfaceLayout.js';
 // #2628 (leaf of #2563/#2504/#2500, depends on #2627 above): Shop mode's
 // product-preview modal, checkout/Stripe flow, confetti, and buy/review-
 // button click handlers now live in src/shop/productCheckout.js -- see
@@ -1903,10 +1904,7 @@ shopSignHintEl.addEventListener('click', async () => {
       deleteTitle: 'Delete your note?',
       deleteMessage: 'Your note will be removed from this sign.',
       returnFocusEl: shopSignHintEl,
-      others: sign.posts
-        .filter((post) => post.userId && post.userId !== currentAuthUser?.userId)
-        .slice(-5)
-        .map((post) => ({ postId: post.postId, label: post.authorLabel, text: post.text })),
+      others: otherNotesForCard(sign.posts, currentAuthUser?.userId), // #5026 leaf d: every note, newest first
       onReport: (other, reason) => reportSignPost(sign.instanceId, other.postId, reason),
       onSubmit: async ({ text }) => {
         if (!myPost) {
@@ -1966,7 +1964,6 @@ shopCalendarHintEl.addEventListener('click', async () => {
         reportNoun: 'event',
         others: calendar.events
           .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
-          .slice(-5)
           .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
         onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
       });
@@ -2000,7 +1997,6 @@ shopCalendarHintEl.addEventListener('click', async () => {
       reportNoun: 'event',
       others: calendar.events
         .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
-        .slice(-5)
         .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
       onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
       onSubmit: async ({ text, scheduledAt }) => {

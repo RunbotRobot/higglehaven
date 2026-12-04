@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chooseSignFace, writingArea, wrapText, flowNotes, signSizeFactor } from './signSurfaceLayout.js';
+import { chooseSignFace, writingArea, wrapText, flowNotes, signSizeFactor, otherNotesForCard } from './signSurfaceLayout.js';
 
 const box = (x, y, z) => ({ min: { x: -x / 2, y: -y / 2, z: -z / 2 }, max: { x: x / 2, y: y / 2, z: z / 2 } });
 const measure = (s) => s.length; // one unit per character
@@ -76,5 +76,22 @@ describe('a builder-chosen face and size (#5026 leaf b)', () => {
     expect(signSizeFactor('medium')).toBe(1);
     expect(signSizeFactor('large')).toBeGreaterThan(1);
     expect(signSizeFactor(undefined)).toBe(1);
+  });
+});
+
+describe('otherNotesForCard (#5026 leaf d)', () => {
+  const post = (n, userId) => ({ postId: `p${n}`, userId, authorLabel: `A${n}`, text: `note ${n}` });
+  it('lists every note by other people, newest first, with no cap, and leaves out the viewer\'s own', () => {
+    const posts = Array.from({ length: 12 }, (_, i) => post(i + 1, i === 3 ? 'me' : `u${i + 1}`));
+    const list = otherNotesForCard(posts, 'me');
+    expect(list).toHaveLength(11);
+    expect(list[0]).toEqual({ postId: 'p12', label: 'A12', text: 'note 12' });
+    expect(list[list.length - 1].postId).toBe('p1');
+    expect(list.some((entry) => entry.postId === 'p4')).toBe(false);
+  });
+  it('does not reorder the sign\'s own list', () => {
+    const posts = [post(1, 'a'), post(2, 'b')];
+    otherNotesForCard(posts, 'me');
+    expect(posts.map((p) => p.postId)).toEqual(['p1', 'p2']);
   });
 });

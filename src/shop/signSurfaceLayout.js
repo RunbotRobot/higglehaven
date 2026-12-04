@@ -97,3 +97,13 @@ function ellipsize(text, maxWidth, measure) {
   while (out.length > 1 && measure(`${out}…`) > maxWidth) out = out.slice(0, -1);
   return `${out}…`;
 }
+
+// #5026 leaf d: the card a shopper opens by tapping a sign lists every note, in the order the surface draws them (newest
+// first), not only the last five: the surface shows as many as fit and the card is where the rest, and a screen reader,
+// get them. The viewer's own note is not listed here; it is the text they edit above the list. `posts` is oldest first.
+export function otherNotesForCard(posts, viewerUserId) {
+  return posts
+    .filter((post) => post.userId && post.userId !== viewerUserId)
+    .reverse()
+    .map((post) => ({ postId: post.postId, label: post.authorLabel, text: post.text }));
+}
