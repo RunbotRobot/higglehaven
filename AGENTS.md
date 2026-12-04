@@ -1016,6 +1016,30 @@ most likely to come up again.
     reason on the card or issue, and higglehaven1 carries it into the
     list. The older owner-gated cards go in one at a time, not as a
     batch.
+  - **higglehaven1 keeps the whole list in priority order through the
+    day, the owner's own tasks included (owner, 2026-12-04).** The rules
+    above had been read as "place my own tasks, and otherwise leave the
+    owner's order alone except at the nightly re-sort". The owner: "It
+    seems like you've set a rule for yourself to avoid reprioritizing my
+    todo list tasks except when I type a "..." or when new calendar
+    tasks are pulled in. I'd like you to take an active role in managing
+    the priority order throughout the day based on shifting priorities.
+    That will free me up to blindly execute the first task on the list
+    every time without having to worry about something lower that I'm
+    not thinking of." So at every check-in, and whenever the owner
+    writes, higglehaven1 puts the whole list in the order it would do
+    the tasks in: what is due today, then anything with a deadline,
+    money, health or compliance at stake, then quick things that unblock
+    other things, then the rest. A task that cannot be done yet goes to
+    the calendar with a "Claude:" line saying why; a task that looks
+    finished gets a "Claude:" line saying so and moves up to be cleared.
+    Still never: completing, deleting or rewording anything of the
+    owner's. A task the owner moved themselves stays where they put it.
+    The principle: a list a person can work from the top without
+    thinking is worth more than one that preserves the order things were
+    written in; whoever sees all of it keeps it in order, and says what
+    they could not know (a date or condition written under a task is
+    what lets it be placed well).
 
 - **Higgles are earned one way: by building landlets. Nothing else
   pays them.** (2026-11-10.) An idea that users would be paid higgles
@@ -1876,7 +1900,9 @@ most likely to come up again.
 - **The business is Runbot LLC.** (2026-12-02.) A Washington limited
   liability company, effective 2026-12-01, with higglehaven as its trade
   name; it has its federal number, and the state business license was
-  applied for on 2026-12-02 (approval pending). Its bank is to be Mercury,
+  applied for on 2026-12-02; the city of SeaTac approved its part on
+  2026-12-04, with the owner's SeaTac address as the business location.
+  Its bank is to be Mercury,
   one account for every division. Legal pages, receipts and tax forms name the company,
   never the owner as a person. The owner never types the federal number to a
   session, and no session asks for it.
