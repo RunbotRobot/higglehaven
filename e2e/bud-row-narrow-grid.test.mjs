@@ -27,5 +27,5 @@ await page.setViewportSize({ width: 420, height: 860 });
 await page.waitForTimeout(1200);
 const wide = await page.evaluate(() => { const r = document.getElementById('bud-row').getBoundingClientRect(); return { w: r.width, h: r.height }; });
 console.log({ plain, large, wide });
-const pass = [plain, large].every((m) => m.columns === 2 && m.rowLeft >= m.shopRight && m.rowRight <= m.viewport) && wide.w > wide.h * 2;
+const pass = [plain, large].every((m) => m.columns === 2 && m.rowLeft >= m.shopRight && m.rowRight <= m.viewport) && wide.w > wide.h * 1.5; // #5021: the row holds two icons now (Settings, Help), so one row is twice as wide as tall, not four times
 await finish(session.browser, { pass, label: '#4891: at 360 px and under the icon row is two by two and clear of the Shop word; wider it stays one row', errors: [] });
