@@ -1026,9 +1026,8 @@ most likely to come up again.
     the priority order throughout the day based on shifting priorities.
     That will free me up to blindly execute the first task on the list
     every time without having to worry about something lower that I'm
-    not thinking of." So at every check-in, and whenever the owner
-    writes, higglehaven1 puts the whole list in the order it would do
-    the tasks in: what is due today, then anything with a deadline,
+    not thinking of." So at every check-in higglehaven1 puts the whole
+    list in the order it would do the tasks in: what is due today, then anything with a deadline,
     money, health or compliance at stake, then quick things that unblock
     other things, then the rest. A task that cannot be done yet goes to
     the calendar with a "Claude:" line saying why; a task that looks
@@ -1040,6 +1039,19 @@ most likely to come up again.
     written in; whoever sees all of it keeps it in order, and says what
     they could not know (a date or condition written under a task is
     what lets it be placed well).
+  - **In chat, the answer comes first and fast; the list work waits
+    for the check-in (owner, 2026-12-05).** Hours after the entry above,
+    with higglehaven1 reading and re-ordering the list on every chat
+    message, the owner: "When I talk to you directly in chat, you don't
+    need to do the todo list overhead. I'd rather you be able to respond
+    to me quickly so we can have an efficient conversation." So a
+    message typed in chat gets its answer straight away, from what is
+    already known; reading the list, re-ordering it, saving state and
+    recording decisions here all wait for the next scheduled check-in,
+    which then carries anything from the conversation into the list.
+    The principle: a person who is present wants the answer, and the
+    bookkeeping that serves them when they are away must not make them
+    wait when they are here.
 
 - **Higgles are earned one way: by building landlets. Nothing else
   pays them.** (2026-11-10.) An idea that users would be paid higgles
@@ -1900,10 +1912,17 @@ most likely to come up again.
 - **The business is Runbot LLC.** (2026-12-02.) A Washington limited
   liability company, effective 2026-12-01, with higglehaven as its trade
   name; it has its federal number, and the state business license was
-  applied for on 2026-12-02; the city of SeaTac approved its part on
-  2026-12-04, with the owner's SeaTac address as the business location.
-  Its bank is to be Mercury,
-  one account for every division. Legal pages, receipts and tax forms name the company,
+  issued on 2026-12-04 (tax registration active, the SeaTac home
+  occupation endorsement active, HIGGLEHAVEN as its registered trade name,
+  the owner's SeaTac address as the business location; it expires
+  2027-12-31). The state made it a quarterly excise tax filer: a return is
+  due every quarter even with nothing to report, the first by 2027-02-01;
+  those filings are the owner's and sit in their calendar. Collecting
+  Washington sales tax on sales to Washington buyers is not built yet
+  (#1402) and has to be decided and built before real sales. Its bank is
+  to be Mercury (the owner applied on 2026-12-04; approval pending),
+  one account for every division. A public About page at `/about` says who
+  runs higglehaven (#5091); it names the company and prints no address. Legal pages, receipts and tax forms name the company,
   never the owner as a person. The owner never types the federal number to a
   session, and no session asks for it.
 
@@ -2191,7 +2210,8 @@ when both come back empty.
 allowance for the whole week, the week is running over, and ten sessions are resting
 (owner, 2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27%
 after 24 hours, 39% after 43 hours, 56% after 65 hours, 71% after 100 hours, where an even
-pace is 60%. With seven sessions on four-hourly check-ins the fleet used 15 points in 35
+pace is 60% (and 75% after 113 hours, 4 points in the 12 hours after the slow-down below, which
+lands near 92%). With seven sessions on four-hourly check-ins the fleet used 15 points in 35
 hours, which is exactly the speed that lands on 100% at the reset with nothing to spare. So
 it slows once more, to leave a margin of about ten points. Until higglehaven1 replaces this
 paragraph:
