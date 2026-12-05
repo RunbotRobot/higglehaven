@@ -7,6 +7,8 @@ const CASES = [
   { width: 390, height: 844, text: '' },
   { width: 320, height: 568, text: '' },
   { width: 390, height: 844, text: '200%' },
+  { width: 844, height: 390, text: '' }, // #5079: a phone on its side, where the ring keeps the smaller petals
+  { width: 740, height: 360, text: '' },
 ];
 const STILLS = process.env.STILLS_DIR || '';
 let pass = true;
@@ -15,7 +17,7 @@ const allErrors = [];
 let n = 0;
 for (const c of CASES) {
   n += 1;
-  const LABEL = `BudWordsFit${'ABC'[n - 1]}`; // a new account for each case
+  const LABEL = `BudWordsFit${'ABCDE'[n - 1]}`; // a new account for each case
   const session = await launchPage({ promptAnswer: LABEL, viewport: { width: c.width, height: c.height } });
   const { errors, page } = session;
   await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: true });

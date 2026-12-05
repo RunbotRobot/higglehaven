@@ -1143,18 +1143,20 @@
       }
       /* #5074: a phone on its side (390px or less tall) has no vertical room for the wider ring: the flower moves down to keep its
          first petal on screen and the stem below it ran off the bottom. There the petals are the earlier, smaller 84 x 44 ones at
-         thirty degrees (their words are as they were, and the long one may touch its neighbour: filed as a follow-up). */
+         thirty degrees (#5079: 52 thick like the full ones, with a smaller word, so Settings stays whole). */
       @media (max-height: 520px) {
         body[data-bud="on"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) {
-          top: calc(var(--bud-size) / 2 - 22px * var(--petal-scale, 1));
+          top: calc(var(--bud-size) / 2 - 26px * var(--petal-scale, 1));
           width: calc(84px * var(--petal-scale, 1));
-          height: calc(44px * var(--petal-scale, 1));
-          clip-path: path('M0 22 C 10 6, 34 0, 58 2 C 74 4, 84 13, 84 22 C 84 31, 74 40, 58 42 C 34 44, 10 38, 0 22 Z');
-          transform-origin: 0 calc(22px * var(--petal-scale, 1));
+          height: calc(52px * var(--petal-scale, 1)); /* #5079: 52 thick like the full-size petal, so a steep one is wide enough across the page for Settings */
+          clip-path: path('M0 26 C 10 8, 34 0, 58 2 C 74 4, 84 15, 84 26 C 84 37, 74 48, 58 50 C 34 52, 10 44, 0 26 Z');
+          transform-origin: 0 calc(26px * var(--petal-scale, 1));
         }
         body[data-petal-large][data-bud="on"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) { clip-path: ellipse(50% 50% at 50% 50%); }
-        body[data-bud="on"] #bud-modes .mode-nav-label { margin-left: 30px; translate: none; }
+        body[data-bud="on"] #bud-modes .mode-nav-label { margin-left: 34px; } /* #5079: centred on the 84px petal, and the word-lift of the full-size petal applies */
         body[data-petal-large][data-bud="on"] #bud-modes .mode-nav-label { margin-left: 0; }
+        /* #5079: the steep Settings petal is only about as wide across the page as it is thick, so its word is a little smaller here. */
+        body[data-bud="on"]:not([data-petal-large]) #bud-modes .mode-nav-label { font-size: calc(var(--text-xs) * var(--petal-word-scale, 1) * 0.86); }
         body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -22; }
         body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 8; }
         body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 38; }

@@ -4,7 +4,7 @@
 // overlaps), and the sign/compass keep their place. Upright (390x844) the stem keeps its old start.
 import { launchPage, chooseIdentity, goToMode, openAccountMenu, finish } from './helpers.mjs';
 
-const LABEL = 'Short Screen';
+const LABEL = 'ShortScreen'; // no space: a username has none (#4407)
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
 
