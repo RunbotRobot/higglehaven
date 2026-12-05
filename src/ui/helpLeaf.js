@@ -64,6 +64,14 @@ function renderList(body) {
   warmAssistantThread(); // #3773: so most opens find the thread already fetched
   ask.appendChild(askRow);
   list.appendChild(ask);
+  // The public About page (public/about.html): what higglehaven is and who runs it.
+  const about = el('li', 'help-legal-links');
+  const aboutLink = el('a', null, 'About higglehaven');
+  aboutLink.href = '/about';
+  aboutLink.target = '_blank'; // the leaf the person has open stays open
+  aboutLink.rel = 'noopener';
+  about.appendChild(aboutLink);
+  list.appendChild(about);
   // #4983: Terms and Privacy, once the server says the pages may be shown (src/ui/legalLinks.js).
   const legal = el('li', 'help-legal-links');
   list.appendChild(legal);
