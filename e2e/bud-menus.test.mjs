@@ -4,7 +4,7 @@
 // Settings, Help). Friends and My purchases are in Shop's menu. There is no Menu petal.
 import { launchPage, chooseIdentity, goToMode, finish } from './helpers.mjs';
 
-const LABEL = 'Bud Menus Tester';
+const LABEL = 'BudMenusTester'; // no space (#4407)
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
 await chooseIdentity(page, { mode: 'sell', label: LABEL, isNew: true });
 await page.waitForSelector('#seller-modal.visible', { timeout: 30000 });
