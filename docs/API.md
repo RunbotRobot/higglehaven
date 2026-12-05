@@ -14693,3 +14693,8 @@ constants in the code.
 
 `GET /api/legal-config` is public and returns `{ "public": boolean }`, the same switch, so a later link in sign-up, Settings and Help is
 drawn only while the pages may be shown.
+
+`GET /about` (and `/about.html`) is the public About page, one static file (`public/about.html`) served to anyone with no session and no gate: it says what
+higglehaven is, the 2% fee, that it is for adults, and that Runbot LLC runs it (a trade name of the company), and it prints no address and no person.
+It is linked from the sign-in window and from Help; it is not one of the legal pages and does not read `LEGAL_PAGES_PUBLIC`. `worker/about-page.test.js`
+pins that it is served signed out, keeps to the wording rules, and states the fee as `PURCHASE_COMMISSION_RATE` has it.
