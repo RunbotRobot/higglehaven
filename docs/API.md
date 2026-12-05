@@ -6265,7 +6265,7 @@ Public, no session: `{ "checkoutEnabled": true|false }`, true only when `BASKET_
 the same switch `POST /api/basket/checkout` reads. The client reads it once per page and draws **Add to basket** on a
 product card and the **Basket** petal in Shop's stem only while it is true, so a shopper is never offered a basket that
 nothing can pay for ("a control is not drawn for a person it can only refuse"). Lines already in the table stay there.
-Flipping the variable is the whole release of the basket's buttons; until then the routes above still answer, they are
+The variable is the plain `vars` entry in `wrangler.jsonc` (#4666 step 3), so it is read there and switched off by reverting it; the test suite starts with it off (`vitest.config.js`). Flipping the variable is the whole release of the basket's buttons; until then the routes above still answer, they are
 just not reached from the app.
 
 ### `GET /api/shipping-config` (#4603, slice 5)
