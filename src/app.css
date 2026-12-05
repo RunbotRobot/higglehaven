@@ -2910,9 +2910,19 @@
         border-radius: var(--radius-md);
         background: rgb(var(--ink-rgb) / 0.1);
       }
+      /* #5093: break between words, never inside one ("Extensib" / "le").
+         break-word splits a word only when it alone is wider than the tile,
+         and three lines then end in an ellipsis rather than growing the tile. */
       .catalog-tile-name {
         text-align: center;
-        overflow-wrap: anywhere;
+        max-width: 100%;
+        overflow-wrap: break-word;
+        word-break: normal;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        line-clamp: 3;
+        overflow: hidden;
       }
       .catalog-tile-stock {
         font-size: var(--text-2xs);
