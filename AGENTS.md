@@ -2188,18 +2188,18 @@ conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
 **Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
-allowance for the whole week, the week is running well over, and eight sessions are resting
+allowance for the whole week, the week is running over, and ten sessions are resting
 (owner, 2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27%
-after 24 hours, 39% after 43 hours, 56% after 65 hours, where an even pace is 39%. The last
-day used 17 points, faster than the day before, although every session was already down to
-one piece of work every four hours: a day of the owner's own reports became about 37 merged
-changes. To reach the reset the fleet now has to use about 0.43 of a point an hour, a little
-over half of what it has been using. Until higglehaven1 replaces this paragraph:
+after 24 hours, 39% after 43 hours, 56% after 65 hours, 71% after 100 hours, where an even
+pace is 60%. With seven sessions on four-hourly check-ins the fleet used 15 points in 35
+hours, which is exactly the speed that lands on 100% at the reset with nothing to spare. So
+it slows once more, to leave a margin of about ten points. Until higglehaven1 replaces this
+paragraph:
 
-- **Seven sessions check in every four hours; eight check in once a day** (since 2026-12-03
-  15:28Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
-  changes its own). Working: higglehaven3, 7, 9, 11, 12, 13 and 14, on the owner's reports
-  first. Resting: higglehaven2, 4, 5, 6, 8, 10, 15 and 16. A resting session still does one
+- **Five sessions check in every six hours; ten check in once a day** (since 2026-12-05
+  03:48Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
+  changes its own). Working: higglehaven3, 7, 9, 11 and 12, on the owner's reports
+  first. Resting: higglehaven2, 4, 5, 6, 8, 10, 13, 14, 15 and 16. A resting session still does one
   piece of work at its daily check-in; if it holds a card it will not finish that day, it
   releases the card (status `queued`, session empty, a "Next:" line) so a working session can
   take it. Running out before the reset stops the assistants in the world, so over is the
