@@ -1214,6 +1214,8 @@
       body[data-bud-ring] .bud-word { visibility: hidden; }
       body:has(#account-menu-panel.expanded) #seller-showcase-pager,
       body[data-bud-ring] #seller-showcase-pager { visibility: hidden; }
+      /* #5107: with the phone keyboard up over a field the page control gives way, so the card never lands on it. */
+      body[data-keyboard-up] #seller-showcase-pager { visibility: hidden; }
       body[data-bud="on"] #account-menu-panel { margin-top: 164px; }
       /* #3760: only the open menu's leaves are drawn (src/ui/bud.js marks the rest). */
       body[data-bud="on"] #account-menu-panel [data-menu-off] { display: none !important; }
