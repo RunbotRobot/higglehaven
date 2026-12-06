@@ -1918,13 +1918,58 @@ most likely to come up again.
   2027-12-31). The state made it a quarterly excise tax filer: a return is
   due every quarter even with nothing to report, the first by 2027-02-01;
   those filings are the owner's and sit in their calendar. Collecting
-  Washington sales tax on sales to Washington buyers is not built yet
-  (#1402) and has to be decided and built before real sales. Its bank is
-  Mercury (approved 2026-12-05),
-  one account for every division. A public About page at `/about` says who
+  Washington sales tax on sales to Washington buyers was decided on
+  2026-12-06 (the entry below) and has to be built before real sales
+  (#1402). The Initial Report to the Secretary of State was filed with the
+  formation on 2026-12-01; an annual report is due by the end of every
+  December. Its bank is Mercury (approved 2026-12-05),
+  one account for every division. The platform's Stripe account was moved
+  to the company in place on 2026-12-06 (a company, single-member LLC,
+  legal name typed RUNBOT LLC in capitals as the IRS has it, statement
+  descriptor HIGGLEHAVEN, Mercury as the payout bank, payouts on Manual). A public About page at `/about` says who
   runs higglehaven (#5091); it names the company and prints no address. Legal pages, receipts and tax forms name the company,
   never the owner as a person. The owner never types the federal number to a
   session, and no session asks for it.
+
+- **Sales tax is worked out by higglehaven itself, is never part of what
+  the shares are taken on, and goes back in full on a refund.**
+  (2026-12-06, #1402.) Washington expects the marketplace, not each
+  seller, to collect sales tax on what is delivered to a Washington
+  address. Offered Stripe's calculation at 50 cents a transaction (a
+  session's recommendation) or higglehaven's own computation from the
+  state's free rate tables (higglehaven1's), the owner: "I agree, we should
+  manage this ourselves." And: "our 2% is calculated pre-tax", and a refund
+  returns all of the tax: "this seems natural, fair, and normal." So a
+  buyer with a Washington address sees one "Washington sales tax" line at
+  payment and on the receipt, prices in the world do not change, and the
+  build is behind a switch that is off until the owner's yes. The
+  principles. A fee charged per transaction is weighed against what
+  higglehaven keeps on a sale, about 1% after the builder's half: 50 cents
+  is more than that on anything under $50, so the fleet's time is the
+  cheaper thing to spend ("Grow a cost with the revenue that pays for
+  it"). And money that only passes through to someone else (a tax set by
+  the state from the buyer's address) is not price: no share is taken on
+  it and it follows the order back on a refund. This does not reopen
+  "Shipping is inside the price, the shares are taken on all of it": a
+  seller sets shipping and could relabel price as shipping; nobody can
+  relabel price as tax.
+
+- **Money leaves the platform's Stripe balance only above what is owed
+  from it.** (2026-12-06, #5098.) Setting up payouts to the company's
+  bank, the owner asked whether there was any reason not to choose daily
+  automatic payouts. There is: sellers are paid at the sale, but the
+  commission stays in the platform balance, half of it is the builders'
+  until they redeem their higgles, and refunds and disputes are debited
+  there first; a sweep would send money owed to other people to the
+  company's bank. Offered the fix, the owner: "Yes, let's do the proper
+  fix." So Stripe's own schedule is Manual; the site works out a safe
+  amount (the available balance, less everything owed to builders, less a
+  cushion for refunds and disputes); the owner pays that out with a
+  confirmed tap in the admin dashboard; and an automatic schedule is built
+  switched off, its switch-on being the owner's yes in chat. The
+  principle: where one account holds money that belongs to several
+  parties, no default is allowed to sweep it; the system knows what is
+  owed before anything leaves, and what leaves is capped by that figure.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2250,7 +2295,9 @@ paragraph:
   switch merged (#4953). The cart (built as "the basket", renamed for people in #5022) is
   built and switched off and waits on their yes (#4666). Owner reports of 2026-12-02 come
   before other free cards: #5030, #5018, #5019, #5020, #5024, then #5021, #5023, #5025 to
-  #5028.
+  #5028. From 2026-12-06: payouts to the company bank (#5098, slices in hand), sales tax
+  (#1402, decided, free to build behind a switch that is off) and two small owner notes
+  (#5101, #5102).
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says
   "Next:".
