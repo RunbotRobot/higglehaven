@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import worker from './index.js';
 import aboutHtml from '../public/about.html?raw';
 import indexHtml from '../index.html?raw';
+import helpSource from '../src/ui/helpLeaf.js?raw';
 import creationSource from './lib/purchase-creation.js?raw';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
@@ -43,6 +44,9 @@ describe('what the page says', () => {
     expect(text).not.toMatch(/James|\bDay\b|street|avenue|suite|@/i);
     expect(text).not.toMatch(/\b\d{5}\b/); // no postal code
   });
+  it('does not name the payment processor before sign-up (#5101)', () => {
+    expect(text).not.toMatch(/Stripe/i);
+  });
   it('states the fee only as the code has it', () => {
     expect(creationSource).toContain('const PURCHASE_COMMISSION_RATE = 0.02');
     expect(text).toContain('2% of a sale');
@@ -53,5 +57,11 @@ describe('where a visitor finds it', () => {
   it('is linked from the sign-in window a signed-out visitor meets, outside the sign-up form', () => {
     const logged = indexHtml.slice(indexHtml.indexOf('id="auth-logged-out"'), indexHtml.indexOf('id="auth-logged-in"'));
     expect(logged).toContain('href="/about"');
+  });
+  it('opens in the same tab everywhere (#5101): the sign-in link, Help, and the way back', () => {
+    const link = indexHtml.match(/<a [^>]*href="\/about"[^>]*>/)[0];
+    expect(link).not.toContain('target=');
+    expect(aboutHtml).not.toContain('target=');
+    expect(helpSource).not.toMatch(/aboutLink\.target/);
   });
 });
