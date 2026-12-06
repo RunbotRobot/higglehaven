@@ -68,8 +68,7 @@ function renderList(body) {
   const about = el('li', 'help-about-link'); // its own class: e2e/legal-links-drawn-when-public reads the first .help-legal-links as the Terms and Privacy row
   const aboutLink = el('a', null, 'About higglehaven');
   aboutLink.href = '/about';
-  aboutLink.target = '_blank'; // the leaf the person has open stays open
-  aboutLink.rel = 'noopener';
+  // Same tab (owner, #5101): Back returns to the world, and links do not pile up tabs.
   about.appendChild(aboutLink);
   list.appendChild(about);
   // #4983: Terms and Privacy, once the server says the pages may be shown (src/ui/legalLinks.js).
