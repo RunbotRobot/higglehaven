@@ -43,7 +43,7 @@ describe('the opening screen\'s stages', () => {
   it('names what it is waiting on after the furthest stage reached', () => {
     const { doc, els } = fakePage();
     markLoadingStage('scripts', doc);
-    expect(els['loading-stage'].textContent).toBe('Signing you in');
+    expect(els['loading-stage'].textContent).toBe("Checking if you're signed in");
     markLoadingStage('signedin', doc);
     expect(els['loading-stage'].textContent).toBe('Loading the world');
     markLoadingStage('world', doc);
@@ -137,7 +137,7 @@ describe('the opening screen\'s stages', () => {
     expect(els['loading-tip'].textContent).toBe('');
     expect(win.timers).toHaveLength(0);
     markLoadingStage('scripts', doc);
-    expect(els['loading-stage'].textContent).toBe('Signing you in');
+    expect(els['loading-stage'].textContent).toBe("Checking if you're signed in");
   });
 
   it('still shows tips when storage cannot be read', () => {

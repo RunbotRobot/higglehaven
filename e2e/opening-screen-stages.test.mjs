@@ -31,7 +31,7 @@ const waiting = await read();
 console.log('while waiting for sign-in:', waiting);
 // #3832: this desktop browser has a fine pointer, so the moving tips come in their computer words.
 const tipsText = LOADING_TIPS.flatMap((tip) => (tip.keyText ? [tip.text, tip.keyText] : [tip.text]));
-const waitingOk = waiting.exists && waiting.progress === 0.35 && waiting.stage === 'Signing you in'
+const waitingOk = waiting.exists && waiting.progress === 0.35 && waiting.stage === "Checking if you're signed in"
   && waiting.hidden === false && waiting.opacity === 1 && waiting.animating && tipsText.includes(waiting.tip);
 // #3763: the very first open on a device shows the tip about moving, and it is
 // held (not swapped every few seconds) so a slow reader can finish it.
@@ -65,7 +65,7 @@ const switchedOff = await page.evaluate(() => {
   return { hidden: getComputedStyle(tip).display === 'none', text: tip.textContent, stage: document.getElementById('loading-stage')?.textContent };
 });
 console.log('switched off: no tip, the stage words stay (should be true):', switchedOff);
-const switchOk = switchedOff.hidden && switchedOff.text === '' && switchedOff.stage === 'Signing you in';
+const switchOk = switchedOff.hidden && switchedOff.text === '' && switchedOff.stage === "Checking if you're signed in";
 await page.evaluate(() => localStorage.removeItem('higglehaven.loadingTips.off'));
 
 // 2. Signed in: the world loads and the screen lifts with the bar full.
