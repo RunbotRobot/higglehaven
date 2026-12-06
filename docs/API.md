@@ -10273,6 +10273,28 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
   `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
+### Pay out to the company bank (#5098)
+
+The platform's earnings reach the company bank only by the owner's own tap. The amount is never typed: it is the safe figure of
+`worker/lib/payout-safe-amount.js` (Stripe's available USD balance, minus every higgle still owed to a builder, minus a cushion
+of the larger of $50 and the last 30 days of commission). Nothing runs on a schedule yet; the automatic sweep is a later slice,
+behind its own off switch (`AUTO_PAYOUTS_ENABLED`).
+
+```
+GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
+POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arrivalDate }
+```
+
+- `GET` is open to a full admin and a look-only admin. `known: false` (with `safeCents: 0`) means Stripe's balance could not be
+  read; `scheduleIsManual: false` means Stripe pays out on its own schedule, which the panel says, because an owner payout would
+  race it. `scheduleInterval` and `bankLast4` are `null` when Stripe did not answer.
+- `POST` is a full admin only (a look-only admin gets `403`), limited to 10 an hour. `expectedCents` is the safe figure the admin
+  confirmed: `409` if it has moved, `503` if the balance cannot be read, `400` if it is not a positive integer. The Stripe payout
+  carries an idempotency key made from the balance and the amount, so a double tap pays once.
+- One `platform_payout` row per payout in the admin action log, with the amount, the balance, what was owed, the cushion and the
+  bank's last four.
+
+
 ### Self-dealing flags (#2019, sub-issue of #1212)
 
 A lighter, non-fingerprinting self-dealing signal: every real purchase
