@@ -1920,7 +1920,7 @@ most likely to come up again.
   those filings are the owner's and sit in their calendar. Collecting
   Washington sales tax on sales to Washington buyers is not built yet
   (#1402) and has to be decided and built before real sales. Its bank is
-  to be Mercury (the owner applied on 2026-12-04; approval pending),
+  Mercury (approved 2026-12-05),
   one account for every division. A public About page at `/about` says who
   runs higglehaven (#5091); it names the company and prints no address. Legal pages, receipts and tax forms name the company,
   never the owner as a person. The owner never types the federal number to a
@@ -2207,19 +2207,20 @@ conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
 **Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
-allowance for the whole week, the week is running over, and ten sessions are resting
+allowance for the whole week, the week is running over, and twelve sessions are resting
 (owner, 2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27%
 after 24 hours, 39% after 43 hours, 56% after 65 hours, 71% after 100 hours, where an even
 pace is 60% (and 75% after 113 hours, 4 points in the 12 hours after the slow-down below, which
-lands near 92%). With seven sessions on four-hourly check-ins the fleet used 15 points in 35
+lands near 92%; then 82% after 132 hours, 7 points in 19 hours, which lands near 95%, so two
+more sessions rested on 2026-12-06). With seven sessions on four-hourly check-ins the fleet used 15 points in 35
 hours, which is exactly the speed that lands on 100% at the reset with nothing to spare. So
 it slows once more, to leave a margin of about ten points. Until higglehaven1 replaces this
 paragraph:
 
-- **Five sessions check in every six hours; ten check in once a day** (since 2026-12-05
-  03:48Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
-  changes its own). Working: higglehaven3, 7, 9, 11 and 12, on the owner's reports
-  first. Resting: higglehaven2, 4, 5, 6, 8, 10, 13, 14, 15 and 16. A resting session still does one
+- **Three sessions check in every six hours; twelve check in once a day** (since 2026-12-06
+  09:18Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
+  changes its own). Working: higglehaven3, 7 and 9, on the owner's reports
+  first. Resting: higglehaven2, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15 and 16. A resting session still does one
   piece of work at its daily check-in; if it holds a card it will not finish that day, it
   releases the card (status `queued`, session empty, a "Next:" line) so a working session can
   take it. Running out before the reset stops the assistants in the world, so over is the
