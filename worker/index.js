@@ -149,6 +149,7 @@ import {
 } from './lib/reputation.js';
 import { handleCounterfeitRefundBuyers } from './lib/counterfeit-refunds.js';
 import { handleSuspendedSellerRefunds, handleSuspendedSellerRefundList } from './lib/suspended-seller-refunds.js';
+import { handlePlatformPayouts } from './lib/platform-payouts.js'; // #5098
 // #2619 (leaf of #2536): seller-payout claim/resume, builder
 // higgles-redemption, W-9/W-8BEN tax-ID collection, and 1099
 // tax-reporting/e-filing handlers, extracted into
@@ -995,6 +996,11 @@ async function handleApi(request, env, url, ctx) {
   }
   if (route.length === 3 && route[0] === 'suspensions' && route[2] === 'refund-open-orders') {
     return handleSuspendedSellerRefunds(request, env, route);
+  }
+
+  // #5098 slice 2: Pay out to the company bank, on the owner's own tap.
+  if (route.length === 1 && route[0] === 'payouts') {
+    return handlePlatformPayouts(request, env);
   }
 
   if (request.method === 'GET' && route.length === 1 && route[0] === 'product-flags') {
