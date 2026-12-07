@@ -12,11 +12,21 @@
 //    instrument's billing details, else nothing known: then the result is 'address_needed' (never "not taxable"), and
 //    the checkout asks for one ZIP code, only when nothing is on file (higglehaven1 on #5111).
 //
-// Sourcing, RCW 82.32.730(1), from a summary of the statute that still needs checking against the page itself, and the
-// Department of Revenue's page on sourcing digital products: (a)-(b) where the buyer receives it; (c) an address for the
-// buyer in the seller's records; (d) an address obtained during the sale, including the payment instrument's; (e) the
-// origin. A digital good's "receipt" is first use or taking possession (9)(f). Tiers (a)-(d) are what the platform can
-// hold; (e) is not used because a sale with no address is better asked than guessed.
+// Sourcing, RCW 82.32.730(1), read on the statute's own page (app.leg.wa.gov, 2026-12-07) and the Department of Revenue's
+// pages "Digital products" and "Determine the location of my sale" (dor.wa.gov), which give the same order. A digital good has
+// no rule of its own: it follows the same hierarchy as everything else.
+//  (a) received at a business location of the seller; (b) where the buyer or the buyer's donee receives it, as designated by
+//  the buyer, including delivery instructions known to the seller; (c) an address for the buyer in the seller's business
+//  records, when using it is not bad faith; (d) an address obtained during the sale, "including the address of a purchaser's
+//  payment instrument, if no other address is available", again not in bad faith; (e) when (a) to (d) do not apply, "including
+//  the circumstance where the seller is without sufficient information", the place a digital good was first available for
+//  transmission by the seller (a place that merely provided the transfer is disregarded). "Receipt" of a digital good is
+//  taking possession or making first use of it, whichever comes first, (9)(f).
+// This function covers (b) for a physical good, (c) for a saved address and (d) for the payment instrument's postal code. Tier
+// (e) is the statute's own last resort, and it is NOT "not taxable": for higglehaven the place a digital good is first
+// available would be the origin, in Washington. We do not apply it silently: with nothing known the result is
+// 'address_needed' and the checkout asks for one ZIP code, because an address obtained during the sale (d) is the better
+// source. What happens when a buyer will not give one is a decision for the owner and their CPA (#1402).
 
 const WASHINGTON_NAMES = new Set(['wa', 'wash', 'washington', 'washington state', 'state of washington', 'us wa', 'usa wa']);
 // Washington's ZIP codes run 98001-99403. Used when an address has no state, and to tell the state from Washington, DC.
