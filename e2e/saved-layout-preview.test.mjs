@@ -111,7 +111,7 @@ await page.waitForFunction(() => document.querySelectorAll('.version-row').lengt
 const savedLayoutRow = page.locator('.settings-field', { hasText: 'Saved layouts' }).locator('.version-row');
 const rowText = await savedLayoutRow.locator('.version-row-info').textContent();
 console.log('saved layout row text (should mention Level 1 and 1 item):', rowText);
-const rowTextCorrect = /Level 1/.test(rowText) && /1 item/.test(rowText);
+const rowTextCorrect = /Level 1/.test(rowText) && /1 product/.test(rowText);
 
 // Preview: reloads into the dedicated faux-layout view.
 await savedLayoutRow.locator('button', { hasText: 'Preview' }).click();

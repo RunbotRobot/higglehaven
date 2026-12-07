@@ -17,7 +17,7 @@ export function isDigitalPurchase(purchase) {
 
 export function disputePromptText(purchase) {
   return isDigitalPurchase(purchase)
-    ? `${DISPUTE_PROMPT_TEXT} If it can be refunded right away, you'll get your money back and the item leaves what you own.`
+    ? `${DISPUTE_PROMPT_TEXT} If it can be refunded right away, you'll get your money back and the product leaves what you own.`
     : `${DISPUTE_PROMPT_TEXT} If it can be refunded right away, you'll get your money back.`;
 }
 

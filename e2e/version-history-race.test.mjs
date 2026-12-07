@@ -137,7 +137,7 @@ const { version: liveVersionAfterRace } = await fetchJson(`/api/landlets/${myLan
 console.log('server-side activeVersionId after the race matches the DOM (should be the 2-item Publish version, not the 1-item Set Live targeted):', liveVersionAfterRace.instanceCount);
 
 const pass = liveRowCountAfterStaleLands === 1 &&
-  liveRowTextAfterStaleLands.includes('2 items') &&
+  liveRowTextAfterStaleLands.includes('2 products') &&
   liveVersionAfterRace.instanceCount === 2 &&
   errors.length === 0;
 await finish(browser, { pass, label: '#448: a slow, stale Version History re-render does not overwrite a fresher Publish', errors });

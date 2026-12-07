@@ -171,7 +171,7 @@ export async function handleInstances(request, env, route, url) {
     if (!Array.isArray(input.instanceIds)) throw new HttpError('instanceIds must be an array', 400);
     if (input.instanceIds.length < 2) throw new HttpError('Select at least 2 products to bundle.', 400);
     if (input.instanceIds.length > INSTANCE_GROUP_MAX_ITEMS) {
-      throw new HttpError(`You can group up to ${INSTANCE_GROUP_MAX_ITEMS.toLocaleString('en-US')} items at once.`, 400);
+      throw new HttpError(`You can group up to ${INSTANCE_GROUP_MAX_ITEMS.toLocaleString('en-US')} products at once.`, 400);
     }
     const instanceIds = input.instanceIds.map((id) => stringValue(id, 'instanceIds item'));
     if (new Set(instanceIds).size !== instanceIds.length) throw new HttpError('instanceIds must be unique', 400);

@@ -73,5 +73,5 @@ const moreHidden = await page.locator('#bud-leaf-orders .orders-more').isHidden(
 const summaryAfter = await page.locator('#bud-leaf-orders .orders-note').first().innerText();
 console.log('Summary before/after:', summaryBefore, '/', summaryAfter, '; button hidden once none are left (should be true):', moreHidden);
 
-const pass = /Showing newest 2 of 3/.test(summaryBefore) && /^3 orders/.test(summaryAfter) && moreHidden && rows === 2 && names.join('|') === 'Garden Gnome|Old Bench' && refunded === 1 && fits && disputeLines.length === 1 && /^Disputed: the buyer's bank says the item was not received\. Evidence is due Dec 3, 2099\./.test(disputeLines[0]) && disputeSelectable && errors.length === 0;
+const pass = /Showing newest 2 of 3/.test(summaryBefore) && /^3 orders/.test(summaryAfter) && moreHidden && rows === 2 && names.join('|') === 'Garden Gnome|Old Bench' && refunded === 1 && fits && disputeLines.length === 1 && /^Disputed: the buyer's bank says the product was not received\. Evidence is due Dec 3, 2099\./.test(disputeLines[0]) && disputeSelectable && errors.length === 0;
 await finish(browser, { pass, label: '#3704: the Orders leaf lists every sale with its product and fits the phone screen', errors });

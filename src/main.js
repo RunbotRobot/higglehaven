@@ -864,7 +864,7 @@ saveBundleBtn.addEventListener('click', async () => {
     if (bundle.shared) communityBundles.unshift(bundle);
     renderBundlePicker();
     const count = meshes.length;
-    let statusMessage = `Saved "${bundle.name}" (${count} item${count === 1 ? '' : 's'})`;
+    let statusMessage = `Saved "${bundle.name}" (${count} product${count === 1 ? '' : 's'})`;
     // #2765: saving a bundle also groups the selected items in place, not
     // just the bundle *definition* createBundle persisted above — same
     // groupInstancesRemote mechanism #2764's own Group button
