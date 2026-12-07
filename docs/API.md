@@ -6293,7 +6293,8 @@ and each comes back with a `status` of its own; **no line is ever dropped silent
 ```json
 {
   "lines": [{ "instanceId", "quantity", "productName", "sellerId", "unitPriceCents", "lineTotalCents",
-              "commissionCents", "paysWithCard", "requiresShippingAddress", "status": "ok" }],
+              "commissionCents", "paysWithCard", "requiresShippingAddress", "status": "ok",
+              "lineShippingCents" /* only when the line carries shipping (#5138); display only */ }],
   "sellers": [{ "sellerId", "goodsCents", "commissionCents", "shippingCents", "lineCount" }],
   "totals": { "goodsCents", "shippingCents", "totalCents" },
   "payable": true
