@@ -1971,6 +1971,62 @@ most likely to come up again.
   parties, no default is allowed to sweep it; the system knows what is
   owed before anything leaves, and what leaves is capped by that figure.
 
+- **One price; paying by bank is the way past the card companies' fee; the
+  3% is three equal shares.** (2026-12-06, #5122 then #5126.) Reading the
+  checkout code, higglehaven1 found that Stripe's own card fee (about 2.9%
+  plus 30 cents a payment) is charged to the platform and is larger than
+  the 2% commission, so every card sale would lose money. Offered the usual
+  three answers (the seller bears it, the shopper pays a line, higglehaven
+  absorbs it), the owner chose none of them as written: "I want to give
+  shoppers the ability to choose a free or cheap option (pay-by-bank
+  appears to be the cheapest we've found so far), and if they want the
+  convenience of a credit card, they are passed the credit card fee." Then,
+  told that debit cards can never carry an add-on fee and that some states
+  ban one on credit: "we'll do one universal price with a discount for
+  paying by bank. I don't like the principle of it... However, the
+  aesthetic of a single unified price set is necessary to maintain." On
+  the wording: "I want them to understand that the difference isn't a
+  favor from us — it's avoiding the extraordinarily high fees from the
+  credit card company." On the bank's own cost (about 0.8%): "we should
+  frame the option as free and absorb the cost ourselves. The commission
+  would then have to go to 3% (1% builder, 1% higglehaven, 1% bank
+  processing)", described as three equal partners, never as "3%,
+  processing included", which "reads as a line from a stupid commercial".
+  And: "The Stripe per-transaction cost should be presented at checkout,
+  whether for a single product or multiple products." So: shoppers choose
+  how to pay; there is one price in every state and for every card, with a
+  discount for paying by bank; the difference is always named as the card
+  companies' charge, in dollars, and never as a favour; the commission
+  becomes 3% in three equal shares and the seller keeps 97%; it all stays
+  on Stripe. Until #5126 is built and switched on by the owner's yes, the
+  code's 2% and every entry here that says 2% describe what is live. The
+  principles. A cost a third party imposes is shown to the person whose
+  choice incurs it, named for what it is, with a free way round it; it is
+  not hidden in a fee or dressed as generosity. One presentation
+  everywhere beats the cheapest presentation in each place ("One model,
+  not a hybrid"), even when the owner dislikes what forces it. A number
+  that describes how money is shared is told as who gets what, in plain
+  equal parts, not as a selling line. And when a session finds that
+  something loses money as built, it says so the same day with what it has
+  and has not verified. How a bank payment's settling delay is handled was
+  left to higglehaven1 (the proposal is in #5126). The legal shape of the
+  discount, and whether the per-payment amount can be shown as asked for
+  debit and in every state, is researched first and goes back to the owner
+  only if it forces a change. The earlier conversation the owner remembers
+  about this was not in any record a session can read: a decision that is
+  not written here has to be made twice.
+
+- **In everything a person reads, the thing is a "product"; never
+  "item".** (2026-12-06, #5119.) "We've used the term "product" in some
+  places and "item" in other places. For uniformity, let's refer only to
+  "products" from now on. This isn't a hard requirement for anywhere
+  you've used it in code or database tables. I just want the
+  customer-facing verbiage to be consistent." The same rule as "The word
+  is lándlet, always": one thing has one name, and text an assistant
+  speaks from is customer-facing text. A bundle stays a "bundle". Earlier
+  entries in this file that say "item" about Build describe what was on
+  screen then; new wording says "product".
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2296,8 +2352,9 @@ paragraph:
   built and switched off and waits on their yes (#4666). Owner reports of 2026-12-02 come
   before other free cards: #5030, #5018, #5019, #5020, #5024, then #5021, #5023, #5025 to
   #5028. From 2026-12-06: payouts to the company bank (#5098, slices in hand), sales tax
-  (#1402, decided, free to build behind a switch that is off) and two small owner notes
-  (#5101, #5102).
+  (#1402, decided, in leaves #5109 to #5117 behind a switch that is off). From 2026-12-07:
+  payments (#5126: one price with a bank discount, the 3% in three shares; research first),
+  "product" never "item" (#5119), and the owner's reports #5120 and #5121.
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says
   "Next:".
