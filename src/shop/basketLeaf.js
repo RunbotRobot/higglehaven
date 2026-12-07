@@ -94,7 +94,7 @@ function payControl(quote, repaint) {
   if (!quote.payable) {
     const why = document.createElement('p');
     why.className = 'orders-note basket-pay-reason';
-    why.textContent = 'Fix the items marked above, then you can pay.';
+    why.textContent = 'Fix the products marked above, then you can pay.';
     wrap.append(why);
   }
   async function run() {
@@ -117,7 +117,7 @@ function payControl(quote, repaint) {
       if (links.length) {
         await showNotice({
           title: 'Purchase complete',
-          message: 'Once you receive each item, confirm delivery with its link so the seller gets paid. They are shown only once, so copy them now.',
+          message: 'Once you receive each product, confirm delivery with its link so the seller gets paid. They are shown only once, so copy them now.',
           copyText: deliveryLinksText(links),
           returnFocusEl: pay,
         });

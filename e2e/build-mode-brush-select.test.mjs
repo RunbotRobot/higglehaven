@@ -86,7 +86,7 @@ await page.mouse.move(posB.x, posB.y, { steps: 10 });
 await page.mouse.up();
 await page.waitForTimeout(300);
 const smallBrushSelection = await page.textContent('#item-card-name');
-console.log(`selection after a ${smallRadius}px-radius brush drag along the real A-B line (should be "2 items selected", short of C's ${cOffsetFromLine.toFixed(0)}px offset):`, smallBrushSelection);
+console.log(`selection after a ${smallRadius}px-radius brush drag along the real A-B line (should be "2 products selected", short of C's ${cOffsetFromLine.toFixed(0)}px offset):`, smallBrushSelection);
 
 // Back to single-select, clear the selection, then re-enter multi-select
 // with an empty selection for the next drag.
@@ -107,12 +107,12 @@ await page.mouse.move(posB.x, posB.y, { steps: 10 });
 await page.mouse.up();
 await page.waitForTimeout(300);
 const largeBrushSelection = await page.textContent('#item-card-name');
-console.log(`selection after a ${largeRadius}px-radius brush drag along the same line (should be "3 items selected", now past C's offset):`, largeBrushSelection);
+console.log(`selection after a ${largeRadius}px-radius brush drag along the same line (should be "3 products selected", now past C's offset):`, largeBrushSelection);
 
 const pass = brushControlVisibleOnceMultiSelectOn &&
   largeRadius > cOffsetFromLine && // sanity: the large radius actually did clear C's real offset
-  smallBrushSelection.includes('2 items selected') &&
-  largeBrushSelection.includes('3 items selected') &&
+  smallBrushSelection.includes('2 products selected') &&
+  largeBrushSelection.includes('3 products selected') &&
   errors.length === 0;
 await finish(browser, {
   pass,

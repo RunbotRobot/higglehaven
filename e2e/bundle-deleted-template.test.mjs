@@ -95,7 +95,7 @@ await page.waitForTimeout(300);
 await page.mouse.click(320, 700);
 await page.waitForTimeout(300);
 const selectionText = await page.textContent('#item-card-name');
-console.log('selection status before saving (should say 2 items selected):', selectionText);
+console.log('selection status before saving (should say 2 products selected):', selectionText);
 
 await saveBundleAs(page, LABEL);
 await page.waitForFunction(

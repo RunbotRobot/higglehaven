@@ -207,8 +207,8 @@ function drawUploadShippingCostFields() {
     additional.type = 'text';
     additional.inputMode = 'decimal';
     additional.className = 'upload-shipping-additional';
-    additional.placeholder = 'Each additional item, $ (optional)';
-    additional.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
+    additional.placeholder = 'Each additional product, $ (optional)';
+    additional.setAttribute('aria-label', `Shipping to ${zone.label} for each additional product, in dollars (optional, lower than the first)`);
     label.append(shippingAmountField(additional, SHIPPING_ADDITIONAL_CAPTION));
     uploadShippingAdditionalInputs.set(zone.id, additional);
     // #4603 (slice 4): the opt-in regional amounts sit under the United States row, shown only while it is ticked.

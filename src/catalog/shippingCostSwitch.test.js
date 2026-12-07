@@ -89,7 +89,7 @@ describe('the each-additional-item amount (#4603)', () => {
     expect(shippingAdditionalProblem(500, 500)).toBeNull();
     expect(shippingAdditionalProblem(500, 600)).toMatch(/cannot cost more than the first/);
     expect(shippingAdditionalProblem(0, 100)).toMatch(/Set the shipping cost first/);
-    expect(shippingAdditionalProblem(500, Number.NaN)).toMatch(/Enter each additional item/);
+    expect(shippingAdditionalProblem(500, Number.NaN)).toMatch(/Enter each additional product/);
   });
   it('stores only an amount that says something', () => {
     expect(shippingAdditionalToStore(500, 200)).toBe(200);

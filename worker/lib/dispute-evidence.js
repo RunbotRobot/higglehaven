@@ -28,7 +28,7 @@ export function buildDisputeEvidence(order) {
   const notes = [];
   if (order.created_at) notes.push(`Bought on ${dateOnly(order.created_at) ?? order.created_at}.`);
   if (order.is_digital_good) {
-    notes.push('The buyer owns this item on their account and can use it there.');
+    notes.push('The buyer owns this product on their account and can use it there.');
   } else {
     const address = addressText(shippingAddressFromRow(order.shipping_address_json));
     if (address) evidence.shipping_address = address;

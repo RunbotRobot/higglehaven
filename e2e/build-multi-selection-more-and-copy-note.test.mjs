@@ -1,4 +1,4 @@
-// #4336 (from the #4275 walk): with two items selected, More no longer draws Community sign, Community calendar
+// #4336 (from the #4275 walk): with two products selected, More no longer draws Community sign, Community calendar
 // and Backup chain greyed out (a control a person can only be refused is left out, #3574); they are back
 // for one item. And Copy's "Copied N items" is seen: at phone width it sits at 84 px, below the head and any
 // note beside it, and nothing covers it (the walk's stills showed nothing; this could not reproduce that, so
@@ -50,10 +50,10 @@ await page.mouse.down();
 await page.mouse.move(posB.x, posB.y, { steps: 8 });
 await page.mouse.up();
 await page.waitForTimeout(400);
-check((await title()).includes('2 items selected'), `two items are selected (${await title()})`);
+check((await title()).includes('2 products selected'), `two items are selected (${await title()})`);
 if (!(await page.isVisible('#toggle-community-sign'))) await page.click('#item-card-more-btn').catch(() => {});
 const two = await singleOnlyHidden();
-check(two.every((hidden) => hidden === true), `two items selected: the three are left out (hidden: ${two})`);
+check(two.every((hidden) => hidden === true), `two products selected: the three are left out (hidden: ${two})`);
 
 // Copy says so where it can be seen, also while a note beside the head shows (stood in for by the body
 // attribute the real one sets).

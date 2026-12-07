@@ -1871,7 +1871,7 @@ async function handleRejectedSingleSync(err, action) {
     tellBuilder("Taken off your lándlet", "That item was taken off your lándlet because its seller is suspended. It's saved under Removed products and will return if the suspension is lifted.");
     return;
   }
-  const what = action === 'delete' ? "Couldn't delete that item" : action === 'create' ? "Couldn't save that new item" : "Couldn't save that change";
+  const what = action === 'delete' ? "Couldn't delete that product" : action === 'create' ? "Couldn't save that new product" : "Couldn't save that change";
   const outcome = reverted
     ? 'It has been put back the way it is saved.'
     : 'It may not survive a reload.';
@@ -4235,7 +4235,7 @@ window.__testLowStockHighlightTracksLiveMesh = (instanceId) => {
 };
 window.__testLowStockHighlightCount = () => lowStockHighlights.size;
 
-// #2068: grayed-out placeholder markers for sold-out items that used to be
+// #2068: grayed-out placeholder markers for sold-out products that used to be
 // placed on this landlet. Unlike lowStockHighlights above (which decorates
 // an EXISTING, still-live mesh), there's no live instance left to attach
 // to here -- each marker gets its own standalone ghost box at its own
@@ -4579,7 +4579,7 @@ export function updateSelectionUI() {
     sharedBundleNamesRequestedAt = Date.now();
     fetchSharedBundles().then(() => { if (savedBundleNames.has(unnamedBundleId)) updateSelectionUI(); }).catch(() => { sharedBundleNamesRequestedAt = 0; });
   }
-  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} items selected`), { passThrough: multiSelectMode });
+  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} products selected`), { passThrough: multiSelectMode });
   modeControlsEl.classList.add('visible');
   const singleMesh = count === 1 ? [...selectedMeshes][0] : null;
   refreshCardNumbers(singleMesh);
@@ -4847,7 +4847,7 @@ groupBtn.addEventListener('click', async () => {
     // grouping right after placing would name ids it has not stored yet (a
     // 404). Let the pending saves land first; say so if they take too long.
     if (!(await waitForSyncsToSettle(GROUP_SAVE_WAIT_MS))) {
-      showSelectionActionStatus('Still saving your items. Try Bundle again in a moment.');
+      showSelectionActionStatus('Still saving your products. Try Bundle again in a moment.');
       return;
     }
     // The selection may have changed while waiting.
@@ -4871,7 +4871,7 @@ groupBtn.addEventListener('click', async () => {
       exitMultiSelectMode();
     } catch (err) {
       console.error('Could not group selection:', err);
-      showSelectionActionStatus(`Couldn't bundle these items. ${err.message || 'Try again.'}`);
+      showSelectionActionStatus(`Couldn't bundle these products. ${err.message || 'Try again.'}`);
     } finally {
       syncSettled();
     }
@@ -5097,7 +5097,7 @@ ungroupBtn.addEventListener('click', async () => {
     setTimeout(() => ungroupBtn.classList.remove('pressed'), 150);
   } catch (err) {
     console.error('Could not ungroup selection:', err);
-    showSelectionActionStatus(`Couldn't unbundle these items. ${err.message || 'Try again.'}`);
+    showSelectionActionStatus(`Couldn't unbundle these products. ${err.message || 'Try again.'}`);
   } finally {
     syncSettled();
     updateSelectionUI();
@@ -7760,7 +7760,7 @@ async function setGhostsOn(on, { remember = true } = {}) {
       } catch {
         if (!showSoldOutMarkers || currentLandletId !== landletAtStart) return;
         if (attempt >= retryWaitsMs.length) {
-          setProductInfo('Couldn\'t load the markers for sold-out items. Switch the ghosts off and on to try again.');
+          setProductInfo('Couldn\'t load the markers for sold-out products. Switch the ghosts off and on to try again.');
           break;
         }
         applySoldOutMarkerVisibility(); // the removed ghosts show while we wait

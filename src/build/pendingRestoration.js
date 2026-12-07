@@ -103,7 +103,7 @@ function renderSlots(slots) {
           try {
             await clearPendingRestoration(slot.snapshotId);
           } catch (err) {
-            throw new Error(err.message || 'Couldn\'t clear this item.');
+            throw new Error(err.message || 'Couldn\'t clear this product.');
           }
         },
       });

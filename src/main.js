@@ -814,10 +814,10 @@ export function formatDollarsForPriceInput(dollars) {
 // needs this same lookup; genuinely shared beyond Sell mode (Shop's own
 // product display reads it too), so it stays here rather than moving.
 export const DIGITAL_GOOD_DISCLAIMER_TEXT = {
-  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical item.',
-  'art-file': 'This is a digital art or print file, delivered as a download — not a physical item.',
-  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical item.',
-  'avatar-model': 'This is an avatar model, delivered as an equippable item — not a physical item.',
+  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical product.',
+  'art-file': 'This is a digital art or print file, delivered as a download — not a physical product.',
+  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical product.',
+  'avatar-model': 'This is an avatar model, delivered as an equippable product — not a physical product.',
 };
 
 // Only one gizmo is ever attached at a time. Showing both simultaneously
@@ -892,7 +892,7 @@ saveBundleBtn.addEventListener('click', async () => {
         // primary, already-expected action, so a grouping failure doesn't
         // roll it back or block the success message, only appends to it.
         console.error('Bundle saved, but could not group its items:', groupErr);
-        statusMessage += ' (couldn\'t bundle the items in place)';
+        statusMessage += ' (couldn\'t bundle the products in place)';
       }
     }
     setProductInfo(statusMessage);
