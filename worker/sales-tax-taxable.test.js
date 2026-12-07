@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isWashingtonAddress, taxAddressForSale, isTaxableSale } from './lib/sales-tax-taxable.js';
+import { isWashingtonAddress, taxAddressForSale, isTaxableSale, taxStatusForSale } from './lib/sales-tax-taxable.js';
 
 const wa = { country: 'US', region: 'WA', postalCode: '98188' };
 const ca = { country: 'US', region: 'CA', postalCode: '90001' };
@@ -41,15 +41,20 @@ describe('isTaxableSale (#5111)', () => {
     expect(isTaxableSale({ isDigitalGood: true, defaultSavedAddress: wa, billingPostalCode: '90001' })).toBe(true);
     expect(isTaxableSale({ isDigitalGood: true, defaultSavedAddress: ca, billingPostalCode: '98188' })).toBe(false);
   });
-  it('a digital good falls back to the billing postal code, then to not taxable', () => {
+  it('a digital good falls back to the billing postal code, then to address needed', () => {
     expect(isTaxableSale({ isDigitalGood: true, billingPostalCode: '98188' })).toBe(true);
     expect(isTaxableSale({ isDigitalGood: true, billingPostalCode: '90001' })).toBe(false);
     expect(isTaxableSale({ isDigitalGood: true })).toBe(false);
+    expect(taxStatusForSale({ isDigitalGood: true })).toBe('address_needed');
+    expect(taxStatusForSale({ isDigitalGood: true, billingPostalCode: '90001' })).toBe('not_taxable');
+    expect(taxStatusForSale({ isDigitalGood: true, billingPostalCode: '98188' })).toBe('taxable');
+    expect(taxStatusForSale({ shippingAddress: null })).toBe('address_needed');
   });
   it('a digital good is never taxed at a delivery address it does not have', () => {
     expect(taxAddressForSale({ isDigitalGood: true, shippingAddress: wa })).toBeNull();
   });
   it('a higgle redemption is a payout, never taxed', () => {
     expect(isTaxableSale({ kind: 'higgle_redemption', shippingAddress: wa })).toBe(false);
+    expect(taxStatusForSale({ kind: 'higgle_redemption' })).toBe('not_taxable');
   });
 });

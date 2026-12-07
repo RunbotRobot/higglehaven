@@ -8,10 +8,15 @@
 //
 // The address a sale is taxed at:
 //  - a physical good: the delivery address on the order;
-//  - a digital good has no delivery address, so (a decision for higglehaven1 to confirm on #5111) the buyer's default
-//    saved address, else the postal code on the card's billing details, else nothing: with no address the sale is not
-//    taxable until one exists. This follows the marketplace rule that the buyer's location decides, using the best
-//    location the platform actually holds, and never guesses.
+//  - a digital good has no delivery address, so the buyer's default saved address, else the postal code on the payment
+//    instrument's billing details, else nothing known: then the result is 'address_needed' (never "not taxable"), and
+//    the checkout asks for one ZIP code, only when nothing is on file (higglehaven1 on #5111).
+//
+// Sourcing, RCW 82.32.730(1), from a summary of the statute that still needs checking against the page itself, and the
+// Department of Revenue's page on sourcing digital products: (a)-(b) where the buyer receives it; (c) an address for the
+// buyer in the seller's records; (d) an address obtained during the sale, including the payment instrument's; (e) the
+// origin. A digital good's "receipt" is first use or taking possession (9)(f). Tiers (a)-(d) are what the platform can
+// hold; (e) is not used because a sale with no address is better asked than guessed.
 
 const WASHINGTON_NAMES = new Set(['wa', 'washington']);
 // Washington's ZIP codes run 98001-99403. Used only when an address has no state, so a bare postal code can still place
@@ -48,8 +53,16 @@ export function taxAddressForSale({ isDigitalGood = false, shippingAddress = nul
   return null;
 }
 
-// Whether a sale is taxable. `kind` is 'sale' (the default) or 'higgle_redemption'.
-export function isTaxableSale({ kind = 'sale', ...rest } = {}) {
-  if (kind !== 'sale') return false;
-  return isWashingtonAddress(taxAddressForSale(rest));
+// 'taxable', 'not_taxable' or 'address_needed' (nothing is known about where the sale goes, so the checkout must ask).
+// `kind` is 'sale' (the default) or 'higgle_redemption'.
+export function taxStatusForSale({ kind = 'sale', ...rest } = {}) {
+  if (kind !== 'sale') return 'not_taxable';
+  const address = taxAddressForSale(rest);
+  if (!address) return 'address_needed';
+  return isWashingtonAddress(address) ? 'taxable' : 'not_taxable';
+}
+
+// Whether a sale is taxable now; a sale that still needs an address is not yet.
+export function isTaxableSale(args = {}) {
+  return taxStatusForSale(args) === 'taxable';
 }
