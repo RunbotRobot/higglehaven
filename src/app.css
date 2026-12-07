@@ -4355,7 +4355,7 @@
       #refund-policy-modal {
         position: fixed;
         inset: 0;
-        z-index: 36; /* #5118: opened from the Buy dialog (z-index 35), so it stands over it */
+        z-index: 25;
         display: none;
         align-items: center;
         justify-content: center;
@@ -4364,6 +4364,10 @@
       }
       #refund-policy-modal.visible {
         display: flex;
+      }
+      /* #5118: opened from the Buy dialog (z-index 35), so only then does it stand over it. */
+      #refund-policy-modal.over-confirm {
+        z-index: 36;
       }
       #refund-policy-modal-content {
         position: relative;

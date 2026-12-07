@@ -328,7 +328,7 @@ window.__testRunCheckoutFlow = (intent, summary) => runCheckoutFlow(intent, summ
 // as every other dismissible modal in this file (see #checkout-modal's own
 // comment on why there's no backdrop-click-to-close convention here).
 export function closeRefundPolicyModal() {
-  refundPolicyModalEl.classList.remove('visible');
+  refundPolicyModalEl.classList.remove('visible', 'over-confirm');
   closeModalA11y(refundPolicyModalEl);
   rearmConfirmModal(); // #5118: opened from the Buy dialog, the dialog gets its focus trap and Escape back
   // (#2515 used to re-arm the product-preview modal's focus trap here; the
@@ -411,7 +411,7 @@ export async function handleShopProductBuyClick() {
         title: 'Buy this product?',
         message: `Buy "${name}" for ${formatPriceCents(priceCents)}?`,
         // #5118: the refund sentence is its own smaller line, and "Return policy" opens the policy over this dialog.
-        note: { before: 'Refunds return 99% — see ', linkText: 'Return policy', after: '.', onLink: handleShopReturnPolicyClick },
+        note: { before: 'Refunds return 99% — see ', linkText: 'Return policy', after: '.', onLink: () => { refundPolicyModalEl.classList.add('over-confirm'); handleShopReturnPolicyClick(); } },
         confirmLabel: 'Buy',
         variant: 'primary',
         returnFocusEl: productCardBuyButton(),
