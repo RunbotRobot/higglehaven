@@ -15,7 +15,7 @@ describe('docs/assistant-handbook.md', () => {
 
   it('has the Build chapter with each task a builder asks about', () => {
     const titles = entries.filter((entry) => entry.chapter === 'Build').map((entry) => entry.title);
-    for (const wanted of ['get my own', 'add an item', 'move an item', 'turn an item', 'remove an item', 'undo', 'several items', 'bundle', 'level', 'measure']) {
+    for (const wanted of ['get my own', 'add a product', 'move a product', 'turn a product', 'remove a product', 'undo', 'several products', 'bundle', 'level', 'measure']) {
       expect(titles.some((title) => title.toLowerCase().includes(wanted)), wanted).toBe(true);
     }
   });
