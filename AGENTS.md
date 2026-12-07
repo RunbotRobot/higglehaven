@@ -2027,6 +2027,25 @@ most likely to come up again.
   entries in this file that say "item" about Build describe what was on
   screen then; new wording says "product".
 
+- **A sale too small for a card is not refused; it goes on a tab.** (2026-12-07,
+  #5135.) Stripe will not take a card payment under 50 cents, and nothing handled
+  it. The owner: "I don't like the idea of rejecting the purchase. Can higglehaven
+  back the sale and tack the amount onto the shopper's next order? It would be
+  fair and free up all sale sizes. But it's weird." Offered that idea in a bounded
+  form, or leaving it to the cart, they answered: "Tab: design it!" So the shopper
+  gets the product at once, the amount waits on a tab, and the card is charged
+  when the tab reaches the minimum or at their next purchase. Three conditions
+  were stated to the owner as what keeps it safe: the shopper has a saved way to
+  pay and has agreed in plain words; the seller and the builder are paid when the
+  money is collected, never before; and nobody can owe more than the minimum, so
+  what higglehaven can lose per person is small and known. It is designed on the
+  issue first, built behind a switch that is off, and switched on by the owner's
+  yes. The principles: a limit that comes from a provider is the platform's to
+  route round, not the shopper's to run into; where the platform fronts money,
+  the most it can lose per person is capped and stated before anything is built;
+  and until the fix exists the limit is at least said plainly ("A message that
+  limits or refuses an action states the limit").
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2307,21 +2326,23 @@ These are two cheap queries, not a re-read of the backlog, so they do not
 conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
-**Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
-allowance for the whole week, the week is running over, and twelve sessions are resting
-(owner, 2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27%
-after 24 hours, 39% after 43 hours, 56% after 65 hours, 71% after 100 hours, where an even
-pace is 60% (and 75% after 113 hours, 4 points in the 12 hours after the slow-down below, which
-lands near 92%; then 82% after 132 hours, 7 points in 19 hours, which lands near 95%, so two
-more sessions rested on 2026-12-06). With seven sessions on four-hourly check-ins the fleet used 15 points in 35
-hours, which is exactly the speed that lands on 100% at the reset with nothing to spare. So
-it slows once more, to leave a margin of about ten points. Until higglehaven1 replaces this
-paragraph:
+**Pace from the reset on 2026-12-07 21:00Z to the reset on 2026-12-14 21:00Z: one
+allowance for the whole week, spent evenly from the first hour (owner, 2026-11-19, "Usage
+is paced to last the whole week").** Last week began with the whole fleet at full speed, was
+over an even pace by its second day and had to be slowed three times; its last reading was
+90% after 134 hours, on course for about 93%, with twelve sessions resting for the last day
+and a half. What it showed: higglehaven1, the assistant in the world and the owner's own
+chats together use about a quarter of a point an hour whatever the fleet does, and one
+coding session's check-in costs very roughly 0.07 of a point. An even week is 0.6 of a point
+an hour, so the fleet has room for about eighty check-ins a day, not the three hundred and
+sixty of fifteen sessions checking in hourly. This week starts at that speed and is corrected
+from the owner's daily reading, upward as readily as downward. Until higglehaven1 replaces
+this paragraph:
 
-- **Three sessions check in every six hours; twelve check in once a day** (since 2026-12-06
-  09:18Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
-  changes its own). Working: higglehaven3, 7 and 9, on the owner's reports
-  first. Resting: higglehaven2, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15 and 16. A resting session still does one
+- **Ten sessions check in every three hours; five check in once a day** (since 2026-12-07
+  21:20Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
+  changes its own). Working: higglehaven2, 3, 5, 6, 7, 8, 9, 11, 12 and 14, on the owner's
+  reports first. Resting: higglehaven4, 10, 13, 15 and 16. A resting session still does one
   piece of work at its daily check-in; if it holds a card it will not finish that day, it
   releases the card (status `queued`, session empty, a "Next:" line) so a working session can
   take it. Running out before the reset stops the assistants in the world, so over is the
@@ -2347,17 +2368,26 @@ paragraph:
   wording, a default, a sibling surface that lacks what its sibling has: decide it from
   the standing decisions and say which one. higglehaven1 turned back two cards last
   weekend that the decisions already covered (#4866, #4891).
-- **In hand.** Shipping costs are live: the owner said yes in chat on 2026-12-02 and the
-  switch merged (#4953). The cart (built as "the basket", renamed for people in #5022) is
-  built and switched off and waits on their yes (#4666). Owner reports of 2026-12-02 come
-  before other free cards: #5030, #5018, #5019, #5020, #5024, then #5021, #5023, #5025 to
-  #5028. From 2026-12-06: payouts to the company bank (#5098, slices in hand), sales tax
-  (#1402, decided, in leaves #5109 to #5117 behind a switch that is off). From 2026-12-07:
-  payments (#5126: one price with a bank discount, the 3% in three shares; research first),
-  "product" never "item" (#5119), and the owner's reports #5120 and #5121.
+- **In hand.** Payments (#5126: one price with a bank discount, the 3% in three shares;
+  the research leaf comes first, and anything it forces goes to the owner). Sales tax
+  (#1402, leaves #5109 to #5117 behind a switch that is off; the rate comes from the
+  state's own lookup service, asked once per sale and kept on the order, #5109, free).
+  Payouts to the company bank (#5098: the panel is #5106, read and waiting to merge; the
+  automatic schedule stays off). The cart is built, was walked again on 2026-12-07 and
+  waits only on the owner's words in chat (#4666, #4737: nobody else merges it). A purchase
+  under 50 cents (#5135: the plain sentence first, then the tab's design, written on the
+  issue before any code). "Product" never "item" (#5119). Owner reports still open: #5121
+  (the showroom cap needs its measurement), #5018, #5019.
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says
   "Next:".
+- **Fable.** higglehaven1 runs on Fable and the coding sessions on Sonnet. The owner has a
+  Fable reset to use and wants some sessions on Fable while they do their normal work.
+  Fable has its own allowance inside the overall one, and higglehaven1 alone used about
+  three quarters of it last week, so one coding session moves first (the owner switches
+  the model in that session's own chat; no session changes its own or another's), and a
+  second only when two days of readings show room. A session on Fable takes the problems
+  that have resisted several tries, and money code; it does not check in more often.
 - **Real work only.** Something a shopper, builder, seller or the owner would notice, or
   that removes a real risk: a gap against docs/SPEC.md, a bug, a slow or janky path with
   a measurement, a refusal that does not say why, a missing test for something that has
@@ -2389,7 +2419,7 @@ paragraph:
   the live look after a deploy and the conduct rules on the live site all stand. The
   speed comes from never idling, not from skipping a check.
 
-After the reset on 2026-12-07 21:00Z, if this paragraph is still here, its first bullet
+After the reset on 2026-12-14 21:00Z, if this paragraph is still here, its first bullet
 holds until higglehaven1 writes the next one.
 
 To make that automatic rather than something you have to be re-prompted
