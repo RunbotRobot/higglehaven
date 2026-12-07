@@ -749,7 +749,7 @@ top left is the small round bud with the higglehaven logo: tap it and it unfolds
 #claim-refresh-btn | Refresh
 ```
 
-### How do I add an item to my lándlet?
+### How do I add a product to my lándlet?
 
 1. In Build, tap the small round bud with the higglehaven logo at the top left,
    then the Build petal, then tap "Add item". A short strip opens at the bottom: a "Search" box and a
@@ -811,7 +811,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 #add-item-btn | Add item
 ```
 
-### How do I move an item?
+### How do I move a product?
 
 1. Tap the item. It gets three rings and three straight lines with an arrow at each end
    (red, green and blue), and a small card beside it. The rings turn the item and the
@@ -851,7 +851,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 #toggle-snap | Snap
 ```
 
-### How do I turn an item?
+### How do I turn a product?
 
 1. Tap the item. Three rings appear around it (and three arrows, which move it instead),
    and a line on the card reads the angles.
@@ -875,7 +875,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 #item-card-more-btn | More
 ```
 
-### How do I copy an item?
+### How do I copy a product?
 
 1. Tap the item, then tap "Copy" on the card beside it. The top of the screen says
    "Copied 1 item".
@@ -899,7 +899,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 #paste-btn | Paste
 ```
 
-### How do I remove an item, or get it back?
+### How do I remove a product, or get it back?
 
 1. Tap the item.
 2. Tap "Delete" on the card beside it. On a keyboard, press Delete or Backspace
@@ -962,7 +962,7 @@ undone something. A screen reader says "Undone." or "Redone.", and "Nothing to u
 #redo-btn | Redo
 ```
 
-### How do I select several items at once?
+### How do I select several products at once?
 
 1. Tap the bud, then the Build petal, then "Tools", then "Multi-Select". The sheet goes away and the bud
    says "Selecting" while it is on. Before anything is chosen, the "Brush" slider
