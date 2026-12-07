@@ -1596,7 +1596,7 @@
       .bud-place-by {
         font: var(--text-xs)/var(--leading-tight) var(--font-sans);
         color: var(--pill-text);
-        opacity: 0.8;
+        color: var(--pill-text-soft);
       }
       /* #3653: a dot on the petal that holds something waiting, never a number (the count is inside). */
       #notifications-badge,
@@ -1974,7 +1974,7 @@
         margin-right: var(--space-2xs);
       }
       .assistant-chat-message.shopper {
-        opacity: 0.8;
+        color: var(--pill-text-soft);
       }
       .assistant-chat-note {
         font-size: var(--text-xs);
@@ -4227,6 +4227,24 @@
         overflow-wrap: anywhere;
         white-space: pre-line;
       }
+      #confirm-modal-note {
+        margin: calc(-1 * var(--space-sm)) 0 0;
+        font-size: var(--text-sm);
+        color: var(--pill-text-soft);
+      }
+      #confirm-modal-note[hidden] {
+        display: none;
+      }
+      #confirm-modal-note-link {
+        all: unset;
+        cursor: pointer;
+        text-decoration: underline;
+        color: inherit;
+      }
+      #confirm-modal-note-link:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+      }
       #confirm-modal-status {
         font-size: var(--text-sm);
         color: var(--danger-text);
@@ -4337,7 +4355,7 @@
       #refund-policy-modal {
         position: fixed;
         inset: 0;
-        z-index: 25;
+        z-index: 36; /* #5118: opened from the Buy dialog (z-index 35), so it stands over it */
         display: none;
         align-items: center;
         justify-content: center;

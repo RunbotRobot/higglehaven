@@ -29,7 +29,7 @@
 import * as THREE from 'three';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { openProductReviewModal } from '../ui/productReviewModal.js';
-import { confirmDestructive } from '../ui/confirmModal.js';
+import { confirmDestructive, rearmConfirmModal } from '../ui/confirmModal.js';
 import { showNotice } from '../ui/noticeModal.js';
 import {
   createProductReview,
@@ -330,6 +330,7 @@ window.__testRunCheckoutFlow = (intent, summary) => runCheckoutFlow(intent, summ
 export function closeRefundPolicyModal() {
   refundPolicyModalEl.classList.remove('visible');
   closeModalA11y(refundPolicyModalEl);
+  rearmConfirmModal(); // #5118: opened from the Buy dialog, the dialog gets its focus trap and Escape back
   // (#2515 used to re-arm the product-preview modal's focus trap here; the
   // product card that replaced it (#3651) is not a modal, so there is no trap
   // to re-arm and focus returns to the petal that opened this.)
@@ -407,8 +408,10 @@ export async function handleShopProductBuyClick() {
       // The card's Buy button is live again while the confirm is open, so focus can return to it.
       productCardBuyButton().disabled = false;
       const confirmed = await confirmDestructive({
-        title: 'Buy this item?',
-        message: `Buy "${name}" for ${formatPriceCents(priceCents)}? (Refunds return 99% — see Return policy.)`,
+        title: 'Buy this product?',
+        message: `Buy "${name}" for ${formatPriceCents(priceCents)}?`,
+        // #5118: the refund sentence is its own smaller line, and "Return policy" opens the policy over this dialog.
+        note: { before: 'Refunds return 99% — see ', linkText: 'Return policy', after: '.', onLink: handleShopReturnPolicyClick },
         confirmLabel: 'Buy',
         variant: 'primary',
         returnFocusEl: productCardBuyButton(),
