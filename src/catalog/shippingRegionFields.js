@@ -32,8 +32,8 @@ export function buildUsRegionFields() {
     additional.type = 'text';
     additional.inputMode = 'decimal';
     additional.className = 'upload-shipping-additional';
-    additional.placeholder = 'Each additional item, $ (optional)';
-    additional.setAttribute('aria-label', `Shipping to the ${region.label} for each additional item, in dollars (optional, lower than the first)`);
+    additional.placeholder = 'Each additional product, $ (optional)';
+    additional.setAttribute('aria-label', `Shipping to the ${region.label} for each additional product, in dollars (optional, lower than the first)`);
     row.append(document.createTextNode(region.label), shippingAmountField(cost, SHIPPING_COST_CAPTION), shippingAmountField(additional, SHIPPING_ADDITIONAL_CAPTION));
     rows.appendChild(row);
     inputs.set(region.id, { cost, additional });

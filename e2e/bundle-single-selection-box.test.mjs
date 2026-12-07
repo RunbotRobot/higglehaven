@@ -42,7 +42,7 @@ await page.evaluate(() => window.__testSelectAllProducts());
 await page.waitForTimeout(300);
 const selectionText = await page.textContent('#item-card-name');
 const looseBoxes = await page.evaluate(() => window.__testSelectionBoxes());
-console.log('status:', selectionText, '| boxes with three loose items selected (should be 3):', looseBoxes.length);
+console.log('status:', selectionText, '| boxes with three loose products selected (should be 3):', looseBoxes.length);
 // #3996: however many loose items are selected, their boxes are drawn as two batches (outline + fill),
 // not two objects each. Three loose items: two draw objects in all.
 const looseObjects = await page.evaluate(() => window.__testSelectionDrawObjects());
@@ -78,7 +78,7 @@ console.log('draw objects after Ungroup (should be 2):', ungroupedObjects);
 
 const pass =
   positions.length === 3 &&
-  selectionText.includes('3 items selected') &&
+  selectionText.includes('3 products selected') &&
   looseBoxes.length === 3 &&
   looseObjects === 2 &&
   groupedObjects === 2 &&

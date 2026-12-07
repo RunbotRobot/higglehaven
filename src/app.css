@@ -2337,7 +2337,7 @@
       }
       /* #3264: a Group/Ungroup refusal is shown here, just under the toolbar
          the tap happened in. It used to go to #product-info, which
-         updateSelectionUI() rewrites with "N items selected" in the same
+         updateSelectionUI() rewrites with "N products selected" in the same
          tick, so on a phone the message was never visible. Absolutely
          positioned and click-through on purpose: as a normal flex row it
          made the toolbar one row taller, and that taller box sat on top of

@@ -59,10 +59,10 @@ export async function handleBasketCheckout(request, env) {
   // charged and each line says why. Never a partial charge.
   const quote = await priceBasket(env, user, basketLines, expected);
   if (!quote.payable) {
-    throw new HttpError('Some items in your cart cannot be bought right now. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
+    throw new HttpError('Some products in your cart cannot be bought right now. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
   if (!quote.lines.every((l) => l.paysWithCard)) {
-    throw new HttpError('Your cart has an item that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
+    throw new HttpError('Your cart has a product that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
   if (!stripeConfigured(env)) throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.PAYMENTS_UNAVAILABLE });
 
@@ -87,7 +87,7 @@ export async function handleBasketCheckout(request, env) {
     looked.push({ basketLine, instance, template, landlet, address });
   }
   // #4951: shipping is one amount for each seller (the seller's largest per-item amount for the first item, their
-  // "each additional item" amount for the rest), split across that seller's lines by the same function the quote reads,
+  // "each additional product" amount for the rest), split across that seller's lines by the same function the quote reads,
   // so the charge is the quote. A digital good has no address and so no shipping; with the switch off every share is 0.
   const shareInputs = looked.map(({ basketLine, template, address }) => ({
     sellerId: template.seller_id ?? null,

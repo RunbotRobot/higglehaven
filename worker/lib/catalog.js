@@ -74,10 +74,10 @@ const THUMBNAIL_DATA_URL_PREFIX = 'data:image/png;base64,';
 // single-flag-in-metadata simplicity as flooring (migrations/0035) and
 // extensibility.
 const DIGITAL_GOOD_DISCLAIMER_TEXT = {
-  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical item.',
-  'art-file': 'This is a digital art or print file, delivered as a download — not a physical item.',
-  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical item.',
-  'avatar-model': 'This is an avatar model, delivered as an equippable item — not a physical item.',
+  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical product.',
+  'art-file': 'This is a digital art or print file, delivered as a download — not a physical product.',
+  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical product.',
+  'avatar-model': 'This is an avatar model, delivered as an equippable product — not a physical product.',
 };
 
 // Found via backlog audit: `modelUrl` is optional for every *ordinary*

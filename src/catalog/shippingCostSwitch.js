@@ -51,9 +51,9 @@ export function shippingAdditionalCentsFromInput(text) {
 // The one refusal for the pair, in the seller's words (null when fine): the each-additional amount can only lower the shipping.
 export function shippingAdditionalProblem(costCents, additionalCents) {
   if (additionalCents === null || additionalCents === undefined) return null;
-  if (Number.isNaN(additionalCents)) return 'Enter each additional item as dollars, like 4.00, or leave it empty.';
-  if (!(costCents > 0)) return 'Set the shipping cost first, then a lower amount for each additional item.';
-  if (additionalCents > costCents) return 'Each additional item cannot cost more than the first.';
+  if (Number.isNaN(additionalCents)) return 'Enter each additional product as dollars, like 4.00, or leave it empty.';
+  if (!(costCents > 0)) return 'Set the shipping cost first, then a lower amount for each additional product.';
+  if (additionalCents > costCents) return 'Each additional product cannot cost more than the first.';
   return null;
 }
 
@@ -79,4 +79,4 @@ export function shippingAmountField(input, caption) {
 }
 
 export const SHIPPING_COST_CAPTION = 'Shipping cost, $';
-export const SHIPPING_ADDITIONAL_CAPTION = 'Each additional item, $ (optional)';
+export const SHIPPING_ADDITIONAL_CAPTION = 'Each additional product, $ (optional)';

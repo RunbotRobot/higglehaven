@@ -103,7 +103,7 @@ await page.dispatchEvent('#angle-turn', 'change');
 await page.waitForTimeout(400);
 check(near((await state()).turn, 90, 0.2), 'an empty field leaves the turn as it was');
 
-// Two items selected: no nudge, no angles.
+// Two products selected: no nudge, no angles.
 await page.click('#add-item-btn');
 await page.waitForSelector('#catalog-picker.visible', { timeout: 10000 });
 await page.locator('#catalog-picker-grid button').filter({ hasText: 'Tree' }).click();

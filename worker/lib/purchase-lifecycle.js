@@ -739,7 +739,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
   await notifyBuyerOfRefund(db, purchase,
     buyerRefundCents ?? purchase.total_cents - (purchase.refunded_amount_cents || 0),
     // #4982: when part of the line's shipping stays because the items they kept still need it, say so in one sentence.
-    { reason: buyerReason || (refundGrossCents != null && refundGrossCents < purchase.total_cents ? 'It includes the part of the shipping your other items do not need.' : '') });
+    { reason: buyerReason || (refundGrossCents != null && refundGrossCents < purchase.total_cents ? 'It includes the part of the shipping your other products do not need.' : '') });
 
   // #3072: the seller's side of the same reversal -- see notifySellerOfSaleChange.
   const sellerNotice = sellerKeepsEarnings ? null : (sellerNoticeOverride || sellerReversalNotice(purchase, refundGrossCents)); // #4651: a dispute words its own

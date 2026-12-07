@@ -58,14 +58,14 @@ await page.mouse.click(posB.x, posB.y);
 await page.waitForTimeout(300);
 
 const multiSelectInfo = await page.textContent('#item-card-name');
-console.log('status after multi-selecting both trees (should be "2 items selected"):', multiSelectInfo);
+console.log('status after multi-selecting both trees (should be "2 products selected"):', multiSelectInfo);
 
 // Leaving multi-select on is fine for Group/Ungroup (see updateSelectionUI's
 // own #2764 comment — they stay enabled during multi-select), so this
 // doesn't need to toggle it off first.
 const groupEnabledBeforeGrouping = await page.locator('#group-item').isEnabled();
 const ungroupDisabledBeforeGrouping = await page.locator('#ungroup-item').isDisabled();
-console.log('Group enabled / Ungroup disabled with 2 ungrouped items selected (both should be true):', groupEnabledBeforeGrouping, ungroupDisabledBeforeGrouping);
+console.log('Group enabled / Ungroup disabled with 2 ungrouped products selected (both should be true):', groupEnabledBeforeGrouping, ungroupDisabledBeforeGrouping);
 
 await page.click('#group-item');
 await page.waitForTimeout(500);
@@ -127,10 +127,10 @@ await page.waitForTimeout(300);
 await page.mouse.click(reloadedA.x, reloadedA.y);
 await page.waitForTimeout(300);
 const selectionAfterUngroupTap = await page.textContent('#item-card-name');
-console.log('status after tapping A alone post-ungroup (should NOT say "2 items selected" anymore):', selectionAfterUngroupTap);
+console.log('status after tapping A alone post-ungroup (should NOT say "2 products selected" anymore):', selectionAfterUngroupTap);
 
 const pass =
-  multiSelectInfo.includes('2 items selected') &&
+  multiSelectInfo.includes('2 products selected') &&
   groupEnabledBeforeGrouping &&
   ungroupDisabledBeforeGrouping &&
   ungroupEnabledAfterGrouping &&
@@ -142,7 +142,7 @@ const pass =
   ungroupEnabledAfterReload &&
   afterUngroupFetch.groupIdA === null &&
   afterUngroupFetch.groupIdB === null &&
-  !selectionAfterUngroupTap.includes('2 items selected') &&
+  !selectionAfterUngroupTap.includes('2 products selected') &&
   errors.length === 0;
 await finish(browser, {
   pass,

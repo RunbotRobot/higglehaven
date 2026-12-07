@@ -79,7 +79,7 @@ await page.click('#checkout-cancel-btn');
 await page.waitForFunction(() => !document.getElementById('checkout-modal').classList.contains('visible'), null, { timeout: 5000 });
 
 // A refusal from the server says so in words, and nothing is charged.
-checkoutAnswer = { status: 409, body: { error: 'Some items in your cart cannot be bought right now. You were not charged.', code: 'not_for_sale', lines: [] } };
+checkoutAnswer = { status: 409, body: { error: 'Some products in your cart cannot be bought right now. You were not charged.', code: 'not_for_sale', lines: [] } };
 await page.click('#bud-leaf-basket .basket-pay-button');
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 8000 });
 await page.click('#shipping-address-continue-btn');

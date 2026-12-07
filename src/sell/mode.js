@@ -991,8 +991,8 @@ function renderSellerList() {
         additionalInput.type = 'text';
         additionalInput.inputMode = 'decimal';
         additionalInput.className = 'upload-shipping-additional';
-        additionalInput.placeholder = 'Each additional item, $ (optional)';
-        additionalInput.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
+        additionalInput.placeholder = 'Each additional product, $ (optional)';
+        additionalInput.setAttribute('aria-label', `Shipping to ${zone.label} for each additional product, in dollars (optional, lower than the first)`);
         zoneLabel.appendChild(shippingAmountField(additionalInput, SHIPPING_ADDITIONAL_CAPTION));
         zoneAdditionalInputs.set(zone.id, additionalInput);
       }

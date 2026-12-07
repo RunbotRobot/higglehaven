@@ -43,7 +43,7 @@ const afterRejected = await productCount();
 const alerts = await page.evaluate(() => window.__alerts);
 console.log('items before / after the rejected placement (should be equal):', before, afterRejected);
 console.log('alerts:', JSON.stringify(alerts));
-const told = alerts.some((a) => /Couldn't save that new item/.test(a) && /put back/.test(a) && !/#\d+/.test(a));
+const told = alerts.some((a) => /Couldn't save that new product/.test(a) && /put back/.test(a) && !/#\d+/.test(a));
 
 // Once the server accepts again, placing works and stays.
 await page.unroute('**/api/instances');

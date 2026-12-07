@@ -169,7 +169,7 @@ export async function handleInstances(request, env, route, url) {
   if (request.method === 'POST' && route.length === 2 && route[1] === 'group') {
     const input = await readJson(request);
     if (!Array.isArray(input.instanceIds)) throw new HttpError('instanceIds must be an array', 400);
-    if (input.instanceIds.length < 2) throw new HttpError('Select at least 2 items to bundle.', 400);
+    if (input.instanceIds.length < 2) throw new HttpError('Select at least 2 products to bundle.', 400);
     if (input.instanceIds.length > INSTANCE_GROUP_MAX_ITEMS) {
       throw new HttpError(`You can group up to ${INSTANCE_GROUP_MAX_ITEMS.toLocaleString('en-US')} items at once.`, 400);
     }
@@ -705,7 +705,7 @@ export async function handleInstances(request, env, route, url) {
       throw new HttpError('expectedUpdatedAt must be a non-empty string', 400);
     }
     if (expectedUpdatedAt !== null && existing.updated_at !== expectedUpdatedAt) {
-      throw new HttpError('This item was changed somewhere else.', 409, {
+      throw new HttpError('This product was changed somewhere else.', 409, {
         staleInstanceId: route[1],
         instance: instanceFromRow(existing),
       });

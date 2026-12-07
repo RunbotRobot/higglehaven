@@ -57,7 +57,7 @@ async function assertForSale(db, instanceId) {
     FROM placed_instances pi JOIN catalog_templates ct ON ct.template_id = pi.template_id
     WHERE pi.instance_id = ?
   `).bind(instanceId).first();
-  if (!row) throw new HttpError('That item is not on a lándlet any more', 404);
+  if (!row) throw new HttpError('That product is not on a lándlet any more', 404);
   if (row.price_cents == null || row.is_test_model || row.delisted_at || row.flagged_hidden_at) {
     throw new HttpError('This product is not for sale', 400);
   }
@@ -74,7 +74,7 @@ export async function handleBasket(request, db, route) {
   if (request.method === 'POST' && route.length === 1) {
     await checkRateLimit(db, `basket-mutate:${user.user_id}`, BASKET_MUTATE_RATE_LIMIT_MAX);
     const input = await readJson(request);
-    if (typeof input?.instanceId !== 'string' || !input.instanceId) throw new HttpError('An item is required', 400, { field: 'instanceId' });
+    if (typeof input?.instanceId !== 'string' || !input.instanceId) throw new HttpError('A product is required', 400, { field: 'instanceId' });
     const quantity = quantityOf(input.quantity, { required: false });
     await assertForSale(db, input.instanceId);
     // One statement decides both "a new line, under the cap" and "this item is already a line, so add to it", so
@@ -89,7 +89,7 @@ export async function handleBasket(request, db, route) {
         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     `).bind(user.user_id, input.instanceId, quantity, MAX_BASKET_LINES, PURCHASE_MAX_QUANTITY).run();
     if (result.meta.changes === 0) {
-      throw new HttpError(`A cart holds up to ${MAX_BASKET_LINES} different items. Remove one to add another.`, 409, { limit: MAX_BASKET_LINES });
+      throw new HttpError(`A cart holds up to ${MAX_BASKET_LINES} different products. Remove one to add another.`, 409, { limit: MAX_BASKET_LINES });
     }
     const line = (await listFor(db, user.user_id)).find((l) => l.instanceId === input.instanceId);
     return json({ line }, 201);
@@ -105,7 +105,7 @@ export async function handleBasket(request, db, route) {
         UPDATE basket_lines SET quantity = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE user_id = ? AND instance_id = ?
       `).bind(quantity, user.user_id, instanceId).run();
-      if (result.meta.changes === 0) throw new HttpError('That item is not in your cart', 404);
+      if (result.meta.changes === 0) throw new HttpError('That product is not in your cart', 404);
       return json({ line: (await listFor(db, user.user_id)).find((l) => l.instanceId === instanceId) });
     }
     if (request.method === 'DELETE') {

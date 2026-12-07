@@ -43,7 +43,7 @@ function buildTrackingBoxes(carrier, trackingNumber) {
 function refundNote(purchase) {
   if (purchase.refundCents == null || purchase.refundCents === purchase.totalCents) return '';
   if (purchase.refundCents === Math.round(purchase.totalCents * 0.99)) return ` (99% of ${formatPriceCents(purchase.totalCents)})`;
-  return ' (99% of the price, with the shipping the buyer\'s other items still need kept)';
+  return ' (99% of the price, with the shipping the buyer\'s other products still need kept)';
 }
 
 export function buildSaleRow(purchase, { onChanged, showProduct = false }) {

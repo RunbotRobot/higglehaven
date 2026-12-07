@@ -49,7 +49,7 @@ await page.mouse.click(posB.x, posB.y);
 await page.waitForTimeout(300);
 
 const multiSelectInfo = await page.textContent('#item-card-name');
-console.log('status after multi-selecting both trees (should be "2 items selected"):', multiSelectInfo);
+console.log('status after multi-selecting both trees (should be "2 products selected"):', multiSelectInfo);
 
 // #2761: Save bundle now opens a themed name-prompt modal instead of
 // resolving immediately (replacing the native prompt()/confirm() this test
@@ -117,7 +117,7 @@ const selectionAfterTappingOneMember = await page.textContent('#item-card-name')
 console.log('status after tapping only A post-reload (should be the saved name, #4335/#4859 -- Save bundle\'s grouping expanded the selection to the whole bundle):', selectionAfterTappingOneMember);
 
 const pass =
-  multiSelectInfo.includes('2 items selected') &&
+  multiSelectInfo.includes('2 products selected') &&
   savedStatus.includes('Saved') && savedStatus.includes('2 item') &&
   !savedStatus.includes("couldn't bundle") &&
   !!afterSaveFetch.groupIdA &&

@@ -51,7 +51,7 @@ describe('computePurchaseAmounts shipping (#4812, #4603)', () => {
   });
 
   // #4603: the seller's optional lower amount for each item after the first.
-  it('each additional item costs the seller\'s lower amount when one is set: $5 first, $2 each after, 3 items = $9', () => {
+  it('each additional product costs the seller\'s lower amount when one is set: $5 first, $2 each after, 3 items = $9', () => {
     const lower = template({ shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingZoneAdditionalCosts: { us: 200 } });
     const three = computePurchaseAmounts(lower, { quantity: 3 }, 'b', { enabled: true, destinationCountry: 'US' });
     expect(three).toMatchObject({ shippingCents: 900, totalCents: 6900, chargeCents: 6900, commissionCents: 138 }); // 3 x 2000 + 900; 2% of 6900

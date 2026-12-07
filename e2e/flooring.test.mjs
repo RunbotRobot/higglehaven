@@ -117,7 +117,7 @@ for (let y = 370; y >= 280; y -= 10) {
   groupSelectionText = text;
   if (/2.*selected/i.test(text)) break;
 }
-console.log('selection status with both items selected (should mention 2 items selected):', groupSelectionText);
+console.log('selection status with both products selected (should mention 2 products selected):', groupSelectionText);
 
 // Multi-select and the gizmo are sibling tools (updateSelectionUI's own comment) -- the gizmo stays
 // fully detached the whole time multi-select is on. Turning multi-select off leaves the selection just

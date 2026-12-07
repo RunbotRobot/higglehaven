@@ -411,7 +411,7 @@ async function snapshotAndRemoveSellerInstances(db, sellerId, { permanent }) {
     statements.push(db.prepare('DELETE FROM placed_instances WHERE instance_id = ?').bind(instance.instance_id));
     removedByBuilder.set(builderId, (removedByBuilder.get(builderId) || 0) + 1);
     const names = namesByBuilder.get(builderId) || [];
-    names.push(templateName || 'an item that is no longer listed');
+    names.push(templateName || 'a product that is no longer listed');
     namesByBuilder.set(builderId, names);
   }
   if (statements.length > 0) await db.batch(statements);
@@ -556,7 +556,7 @@ export async function prepareSellerPermanentClosure(db, userId) {
       const namesByBuilder = new Map();
       for (const row of marked) {
         const names = namesByBuilder.get(row.builder_id) || [];
-        names.push(row.template_name || 'an item that is no longer listed');
+        names.push(row.template_name || 'a product that is no longer listed');
         namesByBuilder.set(row.builder_id, names);
       }
       for (const [builderId, names] of namesByBuilder) {

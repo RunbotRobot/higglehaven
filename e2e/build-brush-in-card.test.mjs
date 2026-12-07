@@ -49,7 +49,7 @@ await page.mouse.down();
 await page.mouse.move(posB.x, posB.y, { steps: 8 });
 await page.mouse.up();
 await page.waitForTimeout(400);
-check((await title()).includes('2 items selected'), `two items are selected (${await title()})`);
+check((await title()).includes('2 products selected'), `two items are selected (${await title()})`);
 check(await inCard(), 'the slider is in the card beside the selection');
 check(await drawn('#multiselect-brush-size-input'), 'the slider is drawn in the card');
 // The slider wears the brand green, not the browser's blue (the #4275 walk).
@@ -69,7 +69,7 @@ await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
 await page.waitForTimeout(300);
 const after = await page.textContent('#multiselect-brush-size-label');
 check(before !== after, `pressing the slider changes the brush size (${before} to ${after})`);
-check((await title()).includes('2 items selected'), `pressing the slider leaves the selection as it was (${await title()})`);
+check((await title()).includes('2 products selected'), `pressing the slider leaves the selection as it was (${await title()})`);
 
 // The Tools leaf does not take it away from the card.
 await page.click('#account-menu-toggle');

@@ -5,10 +5,10 @@ beforeEach(() => clearRecentVisibleMessages());
 
 describe('visible message log (#3303)', () => {
   it('records what the person was shown, oldest first, with a timestamp', () => {
-    recordVisibleMessage("Couldn't bundle these items.");
-    recordVisibleMessage('Still saving your items.');
+    recordVisibleMessage("Couldn't bundle these products.");
+    recordVisibleMessage('Still saving your products.');
     const messages = getRecentVisibleMessages();
-    expect(messages.map((m) => m.text)).toEqual(["Couldn't bundle these items.", 'Still saving your items.']);
+    expect(messages.map((m) => m.text)).toEqual(["Couldn't bundle these products.", 'Still saving your products.']);
     expect(Number.isNaN(Date.parse(messages[0].shownAt))).toBe(false);
   });
 

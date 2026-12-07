@@ -68,7 +68,7 @@ moreBtn.addEventListener('click', () => {
 
 closeBtn.addEventListener('click', () => onClose());
 
-// title: the item's name, or "N items selected". Called whenever the selection
+// title: the item's name, or "N products selected". Called whenever the selection
 // changes; blooms only when the card was not already showing.
 // passThrough: in multi-select the next taps add items to the selection, so the card
 // shrinks to its title and lets every tap through to the world.
