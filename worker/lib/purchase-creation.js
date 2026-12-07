@@ -30,6 +30,7 @@ import { refundAmountCents } from './purchase-record.js';
 import { notifySellerOfNewOrder } from './seller-order-notice.js'; // #4980
 import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
+import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js'; // #5135
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4958
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -288,6 +289,8 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
   return json({
     ...(shippingIncluded ? { shippingIncluded } : {}),
     paysWithCard,
+    // #5135: said before Buy opens the payment sheet. Only for a product with no shipping to add, where the goods price is the whole charge.
+    belowCardMinimum: paysWithCard && !requiresShippingAddress(template) && Number.isInteger(template.price_cents) && template.price_cents > 0 && template.price_cents < CARD_MINIMUM_CENTS,
     unitPriceCents: template.price_cents,
     stockQuantity: template.stock_quantity ?? null,
     // #4599: the server says whether this product is shipped, so the client asks for an address only when it is.
@@ -515,9 +518,19 @@ function purchaseIdempotencyKey(instanceId, buyerBuilderId, rawKey) {
   return `purchase:${instanceId}:${buyerBuilderId}:${rawKey}`;
 }
 
+// #5135: a card payment under the minimum is refused here, before any PaymentIntent, with a coded sentence the shopper reads
+// (src/errorCopy.js), instead of whatever Stripe's own refusal turned into. A free product (0) is a different question and is not
+// this check's. Shared by Buy and the cart, which passes its whole total.
+export function assertAboveCardMinimum(chargeCents) {
+  if (Number.isInteger(chargeCents) && chargeCents > 0 && chargeCents < CARD_MINIMUM_CENTS) {
+    throw new HttpError(`A card payment of ${chargeCents} cents is under the ${CARD_MINIMUM_CENTS}-cent minimum. You were not charged.`, 400, { code: ERROR_CODES.BELOW_CARD_MINIMUM, minimumCents: CARD_MINIMUM_CENTS });
+  }
+}
+
 async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null) {
   // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
   const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode });
+  assertAboveCardMinimum(amounts.chargeCents);
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has

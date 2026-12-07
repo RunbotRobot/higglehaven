@@ -53,6 +53,7 @@ export const ERROR_CODES = Object.freeze({
   PAYMENTS_UNAVAILABLE: 'payments_unavailable', // #4458
   UNREADABLE_REQUEST: 'unreadable_request', // #4442
   PRICE_CHANGED: 'price_changed', // #4456
+  BELOW_CARD_MINIMUM: 'below_card_minimum', // #5135
   SHIPPING_ADDRESS_REQUIRED: 'shipping_address_required', // #4599
   SHIPPING_ADDRESS_INVALID: 'shipping_address_invalid', // #4599
   NOT_SHIPPABLE_THERE: 'not_shippable_there', // #4599
