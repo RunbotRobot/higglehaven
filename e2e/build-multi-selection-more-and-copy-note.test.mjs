@@ -73,7 +73,7 @@ const pill = await page.evaluate(() => {
   return { text: el.textContent, hidden: el.hidden, top: r.top, left: r.left, width: r.width, height: r.height, coveredBy: hit && !el.contains(hit) ? (hit.id || hit.className || hit.tagName) : null };
 });
 console.log('the Copy confirmation:', JSON.stringify(pill));
-check(!pill.hidden && /Copied 2 items/.test(pill.text), `Copy confirms (${JSON.stringify(pill)})`);
+check(!pill.hidden && /Copied 2 products/.test(pill.text), `Copy confirms (${JSON.stringify(pill)})`);
 check(pill.coveredBy === null, `nothing covers the confirmation (${pill.coveredBy})`);
 
 await finish(browser, { pass, label: '#4336: More leaves out what two items cannot use, and Copy is seen under a head note', errors: errors.filter((e) => !e.includes('Failed to load resource')) });

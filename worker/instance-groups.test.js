@@ -541,7 +541,7 @@ describe('Group with more than 100 items (#3304)', () => {
       body: JSON.stringify({ instanceIds: Array.from({ length: 5001 }, (_, i) => `ceiling-${i}`) }),
     }));
     expect(tooMany.response.status).toBe(400);
-    expect(tooMany.body.error).toBe('You can group up to 5,000 items at once.');
+    expect(tooMany.body.error).toBe('You can group up to 5,000 products at once.');
     const one = await api('/instances/group', builder.session({
       method: 'POST', body: JSON.stringify({ instanceIds: ['only-one'] }),
     }));

@@ -57,7 +57,7 @@ function renderSlots(slots) {
   latestCount = slots.length;
   if (slotsListener) slotsListener(slots);
   if (shouldNoteRemoved(slots.length, readSeenCount())) {
-    setBudWord('removed-items', 'Removed products', { open: () => openModal(), label: 'Items were removed from your lándlet. Open the list.' });
+    setBudWord('removed-items', 'Removed products', { open: () => openModal(), label: 'Products were removed from your lándlet. Open the list.' });
   } else {
     clearBudWord('removed-items');
   }

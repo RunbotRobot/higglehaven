@@ -118,7 +118,7 @@ console.log('status after tapping only A post-reload (should be the saved name, 
 
 const pass =
   multiSelectInfo.includes('2 products selected') &&
-  savedStatus.includes('Saved') && savedStatus.includes('2 item') &&
+  savedStatus.includes('Saved') && savedStatus.includes('2 product') &&
   !savedStatus.includes("couldn't bundle") &&
   !!afterSaveFetch.groupIdA &&
   afterSaveFetch.groupIdA === afterSaveFetch.groupIdB &&

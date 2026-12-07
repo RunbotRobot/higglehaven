@@ -59,7 +59,7 @@ const status = (await page.textContent('#build-publish-status')).trim();
 console.log('status after adding:', status, JSON.stringify(restoreBody));
 
 const pass = hiddenWhenNone
-  && shown.visible && shown.summary === 'From an earlier lándlet' && /Old wall — 12 items/.test(shown.row)
+  && shown.visible && shown.summary === 'From an earlier lándlet' && /Old wall — 12 products/.test(shown.row)
   && typeof restoreBody?.landletId === 'string' && restoreBody.landletId.length > 0
   && status.includes('Restored: Old wall') && errors.length === 0;
 await finish(browser, { pass, label: 'Settings > Build lists archived lándlet versions in a closed row and adds one to this lándlet (#4094)', errors });

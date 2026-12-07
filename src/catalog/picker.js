@@ -480,7 +480,7 @@ export function renderBundlePicker() {
   bundlePickerEmptyEl.hidden = bundles.length > 0;
   if (bundles.length === 0) {
     bundlePickerEmptyEl.textContent = activeBundleTab === 'mine'
-      ? "You haven't saved any bundles yet — select items and use Save bundle."
+      ? "You haven't saved any bundles yet — select products and use Save bundle."
       : 'No one has shared a bundle yet.';
     return;
   }
@@ -501,7 +501,7 @@ export function renderBundlePicker() {
     name.textContent = bundle.name;
     const count = document.createElement('span');
     count.className = 'bundle-tile-count';
-    count.textContent = `${bundle.items.length} item${bundle.items.length === 1 ? '' : 's'}`;
+    count.textContent = `${bundle.items.length} product${bundle.items.length === 1 ? '' : 's'}`;
     placeBtn.append(name, count);
     placeBtn.addEventListener('click', () => {
       closeCatalogPicker();

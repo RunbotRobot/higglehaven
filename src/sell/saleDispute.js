@@ -4,7 +4,7 @@
 import { utcDayText } from '../../shared/date-text.js';
 
 const REASON_WORDS = {
-  product_not_received: "the buyer's bank says the item was not received",
+  product_not_received: "the buyer's bank says the product was not received",
   fraudulent: "the buyer's bank says the card was used without permission",
   unrecognized: 'the buyer does not recognise the charge',
   duplicate: "the buyer's bank says they were charged twice",

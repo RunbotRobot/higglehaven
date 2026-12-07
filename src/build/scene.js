@@ -1868,7 +1868,7 @@ async function handleRejectedSingleSync(err, action) {
   const reverted = isServerRejection(err) && await revertSceneToServer();
   if (!reverted) noteSyncFailure(err);
   if (isSuspendedSellerSyncError(err)) {
-    tellBuilder("Taken off your lándlet", "That item was taken off your lándlet because its seller is suspended. It's saved under Removed products and will return if the suspension is lifted.");
+    tellBuilder("Taken off your lándlet", "That product was taken off your lándlet because its seller is suspended. It's saved under Removed products and will return if the suspension is lifted.");
     return;
   }
   const what = action === 'delete' ? "Couldn't delete that product" : action === 'create' ? "Couldn't save that new product" : "Couldn't save that change";
@@ -1999,7 +1999,7 @@ async function reconcileAfterSellerSuspension(meshes) {
 // seller's items left their land (failed save, batch update, tab focus, and
 // the general refocus reconcile).
 function suspendedSellerRemovalNotice(count) {
-  return `${count} item(s) were taken off your lándlet because their seller is suspended. They're saved under Removed products and will return if the suspension is lifted.`;
+  return `${count} product(s) were taken off your lándlet because their seller is suspended. They're saved under Removed products and will return if the suspension is lifted.`;
 }
 
 // #3095 (second half): the tab-focus counterpart to the failed-save
@@ -2054,7 +2054,7 @@ async function syncBatchCreate(meshes) {
     // says how many, so this doesn't claim the whole placement failed when
     // most of it actually made it to the server.
     const failedCount = meshes.length - (err.succeededCount ?? 0);
-    tellBuilder("Couldn't save your items", `Couldn't save ${failedCount} placed item(s) to the server — they may not survive a reload. ${err.message || ''}`.trim());
+    tellBuilder("Couldn't save your products", `Couldn't save ${failedCount} placed product(s) to the server — they may not survive a reload. ${err.message || ''}`.trim());
   } finally {
     syncSettled();
   }
@@ -2151,8 +2151,8 @@ async function runBatchUpdate(meshes, { gateHeld = false, before = null, editSeq
       const applied = await applyStaleInstances(result.staleInstances, { gateHeld });
       const count = result.staleInstances.length;
       tellBuilder("Changed in another tab", applied
-        ? `${count} item(s) you changed here had already been changed in another tab or window, so your change was not saved. They now show the latest version.`
-        : `${count} item(s) you changed here had already been changed in another tab or window, so your change was not saved. Switch away from this tab and back to see the latest version.`);
+        ? `${count} product(s) you changed here had already been changed in another tab or window, so your change was not saved. They now show the latest version.`
+        : `${count} product(s) you changed here had already been changed in another tab or window, so your change was not saved. Switch away from this tab and back to see the latest version.`);
     }
     const missing = new Set(result.missingInstanceIds ?? []);
     if (missing.size > 0) {
@@ -2171,7 +2171,7 @@ async function runBatchUpdate(meshes, { gateHeld = false, before = null, editSeq
         sentences.push(suspendedSellerRemovalNotice(suspended.size));
       }
       const elsewhere = missing.size - suspended.size;
-      if (elsewhere > 0) sentences.push(`${elsewhere} item(s) you changed here had already been removed from your lándlet in another tab or window, so they were not put back.`);
+      if (elsewhere > 0) sentences.push(`${elsewhere} product(s) you changed here had already been removed from your lándlet in another tab or window, so they were not put back.`);
       tellBuilder("Changed elsewhere", sentences.join(' '));
     }
   } catch (err) {
@@ -2203,7 +2203,7 @@ async function runBatchUpdate(meshes, { gateHeld = false, before = null, editSeq
       // reading whatever the server holds.
       const allBack = before ? await restoreMembersToBefore(meshes, before, editSeq) : false;
       const putBack = allBack || await revertSceneToServer();
-      tellBuilder("Couldn't move those items", putBack
+      tellBuilder("Couldn't move those products", putBack
         ? `${err.message} They have been put back where they were.`
         : `${err.message} They may not stay where they are after a reload.`);
       return;
@@ -2213,7 +2213,7 @@ async function runBatchUpdate(meshes, { gateHeld = false, before = null, editSeq
     // large group-move/undo-redo batch already landed before the chunk
     // that failed, so this doesn't overstate how much was actually lost.
     const failedCount = meshes.length - (err.succeededCount ?? 0);
-    tellBuilder("Couldn't save your items", `Couldn't save ${failedCount} moved item(s) to the server — they may not survive a reload. ${err.message || ''}`.trim());
+    tellBuilder("Couldn't save your products", `Couldn't save ${failedCount} moved product(s) to the server — they may not survive a reload. ${err.message || ''}`.trim());
   } finally {
     syncSettled();
   }
@@ -2234,7 +2234,7 @@ async function syncBatchDelete(instanceIds) {
     // large multi-delete/undo-redo batch already landed before the chunk
     // that failed, so this doesn't overstate how much was actually lost.
     const failedCount = instanceIds.length - (err.succeededCount ?? 0);
-    tellBuilder("Couldn't save the deletion", `Couldn't save the deletion of ${failedCount} item(s) to the server — they may reappear on reload. ${err.message || ''}`.trim());
+    tellBuilder("Couldn't save the deletion", `Couldn't save the deletion of ${failedCount} product(s) to the server — they may reappear on reload. ${err.message || ''}`.trim());
   } finally {
     syncSettled();
   }
@@ -2644,7 +2644,7 @@ levelRemoveBtn.addEventListener('click', async () => {
       ].filter(Boolean).join(' and ')} come back with them.`
       : '';
     setLevelStatus(sweptCount > 0
-      ? `${sweptCount} item${sweptCount === 1 ? '' : 's'} on that level ${sweptCount === 1 ? 'was' : 'were'} taken off your lándlet. ${sweptCount === 1 ? 'It is' : 'They are'} saved in Saved layouts (Settings) if you want ${sweptCount === 1 ? 'it' : 'them'} back.${keptContentNote}`
+      ? `${sweptCount} product${sweptCount === 1 ? '' : 's'} on that level ${sweptCount === 1 ? 'was' : 'were'} taken off your lándlet. ${sweptCount === 1 ? 'It is' : 'They are'} saved in Saved layouts (Settings) if you want ${sweptCount === 1 ? 'it' : 'them'} back.${keptContentNote}`
       : '');
     renderLevelControls();
   } catch (err) {
@@ -5073,7 +5073,7 @@ document.addEventListener('keydown', (event) => {
   const pivot = getSelectionPivot();
   if (pivot) beginTargetTween(pivot);
   const members = mesh.userData.groupId ? productMeshes.filter((m) => m.userData.groupId === mesh.userData.groupId).length : 1;
-  const name = members > 1 ? `${members} items` : (mesh.userData.template?.name ?? 'Item');
+  const name = members > 1 ? `${members} products` : (mesh.userData.template?.name ?? 'Product');
   if (buildSelectStatusEl) buildSelectStatusEl.textContent = announceStop(name, index, stops.length, { bundle: members > 1 });
 });
 
@@ -5145,7 +5145,7 @@ function copySelection() {
   // the camera while navigating to a spot to paste.
   exitMultiSelectMode();
   const count = meshes.length;
-  setProductInfo(`Copied ${count} item${count === 1 ? '' : 's'}`);
+  setProductInfo(`Copied ${count} product${count === 1 ? '' : 's'}`);
   // The status text above is easy to miss since it's well away from the
   // button itself — a brief press flash (see .pressed in index.html) gives
   // feedback right where the tap happened, the same way a physical button's
@@ -5234,7 +5234,7 @@ pasteBtn.addEventListener('click', async () => {
     return;
   }
   const count = clipboard.length;
-  enterPlacementMode({ type: 'clipboard', items: clipboard }, `Tap a spot to paste ${count} item${count === 1 ? '' : 's'}`);
+  enterPlacementMode({ type: 'clipboard', items: clipboard }, `Tap a spot to paste ${count} product${count === 1 ? '' : 's'}`);
 });
 
 // A raycast hit against a model's nested mesh (see loadModelInstance)
@@ -5393,7 +5393,7 @@ async function placeClipboardItems(items, x, y, supportZ, { group = false, bundl
     }
   }
   if (skippedCount > 0) {
-    tellBuilder("Some items couldn't be placed", `${skippedCount} item${skippedCount === 1 ? '' : 's'} couldn't be placed — the product ${skippedCount === 1 ? 'it references' : 'they reference'} no longer exists in the catalog.`);
+    tellBuilder("Some products couldn't be placed", `${skippedCount} product${skippedCount === 1 ? '' : 's'} couldn't be placed — the product ${skippedCount === 1 ? 'it references' : 'they reference'} no longer exists in the catalog.`);
   }
 }
 
@@ -6739,7 +6739,7 @@ export function renderBuildSettingsSection() {
       row.className = 'version-row';
       const info = document.createElement('div');
       info.className = 'version-row-info';
-      info.textContent = `${archived.name} — ${archived.instanceCount} ${archived.instanceCount === 1 ? 'item' : 'items'} — ${dateTimeText(archived.createdAt)}`;
+      info.textContent = `${archived.name} — ${archived.instanceCount} ${archived.instanceCount === 1 ? 'product' : 'products'} — ${dateTimeText(archived.createdAt)}`;
       row.appendChild(info);
       const actions = document.createElement('div');
       actions.className = 'version-row-actions';
@@ -6808,7 +6808,7 @@ export function renderBuildSettingsSection() {
 
     const info = document.createElement('div');
     info.className = 'version-row-info';
-    const itemWord = savedLayout.instanceCount === 1 ? 'item' : 'items';
+    const itemWord = savedLayout.instanceCount === 1 ? 'product' : 'products';
     info.textContent = `${savedLayout.name} — ${savedLayout.instanceCount} ${itemWord}`;
     row.appendChild(info);
 
@@ -6931,7 +6931,7 @@ export function renderBuildSettingsSection() {
 
     const info = document.createElement('div');
     info.className = 'version-row-info';
-    const itemWord = version.instanceCount === 1 ? 'item' : 'items';
+    const itemWord = version.instanceCount === 1 ? 'product' : 'products';
     const liveTag = version.versionId === activeVersionId ? ' — live' : '';
     info.textContent = `${version.name} — ${version.instanceCount} ${itemWord} — ${dateTimeText(version.createdAt)}${liveTag}`;
     row.appendChild(info);
@@ -7017,7 +7017,7 @@ export function renderBuildSettingsSection() {
       // of the builder wondering where those items went.
       const skippedCount = restoredDraft?.skippedInstances?.length ?? 0;
       if (skippedCount > 0) {
-        tellBuilder("Some items weren't restored", `${skippedCount} ${skippedCount === 1 ? 'item was' : 'items were'} not restored because ${skippedCount === 1 ? 'its seller is' : 'their sellers are'} currently suspended.`);
+        tellBuilder("Some products weren't restored", `${skippedCount} ${skippedCount === 1 ? 'product was' : 'products were'} not restored because ${skippedCount === 1 ? 'its seller is' : 'their sellers are'} currently suspended.`);
       }
       // Simplest correct way to get the live scene back in sync with
       // whatever the server now holds — the same "something changed

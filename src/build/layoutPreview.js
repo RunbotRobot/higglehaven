@@ -232,8 +232,8 @@ layoutPreviewPasteBtn.addEventListener('click', async () => {
     showInlineActionStatus(
       layoutPreviewPasteBtn.parentElement,
       succeededCount > 0
-        ? `Pasted ${succeededCount} item(s), but ${remaining} failed: ${err.message || ''}`.trim()
-        : (err.message || "Couldn't paste these items."),
+        ? `Pasted ${succeededCount} product(s), but ${remaining} failed: ${err.message || ''}`.trim()
+        : (err.message || "Couldn't paste these products."),
     );
     layoutPreviewPasteBtn.disabled = false;
   }

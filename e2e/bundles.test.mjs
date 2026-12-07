@@ -138,8 +138,8 @@ console.log('bundle section hidden after deleting the only bundle (should be tru
 
 const pass = bundleSectionHiddenInitially &&
   selectionText.includes('2 products selected') &&
-  savedStatus.includes('Saved') && savedStatus.includes('2 item') &&
-  bundleSectionVisible && bundleTileText.includes(LABEL) && bundleTileText.includes('2 items') &&
+  savedStatus.includes('Saved') && savedStatus.includes('2 product') &&
+  bundleSectionVisible && bundleTileText.includes(LABEL) && bundleTileText.includes('2 products') &&
   ungroupEnabledAfterBundlePlacement &&
   !!bundleGroupFetch.groupIdA && bundleGroupFetch.groupIdA === bundleGroupFetch.groupIdB &&
   bundleTileTextAfterRename.includes('Renamed Bundle') &&

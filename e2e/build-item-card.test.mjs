@@ -58,7 +58,7 @@ await page.click('#toggle-snap');
 // Copy says so at the top, as before.
 await page.click('#copy-item');
 await page.waitForTimeout(300);
-check((await page.textContent('#product-info')).includes('Copied 1 item'), 'Copy confirms at the top');
+check((await page.textContent('#product-info')).includes('Copied 1 product'), 'Copy confirms at the top');
 
 // The card follows the item when the camera moves.
 const before = await card();

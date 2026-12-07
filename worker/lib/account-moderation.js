@@ -288,7 +288,7 @@ async function notifyBuildersOfSuspendedSellerItems(db, countByBuilder, messageF
   }
 }
 
-const itemPhrase = (count) => (count === 1 ? '1 item' : `${count} items`);
+const itemPhrase = (count) => (count === 1 ? '1 product' : `${count} products`);
 
 // #4823: a buyer with a paid, unshipped, physical order from a seller who is then suspended could not ship-to or be
 // refunded and was told nothing, so the order stood still looking exactly as before. They get one neutral notice per

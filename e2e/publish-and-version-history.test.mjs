@@ -126,7 +126,7 @@ console.log('live draft still has 2 items after Set Live (editor untouched, shou
 await page.click('.settings-tab-btn[data-section="build"]'); // re-render after the reload-triggering click below is safer against a stale row
 await page.waitForFunction(() => document.querySelectorAll('.version-row').length >= 2, null, { timeout: 20000 });
 await openEarlierVersions(page); // #4019: the tab was rebuilt, so the Earlier versions row is closed again
-const treeOnlyRow = page.locator('.version-row').filter({ hasText: '1 item' }).last();
+const treeOnlyRow = page.locator('.version-row').filter({ hasText: '1 product' }).last();
 await treeOnlyRow.locator('button', { hasText: 'Restore to editor' }).click();
 await acceptConfirmModal(page); // #3278: in-app confirm modal
 await page.waitForFunction(() => !document.getElementById('claim-modal')?.classList.contains('visible'), null, { timeout: 25000 }).catch(() => {});
@@ -152,7 +152,7 @@ const keptBefore = versionsAfterRestore.find((v) => /^Before restoring/.test(v.n
 console.log('the layout that was replaced is kept:', keptBefore ? `${keptBefore.name} (${keptBefore.instanceCount})` : 'missing');
 
 const pass = historyAfterFirstPublish === 1 &&
-  firstRowText.includes('1 item') && firstRowText.includes('live') &&
+  firstRowText.includes('1 product') && firstRowText.includes('live') &&
   setLiveDisabledOnLiveRow &&
   publishedSnapshotUnaffected &&
   rowCountAfterSecondPublish === 2 &&
