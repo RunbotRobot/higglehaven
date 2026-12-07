@@ -18,7 +18,7 @@ import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
-  resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
+  resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow,
 } from './purchase-creation.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
@@ -120,6 +120,7 @@ export async function handleBasketCheckout(request, env) {
       isAnimationCategory: template.category === 'animation',
     });
   });
+  assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.totalCents, 0)); // #5135: the whole cart is one payment
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.

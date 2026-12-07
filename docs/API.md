@@ -2845,6 +2845,11 @@ function, so it refuses with the same status and code, and answers:
 It creates nothing, charges nothing and never calls Stripe. Rate-limited
 separately from the purchase itself.
 
+**`belowCardMinimum` (#5135).** The answer also says `"belowCardMinimum": true` when the buy is a card payment, the product has no shipping to add, and
+its price is positive but under `CARD_MINIMUM_CENTS` (50, `shared/card-minimum.js`, Stripe's own minimum), so the client says so before opening the
+payment sheet. `POST /api/instances/:id/purchase` refuses such a payment (and the cart's `POST` when its whole total is under the minimum) with `400`,
+code `below_card_minimum` and `minimumCents`, before any PaymentIntent exists; nothing is charged. A free product (0) is not covered by this check.
+
 **`?priceForMe=1` (#4958, the product card's price).** Asked this way the answer also carries `"shippingIncluded": { "totalCents": 2500 }`
 when, and only when, the buy would be a card payment (`paysWithCard`; the no-card purchase records the goods price alone), `SHIPPING_COSTS_ENABLED`
 is on, the product is shipped (not a digital good), the signed-in buyer has a saved address the product is sent to, and that destination has a

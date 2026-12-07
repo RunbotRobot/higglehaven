@@ -8,6 +8,9 @@
 // own message, which is right for the validation and auth messages that are
 // already written for players. These strings are customer-facing, so they use
 // the accented spelling; a test requires an entry here for every server code.
+import { CARD_MINIMUM_CENTS } from '../shared/card-minimum.js';
+import { formatCents } from '../shared/money.js';
+
 export const PLAYER_ERROR_COPY = Object.freeze({
   internal_error: 'Something went wrong on our end. Try again in a moment.',
   changed_concurrently: 'That changed while you were working on it. Try again.',
@@ -37,6 +40,8 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   payment_not_started: "We couldn't start your payment. You were not charged. Try again in a moment.",
   payment_unconfirmed: "We couldn't confirm your payment yet. If your card was charged, the order appears in My purchases shortly. Check there before paying again.",
   // #4456: refused before any card is touched: the price moved between the one the shopper saw and now.
+  // #5135: refused before any card is touched; the figure is the one shared constant, never a second copy.
+  below_card_minimum: `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. You were not charged.`,
   price_changed: 'The price changed. You were not charged. Review the new price and buy again.',
   // #4599: a shipped product needs an address; all three are refused before any card is touched.
   shipping_address_required: 'This product is shipped, so it needs an address to send it to. You were not charged.',

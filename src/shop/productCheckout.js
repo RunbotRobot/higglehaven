@@ -31,6 +31,7 @@ import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { openProductReviewModal } from '../ui/productReviewModal.js';
 import { confirmDestructive, rearmConfirmModal } from '../ui/confirmModal.js';
 import { showNotice } from '../ui/noticeModal.js';
+import { PLAYER_ERROR_COPY } from '../errorCopy.js'; // #5135
 import {
   createProductReview,
   purchaseInstance, getPurchaseQuote, clearPurchaseIdempotencyKey, finalizePurchase,
@@ -387,6 +388,11 @@ export async function handleShopProductBuyClick() {
     // the seller changed it since this card was loaded, say so before anything is shown to pay.
     if (Number.isInteger(quote.unitPriceCents) && quote.unitPriceCents !== priceCents) {
       await showPriceChanged(review, quote.unitPriceCents);
+      return;
+    }
+    // #5135: too small for a card, said here, before any sheet or confirm, with the sentence the server's own refusal would give.
+    if (quote.belowCardMinimum) {
+      await showNotice({ title: 'Too small for a card', message: PLAYER_ERROR_COPY.below_card_minimum, returnFocusEl: productCardBuyButton() });
       return;
     }
     // #4599: a shipped product asks where it goes before anything starts, for every way of paying; the server checks the
