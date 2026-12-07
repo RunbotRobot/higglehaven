@@ -163,7 +163,9 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   const goodsCents = sellers.reduce((sum, s) => sum + s.goodsCents, 0);
   const shippingCents = sellers.reduce((sum, s) => sum + s.shippingCents, 0);
   return {
-    lines: priced.map(({ shipping, shippingCentsOfLine, ...line }) => line),
+    // #5138: an ok line also carries its own share of the shipping (display only: the amount charged is the totals below), so the leaf can show each
+    // shipped line with its shipping in it and the lines add up to the Total.
+    lines: priced.map(({ shipping, shippingCentsOfLine, ...line }) => (line.status === 'ok' && shippingCentsOfLine > 0 ? { ...line, lineShippingCents: shippingCentsOfLine } : line)),
     sellers,
     totals: { goodsCents, shippingCents, totalCents: goodsCents + shippingCents },
     // Every line can be bought and there is something to buy; paying (#4614) refuses anything less.

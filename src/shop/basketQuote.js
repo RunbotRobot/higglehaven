@@ -47,12 +47,22 @@ export function sellerTotals(quote, sellerId) {
 // Without the server's two flags (the switch is off) the figures read exactly as before. `money` formats cents.
 export function basketPriceView(quote, money) {
   const totals = quote?.totals;
-  if (!totals) return { total: null, pay: 'Pay' };
+  if (!totals) return { total: null, pay: 'Pay', totalNote: null };
   const open = quote.needsDestination === true;
   const marked = quote.shippingIncluded === true && totals.shippingCents > 0;
   const showTotal = !open && (quote.payable || totals.totalCents > 0);
   return {
     total: showTotal ? `Total ${money(totals.totalCents)}${marked ? ' (shipping included)' : ''}` : null,
     pay: quote.payable && !open ? `Pay ${money(totals.totalCents)}` : 'Pay',
+    // #5138: where the Total would be, say why it is not there (a surface never looks unfinished without saying why).
+    totalNote: open && quote.payable ? 'Total shown once we know where it is going.' : null,
   };
+}
+
+// #5138: a line's price text. With the address known, a shipped line shows its own price with its shipping in it, so the lines add up to the
+// Total and no separate shipping line is needed ("Shipping is inside the price"). Before then it shows the product price as before.
+export function linePriceText(quoteLine, quote, money) {
+  const ship = quote && quote.shippingIncluded === true && quote.needsDestination !== true && Number.isInteger(quoteLine.lineShippingCents) ? quoteLine.lineShippingCents : 0;
+  const total = quoteLine.lineTotalCents + ship;
+  return `${money(quoteLine.unitPriceCents)} each · ${money(total)}${ship > 0 ? ' (shipping included)' : ''}`;
 }

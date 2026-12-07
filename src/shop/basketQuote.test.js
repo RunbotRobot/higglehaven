@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, linePriceText } from './basketQuote.js';
 
 // #4666
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -57,22 +57,39 @@ describe('basketPriceView', () => {
   const quote = (over = {}) => ({ payable: true, totals: { goodsCents: 9000, shippingCents: 0, totalCents: 9000 }, ...over });
 
   it('reads exactly as before without the server\'s two flags (the switch is off, or nothing was asked)', () => {
-    expect(basketPriceView(quote(), money)).toEqual({ total: 'Total $90.00', pay: 'Pay $90.00' });
-    expect(basketPriceView(quote({ payable: false }), money)).toEqual({ total: 'Total $90.00', pay: 'Pay' });
-    expect(basketPriceView(quote({ payable: false, totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }), money)).toEqual({ total: null, pay: 'Pay' });
-    expect(basketPriceView(null, money)).toEqual({ total: null, pay: 'Pay' });
+    expect(basketPriceView(quote(), money)).toEqual({ total: 'Total $90.00', pay: 'Pay $90.00', totalNote: null });
+    expect(basketPriceView(quote({ payable: false }), money)).toEqual({ total: 'Total $90.00', pay: 'Pay', totalNote: null });
+    expect(basketPriceView(quote({ payable: false, totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }), money)).toEqual({ total: null, pay: 'Pay', totalNote: null });
+    expect(basketPriceView(null, money)).toEqual({ total: null, pay: 'Pay', totalNote: null });
   });
 
   it('with a saved address, the Total and Pay are the one price and the Total says shipping is in it', () => {
     const priced = quote({ shippingIncluded: true, needsDestination: false, totals: { goodsCents: 9000, shippingCents: 2050, totalCents: 11050 } });
-    expect(basketPriceView(priced, money)).toEqual({ total: 'Total $110.50 (shipping included)', pay: 'Pay $110.50' });
+    expect(basketPriceView(priced, money)).toEqual({ total: 'Total $110.50 (shipping included)', pay: 'Pay $110.50', totalNote: null });
   });
 
   it('is not marked when shipping adds nothing (a free zone, a digital good)', () => {
-    expect(basketPriceView(quote({ shippingIncluded: false, needsDestination: false }), money)).toEqual({ total: 'Total $90.00', pay: 'Pay $90.00' });
+    expect(basketPriceView(quote({ shippingIncluded: false, needsDestination: false }), money)).toEqual({ total: 'Total $90.00', pay: 'Pay $90.00', totalNote: null });
   });
 
   it('draws no Total and no amount on Pay when something is shipped and there is no address, so no price grows at the sheet', () => {
-    expect(basketPriceView(quote({ needsDestination: true, shippingIncluded: false }), money)).toEqual({ total: null, pay: 'Pay' });
+    expect(basketPriceView(quote({ needsDestination: true, shippingIncluded: false }), money)).toEqual({ total: null, pay: 'Pay', totalNote: 'Total shown once we know where it is going.' });
+  });
+});
+
+// #5138: with the address known each shipped line carries its own shipping, so the lines add up to the Total.
+describe('linePriceText', () => {
+  const priced = { shippingIncluded: true, needsDestination: false };
+  it('adds a line\'s own shipping to its price, and the lines sum to the Total', () => {
+    const lines = [{ unitPriceCents: 15900, lineTotalCents: 15900, lineShippingCents: 1000 }, { unitPriceCents: 2400, lineTotalCents: 2400 }];
+    expect(linePriceText(lines[0], priced, money)).toBe('$159.00 each · $169.00 (shipping included)');
+    expect(linePriceText(lines[1], priced, money)).toBe('$24.00 each · $24.00');
+    const sum = lines.reduce((n, l) => n + l.lineTotalCents + (l.lineShippingCents || 0), 0);
+    expect(sum).toBe(19300);
+  });
+  it('shows the product price alone before the address is known or with the switch off', () => {
+    const line = { unitPriceCents: 15900, lineTotalCents: 15900, lineShippingCents: 1000 };
+    expect(linePriceText(line, { shippingIncluded: true, needsDestination: true }, money)).toBe('$159.00 each · $159.00');
+    expect(linePriceText(line, {}, money)).toBe('$159.00 each · $159.00');
   });
 });

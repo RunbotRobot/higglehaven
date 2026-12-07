@@ -9,7 +9,7 @@ import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFr
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
-import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, linePriceText } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
@@ -30,7 +30,7 @@ function button(label, ariaLabel, onClick, action) {
   return btn;
 }
 
-function lineRow(line, { maxQuantity, onChange, quoteLine, onAccept }) {
+function lineRow(line, { maxQuantity, onChange, quoteLine, quote, onAccept }) {
   const row = document.createElement('div');
   row.className = 'basket-row';
   row.dataset.instanceId = line.instanceId;
@@ -44,7 +44,7 @@ function lineRow(line, { maxQuantity, onChange, quoteLine, onAccept }) {
     const sentence = statusSentence(quoteLine, formatPriceCents);
     const note = document.createElement('div');
     note.className = sentence ? 'orders-note error basket-line-note' : 'orders-note basket-line-price';
-    note.textContent = sentence || `${formatPriceCents(quoteLine.unitPriceCents)} each · ${formatPriceCents(quoteLine.lineTotalCents)}`;
+    note.textContent = sentence || linePriceText(quoteLine, quote, formatPriceCents);
     notes.push(note);
     if (quoteLine.status === 'price_changed') {
       notes.push(button('Accept new price', `Accept the new price for ${line.productName || 'this'}`, () => onAccept(line.instanceId, quoteLine.unitPriceCents), 'accept'));
@@ -198,7 +198,7 @@ export function openBasketLeaf() {
       heading.textContent = group.sellerName;
       section.append(heading);
       for (const line of group.lines) {
-        section.append(lineRow(line, { maxQuantity: result.maxQuantity, onChange: (focusOn) => paint(body, focusOn), quoteLine: quoted.get(line.instanceId), onAccept }));
+        section.append(lineRow(line, { maxQuantity: result.maxQuantity, onChange: (focusOn) => paint(body, focusOn), quoteLine: quoted.get(line.instanceId), quote, onAccept }));
       }
       list.append(section);
     }
@@ -211,10 +211,10 @@ export function openBasketLeaf() {
       // #4710: nothing buyable is not a free basket. A zero total is not drawn, and Pay names an amount only when the
       // whole basket can be paid (a payable subset cannot be paid on its own).
       const view = basketPriceView(quote, formatPriceCents);
-      if (view.total) {
+      if (view.total || view.totalNote) {
         const total = document.createElement('p');
         total.className = 'orders-note basket-total';
-        total.textContent = view.total;
+        total.textContent = view.total || view.totalNote;
         list.append(total);
       }
       list.append(payControl(quote, (focusOn) => paint(body, focusOn)));
