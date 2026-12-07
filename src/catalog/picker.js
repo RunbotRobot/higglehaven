@@ -152,7 +152,7 @@ for (const btn of searchScopeButtons) {
 
 // #3688 (part of #3654): the catalog opens as a short strip (see #catalog-picker.strip in
 // app.css): the person's recent items first, then the rest in catalog order, one row to swipe.
-// "All items" or typing a search opens the whole catalog. Recents are this browser's own
+// "All products" or typing a search opens the whole catalog. Recents are this browser's own
 // convenience, so a blocked or empty store just means catalog order.
 const RECENT_ITEMS_KEY = 'hh_catalog_recent';
 const RECENT_ITEMS_MAX = 8;

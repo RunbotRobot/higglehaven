@@ -1868,7 +1868,7 @@ async function handleRejectedSingleSync(err, action) {
   const reverted = isServerRejection(err) && await revertSceneToServer();
   if (!reverted) noteSyncFailure(err);
   if (isSuspendedSellerSyncError(err)) {
-    tellBuilder("Taken off your lándlet", "That item was taken off your lándlet because its seller is suspended. It's saved under Removed items and will return if the suspension is lifted.");
+    tellBuilder("Taken off your lándlet", "That item was taken off your lándlet because its seller is suspended. It's saved under Removed products and will return if the suspension is lifted.");
     return;
   }
   const what = action === 'delete' ? "Couldn't delete that item" : action === 'create' ? "Couldn't save that new item" : "Couldn't save that change";
@@ -1972,7 +1972,7 @@ function isSuspendedSellerSyncError(err) {
 }
 
 // Drops, from the given meshes, every one the server no longer has (the
-// suspended seller's products), refreshes the Removed items button, and
+// suspended seller's products), refreshes the Removed products button, and
 // returns { removed, remaining }. Triggered on failure rather than polled, to
 // stay cheap on the free tier. If the server can't be reached to compare,
 // nothing is removed locally (never drop a builder's unsaved work on a guess).
@@ -1999,7 +1999,7 @@ async function reconcileAfterSellerSuspension(meshes) {
 // seller's items left their land (failed save, batch update, tab focus, and
 // the general refocus reconcile).
 function suspendedSellerRemovalNotice(count) {
-  return `${count} item(s) were taken off your lándlet because their seller is suspended. They're saved under Removed items and will return if the suspension is lifted.`;
+  return `${count} item(s) were taken off your lándlet because their seller is suspended. They're saved under Removed products and will return if the suspension is lifted.`;
 }
 
 // #3095 (second half): the tab-focus counterpart to the failed-save
@@ -5195,7 +5195,7 @@ export function enterPlacementMode(pending, statusText) {
 
 export function cancelPlacementMode() {
   pendingPlacement = null;
-  addItemBtn.textContent = 'Add item';
+  addItemBtn.textContent = 'Add product';
   updateSelectionUI();
 }
 
@@ -5432,7 +5432,7 @@ export async function handlePlacementClick() {
   const pending = pendingPlacement;
   if (!beginSceneMutation()) return;
   pendingPlacement = null;
-  addItemBtn.textContent = 'Add item';
+  addItemBtn.textContent = 'Add product';
   pushUndoSnapshot();
   try {
     if (pending.type === 'template') {

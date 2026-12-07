@@ -369,7 +369,7 @@ import {
   removeLowStockHighlight, landletElevationGroup, markBuildSceneReady,
   removedGhostUnderRay,
 } from './build/scene.js';
-// #2987: builder-facing "Removed items" view of suspended-seller removals
+// #2987: builder-facing "Removed products" view of suspended-seller removals
 // (wires its own button/modal; enterBuildMode below triggers its load).
 import { refresh as refreshPendingRestorations, openRemovedItemsAt } from './build/pendingRestoration.js';
 
@@ -962,7 +962,7 @@ renderer.domElement.addEventListener('click', (event) => {
   // Object3D pushed into productMeshes.
   const hits = raycaster.intersectObjects(productMeshes, true);
   let hitRoot = hits.length > 0 ? findRootProduct(hits[0].object) : null;
-  // #4201: a tap on a removed item's ghost opens the Removed items list at its row.
+  // #4201: a tap on a removed item's ghost opens the Removed products list at its row.
   const ghostId = removedGhostUnderRay();
   if (ghostId) {
     openRemovedItemsAt(ghostId);

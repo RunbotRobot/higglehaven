@@ -2,7 +2,7 @@
 // removals. When a seller is suspended, their products are taken off every
 // builder's land (snapshotted, and put back automatically if the suspension
 // is lifted). This gives the affected builder, in Build mode only, a
-// "Removed items" button (shown only while at least one slot is pending)
+// "Removed products" button (shown only while at least one slot is pending)
 // opening a list of what used to be there -- name, category, image, where
 // -- plus a "Clear" action to give up on a slot for good and free it up for
 // a different product. Shoppers never see any of this: the endpoint behind
@@ -51,13 +51,13 @@ function describeSlot(slot) {
 function renderSlots(slots) {
   listEl.innerHTML = '';
   buttonEl.hidden = slots.length === 0;
-  buttonEl.textContent = slots.length > 0 ? `Removed items (${slots.length})` : 'Removed items';
+  buttonEl.textContent = slots.length > 0 ? `Removed products (${slots.length})` : 'Removed products';
   // #4201: the head wears a note when something is newly removed (more than the builder has already looked at), and one tap
   // opens the list. It is not an introduction: it reports a change to the builder's own lándlet ("full information").
   latestCount = slots.length;
   if (slotsListener) slotsListener(slots);
   if (shouldNoteRemoved(slots.length, readSeenCount())) {
-    setBudWord('removed-items', 'Removed items', { open: () => openModal(), label: 'Items were removed from your lándlet. Open the list.' });
+    setBudWord('removed-items', 'Removed products', { open: () => openModal(), label: 'Items were removed from your lándlet. Open the list.' });
   } else {
     clearBudWord('removed-items');
   }

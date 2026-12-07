@@ -16,7 +16,7 @@ from this one and a test can check them:
 
 - **A title that is the person's question**, ending in a question mark.
 - **Numbered steps.** Each step names the control by the words on it, in quotes
-  ("Add item"), or by what it looks like when it has no words (the round logo, the world
+  ("Add product"), or by what it looks like when it has no words (the round logo, the world
   itself). It says what to tap, not where the code keeps it. Where the app's own
   words are not yet spelled the way the product spells them, quote only the part
   that is, so the step stays true when the spelling is fixed.
@@ -277,13 +277,13 @@ everything else.
 
 **You will see:** a petal for another place turns green at once and the petals stay out while that
 place loads; when it is on screen they fold back into the bud. With the petals out, the menu of the place
-you are in is open below them (Build's has "Add item", "Levels", "Tools" and so on; Sell's has "My
+you are in is open below them (Build's has "Add product", "Levels", "Tools" and so on; Sell's has "My
 products", "Add a product", "Payouts", "Storefront" and "Orders"; Shop's has "Friends", "My purchases", "Cart", "Chat" and "Nearby"). Each place has its own menu, and it is the same every time. "Settings", "Help" and the "Notices" leaf are the same in all three places.
 
 **If something goes wrong:**
 - The petals are not there: the bud is folded. Tap the round logo once.
 - A tool someone is looking for is not in the menu that opened: it lives in its own place's menu
-  (for example "Add item" is in Build's menu, and "Friends" is in Shop's). Go to that place with its petal.
+  (for example "Add product" is in Build's menu, and "Friends" is in Shop's). Go to that place with its petal.
 - Tapping the round logo again, or tapping the world, folds everything away: that is expected.
 
 ```controls any
@@ -732,7 +732,7 @@ The message box starts one line tall and grows as you type, up to about five lin
 
 **You will see:** the sheet goes away and you are standing on your own lándlet. The
 top left is the small round bud with the higglehaven logo: tap it and it unfolds.
-"Add item", "Levels" and "Tools" are inside it: tap the Build petal to see them (the bud opens on the menu of the place you are in, and each place keeps its own tools in its own menu). "Undo" and "Redo" are two small arrows in a row at the top right of Build, always there, greyed until there is something to take back.
+"Add product", "Levels" and "Tools" are inside it: tap the Build petal to see them (the bud opens on the menu of the place you are in, and each place keeps its own tools in its own menu). "Undo" and "Redo" are two small arrows in a row at the top right of Build, always there, greyed until there is something to take back.
 
 **If something goes wrong:**
 - The line under the map says "No lándlets are ready to claim yet — check back
@@ -752,10 +752,10 @@ top left is the small round bud with the higglehaven logo: tap it and it unfolds
 ### How do I add a product to my lándlet?
 
 1. In Build, tap the small round bud with the higglehaven logo at the top left,
-   then the Build petal, then tap "Add item". A short strip opens at the bottom: a "Search" box and a
+   then the Build petal, then tap "Add product". A short strip opens at the bottom: a "Search" box and a
    row of items to swipe, the ones used most recently first.
 2. Swipe along the row, or type in the "Search" box. For the whole list, tap
-   "All items": a wider panel opens with the "Search" box and, on the same row,
+   "All products": a wider panel opens with the "Search" box and, on the same row,
    "All", "Products" and "Bundles", which narrow it to everything, single items
    or saved bundles. The items scroll underneath; "Manual" and "Prompt" are at
    the top, beside the close button.
@@ -769,7 +769,7 @@ small card beside it that has "Copy", "Delete" and "More", and three rings and t
 
 **If something goes wrong:**
 - The search finds nothing: the list says No products match what they typed, and then: Try fewer letters, or clear the search to see everything.
-- Changed your mind before tapping the ground: the "Add item" petal in the bud
+- Changed your mind before tapping the ground: the "Add product" petal in the bud
   now reads "Cancel placing". Tap the bud, then the Build petal, then that.
 - The item is not where you wanted. It is selected, so drag it (below), or tap
   tap the "Undo" arrow at the top right to take it back.
@@ -777,8 +777,8 @@ small card beside it that has "Copy", "Delete" and "More", and three rings and t
   says, and offer to pass it to the team if it does not explain.
 
 ```controls any
-#add-item-btn | Add item
-#catalog-all-items-btn | All items
+#add-item-btn | Add product
+#catalog-all-items-btn | All products
 #catalog-search-input | Search
 .search-scope-btn[data-search-scope="both"] | All
 .search-scope-btn[data-search-scope="products"] | Products
@@ -795,7 +795,7 @@ small card beside it that has "Copy", "Delete" and "More", and three rings and t
 3. Press Q and E to turn the view around what it is looking at, and R and F to tip
    it down and up.
 4. Press Page Up to zoom in and Page Down to zoom out. When you want to place
-   something, use "Add item" as usual.
+   something, use "Add product" as usual.
 
 **You will see:** the view moves smoothly while a key is held and stops when you let
 go. It stops at the edge of how far you can go and never turns upside down.
@@ -808,7 +808,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
   With an item selected, Shift with the arrow keys moves the item instead of the view.
 
 ```controls build
-#add-item-btn | Add item
+#add-item-btn | Add product
 ```
 
 ### How do I move a product?
@@ -890,7 +890,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 **You will see:** a second item, the same as the first.
 
 **If something goes wrong:**
-- Changed your mind about where to paste: the "Add item" petal in the bud now
+- Changed your mind about where to paste: the "Add product" petal in the bud now
   reads "Cancel placing". Tap the bud, then the Build petal, then that.
 - Wrong spot: tap the "Undo" arrow at the top right.
 
@@ -911,25 +911,25 @@ single item.
 **If something goes wrong:**
 - It was a mistake: tap the "Undo" arrow at the top right, straight away and it comes back. On a keyboard, press Ctrl and Z (Cmd and Z on a Mac), and Ctrl, Shift and Z to redo.
 - It is gone and "Undo" no longer brings it back: items taken off by the world
-  itself (for example because their seller was suspended) wait under "Removed items".
-  Tap the round logo, the Build petal, then "Tools": "Removed items" is in that sheet, and it only shows
-  while something is waiting (it then reads "Removed items" with the number in brackets). Tap it to see
+  itself (for example because their seller was suspended) wait under "Removed products".
+  Tap the round logo, the Build petal, then "Tools": "Removed products" is in that sheet, and it only shows
+  while something is waiting (it then reads "Removed products" with the number in brackets). Tap it to see
   the list. If it is not there, offer to pass it to the team.
-- They want to see where something stood: "Faded items" in the same "Tools" sheet (see "How do I see
+- They want to see where something stood: "Faded products" in the same "Tools" sheet (see "How do I see
   items that are not live?").
 
 ```controls build
 #delete-item | Delete
 #undo-btn | Undo
-#pending-restoration-btn | Removed items
+#pending-restoration-btn | Removed products
 ```
 
 ### How do I see items that are not live?
 
-1. Tap the round logo at the top left, the Build petal, then "Tools", then "Faded items".
+1. Tap the round logo at the top left, the Build petal, then "Tools", then "Faded products".
 2. Everything that is not live on their lándlet (sold out, removed, taken off by a suspension) now shows as a
-   faint copy of itself where it stood. Tap "Faded items" again to hide them.
-3. Tap a faint item to open the "Removed items" list at its row, when it was removed.
+   faint copy of itself where it stood. Tap "Faded products" again to hide them.
+3. Tap a faint item to open the "Removed products" list at its row, when it was removed.
 
 **You will see:** faint, see-through copies in the places those items stood; the button reads as switched on
 while they show. Only the builder sees them, never a shopper, and the choice is remembered.
@@ -939,7 +939,7 @@ while they show. Only the builder sees them, never a shopper, and the choice is 
 - An item with no model to show is drawn as a faint outline carrying its name.
 
 ```controls build
-#toggle-ghosts | Faded items
+#toggle-ghosts | Faded products
 ```
 
 ### How do I undo a mistake, or redo it?
@@ -997,12 +997,12 @@ on all of them; and a drag that starts on any chosen item moves all of them toge
 3. To keep it for later, tap "Save bundle", give it a name, choose whether
    "Anyone can place this bundle" or "Only you can place this bundle", and tap
    "Save".
-4. To use a saved bundle, tap the bud, then the Build petal, then "Add item", then "All items", then
+4. To use a saved bundle, tap the bud, then the Build petal, then "Add product", then "All products", then
    "Bundles", and tap its name.
 5. To split one apart, select it and tap "Unbundle".
 
 **You will see:** after "Bundle" the buttons "Unbundle" and "Edit" appear. After
-"Save", a saved bundle is in the "Add item" list under "All items" and "Bundles".
+"Save", a saved bundle is in the "Add product" list under "All products" and "Bundles".
 
 **If something goes wrong:**
 - The app says "Still saving your items. Try Bundle again in a moment." Wait a
