@@ -32,7 +32,7 @@
 //   drag:<x>:<y>:<dx>:<dy>                press at a point and drag dx,dy px with a real mouse (a ring, an arrow, an item's body); reports the selected item before and after (#4489)
 //   nudge:<x|y|z>:<+|->                   Build, with an item selected: tap that arrowhead of the movement axes (the nudge, #4414) at the screen point the page
 //                                         reports for it, and say where the item stood before and after (the sign is the end of the axis in the gizmo's own frame)
-//   place:<tile>:<x>:<y>                  Build: open Add item, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
+//   place:<tile>:<x>:<y>                  Build: open Add product, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
 //                                         Adds an item: use the fleet's lándlet or a local world, and Undo after
 //   mode:<shop|build|sell>                switch mode
 //   fly                                   double-tap the world: takes off or lands
@@ -742,12 +742,12 @@ async function runStepAction(step, index) {
       return { from: stateBefore, to: stateAfter, status: await page.evaluate(() => document.getElementById('selection-action-status-text')?.textContent ?? '') };
     }
     case 'place': {
-      // #4570: the catalog flow a person uses: Add item, a tile (which arms placement), then a tap in the world.
+      // #4570: the catalog flow a person uses: Add product, a tile (which arms placement), then a tap in the world.
       const [tile, x, y] = step.args;
       const count = () => page.evaluate(() => (window.__testProductScreenPositions?.() ?? []).length);
       const before = await count();
-      await ensureMenuOpen(); // Add item is a leaf of Build's stem: it is on screen only while the flower is open
-      await press(await controlOrFail('#add-item-btn', '"Add item"'));
+      await ensureMenuOpen(); // Add product is a leaf of Build's stem: it is on screen only while the flower is open
+      await press(await controlOrFail('#add-item-btn', '"Add product"'));
       const tiles = page.locator('#catalog-picker-grid .catalog-tile');
       await tiles.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
       const n = await tiles.count();

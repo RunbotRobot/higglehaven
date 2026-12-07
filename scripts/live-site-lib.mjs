@@ -269,7 +269,7 @@ function parseStepWithoutBurst(token, command, args) {
       return { command, args: [x, y, dx, dy] };
     }
     case 'place': {
-      // #4570: place:<tile>:<x>:<y>: in Build, open Add item, tap the n-th catalog tile, then tap the world at x, y.
+      // #4570: place:<tile>:<x>:<y>: in Build, open Add product, tap the n-th catalog tile, then tap the world at x, y.
       need(3);
       const [n, x, y] = args.map(Number);
       if (args.length !== 3 || !Number.isInteger(n) || n < 1 || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {

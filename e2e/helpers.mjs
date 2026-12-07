@@ -379,7 +379,7 @@ export async function launchPage({ promptAnswer = 'E2E Tester', viewport = { wid
   return { browser, page, errors };
 }
 
-// #3688 (part of #3654): Build's Add item is a petal of the bud (it kept the id add-item-btn), so it
+// #3688 (part of #3654): Build's Add product is a petal of the bud (it kept the id add-item-btn), so it
 // is only drawn while the bud is open. A test that clicks it, or waits for it as the sign that Build
 // is ready, goes through these two wrappers instead of knowing about the bud. Any other page a test
 // makes for itself can be passed through budAware too.
@@ -927,7 +927,7 @@ export async function budClick(page, selector) {
   await page.click(selector);
 }
 
-// #4201: "Removed items" lives in the Tools leaf now, so to see it (or tap it) the Tools petal is opened first.
+// #4201: "Removed products" lives in the Tools leaf now, so to see it (or tap it) the Tools petal is opened first.
 // Returns whether the button is drawn; leaves the leaf open so the caller can tap it.
 export async function removedItemsButtonShown(page) {
   await budClick(page, '#bud-petal-build-tools');

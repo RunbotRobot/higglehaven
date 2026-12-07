@@ -1,4 +1,4 @@
-// #2987 (3/5 of #2305): the builder-facing "Removed items" view of #2986's
+// #2987 (3/5 of #2305): the builder-facing "Removed products" view of #2986's
 // suspended-seller removals (src/build/pendingRestoration.js, backed by
 // GET/DELETE /api/instances/pending-restoration -- see
 // worker/pending-restoration.test.js for the endpoint-level coverage).
@@ -103,7 +103,7 @@ async function reloadBuildMode() {
 
 await reloadBuildMode();
 const hiddenBeforeSuspension = !(await removedItemsButtonShown(page));
-console.log('"Removed items" button hidden while nothing is pending (should be true):', hiddenBeforeSuspension);
+console.log('"Removed products" button hidden while nothing is pending (should be true):', hiddenBeforeSuspension);
 
 const suspend = await apiFetch('/auth/suspend-account', adminCookie, {
   method: 'POST', body: JSON.stringify({ email: emailForLabel(LABEL_SELLER), reason: 'e2e #2987 pending-restoration coverage' }),
@@ -128,10 +128,10 @@ const noteBefore = await page.evaluate(() => {
   const note = document.getElementById('bud-note');
   return note && !note.hidden ? note.textContent : null;
 });
-console.log('head note for the newly removed item (should name Removed items):', noteBefore);
+console.log('head note for the newly removed item (should name Removed products):', noteBefore);
 const shownAfterSuspension = await removedItemsButtonShown(page); // opens the Tools leaf, where the button now lives
 const buttonText = shownAfterSuspension ? await page.locator('#pending-restoration-btn').textContent() : '';
-console.log('"Removed items" button visible after the seller is suspended (should be true):', shownAfterSuspension, buttonText);
+console.log('"Removed products" button visible after the seller is suspended (should be true):', shownAfterSuspension, buttonText);
 
 // #4201: in the Tools leaf the button wears the same dress as its siblings (a pill, not the browser's square default).
 const buttonDress = await page.evaluate(() => {
@@ -139,7 +139,7 @@ const buttonDress = await page.evaluate(() => {
   const sibling = getComputedStyle(document.getElementById('toggle-ghosts'));
   return { own: own.borderRadius, sibling: sibling.borderRadius, height: parseFloat(own.minHeight) };
 });
-console.log('Removed items button dress matches its sibling (should be true):', buttonDress);
+console.log('Removed products button dress matches its sibling (should be true):', buttonDress);
 const buttonDressOk = buttonDress.own === buttonDress.sibling && buttonDress.height >= 44 && parseFloat(buttonDress.own) > 8;
 
 await page.click('#pending-restoration-btn');
@@ -158,7 +158,7 @@ console.log('row names the removed product (should include the product name):', 
 await page.click('#pending-restoration-close-btn');
 await page.waitForSelector('#pending-restoration-modal.visible', { state: 'hidden', timeout: 5000 });
 const ghostsBeforeToggle = await page.evaluate(() => window.__testRemovedGhostIds());
-await page.click('#toggle-ghosts'); // #4201: the switch is "Faded items" in the Tools leaf
+await page.click('#toggle-ghosts'); // #4201: the switch is "Faded products" in the Tools leaf
 await page.waitForFunction(() => window.__testRemovedGhostIds().length === 1, undefined, { timeout: 5000 });
 console.log('no ghost before the switch, one after (should be 0 then 1):', ghostsBeforeToggle.length, 1);
 // The ghost is the item itself (its own model, translucent), not a block: #4201.
@@ -170,7 +170,7 @@ await page.waitForSelector('#settings-modal.visible', { state: 'hidden', timeout
 const ghostPos = await page.evaluate(() => window.__testRemovedGhostScreenPos(window.__testRemovedGhostIds()[0]));
 await page.mouse.click(ghostPos.x, ghostPos.y);
 const tapOpenedList = await page.waitForSelector('#pending-restoration-modal.visible', { timeout: 5000 }).then(() => true, () => false);
-console.log('a tap on the ghost opens the Removed items list (should be true):', tapOpenedList);
+console.log('a tap on the ghost opens the Removed products list (should be true):', tapOpenedList);
 await page.click('#pending-restoration-close-btn');
 // A slot whose product is gone entirely (no template): an outline carrying its name, never a block (#4201 item 4).
 const goneOutline = await page.evaluate((landletId) => {
@@ -182,7 +182,7 @@ const goneOutline = await page.evaluate((landletId) => {
 }, landlet.landletId);
 console.log('a slot with no template is an outline with its name (should be outline, true):', goneOutline.kinds.join(), goneOutline.named.join());
 const goneIsNamedOutline = goneOutline.kinds.join() === 'outline' && goneOutline.named.join() === 'true';
-await page.click('#toggle-ghosts'); // #4201: the switch is "Faded items" in the Tools leaf
+await page.click('#toggle-ghosts'); // #4201: the switch is "Faded products" in the Tools leaf
 await page.waitForFunction(() => window.__testRemovedGhostIds().length === 0, undefined, { timeout: 5000 });
 await page.keyboard.press('Escape');
 await page.waitForSelector('#settings-modal.visible', { state: 'hidden', timeout: 5000 }).catch(() => {});
@@ -196,7 +196,7 @@ await page.waitForFunction(() => document.querySelectorAll('.pending-restoration
 const emptyShown = await page.locator('#pending-restoration-empty').isVisible();
 const buttonHiddenAfterClear = await page.evaluate(() => document.getElementById('pending-restoration-btn').hidden);
 console.log('empty state shown after clearing (should be true):', emptyShown);
-console.log('"Removed items" button hidden again once nothing is pending (should be true):', buttonHiddenAfterClear);
+console.log('"Removed products" button hidden again once nothing is pending (should be true):', buttonHiddenAfterClear);
 
 // Lifting the suspension must NOT bring a cleared slot back.
 const unsuspend = await apiFetch('/auth/unsuspend-account', adminCookie, {
@@ -214,7 +214,7 @@ const pass = placeRes.status === 201
   && hiddenBeforeSuspension
   && suspend.body.instancesRemoved === 1
   && shownAfterSuspension
-  && /Removed items/.test(noteBefore ?? '')
+  && /Removed products/.test(noteBefore ?? '')
   && /1/.test(buttonText)
   && buttonDressOk
   && rowCount === 1

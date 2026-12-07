@@ -28,7 +28,7 @@ const openTools = async () => {
 for (const id of ['#toggle-multiselect', '#toggle-measure', '#paste-btn', '#multiselect-brush-control']) {
   check(!(await drawn(id)), `${id} is not drawn over the world`);
 }
-check((await page.locator('#add-item-panel #toggle-multiselect').count()) === 0, 'Multi-Select is no longer in the Add item panel');
+check((await page.locator('#add-item-panel #toggle-multiselect').count()) === 0, 'Multi-Select is no longer in the Add product panel');
 
 // ---- The petal and its leaf ----
 await page.click('#account-menu-toggle');

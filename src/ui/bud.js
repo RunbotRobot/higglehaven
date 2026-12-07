@@ -237,7 +237,7 @@ function syncBud() {
         continue;
       }
       // A petal may adopt a button that already exists (domId), keeping its id and its own
-      // handler: the Build catalog's Add item is the one that did, so its tests and its
+      // handler: the Build catalog's Add product is the one that did, so its tests and its
       // placement state (its label says Cancel while an item is being placed) carry over.
       const id = petal.domId ?? `bud-petal-${petalMode}-${petal.id}`;
       let btn = document.getElementById(id);
@@ -345,7 +345,7 @@ function decoratePetal(btn) {
 // icon with its word under it. This only decorates and places what is already in the panel: which
 // leaf is in which menu is decided elsewhere (registerBudPetals and friends), so it walks the
 // *visible* children, never :nth-child, and runs again whenever one is added, shown, hidden or has
-// its text replaced (Add item's "Cancel placing" does that).
+// its text replaced (Add product's "Cancel placing" does that).
 function decorateLeaf(el) {
   const key = iconKeyFor(el);
   const have = el.querySelector(':scope > .bud-icon');
@@ -661,7 +661,7 @@ function showNote(entry) {
   }
 }
 
-// #4199 (area 13): a word the head puts on (an orb limit, a reply, Removed items) changes only the head's name,
+// #4199 (area 13): a word the head puts on (an orb limit, a reply, Removed products) changes only the head's name,
 // which a screen reader reads when the head is focused, so a person who cannot see the head was never told. One
 // polite, visually hidden live region says it once when it is set. (The sentence itself is behind the word.)
 let wordLiveEl = null;
@@ -803,12 +803,12 @@ if (typeof document !== 'undefined') {
 // registered by src/sell/mode.js, next to the product list they open (#3699).
 registerBudPetals('shop', []);
 
-// Build's petals. The modes are the same half-ring as everywhere. Add item
+// Build's petals. The modes are the same half-ring as everywhere. Add product
 // adopts the old "+ Add Item" button, so there is no second control for it: it sits in the bud and
 // keeps its id and its handler (src/catalog/picker.js). Levels, Tools and Undo/Redo arrive with
 // the slices that move them (#3690, #3691), so they are never in two places.
 registerBudPetals('build', [
-  { id: 'add-item', label: 'Add item', domId: 'add-item-btn', run: () => {} },
+  { id: 'add-item', label: 'Add product', domId: 'add-item-btn', run: () => {} },
   // #3760: My lándlets is a Build tool, so it lives in Build's menu, not the top row. The row keeps
   // its id and its handler (src/account/menu.js, which also shows it only in Build).
   { id: 'my-lands', label: 'My lándlets', domId: 'my-lands-btn', run: () => {} },

@@ -10645,7 +10645,7 @@ this landlet's own un-dismissed markers, each with a `Dismiss` button. Unlike th
 Low Stock panel (which highlights an **already-placed, still-live** mesh), a
 sold-out marker has no live instance left to decorate.
 
-The switch that draws them is **"Faded items"** in Build's Tools leaf (#4201;
+The switch that draws them is **"Faded products"** in Build's Tools leaf (#4201;
 `#toggle-ghosts`, it used to be a Settings checkbox). One switch covers everything not
 live: each sold-out marker and each removed item (`pending-restoration`) is drawn where
 it stood as the item's own model, translucent and pulled toward grey (an outline of its

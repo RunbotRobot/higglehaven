@@ -10,7 +10,7 @@
 //   - The item's own copy of that version stays in the scene with `visible = false`. A tap still hits
 //     it (three.js's raycaster does not look at `visible`), so selecting, moving, deleting and undo
 //     find the same object as before.
-//   - Selected items are never batched. The moment an item is selected or deleted `releaseNow` zeroes
+//   - Selected products are never batched. The moment an item is selected or deleted `releaseNow` zeroes
 //     its instance and shows its own copy, so a drag starts on the real object with nothing left
 //     behind; the next tick rebuilds the batch without it.
 //   - Items near the orbit target are batched too (they are drawn in full, identically): the batch
