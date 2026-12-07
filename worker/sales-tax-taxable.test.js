@@ -58,3 +58,40 @@ describe('isTaxableSale (#5111)', () => {
     expect(taxStatusForSale({ kind: 'higgle_redemption' })).toBe('not_taxable');
   });
 });
+
+describe('edge cases found on a second read (#5111)', () => {
+  it('reads the country and state however they are written', () => {
+    for (const country of ['U.S.A.', 'U.S.', 'United States of America', 'usa']) {
+      expect(isWashingtonAddress({ country, region: 'WA', postalCode: '98188' })).toBe(true);
+    }
+    for (const region of ['Wash.', 'Washington State', 'US-WA', 'W A']) {
+      expect(isWashingtonAddress({ country: 'US', region, postalCode: '98188' })).toBe(region !== 'W A');
+    }
+  });
+  it('Washington, DC is not Washington State', () => {
+    expect(isWashingtonAddress({ country: 'US', region: 'Washington', postalCode: '20001' })).toBe(false);
+    expect(isWashingtonAddress({ country: 'US', region: 'Washington, DC' })).toBe(false);
+    expect(isWashingtonAddress({ country: 'US', region: 'Washington' })).toBe(true);
+  });
+  it('a foreign billing postal code is not a US ZIP', () => {
+    expect(taxStatusForSale({ isDigitalGood: true, billingPostalCode: '98693', billingCountry: 'DE' })).toBe('not_taxable');
+    expect(taxStatusForSale({ isDigitalGood: true, billingPostalCode: 'SW1A 1AA' })).toBe('address_needed');
+  });
+  it('an empty address is not on file', () => {
+    expect(taxStatusForSale({ isDigitalGood: true, defaultSavedAddress: {}, billingPostalCode: '98188' })).toBe('taxable');
+    expect(taxStatusForSale({ isDigitalGood: true, defaultSavedAddress: { country: 'US' } })).toBe('address_needed');
+    expect(taxStatusForSale({ shippingAddress: {} })).toBe('address_needed');
+  });
+  it('an unknown kind throws', () => {
+    expect(() => taxStatusForSale({ kind: 'Sale', shippingAddress: wa })).toThrow();
+  });
+  it('reads ZIP shapes and the boundaries', () => {
+    for (const postalCode of ['981881234', '98188 1234', '98188 - 1234', '98001', '99403']) {
+      expect(isWashingtonAddress({ country: 'US', postalCode })).toBe(true);
+    }
+    expect(isWashingtonAddress({ country: 'US', postalCode: '99404' })).toBe(false);
+  });
+  it('a digital good ignores a shipping address when it has a saved one', () => {
+    expect(taxStatusForSale({ isDigitalGood: true, shippingAddress: ca, defaultSavedAddress: wa })).toBe('taxable');
+  });
+});

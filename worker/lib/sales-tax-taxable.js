@@ -18,45 +18,62 @@
 // origin. A digital good's "receipt" is first use or taking possession (9)(f). Tiers (a)-(d) are what the platform can
 // hold; (e) is not used because a sale with no address is better asked than guessed.
 
-const WASHINGTON_NAMES = new Set(['wa', 'washington']);
-// Washington's ZIP codes run 98001-99403. Used only when an address has no state, so a bare postal code can still place
-// a sale; a state that is present always wins.
+const WASHINGTON_NAMES = new Set(['wa', 'wash', 'washington', 'washington state', 'state of washington', 'us wa', 'usa wa']);
+// Washington's ZIP codes run 98001-99403. Used when an address has no state, and to tell the state from Washington, DC.
+function zipNumber(postalCode) {
+  const match = /^(\d{5})(?:\s*-?\s*(\d{4}))?$/.exec(String(postalCode || '').trim()) || /^(\d{5})(\d{4})$/.exec(String(postalCode || '').trim());
+  return match ? Number(match[1]) : null;
+}
 function washingtonZip(postalCode) {
-  const match = /^(\d{5})(?:-\d{4})?$/.exec(String(postalCode || '').trim());
-  if (!match) return false;
-  const zip = Number(match[1]);
-  return zip >= 98001 && zip <= 99403;
+  const zip = zipNumber(postalCode);
+  return zip !== null && zip >= 98001 && zip <= 99403;
 }
 
 function isUnitedStates(country) {
-  const c = String(country || '').trim().toLowerCase();
-  return c === 'us' || c === 'usa' || c === 'united states';
+  const c = String(country || '').trim().toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ');
+  return c === 'us' || c === 'usa' || c === 'united states' || c === 'united states of america';
+}
+
+// An address with nothing in it that places it is not an address: it never counts as "on file".
+function hasUsableAddress(address) {
+  return !!address && typeof address === 'object' && (String(address.region || '').trim() !== '' || String(address.postalCode || '').trim() !== '');
 }
 
 // Whether one address is in Washington. A missing country is read as the United States only when the state or ZIP says
-// Washington; any other country is not.
+// Washington; any other country is not. The word "Washington" alone is also the District of Columbia, so with a ZIP
+// that is not a Washington ZIP it does not count.
 export function isWashingtonAddress(address) {
   if (!address || typeof address !== 'object') return false;
-  const region = String(address.region || '').trim().toLowerCase().replace(/\./g, '');
+  const region = String(address.region || '').trim().toLowerCase().replace(/[.,]/g, '').replace(/[-\s]+/g, ' ');
   const hasCountry = String(address.country || '').trim() !== '';
   if (hasCountry && !isUnitedStates(address.country)) return false;
-  if (region) return WASHINGTON_NAMES.has(region);
+  if (region) {
+    if (!WASHINGTON_NAMES.has(region)) return false;
+    return zipNumber(address.postalCode) === null || washingtonZip(address.postalCode);
+  }
   return washingtonZip(address.postalCode);
 }
 
 // The address a sale is taxed at, or null when there is none yet.
-//   { isDigitalGood, shippingAddress, defaultSavedAddress, billingPostalCode }
-export function taxAddressForSale({ isDigitalGood = false, shippingAddress = null, defaultSavedAddress = null, billingPostalCode = null } = {}) {
-  if (!isDigitalGood) return shippingAddress || null;
-  if (defaultSavedAddress) return defaultSavedAddress;
-  if (billingPostalCode) return { country: 'US', postalCode: billingPostalCode };
+//   { isDigitalGood, shippingAddress, defaultSavedAddress, billingPostalCode, billingCountry }
+//   billingCountry is the payment instrument's country when known; a bare postal code is read as a US ZIP only when the
+//   country is United States or unknown and it has the shape of one.
+export function taxAddressForSale({ isDigitalGood = false, shippingAddress = null, defaultSavedAddress = null, billingPostalCode = null, billingCountry = null } = {}) {
+  if (!isDigitalGood) return hasUsableAddress(shippingAddress) ? shippingAddress : null;
+  if (hasUsableAddress(defaultSavedAddress)) return defaultSavedAddress;
+  if (String(billingPostalCode || '').trim() !== '') {
+    if (billingCountry && !isUnitedStates(billingCountry)) return { country: billingCountry, postalCode: billingPostalCode };
+    if (zipNumber(billingPostalCode) !== null) return { country: 'US', postalCode: billingPostalCode };
+  }
   return null;
 }
 
 // 'taxable', 'not_taxable' or 'address_needed' (nothing is known about where the sale goes, so the checkout must ask).
 // `kind` is 'sale' (the default) or 'higgle_redemption'.
 export function taxStatusForSale({ kind = 'sale', ...rest } = {}) {
-  if (kind !== 'sale') return 'not_taxable';
+  if (kind === 'higgle_redemption') return 'not_taxable';
+  // An explicit list: a mistyped kind in a later caller must fail loudly, never quietly stop tax being charged.
+  if (kind !== 'sale') throw new Error(`taxStatusForSale: unknown kind ${JSON.stringify(kind)}`);
   const address = taxAddressForSale(rest);
   if (!address) return 'address_needed';
   return isWashingtonAddress(address) ? 'taxable' : 'not_taxable';
