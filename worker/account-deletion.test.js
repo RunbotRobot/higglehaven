@@ -104,6 +104,34 @@ describe('Account deletion (#1146)', () => {
     });
   });
 
+  // #5086: a sale's snapshot of the buyer's username must not outlive the account while the name is free to take again,
+  // and the placeholder keeps two orders from one deleted buyer as one counterparty for the commission caps.
+  it('rewrites the buyer label on a deleted buyer\'s orders to the placeholder (the same one for every order), and leaves other buyers\' labels', async () => {
+    const host = await signupBuilder('del-label-host');
+    const password = 'a fine long password here';
+    const username = `dellabel${crypto.randomUUID().slice(0, 8)}`;
+    const signedUp = await signup(`del-label-${crypto.randomUUID()}@example.com`, password, { username });
+    const session = extractSessionCookie(signedUp.response);
+    const userId = (await api('/auth/me', withSession(session))).body.user.userId;
+    const insert = (id, buyerUserId, label) => env.DB.prepare(`
+      INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, buyer_user_id, buyer_label, unit_price_cents, quantity,
+        total_cents, commission_cents, builder_share_cents, platform_share_cents)
+      VALUES (?, 'i', 't', ?, ?, ?, 500, 1, 500, 10, 5, 5)
+    `).bind(id, host.builderId, buyerUserId, label).run();
+    await insert('del-label-a', userId, username);
+    await insert('del-label-b', userId, username);
+    await insert('del-label-other', null, 'someone-else');
+
+    const deletion = await api('/auth/delete-account', withSession(session, { method: 'POST', body: JSON.stringify({ password }) }));
+    expect(deletion.response.status).toBe(200);
+
+    const labelOf = async (id) => (await env.DB.prepare('SELECT buyer_label AS l FROM purchases WHERE purchase_id = ?').bind(id).first()).l;
+    const placeholder = `deleted-${userId.slice(-8)}`;
+    expect(await labelOf('del-label-a')).toBe(placeholder);
+    expect(await labelOf('del-label-b')).toBe(placeholder);
+    expect(await labelOf('del-label-other')).toBe('someone-else');
+  });
+
   // #4636: the address copies on a deleted buyer's orders go once they have no job left; an order still to be shipped
   // keeps its copy so the seller can send it.
   it('clears the address on a deleted buyer\'s refunded order at once, and keeps it on a shipped one (the term, for a card dispute) and one still to be shipped', async () => {

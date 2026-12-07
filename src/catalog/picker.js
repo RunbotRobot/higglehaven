@@ -33,6 +33,7 @@ import { confirmDestructive } from '../ui/confirmModal.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { promptBundleName } from '../ui/bundleNameModal.js';
 import { promptReportReason } from '../ui/reportReasonModal.js';
+import { newShuffleSeed, shuffledIds } from './shuffleOrder.js';
 import { generateConceptImage, searchCatalogBySimilarity, fetchBundles, fetchSharedBundles, updateBundle, deleteBundle, reportBundle } from '../api.js';
 import {
   activeCatalog, myBundles, setMyBundles, communityBundles, setCommunityBundles, builderId,
@@ -151,7 +152,7 @@ for (const btn of searchScopeButtons) {
 
 // #3688 (part of #3654): the catalog opens as a short strip (see #catalog-picker.strip in
 // app.css): the person's recent items first, then the rest in catalog order, one row to swipe.
-// "All items" or typing a search opens the whole catalog. Recents are this browser's own
+// "All products" or typing a search opens the whole catalog. Recents are this browser's own
 // convenience, so a blocked or empty store just means catalog order.
 const RECENT_ITEMS_KEY = 'hh_catalog_recent';
 const RECENT_ITEMS_MAX = 8;
@@ -167,11 +168,17 @@ function rememberRecentTemplate(templateId) {
     localStorage.setItem(RECENT_ITEMS_KEY, JSON.stringify(ids));
   } catch { /* recents are a convenience only */ }
 }
+// #5028: past the recents the grid is in a random order, new at each opening (the seed is chosen when the picker opens
+// and kept while it stays open, so typing a search shows the matches in that same order and a product added meanwhile
+// does not move the others). Not alphabetical, so no product is first because of its name.
+let openingSeed = newShuffleSeed();
 function orderTilesByRecent() {
   const recent = recentTemplateIds();
-  for (const tile of catalogPickerGridEl.children) {
+  const tiles = [...catalogPickerGridEl.children];
+  const position = new Map(shuffledIds(tiles.map((tile) => tile.dataset.templateId), openingSeed).map((id, index) => [id, index]));
+  for (const tile of tiles) {
     const rank = recent.indexOf(tile.dataset.templateId);
-    tile.style.order = String(rank === -1 ? recent.length : rank);
+    tile.style.order = String(rank === -1 ? recent.length + position.get(tile.dataset.templateId) : rank);
   }
 }
 function setCatalogStrip(on) {
@@ -761,6 +768,8 @@ export function openCatalogPickerForPick(onPick, onDone) {
   catalogSearchScopeTabsEl.hidden = true;
   setCatalogStrip(false);
   updateCatalogSearchPanel();
+  openingSeed = newShuffleSeed(); // #5028
+  orderTilesByRecent();
   openModalA11y(catalogPickerEl, closeCatalogPicker);
 }
 addItemBtn.addEventListener('click', () => {
@@ -787,6 +796,7 @@ addItemBtn.addEventListener('click', () => {
     b.setAttribute('aria-pressed', String(b.dataset.searchScope === 'both'));
   }
   updateCatalogSearchPanel();
+  openingSeed = newShuffleSeed(); // #5028: a different first glance each time it opens
   orderTilesByRecent();
   setCatalogStrip(true);
   openModalA11y(catalogPickerEl, closeCatalogPicker);

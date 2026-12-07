@@ -952,6 +952,41 @@ describe('Shipping', () => {
   });
 });
 
+// #5027 (slice 1): a product's own orientation, stored in its metadata and validated; nothing reads it yet.
+describe('Product orientation (#5027)', () => {
+  const body = (templateId, metadata) => JSON.stringify({ templateId, name: 'Orientation product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, metadata });
+
+  it('stores a quarter turn about X and returns it on the product', async () => {
+    const created = await api('/catalog', { method: 'POST', body: body('orientation-quarter-turn', { orientation: { rotationX: Math.PI / 2 } }) });
+    expect(created.response.status).toBe(201);
+    expect(created.body.template.metadata.orientation).toEqual({ rotationX: Math.PI / 2 });
+    const read = await api('/catalog/orientation-quarter-turn');
+    expect(read.body.template.metadata.orientation.rotationX).toBeCloseTo(Math.PI / 2);
+  });
+
+  it('lets a seller change it later and clear it', async () => {
+    await api('/catalog', { method: 'POST', body: body('orientation-change', { orientation: { rotationZ: 1 } }) });
+    const changed = await api('/catalog/orientation-change', { method: 'PATCH', body: JSON.stringify({ metadata: { orientation: { rotationZ: 2 } } }) });
+    expect(changed.response.status).toBe(200);
+    expect(changed.body.template.metadata.orientation.rotationZ).toBe(2);
+    const cleared = await api('/catalog/orientation-change', { method: 'PATCH', body: JSON.stringify({ metadata: {} }) });
+    expect(cleared.body.template.metadata.orientation).toBeUndefined();
+  });
+
+  it.each([
+    [{ orientation: 'up' }, /orientation must be an object/],
+    [{ orientation: [1, 2, 3] }, /orientation must be an object/],
+    [{ orientation: { rotationW: 1 } }, /key "rotationW" must be one of/],
+    [{ orientation: { rotationX: 'a' } }, /rotationX must be an angle/],
+    [{ orientation: { rotationY: 7 } }, /rotationY must be an angle/],
+    [{ orientation: { rotationZ: null } }, /rotationZ must be an angle/],
+  ])('rejects %j', async (metadata, message) => {
+    const rejected = await api('/catalog', { method: 'POST', body: body(`orientation-bad-${Math.random().toString(36).slice(2)}`, metadata) });
+    expect(rejected.response.status).toBe(400);
+    expect(rejected.body.error).toMatch(message);
+  });
+});
+
 // #2476 (sub-issue of #2475's "[Tracking] Furniture interaction-target
 // system"): docs/SPEC.md §2's "sit, lean, stand" idle state machine --
 // this covers only the data model (metadata.sitTarget/leanTarget), not the

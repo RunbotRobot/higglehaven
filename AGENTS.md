@@ -77,14 +77,14 @@ Steps: `walk:<forward|back|left|right>[:ms]`,
 `aim:<up|down|left|right>[:ms]` (holds the look joystick, which is what steers
 the camera: `aim:up:350` after `fly` brings the horizon into view, a long hold
 looks at the sky (flight is level, so it does not climb: height is the right-edge slide, #4105); `look` drags the page and does not turn the camera in Shop),
-`rise:<up|down>[:ms]` (a finger sliding along the right edge while flying: up rises, down sinks, #4105), `look:<dx>:<dy>`, `tap:<x>:<y>` or `tap:<selector>`, `item[:n]` (in Build, taps the n-th placed item on screen, left to right, so its card can be looked at, #3930), `product[:n]` (in Shop, a real touch on the n-th loaded product on screen, left to right, so its card and Buy can be walked, #4575; then `tap:text=Buy`), `dragitem:<n>:<dx>:<dy>` (in Build, selects the n-th item and drags it dx, dy pixels with a real mouse, and reports where it stood before and after in lándlet metres, #4198; it moves the item, so use it on the fleet's lándlet or a local world and drag it back), `place:<tile>:<x>:<y>` (in Build, opens Add item, taps the n-th catalog tile, then taps the world at x, y; it adds an item, so use the fleet's lándlet or a local world and Undo, #4570), `nudge:<x|y|z>:<+|->` (in Build, with an item selected, taps that arrowhead of the movement axes, 0.1 m a tap, and reports where the item stood before and after, #4570; Undo puts it back), `rect:<selector>` (where the first match sits: its box, the viewport, whether it is in view inside the part of the page that scrolls it, and whether it holds focus; with `viewport:<w>:<h>` it reads a form under a phone keyboard, #4674), `upload:<path>[:<selector>]` (in Sell's Add a product, chooses a local file on the wizard's model input, or on the input the selector names, so avatar, animation and digital-good ticks can be walked with `e2e/fixtures/test-rigged-avatar.glb`; local worlds only, it stores a file, #4677), `textsize:<percent>` (the root text size, as the browser's own setting scales it: `textsize:200` is doubled text, so a surface can be read the way a person with large text meets it, #4815), `mode:<shop|build|sell>`, `fly`,
+`rise:<up|down>[:ms]` (a finger sliding along the right edge while flying: up rises, down sinks, #4105), `look:<dx>:<dy>`, `tap:<x>:<y>` or `tap:<selector>`, `item[:n]` (in Build, taps the n-th placed item on screen, left to right, so its card can be looked at, #3930), `product[:n]` (in Shop, a real touch on the n-th loaded product on screen, left to right, so its card and Buy can be walked, #4575; then `tap:text=Buy`), `dragitem:<n>:<dx>:<dy>` (in Build, selects the n-th item and drags it dx, dy pixels with a real mouse, and reports where it stood before and after in lándlet metres, #4198; it moves the item, so use it on the fleet's lándlet or a local world and drag it back), `place:<tile>:<x>:<y>` (in Build, opens Add item, taps the n-th catalog tile, then taps the world at x, y; it adds an item, so use the fleet's lándlet or a local world and Undo, #4570), `nudge:<x|y|z>:<+|->` (in Build, with an item selected, taps that arrowhead of the movement axes, 0.1 m a tap, and reports where the item stood before and after, #4570; Undo puts it back), `rect:<selector>` (where the first match sits: its box, the viewport, whether it is in view inside the part of the page that scrolls it, and whether it holds focus; with `viewport:<w>:<h>` it reads a form under a phone keyboard, #4674), `upload:<path>[:<selector>]` (in Sell's Add a product, chooses a local file on the wizard's model input, or on the input the selector names, so avatar, animation and digital-good ticks can be walked with `e2e/fixtures/test-rigged-avatar.glb`; local worlds only, it stores a file, #4677), `hold:<key>[:ms]` (a key held down, then let go: `hold:PageUp:1500` zooms Build's camera in, `hold:KeyW` pans it, so a still can stand next to a small thing such as a sign's face, #5026), `textsize:<percent>` (the root text size, as the browser's own setting scales it: `textsize:200` is doubled text, so a surface can be read the way a person with large text meets it, #4815), `mode:<shop|build|sell>`, `fly`,
 `land` (every Shop arrival starts in flight 80 m up looking down, by design, and walking
 forward there descends; put `land` first to walk on the ground),
 `menu` (open the flower's general menu if it is closed),
 `petal:<shop|build|sell>`, `leaf:<notices|friends|purchases|settings|help>` (these find the
 control by what it is, not by where it sits; prefer them to `tap:<x>:<y>`), `settings`,
 `idle`, `wait:<ms>`, `shot[:name]`, `stats`, `lap` (like `stats`, then counts afresh: the figures since the last `lap`, one row per phase), `marks` (the page's own start-up marks, request count and slowest requests, in ms since the navigation: after a `mode:` step it reads the reload that switch caused, #3873), `cover`, `aria[:<selector>]` (the accessibility tree of the first match, or of the whole page, as a screen reader gets it: role, name, state, in reading order; `aria:#item-card` after `item:3` in Build, #4574), and
-`slow:<rate>` (the page's CSS animations run at that fraction of their speed, `slow:0.1` for ten times slower, `slow:1` to restore, so a burst can catch a 300 ms unfold even where each still takes longer),
+`cpuprofile:start` / `cpuprofile:stop` (Chrome's sampling profiler around part of a walk: stop saves a `.cpuprofile` and prints the functions that spent the most time in themselves, so a long task under `--phone` has a name, #5018), `slow:<rate>` (the page's CSS animations run at that fraction of their speed, `slow:0.1` for ten times slower, `slow:1` to restore, so a burst can catch a 300 ms unfold even where each still takes longer),
 `fail:<401|403|429|500|503|offline>[:<route text>]` (every `/api` call, or only those whose path contains the route text, is answered with that failure until `unfail`, with the body the real worker sends and the numbers a real 429 carries, so a walk can read what a person sees when things go wrong, #4576),
 `burst:<name>:<count>:<ms>` (stills a few hundred ms apart; add `:burst:<name>:<count>:<ms>`
 to the end of any step to take them while it runs, as in
@@ -539,9 +539,10 @@ most likely to come up again.
   notes (see "Routine periodic work summaries are retired" below),
   re-reading the whole open-issue backlog every cycle when nothing has
   changed (filter by `since`/`updated_at` instead), or re-running CI "to
-  see if it passes this time." A second Ultra subscription is planned
-  for roughly December 2026; the GitHub-concurrency question is
-  revisited then, not before.
+  see if it passes this time." A second Ultra subscription was planned
+  for roughly December 2026; the owner put it off on 2026-12-02, so the
+  fleet plans on one allowance until they say otherwise, and the
+  GitHub-concurrency question waits with it.
 
 - **Usage is paced to last the whole week; the model is not changed to
   use up allowance.** (2026-11-19.) Half way through a week meant to use
@@ -1015,6 +1016,42 @@ most likely to come up again.
     reason on the card or issue, and higglehaven1 carries it into the
     list. The older owner-gated cards go in one at a time, not as a
     batch.
+  - **higglehaven1 keeps the whole list in priority order through the
+    day, the owner's own tasks included (owner, 2026-12-04).** The rules
+    above had been read as "place my own tasks, and otherwise leave the
+    owner's order alone except at the nightly re-sort". The owner: "It
+    seems like you've set a rule for yourself to avoid reprioritizing my
+    todo list tasks except when I type a "..." or when new calendar
+    tasks are pulled in. I'd like you to take an active role in managing
+    the priority order throughout the day based on shifting priorities.
+    That will free me up to blindly execute the first task on the list
+    every time without having to worry about something lower that I'm
+    not thinking of." So at every check-in higglehaven1 puts the whole
+    list in the order it would do the tasks in: what is due today, then anything with a deadline,
+    money, health or compliance at stake, then quick things that unblock
+    other things, then the rest. A task that cannot be done yet goes to
+    the calendar with a "Claude:" line saying why; a task that looks
+    finished gets a "Claude:" line saying so and moves up to be cleared.
+    Still never: completing, deleting or rewording anything of the
+    owner's. A task the owner moved themselves stays where they put it.
+    The principle: a list a person can work from the top without
+    thinking is worth more than one that preserves the order things were
+    written in; whoever sees all of it keeps it in order, and says what
+    they could not know (a date or condition written under a task is
+    what lets it be placed well).
+  - **In chat, the answer comes first and fast; the list work waits
+    for the check-in (owner, 2026-12-05).** Hours after the entry above,
+    with higglehaven1 reading and re-ordering the list on every chat
+    message, the owner: "When I talk to you directly in chat, you don't
+    need to do the todo list overhead. I'd rather you be able to respond
+    to me quickly so we can have an efficient conversation." So a
+    message typed in chat gets its answer straight away, from what is
+    already known; reading the list, re-ordering it, saving state and
+    recording decisions here all wait for the next scheduled check-in,
+    which then carries anything from the conversation into the list.
+    The principle: a person who is present wants the answer, and the
+    bookkeeping that serves them when they are away must not make them
+    wait when they are here.
 
 - **Higgles are earned one way: by building landlets. Nothing else
   pays them.** (2026-11-10.) An idea that users would be paid higgles
@@ -1811,6 +1848,185 @@ most likely to come up again.
   theirs. Building the fuller thing early is about scope, not about skipping
   the checks that let bugs be found safely.
 
+- **The open flower is a whole flower: a pollen centre and five petals, and
+  nothing else stands in the corner.** (2026-12-02, #5021; the owner's answer
+  to the bloom variants of #4440.) "I do want the bloom to open. The inside
+  should read as the pollen-laden middle of a flower. I want petals all
+  around fully visible, but that makes all but three of them (Shop, Build,
+  Sell) pointless. It seems to me that five petals are the fewest we can have
+  while still having it look like a flower. So let's have five petals, which
+  means we need two menu options as siblings to Shop, Build, and Sell. Let's
+  do settings and help. We'll move user profile information to the settings
+  menu. Notifications will be in the menu somewhere. Then we can eliminate
+  the top right bar of buttons." This replaces the row of icons in "The
+  flower has three menus and one row" and settles "An open menu is a flower
+  in bloom": five whole petals (Shop, Build, Sell, Settings, Help) around an
+  open centre, the account inside Settings, notices inside the menu, and no
+  bar. The principle: when a shape is borrowed from the world (a flower), it
+  is drawn whole and every part of it does something; a part that is only
+  decoration is given a job or the design is changed until none is left over.
+
+- **Words a person reads are the ones most people already use.**
+  (2026-12-02, #5022.) "Why are we calling the checkout a basket? Isn't the
+  word "Cart" more universally recognizable?" A session had picked the
+  British word. It is a cart in everything a person reads; names inside the
+  code stay. Where two words mean the same thing, take the one a shopper in
+  the United States meets on other sites, and do not ask.
+
+- **A sign reads as written on the thing itself.** (2026-12-02, #5026.) Notes
+  had been drawn as text floating above a sign. The owner: "I had intended
+  signs to read as written on the product itself. For example, a builder
+  selects a whiteboard from the product catalog, places it in their lándlet,
+  marks it as a sign, and chooses font type, size, color, printing surface,
+  etc. Then a shopper posts to the sign. Then shoppers see the text on the
+  sign itself, just as in the real world." So words that belong to a thing in
+  the world are on its surface, in lettering its builder chose, and Build
+  shows it as shoppers see it. This is "The world is the product" applied to
+  text: before floating words over something, put them on it. (It does not
+  reopen "A person's state is shown by the avatar itself": words a person
+  says are still shown as words.)
+
+- **A seller decides how their product stands; a placed copy keeps how it was
+  placed.** (2026-12-02, #5027.) The owner's uploaded avatar lay on its side.
+  "We need to give sellers the ability to rotate their product... The rotation
+  they choose would be the way it shows in the product catalog and the way it
+  appears when a builder first places it in their lándlet. Subsequent changes
+  to rotation by the seller would not affect instances already placed in
+  lándlets." A product's defaults are the seller's and apply to what happens
+  next; what a builder has already placed is the builder's and does not move
+  under them ("The builder has full information and full autonomy").
+
+- **The catalog gives every product the same chance: a new random order each
+  time it opens, and a search shows only what matches.** (2026-12-02, #5028.)
+  "When the builder opens the product catalog, let's give them the list in
+  random order instead of alphabetical. This gives equal exposure to all
+  products, as well as a different first-glance selection each time they open
+  it. The same should apply to their searches. Each search rigidly shows only
+  exact matches, and the order of the results is random." No default order
+  may favour a seller for something that is not merit (a name that starts
+  with A, an older listing), and the platform does not rank. A list a person
+  did not sort is shuffled; a sort they chose is honoured. (higglehaven1's
+  reading: "exact" means it really contains what was typed, nothing related
+  or padded in.)
+
+- **The business is Runbot LLC.** (2026-12-02.) A Washington limited
+  liability company, effective 2026-12-01, with higglehaven as its trade
+  name; it has its federal number, and the state business license was
+  issued on 2026-12-04 (tax registration active, the SeaTac home
+  occupation endorsement active, HIGGLEHAVEN as its registered trade name,
+  the owner's SeaTac address as the business location; it expires
+  2027-12-31). The state made it a quarterly excise tax filer: a return is
+  due every quarter even with nothing to report, the first by 2027-02-01;
+  those filings are the owner's and sit in their calendar. Collecting
+  Washington sales tax on sales to Washington buyers was decided on
+  2026-12-06 (the entry below) and has to be built before real sales
+  (#1402). The Initial Report to the Secretary of State was filed with the
+  formation on 2026-12-01; an annual report is due by the end of every
+  December. Its bank is Mercury (approved 2026-12-05),
+  one account for every division. The platform's Stripe account was moved
+  to the company in place on 2026-12-06 (a company, single-member LLC,
+  legal name typed RUNBOT LLC in capitals as the IRS has it, statement
+  descriptor HIGGLEHAVEN, Mercury as the payout bank, payouts on Manual). A public About page at `/about` says who
+  runs higglehaven (#5091); it names the company and prints no address. Legal pages, receipts and tax forms name the company,
+  never the owner as a person. The owner never types the federal number to a
+  session, and no session asks for it.
+
+- **Sales tax is worked out by higglehaven itself, is never part of what
+  the shares are taken on, and goes back in full on a refund.**
+  (2026-12-06, #1402.) Washington expects the marketplace, not each
+  seller, to collect sales tax on what is delivered to a Washington
+  address. Offered Stripe's calculation at 50 cents a transaction (a
+  session's recommendation) or higglehaven's own computation from the
+  state's free rate tables (higglehaven1's), the owner: "I agree, we should
+  manage this ourselves." And: "our 2% is calculated pre-tax", and a refund
+  returns all of the tax: "this seems natural, fair, and normal." So a
+  buyer with a Washington address sees one "Washington sales tax" line at
+  payment and on the receipt, prices in the world do not change, and the
+  build is behind a switch that is off until the owner's yes. The
+  principles. A fee charged per transaction is weighed against what
+  higglehaven keeps on a sale, about 1% after the builder's half: 50 cents
+  is more than that on anything under $50, so the fleet's time is the
+  cheaper thing to spend ("Grow a cost with the revenue that pays for
+  it"). And money that only passes through to someone else (a tax set by
+  the state from the buyer's address) is not price: no share is taken on
+  it and it follows the order back on a refund. This does not reopen
+  "Shipping is inside the price, the shares are taken on all of it": a
+  seller sets shipping and could relabel price as shipping; nobody can
+  relabel price as tax.
+
+- **Money leaves the platform's Stripe balance only above what is owed
+  from it.** (2026-12-06, #5098.) Setting up payouts to the company's
+  bank, the owner asked whether there was any reason not to choose daily
+  automatic payouts. There is: sellers are paid at the sale, but the
+  commission stays in the platform balance, half of it is the builders'
+  until they redeem their higgles, and refunds and disputes are debited
+  there first; a sweep would send money owed to other people to the
+  company's bank. Offered the fix, the owner: "Yes, let's do the proper
+  fix." So Stripe's own schedule is Manual; the site works out a safe
+  amount (the available balance, less everything owed to builders, less a
+  cushion for refunds and disputes); the owner pays that out with a
+  confirmed tap in the admin dashboard; and an automatic schedule is built
+  switched off, its switch-on being the owner's yes in chat. The
+  principle: where one account holds money that belongs to several
+  parties, no default is allowed to sweep it; the system knows what is
+  owed before anything leaves, and what leaves is capped by that figure.
+
+- **One price; paying by bank is the way past the card companies' fee; the
+  3% is three equal shares.** (2026-12-06, #5122 then #5126.) Reading the
+  checkout code, higglehaven1 found that Stripe's own card fee (about 2.9%
+  plus 30 cents a payment) is charged to the platform and is larger than
+  the 2% commission, so every card sale would lose money. Offered the usual
+  three answers (the seller bears it, the shopper pays a line, higglehaven
+  absorbs it), the owner chose none of them as written: "I want to give
+  shoppers the ability to choose a free or cheap option (pay-by-bank
+  appears to be the cheapest we've found so far), and if they want the
+  convenience of a credit card, they are passed the credit card fee." Then,
+  told that debit cards can never carry an add-on fee and that some states
+  ban one on credit: "we'll do one universal price with a discount for
+  paying by bank. I don't like the principle of it... However, the
+  aesthetic of a single unified price set is necessary to maintain." On
+  the wording: "I want them to understand that the difference isn't a
+  favor from us — it's avoiding the extraordinarily high fees from the
+  credit card company." On the bank's own cost (about 0.8%): "we should
+  frame the option as free and absorb the cost ourselves. The commission
+  would then have to go to 3% (1% builder, 1% higglehaven, 1% bank
+  processing)", described as three equal partners, never as "3%,
+  processing included", which "reads as a line from a stupid commercial".
+  And: "The Stripe per-transaction cost should be presented at checkout,
+  whether for a single product or multiple products." So: shoppers choose
+  how to pay; there is one price in every state and for every card, with a
+  discount for paying by bank; the difference is always named as the card
+  companies' charge, in dollars, and never as a favour; the commission
+  becomes 3% in three equal shares and the seller keeps 97%; it all stays
+  on Stripe. Until #5126 is built and switched on by the owner's yes, the
+  code's 2% and every entry here that says 2% describe what is live. The
+  principles. A cost a third party imposes is shown to the person whose
+  choice incurs it, named for what it is, with a free way round it; it is
+  not hidden in a fee or dressed as generosity. One presentation
+  everywhere beats the cheapest presentation in each place ("One model,
+  not a hybrid"), even when the owner dislikes what forces it. A number
+  that describes how money is shared is told as who gets what, in plain
+  equal parts, not as a selling line. And when a session finds that
+  something loses money as built, it says so the same day with what it has
+  and has not verified. How a bank payment's settling delay is handled was
+  left to higglehaven1 (the proposal is in #5126). The legal shape of the
+  discount, and whether the per-payment amount can be shown as asked for
+  debit and in every state, is researched first and goes back to the owner
+  only if it forces a change. The earlier conversation the owner remembers
+  about this was not in any record a session can read: a decision that is
+  not written here has to be made twice.
+
+- **In everything a person reads, the thing is a "product"; never
+  "item".** (2026-12-06, #5119.) "We've used the term "product" in some
+  places and "item" in other places. For uniformity, let's refer only to
+  "products" from now on. This isn't a hard requirement for anywhere
+  you've used it in code or database tables. I just want the
+  customer-facing verbiage to be consistent." The same rule as "The word
+  is lándlet, always": one thing has one name, and text an assistant
+  speaks from is customer-facing text. A bundle stays a "bundle". Earlier
+  entries in this file that say "item" about Build describe what was on
+  screen then; new wording says "product".
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2092,18 +2308,25 @@ conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
 **Pace from the reset on 2026-11-30 21:00Z to the reset on 2026-12-07 21:00Z: one
-allowance for the whole week, and the week is running over, so the fleet is slowed (owner,
-2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27% after 24
-hours (twice the pace), then 39% after 43 hours, where an even pace is 26%. To reach the
-reset the fleet now has to use about half a point an hour. A session that is handed real
-work uses far more than one that checks in and finds nothing, so the saving has to come
-from how much each check-in does, not only from how often it happens. Until higglehaven1
-replaces this paragraph:
+allowance for the whole week, the week is running over, and twelve sessions are resting
+(owner, 2026-11-19, "Usage is paced to last the whole week").** The owner's readings: 27%
+after 24 hours, 39% after 43 hours, 56% after 65 hours, 71% after 100 hours, where an even
+pace is 60% (and 75% after 113 hours, 4 points in the 12 hours after the slow-down below, which
+lands near 92%; then 82% after 132 hours, 7 points in 19 hours, which lands near 95%, so two
+more sessions rested on 2026-12-06). With seven sessions on four-hourly check-ins the fleet used 15 points in 35
+hours, which is exactly the speed that lands on 100% at the reset with nothing to spare. So
+it slows once more, to leave a margin of about ten points. Until higglehaven1 replaces this
+paragraph:
 
-- **Every coding session checks in every four hours** (since 2026-12-01 20:58Z;
-  higglehaven1 sets the timers from the owner's daily usage reading, a session never
-  changes its own). Running out before the reset stops the assistants in the world, so
-  over is the worse error. If a reading is still over, a third of the sessions rest next.
+- **Three sessions check in every six hours; twelve check in once a day** (since 2026-12-06
+  09:18Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
+  changes its own). Working: higglehaven3, 7 and 9, on the owner's reports
+  first. Resting: higglehaven2, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15 and 16. A resting session still does one
+  piece of work at its daily check-in; if it holds a card it will not finish that day, it
+  releases the card (status `queued`, session empty, a "Next:" line) so a working session can
+  take it. Running out before the reset stops the assistants in the world, so over is the
+  worse error. If the next reading is still over, more sessions rest; if it is under, some
+  come back.
 - **One piece of work per check-in, then stop.** Take one free card (or the next slice of
   the card you hold) through the usual three-step gate, finish it or leave it with a
   "Next:" line naming the file or surface, and end the turn. Do not start a second slice
@@ -2124,10 +2347,14 @@ replaces this paragraph:
   wording, a default, a sibling surface that lacks what its sibling has: decide it from
   the standing decisions and say which one. higglehaven1 turned back two cards last
   weekend that the decisions already covered (#4866, #4891).
-- **In hand.** Shipping costs: the owner answered on 2026-11-30 ("Shipping is inside the
-  price" under Standing owner decisions) and #4603 is being built to that answer; the
-  switch stays off until the owner's yes. The basket is built and switched off and waits
-  on their yes (#4666).
+- **In hand.** Shipping costs are live: the owner said yes in chat on 2026-12-02 and the
+  switch merged (#4953). The cart (built as "the basket", renamed for people in #5022) is
+  built and switched off and waits on their yes (#4666). Owner reports of 2026-12-02 come
+  before other free cards: #5030, #5018, #5019, #5020, #5024, then #5021, #5023, #5025 to
+  #5028. From 2026-12-06: payouts to the company bank (#5098, slices in hand), sales tax
+  (#1402, decided, in leaves #5109 to #5117 behind a switch that is off). From 2026-12-07:
+  payments (#5126: one price with a bank discount, the 3% in three shares; research first),
+  "product" never "item" (#5119), and the owner's reports #5120 and #5121.
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says
   "Next:".

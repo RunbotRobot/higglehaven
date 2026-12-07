@@ -67,7 +67,7 @@ await page.waitForTimeout(300);
 let selectionText = await page.textContent('#item-card-name');
 selectionText = await selectByScanningY(160, 320, 400, 10, selectionText);
 selectionText = await selectByScanningY(260, 320, 400, 10, selectionText);
-console.log('selection status before saving (should say 2 items selected):', selectionText);
+console.log('selection status before saving (should say 2 products selected):', selectionText);
 
 await saveBundleAs(page, LABEL);
 // #2142 (sub-issue of #2138): waitForFunction's signature is (pageFunction,
@@ -137,7 +137,7 @@ const bundleSectionHiddenAfterDelete = await page.locator('#bundle-picker-sectio
 console.log('bundle section hidden after deleting the only bundle (should be true):', bundleSectionHiddenAfterDelete);
 
 const pass = bundleSectionHiddenInitially &&
-  selectionText.includes('2 items selected') &&
+  selectionText.includes('2 products selected') &&
   savedStatus.includes('Saved') && savedStatus.includes('2 item') &&
   bundleSectionVisible && bundleTileText.includes(LABEL) && bundleTileText.includes('2 items') &&
   ungroupEnabledAfterBundlePlacement &&

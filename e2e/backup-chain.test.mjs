@@ -1,5 +1,5 @@
 // Build-mode backup chain UI (#2051, a sub-issue of #1952/#1947's tracking
-// issue) — the per-instance "if this item sells out, the next one in this
+// issue) — the per-instance "if this product sells out, the next one in this
 // list takes its place" configuration panel, backed by the
 // placed_instance_backups API covered in worker/placed-instance-backups.test.js
 // and documented in docs/API.md's "Placed instance backup chains (#2050)".

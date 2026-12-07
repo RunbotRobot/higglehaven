@@ -180,8 +180,12 @@ import {
   AXIS_DIMENSION_KEY, AXIS_LIST, FLOORING_THICKNESS_M, isFlooringTemplate,
   createMeshForInstance,
   disposeObject,
+  setModelPreupload,
 } from './world/models.js';
+import { createTexturePreuploader } from './world/texturePreupload.js';
 scene.add(landlet);
+// #5018: a loaded model's textures reach the graphics card one frame at a time, before its first draw, not all inside it.
+setModelPreupload(createTexturePreuploader({ renderer }));
 // #2648 (sub-issue of #2562, part of #2504/#2500's src/main.js module
 // split): Sell mode's in-world showcase display now lives in
 // src/sell/showcase.js -- this file still owns the showcase click-handler
@@ -313,6 +317,7 @@ import {
   rebuildSignSprites, rebuildCalendarSprites,
   findTappedShopProductFromHit,
 } from './shop/worldSprites.js';
+import { otherNotesForCard } from './shop/signSurfaceLayout.js';
 // #2628 (leaf of #2563/#2504/#2500, depends on #2627 above): Shop mode's
 // product-preview modal, checkout/Stripe flow, confetti, and buy/review-
 // button click handlers now live in src/shop/productCheckout.js -- see
@@ -364,7 +369,7 @@ import {
   removeLowStockHighlight, landletElevationGroup, markBuildSceneReady,
   removedGhostUnderRay,
 } from './build/scene.js';
-// #2987: builder-facing "Removed items" view of suspended-seller removals
+// #2987: builder-facing "Removed products" view of suspended-seller removals
 // (wires its own button/modal; enterBuildMode below triggers its load).
 import { refresh as refreshPendingRestorations, openRemovedItemsAt } from './build/pendingRestoration.js';
 
@@ -518,10 +523,14 @@ async function renderCatalogThumbnailNow(template) {
   // Same instance shape showAxisPreview uses — origin, no crop, no
   // rotation — so this shows the product's real full-size appearance
   // (actual model/texture when it has one) the same way Build mode would.
+  // #5027 (slice 3): the picture stands as the seller stood the product (metadata.orientation), the same angles a fresh
+  // placement takes (src/build/placementRotation.js), so the catalog tile shows what a builder will get.
+  const standing = placementRotation(template);
+  window.__lastCatalogThumbnailRotation = { templateId: template.templateId, ...standing }; // e2e-only, as the other __last* hooks
   const previewObject = await createMeshForInstance({
     templateId: template.templateId,
     x: 0, y: 0, z: 0,
-    rotationX: 0, rotationY: 0, rotationZ: 0,
+    rotationX: standing.rotationX, rotationY: standing.rotationY, rotationZ: standing.rotationZ,
     crop: {},
   });
   if (!previewObject) return null;
@@ -663,17 +672,19 @@ export async function persistCatalogThumbnail(template) {
 // the Seller modal's own "Save size" resize handler below needs this exact
 // same check, not just this modal's own handleUploadDimensionsStep.
 import { dimensionsChanged } from './catalog/upload.js';
+import { placementRotation } from './build/placementRotation.js';
 import { promptBundleName } from './ui/bundleNameModal.js';
 import { showNotice } from './ui/noticeModal.js';
 import { openTextNoteModal } from './ui/textNoteModal.js';
 import './ui/copyableErrors.js'; // #3303: record modal error lines for bug reports
 import { captureSwitchSnapshot } from './ui/switchSnapshot.js'; // #3873: the world kept on screen across a mode switch's reload
-import './ui/bloom.js'; // #4440: the bloomed head, behind ?bloom= until the owner picks a look
 import { beginBudModeSwitch } from './ui/bud.js'; // #3649: the bud (the interface folds into one petal menu, #3648)
 import './ui/helpLeaf.js'; // #3762: the "?" leaf (how to move, how higglehaven works, the manuals, Ask an assistant)
 import './build/budPetals.js'; // #3690: Build's Undo/Redo pair petal and Levels leaf
+import { watchScrollingPanels } from './ui/scrollFadePanels.js'; // #5023: scrolling modal panels fade their cut edge
 import { startFirstVisitHints } from './ui/firstVisitHints.js'; // #3657: one quiet hint at a time the first time on a touch screen
 startFirstVisitHints();
+watchScrollingPanels();
 
 // #2558: the catalog/bundle picker modal (Build's add-item flow, "prompt
 // mode" concept-image search, and the bundle picker's own tabs/rename/
@@ -803,10 +814,10 @@ export function formatDollarsForPriceInput(dollars) {
 // needs this same lookup; genuinely shared beyond Sell mode (Shop's own
 // product display reads it too), so it stays here rather than moving.
 export const DIGITAL_GOOD_DISCLAIMER_TEXT = {
-  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical item.',
-  'art-file': 'This is a digital art or print file, delivered as a download — not a physical item.',
-  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical item.',
-  'avatar-model': 'This is an avatar model, delivered as an equippable item — not a physical item.',
+  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical product.',
+  'art-file': 'This is a digital art or print file, delivered as a download — not a physical product.',
+  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical product.',
+  'avatar-model': 'This is an avatar model, delivered as an equippable product — not a physical product.',
 };
 
 // Only one gizmo is ever attached at a time. Showing both simultaneously
@@ -881,7 +892,7 @@ saveBundleBtn.addEventListener('click', async () => {
         // primary, already-expected action, so a grouping failure doesn't
         // roll it back or block the success message, only appends to it.
         console.error('Bundle saved, but could not group its items:', groupErr);
-        statusMessage += ' (couldn\'t bundle the items in place)';
+        statusMessage += ' (couldn\'t bundle the products in place)';
       }
     }
     setProductInfo(statusMessage);
@@ -951,7 +962,7 @@ renderer.domElement.addEventListener('click', (event) => {
   // Object3D pushed into productMeshes.
   const hits = raycaster.intersectObjects(productMeshes, true);
   let hitRoot = hits.length > 0 ? findRootProduct(hits[0].object) : null;
-  // #4201: a tap on a removed item's ghost opens the Removed items list at its row.
+  // #4201: a tap on a removed item's ghost opens the Removed products list at its row.
   const ghostId = removedGhostUnderRay();
   if (ghostId) {
     openRemovedItemsAt(ghostId);
@@ -1893,10 +1904,7 @@ shopSignHintEl.addEventListener('click', async () => {
       deleteTitle: 'Delete your note?',
       deleteMessage: 'Your note will be removed from this sign.',
       returnFocusEl: shopSignHintEl,
-      others: sign.posts
-        .filter((post) => post.userId && post.userId !== currentAuthUser?.userId)
-        .slice(-5)
-        .map((post) => ({ postId: post.postId, label: post.authorLabel, text: post.text })),
+      others: otherNotesForCard(sign.posts, currentAuthUser?.userId), // #5026 leaf d: every note, newest first
       onReport: (other, reason) => reportSignPost(sign.instanceId, other.postId, reason),
       onSubmit: async ({ text }) => {
         if (!myPost) {
@@ -1956,7 +1964,6 @@ shopCalendarHintEl.addEventListener('click', async () => {
         reportNoun: 'event',
         others: calendar.events
           .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
-          .slice(-5)
           .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
         onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
       });
@@ -1990,7 +1997,6 @@ shopCalendarHintEl.addEventListener('click', async () => {
       reportNoun: 'event',
       others: calendar.events
         .filter((event) => event.userId && event.userId !== currentAuthUser?.userId)
-        .slice(-5)
         .map((event) => ({ postId: event.eventId, label: event.authorLabel, text: event.text })),
       onReport: (other, reason) => reportCalendarEvent(calendar.instanceId, other.postId, reason),
       onSubmit: async ({ text, scheduledAt }) => {
@@ -2121,7 +2127,7 @@ window.__currentRendererMemory = () => ({ geometries: renderer.info.memory.geome
 // Exported for src/shop/mode.js's own enterShopMode (#2629) -- a reverse
 // import, same shape as showShopAccessGate's own below.
 export const SHOP_HIDDEN_BUILDER_UI_IDS = [
-  'undo-redo-panel', 'product-info', 'gizmo-mode-controls', 'item-card', 'add-item-panel', 'camera-debug-panel',
+  'undo-redo-panel', 'product-info', 'gizmo-mode-controls', 'item-card', 'add-item-panel',
   'level-controls',
 ];
 
@@ -2179,7 +2185,7 @@ export function showShopAccessGate() {
 // here any more: Sell's world view walks the page with Shop's movement and the
 // seller's avatar (#3295), so it has the same facing for the compass to show.
 export const SELL_HIDDEN_BUILDER_UI_IDS = [
-  'undo-redo-panel', 'product-info', 'gizmo-mode-controls', 'item-card', 'add-item-panel', 'camera-debug-panel', 'level-controls',
+  'undo-redo-panel', 'product-info', 'gizmo-mode-controls', 'item-card', 'add-item-panel', 'level-controls',
 ];
 
 // #2561: the faux-layout preview mode (layoutPreviewMeshes/Instances,

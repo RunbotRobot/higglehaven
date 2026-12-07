@@ -13,6 +13,7 @@
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { promptModerationCategory } from '../ui/moderationCategoryModal.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
+import { signNoteAuthorText } from './signNoteAuthor.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { openTextNoteModal } from '../ui/textNoteModal.js';
 import {
@@ -23,6 +24,9 @@ import {
 import { findTemplate, createMeshForInstance, disposeObject } from '../world/models.js';
 import { currentAuthUser } from '../account/auth.js';
 import { openCatalogPickerForPick } from '../catalog/picker.js';
+import { localBoundingBox } from '../shop/signSurface.js';
+import { chooseSignFace } from '../shop/signSurfaceLayout.js';
+import { nextSignSurface, nextSignSize, nextSignLettering, nextSignColour, storedSignStyle } from './signStyleChoice.js';
 import { selectedMeshes, updateSelectionUI, persistLayout, syncUpdate, landletElevationGroup } from './scene.js';
 import { dateTimeText } from '../dateText.js';
 
@@ -44,6 +48,93 @@ const backupChainBtn = document.getElementById('toggle-backup-chain');
 // e2e/bundles.test.mjs — an unrelated test — suddenly failing to select a
 // placed tree). Folding both actions into one button removes that extra
 // row entirely.
+// #5025: Notes on the card of a sign opens the same list as More > Sign Manage.
+// #5025 (slice 2): the button says how many notes are on the sign ("Notes (3)"), read when the card of a sign opens and again whenever the
+// list is drawn (a delete changes it). Plain "Notes" (no badge) until the count is in, and when it cannot be read: the button works either way.
+const itemCardNotesBtn = document.getElementById('item-card-notes-btn');
+let signNotesCountToken = 0;
+function setSignNotesCount(count) {
+  // The count is a small badge on the button's corner, not more text in it: the card's action row has no room for a wider label
+  // (a wider one wraps More onto a second line and moves everything under it, #3576), and the accessible name carries the number.
+  let badge = itemCardNotesBtn.querySelector('.item-card-notes-count');
+  if (!Number.isInteger(count)) {
+    badge?.remove();
+    itemCardNotesBtn.removeAttribute('aria-label');
+    itemCardNotesBtn.removeAttribute('data-count');
+    return;
+  }
+  if (!badge) {
+    badge = document.createElement('span');
+    badge.className = 'item-card-notes-count';
+    badge.setAttribute('aria-hidden', 'true');
+    itemCardNotesBtn.appendChild(badge);
+  }
+  badge.textContent = count > 99 ? '99+' : String(count);
+  itemCardNotesBtn.dataset.count = String(count);
+  itemCardNotesBtn.setAttribute('aria-label', `Notes, ${count}`);
+}
+async function refreshSignNotesCount(mesh) {
+  const myToken = ++signNotesCountToken;
+  setSignNotesCount(null);
+  const instanceId = mesh?.userData?.instanceId;
+  if (!instanceId) return;
+  try {
+    const { totalCount } = await fetchSignPosts(instanceId);
+    if (myToken === signNotesCountToken) setSignNotesCount(totalCount);
+  } catch {
+    // a failed read leaves the plain word; the list itself says why when it is opened
+  }
+}
+document.addEventListener('hh-sign-card-opened', (event) => refreshSignNotesCount(event.detail?.mesh));
+itemCardNotesBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (mesh.userData.isCommunitySign) openSignPostsModal(mesh);
+});
+
+// #5026 leaf b: the sign's writing choices from its card. Each tap steps to the next choice, the sign redraws on the item at
+// once, and the change is saved like any other edit to the item (undoable, sent with the layout and the single-item update).
+const signFaceBtn = document.getElementById('item-card-sign-face-btn');
+const signSizeBtn = document.getElementById('item-card-sign-size-btn');
+async function changeSignStyle(mesh, patch) {
+  mesh.userData.signStyle = storedSignStyle(mesh.userData.signStyle, patch);
+  document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } }));
+  updateSelectionUI();
+  persistLayout();
+  await syncUpdate(mesh);
+}
+signFaceBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  const box = localBoundingBox(mesh);
+  const fits = (id) => !!box && chooseSignFace(box, id) !== null;
+  const current = mesh.userData.signStyle?.surface ?? 'auto';
+  changeSignStyle(mesh, { surface: nextSignSurface(current, fits) });
+});
+signSizeBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  changeSignStyle(mesh, { size: nextSignSize(mesh.userData.signStyle?.size ?? 'medium') });
+});
+// Lettering and Colour step through the same set the lándlet wordmark offers (shared/wordmark-set.js), so a pick by the owner
+// narrows both; the sign redraws on the item at once, in the chosen face once it has arrived.
+const signLetteringBtn = document.getElementById('item-card-sign-lettering-btn');
+const signColourBtn = document.getElementById('item-card-sign-colour-btn');
+signLetteringBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  changeSignStyle(mesh, { lettering: nextSignLettering(mesh.userData.signStyle?.lettering ?? 'default') });
+});
+signColourBtn.addEventListener('click', () => {
+  if (selectedMeshes.size !== 1) return;
+  const [mesh] = selectedMeshes;
+  if (!mesh.userData.isCommunitySign) return;
+  changeSignStyle(mesh, { colour: nextSignColour(mesh.userData.signStyle?.colour ?? 'default') });
+});
+
 communitySignBtn.addEventListener('click', async () => {
   if (selectedMeshes.size !== 1) return;
   const [mesh] = selectedMeshes;
@@ -52,7 +143,13 @@ communitySignBtn.addEventListener('click', async () => {
     return;
   }
   mesh.userData.isCommunitySign = true;
+  document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } })); // #5026 leaf c: Build draws the sign's notes on it
   updateSelectionUI();
+  // #5026 leaf b: Face and Size come last in More, below the fold of a card that scrolls (seen live at 390x844, where a tap by
+  // coordinate on the clipped part landed on the world). Marking the item as a sign is the moment a builder wants them, so bring
+  // them into view once; nothing above them moves (#3576). Centred, not "nearest": the card fades its cut edges (#5023), and a
+  // button scrolled only just into view sits half under the fade (seen live after #5070).
+  signSizeBtn.scrollIntoView?.({ block: 'center' }); // Size is the second of four (Face, Size, Lettering, Colour): centred, the whole group is in view
   persistLayout();
   await syncUpdate(mesh);
 });
@@ -108,6 +205,7 @@ async function renderSignPosts() {
   // #1274: posts is windowed to the newest 200 (worker/index.js's
   // handleSignPosts); totalCount is the real, uncapped count, so this is
   // the only way to tell a builder older posts exist but aren't shown.
+  if (selectedMeshes.size === 1 && selectedMeshes.has(signPostsTargetMesh)) { signNotesCountToken += 1; setSignNotesCount(totalCount); }
   signPostsTruncatedEl.hidden = totalCount <= posts.length;
   signPostsTruncatedEl.textContent = `Showing newest ${posts.length} of ${totalCount} posts.`;
   for (const post of posts) {
@@ -117,7 +215,8 @@ async function renderSignPosts() {
     body.className = 'sign-post-row-body';
     const author = document.createElement('div');
     author.className = 'sign-post-row-author';
-    author.textContent = post.authorLabel;
+    // #5025: a note written before notes recorded their author has no account behind it; say so rather than show a bare name that could be anyone's.
+    author.textContent = signNoteAuthorText(post);
     body.appendChild(author);
     const text = document.createElement('div');
     text.textContent = post.text;
@@ -142,6 +241,7 @@ async function renderSignPosts() {
       deleteRowBtn.disabled = true;
       try {
         await deleteSignPost(instanceId, post.postId, { category });
+        document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh: signPostsTargetMesh } })); // #5026 leaf c: redraw without the note
         await renderSignPosts();
       } catch (err) {
         // #3889 (shape b): said in this panel, kept and selectable (was a
@@ -178,6 +278,8 @@ signPostsUnflagBtn.addEventListener('click', async () => {
   if (!signPostsTargetMesh) return;
   const mesh = signPostsTargetMesh;
   mesh.userData.isCommunitySign = false;
+  mesh.userData.signStyle = null; // #5026 leaf b: the server keeps no writing choices for a non-sign, so neither does the item here
+  document.dispatchEvent(new CustomEvent('hh-sign-changed', { detail: { mesh } })); // #5026 leaf c: the writing comes off the item
   signPostsModalEl.classList.remove('visible');
   signPostsTargetMesh = null;
   closeModalA11y(signPostsModalEl);

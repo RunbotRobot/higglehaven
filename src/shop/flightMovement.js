@@ -64,7 +64,7 @@ import { footprintsOverlap, footprintCorners } from '../build/scene.js';
 // the default just below the imports.
 import {
   setMovementWorld, movementWorld, createShopMovementWorld,
-  positionBlockedIn, landingObstructionTopZIn, clampRadiusIn,
+  positionBlockedIn, overlappedObstacleCentersIn, stepLeavesOverlap, landingObstructionTopZIn, clampRadiusIn,
 } from './movementWorld.js';
 import { keepPairInside } from './rigidCameraPair.js';
 import { isFlightToggleKeyEvent, isNavigationKeyEvent, isNearbyProductKeyEvent, keyboardAxes, keyboardRise, mergeStickInput } from './keyboardInput.js';
@@ -1751,6 +1751,14 @@ function moveShopAvatarWithCollision(dx, dy) {
     shopAvatarPosition.x += dx;
   } else if (!shopPositionBlocked(x, y + dy, z)) {
     shopAvatarPosition.y += dy;
+  } else if (shopPositionBlocked(x, y, z)) {
+    // #5020: already standing inside something (a recording showed a seller held against a product in every direction):
+    // a step away from everything overlapped is always allowed, so they can walk out.
+    const centers = overlappedObstacleCentersIn(movementWorld(), SHOP_MOVEMENT_GEOMETRY, shopAvatarFootprintCorners(x, y), z, shopAvatarHeightM());
+    if (stepLeavesOverlap(x, y, dx, dy, centers)) {
+      shopAvatarPosition.x += dx;
+      shopAvatarPosition.y += dy;
+    }
   }
 }
 // #1829: e2e-only hook for driving the exact real move the joystick

@@ -64,6 +64,13 @@ function renderList(body) {
   warmAssistantThread(); // #3773: so most opens find the thread already fetched
   ask.appendChild(askRow);
   list.appendChild(ask);
+  // The public About page (public/about.html): what higglehaven is and who runs it.
+  const about = el('li', 'help-about-link'); // its own class: e2e/legal-links-drawn-when-public reads the first .help-legal-links as the Terms and Privacy row
+  const aboutLink = el('a', null, 'About higglehaven');
+  aboutLink.href = '/about';
+  // Same tab (owner, #5101): Back returns to the world, and links do not pile up tabs.
+  about.appendChild(aboutLink);
+  list.appendChild(about);
   // #4983: Terms and Privacy, once the server says the pages may be shown (src/ui/legalLinks.js).
   const legal = el('li', 'help-legal-links');
   list.appendChild(legal);
@@ -123,6 +130,6 @@ export function openHelpLeaf() {
 
 // The petal is registered here (a module that imports the bud cannot be imported by it).
 if (typeof document !== 'undefined') {
-  // #4025: "?" is a member of the top row, registered once, the same in every mode.
+  // #4025, #5021: Help is one of the ring's extra petals, registered once, the same in every mode.
   addBudPetals('row', [{ id: 'help', label: 'Help', run: openHelpLeaf }]);
 }

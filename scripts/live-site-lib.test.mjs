@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PHONE_PROFILE, THROTTLE_PROFILE, profileFor, applyProfile, parseStep, parseArgs, safeShotName, summarizeTimings, routeOf, durationFromTiming, gateRefusalMessage,
-  unionArea, summariseCover, coverTable, parseServerTiming, summariseServerTimings, evaluateBudget,
+  unionArea, summariseCover, coverTable, parseServerTiming, summariseServerTimings, evaluateBudget, summariseCpuProfile,
 } from './live-site-lib.mjs';
 
 describe('live-site steps (#3430)', () => {
@@ -134,6 +134,13 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('pushpeer')).toEqual({ command: 'pushpeer', args: [] });
   });
 
+  it('parses hold:<key>[:ms] and refuses nonsense (#5026)', () => {
+    expect(parseStep('hold:PageUp')).toMatchObject({ command: 'hold', args: ['PageUp', 1000] });
+    expect(parseStep('hold:KeyW:2500')).toMatchObject({ command: 'hold', args: ['KeyW', 2500] });
+    expect(() => parseStep('hold')).toThrow(/needs a key name/);
+    expect(() => parseStep('hold:PageUp:5')).toThrow(/50 to 10000/);
+    expect(() => parseStep('hold:Shift+KeyN')).toThrow(/one key name/);
+  });
   it('parses a key press and refuses a bad key name', () => {
     expect(parseStep('key:KeyN')).toMatchObject({ command: 'key', args: ['KeyN'] });
     expect(parseStep('key:Shift+KeyN')).toMatchObject({ command: 'key', args: ['Shift+KeyN'] });
@@ -412,5 +419,29 @@ describe('live-site budget step (#3935)', () => {
     expect(evaluateBudget('longtask', 600, null)).toMatchObject({ value: null, within: false });
     expect(evaluateBudget('longtask', 600, null).line).toMatch(/no figure/);
     expect(evaluateBudget('frame', 800, { longTasks: { count: 0, longestMs: 0 } }).within).toBe(false);
+  });
+});
+
+describe('cpuprofile (#5018)', () => {
+  it('parses start and stop, and refuses anything else', () => {
+    expect(parseStep('cpuprofile:start')).toEqual({ command: 'cpuprofile', args: ['start'] });
+    expect(parseStep('cpuprofile:stop')).toEqual({ command: 'cpuprofile', args: ['stop'] });
+    expect(() => parseStep('cpuprofile:now')).toThrow(/start or stop/);
+    expect(() => parseStep('cpuprofile')).toThrow();
+  });
+
+  it('sums each function\'s own time, busiest first', () => {
+    const profile = {
+      nodes: [
+        { id: 1, callFrame: { functionName: '(root)', url: '', lineNumber: -1 } },
+        { id: 2, callFrame: { functionName: 'buildBatch', url: 'https://x/assets/shop.js', lineNumber: 9 } },
+        { id: 3, callFrame: { functionName: '', url: 'https://x/assets/shop.js', lineNumber: 41 } },
+      ],
+      samples: [2, 3, 2],
+      timeDeltas: [0, 4000, 1000, 5000],
+    };
+    const got = summariseCpuProfile(profile);
+    expect(got.totalMs).toBe(10);
+    expect(got.top).toEqual([{ where: 'buildBatch shop.js:10', ms: 9 }, { where: '(anonymous) shop.js:42', ms: 1 }]);
   });
 });

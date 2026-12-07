@@ -1,5 +1,6 @@
 import { withNotFoundPage } from './lib/not-found-page.js';
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
+import { validateSignStyle, isDefaultSignStyle, normalizeSignStyle } from '../shared/sign-style.js'; // #5026 leaf b
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './lib/username-rules.js';
 import { ensureUsernameSkeletons } from './lib/username-store.js';
 import { landletMaxWorldRadius } from './geometry.js';
@@ -148,6 +149,7 @@ import {
 } from './lib/reputation.js';
 import { handleCounterfeitRefundBuyers } from './lib/counterfeit-refunds.js';
 import { handleSuspendedSellerRefunds, handleSuspendedSellerRefundList } from './lib/suspended-seller-refunds.js';
+import { handlePlatformPayouts } from './lib/platform-payouts.js'; // #5098
 // #2619 (leaf of #2536): seller-payout claim/resume, builder
 // higgles-redemption, W-9/W-8BEN tax-ID collection, and 1099
 // tax-reporting/e-filing handlers, extracted into
@@ -194,6 +196,7 @@ import { handleLandlets } from './lib/land.js';
 import { handleFarPlacements, invalidateFarPlacementsForLandlets } from './lib/far-placements.js';
 import { landletLevelZRange } from '../shared/level-range.js';
 import { itemInsideLandletOutline, turnedReach, footprintWithinSquare } from '../shared/landlet-outline.js';
+import { instanceFootprintSize } from '../shared/standing-dimensions.js'; // #5027 leaf 5
 import { DEFAULT_WORDMARK_ID, isWordmarkStyleId, isWordmarkColorId } from '../shared/wordmark-set.js';
 import { CSP_POLICY, isHtmlResponse, handleCspReport } from './lib/csp.js';
 // #2538: bundle and land-acquisition-auction route handlers, extracted into
@@ -993,6 +996,11 @@ async function handleApi(request, env, url, ctx) {
   }
   if (route.length === 3 && route[0] === 'suspensions' && route[2] === 'refund-open-orders') {
     return handleSuspendedSellerRefunds(request, env, route);
+  }
+
+  // #5098 slice 2: Pay out to the company bank, on the owner's own tap.
+  if (route.length === 1 && route[0] === 'payouts') {
+    return handlePlatformPayouts(request, env);
   }
 
   if (request.method === 'GET' && route.length === 1 && route[0] === 'product-flags') {
@@ -3597,6 +3605,17 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     }
   }
 
+  // #5086: a sale keeps the buyer's username as a snapshot (purchases.buyer_label), and the cascade frees that username for
+  // anyone to register, so a seller's order rows would name a handle with no account behind it. The label is rewritten to the
+  // same placeholder the users row gets (never NULL: worker/lib/commission-caps.js counts a counterparty as
+  // COALESCE(buyer_builder_id, buyer_label), so two orders from one deleted buyer must still read as one). Keyed on the
+  // account (buyer_user_id, which the users row keeps), not on the label, so it can only touch this person's orders. Gated
+  // like the statements around it, so a blocked deletion leaves the orders exactly as they were.
+  statements.push(db.prepare(`
+    UPDATE purchases SET buyer_label = ?
+    WHERE buyer_user_id = ? AND buyer_label IS NOT NULL AND ${builderOkClause} AND ${sellerOkClause}
+  `).bind(deletedUsername, userId, ...guardBinds));
+
   const usersUpdateIndex = statements.length;
   statements.push(
     db.prepare(`
@@ -4778,17 +4797,10 @@ export async function assertInstanceXYWithinLandlet(db, instances) {
   for (const instance of instances) {
     const halfSpan = (LANDLET_SIDE_M / 2) * footprintScaleAtHeight(instance.z);
     const template = templatesById.get(instance.templateId);
-    let halfWidth = 0;
-    let halfDepth = 0;
-    if (template) {
-      if (template.metadata?.flooring === true) {
-        halfWidth = template.dimensions.width / 2;
-        halfDepth = template.dimensions.depth / 2;
-      } else {
-        halfWidth = ((instance.crop?.x ?? template.dimensions.width) * instance.scale) / 2;
-        halfDepth = ((instance.crop?.y ?? template.dimensions.depth) * instance.scale) / 2;
-      }
-    }
+    // #5027 leaf 5: the one shared footprint (crop, scale, flooring's exemption, and a stood-up model's quarter turn).
+    const footprint = instanceFootprintSize(instance, template);
+    const halfWidth = footprint.width / 2;
+    const halfDepth = footprint.depth / 2;
     // #4403: the turned footprint's reach along x and y (shared/landlet-outline.js), not its unturned width and
     // depth: a long item turned a quarter way round lies along the other axis, and Build's own stop measures it
     // the same way through the same function, so the two agree.
@@ -4803,12 +4815,11 @@ export async function assertInstanceXYWithinLandlet(db, instances) {
       );
     }
     if (template) {
-      const flooring = template.metadata?.flooring === true;
       const inside = itemInsideLandletOutline(polygonsByLandlet.get(instance.landletId), {
         x: instance.x,
         y: instance.y,
-        width: flooring ? template.dimensions.width : (instance.crop?.x ?? template.dimensions.width) * instance.scale,
-        depth: flooring ? template.dimensions.depth : (instance.crop?.y ?? template.dimensions.depth) * instance.scale,
+        width: footprint.width,
+        depth: footprint.depth,
         rotationZ: instance.rotationZ ?? 0,
       }, footprintScaleAtHeight(instance.z));
       if (!inside) {
@@ -4910,6 +4921,14 @@ export function validateWorld(input) {
   return world;
 }
 
+// #5026 leaf b: the stored form of a sign's writing choices: the normalised object, or null when the item is not a sign or
+// every choice is the default. An unknown choice or key is refused in words (400), never stored as if it had been honoured.
+export function validateInstanceSignStyle(input, isSign) {
+  const checked = validateSignStyle(input);
+  if (!checked.ok) throw new HttpError(checked.error, 400);
+  return isSign && !isDefaultSignStyle(checked.style) ? checked.style : null;
+}
+
 export function validateInstance(input, fallbackId) {
   return {
     instanceId: stringValue(input.instanceId || input.id || fallbackId, 'instanceId'),
@@ -4931,6 +4950,9 @@ export function validateInstance(input, fallbackId) {
     // docs/API.md's "Community calendar" — same per-instance opt-in
     // reasoning as isCommunitySign, independent of it.
     isCommunityCalendar: input.isCommunityCalendar === true,
+    // #5026 leaf b: how a sign's words are written on the item (shared/sign-style.js). Only a community sign has one, and
+    // null stands for "every choice is the default", so nothing is stored for a sign nobody has styled.
+    signStyle: validateInstanceSignStyle(input.signStyle, input.isCommunitySign === true),
     // #2959: round-tripped through purely so a Delete+Undo cycle (which
     // recreates the instance via POST /instances/batch) can restore the
     // groupId it had before the delete — worker/lib/world-objects.js's
@@ -5007,7 +5029,7 @@ export function instanceParams(instance) {
   return [instance.instanceId, instance.landletId, instance.templateId, instance.x, instance.y,
     instance.z, instance.rotationX, instance.rotationY, instance.rotationZ, instance.label,
     JSON.stringify(instance.crop), instance.scale, instance.isCommunitySign ? 1 : 0,
-    instance.isCommunityCalendar ? 1 : 0];
+    instance.isCommunityCalendar ? 1 : 0, instance.signStyle ? JSON.stringify(instance.signStyle) : null];
 }
 
 export function templateFromRow(row) {
@@ -5085,6 +5107,8 @@ export function instanceFromRow(row) {
     scale: row.scale,
     isCommunitySign: Boolean(row.is_community_sign),
     isCommunityCalendar: Boolean(row.is_community_calendar),
+    // #5026 leaf b: present only when the builder has styled the sign (migrations/0265); absent means every choice is the default.
+    ...(row.sign_style_json ? { signStyle: normalizeSignStyle(JSON.parse(row.sign_style_json)) } : {}),
     // #2764: never settable through POST/PATCH's own generic field merge
     // (validateInstance/instanceParams deliberately don't read or write
     // this column) -- same "not ordinary-self-service-settable" treatment

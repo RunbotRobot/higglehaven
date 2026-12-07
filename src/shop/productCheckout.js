@@ -29,7 +29,7 @@
 import * as THREE from 'three';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { openProductReviewModal } from '../ui/productReviewModal.js';
-import { confirmDestructive } from '../ui/confirmModal.js';
+import { confirmDestructive, rearmConfirmModal } from '../ui/confirmModal.js';
 import { showNotice } from '../ui/noticeModal.js';
 import {
   createProductReview,
@@ -42,6 +42,7 @@ import { loadStripeJs, formatPriceCents } from '../main.js';
 import { checkoutSummaryLines } from './shippingDisplay.js';
 import { createCheckoutPayState, runPayAttempt, describePayFailure, canLeaveAfterCharge, CHARGED_CLOSED_MESSAGE, PAY_STAGES } from './checkoutPayAttempt.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
+import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
 // #3651: the card's own buttons (Buy, Rate this product), for focus return after a notice.
 import { productCardBuyButton, productCardReviewButton, refreshOwnedAfterPurchase, refreshRatedOrders, markProductJustBought } from './productCard.js';
@@ -314,7 +315,7 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { na
 // a hybrid"). Resolves with finalizePurchase's answer (purchases and one delivery link per physical line); rejects when
 // the person cancels, with the same 'Checkout cancelled.' message Buy's flow uses.
 export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0 }) {
-  return runCheckoutFlow(intent, { name: 'Your basket', totalCents, shippingCents });
+  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents });
 }
 
 // #3116: e2e-only hook (same window.__test* convention as the other hooks in
@@ -328,8 +329,9 @@ window.__testRunCheckoutFlow = (intent, summary) => runCheckoutFlow(intent, summ
 // as every other dismissible modal in this file (see #checkout-modal's own
 // comment on why there's no backdrop-click-to-close convention here).
 export function closeRefundPolicyModal() {
-  refundPolicyModalEl.classList.remove('visible');
+  refundPolicyModalEl.classList.remove('visible', 'over-confirm');
   closeModalA11y(refundPolicyModalEl);
+  rearmConfirmModal(); // #5118: opened from the Buy dialog, the dialog gets its focus trap and Escape back
   // (#2515 used to re-arm the product-preview modal's focus trap here; the
   // product card that replaced it (#3651) is not a modal, so there is no trap
   // to re-arm and focus returns to the petal that opened this.)
@@ -407,8 +409,12 @@ export async function handleShopProductBuyClick() {
       // The card's Buy button is live again while the confirm is open, so focus can return to it.
       productCardBuyButton().disabled = false;
       const confirmed = await confirmDestructive({
-        title: 'Buy this item?',
-        message: `Buy "${name}" for ${formatPriceCents(priceCents)}? (Refunds return 99% — see Return policy.)`,
+        title: 'Buy this product?',
+        // #5120: this is the no-card path, which only an admin can reach (a seller without finished payouts): say plainly that it is a
+        // test, so a confirmation and the confetti after it are not read as a real card payment.
+        message: `Buy "${name}" for ${formatPriceCents(priceCents)}?${priceCents > 0 ? ` ${TEST_PURCHASE_SENTENCE}` : ''}`,
+        // #5118: the refund sentence is its own smaller line, and "Return policy" opens the policy over this dialog.
+        note: { before: 'Refunds return 99% — see ', linkText: 'Return policy', after: '.', onLink: () => { refundPolicyModalEl.classList.add('over-confirm'); handleShopReturnPolicyClick(); } },
         confirmLabel: 'Buy',
         variant: 'primary',
         returnFocusEl: productCardBuyButton(),

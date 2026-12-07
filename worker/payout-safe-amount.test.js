@@ -1,0 +1,52 @@
+// #5098 slice 1: the amount that may go to the company's bank is the Stripe balance minus what builders are owed minus a cushion.
+import { applyD1Migrations, env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  PAYOUT_CUSHION_FLOOR_CENTS, computeSafePayout, cushionCents, owedToBuildersCents, safePayoutCents,
+} from './lib/payout-safe-amount.js';
+
+beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
+
+describe('safePayoutCents (pure)', () => {
+  it('subtracts what builders are owed and the cushion', () => {
+    expect(safePayoutCents({ availableCents: 100000, owedCents: 30000, cushionCents: 5000 }))
+      .toMatchObject({ known: true, safeCents: 65000 });
+  });
+  it('is zero, never negative, when builders are owed more than the balance', () => {
+    expect(safePayoutCents({ availableCents: 10000, owedCents: 30000, cushionCents: 5000 })).toMatchObject({ known: true, safeCents: 0 });
+  });
+  it('is unknown, and pays nothing, when the balance call failed or gave no USD figure', () => {
+    for (const availableCents of [null, undefined, NaN]) {
+      expect(safePayoutCents({ availableCents, owedCents: 0, cushionCents: 0 })).toEqual({ known: false, safeCents: 0 });
+    }
+  });
+});
+
+describe('what is owed and the cushion, from the database', () => {
+  it('counts every builder\'s balance and a redemption not yet at Stripe, but not a finished one', async () => {
+    expect(await owedToBuildersCents(env.DB)).toBe(0);
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO builders (builder_id, label, higgles_balance_cents) VALUES (?, ?, ?)').bind('pay-b1', 'b1', 4000),
+      env.DB.prepare('INSERT INTO builders (builder_id, label, higgles_balance_cents) VALUES (?, ?, ?)').bind('pay-b2', 'b2', 1500),
+      env.DB.prepare('INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, stripe_transfer_id, stripe_payout_id) VALUES (?, ?, ?, NULL, NULL)').bind('pay-r1', 'pay-b1', 700),
+      env.DB.prepare('INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, stripe_transfer_id, stripe_payout_id) VALUES (?, ?, ?, ?, ?)').bind('pay-r2', 'pay-b1', 900, 'tr_1', 'po_1'),
+    ]);
+    expect(await owedToBuildersCents(env.DB)).toBe(4000 + 1500 + 700);
+  });
+  it('keeps at least the floor, and the recent commission when that is larger', async () => {
+    expect(await cushionCents(env.DB)).toBe(PAYOUT_CUSHION_FLOOR_CENTS);
+    const insert = (id, commission, when) => env.DB.prepare(`
+      INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, unit_price_cents, quantity, total_cents,
+        commission_cents, builder_share_cents, platform_share_cents, created_at)
+      VALUES (?, 'i', 't', NULL, 1, 1, 1, ?, 0, 0, ?)`).bind(id, commission, when).run();
+    const now = new Date('2026-12-06T12:00:00Z');
+    await insert('pay-p-recent', 8000, '2026-12-01T00:00:00.000Z');
+    await insert('pay-p-old', 99999, '2026-10-01T00:00:00.000Z');
+    expect(await cushionCents(env.DB, now)).toBe(8000);
+  });
+  it('puts the three together', async () => {
+    const now = new Date('2026-12-06T12:00:00Z');
+    expect(await computeSafePayout(env.DB, 50000, now)).toMatchObject({ known: true, owedCents: 6200, cushionCents: 8000, safeCents: 35800 });
+    expect(await computeSafePayout(env.DB, null, now)).toEqual({ known: false, safeCents: 0 });
+  });
+});

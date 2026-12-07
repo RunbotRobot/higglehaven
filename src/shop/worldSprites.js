@@ -54,6 +54,7 @@
 // shape every other extracted leaf here already uses.
 import { digitalNoticeText } from './digitalNotice.js';
 import { loadWhileInScene } from './loadWhileInScene.js';
+import { makeSignSurface } from './signSurface.js';
 import { SHIPPING_ZONE_IDS, shippingNote, shippingZonesOf } from '../../shared/shipping-zones.js';
 import * as THREE from 'three';
 import { camera } from '../world/scene.js';
@@ -182,46 +183,31 @@ export function registerShopSign(mesh, entry) {
 }
 
 export function disposeSignSprites(sign) {
-  for (const sprite of sign.sprites) {
-    sign.group.remove(sprite);
-    sprite.material.map?.dispose();
-    sprite.material.dispose();
+  for (const surface of sign.sprites) {
+    sign.group.remove(surface);
+    surface.material.map?.dispose();
+    surface.material.dispose();
+    surface.geometry?.dispose?.();
   }
   sign.sprites = [];
 }
 
-// Renders a canvas-texture Sprite per post (THREE Sprites always face the
-// camera on their own, so this needs no manual billboarding) stacked
-// vertically above the sign's own footprint. Capped at
-// SIGN_MAX_VISIBLE_POSTS most-recent posts — an unbounded stack would
-// eventually tower well past where the fade radius could ever make it
-// readable anyway. Opacity starts at 0 and is driven entirely by
-// updateSignFade() every frame, not set here.
+// #5026 leaf a: a sign's notes are written on a face of the item itself (src/shop/signSurface.js), newest first, in place
+// of the floating text that used to stand above it. `sign.sprites` keeps its name and holds the one panel (or nothing),
+// so the per-frame fade and the disposal on unload still reach it. Opacity starts at 0 and is driven entirely by
+// updateSignFade() every frame, not set here. A sign with no notes draws nothing in Shop.
 export function rebuildSignSprites(sign) {
   disposeSignSprites(sign);
-  const baseHeight = meshDimensions(sign.mesh).height;
-  const recent = sign.posts.slice(-SIGN_MAX_VISIBLE_POSTS);
-  recent.forEach((post, i) => {
-    const sprite = makeSignPostSprite(`${post.authorLabel}: ${post.text}`);
-    // #1594: sign.mesh.position.z is the mesh's own vertical *center*, per
-    // this codebase's ground-rest convention (createMeshForInstance sets
-    // position.z = height / 2 by default) — the same convention
-    // supportZ/itemZMax elsewhere in this file rely on to find a mesh's top
-    // surface (mesh.position.z + height / 2). This used to add the mesh's
-    // *full* height instead of half of it, overshooting the actual top
-    // surface by another half-height and leaving posts hovering well above
-    // the sign instead of just above its surface.
-    sprite.position.set(sign.mesh.position.x, sign.mesh.position.y, sign.mesh.position.z + baseHeight / 2 + 0.4 + i * 0.5);
-    sprite.material.opacity = 0;
-    sign.group.add(sprite);
-    sign.sprites.push(sprite);
-  });
-  // #1594: e2e-only hook (same "expose computed state purely for
-  // verification" convention as window.__shopInstanceDisposedCount) --
-  // lets a test confirm a post sprite's world-space z actually sits just
-  // above the sign mesh's own top surface, without needing visual
-  // inspection of the real 3D render.
-  window.__lastSignSpriteDebug = { meshZ: sign.mesh.position.z, meshHeight: baseHeight, spriteZs: sign.sprites.map((s) => s.position.z) };
+  const surface = makeSignSurface(sign.mesh, sign.posts.map((post) => post.text));
+  if (surface) {
+    sign.group.add(surface.panel);
+    sign.sprites.push(surface.panel);
+  }
+  // e2e-only hook (the same "expose computed state purely for verification" convention as before, #1594): what was
+  // drawn and where, so a test can confirm the panel stands on a face of the sign's own box without reading pixels.
+  window.__lastSignSpriteDebug = surface
+    ? { onSurface: true, lines: surface.lines, faceWidthM: surface.faceWidthM, faceHeightM: surface.faceHeightM, panelCount: sign.sprites.length, meshZ: sign.mesh.position.z, meshHeight: meshDimensions(sign.mesh).height, panelZ: surface.panel.matrix.elements[14] }
+    : { onSurface: false, lines: 0, panelCount: 0 };
 }
 
 // A single line of white-on-dark text baked into a canvas texture — the
@@ -253,11 +239,10 @@ function makeSignPostSprite(text) {
   return sprite;
 }
 
-// Community calendar — same lifecycle/rendering as the community-sign
-// functions just above (registerShopSign/disposeSignSprites/
-// rebuildSignSprites), reusing makeSignPostSprite directly since it's
-// generic single-line text-sprite rendering with nothing sign-specific in
-// its implementation despite the name.
+// Community calendar — same lifecycle as the community-sign functions above. #5026 leaves e and f: its events are written
+// on a face of the item itself, on the same surface as a sign's notes (src/shop/signSurface.js), in place of the floating
+// text that used to stand above it ("a sign reads as written on the thing itself"). A calendar has no writing choices of
+// its own yet, so it takes the defaults.
 // #4907: the server accepts an event only from the lándlet's own builder (requireOwnedLandlet).
 export function calendarIsOwnedByViewer(calendar) {
   const owner = calendar?.entry?.record?.ownerBuilderId;
@@ -278,32 +263,30 @@ export function registerShopCalendar(mesh, entry) {
 }
 
 export function disposeCalendarSprites(calendar) {
-  for (const sprite of calendar.sprites) {
-    calendar.group.remove(sprite);
-    sprite.material.map?.dispose();
-    sprite.material.dispose();
+  for (const surface of calendar.sprites) {
+    calendar.group.remove(surface);
+    surface.material.map?.dispose();
+    surface.material.dispose();
+    surface.geometry?.dispose?.();
   }
   calendar.sprites = [];
 }
 
+// `calendar.sprites` keeps its name and holds the one panel (or nothing), so updateCalendarFade and the disposal on unload
+// still reach it, exactly as for a sign. Opacity starts at 0 and is driven by updateCalendarFade(). A calendar with no events
+// draws nothing in Shop.
 export function rebuildCalendarSprites(calendar) {
   disposeCalendarSprites(calendar);
-  const baseHeight = meshDimensions(calendar.mesh).height;
-  const recent = calendar.events.slice(-SIGN_MAX_VISIBLE_POSTS);
-  recent.forEach((event, i) => {
-    const sprite = makeSignPostSprite(`${event.authorLabel}: ${event.text}`);
-    // #1642: calendar.mesh.position.z is the mesh's own vertical *center*
-    // (createMeshForInstance's ground-rest convention) — see
-    // rebuildSignSprites' own comment just above (#1594) for the full
-    // reasoning this sibling function was missing.
-    sprite.position.set(calendar.mesh.position.x, calendar.mesh.position.y, calendar.mesh.position.z + baseHeight / 2 + 0.4 + i * 0.5);
-    sprite.material.opacity = 0;
-    calendar.group.add(sprite);
-    calendar.sprites.push(sprite);
-  });
-  // #1642: same e2e-verification hook as rebuildSignSprites' own
-  // window.__lastSignSpriteDebug (#1594).
-  window.__lastCalendarSpriteDebug = { meshZ: calendar.mesh.position.z, meshHeight: baseHeight, spriteZs: calendar.sprites.map((s) => s.position.z) };
+  const surface = makeSignSurface(calendar.mesh, calendar.events.map((event) => `${event.authorLabel}: ${event.text}`));
+  if (surface) {
+    calendar.group.add(surface.panel);
+    calendar.sprites.push(surface.panel);
+  }
+  // e2e-only hook, as for signs (#1594, #1642): what was drawn and where. `spriteZs` stays (empty) so nothing reading the old
+  // shape throws.
+  window.__lastCalendarSpriteDebug = surface
+    ? { onSurface: true, lines: surface.lines, panelCount: calendar.sprites.length, meshZ: calendar.mesh.position.z, meshHeight: meshDimensions(calendar.mesh).height, panelZ: surface.panel.matrix.elements[14], spriteZs: [] }
+    : { onSurface: false, lines: 0, panelCount: 0, spriteZs: [] };
 }
 
 const scratchSignWorldPos = new THREE.Vector3();

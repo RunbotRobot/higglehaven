@@ -8,7 +8,7 @@ const REASON_WORDS = {
   fraudulent: "the buyer's bank says the card was used without permission",
   unrecognized: 'the buyer does not recognise the charge',
   duplicate: "the buyer's bank says they were charged twice",
-  product_unacceptable: 'the buyer says the item was not as described',
+  product_unacceptable: 'the buyer says the product was not as described',
   credit_not_processed: 'the buyer says a refund they expected did not arrive',
 };
 const GENERAL = "the buyer's bank opened a dispute";

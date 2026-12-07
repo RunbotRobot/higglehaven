@@ -800,8 +800,8 @@ export async function handleProductFlags(request, db, route) {
 // from scheduled()) is what actually turns an unlifted suspension into a
 // real deletion; this rung's job is only to start that clock and make sure
 // a later, lesser violation never pulls it backward.
-const STRIKE_LADDER_TEMPORARY_GRACE_DAYS = 7;
-const STRIKE_LADDER_PERMANENT_GRACE_DAYS = 365;
+export const STRIKE_LADDER_TEMPORARY_GRACE_DAYS = 7;
+export const STRIKE_LADDER_PERMANENT_GRACE_DAYS = 365;
 
 async function applyStrikeLadderConsequence(db, { sellerId, ownerBuilderId, adminUserId, severe, templateId }) {
   const seller = await db.prepare('SELECT user_id, strike_count FROM sellers WHERE seller_id = ?').bind(sellerId).first();

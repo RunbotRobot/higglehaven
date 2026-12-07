@@ -29,8 +29,9 @@
 // without being rebuilt, and the id the e2e suite drives is unchanged.
 
 import { stemPathD } from './stemPath.js';
+import { watchScrollFade } from './scrollFade.js';
 import { iconKeyFor, svgIcon } from './budIcons.js';
-import { BUD_MENUS, BUD_ROW, budMenuProblem } from './budMenuRules.js';
+import { BUD_MENUS, BUD_ROW, BUD_ALL, budMenuProblem } from './budMenuRules.js';
 
 export { BUD_MENUS };
 
@@ -43,9 +44,8 @@ const MENU_WORD = 'Menu';
 // each belongs to. Everything else in the panel is a registered petal, which carries its own menu.
 // #4025: three menus (Shop, Build, Sell) and one row along the top (BUD_ROW) for what belongs to no place.
 const STATIC_MENU = {
-  'account-auth-btn': BUD_ROW,
-  'notifications-btn': BUD_ROW,
-  'assistant-menu-btn': BUD_ROW,
+  'notifications-btn': BUD_ALL, // #5021 leaf c: Notices is a leaf on every stem, not an icon in the row
+  'assistant-menu-btn': BUD_ALL, // #5021 leaf c: the way back to a minimised conversation is a leaf on every stem (its own `hidden` decides when)
   'settings-btn': BUD_ROW,
   'friends-btn': 'shop',
   'my-purchases-btn': 'shop',
@@ -152,9 +152,6 @@ function foldBud() {
 
 function startFold() {
   const host = panel();
-  // The row folds with the petals, so while it does nothing in it can be pressed or take focus (a leaf that
-  // closes the menu hands focus back to the head, not to a button that is about to go).
-  rowEl().setAttribute('inert', '');
   const ring = document.body.getAttribute('data-bud-ring');
   // The petals fold in instead of vanishing, unless a mode is still loading (they stay out then).
   if (ring === 'held' || ring === 'staged') return;
@@ -205,20 +202,10 @@ function readSwitch() {
 // The row's petals show in every mode; a place's own only while it is the current one.
 const inMode = (petalMode, mode) => petalMode === BUD_ROW || petalMode === mode;
 
-// #4025: the row of icons along the top of the open flower: the account, Notices, Settings, Help. It is a
-// sibling of the petal ring (shown with it, CSS), holds the existing buttons (their ids and handlers carry
-// over) and is part of the flower: it grows and folds with the petals.
-function rowEl() {
-  let row = document.getElementById('bud-row');
-  if (!row) {
-    row = document.createElement('div');
-    row.id = 'bud-row';
-    row.setAttribute('role', 'group');
-    row.setAttribute('aria-label', 'Account and help');
-    (document.getElementById('bud-modes') || panel())?.after(row);
-  }
-  return row;
-}
+// #5021 leaf c: there is no row along the top any more. What belonged to no place is Notices and the Assistant on every
+// stem (BUD_ALL), the account inside Settings, and Settings and Help as the ring's fourth and fifth petals. Those two are
+// the real buttons (their ids and handlers carry over), standing in the ring (adoptRingPetal), not copies of them.
+const inRing = (el) => el.parentElement?.id === 'bud-modes';
 
 // Every leaf in the panel carries the menu it belongs to, and is drawn only while that menu is the
 // open one. The static rows are marked here; registered petals were marked as they were made.
@@ -229,7 +216,7 @@ function markMenus(host) {
     el.dataset.budMenu = menu;
   }
   for (const el of host.querySelectorAll('[data-bud-menu]')) {
-    el.toggleAttribute('data-menu-off', el.dataset.budMenu !== openMenu);
+    el.toggleAttribute('data-menu-off', el.dataset.budMenu !== BUD_ALL && el.dataset.budMenu !== openMenu);
   }
 }
 
@@ -244,13 +231,13 @@ function syncBud() {
       if (petal.element) {
         // An element that already exists (a pair of buttons with their own handlers): the bud
         // holds it and shows it only in its mode, and only while `visible()` says so.
-        if (petal.element.parentElement !== host && !(petalMode === BUD_ROW && petal.element.parentElement === rowEl())) host.appendChild(petal.element);
+        if (petal.element.parentElement !== host && !(petalMode === BUD_ROW && inRing(petal.element))) host.appendChild(petal.element);
         petal.element.dataset.budMenu = petalMode;
         petal.element.hidden = !inMode(petalMode, mode) || (petal.visible ? !petal.visible() : false);
         continue;
       }
       // A petal may adopt a button that already exists (domId), keeping its id and its own
-      // handler: the Build catalog's Add item is the one that did, so its tests and its
+      // handler: the Build catalog's Add product is the one that did, so its tests and its
       // placement state (its label says Cancel while an item is being placed) carry over.
       const id = petal.domId ?? `bud-petal-${petalMode}-${petal.id}`;
       let btn = document.getElementById(id);
@@ -258,7 +245,7 @@ function syncBud() {
         btn.classList.add('bud-petal');
         btn.dataset.budMode = petalMode;
         btn.addEventListener('click', foldBud);
-        if (btn.parentElement !== host && !(petalMode === BUD_ROW && btn.parentElement === rowEl())) host.appendChild(btn);
+        if (btn.parentElement !== host && !(petalMode === BUD_ROW && inRing(btn))) host.appendChild(btn);
       }
       if (!btn) {
         btn = document.createElement('button');
@@ -282,6 +269,8 @@ function syncBud() {
   markMenus(host);
   scheduleStem();
   if (!mode) return;
+  // The three places go into the ring first, so Settings and Help come after them in its reading order.
+  placeModePetals(registry.has(mode), mode);
   homeRow(registry.has(mode));
   // A mode with a definition has the bud; without one its old controls are still its way in.
   document.body.dataset.bud = registry.has(mode) ? 'on' : 'off';
@@ -289,18 +278,40 @@ function syncBud() {
   // (docs/DESIGN.md, "The bud"), the same three in every mode with the current one marked. They
   // are the existing .mode-nav-btn buttons moved here, so their ids and handlers carry over; a
   // mode without a bud keeps them in the old top row.
-  placeModePetals(registry.has(mode), mode);
 }
 
-// The row's buttons live in #bud-row while the bud is on and in the panel (where they always were) while
-// it is not, so a mode with no bud (the layout preview) still has its Notices and Settings.
+// Settings and Help live in the ring while the bud is on and in the panel (where they always were) while it is not,
+// so a mode with no bud (the layout preview) still has its Settings. They are the real buttons: the ring only gives
+// them the petal's shape and picture (adoptRingPetal), so nothing is wired twice.
+const RING_PETALS = { 'settings-btn': 'settings', 'bud-petal-row-help': 'help' };
 function homeRow(inBud) {
   const host = panel();
   if (!host) return;
-  const home = inBud ? rowEl() : host;
-  for (const el of document.querySelectorAll('[data-bud-menu="row"], #account-auth-btn, #notifications-btn, #assistant-menu-btn, #settings-btn')) {
-    if (el.parentElement !== home) home.appendChild(el);
+  const ring = inBud ? modesRing() : null;
+  for (const [id, petal] of Object.entries(RING_PETALS)) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (inBud) adoptRingPetal(el, petal, ring);
+    else if (inRing(el)) host.appendChild(el);
   }
+}
+
+function adoptRingPetal(el, petal, ring) {
+  if (el.dataset.petal !== petal) {
+    el.dataset.petal = petal;
+    el.classList.add('ring-petal-btn');
+    el.classList.remove('bud-petal');
+    const label = document.createElement('span');
+    label.className = 'mode-nav-label';
+    label.textContent = el.textContent.trim();
+    el.textContent = '';
+    el.appendChild(label);
+    el.removeAttribute('data-bud-menu');
+    el.removeAttribute('data-menu-off');
+    el.hidden = false;
+  }
+  if (el.parentElement !== ring) ring.appendChild(el);
+  decoratePetal(el);
 }
 
 // The three mode buttons live in the ring while the bud is on and in the old top row while it is
@@ -334,21 +345,9 @@ function decoratePetal(btn) {
 // icon with its word under it. This only decorates and places what is already in the panel: which
 // leaf is in which menu is decided elsewhere (registerBudPetals and friends), so it walks the
 // *visible* children, never :nth-child, and runs again whenever one is added, shown, hidden or has
-// its text replaced (Add item's "Cancel placing" does that).
-// #4199: the top row draws no words; the word is the button's own text (kept for a screen reader) and also its
-// title, so a mouse hover or a long-press still says it.
-function rowWord(el) {
-  return [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
-}
-
+// its text replaced (Add product's "Cancel placing" does that).
 function decorateLeaf(el) {
-  if (el.parentElement?.id === 'bud-row') {
-    const word = rowWord(el);
-    if (word && el.title !== word) el.title = word;
-  }
-  // The sign-in leaf says "Log in / Sign up" before an account and the person's name after it: an
-  // arrow into a door, then a person.
-  const key = el.id === 'account-auth-btn' && !/log in|sign up/i.test(el.textContent) ? 'person' : iconKeyFor(el);
+  const key = iconKeyFor(el);
   const have = el.querySelector(':scope > .bud-icon');
   if (have && have.dataset.icon === key) return;
   have?.remove();
@@ -373,9 +372,10 @@ function layoutStem() {
   const petalScale = Math.round(Math.min(leafScale, 1.35) * 100) / 100;
   document.body.style.setProperty('--petal-scale', String(petalScale));
   document.body.toggleAttribute('data-petal-large', petalScale > 1);
+  // #5074: the petal stops growing at 1.35 (the ring has to fit the screen) but the text may go on, so the word under a petal grows
+  // with the petal, not past it: at doubled text it is 1.35 times the usual size, not twice, and still whole inside its oval.
+  document.body.style.setProperty('--petal-word-scale', String(Math.round((petalScale / Math.max(1, rootPx / 16)) * 1000) / 1000));
   if (host.classList.contains('bud-folding')) return; // #4012: the leaves are folding, so their boxes are not the stem's length
-  const rowButtons = [...(document.getElementById('bud-row')?.querySelectorAll('button') || [])];
-  rowButtons.forEach(decorateLeaf);
   let index = 0;
   let first = null;
   let last = null;
@@ -485,7 +485,7 @@ export function currentBudMenu() {
 
 // The petal of the place you are in is the lit one: its menu is the open one.
 function markOpenPetal(menu) {
-  for (const btn of document.querySelectorAll('#bud-modes button')) {
+  for (const btn of document.querySelectorAll('#bud-modes .mode-nav-btn')) {
     btn.setAttribute('aria-expanded', String(btn.dataset.mode === menu));
   }
 }
@@ -567,6 +567,7 @@ export function openLeaf({ id, title, render, onClose = null }) {
   body.className = 'bud-leaf-body';
   leaf.append(close, heading, body);
   document.body.appendChild(leaf);
+  watchScrollFade(leaf); // #5023: the leaf's cut edge fades while there is more to read
   leafEl = leaf;
   leafId = id;
   render(body);
@@ -660,7 +661,7 @@ function showNote(entry) {
   }
 }
 
-// #4199 (area 13): a word the head puts on (an orb limit, a reply, Removed items) changes only the head's name,
+// #4199 (area 13): a word the head puts on (an orb limit, a reply, Removed products) changes only the head's name,
 // which a screen reader reads when the head is focused, so a person who cannot see the head was never told. One
 // polite, visually hidden live region says it once when it is set. (The sentence itself is behind the word.)
 let wordLiveEl = null;
@@ -740,7 +741,6 @@ if (typeof document !== 'undefined') {
     new MutationObserver(() => {
       const open = host.classList.contains('expanded');
       if (open && !wasOpen) {
-        document.getElementById('bud-row')?.removeAttribute('inert');
         showMenu(document.body.dataset.mode);
       }
       if (!open && wasOpen) startFold();
@@ -803,12 +803,12 @@ if (typeof document !== 'undefined') {
 // registered by src/sell/mode.js, next to the product list they open (#3699).
 registerBudPetals('shop', []);
 
-// Build's petals. The modes are the same half-ring as everywhere. Add item
+// Build's petals. The modes are the same half-ring as everywhere. Add product
 // adopts the old "+ Add Item" button, so there is no second control for it: it sits in the bud and
 // keeps its id and its handler (src/catalog/picker.js). Levels, Tools and Undo/Redo arrive with
 // the slices that move them (#3690, #3691), so they are never in two places.
 registerBudPetals('build', [
-  { id: 'add-item', label: 'Add item', domId: 'add-item-btn', run: () => {} },
+  { id: 'add-item', label: 'Add product', domId: 'add-item-btn', run: () => {} },
   // #3760: My lándlets is a Build tool, so it lives in Build's menu, not the top row. The row keeps
   // its id and its handler (src/account/menu.js, which also shows it only in Build).
   { id: 'my-lands', label: 'My lándlets', domId: 'my-lands-btn', run: () => {} },

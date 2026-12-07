@@ -20,7 +20,7 @@
 // apart and confirm the connection survives" section, since this bug has
 // nothing to do with distance.
 import { chromium } from 'playwright';
-import { chooseIdentity, claimLandlet, openAccountMenu, waitForText, finish, addFriendByName, budClick, budAware } from './helpers.mjs';
+import { chooseIdentity, claimLandlet, openAccountMenu, waitForText, finish, addFriendByName, budClick, budAware, clickAccountEntry } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || null;
@@ -49,7 +49,7 @@ async function bumpToIdVerifiedNoReload(page) {
     status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'approved' }),
   }));
   await openAccountMenu(page);
-  await page.click('#account-auth-btn');
+  await clickAccountEntry(page);
   await page.waitForFunction(
     () => document.getElementById('auth-account-trust-tier')?.textContent.includes('ID-verified'),
     null,

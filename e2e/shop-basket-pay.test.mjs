@@ -70,7 +70,7 @@ await page.fill('#shipping-address-postal', '97201');
 await page.click('#shipping-address-continue-btn');
 await page.waitForSelector('#checkout-modal.visible', { timeout: 8000 });
 const summary = (await page.textContent('#checkout-summary')).trim();
-check(summary === 'Your basket — $40.00', `the sheet is for the basket (${summary})`);
+check(summary === 'Your cart — $40.00', `the sheet is for the basket (${summary})`);
 check(checkoutBodies.length === 1 && checkoutBodies[0].shippingAddress?.line1 === '12 Orchard Lane', 'the address is sent with the checkout');
 check(checkoutBodies[0]?.expected?.['bp-1'] === 1000 && checkoutBodies[0]?.expected?.['bp-2'] === 1500, 'the prices the person saw are sent');
 const payLabel = (await page.textContent('#checkout-pay-btn')).trim();
@@ -79,7 +79,7 @@ await page.click('#checkout-cancel-btn');
 await page.waitForFunction(() => !document.getElementById('checkout-modal').classList.contains('visible'), null, { timeout: 5000 });
 
 // A refusal from the server says so in words, and nothing is charged.
-checkoutAnswer = { status: 409, body: { error: 'Some items in your basket cannot be bought right now. You were not charged.', code: 'not_for_sale', lines: [] } };
+checkoutAnswer = { status: 409, body: { error: 'Some products in your cart cannot be bought right now. You were not charged.', code: 'not_for_sale', lines: [] } };
 await page.click('#bud-leaf-basket .basket-pay-button');
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 8000 });
 await page.click('#shipping-address-continue-btn');

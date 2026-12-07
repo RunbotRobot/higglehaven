@@ -17,7 +17,9 @@ import { loadingTipsEnabled, nextTipIndex, rememberTipShown } from './loadingTip
 // starts the bar there, so nothing has to run for the screen to look alive.
 export const LOADING_STAGES = [
   { id: 'painted', progress: 0.12, waitingOn: 'Getting ready' },
-  { id: 'scripts', progress: 0.35, waitingOn: 'Signing you in' },
+  // #5102: what is being waited on here is the answer to "is there a session?", which every visitor gets asked, including one with
+  // no account (the owner read "Signing you in" on a private tab and found it surprising). The label names the check, which is true for both.
+  { id: 'scripts', progress: 0.35, waitingOn: "Checking if you're signed in" },
   { id: 'signedin', progress: 0.55, waitingOn: 'Loading the world' },
   { id: 'world', progress: 0.85, waitingOn: 'Almost there' },
   { id: 'frame', progress: 1, waitingOn: 'Ready' },

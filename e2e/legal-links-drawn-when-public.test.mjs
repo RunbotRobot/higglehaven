@@ -23,7 +23,7 @@ async function run(answer) {
   const signup = await linksIn(page, '#auth-signup-legal-links');
   const settings = await linksIn(page, '#settings-legal-links');
   await openAccountMenu(page);
-  await page.locator('#bud-row button:visible', { hasText: /^Help$/ }).first().click();
+  await page.locator('#bud-petal-row-help:visible').first().click();
   await page.waitForSelector('#help-ask-assistant-btn', { state: 'visible', timeout: 5000 });
   await page.waitForTimeout(500);
   const help = await linksIn(page, '.help-legal-links');

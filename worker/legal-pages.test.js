@@ -6,6 +6,7 @@ import { handleLegalPage, handleLegalConfig } from './lib/legal-pages.js';
 import { ADDRESS_KEPT_AFTER_SHIPPING_DAYS } from './lib/shipping-address.js';
 import { THREAD_KEPT_MS } from './lib/assistant-chat.js';
 import { NCMEC_EVIDENCE_RETENTION_MS } from './lib/ncmec-evidence.js';
+import { STRIKE_LADDER_TEMPORARY_GRACE_DAYS, STRIKE_LADDER_PERMANENT_GRACE_DAYS } from './lib/reputation.js';
 import privacyHtml from '../public/privacy.html?raw';
 import termsHtml from '../public/terms.html?raw';
 
@@ -49,10 +50,28 @@ describe('the Privacy page says what the code does', () => {
   it('names the retention terms the code uses', () => {
     expect(ADDRESS_KEPT_AFTER_SHIPPING_DAYS).toBe(180);
     expect(privacyHtml).toContain('180 days after the order ships');
+    // #4983: deleting an account does NOT clear the address copy on an order that is not refunded (account-deletion.test.js pins the
+    // code: refunded clears, shipped and still-to-ship keep it until the sweep's term). The page must not say otherwise.
+    expect(privacyHtml).toContain('Deleting your account does not remove it from an order that has not been refunded');
+    expect(privacyHtml).not.toMatch(/not at all once the order is refunded or your account is deleted/);
+    expect(privacyHtml).toContain('Your saved addresses are deleted with the account');
+    expect(privacyHtml).toContain('A bug report you sent keeps only what you wrote in it'); // #4266: cascadeDeleteAccount detaches the report and deletes its screenshot
     expect(THREAD_KEPT_MS).toBe(30 * 24 * 60 * 60 * 1000);
     expect(privacyHtml).toContain('30 days after its last message');
     expect(NCMEC_EVIDENCE_RETENTION_MS).toBe(365 * 24 * 60 * 60 * 1000);
     expect(privacyHtml).toContain('for one year');
+    expect(privacyHtml).toContain('The download is one file'); // #4983: what the export holds, read from docs/API.md's export-data
+    expect(privacyHtml).toContain('Deleting your account'); // #4983: what a deletion does and when it is refused, read from cascadeDeleteAccount
+  });
+  it('says what a block does and what a suspension does, with the terms the code uses (#4983)', () => {
+    expect(STRIKE_LADDER_TEMPORARY_GRACE_DAYS).toBe(7); // reputation.js's strike ladder: warning, then 7 days, then removal
+    expect(STRIKE_LADDER_PERMANENT_GRACE_DAYS).toBe(365);
+    expect(termsHtml).toContain('suspends the account for 7 days');
+    expect(termsHtml).toContain('waiting period of one year');
+    expect(termsHtml).toContain('If an account is suspended');
+    expect(termsHtml).toContain('they are not told'); // "A block is silent" (#3124)
+    expect(privacyHtml).toContain('do not appear to them in the world or in chat');
+    expect(privacyHtml).toContain('part of the download');
   });
   it('is linked from the Terms, and both link back to the world', () => {
     expect(termsHtml).toContain('href="/privacy"');

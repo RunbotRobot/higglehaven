@@ -1,6 +1,6 @@
 // #4982 (shipping, under #4394): what a refund of one order returns. Shipping is inside the price ("Shipping is inside
 // the price"), and a seller's combined shipping for the items bought together is lower than the sum of each on its own
-// (the first item at its first amount, the rest at "each additional item"). So the amount a refund returns cannot be the
+// (the first item at its first amount, the rest at "each additional product"). So the amount a refund returns cannot be the
 // line's own share of that shipping, which depends on which line the split happened to give the first-item amount:
 // after a refund the buyer has paid what the items they KEPT would have cost on their own. The line's refundable
 // shipping is therefore the seller's combined shipping for the lines that are still unrefunded (this one included)

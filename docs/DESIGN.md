@@ -90,9 +90,9 @@ Four things are built with:
 
 | thing | what it is for | size and shape | how it arrives and leaves | never |
 |---|---|---|---|---|
-| **the head** (the bud) | the only standing piece of interface; carries the higglehaven logo; the door to everything else | `--bud-size` (56px), the solid green bud with the logo in cream (`public/bud-head.svg`, option C, #3754), shadow following its outline (`--filter-head`) with a thin pale edge so it holds on grass; upper-left corner, always | breathes slowly (`--motion-breath`); says "Menu" in a small word (`--radius-word`) until first opened, then the word goes; wears one mark for anything unread and, when something is announced, a word that is itself a door (#3774) | carry a count, a second control, or text that stays after it has been learned |
+| **the head** (the bud) | the only standing piece of interface; carries the higglehaven logo; the door to everything else | `--bud-size` (56px), the solid green bud with the logo in cream (`public/bud-head.svg`, option C, #3754), shadow following its outline (`--filter-head`) with a thin pale edge so it holds on grass; upper-left corner, always | breathes slowly (`--motion-breath`); says "Menu" in a small word (`--radius-word`) until first opened, then the word goes; opens with the menu: the bud gives way to a yellow pollen centre (`public/bud-pollen.svg`, #5021) and comes back when it folds, at once under reduced motion; wears one mark for anything unread and, when something is announced, a word that is itself a door (#3774) | carry a count, a second control, or text that stays after it has been learned |
 | **a petal** | where a person is: Shop, Build and Sell, in a half-ring at the head; each is a picture (shop front, hammer, price tag) with its word | at least 44px, `--radius-petal`, pale green; the current mode green with `aria-current`; shadow `--shadow-petal` | grows out of the head when it is tapped (0.24s in all, a few tens of ms apart), stays lit while another mode loads, folds back when that mode's first screen is up | be a thing you open (those are leaves), or sit apart from the head |
-| **a leaf** | a thing you open from the head's menu: You, Notices, Friends, Purchases, Settings, Help; in Build, Add item, Lándlets, Levels, Undo, Tools; in Sell, My products, Add product | an icon with its one word under it, 76px wide, `--radius-leaf`, `--shadow-leaf`; leaves alternate right and left of a stem set 88px in from the edge | the stem grows from the head (its top curls into the head's base along the bud's axis, #4432) and the leaves open in turn (about a third of a second in all); the same way back | open on top of another leaf, or leave a leaf without an icon in `src/ui/budIcons.js` |
+| **a leaf** | a thing you open from the head's menu: Notices, Assistant, Friends, Purchases; in Build, Add item, Lándlets, Levels, Undo, Tools; in Sell, My products, Add product | an icon with its one word under it, 76px wide, `--radius-leaf`, `--shadow-leaf`; leaves alternate right and left of a stem set 88px in from the edge | the stem grows from the head (its top curls into the head's base along the bud's axis, #4432) and the leaves open in turn (about a third of a second in all); the same way back | open on top of another leaf, or leave a leaf without an icon in `src/ui/budIcons.js` |
 | **a card that blooms beside a thing** | a product's name, price and Buy, or the item selected in Build with its actions; where the thing is | `--radius-bloom`, a short stem down to the thing, one yellow petal (`--petal-yellow`) for Buy | scales up out of the thing over `--motion-bloom`; goes when the person walks on | hide the thing it is about |
 
 A leaf that opens a sheet (Settings, a friend list, a chat) is a **sheet** that
@@ -361,7 +361,7 @@ In Sell > My products a product's detail lines (size, price, digital good, retur
 | `--motion-fold` | 0.2s | a part folding back into its parent: the petals into the head, the note |
 | `--ease-fold` | ease-in | the curve for folding back: it gathers speed as it goes |
 | `--motion-reduced` | 0.15s | the plain fade that replaces growing and folding under `prefers-reduced-motion` (nothing grows, nothing drifts) |
-| `--motion-open-petals` | 0.2s | the petals and the top row forming out of the head (0 to 0.2 s; the petals 0.03 s apart) |
+| `--motion-open-petals` | 0.2s | the petals forming out of the head (0 to 0.2 s; the petals 0.03 s apart) |
 | `--motion-open-stem` / `--delay-open-stem` | 0.25s / 0.1s | the stem drawing down from the head (0.1 to 0.35 s), overlapping the petals |
 | `--ease-stem` | cubic-bezier(0.37, 0, 0.63, 1) | the stem's curve, opening and folding: even and without overshoot, because the bloom curve drew the long line in about four frames and past its end, which read as steps (#4431) |
 | `--motion-open-leaf` / `--delay-open-leaves` / `--step-open-leaf` | 0.2s / 0.22s / 0.02s | the leaves unfurling from the stem, top to bottom, each 0.02 s after the one above (done by 0.5 s) |
@@ -507,8 +507,9 @@ by touching the world. The module is `src/ui/bud.js`:
 
 - **Three menus and one row (#4025, part of #3759; replaces #3760's four menus).** One tap on the head
   opens everything together: the three petals (Shop, Build, Sell), the stem and leaves of the place the
-  person is in, and a row of icons along the top for what belongs to no place: the account, Notices,
-  Settings and Help (an Assistant leaf joins the row while a conversation is minimised). There is no Menu
+  person is in. What belongs to no place is Settings and Help (the ring's fourth and fifth petals, with the account as
+  the first row of Settings), and Notices and, while a conversation is minimised, the Assistant, as leaves at the top of
+  every place's stem (#5021 leaf c: there is no row of icons along the top any more). There is no Menu
   petal. Each place has its own menu and it never changes with circumstance: Shop's (Friends, My purchases,
   Chat, Nearby: the products within reach, nearest first, each a row that opens its card, for a screen
   reader on a phone, #3824), Build's (Add item, My Lándlets, Levels, Undo and Redo, Tools, and the
@@ -525,13 +526,18 @@ by touching the world. The module is `src/ui/bud.js`:
   it. At 390 px the row sits to the right of the head, above the lándlet's name card and the compass,
   and the three do not cover each other. Every leaf in the stem carries the menu it belongs to
   (`data-bud-menu`) and is drawn only while that menu is open (`body[data-bud-menu]`, which is always the
-  current place's); the row's buttons are in `#bud-row`. The rules are in `src/ui/budMenuRules.js`: the
-  row's members are a fixed list, and registering a place's tool into it is refused (an error in
-  development and in tests, logged and skipped in the shipped app), so adding a member to the row is a
-  deliberate edit of that list and of this paragraph, never an accident. The ring's three petals sit
-  30 degrees apart (6, 36 and 66 degrees); the stem starts below them.
+  current place's). The rules are in `src/ui/budMenuRules.js`: the
+  ring's extra petals (Settings and Help) are a fixed list, and registering a place's tool among them is refused (an error in
+  development and in tests, logged and skipped in the shipped app), so adding one is a
+  deliberate edit of that list and of this paragraph, never an accident. The ring's five petals (Shop, Build, Sell,
+  Settings, Help: #5021 leaf b) sit 30 degrees apart (-22, 8, 38, 68 and 98 degrees; 36 apart at larger text; #5074: wider than that and the flower moves a further 28px right, off a 390px screen); each petal's word sits out toward the petal's tip, where the neighbour has parted, on its middle line, the more so the steeper the petal, and grows with the petal, not past it; the stem
+  starts below them. Settings and Help are the real buttons, standing in the ring (`adoptRingPetal`), not copies. While the
+  flower is open the corner it hangs from moves in (`--bloom-lift-x/y` on `#topbar-left`, its top and left, never a
+  transform: a transformed ancestor would pull screen-fixed parts into the flower) so no petal is cut by the screen
+  edge (it stays in while a place loads), and it eases back as soon as the fold starts, so a leaf that opens from a petal does
+  not find the head still lowered over it. `e2e/bud-five-petals.test.mjs` holds the five whole at 390 and 320 wide.
 - `registerBudPetals(mode, [{ id, label, run }])`: one definition per menu
-  (`shop`, `build`, `sell`, and `row` for the top row's own members). A mode with none has no bud, and keeps its old
+  (`shop`, `build`, `sell`, and `row` for the ring's own Settings and Help petals). A mode with none has no bud, and keeps its old
   controls until its own leaf. `body[data-mode]` says which mode is showing and
   `body[data-bud]` is `on` when that mode has the bud.
 - `addBudPetals(mode, [petal])` (#3690): adds petals to a mode without

@@ -74,10 +74,10 @@ const THUMBNAIL_DATA_URL_PREFIX = 'data:image/png;base64,';
 // single-flag-in-metadata simplicity as flooring (migrations/0035) and
 // extensibility.
 const DIGITAL_GOOD_DISCLAIMER_TEXT = {
-  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical item.',
-  'art-file': 'This is a digital art or print file, delivered as a download — not a physical item.',
-  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical item.',
-  'avatar-model': 'This is an avatar model, delivered as an equippable item — not a physical item.',
+  'gift-card': 'This is a digital gift card to a real business, delivered as a code — not a physical product.',
+  'art-file': 'This is a digital art or print file, delivered as a download — not a physical product.',
+  'software-tool': 'This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical product.',
+  'avatar-model': 'This is an avatar model, delivered as an equippable product — not a physical product.',
 };
 
 // Found via backlog audit: `modelUrl` is optional for every *ordinary*
@@ -220,6 +220,31 @@ function assertValidInteractionTarget(target, dimensions, key) {
   }
 }
 
+// #5027 (slice 1): how a product stands, set by its seller (an avatar exported with a different up axis lies on its side).
+// Radians about each axis, the same three angles an instance carries, at most one full turn either way. The product's own
+// stored value only: it is written into an instance's rotation at placement and never applied a second time at draw time
+// (a later change touches no placed instance).
+const ORIENTATION_KEYS = ['rotationX', 'rotationY', 'rotationZ'];
+const MAX_ORIENTATION_RAD = Math.PI * 2 + 1e-6;
+function assertValidOrientation(metadata) {
+  if (metadata.orientation === undefined) return;
+  const orientation = metadata.orientation;
+  if (typeof orientation !== 'object' || orientation === null || Array.isArray(orientation)) {
+    throw new HttpError('metadata.orientation must be an object', 400);
+  }
+  for (const key of Object.keys(orientation)) {
+    if (!ORIENTATION_KEYS.includes(key)) {
+      throw new HttpError(`metadata.orientation key "${key}" must be one of: ${ORIENTATION_KEYS.join(', ')}`, 400);
+    }
+  }
+  for (const key of ORIENTATION_KEYS) {
+    const value = orientation[key] === undefined ? 0 : orientation[key];
+    if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > MAX_ORIENTATION_RAD) {
+      throw new HttpError(`metadata.orientation.${key} must be an angle in radians between -2π and 2π`, 400);
+    }
+  }
+}
+
 function assertValidSitTarget(metadata, dimensions) {
   if (metadata.sitTarget === undefined) return;
   assertValidInteractionTarget(metadata.sitTarget, dimensions, 'sitTarget');
@@ -323,6 +348,7 @@ function validateTemplate(input, fallbackId) {
   assertValidExtensible(template.metadata, template.dimensions);
   assertValidSitTarget(template.metadata, template.dimensions);
   assertValidLeanTarget(template.metadata, template.dimensions);
+  assertValidOrientation(template.metadata);
   return template;
 }
 

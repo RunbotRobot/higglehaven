@@ -1,4 +1,4 @@
-// #3577 (part of #3539, interface week): in Build, "All items" is a leaf that grows from the strip:
+// #3577 (part of #3539, interface week): in Build, "All products" is a leaf that grows from the strip:
 // the strip's width (not a 220 px column), a capped height with the world in view above it, Manual
 // and Prompt on the header row beside the close button, Search and the All | Products | Bundles chips
 // on one row that stays on top, and ONE scrolling region under it. Manual, Prompt, the scope chips
@@ -112,4 +112,4 @@ const stripNow = await box('#catalog-picker');
 check(stripSearch.w >= stripNow.w - 40, `in the strip Search takes the whole line (${Math.round(stripSearch.w)} of ${Math.round(stripNow.w)})`);
 check(stripNow.h < 260, `the strip is still short (${Math.round(stripNow.h)}px)`);
 
-await finish(browser, { pass: pass && errors.length === 0, label: '#3577: "All items" is a leaf at the strip\'s width and a capped height, one scrolling region', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#3577: "All products" is a leaf at the strip\'s width and a capped height, one scrolling region', errors });

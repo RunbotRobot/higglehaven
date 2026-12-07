@@ -49,7 +49,7 @@ await page.waitForTimeout(500);
 const afterPlace = await placed();
 console.log('placed items before/after:', before, afterPlace);
 check(afterPlace === before + 1, 'Enter placed exactly one item');
-check((await addItemText()) === 'Add item', 'after placing, the petal says "Add item" again');
+check((await addItemText()) === 'Add product', 'after placing, the petal says "Add product" again');
 
 // 4. Enter again places nothing more (nothing is chosen now).
 await page.keyboard.press('Enter');
@@ -79,7 +79,7 @@ await page.focus('#add-item-btn');
 check((await active()).id === 'add-item-btn', 'focus is on the Cancel placing petal');
 await page.keyboard.press('Enter');
 await page.waitForTimeout(300);
-check((await addItemText()) === 'Add item', 'Enter on Cancel placing cancels');
+check((await addItemText()) === 'Add product', 'Enter on Cancel placing cancels');
 const finalCount = await placed(); console.log('placed after cancel:', finalCount, 'expected', afterPlace); check(finalCount === afterPlace, 'and places nothing');
 
 await finish(browser, { pass: pass && errors.length === 0, label: '#4163: Build: choose an item from the keyboard and place it with Enter where the camera looks', errors });

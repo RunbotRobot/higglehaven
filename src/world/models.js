@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { standingDimensions } from '../../shared/standing-dimensions.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { cropGeometryFromEnd } from '../meshCrop.js';
@@ -199,12 +200,24 @@ const modelGltfCache = new Map(); // modelUrl -> Promise<GLTF>
 // for the same url finds the cache empty again and genuinely retries.
 function loadModelGltf(url) {
   if (!modelGltfCache.has(url)) {
-    modelGltfCache.set(url, gltfLoader.loadAsync(url).catch((err) => {
-      modelGltfCache.delete(url);
-      throw err;
-    }));
+    modelGltfCache.set(url, gltfLoader.loadAsync(url)
+      // #5018: a model's textures are sent to the graphics card one frame at a time before it is handed out (see texturePreupload.js).
+      .then(async (gltf) => {
+        if (modelPreupload) await modelPreupload(gltf.scene);
+        return gltf;
+      })
+      .catch((err) => {
+        modelGltfCache.delete(url);
+        throw err;
+      }));
   }
   return modelGltfCache.get(url);
+}
+
+// #5018: set once by the app (src/main.js) with the renderer's pre-upload; left null in tests and anywhere there is no renderer.
+let modelPreupload = null;
+export function setModelPreupload(fn) {
+  modelPreupload = typeof fn === 'function' ? fn : null;
 }
 
 function loadModelScene(url) {
@@ -306,8 +319,14 @@ export async function loadModelInstance(url, options) {
 // clone with its own materials, stood up into the Z-up scene and recentered on
 // its own origin. Also how a placement gets its mid and far versions (#3416),
 // whether they were loaded from storage or built in the browser.
-function instantiateScene(cachedScene, { skeletonSafe = false, template = null } = {}) {
-  const model = skeletonSafe ? cloneSkinned(cachedScene) : cachedScene.clone();
+export function instantiateScene(cachedScene, { skeletonSafe = false, template = null } = {}) {
+  // #5030: a placed rigged model (an avatar bought and placed as an item) is a skinned mesh too. Object3D.clone() leaves its clone
+  // bound to the cached original's bones, which stand at the origin, so the figure was drawn there (about 1.5 m from the box
+  // Build drew where the item was placed, upright while the figure lay down) and could not be picked. Any scene with a skinned
+  // mesh is cloned with its own bones; one without keeps the plain clone it always had.
+  let hasSkin = skeletonSafe;
+  if (!hasSkin) cachedScene.traverse((child) => { if (child.isSkinnedMesh) hasSkin = true; });
+  const model = hasSkin ? cloneSkinned(cachedScene) : cachedScene.clone();
   // Object3D.clone() shares materials/geometries by reference. Geometry
   // being shared is fine (read-only), but materials need independent
   // copies per instance so a future per-material tweak on one placed
@@ -324,6 +343,21 @@ function instantiateScene(cachedScene, { skeletonSafe = false, template = null }
   });
   if (!skeletonSafe && dimmable(template)) applyShipDim(model, template.templateId);
   model.rotation.x = Math.PI / 2;
+  // #5030: a skinned mesh's box is measured through its bones' matrices, which are stale until they are updated: measured now, a
+  // freshly cloned figure came out upright and unturned, and the box was kept for good. Bring them up to date and drop any kept box.
+  // Worn avatars (skeletonSafe) keep the measure they always had.
+  if (hasSkin && !skeletonSafe) {
+    model.updateMatrixWorld(true);
+    model.traverse((child) => {
+      if (!child.isSkinnedMesh) return;
+      child.skeleton.update();
+      // #5018: a source whose bounds were worked out at load (texturePreupload.js boundSkinnedMeshes, bones up to date, in the mesh's
+      // own space) hands them to every copy; only a source without them has its copy work them out afresh.
+      if (child.userData.boundsAtBind) return;
+      child.boundingBox = null;
+      child.boundingSphere = null;
+    });
+  }
 
   // Every placeholder model in this file is deliberately authored centered
   // on its own local origin, so "z = height / 2 rests it on the ground"
@@ -388,11 +422,13 @@ export function meshDimensions(mesh) {
   if (isFlooringTemplate(template)) {
     return { width: template.dimensions.width, depth: template.dimensions.depth, height: FLOORING_THICKNESS_M };
   }
-  return {
+  // #5027: a model stood up by a quarter turn about X or Y takes the ground
+  // (and the height) it has standing, read from the instance's own rotation.
+  return standingDimensions({
     width: (crop?.x ?? template.dimensions.width) * scale,
     depth: (crop?.y ?? template.dimensions.depth) * scale,
     height: (crop?.z ?? template.dimensions.height) * scale,
-  };
+  }, mesh.rotation?.x, mesh.rotation?.y);
 }
 
 // #3412 / #3416 (Model tiers): a placed item is always its own model, in one of

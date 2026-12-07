@@ -1,0 +1,40 @@
+// #5098 slice 1: the one figure every payout to the company's bank is held to.
+//
+// Checkout is a destination charge, so a seller is paid at the moment of sale and what stays in the platform's Stripe balance is the
+// commission. Half of that is the builders' share, which sits there until a builder redeems higgles, and refunds and disputes are
+// debited from the same balance first. An automatic sweep of the whole balance could therefore leave a redemption or a refund short.
+// So the amount that may go to the bank is: Stripe's available balance, minus every higgle still owed to a builder, minus a cushion
+// for refunds and disputes, and never below zero. If the balance is not known, nothing pays out.
+
+// The cushion is the larger of a floor and the commission taken in the last CUSHION_WINDOW_DAYS: a refund or a dispute can only reach
+// back to a recent sale, and the commission of those sales is what the balance would be asked to give back.
+export const PAYOUT_CUSHION_FLOOR_CENTS = 5000;
+export const PAYOUT_CUSHION_WINDOW_DAYS = 30;
+
+// Higgles owed to builders, in cents. higgles_balance_cents already includes higgles held by an active bid (a hold only limits what
+// the builder may redeem), so bids are not added again. A redemption that took its higgles out of the balance but whose Stripe
+// transfer has not happened yet (stripe_transfer_id IS NULL) is still owed from the platform balance, so it is added. The fleet's own
+// builder is counted like any other: over-reserving is the safe error.
+export async function owedToBuildersCents(db) {
+  const balances = await db.prepare('SELECT COALESCE(SUM(higgles_balance_cents), 0) AS cents FROM builders').first();
+  const pending = await db.prepare('SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM higgles_redemptions WHERE stripe_transfer_id IS NULL').first();
+  return Math.max(Number(balances?.cents) || 0, 0) + Math.max(Number(pending?.cents) || 0, 0);
+}
+
+export async function cushionCents(db, now = new Date()) {
+  const since = new Date(now.getTime() - PAYOUT_CUSHION_WINDOW_DAYS * 86400000).toISOString();
+  const row = await db.prepare('SELECT COALESCE(SUM(commission_cents), 0) AS cents FROM purchases WHERE created_at >= ?').bind(since).first();
+  return Math.max(PAYOUT_CUSHION_FLOOR_CENTS, Number(row?.cents) || 0);
+}
+
+// Pure: availableCents is Stripe's available USD balance, or null/undefined when the balance call failed or was not USD.
+export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion }) {
+  if (!Number.isFinite(availableCents) || availableCents == null) return { known: false, safeCents: 0 };
+  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - Math.max(cushion, 0), 0);
+  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, cushionCents: cushion };
+}
+
+export async function computeSafePayout(db, availableCents, now = new Date()) {
+  const [owed, cushion] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now)]);
+  return safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion });
+}

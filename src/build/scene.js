@@ -56,6 +56,7 @@
 // state directly.
 import { worldCanvasName } from '../world/canvasName.js';
 import * as THREE from 'three';
+import { signSizeLabel, signLetteringLabel, signColourLabel } from './signStyleChoice.js';
 import { selectionStops, stepIndex, announceStop, isStepKeyEvent, isDeselectKeyEvent } from './keyboardSelect.js';
 import { isBudOpen } from '../ui/bud.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -82,10 +83,12 @@ import {
 import { bundleEditDecision } from './bundleEdit.js';
 import { refresh as refreshPendingRestorations, setPendingSlotsListener } from './pendingRestoration.js';
 import { planSelectionBoxes, writeBoxEdges, BOX_EDGE_VERTICES, BOX_EDGE_FLOATS, batchCapacity } from './selectionBoxes.js';
+import { placementRotation } from './placementRotation.js';
 import {
   hideItemCard, setItemCardCloseHandler, showItemCard, updateItemCard,
 } from './itemCard.js';
 import { setShopBuilderLabel } from '../shop/presenceAndContent.js';
+import { syncBuildSignSurface } from './signSurface.js';
 import { isNavigationKeyEvent, keyboardAxes, keyboardRise } from '../shop/keyboardInput.js';
 import { stepBuildCamera } from './keyboardCamera.js';
 import { buildEditKeyAction } from './keyboardEdit.js';
@@ -121,7 +124,6 @@ import {
   START_MODE_KEY, PREVIEW_SAVED_LAYOUT_ID_KEY,
 } from '../main.js';
 import { addItemBtn, closeCatalogPicker } from '../catalog/picker.js';
-import { copyTextWithFeedback } from '../ui/copyText.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { worldWorkQueue } from '../world/frameBudgetQueue.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
@@ -1538,6 +1540,7 @@ async function replaceMeshWithCrop(mesh, crop) {
     scale: mesh.userData.scale ?? 1,
     isCommunitySign: mesh.userData.isCommunitySign ?? false,
     isCommunityCalendar: mesh.userData.isCommunityCalendar ?? false,
+    signStyle: mesh.userData.signStyle ?? null, // #5026 leaf b
   };
   const newMesh = await createMeshForInstance(instanceLike);
   if (!newMesh) return mesh;
@@ -1617,6 +1620,8 @@ export async function addInstanceToScene(instance) {
   if (activeLowStockTemplateIds?.has(object.userData.template?.templateId)) {
     addLowStockHighlight(object);
   }
+  // #5026 leaf c: a sign is drawn with its notes written on it, here as in Shop (read once as it comes into the scene).
+  if (object.userData.isCommunitySign) syncBuildSignSurface(object);
   return object;
 }
 
@@ -1635,6 +1640,7 @@ export function persistLayout() {
     scale: mesh.userData.scale ?? 1,
     isCommunitySign: mesh.userData.isCommunitySign ?? false,
     isCommunityCalendar: mesh.userData.isCommunityCalendar ?? false,
+    signStyle: mesh.userData.signStyle ?? null, // #5026 leaf b
   }));
   saveInstances(instances);
 }
@@ -1660,6 +1666,7 @@ function instanceFromMesh(mesh) {
     scale: mesh.userData.scale ?? 1,
     isCommunitySign: mesh.userData.isCommunitySign ?? false,
     isCommunityCalendar: mesh.userData.isCommunityCalendar ?? false,
+    signStyle: mesh.userData.signStyle ?? null, // #5026 leaf b
     // #2959: restoreSnapshot's recreate branch (undoing a Delete) rebuilds a
     // mesh from a captured snapshot with no other way to know its prior
     // groupId -- carrying it through here is what lets that recreated
@@ -1861,10 +1868,10 @@ async function handleRejectedSingleSync(err, action) {
   const reverted = isServerRejection(err) && await revertSceneToServer();
   if (!reverted) noteSyncFailure(err);
   if (isSuspendedSellerSyncError(err)) {
-    tellBuilder("Taken off your lándlet", "That item was taken off your lándlet because its seller is suspended. It's saved under Removed items and will return if the suspension is lifted.");
+    tellBuilder("Taken off your lándlet", "That item was taken off your lándlet because its seller is suspended. It's saved under Removed products and will return if the suspension is lifted.");
     return;
   }
-  const what = action === 'delete' ? "Couldn't delete that item" : action === 'create' ? "Couldn't save that new item" : "Couldn't save that change";
+  const what = action === 'delete' ? "Couldn't delete that product" : action === 'create' ? "Couldn't save that new product" : "Couldn't save that change";
   const outcome = reverted
     ? 'It has been put back the way it is saved.'
     : 'It may not survive a reload.';
@@ -1965,7 +1972,7 @@ function isSuspendedSellerSyncError(err) {
 }
 
 // Drops, from the given meshes, every one the server no longer has (the
-// suspended seller's products), refreshes the Removed items button, and
+// suspended seller's products), refreshes the Removed products button, and
 // returns { removed, remaining }. Triggered on failure rather than polled, to
 // stay cheap on the free tier. If the server can't be reached to compare,
 // nothing is removed locally (never drop a builder's unsaved work on a guess).
@@ -1992,7 +1999,7 @@ async function reconcileAfterSellerSuspension(meshes) {
 // seller's items left their land (failed save, batch update, tab focus, and
 // the general refocus reconcile).
 function suspendedSellerRemovalNotice(count) {
-  return `${count} item(s) were taken off your lándlet because their seller is suspended. They're saved under Removed items and will return if the suspension is lifted.`;
+  return `${count} item(s) were taken off your lándlet because their seller is suspended. They're saved under Removed products and will return if the suspension is lifted.`;
 }
 
 // #3095 (second half): the tab-focus counterpart to the failed-save
@@ -2253,9 +2260,7 @@ async function spawnInstanceAt(template, x, y, z, overrides = {}, { sync = true,
     x,
     y,
     z,
-    rotationX: overrides.rotationX ?? 0,
-    rotationY: overrides.rotationY ?? 0,
-    rotationZ: overrides.rotationZ ?? 0,
+    ...placementRotation(template, overrides), // #5027: a fresh catalog placement stands as its seller set; a copy keeps its own
     crop: overrides.crop,
     scale: overrides.scale ?? 1,
   };
@@ -2370,6 +2375,11 @@ const copyBtn = document.getElementById('copy-item');
 // than threaded through as an export, same precedent as #2550's
 // accountMenuToggle fallback and this module's own addItemBtn import.
 const communitySignBtn = document.getElementById('toggle-community-sign');
+const itemCardNotesBtn = document.getElementById('item-card-notes-btn');
+const itemCardSignFaceBtn = document.getElementById('item-card-sign-face-btn');
+const itemCardSignSizeBtn = document.getElementById('item-card-sign-size-btn');
+const itemCardSignLetteringBtn = document.getElementById('item-card-sign-lettering-btn');
+const itemCardSignColourBtn = document.getElementById('item-card-sign-colour-btn');
 const communityCalendarBtn = document.getElementById('toggle-community-calendar');
 const backupChainBtn = document.getElementById('toggle-backup-chain');
 // #2764
@@ -2789,6 +2799,8 @@ async function applySnapshotLocally(snapshot) {
       // Community sign/Calendar flag change leaves the flag untouched.
       mesh.userData.isCommunitySign = inst.isCommunitySign ?? false;
       mesh.userData.isCommunityCalendar = inst.isCommunityCalendar ?? false;
+      mesh.userData.signStyle = inst.signStyle ?? null; // #5026 leaf b
+      syncBuildSignSurface(mesh); // #5026 leaf c: an undo across a sign flag adds or removes the writing
       mesh.userData.safePosition = mesh.position.clone();
       updatedMeshes.push(mesh);
     } else {
@@ -3405,6 +3417,7 @@ function pressIsInItemCore(event) {
   const core = itemScreenCore(mesh);
   return !core || Math.hypot(event.clientX - core.x, event.clientY - core.y) <= core.core;
 }
+window.__testSelectedSignPanels = () => (selectedMeshes.size === 1 ? [...selectedMeshes][0].children.filter((c) => c.userData?.isSignSurface).length : -1); // e2e (#5026 leaf c): how many sign panels the selected item wears
 window.__testItemScreenCore = () => (selectedMeshes.size === 1 ? itemScreenCore([...selectedMeshes][0]) : null); // e2e (#4410)
 window.__testSelectedItemHitAt = (x, y) => !!selectedItemHitAt({ clientX: x, clientY: y }); // e2e (#4410): is this point on the selected item's body
 window.addEventListener('pointerdown', (event) => {
@@ -4222,7 +4235,7 @@ window.__testLowStockHighlightTracksLiveMesh = (instanceId) => {
 };
 window.__testLowStockHighlightCount = () => lowStockHighlights.size;
 
-// #2068: grayed-out placeholder markers for sold-out items that used to be
+// #2068: grayed-out placeholder markers for sold-out products that used to be
 // placed on this landlet. Unlike lowStockHighlights above (which decorates
 // an EXISTING, still-live mesh), there's no live instance left to attach
 // to here -- each marker gets its own standalone ghost box at its own
@@ -4566,7 +4579,7 @@ export function updateSelectionUI() {
     sharedBundleNamesRequestedAt = Date.now();
     fetchSharedBundles().then(() => { if (savedBundleNames.has(unnamedBundleId)) updateSelectionUI(); }).catch(() => { sharedBundleNamesRequestedAt = 0; });
   }
-  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} items selected`), { passThrough: multiSelectMode });
+  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} products selected`), { passThrough: multiSelectMode });
   modeControlsEl.classList.add('visible');
   const singleMesh = count === 1 ? [...selectedMeshes][0] : null;
   refreshCardNumbers(singleMesh);
@@ -4589,6 +4602,20 @@ export function updateSelectionUI() {
   // the off-label (index.html's data-width-sizer reserves the off-label's
   // width), so flipping the toggle never re-wraps the selection toolbar.
   communitySignBtn.textContent = singleMesh?.userData.isCommunitySign ? 'Sign ✓ Manage' : 'Community sign';
+  // #5025: a sign's notes are one tap from its card, not three; drawn only for an item that is a sign.
+  itemCardNotesBtn.hidden = !isCommunitySign;
+  // #5026 leaf b: the writing choices, drawn only for a sign; Size says which size it is on now.
+  itemCardSignFaceBtn.hidden = !isCommunitySign;
+  itemCardSignSizeBtn.hidden = !isCommunitySign;
+  itemCardSignLetteringBtn.hidden = !isCommunitySign;
+  itemCardSignColourBtn.hidden = !isCommunitySign;
+  if (isCommunitySign) {
+    itemCardSignSizeBtn.textContent = `Size: ${signSizeLabel(singleMesh.userData.signStyle)}`;
+    itemCardSignLetteringBtn.textContent = `Lettering: ${signLetteringLabel(singleMesh.userData.signStyle)}`;
+    itemCardSignColourBtn.textContent = `Colour: ${signColourLabel(singleMesh.userData.signStyle)}`;
+  }
+  // #5025: the count on that button is read by src/build/metadataModals.js (it imports this module, so the two talk by event, not import).
+  if (isCommunitySign) document.dispatchEvent(new CustomEvent('hh-sign-card-opened', { detail: { mesh: singleMesh } }));
   // Community calendar (docs/API.md's "Community calendar") — same
   // reasoning and same toggle-then-manage button design as Community sign
   // just above, independent of it.
@@ -4820,7 +4847,7 @@ groupBtn.addEventListener('click', async () => {
     // grouping right after placing would name ids it has not stored yet (a
     // 404). Let the pending saves land first; say so if they take too long.
     if (!(await waitForSyncsToSettle(GROUP_SAVE_WAIT_MS))) {
-      showSelectionActionStatus('Still saving your items. Try Bundle again in a moment.');
+      showSelectionActionStatus('Still saving your products. Try Bundle again in a moment.');
       return;
     }
     // The selection may have changed while waiting.
@@ -4844,7 +4871,7 @@ groupBtn.addEventListener('click', async () => {
       exitMultiSelectMode();
     } catch (err) {
       console.error('Could not group selection:', err);
-      showSelectionActionStatus(`Couldn't bundle these items. ${err.message || 'Try again.'}`);
+      showSelectionActionStatus(`Couldn't bundle these products. ${err.message || 'Try again.'}`);
     } finally {
       syncSettled();
     }
@@ -5070,7 +5097,7 @@ ungroupBtn.addEventListener('click', async () => {
     setTimeout(() => ungroupBtn.classList.remove('pressed'), 150);
   } catch (err) {
     console.error('Could not ungroup selection:', err);
-    showSelectionActionStatus(`Couldn't unbundle these items. ${err.message || 'Try again.'}`);
+    showSelectionActionStatus(`Couldn't unbundle these products. ${err.message || 'Try again.'}`);
   } finally {
     syncSettled();
     updateSelectionUI();
@@ -5168,7 +5195,7 @@ export function enterPlacementMode(pending, statusText) {
 
 export function cancelPlacementMode() {
   pendingPlacement = null;
-  addItemBtn.textContent = 'Add item';
+  addItemBtn.textContent = 'Add product';
   updateSelectionUI();
 }
 
@@ -5405,7 +5432,7 @@ export async function handlePlacementClick() {
   const pending = pendingPlacement;
   if (!beginSceneMutation()) return;
   pendingPlacement = null;
-  addItemBtn.textContent = 'Add item';
+  addItemBtn.textContent = 'Add product';
   pushUndoSnapshot();
   try {
     if (pending.type === 'template') {
@@ -5900,34 +5927,7 @@ controls.addEventListener('change', () => {
   lastKnownDistance = camera.position.distanceTo(controls.target);
 });
 
-const cameraDebugEl = document.getElementById('camera-debug');
-const cameraDebugCopyBtn = document.getElementById('camera-debug-copy');
 const cameraDirection = new THREE.Vector3();
-let lastDebugUpdate = 0;
-
-const cameraDebugPanelEl = document.getElementById('camera-debug-panel');
-
-function updateCameraDebug(now) {
-  if (now - lastDebugUpdate < 200) return;
-  lastDebugUpdate = now;
-  // #3219: developer-vocabulary pose readout, shown to admins only (an
-  // ordinary builder has Submit feedback, which captures the camera pose in
-  // its diagnostic payload). Checked each tick because the account settles
-  // after this module loads; nothing to format while hidden.
-  const visible = Boolean(currentAuthUser?.isAdmin);
-  cameraDebugPanelEl.classList.toggle('admin-visible', visible);
-  if (!visible) return;
-  camera.getWorldDirection(cameraDirection);
-  const fmt = (v) => v.toFixed(2);
-  cameraDebugEl.textContent =
-    `cam  ${fmt(camera.position.x)}, ${fmt(camera.position.y)}, ${fmt(camera.position.z)}\n` +
-    `tgt  ${fmt(controls.target.x)}, ${fmt(controls.target.y)}, ${fmt(controls.target.z)}\n` +
-    `dir  ${fmt(cameraDirection.x)}, ${fmt(cameraDirection.y)}, ${fmt(cameraDirection.z)}`;
-}
-
-cameraDebugCopyBtn.addEventListener('click', () => {
-  copyTextWithFeedback(cameraDebugCopyBtn, cameraDebugEl.textContent);
-});
 
 // Auto-pan the camera while dragging a product near a screen edge, so it
 // can be moved further than what's currently in view — same idea as
@@ -6204,7 +6204,6 @@ export function buildModeFrameUpdate(now) {
   buildLod.update(now); // #3929: what each item is drawn from, a quarter-second tick
   buildBatching.update(now); // #4115: a change of version dissolves; nothing when none is running
   buildArrival.update(); // #4003: fog and dissolve of the items just let in; nothing when none
-  updateCameraDebug(now);
   // A selected item's box must track it live while the translate/rotate
   // gizmo drags it, so the boxes are recomputed here every frame rather than
   // only on selection change (#3324: one union box per bundle, the fill
@@ -7761,7 +7760,7 @@ async function setGhostsOn(on, { remember = true } = {}) {
       } catch {
         if (!showSoldOutMarkers || currentLandletId !== landletAtStart) return;
         if (attempt >= retryWaitsMs.length) {
-          setProductInfo('Couldn\'t load the markers for sold-out items. Switch the ghosts off and on to try again.');
+          setProductInfo('Couldn\'t load the markers for sold-out products. Switch the ghosts off and on to try again.');
           break;
         }
         applySoldOutMarkerVisibility(); // the removed ghosts show while we wait

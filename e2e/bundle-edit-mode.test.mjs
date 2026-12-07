@@ -61,7 +61,7 @@ const afterEdit = await page.evaluate(() => window.__testProductScreenPositions(
 await page.mouse.click(afterEdit[0].x, afterEdit[0].y);
 await page.waitForTimeout(300);
 const memberInfo = await info();
-console.log('tapping a member in edit mode selects just it (should not say "items selected"):', memberInfo);
+console.log('tapping a member in edit mode selects just it (should not say "products selected"):', memberInfo);
 
 await editBtn.click(); // Done
 await page.waitForTimeout(300);
@@ -130,7 +130,7 @@ console.log('other builder: Edit disabled / reason / Unbundle enabled:', otherEd
 
 const errors = [...ownerSession.errors, ...otherSession.errors];
 const pass = unsavedEnabled && unsavedModal === 0 && unsavedLabel === 'Done' &&
-  !memberInfo.includes('items selected') && memberInfo.includes('Tree') &&
+  !memberInfo.includes('products selected') && memberInfo.includes('Tree') &&
   unitInfo === 'Bundle' && unsavedBack === 'Edit' &&
   modalMessage.includes("other builders' lándlets") &&
   afterNever === OWNER && labelAfterNever === 'Edit' &&

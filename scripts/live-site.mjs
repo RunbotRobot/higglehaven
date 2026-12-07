@@ -32,7 +32,7 @@
 //   drag:<x>:<y>:<dx>:<dy>                press at a point and drag dx,dy px with a real mouse (a ring, an arrow, an item's body); reports the selected item before and after (#4489)
 //   nudge:<x|y|z>:<+|->                   Build, with an item selected: tap that arrowhead of the movement axes (the nudge, #4414) at the screen point the page
 //                                         reports for it, and say where the item stood before and after (the sign is the end of the axis in the gizmo's own frame)
-//   place:<tile>:<x>:<y>                  Build: open Add item, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
+//   place:<tile>:<x>:<y>                  Build: open Add product, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
 //                                         Adds an item: use the fleet's lándlet or a local world, and Undo after
 //   mode:<shop|build|sell>                switch mode
 //   fly                                   double-tap the world: takes off or lands
@@ -55,6 +55,8 @@
 //                                         `:burst:<name>:<count>:<ms>` to the end of any step to take
 //                                         them while it runs (walk:forward:2000:burst:walk:4:500 shows
 //                                         the walk's legs; tap:... shows a leaf unfolding)
+//   cpuprofile:start | cpuprofile:stop    Chrome's sampling profiler around part of a walk (#5018): stop saves the .cpuprofile and
+//                                         reports the functions that spent the most time in themselves, so a long task has a name
 //   slow:<rate>                           run the page's CSS animations at that fraction of their
 //                                         speed (slow:0.1 = ten times slower) so a burst catches an
 //                                         unfold or a bloom; slow:1 puts them back
@@ -99,7 +101,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  PHONE, DESKTOP, WALK_VECTORS, AIM_VECTORS, LEAF_BUTTONS, parseArgs, summariseCover, coverTable, safeShotName, summarizeTimings, routeOf, durationFromTiming, gateRefusalMessage, profileFor, applyProfile, parseServerTiming, summariseServerTimings, evaluateBudget,
+  PHONE, DESKTOP, WALK_VECTORS, AIM_VECTORS, LEAF_BUTTONS, parseArgs, summariseCover, coverTable, safeShotName, summarizeTimings, routeOf, durationFromTiming, gateRefusalMessage, profileFor, applyProfile, parseServerTiming, summariseServerTimings, evaluateBudget, summariseCpuProfile,
 } from './live-site-lib.mjs';
 
 const fail = (message) => {
@@ -412,6 +414,7 @@ const settle = async (page = mainPage) => {
 // (#3749: the half it lands on decides, so each works alone); a fly is two quick taps.
 let touchSession = null;
 let animationSession = null;
+let profileSession = null;
 let failHandler = null; // #4576: the route handler `fail:` installed, so `unfail` can take it off
 async function sendTouch(type, points) {
   touchSession ||= await page.context().newCDPSession(page);
@@ -739,12 +742,12 @@ async function runStepAction(step, index) {
       return { from: stateBefore, to: stateAfter, status: await page.evaluate(() => document.getElementById('selection-action-status-text')?.textContent ?? '') };
     }
     case 'place': {
-      // #4570: the catalog flow a person uses: Add item, a tile (which arms placement), then a tap in the world.
+      // #4570: the catalog flow a person uses: Add product, a tile (which arms placement), then a tap in the world.
       const [tile, x, y] = step.args;
       const count = () => page.evaluate(() => (window.__testProductScreenPositions?.() ?? []).length);
       const before = await count();
-      await ensureMenuOpen(); // Add item is a leaf of Build's stem: it is on screen only while the flower is open
-      await press(await controlOrFail('#add-item-btn', '"Add item"'));
+      await ensureMenuOpen(); // Add product is a leaf of Build's stem: it is on screen only while the flower is open
+      await press(await controlOrFail('#add-item-btn', '"Add product"'));
       const tiles = page.locator('#catalog-picker-grid .catalog-tile');
       await tiles.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
       const n = await tiles.count();
@@ -830,6 +833,21 @@ async function runStepAction(step, index) {
       await animationSession.send('Animation.setPlaybackRate', { playbackRate: a });
       return null;
     }
+    case 'cpuprofile': {
+      // #5018: start or stop Chrome's sampling profiler (0.5 ms between samples). stop writes the profile (open it in the
+      // browser's Performance panel) and reports the functions that spent the most time in themselves.
+      profileSession ||= await page.context().newCDPSession(page);
+      if (a === 'start') {
+        await profileSession.send('Profiler.enable');
+        await profileSession.send('Profiler.setSamplingInterval', { interval: 500 });
+        await profileSession.send('Profiler.start');
+        return null;
+      }
+      const { profile } = await profileSession.send('Profiler.stop');
+      const file = path.join(outDir, safeShotName('cpuprofile', index).replace(/\.png$/, '.cpuprofile'));
+      fs.writeFileSync(file, JSON.stringify(profile));
+      return { file, ...summariseCpuProfile(profile) };
+    }
     case 'fail': {
       // #4576: answer /api calls with a failure from here on (see parseStep), to read what a person sees.
       if (failHandler) await page.unroute('**/api/**', failHandler);
@@ -862,6 +880,15 @@ async function runStepAction(step, index) {
       // field starts at "1.50"; typing "0.90" after it made "1.500.90").
       await page.keyboard.press('ControlOrMeta+A');
       await page.keyboard.type(String(b), { delay: 20 });
+      await page.waitForTimeout(300);
+      return null;
+    }
+    case 'hold': {
+      // #5026: a key held down for ms, then let go (see parseStep).
+      const [key, ms] = step.args;
+      await page.keyboard.down(key);
+      await page.waitForTimeout(ms);
+      await page.keyboard.up(key);
       await page.waitForTimeout(300);
       return null;
     }

@@ -20,7 +20,9 @@ export const SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES = 1 * 1024 * 1024;
 // sizing that item's grid cell — keeps adjacent real (not scaled-down)
 // product meshes from visually touching even at their widest declared
 // dimension.
-export const SELLER_SHOWCASE_CELL_MARGIN_M = 1.5;
+// #5020: 3 m (was 1.5 m). The owner wanted "a larger margin around their products to walk around" after being held against
+// one; the clear gap between the two largest neighbours is now 3 m, room for a person and the camera behind them.
+export const SELLER_SHOWCASE_CELL_MARGIN_M = 3;
 
 // Greedy bin-packing by cumulative model size, in whatever order
 // `templates` already arrives in (myProducts()'s own order, so this
@@ -42,6 +44,16 @@ export function computeSellerShowcasePages(templates) {
     currentBytes += bytes;
   }
   if (current.length > 0) pages.push(current);
+  // #5121: a page break is never a surprise. When the greedy fill leaves one product alone on the last
+  // page, move the one before it across if the two still fit the budget together, so a seller with
+  // four products does not see a page holding a single one. Repeats only while it helps.
+  const bytesOf = (t) => t.modelSizeBytes ?? SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES;
+  const last = pages[pages.length - 1];
+  const before = pages[pages.length - 2];
+  if (last && last.length === 1 && before && before.length >= 2
+    && bytesOf(before[before.length - 1]) + bytesOf(last[0]) <= SELLER_SHOWCASE_PAGE_BYTES_CAP) {
+    last.unshift(before.pop());
+  }
   return pages;
 }
 

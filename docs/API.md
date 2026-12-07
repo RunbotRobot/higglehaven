@@ -1128,7 +1128,7 @@ for an account with none of this activity.
 
 Also covered by `e2e/auth.test.mjs`: the full real-UI signup → verify-email
 link → logout → login and forgot-password → reset link → reset → old-
-password-rejected loops, driven through `#account-auth-btn`/`#auth-modal`
+password-rejected loops, driven through Settings' `#account-auth-btn` row and `#auth-modal`
 exactly the way a real visitor would. This is also where a real, easy-to-
 miss regression first surfaced: `GET /api/auth/me` originally returned
 `401` for "nobody's logged in," which is called unconditionally on every
@@ -5528,7 +5528,7 @@ request fields with the existing instance before validation.
 `"expectedUpdatedAt"`, the `updatedAt` the caller last saw. If the stored
 `updatedAt` differs the write is refused with `409`, nothing is changed, and
 the body carries `staleInstanceId` and `instance` (the current stored state)
-next to `error` (`"This item was changed somewhere else."`), so the caller can reconcile. Absent the field the write is
+next to `error` (`"This product was changed somewhere else."`), so the caller can reconcile. Absent the field the write is
 last-write-wins as before. A non-string or empty value is `400`.
 
 ### `DELETE /api/instances/:instanceId`
@@ -6241,7 +6241,7 @@ they are `null` when the item, its product or its seller is gone (the line is ke
 
 Body: `{ "instanceId", "quantity"? }` (quantity defaults to 1). `201 { "line": {...} }`. An item already in the basket
 has its quantity added to (stopping at `maxQuantity`), never a second line. At most 20 different items: the
-twenty-first answers `409 { error: "A basket holds up to 20 different items. Remove one to add another.", limit: 20 }`
+twenty-first answers `409 { error: "A basket holds up to 20 different products. Remove one to add another.", limit: 20 }`
 (the cap is decided by the INSERT itself, so two requests at once cannot both slip under it). `404` when the item is
 not on a lándlet any more; `400` when its product has no price, is a test model, is delisted or is hidden pending
 review; `400 { error, field: "quantity" }` for a quantity that is not a whole number from 1 to 1000. Whether the item
@@ -6318,7 +6318,7 @@ the query (the older way to ask for a destination) still wins over the saved add
 `priceForMe`, the answer is exactly what it was and carries neither boolean.
 
 **Shipping** is per seller, never netted across sellers: each item pays its per-item amount, except that every item after
-the first pays its "each additional item" amount when the seller set one; the first item is the one with the largest
+the first pays its "each additional product" amount when the seller set one; the first item is the one with the largest
 per-item amount, so the order things were added never changes the price (`combinedShippingCents`, with the three worked
 examples of #4604's design as tests). Each line carries its own share of its seller's one amount (`shippingSharesCents`),
 so a refund of one line returns what that line was charged; when two lines tie exactly (the same per-item and additional
@@ -7294,6 +7294,23 @@ set/cleared through the same `PATCH /api/instances/:id` every other
 per-instance change already goes through, nothing new on that endpoint
 itself.
 
+`signStyle` (object, optional; #5026) is how the sign's words are written on
+the item, set through the same `POST`/`PATCH` as `isCommunitySign`: any of
+`surface` (`auto`, `pos-x`, `neg-x`, `pos-y`, `neg-y`), `lettering`, `size`
+(`small`, `medium`, `large`) and `colour`, with the ids defined once in
+`shared/sign-style.js`. `lettering` and `colour` are the lándlet wordmark's set
+(`shared/wordmark-set.js`): `default`, then every candidate (`round`, `airy`,
+`serif`, `slab`, `script`, `stencil`, `hand`; `meadow`, `ink`, `berry`, `sky`,
+`clay`, `bark`) until the owner's pick narrows both lists together. A missing choice is its default, and the instance
+answers with a `signStyle` (all four choices, filled in) only when the sign
+has been styled; nothing is stored, and the field is absent, while every choice
+is the default. An unknown id, an unknown key or a non-object is refused with a
+`400` whose message names the choice ("That size is not one of the choices.").
+Only a community sign keeps one: it is dropped when the item is not a sign or
+stops being one, and `null` resets it. An edit that does not mention it keeps
+what is stored. (Carrying it into published versions, saved layouts and
+archives is the next slice, so a published snapshot does not have it yet.)
+
 ### `GET /api/instances/:instanceId/posts`
 
 Lists the newest 200 posts on that sign, oldest first (within that window),
@@ -7686,9 +7703,10 @@ per-row delete button opens the same `#moderation-category-modal` sign
 posts' own delete button does, collecting the required removal category
 before calling `DELETE .../events/:eventId` with it. In Shop mode, `registerShopCalendar`/
 `rebuildCalendarSprites`/`updateCalendarFade` mirror their sign
-counterparts exactly, down to reusing `makeSignPostSprite` directly (it's
-generic single-line text-sprite rendering with nothing sign-specific in
-its implementation) and the same `SIGN_FADE_NEAR_M`/`SIGN_FADE_FAR_M`/
+counterparts exactly: since #5026 (leaves e and f) a calendar's events are
+written on a face of the item itself, through `makeSignSurface` (the same
+surface a sign's notes use, with the default writing choices), and the old
+floating text is gone; the same `SIGN_FADE_NEAR_M`/`SIGN_FADE_FAR_M`/
 `SIGN_INTERACT_RADIUS_M`/`SIGN_MAX_VISIBLE_POSTS` constants — these are
 generic "how far can you read floating in-world text" thresholds, not
 anything sign-specific, so there was nothing calendar-specific to tune
@@ -10255,6 +10273,28 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
   `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
+### Pay out to the company bank (#5098)
+
+The platform's earnings reach the company bank only by the owner's own tap. The amount is never typed: it is the safe figure of
+`worker/lib/payout-safe-amount.js` (Stripe's available USD balance, minus every higgle still owed to a builder, minus a cushion
+of the larger of $50 and the last 30 days of commission). Nothing runs on a schedule yet; the automatic sweep is a later slice,
+behind its own off switch (`AUTO_PAYOUTS_ENABLED`).
+
+```
+GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
+POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arrivalDate }
+```
+
+- `GET` is open to a full admin and a look-only admin. `known: false` (with `safeCents: 0`) means Stripe's balance could not be
+  read; `scheduleIsManual: false` means Stripe pays out on its own schedule, which the panel says, because an owner payout would
+  race it. `scheduleInterval` and `bankLast4` are `null` when Stripe did not answer.
+- `POST` is a full admin only (a look-only admin gets `403`), limited to 10 an hour. `expectedCents` is the safe figure the admin
+  confirmed: `409` if it has moved, `503` if the balance cannot be read, `400` if it is not a positive integer. The Stripe payout
+  carries an idempotency key made from the balance and the amount, so a double tap pays once.
+- One `platform_payout` row per payout in the admin action log, with the amount, the balance, what was owed, the cushion and the
+  bank's last four.
+
+
 ### Self-dealing flags (#2019, sub-issue of #1212)
 
 A lighter, non-fingerprinting self-dealing signal: every real purchase
@@ -10605,7 +10645,7 @@ this landlet's own un-dismissed markers, each with a `Dismiss` button. Unlike th
 Low Stock panel (which highlights an **already-placed, still-live** mesh), a
 sold-out marker has no live instance left to decorate.
 
-The switch that draws them is **"Faded items"** in Build's Tools leaf (#4201;
+The switch that draws them is **"Faded products"** in Build's Tools leaf (#4201;
 `#toggle-ghosts`, it used to be a Settings checkbox). One switch covers everything not
 live: each sold-out marker and each removed item (`pending-restoration`) is drawn where
 it stood as the item's own model, translucent and pulled toward grey (an outline of its
@@ -12912,10 +12952,10 @@ set of keys — never freeform seller text, matching the spec's own "clear
 
 | Key | Disclosed as |
 |---|---|
-| `gift-card` | "This is a digital gift card to a real business, delivered as a code — not a physical item." |
-| `art-file` | "This is a digital art or print file, delivered as a download — not a physical item." |
-| `software-tool` | "This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical item." |
-| `avatar-model` | "This is an avatar model, delivered as an equippable item — not a physical item." |
+| `gift-card` | "This is a digital gift card to a real business, delivered as a code — not a physical product." |
+| `art-file` | "This is a digital art or print file, delivered as a download — not a physical product." |
+| `software-tool` | "This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical product." |
+| `avatar-model` | "This is an avatar model, delivered as an equippable product — not a physical product." |
 
 `assertValidDigitalGoodDisclaimer` (also called from inside `validateTemplate`)
 rejects any other value with `400`. It also enforces requirement (a) from
@@ -13023,7 +13063,7 @@ nothing a shopper pays or sees changes yet; `shippingCostCents(metadata, country
 the one reader. The seller's fields (upload step and Edit shipping), the quote and the charge taking a destination are built
 below; the owner chose one display only (shipping is included in the price, 2026-11-30), so there is no Separate display.
 
-**Each additional item (#4603, slice 3).** `metadata.shippingZoneAdditionalCosts` is an optional `{ zoneId: cents }` beside the
+**Each additional product (#4603, slice 3).** `metadata.shippingZoneAdditionalCosts` is an optional `{ zoneId: cents }` beside the
 zone costs: what each item AFTER the first costs to send to that zone. It may not be more than the zone's own amount (a zone
 with no amount has nothing to be lower than, so anything above 0 is refused) and is only for zones the product ships to; `400`
 naming the key otherwise.
@@ -13055,12 +13095,12 @@ amount, a ZIP outside the United States or none read costs the zone's amount, an
 exactly as before. One reader, `shippingCostCents` / `shippingAdditionalCostCents` / `shippingCostCentsForQuantity` in
 `shared/shipping-zones.js`, takes the ZIP as an optional last argument; the card purchase and the basket checkout pass the
 address's `postalCode`, and `GET /api/basket/quote` takes `zip=` beside `country=`. Worked example, $20.00 x 2 to the West where
-the seller set $9.00 with $3.00 for each additional item (zone amount $5.00 an item): shipping $12.00, one price $52.00, 2% =
+the seller set $9.00 with $3.00 for each additional product (zone amount $5.00 an item): shipping $12.00, one price $52.00, 2% =
 $1.04 (builder $0.52, higglehaven $0.52), the seller keeps $50.96; the same order to the Midwest has shipping $10.00 (the zone's
 amount) and a price of $50.00.
 
 **Per item, and the basket (#4812, slice 3d; #4603).** Shipping is the zone's cost for each item (a quantity of 3 is three
-times it; the optional lower "each additional item" amount is `metadata.shippingZoneAdditionalCosts`, set beside each zone's cost in the upload step and Edit shipping). `GET /api/basket/quote` takes an
+times it; the optional lower "each additional product" amount is `metadata.shippingZoneAdditionalCosts`, set beside each zone's cost in the upload step and Edit shipping). `GET /api/basket/quote` takes an
 optional `country=US` and, with the server switch on, prices each seller's shipping from the stored zone costs by
 `combinedShippingCents` (its `commissionCents` is on the goods plus that shipping, as a purchase takes it); with the switch off
 or no country the shipping stays 0. With the switch on, `POST /api/basket/checkout` adds each line's zone cost (per item, by the
@@ -13177,6 +13217,19 @@ matrix "Shipping" above covers for `domesticOnly`. No e2e coverage of the
 build-UI panel itself: same reasoning as Shipping's own panel above
 (structurally identical collapsed-panel-with-a-Save-step idiom to the
 already-e2e-covered Extensibility panel).
+
+### Product orientation (#5027, slice 1)
+
+`metadata.orientation` (optional) is how the seller says a product stands:
+`{ "rotationX": <rad>, "rotationY": <rad>, "rotationZ": <rad> }`, each a
+finite number of radians between -2π and 2π (a missing axis is 0), no other
+keys. It is validated with the rest of the product's metadata on
+`POST /api/catalog` and `PATCH /api/catalog/:templateId` (400 otherwise) and
+comes back on the product like any metadata. Stored only in this slice:
+nothing draws or places with it yet. The rule the later slices follow is that
+the value is written into an instance's own rotation at placement and never
+applied a second time at draw time, so a seller changing it later touches no
+instance already placed.
 
 ### Sit/lean proximity targeting (#2477)
 
@@ -14662,3 +14715,8 @@ constants in the code.
 
 `GET /api/legal-config` is public and returns `{ "public": boolean }`, the same switch, so a later link in sign-up, Settings and Help is
 drawn only while the pages may be shown.
+
+`GET /about` (and `/about.html`) is the public About page, one static file (`public/about.html`) served to anyone with no session and no gate: it says what
+higglehaven is, the 2% fee, that it is for adults, and that Runbot LLC runs it (a trade name of the company), and it prints no address and no person.
+It is linked from the sign-in window and from Help; it is not one of the legal pages and does not read `LEGAL_PAGES_PUBLIC`. `worker/about-page.test.js`
+pins that it is served signed out, keeps to the wording rules, and states the fee as `PURCHASE_COMMISSION_RATE` has it.

@@ -35,7 +35,7 @@ console.log({ saveBox, closeBox, closeAtTop });
 // A leaf (Help) grows from the head and stays inside the screen: its right edge, with the Close button, is on it.
 await page.click('#note-modal-cancel-btn');
 await openAccountMenu(page);
-await page.click('.bud-petal[id$="-help"]');
+await page.click('#bud-petal-row-help');
 await page.waitForSelector('.bud-leaf', { timeout: 8000 });
 await page.waitForTimeout(800);
 const leaf = await page.evaluate(() => {

@@ -16,7 +16,7 @@ const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 // Per-item shipping, in the buyer's zone: the cost the seller stored for that zone (#4812; a product with none costs
 // nothing). Read only while the server switch is on and only when the buyer's destination country is known, so with the
 // switch off, or no country given, every amount is zero and the rule below runs on zeros exactly as before. The seller's
-// "each additional item" amount for the zone (#4603), when one is set, is read here too and nowhere else.
+// "each additional product" amount for the zone (#4603), when one is set, is read here too and nowhere else.
 export function shippingAmountsFor(template, destinationCountry = null, enabled = false, destinationPostalCode = null) {
   // #4951: a digital good, avatar or animation is never sent anywhere, so it has no shipping even when a seller stored
   // zone costs on it before ticking the digital disclaimer; checkout gives it no address, so the quote must not either.
@@ -28,7 +28,7 @@ export function shippingAmountsFor(template, destinationCountry = null, enabled 
 }
 
 // The rule (#4604 design, section 5): for one seller, the buyer pays each item's per-item amount, except that every
-// item after the first is charged its "each additional item" amount when the seller set one (otherwise its own
+// item after the first is charged its "each additional product" amount when the seller set one (otherwise its own
 // per-item amount). The first item is the one with the largest per-item amount, so the order things were added never
 // changes the price. `lines` are { quantity, firstCents, additionalCents } for ONE seller; a quantity of 3 is three
 // items. Nothing is netted across sellers: the caller groups by seller first.

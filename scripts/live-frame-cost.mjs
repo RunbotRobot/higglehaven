@@ -6,6 +6,7 @@
 // the biggest single draw, with the frame time.
 //
 //   node scripts/live-frame-cost.mjs --name higglehaven10 [--seconds 35] [--url https://...] [--phone] [--max-triangles N]
+//   node scripts/live-frame-cost.mjs --name higglehaven10 --phone --tp central-mosaic-002 --seconds 12   (#5018: stand over a lándlet, fly, and print each second of the arrival)
 //   node scripts/live-frame-cost.mjs --url http://127.0.0.1:8787 --email <seeded account> --mode build [--batching off]
 //
 // #3929: --mode build opens Build instead of Shop and reports a table per phase (entering, standing
@@ -37,6 +38,7 @@ const seconds = Number(flag('--seconds', 35));
 const shotDir = flag('--shot-dir', null); // #3929: PNGs of the settled view and the view after the undo
 const phone = args.includes('--phone');
 const maxTriangles = flag('--max-triangles', null);
+const tpLandlet = flag('--tp', null); // #5018: Shop only: stand the avatar at the middle of this lándlet and take off, then report each second
 if (maxTriangles !== null && !(Number(maxTriangles) > 0)) { console.error('live-frame-cost: --max-triangles needs a number above zero'); process.exit(1); }
 
 const launch = {};
@@ -74,6 +76,43 @@ await page.addInitScript(() => {
       };
     }
   };
+  // #5018: what a frame can wait on besides drawing: shader programs linked, textures and buffers uploaded. Counted with the
+  // bytes sent and the time the call took on this machine (the counts and bytes hold on any machine; the time does not).
+  state.uploads = [];
+  // #5018: Chrome's long animation frames (a frame over 50 ms) say how much of the frame was script, which script (function and
+  // position in the bundle) and how much was style and layout; what is left of the frame is drawing, which is the GPU's.
+  state.loaf = [];
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        state.loaf.push({
+          at: Math.round(e.startTime), ms: Math.round(e.duration), blockingMs: Math.round(e.blockingDuration),
+          renderStartMs: Math.round(e.renderStart - e.startTime), styleLayoutMs: Math.round(e.startTime + e.duration - (e.styleAndLayoutStart || (e.startTime + e.duration))),
+          scripts: e.scripts.map((sc) => ({ ms: Math.round(sc.duration), invoker: sc.invoker, fn: sc.sourceFunctionName, url: String(sc.sourceURL).split('/').pop(), pos: sc.sourceCharPosition, forcedMs: Math.round(sc.forcedStyleAndLayoutDuration) })),
+        });
+      }
+    }).observe({ type: 'long-animation-frame', buffered: true });
+  } catch { /* an older Chrome has no long-animation-frame */ }
+  const timed = (proto, method, kind, bytesOf) => {
+    const original = proto[method];
+    if (!original) return;
+    proto[method] = function (...callArgs) {
+      const t0 = performance.now();
+      const out = original.apply(this, callArgs);
+      state.uploads.push({ at: Math.round(t0), kind, bytes: bytesOf(callArgs), ms: Math.round((performance.now() - t0) * 10) / 10 });
+      return out;
+    };
+  };
+  const sizeOfData = (d) => (d && typeof d === 'object' ? (d.byteLength ?? 0) : 0);
+  const wrapUploads = (proto) => {
+    timed(proto, 'linkProgram', 'program', () => 0);
+    timed(proto, 'bufferData', 'buffer', (a) => sizeOfData(a[1]));
+    timed(proto, 'bufferSubData', 'buffer', (a) => sizeOfData(a[2]));
+    timed(proto, 'texImage2D', 'texture', (a) => sizeOfData(a[a.length - 1]) || (a[3] && a[4] ? a[3] * a[4] * 4 : 0));
+    timed(proto, 'texSubImage2D', 'texture', (a) => sizeOfData(a[a.length - 1]) || 0);
+  };
+  wrapUploads(WebGLRenderingContext.prototype);
+  if (window.WebGL2RenderingContext) wrapUploads(WebGL2RenderingContext.prototype);
   wrap(WebGLRenderingContext.prototype);
   if (window.WebGL2RenderingContext) wrap(WebGL2RenderingContext.prototype);
   let last = performance.now();
@@ -146,7 +185,63 @@ async function phase(label, run) {
   console.log(frames ? summarise(label, frames) : `${label}: the page did not answer for 60 s (main thread stalled)`);
 }
 
-if (mode === 'shop') {
+if (mode === 'shop' && tpLandlet) {
+  // #5018: the owner's recording showed frames of 150 to 290 ms while walls loaded on arrival. Frame time is software GL
+  // here, so the second-by-second table is read for WHEN the draw calls and triangles jump, not for the milliseconds.
+  await page.waitForSelector('body.shop-ready', { timeout: 90000 });
+  const at = await page.evaluate(async (landletId) => {
+    const res = await fetch(`/api/landlets/${encodeURIComponent(landletId)}`, { credentials: 'include' });
+    if (!res.ok) return { error: `GET /api/landlets/${landletId} answered ${res.status}` };
+    const body = await res.json();
+    const landlet = body.landlet || body;
+    window.__testTeleportShopAvatar?.(landlet.center.x, landlet.center.y, 0);
+    window.__testForceShopProximityCheck?.();
+    return { x: landlet.center.x, y: landlet.center.y };
+  }, tpLandlet);
+  if (at.error) { console.error(`live-frame-cost: ${at.error}`); await browser.close(); process.exit(1); }
+  const loadedFiles = [];
+  page.on('response', (response) => {
+    const url = response.url();
+    if (/\.(glb|gltf|bin|png|jpg|webp|ktx2)(\?|$)/i.test(url) || /\/api\/(models|assets|catalog)/.test(url)) loadedFiles.push({ at: Date.now(), url: url.replace(/^https?:\/\/[^/]+/, '').slice(0, 90), bytes: Number(response.headers()['content-length'] || 0), type: response.headers()['content-type'] || '' });
+  });
+  const startedAt = Date.now();
+  const from = await frameCount();
+  const arrivalAt = await answer(page.evaluate(() => Math.round(performance.now())));
+  await page.touchscreen.tap(195, 420);
+  await page.waitForTimeout(90);
+  await page.touchscreen.tap(195, 420);
+  await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  const frames = await answer(page.evaluate((start) => window.__frameCost.frames.slice(start), from));
+  if (!frames) console.log('The page did not answer for 60 s: the main thread is stalled.');
+  else {
+    console.log(`arrival over ${tpLandlet}: ${frames.length} frames in ${seconds} s after taking off`);
+    const uploads = await answer(page.evaluate((start) => window.__frameCost.uploads.filter((u) => u.at >= start), arrivalAt));
+    if (uploads) {
+      const perSecond = new Map();
+      for (const u of uploads) {
+        const sec = Math.floor((u.at - arrivalAt) / 1000);
+        const row = perSecond.get(sec) || { program: 0, programMs: 0, buffer: 0, bufferKb: 0, texture: 0, textureKb: 0, slowest: 0 };
+        row[u.kind] += 1; row[`${u.kind}${u.kind === 'program' ? 'Ms' : 'Kb'}`] += u.kind === 'program' ? u.ms : Math.round(u.bytes / 1024);
+        row.slowest = Math.max(row.slowest, u.ms);
+        perSecond.set(sec, row);
+      }
+      console.log('  uploads per second (programs linked, buffers and textures sent, the slowest single call on this machine):');
+      for (const [sec, r] of [...perSecond].sort((x, y) => x[0] - y[0])) console.log(`    second ${sec}: ${r.program} programs linked (${Math.round(r.programMs)} ms), ${r.buffer} buffer uploads (${r.bufferKb} KB), ${r.texture} texture uploads (${r.textureKb} KB), slowest call ${r.slowest} ms`);
+    }
+    const loaf = await answer(page.evaluate((start) => window.__frameCost.loaf.filter((e) => e.at >= start), arrivalAt));
+    if (loaf) {
+      const worst = loaf.sort((x, y) => y.ms - x.ms).slice(0, 8);
+      console.log(`  long animation frames: ${loaf.length}; the ${worst.length} longest (script time, then where the frame's render step began):`);
+      for (const e of worst) console.log(`    ${e.ms} ms at ${e.at - arrivalAt} (blocking ${e.blockingMs}, render began after ${e.renderStartMs} ms): ` + (e.scripts.map((sc) => `${sc.ms} ms ${sc.invoker || sc.fn || '?'} ${sc.url}@${sc.pos}${sc.forcedMs ? ` (forced layout ${sc.forcedMs})` : ''}`).join(' | ') || 'no script'));
+    }
+    console.log(`  files fetched during the arrival: ${loadedFiles.length}, ${Math.round(loadedFiles.reduce((n, f) => n + f.bytes, 0) / 1024)} KB`);
+    for (const f of loadedFiles.slice(0, 40)) console.log(`    +${((f.at - startedAt) / 1000).toFixed(1)} s ${Math.round(f.bytes / 1024)} KB ${f.url}`);
+    let t = 0; let bucket = []; let second = 0;
+    const flush = () => { if (bucket.length) console.log(`  second ${second}: ${bucket.length} frames, longest ${Math.max(...bucket.map((f) => f.ms))} ms, most draws ${Math.max(...bucket.map((f) => f.draws))}, most triangles ${Math.max(...bucket.map((f) => f.triangles))}`); };
+    for (const f of frames) { t += f.ms; if (Math.floor(t / 1000) !== second) { flush(); bucket = []; second = Math.floor(t / 1000); } bucket.push(f); }
+    flush();
+  }
+} else if (mode === 'shop') {
   await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
   const frames = await answer(page.evaluate(() => window.__frameCost.frames));
   if (!frames) {

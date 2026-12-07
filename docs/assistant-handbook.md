@@ -16,7 +16,7 @@ from this one and a test can check them:
 
 - **A title that is the person's question**, ending in a question mark.
 - **Numbered steps.** Each step names the control by the words on it, in quotes
-  ("Add item"), or by what it looks like when it has no words (the round logo, the world
+  ("Add product"), or by what it looks like when it has no words (the round logo, the world
   itself). It says what to tap, not where the code keeps it. Where the app's own
   words are not yet spelled the way the product spells them, quote only the part
   that is, so the step stays true when the spelling is fixed.
@@ -58,13 +58,13 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 ### How do I sign up for an account?
 
-1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once). When nobody is signed in, the first picture along the top says "Log in / Sign up"; tap it.
+1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once). Tap the Settings petal; at the top of Settings, the first row says "Log in / Sign up" when nobody is signed in; tap it.
 2. Tap the "Sign up" tab.
 3. Fill in "Username" (the name other people see; no spaces, so "Benjamin_Chae" or "BenjaminChae"), "Email" and "Password (8+ characters)".
 4. Tick "I confirm I am at least 18 years old". Nobody under 18 can have an account.
 5. Tap "Sign up".
 
-**You will see:** the window closes, and the first leaf of the menu now shows the person's username instead of "Log in / Sign up". Tapping it opens their account. A verification email is sent to the address they gave.
+**You will see:** the window closes, and the account row at the top of Settings now shows the person's username instead of "Log in / Sign up". Tapping it opens their account. A verification email is sent to the address they gave.
 
 **If something goes wrong:**
 - The app says "Account created, but the verification email failed to send": the account exists; in their account panel, "Resend verification email" sends it again.
@@ -83,7 +83,7 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 ### How do I log in, or get back in if I forgot my password?
 
-1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then "Log in / Sign up". The "Log in" tab is the first one.
+1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then the Settings petal, then the account row "Log in / Sign up" at the top. The "Log in" tab is the first one.
 2. Fill in "Email" and "Password", then tap "Log in".
 3. If they forgot the password, tap "Forgot password?" instead, type their email and tap "Send reset link".
 4. The email carries a link. It opens a screen that says "Choose a new password": type one (8 or more characters) and tap "Reset password".
@@ -220,11 +220,11 @@ motion, not the only way to move. Other people see the same.
 
 ### How do I change my password or log out?
 
-1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then tap their username (the first picture along the top) to open "Account".
+1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then tap the "Settings" petal (the gear) and tap the account row at the top of Settings (their username) to open "Account".
 2. To change the password, tap "Change password". Fill in "Current password" and "New password (8+ characters)" and tap "Change password" again. This signs them out of every other device, but keeps this one signed in.
 3. To log out, tap "Log out".
 
-**You will see:** after a password change, the app says "Your password has been changed. You have been signed out of your other devices." After "Log out", the first leaf of the menu says "Log in / Sign up" again.
+**You will see:** after a password change, the app says "Your password has been changed. You have been signed out of your other devices." After "Log out", the account row at the top of Settings says "Log in / Sign up" again.
 
 **If something goes wrong:**
 - The app says the current password is wrong: they can log out and use "Forgot password?" from the log in screen.
@@ -268,22 +268,22 @@ everything else.
 ### How do I go between Shop, Build and Sell?
 
 1. Tap the round logo at the top left (the bud).
-2. Three petals grow out of it in an arc: "Shop", "Build" and "Sell". The place you
-   are in is shaded green. A row of four small pictures also opens along the top (your name,
-   Notices, Settings and "Help"), and the menu of the place you are in opens below the petals.
+2. Five petals grow out of it in an arc: "Shop", "Build", "Sell", "Settings" and "Help". The place you
+   are in is shaded green, and the flower moves in from the corner a little while it is open so every
+   petal is whole on screen. The menu of the place you are in opens below the petals; "Notices" is a
+   leaf at the top of that menu, in every place.
 3. Tap the place you want. Tapping the place you are already in does nothing more, because its menu
    is already open.
 
 **You will see:** a petal for another place turns green at once and the petals stay out while that
 place loads; when it is on screen they fold back into the bud. With the petals out, the menu of the place
-you are in is open below them (Build's has "Add item", "Levels", "Tools" and so on; Sell's has "My
-products", "Add a product", "Payouts", "Storefront" and "Orders"; Shop's has "Friends", "My purchases", "Basket", "Chat" and "Nearby"). Each place has its own menu, and it is the same every time. The row along the top
-(your name, Notices, Settings and "Help") is the same in all three places.
+you are in is open below them (Build's has "Add product", "Levels", "Tools" and so on; Sell's has "My
+products", "Add a product", "Payouts", "Storefront" and "Orders"; Shop's has "Friends", "My purchases", "Cart", "Chat" and "Nearby"). Each place has its own menu, and it is the same every time. "Settings", "Help" and the "Notices" leaf are the same in all three places.
 
 **If something goes wrong:**
 - The petals are not there: the bud is folded. Tap the round logo once.
 - A tool someone is looking for is not in the menu that opened: it lives in its own place's menu
-  (for example "Add item" is in Build's menu, and "Friends" is in Shop's). Go to that place with its petal.
+  (for example "Add product" is in Build's menu, and "Friends" is in Shop's). Go to that place with its petal.
 - Tapping the round logo again, or tapping the world, folds everything away: that is expected.
 
 ```controls any
@@ -452,35 +452,34 @@ label:has(#verify-age-attest) | at least 18
 #verify-logout-btn | Log out instead
 ```
 
-### How do I gather several things in a basket?
+### How do I gather several things in a cart?
 
-1. Open a product's card (see "How do I look at a product and read about it?") and tap "Add to basket".
+1. Open a product's card (see "How do I look at a product and read about it?") and tap "Add to cart".
    Tapping it again for the same product adds one more.
-2. To see the basket, tap the round higglehaven logo at the top left ("Account menu"), make sure you are in Shop, and tap
-   "Basket" in the stem of leaves. Things are grouped by seller. Each has "+" and "−" to change how many, and
+2. To see the cart, tap the round higglehaven logo at the top left ("Account menu"), make sure you are in Shop, and tap
+   "Cart" in the stem of leaves. Things are grouped by seller. Each has "+" and "−" to change how many, and
    "Remove" to take it out.
 
-**You will see:** the card says "Added to your basket." A basket holds up to 20 different items.
-Someone who has added nothing sees "Your basket is empty. Tap a product in Shop mode and choose Add to basket to gather things here."
+**You will see:** the card says "Added to your cart." A cart holds up to 20 different items.
+Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mode and choose Add to cart to gather things here."
 
 **If something goes wrong:**
-- The card has no "Add to basket" button: it is only there when "Buy" is, so the card's own line says why
-  (walk closer, out of stock, or not for sale). It is also not there, and the menu has no "Basket", while paying for a
-  basket is not open yet: say so, and offer "Buy" on the product's card instead.
-- "A basket holds up to 20 different items. Remove one to add another." means the basket is full.
-- Paying for a whole basket at once is not available yet. To buy something now, open its card and tap "Buy".
+- The card has no "Add to cart" button: it is only there when "Buy" is, so the card's own line says why
+  (walk closer, out of stock, or not for sale). It is also not there, and the menu has no "Cart", while paying for a
+  cart is not open yet: say so, and offer "Buy" on the product's card instead.
+- "A cart holds up to 20 different products. Remove one to add another." means the cart is full.
+- Paying for a whole cart at once is not available yet. To buy something now, open its card and tap "Buy".
   Do not promise a date for it.
 
 ```controls any
 #account-menu-toggle | Account menu
-#bud-petal-shop-basket | Basket
-#product-card-basket-btn | Add to basket
+#bud-petal-shop-basket | Cart
+#product-card-basket-btn | Add to cart
 ```
 
 ### Where are the things I bought, and how do I rate a seller?
 
-1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once) ("Account menu"). A row of pictures opens along the top
-   with your name, "Notices", "Settings" and "Help", and (in Shop) a stem of leaves opens below the petals with "Friends", "My purchases", "Basket", "Chat" and "Nearby".
+1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once) ("Account menu"). Five petals open around it ("Shop", "Build", "Sell", "Settings" and "Help"), and (in Shop) a stem of leaves opens below the petals with "Notices", "Friends", "My purchases", "Cart", "Chat" and "Nearby".
 2. Tap "My purchases".
 3. Each purchase has a "Rate this seller" button and a "Rate this product" button. Tap one to rate
    the seller or the product for that purchase. Once given, the rating shows under the purchase
@@ -723,8 +722,8 @@ The message box starts one line tall and grows as you type, up to about five lin
 
 ### How do I get my own lándlet?
 
-1. Tap the round logo at the top left (the bud). Three petals grow out of it:
-   "Shop", "Build" and "Sell". Tap "Build".
+1. Tap the round logo at the top left (the bud). Five petals grow out of it:
+   "Shop", "Build", "Sell", "Settings" and "Help". Tap "Build".
 2. The first time, a sheet opens with the title "Claim a lándlet" and a small map.
    Green squares are "Available", grey are "Claimed", blue is "Water".
 3. Tap an available green square on the map. The line under the map names it and
@@ -733,7 +732,7 @@ The message box starts one line tall and grows as you type, up to about five lin
 
 **You will see:** the sheet goes away and you are standing on your own lándlet. The
 top left is the small round bud with the higglehaven logo: tap it and it unfolds.
-"Add item", "Levels" and "Tools" are inside it: tap the Build petal to see them (the bud opens on the menu of the place you are in, and each place keeps its own tools in its own menu). "Undo" and "Redo" are two small arrows in a row at the top right of Build, always there, greyed until there is something to take back.
+"Add product", "Levels" and "Tools" are inside it: tap the Build petal to see them (the bud opens on the menu of the place you are in, and each place keeps its own tools in its own menu). "Undo" and "Redo" are two small arrows in a row at the top right of Build, always there, greyed until there is something to take back.
 
 **If something goes wrong:**
 - The line under the map says "No lándlets are ready to claim yet — check back
@@ -750,13 +749,13 @@ top left is the small round bud with the higglehaven logo: tap it and it unfolds
 #claim-refresh-btn | Refresh
 ```
 
-### How do I add an item to my lándlet?
+### How do I add a product to my lándlet?
 
 1. In Build, tap the small round bud with the higglehaven logo at the top left,
-   then the Build petal, then tap "Add item". A short strip opens at the bottom: a "Search" box and a
+   then the Build petal, then tap "Add product". A short strip opens at the bottom: a "Search" box and a
    row of items to swipe, the ones used most recently first.
 2. Swipe along the row, or type in the "Search" box. For the whole list, tap
-   "All items": a wider panel opens with the "Search" box and, on the same row,
+   "All products": a wider panel opens with the "Search" box and, on the same row,
    "All", "Products" and "Bundles", which narrow it to everything, single items
    or saved bundles. The items scroll underneath; "Manual" and "Prompt" are at
    the top, beside the close button.
@@ -770,7 +769,7 @@ small card beside it that has "Copy", "Delete" and "More", and three rings and t
 
 **If something goes wrong:**
 - The search finds nothing: the list says No products match what they typed, and then: Try fewer letters, or clear the search to see everything.
-- Changed your mind before tapping the ground: the "Add item" petal in the bud
+- Changed your mind before tapping the ground: the "Add product" petal in the bud
   now reads "Cancel placing". Tap the bud, then the Build petal, then that.
 - The item is not where you wanted. It is selected, so drag it (below), or tap
   tap the "Undo" arrow at the top right to take it back.
@@ -778,8 +777,8 @@ small card beside it that has "Copy", "Delete" and "More", and three rings and t
   says, and offer to pass it to the team if it does not explain.
 
 ```controls any
-#add-item-btn | Add item
-#catalog-all-items-btn | All items
+#add-item-btn | Add product
+#catalog-all-items-btn | All products
 #catalog-search-input | Search
 .search-scope-btn[data-search-scope="both"] | All
 .search-scope-btn[data-search-scope="products"] | Products
@@ -796,7 +795,7 @@ small card beside it that has "Copy", "Delete" and "More", and three rings and t
 3. Press Q and E to turn the view around what it is looking at, and R and F to tip
    it down and up.
 4. Press Page Up to zoom in and Page Down to zoom out. When you want to place
-   something, use "Add item" as usual.
+   something, use "Add product" as usual.
 
 **You will see:** the view moves smoothly while a key is held and stops when you let
 go. It stops at the edge of how far you can go and never turns upside down.
@@ -809,10 +808,10 @@ go. It stops at the edge of how far you can go and never turns upside down.
   With an item selected, Shift with the arrow keys moves the item instead of the view.
 
 ```controls build
-#add-item-btn | Add item
+#add-item-btn | Add product
 ```
 
-### How do I move an item?
+### How do I move a product?
 
 1. Tap the item. It gets three rings and three straight lines with an arrow at each end
    (red, green and blue), and a small card beside it. The rings turn the item and the
@@ -852,7 +851,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 #toggle-snap | Snap
 ```
 
-### How do I turn an item?
+### How do I turn a product?
 
 1. Tap the item. Three rings appear around it (and three arrows, which move it instead),
    and a line on the card reads the angles.
@@ -876,7 +875,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 #item-card-more-btn | More
 ```
 
-### How do I copy an item?
+### How do I copy a product?
 
 1. Tap the item, then tap "Copy" on the card beside it. The top of the screen says
    "Copied 1 item".
@@ -891,7 +890,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 **You will see:** a second item, the same as the first.
 
 **If something goes wrong:**
-- Changed your mind about where to paste: the "Add item" petal in the bud now
+- Changed your mind about where to paste: the "Add product" petal in the bud now
   reads "Cancel placing". Tap the bud, then the Build petal, then that.
 - Wrong spot: tap the "Undo" arrow at the top right.
 
@@ -900,7 +899,7 @@ go. It stops at the edge of how far you can go and never turns upside down.
 #paste-btn | Paste
 ```
 
-### How do I remove an item, or get it back?
+### How do I remove a product, or get it back?
 
 1. Tap the item.
 2. Tap "Delete" on the card beside it. On a keyboard, press Delete or Backspace
@@ -912,25 +911,25 @@ single item.
 **If something goes wrong:**
 - It was a mistake: tap the "Undo" arrow at the top right, straight away and it comes back. On a keyboard, press Ctrl and Z (Cmd and Z on a Mac), and Ctrl, Shift and Z to redo.
 - It is gone and "Undo" no longer brings it back: items taken off by the world
-  itself (for example because their seller was suspended) wait under "Removed items".
-  Tap the round logo, the Build petal, then "Tools": "Removed items" is in that sheet, and it only shows
-  while something is waiting (it then reads "Removed items" with the number in brackets). Tap it to see
+  itself (for example because their seller was suspended) wait under "Removed products".
+  Tap the round logo, the Build petal, then "Tools": "Removed products" is in that sheet, and it only shows
+  while something is waiting (it then reads "Removed products" with the number in brackets). Tap it to see
   the list. If it is not there, offer to pass it to the team.
-- They want to see where something stood: "Faded items" in the same "Tools" sheet (see "How do I see
+- They want to see where something stood: "Faded products" in the same "Tools" sheet (see "How do I see
   items that are not live?").
 
 ```controls build
 #delete-item | Delete
 #undo-btn | Undo
-#pending-restoration-btn | Removed items
+#pending-restoration-btn | Removed products
 ```
 
 ### How do I see items that are not live?
 
-1. Tap the round logo at the top left, the Build petal, then "Tools", then "Faded items".
+1. Tap the round logo at the top left, the Build petal, then "Tools", then "Faded products".
 2. Everything that is not live on their lándlet (sold out, removed, taken off by a suspension) now shows as a
-   faint copy of itself where it stood. Tap "Faded items" again to hide them.
-3. Tap a faint item to open the "Removed items" list at its row, when it was removed.
+   faint copy of itself where it stood. Tap "Faded products" again to hide them.
+3. Tap a faint item to open the "Removed products" list at its row, when it was removed.
 
 **You will see:** faint, see-through copies in the places those items stood; the button reads as switched on
 while they show. Only the builder sees them, never a shopper, and the choice is remembered.
@@ -940,7 +939,7 @@ while they show. Only the builder sees them, never a shopper, and the choice is 
 - An item with no model to show is drawn as a faint outline carrying its name.
 
 ```controls build
-#toggle-ghosts | Faded items
+#toggle-ghosts | Faded products
 ```
 
 ### How do I undo a mistake, or redo it?
@@ -963,7 +962,7 @@ undone something. A screen reader says "Undone." or "Redone.", and "Nothing to u
 #redo-btn | Redo
 ```
 
-### How do I select several items at once?
+### How do I select several products at once?
 
 1. Tap the bud, then the Build petal, then "Tools", then "Multi-Select". The sheet goes away and the bud
    says "Selecting" while it is on. Before anything is chosen, the "Brush" slider
@@ -998,15 +997,15 @@ on all of them; and a drag that starts on any chosen item moves all of them toge
 3. To keep it for later, tap "Save bundle", give it a name, choose whether
    "Anyone can place this bundle" or "Only you can place this bundle", and tap
    "Save".
-4. To use a saved bundle, tap the bud, then the Build petal, then "Add item", then "All items", then
+4. To use a saved bundle, tap the bud, then the Build petal, then "Add product", then "All products", then
    "Bundles", and tap its name.
 5. To split one apart, select it and tap "Unbundle".
 
 **You will see:** after "Bundle" the buttons "Unbundle" and "Edit" appear. After
-"Save", a saved bundle is in the "Add item" list under "All items" and "Bundles".
+"Save", a saved bundle is in the "Add product" list under "All products" and "Bundles".
 
 **If something goes wrong:**
-- The app says "Still saving your items. Try Bundle again in a moment." Wait a
+- The app says "Still saving your products. Try Bundle again in a moment." Wait a
   few seconds and tap "Bundle" again.
 - "Edit" on a saved bundle changes every copy of it, and only the person who
   saved it can do that. Anyone else can tap "Unbundle" and keep their own.
@@ -1088,8 +1087,8 @@ top of the screen.
 
 ### What does Sell mode show, and where is my showroom?
 
-1. Tap the round logo at the top left (the bud). Three petals grow out of it:
-   "Shop", "Build" and "Sell". Tap "Sell".
+1. Tap the round logo at the top left (the bud). Five petals grow out of it:
+   "Shop", "Build", "Sell", "Settings" and "Help". Tap "Sell".
 2. Your showroom opens: a small, empty piece of the world with your products
    standing on shelves. A pill at the top reads "Page 1 of 1"; use "Previous page"
    and "Next page" (the two small arrows) when you have more than one page.
@@ -1131,7 +1130,7 @@ lándlets are shown here.
    place (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and
    South Korea, Everywhere else) under "Tick each place you ship to, and untick any you do not."; only the United States is ticked to start and at least one has to stay ticked
    ("Choose at least one place this ships to."). A digital good has no such row.
-   Once shipping amounts are on, each ticked place also has two boxes, "Shipping cost, $" and "Each additional item, $ (optional)",
+   Once shipping amounts are on, each ticked place also has two boxes, "Shipping cost, $" and "Each additional product, $ (optional)",
    and a ticked United States has a tick box "Different amounts by region" that opens the same two boxes for East, South, Midwest and West
    (a region left empty uses the United States amount). If those boxes are not there, there is no shipping amount to fill in. Either
    way a buyer never sees a separate shipping line: the price they see already includes it.
@@ -1209,7 +1208,7 @@ price and stock. The original maker's listing is not changed.
 4. To change its price, tap "Edit price" on the product (it sits right under the price, or under
    "Not priced" for a product with no price yet), type the new price and tap "Save price". The
    other "Edit" lines (size, shipping, returns) are under "More settings" and work the same way:
-   open it, change it, tap its own Save button. "Edit shipping" is one tick box for each place the product is sent to (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and South Korea, Everywhere else); at least one has to stay ticked ("Choose at least one place this ships to."), and "Save shipping" keeps the choice. With shipping amounts on, the same boxes as in the upload step ("Shipping cost, $", "Each additional item, $ (optional)", and "Different amounts by region" under the United States) sit by each ticked place and are kept by "Save shipping" too; a refused amount is told in the line under the choices, with the cursor put in the box to fix (for example "Enter the shipping cost as dollars, like 12.50, or leave it empty for none."). Buyers in a place that is not ticked see the product dimmed if they have turned on "Dim what cannot ship to me".
+   open it, change it, tap its own Save button. "Edit shipping" is one tick box for each place the product is sent to (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and South Korea, Everywhere else); at least one has to stay ticked ("Choose at least one place this ships to."), and "Save shipping" keeps the choice. With shipping amounts on, the same boxes as in the upload step ("Shipping cost, $", "Each additional product, $ (optional)", and "Different amounts by region" under the United States) sit by each ticked place and are kept by "Save shipping" too; a refused amount is told in the line under the choices, with the cursor put in the box to fix (for example "Enter the shipping cost as dollars, like 12.50, or leave it empty for none."). Buyers in a place that is not ticked see the product dimmed if they have turned on "Dim what cannot ship to me".
 5. To change how many are in stock, tap the product in your showroom. A small card opens
    beside it showing its price and its stock ("No limit on stock", "3 in stock" or "Sold out").
    Tap "Stock" on that card, type how many you have left (a whole number, 0 or more) and

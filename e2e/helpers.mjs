@@ -379,7 +379,7 @@ export async function launchPage({ promptAnswer = 'E2E Tester', viewport = { wid
   return { browser, page, errors };
 }
 
-// #3688 (part of #3654): Build's Add item is a petal of the bud (it kept the id add-item-btn), so it
+// #3688 (part of #3654): Build's Add product is a petal of the bud (it kept the id add-item-btn), so it
 // is only drawn while the bud is open. A test that clicks it, or waits for it as the sign that Build
 // is ready, goes through these two wrappers instead of knowing about the bud. Any other page a test
 // makes for itself can be passed through budAware too.
@@ -749,6 +749,17 @@ export async function claimLandlet(page) {
   await page.waitForSelector('#claim-modal:not(.visible)', { state: 'attached', timeout: 10000 });
 }
 
+// #5021 leaf c: the account is the first row of Settings, so reaching it is the open menu's Settings petal first, then the row.
+// Opens the menu if it is shut; a Settings sheet that is open is used as it is.
+export async function clickAccountEntry(page, options = {}) {
+  if ((await page.locator('#settings-modal.visible').count()) === 0) {
+    await openAccountMenu(page);
+    await page.click('#settings-btn', options);
+    await page.waitForSelector('#settings-modal.visible', { timeout: 5000 });
+  }
+  await page.click('#account-auth-btn', options);
+}
+
 // Identity/Notices/Friends/Settings live inside the collapsed account menu
 // (#account-menu-toggle/#account-menu-panel in index.html) rather than as
 // independent always-visible pills — open it before clicking any of the
@@ -886,7 +897,7 @@ export async function openAccountMenu(page) {
 export async function openAssistantFromHelp(page) {
   await openAccountMenu(page);
   // The petal is registered once per mode and only the current mode's is drawn.
-  await page.locator('#bud-row button:visible', { hasText: /^Help$/ }).first().click();
+  await page.locator('#bud-petal-row-help:visible').first().click();
   await page.waitForSelector('#help-ask-assistant-btn', { state: 'visible', timeout: 5000 });
   await page.click('#help-ask-assistant-btn');
 }
@@ -916,7 +927,7 @@ export async function budClick(page, selector) {
   await page.click(selector);
 }
 
-// #4201: "Removed items" lives in the Tools leaf now, so to see it (or tap it) the Tools petal is opened first.
+// #4201: "Removed products" lives in the Tools leaf now, so to see it (or tap it) the Tools petal is opened first.
 // Returns whether the button is drawn; leaves the leaf open so the caller can tap it.
 export async function removedItemsButtonShown(page) {
   await budClick(page, '#bud-petal-build-tools');

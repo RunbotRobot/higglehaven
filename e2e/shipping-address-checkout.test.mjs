@@ -2,7 +2,7 @@
 // missing where the person is typing, Cancel leaves the card open and buys nothing, and a filled-in form carries the
 // address through to the order, which keeps its own copy (My Purchases shows "Ships to"). A digital good never asks.
 // The seller has no payments set up and the buyer is an admin, so the no-card path is the one taken: the address is
-// asked first, then the usual "Buy this item?" confirmation.
+// asked first, then the usual "Buy this product?" confirmation.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,12 +146,29 @@ await page.fill('#shipping-address-postal', '97201');
 await shot('filled');
 await page.click('#shipping-address-continue-btn');
 await page.waitForSelector('#confirm-modal.visible', { timeout: 10000 });
+// #5118: "product" not "item"; the refund sentence is its own smaller line under the question, with "Return policy" a link
+// that opens the policy over the dialog without losing the purchase.
+check((await page.textContent('#confirm-modal-title')).trim() === 'Buy this product?', 'the Buy dialog says product, not item');
+check(!/Refunds return/.test(await page.textContent('#confirm-modal-message')), 'the refund sentence is not in the question line');
+// #5120: this is the admin no-card path (the seller has no payouts), so the question says it is a test and nothing is charged.
+check(/test purchase.*nothing is charged/.test(await page.textContent('#confirm-modal-message')), 'the Buy dialog says this is a test purchase and nothing is charged');
+check(/^Refunds return 99% — see Return policy\.$/.test((await page.textContent('#confirm-modal-note')).trim()), 'the refund sentence stands on its own line');
+const noteSize = await page.evaluate(() => [getComputedStyle(document.getElementById('confirm-modal-note')).fontSize, getComputedStyle(document.getElementById('confirm-modal-message')).fontSize].map(parseFloat));
+check(noteSize[0] < noteSize[1], 'and is smaller than the question');
+await shot('buy-dialog');
+await page.click('#confirm-modal-note-link');
+await page.waitForSelector('#refund-policy-modal.visible', { timeout: 5000 });
+check(await page.evaluate(() => document.getElementById('confirm-modal').classList.contains('visible')), 'the Buy dialog stays open under the policy');
+await page.click('#refund-policy-close-btn');
+await page.waitForFunction(() => !document.getElementById('refund-policy-modal').classList.contains('visible'), null, { timeout: 5000 });
+check(await page.evaluate(() => document.getElementById('confirm-modal').classList.contains('visible')), 'closing the policy leaves the Buy dialog to confirm');
 await page.click('#confirm-modal-confirm-btn');
 // The no-card path ends in a celebration, not a notice; the order is the thing to wait for.
 await page.waitForFunction(async () => (await (await fetch('/api/purchases/mine')).json()).purchases?.length === 1, null, { timeout: 15000 });
 
 const mine = (await pageFetchJson('/api/purchases/mine')).body?.purchases || [];
 check(mine.length === 1, 'one order was made');
+check(mine[0]?.paymentIntentId == null, 'the order records no card payment (My purchases marks it as a test purchase, #5120)');
 check(mine[0]?.shippingAddress?.line1 === '12 Orchard Lane' && mine[0]?.shippingAddress?.country === 'US', 'the order keeps the address it was bought with');
 
 // #4674: the address typed at checkout was kept on the account (the box is ticked when none is kept yet), and the next

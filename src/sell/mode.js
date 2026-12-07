@@ -33,6 +33,7 @@
 // catalog-thumbnail pipeline) -- stay in main.js, imported back.
 // updateSelectionUI moved to src/build/scene.js (#2559, landed after this
 // leaf's own work started) -- imported from there directly.
+import { metadataWithNextOrientation } from './orientationStep.js';
 import { digitalNoticeText } from '../shop/digitalNotice.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -495,6 +496,29 @@ export async function renameSellerProduct(template, inlineHost) {
     return { changed: true };
   } catch (err) {
     return { error: err.message || 'Couldn\'t rename.' };
+  }
+}
+
+// #5027 (slice 2): one quarter turn of how the product stands, saved with the same busy guard as the other saves.
+// The caller redraws the showroom (it reads the template). Returns { saved: true }, { busy: true } or { error }.
+export async function turnSellerProduct(template) {
+  if (metadataSaveBusyByTemplateId.get(template.templateId) === true) return { busy: true };
+  metadataSaveBusyByTemplateId.set(template.templateId, true);
+  syncMetadataSaveButtonsDisabled(template.templateId);
+  try {
+    const updated = await updateCatalogTemplate(template.templateId, { metadata: metadataWithNextOrientation(template.metadata) });
+    Object.assign(template, updated);
+    // #5027 (slice 3): the catalog picture stands as the product now stands, so the cached render and its embedding are
+    // stale (the same invalidation as a resize, #544/#327); drawn again, stored again, and the tile redrawn once it is.
+    catalogThumbnailCache.delete(template.templateId);
+    catalogThumbnailEmbeddingCache.delete(template.templateId);
+    persistCatalogThumbnail(template).then(() => buildCatalogPickerButtons());
+    return { saved: true };
+  } catch (err) {
+    return { error: err.message || 'Couldn\'t save.' };
+  } finally {
+    metadataSaveBusyByTemplateId.delete(template.templateId);
+    syncMetadataSaveButtonsDisabled(template.templateId);
   }
 }
 
@@ -967,8 +991,8 @@ function renderSellerList() {
         additionalInput.type = 'text';
         additionalInput.inputMode = 'decimal';
         additionalInput.className = 'upload-shipping-additional';
-        additionalInput.placeholder = 'Each additional item, $ (optional)';
-        additionalInput.setAttribute('aria-label', `Shipping to ${zone.label} for each additional item, in dollars (optional, lower than the first)`);
+        additionalInput.placeholder = 'Each additional product, $ (optional)';
+        additionalInput.setAttribute('aria-label', `Shipping to ${zone.label} for each additional product, in dollars (optional, lower than the first)`);
         zoneLabel.appendChild(shippingAmountField(additionalInput, SHIPPING_ADDITIONAL_CAPTION));
         zoneAdditionalInputs.set(zone.id, additionalInput);
       }

@@ -80,6 +80,8 @@ export function placementUserData(instance, template) {
     scale: instance.scale ?? 1,
     isCommunitySign: instance.isCommunitySign ?? false,
     isCommunityCalendar: instance.isCommunityCalendar ?? false,
+    // #5026 leaf b: how a sign's words are written (shared/sign-style.js); null is the defaults.
+    signStyle: instance.signStyle ?? null,
     groupId: instance.groupId ?? null,
     bundleId: instance.bundleId ?? null,
     label: instance.label ?? null,

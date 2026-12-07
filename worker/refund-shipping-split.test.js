@@ -164,7 +164,7 @@ describe('refunding one of two items bought together (#4982)', () => {
       const buyerBuilder = await env.DB.prepare('SELECT buyer_builder_id AS id FROM purchases WHERE purchase_id = ?').bind(w.rows[0].purchase_id).first();
       const { results } = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE '%refunded%'").bind(buyerBuilder.id).all();
       expect(results.map((r) => r.message).join(' ')).toContain('$21.78');
-      expect(results.map((r) => r.message).join(' ')).toContain('the part of the shipping your other items do not need');
+      expect(results.map((r) => r.message).join(' ')).toContain('the part of the shipping your other products do not need');
     } finally { w.stripe.restore(); }
   });
 

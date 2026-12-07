@@ -34,7 +34,11 @@ export function closeModalA11y(modalEl) {
   const returnTo = modalReturnFocusEl;
   modalReturnFocusEl = null;
   let restored = false;
-  if (returnTo && document.body.contains(returnTo) && returnTo.offsetParent !== null) {
+  // main is red on this (#5083): Settings and Help are petals of the flower's ring now, and the ring folds away while (and just after) a
+  // panel opens from it. Focus put back on a petal can land while the ring is still drawn and then be lost, to the body, when the fold
+  // ends, depending only on how long the modal was open and how fast the machine is. The head stays, so the head is where focus goes.
+  const onFoldingRing = returnTo?.closest?.('#bud-modes');
+  if (returnTo && !onFoldingRing && document.body.contains(returnTo) && returnTo.offsetParent !== null) {
     returnTo.focus({ preventScroll: true });
     // #4012: the menu panel is still drawn, but inert, while it folds, and an inert element cannot take
     // focus: when the focus did not land, the fallback below is the landing spot.

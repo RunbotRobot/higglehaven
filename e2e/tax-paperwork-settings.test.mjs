@@ -83,7 +83,7 @@ await taxField.locator('.stripe-onboarding-form label', { hasText: /^Country$/ }
 await taxField.locator('.stripe-onboarding-form label', { hasText: 'Country of citizenship' }).locator('input').fill('USA');
 await foreignTaxIdLabel.locator('input').fill('FTIN-000');
 
-const submitBtn = page.getByRole('button', { name: /tax paperwork/i });
+const submitBtn = page.getByRole('button', { name: 'Submit tax paperwork' });
 // #2573: a flat margin on the post-submit status text (previously
 // `waitForFunction` with #2145's own 60000ms fix) still wasn't enough
 // under CI load, the same repeat-offender shape #2400/#2499/#2544/#2547

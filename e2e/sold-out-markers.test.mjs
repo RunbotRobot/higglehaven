@@ -6,7 +6,7 @@
 // uses for otherwise-unreachable 3D scene state, e.g.
 // window.__testLowStockHighlightedInstanceIds for #1950's sibling panel),
 // not DOM/pixel inspection, plus a real click through the Settings > Build
-// panel's per-marker Dismiss button and the Tools leaf's "Faded items" switch (#4201: it moved there from Settings).
+// panel's per-marker Dismiss button and the Tools leaf's "Faded products" switch (#4201: it moved there from Settings).
 import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish, emailForLabel, grantAdmin, openBuildMoreFold } from './helpers.mjs';
 const E2E_SHIPPING_ADDRESS = { name: 'E2E Buyer', line1: '1 Test Street', line2: '', city: 'Portland', region: 'OR', postalCode: '97201', country: 'US' };
 
@@ -62,7 +62,7 @@ await page.reload();
 await page.waitForFunction(() => typeof window.__testSoldOutMarkerMeshIds === 'function', undefined, { timeout: 20000 });
 await page.waitForTimeout(500);
 
-// #4201: the switch is "Faded items" in the Tools leaf; Settings keeps the Dismiss list.
+// #4201: the switch is "Faded products" in the Tools leaf; Settings keeps the Dismiss list.
 const closeSettings = async () => {
   await page.keyboard.press('Escape');
   await page.waitForSelector('#settings-modal.visible', { state: 'hidden', timeout: 5000 }).catch(() => {});

@@ -64,7 +64,7 @@ function openLevelsLeaf() {
 // elements to update and the same handlers on them: what Measure, Multi-Select and Paste do
 // is unchanged. Paste (hidden until something is copied, #3574) is simply not listed until
 // then, because scene.js leaves its `hidden` attribute alone and so does this.
-// #4201: Removed items joins them (it used to stand on the world beside Undo); it stays hidden until something is pending.
+// #4201: Removed products joins them (it used to stand on the world beside Undo); it stays hidden until something is pending.
 const TOOL_IDS = ['toggle-multiselect', 'multiselect-brush-control', 'toggle-measure', 'toggle-ghosts', 'paste-btn', 'pending-restoration-btn'];
 
 function openToolsLeaf() {

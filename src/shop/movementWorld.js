@@ -84,6 +84,33 @@ export function positionBlockedIn(world, geometry, avatarCorners, z, avatarHeigh
   });
 }
 
+// #5020: the world-space centres (x, y) of the solid obstacles the avatar's footprint overlaps at this spot. Only used
+// when the avatar already stands inside something, to let it walk out the way that gets it clear.
+export function overlappedObstacleCentersIn(world, geometry, avatarCorners, z, avatarHeightM) {
+  const { meshDimensions, footprintCorners, footprintsOverlap, isFlooring } = geometry;
+  const centers = [];
+  world.forEachObstacle((mesh, originX, originY, originZ) => {
+    if (isFlooring(mesh.userData.template)) return false;
+    const { height } = meshDimensions(mesh);
+    const itemZMin = originZ + mesh.position.z - height / 2;
+    const itemZMax = originZ + mesh.position.z + height / 2;
+    if (z + avatarHeightM < itemZMin || z >= itemZMax) return false;
+    const cx = originX + mesh.position.x;
+    const cy = originY + mesh.position.y;
+    if (footprintsOverlap(avatarCorners, footprintCorners(mesh, cx, cy))) centers.push({ x: cx, y: cy });
+    return false;
+  });
+  return centers;
+}
+
+// #5020: a step taken from inside an overlap is allowed when it takes the avatar away from every obstacle it overlaps
+// (it never goes deeper in), so a person standing in something is never held in every direction. `centers` come from
+// overlappedObstacleCentersIn; false for no centres.
+export function stepLeavesOverlap(x, y, dx, dy, centers) {
+  if (centers.length === 0) return false;
+  return centers.every((c) => (x - c.x) * dx + (y - c.y) * dy > 0);
+}
+
 // #1090: the highest top surface of any non-flooring obstacle under the
 // avatar's footprint, ignoring the avatar's own z (a straight-down landing's
 // floor); null when there is none.

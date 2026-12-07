@@ -106,3 +106,25 @@ describe('what Build calls legal, the Worker stores (#4403)', () => {
     expect(legalCount).toBeGreaterThan(25);
   });
 });
+
+// #5027 leaf 5: Build stops a stood-up model by the ground it has standing (shared/standing-dimensions.js), so the Worker
+// measures it the same way, or Build would let a move go that the save then refused.
+describe('a stood-up item is measured by its standing footprint (#5027)', () => {
+  it('accepts a lying-down model stood up by a quarter turn where its standing footprint fits, and refuses it lying down', async () => {
+    const owner = await signupBuilder('instance-stood-owner');
+    await landlet('instance-stood-lot', owner.builderId, SQUARE_31_6);
+    const created = await api('/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ templateId: 'stood-lamp', name: 'Lying lamp', color: '#886644', dimensions: { width: 0.5, depth: 4, height: 0.5 } }),
+    });
+    expect(created.response.status).toBe(201);
+    const near = (instanceId, extra) => api('/instances', owner.session({
+      method: 'POST',
+      body: JSON.stringify({ instanceId, landletId: 'instance-stood-lot', templateId: 'stood-lamp', x: 0, y: 14.5, z: 0, ...extra }),
+    }));
+    const lying = await near('stood-lying', {});
+    expect(lying.response.status).toBe(400);
+    expect(lying.body.code).toBe('outside_landlet_outline');
+    expect((await near('stood-up', { rotationX: Math.PI / 2 })).response.status).toBe(201);
+  });
+});

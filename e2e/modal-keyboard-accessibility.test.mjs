@@ -32,12 +32,15 @@ await page.waitForSelector('#settings-modal:not(.visible)', { state: 'attached',
 const closedViaEscape = (await page.locator('#settings-modal.visible').count()) === 0;
 console.log('Escape closed the modal (should be true):', closedViaEscape);
 
-// Not #settings-btn itself: clicking it also auto-collapses the
+// #5083: Settings is a ring petal now (#5021) and the ring folds away around the modal, so focus goes to the head, which stays, and
+// it is still there once the fold has finished (it had been put on the petal and lost to the body when the petal folded away).
+// Formerly not #settings-btn itself: clicking it also auto-collapses the
 // account-menu panel it lives in (see openAccountMenu's own comment
 // above), hiding that exact button the instant it's clicked — so the
 // real, useful landing spot once the modal closes is the toggle that
 // controls the panel, which closeModalA11y falls back to for exactly
 // this reason.
+await page.waitForTimeout(1500); // the ring has finished folding
 const focusRestoredToTrigger = await page.evaluate(() => document.activeElement?.id === 'account-menu-toggle');
 console.log('Focus restored to the account-menu toggle after closing (should be true):', focusRestoredToTrigger);
 
