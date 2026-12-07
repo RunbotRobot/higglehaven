@@ -25,6 +25,23 @@ describe('computeSellerShowcasePages', () => {
     expect(computeSellerShowcasePages([a, b, c])).toEqual([[a], [b, c]]);
   });
 
+  it('does not leave one product alone on the last page when the one before it can join it (#5121)', () => {
+    const a = template('a', { modelSizeBytes: 5 * 1024 * 1024 });
+    const b = template('b', { modelSizeBytes: 5 * 1024 * 1024 });
+    const c = template('c', { modelSizeBytes: 5 * 1024 * 1024 });
+    const pages = computeSellerShowcasePages([a, b, c]);
+    expect(pages.map((p) => p.map((t) => t.templateId))).toEqual([['a'], ['b', 'c']]);
+    const d = template('d', { modelSizeBytes: 6 * 1024 * 1024 });
+    const e = template('e', { modelSizeBytes: 1 * 1024 * 1024 });
+    const f = template('f', { modelSizeBytes: 5 * 1024 * 1024 });
+    expect(computeSellerShowcasePages([d, e, f, template('g', { modelSizeBytes: 5.5 * 1024 * 1024 })])
+      .map((p) => p.map((t) => t.templateId))).toEqual([['d', 'e'], ['f', 'g']]);
+    const x = template('x', { modelSizeBytes: 11 * 1024 * 1024 });
+    const y = template('y', { modelSizeBytes: 1 * 1024 * 1024 });
+    const z = template('z', { modelSizeBytes: 3 * 1024 * 1024 });
+    expect(computeSellerShowcasePages([x, y, z]).map((p) => p.map((t) => t.templateId))).toEqual([['x'], ['y', 'z']]);
+  });
+
   it('never produces an empty page, even for a single template already over the cap on its own', () => {
     const huge = template('huge', { modelSizeBytes: SELLER_SHOWCASE_PAGE_BYTES_CAP * 2 });
     const small = template('small', { modelSizeBytes: 100 });

@@ -44,6 +44,16 @@ export function computeSellerShowcasePages(templates) {
     currentBytes += bytes;
   }
   if (current.length > 0) pages.push(current);
+  // #5121: a page break is never a surprise. When the greedy fill leaves one product alone on the last
+  // page, move the one before it across if the two still fit the budget together, so a seller with
+  // four products does not see a page holding a single one. Repeats only while it helps.
+  const bytesOf = (t) => t.modelSizeBytes ?? SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES;
+  const last = pages[pages.length - 1];
+  const before = pages[pages.length - 2];
+  if (last && last.length === 1 && before && before.length >= 2
+    && bytesOf(before[before.length - 1]) + bytesOf(last[0]) <= SELLER_SHOWCASE_PAGE_BYTES_CAP) {
+    last.unshift(before.pop());
+  }
   return pages;
 }
 
