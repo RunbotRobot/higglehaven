@@ -28,6 +28,10 @@ const modalEl = document.getElementById('confirm-modal');
 const closeBtn = document.getElementById('confirm-modal-close-btn');
 const titleEl = document.getElementById('confirm-modal-title');
 const messageEl = document.getElementById('confirm-modal-message');
+const noteEl = document.getElementById('confirm-modal-note');
+const noteBeforeEl = document.getElementById('confirm-modal-note-before');
+const noteLinkEl = document.getElementById('confirm-modal-note-link');
+const noteAfterEl = document.getElementById('confirm-modal-note-after');
 const statusEl = document.getElementById('confirm-modal-status');
 const cancelBtn = document.getElementById('confirm-modal-cancel-btn');
 const confirmBtn = document.getElementById('confirm-modal-confirm-btn');
@@ -95,10 +99,23 @@ async function confirm() {
 closeBtn.addEventListener('click', cancel);
 cancelBtn.addEventListener('click', cancel);
 confirmBtn.addEventListener('click', confirm);
+noteLinkEl.addEventListener('click', () => session?.noteOnLink?.());
+
+// A panel opened from the note's link stands over this dialog and takes the focus trap and Escape with it; when it closes,
+// this puts them back so the purchase being confirmed is not lost.
+export function rearmConfirmModal() {
+  if (session && modalEl.classList.contains('visible')) {
+    openModalA11y(modalEl, cancel);
+    cancelBtn.focus({ preventScroll: true });
+  }
+}
 
 export function confirmDestructive({
   title,
   message,
+  // A smaller line under the message with one link in it, e.g. { before: 'Refunds return 99% — see ', linkText: 'Return policy',
+  // after: '.', onLink }. The link opens something in place; the dialog stays.
+  note = null,
   confirmLabel = 'Delete',
   cancelLabel = 'Never mind',
   // 'danger' (red) for removals; 'primary' (brand green) for a plain
@@ -115,9 +132,13 @@ export function confirmDestructive({
   // resolve the earlier one as cancelled.
   if (session) finish(false);
   return new Promise((resolve) => {
-    session = { resolve, onConfirm, restoreModalEl, restoreCloseFn, returnFocusEl, successMessage, successMs, busy: false };
+    session = { resolve, noteOnLink: note?.onLink ?? null, onConfirm, restoreModalEl, restoreCloseFn, returnFocusEl, successMessage, successMs, busy: false };
     titleEl.textContent = title;
     messageEl.textContent = message;
+    noteEl.hidden = !note;
+    noteBeforeEl.textContent = note?.before ?? '';
+    noteLinkEl.textContent = note?.linkText ?? '';
+    noteAfterEl.textContent = note?.after ?? '';
     statusEl.textContent = '';
     cancelBtn.textContent = cancelLabel;
     confirmBtn.textContent = confirmLabel;
