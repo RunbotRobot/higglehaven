@@ -12,6 +12,7 @@ import {
   renameSellerProduct, turnSellerProduct, saveSellerPrice, saveSellerStock, deleteSellerProduct, openSellerSheetOnProduct,
 } from './mode.js';
 import { formatDollarsForPriceInput, formatPriceCents } from '../main.js';
+import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from './payoutsToCharge.js';
 
 const cardEl = document.getElementById('seller-product-card');
 const nameEl = document.getElementById('seller-product-card-name');
@@ -31,6 +32,8 @@ const moreBtn = document.getElementById('seller-product-card-more-btn');
 const priceEditEl = document.getElementById('seller-product-card-price-edit');
 const priceInput = document.getElementById('seller-product-card-price-input');
 const priceSaveBtn = document.getElementById('seller-product-card-price-save-btn');
+// #5160: charging needs payouts; the sentence and the way to Payouts show under the price editor for a price above 0.
+const payoutsNote = attachPayoutsToChargeNote(priceInput, priceEditEl, () => card.markDirty());
 const statusEl = document.getElementById('seller-product-card-status');
 const closeBtn = document.getElementById('seller-product-card-close-btn');
 const card = createWorldCard(cardEl);
@@ -64,6 +67,10 @@ function setPriceEditorOpen(open) {
     const t = template();
     priceInput.value = t?.priceCents == null ? '' : formatDollarsForPriceInput(t.priceCents / 100);
     priceInput.focus({ preventScroll: true });
+    forgetPayoutsToChargeAnswer();
+    void payoutsNote.refresh();
+  } else {
+    payoutsNote.note.hidden = true;
   }
   card.markDirty();
 }

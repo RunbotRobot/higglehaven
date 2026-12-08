@@ -16,6 +16,7 @@
 // is duplicated rather than imported, matching worker/lib/stripe.js's own
 // precedent (workerd requires every named export of the main Worker entry
 // module to be a function/class binding, not a plain const).
+import { payoutsRequiredToCharge } from './payouts-to-charge.js';
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue, labelValue } from './validation.js';
@@ -741,7 +742,12 @@ export async function handleSellerPayouts(request, env, db) {
   const sessionSeller = await getOrCreateSellerForUser(db, user);
 
   if (request.method === 'GET') {
-    return json(await sellerPayoutSummaryJson(env, db, sessionSeller));
+    const summary = await sellerPayoutSummaryJson(env, db, sessionSeller);
+    // #5160: whether this seller must set up payouts before charging for a product, by the same rule the save routes
+    // apply (assertSellerCanCharge: the switch, an admin exempt, a complete account), so the price step can say so
+    // beside the field instead of only after a refusal.
+    const payoutsNeededToCharge = payoutsRequiredToCharge(env) && !user.is_admin && sessionSeller.stripe_onboarding_status !== 'complete';
+    return json({ ...summary, payoutsNeededToCharge });
   }
 
   if (request.method === 'POST') {

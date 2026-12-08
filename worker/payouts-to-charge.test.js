@@ -110,4 +110,17 @@ describe('charging needs payouts (#5160)', () => {
     const seller = await signupSeller('payoutsunpaid4');
     expect((await create(seller, 'payouts-switch-off', 500)).response.status).toBe(201);
   });
+
+  it('tells the price step whether payouts are needed to charge, by the same rule', async () => {
+    const seller = await signupSeller('payoutsunpaid5');
+    const unpaid = await api('/sellers/me/payouts', seller.session());
+    expect(unpaid.body.payoutsNeededToCharge).toBe(true);
+    await completePayouts(seller);
+    expect((await api('/sellers/me/payouts', seller.session())).body.payoutsNeededToCharge).toBe(false);
+    const admin = await signupAdmin('payoutsadmin2');
+    expect((await api('/sellers/me/payouts', admin.session())).body.payoutsNeededToCharge).toBe(false);
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'false';
+    const other = await signupSeller('payoutsunpaid6');
+    expect((await api('/sellers/me/payouts', other.session())).body.payoutsNeededToCharge).toBe(false);
+  });
 });
