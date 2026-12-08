@@ -212,6 +212,13 @@ export function sellerLine(label, rating = null) {
 // good (an avatar or an animation they bought, src/shop/ownedProducts.js): the
 // card says so and offers no Buy, but they can still rate it and read its return
 // policy, since it is theirs.
+// #5160 (d): a built-in product has no seller (the server sends sellerId: null; a template with no sellerId key at all is
+// not this case). Nobody is paid for it and the purchase path refuses it, so it is scenery: it stays in the catalog and
+// in the world exactly as before, and its card offers no Buy, no price and no refusal, only what it is.
+export function isSceneryProduct(template) {
+  return template?.sellerId === null && !template?.isTestModel;
+}
+
 export function productCardState({ template, inRange, owned = false, hasUnratedOrder = false, unshippable = false, basketEnabled = false }) {
   const reach = !!inRange;
   const canRate = reach && !!hasUnratedOrder;
@@ -224,6 +231,9 @@ export function productCardState({ template, inRange, owned = false, hasUnratedO
   }
   if (!priced) {
     return { canBuy: false, canReview: canRate, canReturnPolicy: false, stateText: 'Not for sale.' };
+  }
+  if (isSceneryProduct(template)) {
+    return { canBuy: false, canReview: false, canReturnPolicy: false, stateText: 'Part of the scenery.' };
   }
   if (owned) {
     return { canBuy: false, canReview: canRate, canReturnPolicy: reach, stateText: 'You already own this.' };

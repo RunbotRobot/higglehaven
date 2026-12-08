@@ -29,7 +29,7 @@ import { productInfoParts, setShopTappedProduct, shopReviews } from './worldSpri
 import { camera } from '../world/scene.js';
 import { groupNearby, stepNearby, nearbyAnnouncement, distanceWords, directionWords, nameWithCount, NO_NEARBY_PRODUCTS } from './nearbyProducts.js';
 import { turnViewToward } from './viewTurn.js';
-import { productCardState, sellerLine } from './productCardLayout.js';
+import { productCardState, sellerLine, isSceneryProduct } from './productCardLayout.js';
 import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket } from './basketLeaf.js';
 import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
@@ -150,7 +150,7 @@ export function refreshRatedOrders() {
 function fillCard(review) {
   const { name, priceText, notes } = productInfoParts(review.mesh.userData.template);
   nameEl.textContent = name;
-  priceEl.textContent = priceText ?? '';
+  priceEl.textContent = isSceneryProduct(review.mesh.userData.template) ? '' : priceText ?? ''; // #5160 (d): scenery shows no price
   fillSellerLine(review);
   refreshOwnedState(review);
   notesEl.textContent = notes.map((note) => `(${note})`).join(' ');

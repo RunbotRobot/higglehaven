@@ -26,6 +26,7 @@
 // src/shop/mode.js extraction) -- imported back below for runCheckoutFlow.
 // formatPriceCents also stays in main.js (shared well beyond Shop mode),
 // imported back the same way.
+import { isSceneryProduct } from './productCardLayout.js';
 import * as THREE from 'three';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { openProductReviewModal } from '../ui/productReviewModal.js';
@@ -376,6 +377,7 @@ export async function handleShopProductBuyClick() {
   // model -- same belt-and-suspenders relationship priceCents == null
   // already has with its own .visible toggle.
   if (isTestModel) return;
+  if (isSceneryProduct(review.mesh.userData.template)) return; // #5160 (d): the card offers no Buy for scenery; this is the backstop
   productCardBuyButton().disabled = true;
   const instanceId = review.mesh.userData.instanceId;
   let paymentStarted = false;
