@@ -108,13 +108,13 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 ### Why am I asked to confirm I am 18, and how do I verify?
 
-1. The first time a signed-in person goes into Build or Sell, a "Verify to continue" screen asks for proof they are 18 or older. It is asked once, not every time. Someone who ticked "I confirm I am at least 18 years old" when they signed up is not asked to tick it again and goes straight to the proof: a credit card or a government ID. Only an account that never ticked it sees the tick first.
+1. Using higglehaven requires proof that a person is 18 or older, so a signed-in person who has not given it yet meets a "Verify to continue" screen before anything else: shopping, building and selling all wait for it. It is asked once, not every time. Someone who ticked "I confirm I am at least 18 years old" when they signed up is not asked to tick it again and goes straight to the proof: a credit card or a government ID. Only an account that never ticked it sees the tick first.
 2. If the tick is shown, they tick "I confirm I am at least 18 years old" and tap "Continue".
 3. On the card step, they enter a credit card. A card is never charged; only its type is checked. Credit cards are only issued to adults, which is why they count as proof of age. Debit, prepaid and gift cards (Apple Cash and Cash App included) are not accepted, because people under 18 can hold them.
 4. With no credit card, they tap "Verify with a government ID instead" (the button says "No credit card? Verify with a government ID instead") and follow the steps on the screen that opens. That check is done by the identity service on its own screen, never in the chat.
 5. "Log out instead" leaves the screen without verifying.
 
-**You will see:** once verified, the screen closes and they carry on into Build or Sell.
+**You will see:** once verified, the screen closes and they carry on into higglehaven.
 
 **If something goes wrong:**
 - The card is refused. The screen says why in plain words (the card has expired, the number or security code does not look right, the bank did not confirm, or it was declined because prepaid, debit and gift cards are not accepted) and always ends with "Nothing was charged". Read the reason back, and offer another credit card or the government ID way in.

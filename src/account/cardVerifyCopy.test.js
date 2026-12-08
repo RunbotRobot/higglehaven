@@ -42,5 +42,10 @@ describe('describeCardRefusal', () => {
     expect(VERIFY_INTRO).toContain('confirming you are 18');
     expect(VERIFY_INTRO_PROOF_ONLY).not.toMatch(/confirming|two things/i);
     expect(VERIFY_INTRO_PROOF_ONLY).toContain('18 or older');
+    // #5150: the step is about entering higglehaven, not about building and selling.
+    for (const text of [VERIFY_INTRO, VERIFY_INTRO_PROOF_ONLY]) {
+      expect(text).toMatch(/^Using higglehaven requires/);
+      expect(text).not.toMatch(/building|selling/i);
+    }
   });
 });
