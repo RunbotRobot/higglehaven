@@ -48,6 +48,7 @@ const NOT_EXPORTED = {
   owned_animation_purchases: 'idempotency plumbing; every field is on owned_animations (#1985)',
   basket_orders: 'payment bookkeeping for a basket (#4614); each line becomes an ordinary purchase, which the commerce export already carries',
   basket_order_lines: 'snapshots of what a basket payment covered (#4614); each line becomes an ordinary purchase, which the commerce export already carries',
+  purchase_tab_lines: 'each line is an ordinary purchase (#5135), which the commerce export already carries; the tab itself is exported as commerce.purchaseTabs',
   products: 'the shared product row; a seller\'s own listings are exported as commerce.listings (catalog_templates)',
   closed_sellers: 'record of a closed seller account kept by the platform',
   builder_label_backfill_3142: 'a one-off migration table',

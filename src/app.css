@@ -1216,6 +1216,8 @@
       body[data-bud-ring] #seller-showcase-pager { visibility: hidden; }
       /* #5107: with the phone keyboard up over a field the page control gives way, so the card never lands on it. */
       body[data-keyboard-up] #seller-showcase-pager { visibility: hidden; }
+      /* #5159: a leaf is a translucent sheet; the page control showed through its lower edge on a phone. */
+      body:has(.bud-leaf) #seller-showcase-pager { visibility: hidden; }
       body[data-bud="on"] #account-menu-panel { margin-top: 164px; }
       /* #3760: only the open menu's leaves are drawn (src/ui/bud.js marks the rest). */
       body[data-bud="on"] #account-menu-panel [data-menu-off] { display: none !important; }
@@ -1258,6 +1260,7 @@
         box-sizing: border-box;
         width: min(344px, calc(100vw - 24px));
         max-height: calc(100vh - 76px);
+        max-height: calc(100dvh - 76px - 12px); /* #5159: dvh is the visible height on a phone (100vh counts the part under the address bar and the system bar, so the leaf ran below the screen and its Next could not be scrolled to); 12px keeps the card off the bottom edge */
         overflow-y: auto;
         padding: var(--space-lg) var(--space-lg) var(--space-lg);
         border-radius: var(--radius-leaf);
@@ -3271,6 +3274,21 @@
       #upload-modal-content label[hidden] {
         display: none;
       }
+      /* #5160: under a price field: charging needs payouts; the link goes to Payouts. */
+      .payouts-to-charge-note {
+        font-size: var(--text-xs);
+        color: rgb(var(--ink-rgb) / 0.75);
+        margin-top: var(--space-xs);
+      }
+      .payouts-to-charge-link {
+        background: none;
+        border: 0;
+        padding: var(--space-sm) 0;
+        font: inherit;
+        color: inherit;
+        text-decoration: underline;
+        cursor: pointer;
+      }
       /* #3252: helper line under the price field (replaces a "0.00"
          placeholder that read as an already-entered value). */
       #upload-modal-content .field-hint {
@@ -4614,6 +4632,7 @@
            what happened), so on a short phone the modal scrolls rather than
            push Continue off screen. */
         max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - 32px); /* #5159: the visible height on a phone, not the tall one */
         overflow-y: auto;
       }
       #verify-modal-content h2 {

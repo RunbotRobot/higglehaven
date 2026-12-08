@@ -2087,6 +2087,46 @@ most likely to come up again.
   "should the owner see this?" is no, and the burden is on the item. Deciding
   and saying so, with a way back, is the service; asking is the exception.
 
+- **Nobody uses any part of higglehaven before the card-or-ID step, and the
+  server enforces it.** (2026-12-08, #5150; the owner's instruction of
+  2026-09-12 confirmed.) A new account that arrived through its verify-email
+  link was let into the world without the step. The owner: "We intended for
+  credit card verification to be required before accessing the app at all,
+  including shopping. ... If someone wishes, they can use the more stringent
+  government ID verification instead." It is a requirement on the owner as
+  the operator, not a preference, and "AI may be the contact point for users"
+  rests on it. So: sign-in and the step come before anything of the world, on
+  every way in (sign-up, an email link, a reload, a second tab); the server
+  refuses every world route to a session that has not passed it, default deny
+  with a short allow-list, so the gate is never only a screen; and this one
+  gate fails closed: if the provider cannot be reached the person is told so
+  and stays outside ("Verification and anti-abuse checks fail open" does not
+  apply to it). The step's words say "Using higglehaven requires proof that
+  you are 18 or older". The principles: a rule that protects the operator's
+  standing is enforced at the server, tested on every route, and checked by
+  hand on every way in; and a session that reads the code to answer the
+  owner reads all of it (higglehaven1 first told the owner the gate was
+  missing from Shop when only one path skipped it).
+
+- **Charging needs payouts; giving away does not.** (2026-12-08, #5160.)
+  Setting up payouts, the owner asked whether a purchase is blocked when the
+  seller has none (it is, for everyone but an admin) and said such a seller
+  should not be able to list. Offered "prepare but not listed", they saw the
+  flaw: "a seller might upload and prepare a product but think it's available
+  for sale. Then they assume that the app just has a bug or low sale rate and
+  moves on to sell elsewhere." Then, on free products: "It would follow our
+  principle of freedom. Why restrict something unnecessarily? I'm imagining a
+  frustrated seller saying 'Why do I need to set up payouts if I'm never
+  going to get paid?'" So a seller without a complete payout account may add
+  and list free products, and anyone verified can take them; a price above 0,
+  new or changed from free, needs a complete payout account, said on the step
+  that holds the price and refused by the server; nothing is ever saved as
+  priced but not on sale; built-in products with no seller stay as scenery
+  with no Buy. The principles: a state in which a person believes something
+  is on sale when it is not is worse than a step they must take first; and a
+  requirement applies only where the thing it protects is in play, so payout
+  set-up is asked for at the point a seller wants money and not before.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2419,8 +2459,9 @@ this paragraph:
   automatic schedule stays off). The cart is built, was walked again on 2026-12-07 and
   waits only on the owner's words in chat (#4666, #4737: nobody else merges it). A purchase
   under 50 cents (#5135: the plain sentence first, then the tab's design, written on the
-  issue before any code). The card-or-ID step before entry, as the spec says (#5150, an
-  owner report, sign-in path). "Product" never "item" (#5119). Owner reports still open: #5121
+  issue before any code). FIRST: the adult gate enforced by the server (#5150). Then the
+  owner's reports of 2026-12-08: the payout form on a phone (#5159), charging needs payouts
+  (#5160), phone and country fields (#5164). "Product" never "item" (#5119). Owner reports still open: #5121
   (the showroom cap needs its measurement), #5018, #5019.
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says

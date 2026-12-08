@@ -77,7 +77,8 @@ function fleetWranglerVars(testFile) {
 // #4603: wrangler.jsonc switches shipping costs on for the live Worker (the owner's yes); the e2e files mean "off unless a file
 // answers GET /api/shipping-config as on itself" (upload-shipping-costs does), so every file starts with it off, as the unit suite does.
 function shippingWranglerVars() {
-  return ['--var', 'SHIPPING_COSTS_ENABLED:false'];
+  // #5160: payouts are required to charge on the live Worker; the e2e fixtures price products for sellers with no payout account, so every file starts with that off.
+  return ['--var', 'SHIPPING_COSTS_ENABLED:false', '--var', 'PAYOUTS_REQUIRED_TO_CHARGE:false'];
 }
 // A literal IP, not the "localhost" hostname — Node/Chromium's dual-stack
 // DNS resolution can intermittently try ::1 first (Happy Eyeballs), and a

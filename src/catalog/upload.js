@@ -65,6 +65,7 @@ import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCos
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
+import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
 
 // Custom product upload: a builder's own model (photogrammetry scan,
 // etc.) becomes a real catalog_templates row via two independent backend
@@ -140,6 +141,8 @@ function refreshClipRolePicker() {
 }
 const uploadNameInput = document.getElementById('upload-name');
 const uploadPriceInput = document.getElementById('upload-price');
+// #5160: charging needs payouts; the sentence and the way to Payouts sit beside the price field once it holds a price above 0.
+const uploadPayoutsNote = attachPayoutsToChargeNote(uploadPriceInput, uploadPriceInput.closest('label') || uploadPriceInput);
 const uploadDigitalGoodCheckbox = document.getElementById('upload-digital-good-checkbox');
 const uploadDigitalGoodDisclaimerLabel = document.getElementById('upload-digital-good-disclaimer-label');
 const uploadDigitalGoodDisclaimerSelect = document.getElementById('upload-digital-good-disclaimer-select');
@@ -594,6 +597,8 @@ function openUploadModal() {
   closeCatalogPicker();
   uploadNameInput.value = '';
   uploadPriceInput.value = '';
+  forgetPayoutsToChargeAnswer();
+  void uploadPayoutsNote.refresh();
   uploadDigitalGoodCheckbox.checked = false;
   uploadDigitalGoodDisclaimerLabel.hidden = true;
   uploadDigitalGoodDisclaimerSelect.value = ''; // #4732: no pre-chosen answer; the choice is made on this step

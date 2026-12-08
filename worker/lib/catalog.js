@@ -37,6 +37,7 @@ import { assertNotProhibitedContent } from './prohibited-content.js';
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { isValidStockQuantity, stockLimitMessage } from '../stockLimit.js';
 import { checkRateLimit } from './rate-limit.js';
+import { assertSellerCanCharge } from './payouts-to-charge.js';
 import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } from './validation.js';
 import { assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
@@ -1246,7 +1247,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     }
     if (sellerIds.length > 0) await assertReferencesExist(db, 'sellers', 'seller_id', sellerIds, 'sellerId');
     const existingOwnerRows = await db.prepare(`
-      SELECT template_id, seller_id, width_m, depth_m, height_m, metadata_json FROM catalog_templates WHERE template_id IN (${[...ids].map(() => '?').join(', ')})
+      SELECT template_id, seller_id, price_cents, width_m, depth_m, height_m, metadata_json FROM catalog_templates WHERE template_id IN (${[...ids].map(() => '?').join(', ')})
     `).bind(...ids).all();
     // sellerIds (the templates' own requested sellerId values) already went
     // through assertReferencesExist above, so they're live by construction.
@@ -1324,6 +1325,11 @@ export async function handleCatalog(request, db, route, url, models, env) {
       if (!existingSellerIdById.has(template.templateId) && template.sellerId && template.priceCents == null) {
         throw new HttpError('priceCents is required', 400);
       }
+    }
+    // #5160: charging needs payouts on this path too (a seller may batch-create and PUT their own templates); a price left as it was is not a new charge.
+    const existingPriceById = new Map(existingOwnerRows.results.map((row) => [row.template_id, row.price_cents]));
+    for (const template of templates) {
+      if (template.sellerId) await assertSellerCanCharge(db, env, template.sellerId, template.priceCents, existingPriceById.get(template.templateId) ?? null);
     }
     await db.batch(templates.map((template) => db.prepare(`
       INSERT INTO catalog_templates
@@ -1783,6 +1789,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       if (template.priceCents == null) {
         throw new HttpError('priceCents is required', 400);
       }
+      await assertSellerCanCharge(db, env, template.sellerId, template.priceCents); // #5160: charging needs payouts
     }
     // #2218 (owner decision, 2026-10-25): the Duplicate button already
     // disables itself client-side once its own source is
@@ -1900,6 +1907,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // $0, not an omitted field.
     const priceCents = optionalInteger(input.priceCents, 'priceCents');
     if (priceCents == null) throw new HttpError('priceCents is required', 400);
+    await assertSellerCanCharge(db, env, sessionSeller.seller_id, priceCents); // #5160: charging needs payouts
     const stockQuantity = optionalStockQuantity(input.stockQuantity);
     const product = await db.prepare('SELECT * FROM products WHERE product_id = ?').bind(productId).first();
     if (!product) throw new HttpError('productId must reference an existing product', 404, { code: ERROR_CODES.STALE_REFERENCE });
@@ -2045,6 +2053,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       templateId: route[1],
       sellerId: existing.seller_id,
     }, route[1]);
+    if (input.priceCents !== undefined) await assertSellerCanCharge(db, env, existing.seller_id, template.priceCents, existing.price_cents); // #5160
     await assertUploadedModelExists(models, template.modelUrl);
     await assertUploadedModelTiers(models, template);
     // #1742: same lost-update race #468 already fixed for bundles -- two

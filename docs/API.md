@@ -854,7 +854,8 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "higglesRedemptions": [{ "redemptionId": "...", "amountCents": 1000, "...": "..." }],
     "higglesEarningsEvents": [{ "eventId": "...", "amountCents": 50, "createdAt": "..." }],
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
-    "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }]
+    "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
+    "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
 ```
@@ -2738,6 +2739,10 @@ Redeem button surfacing #653's real pause message).
 ### `GET /api/sellers/me/payouts`
 ### `POST /api/sellers/me/payouts`
 
+**#5160:** the `GET` answer also carries `payoutsNeededToCharge` (boolean): true when this seller cannot save a product with a
+price above 0 yet, by the rule `payouts_required_to_charge` enforces on the save routes (the switch is on, the account is not an
+admin's, the payout account is not complete). The price step reads it to say so beside the field; the server stays the authority.
+
 Seller payout/cash-out (#454) — a real-money sale's proceeds
 (`totalCents - commissionCents`) already land in the seller's own Stripe
 Custom-account balance the instant it's charged, via the real-money
@@ -3194,6 +3199,15 @@ otherwise). Success returns `deletedTemplateIds` in request order (every id
 that left the seller's list) and `delistedTemplateIds`, the subset that was
 delisted rather than deleted because shoppers own it (#3279, see the single-item
 `DELETE` below). An id that is already delisted reads as missing (`404`).
+
+### Charging needs payouts (#5160)
+
+Every route that saves a seller's price (`POST /api/catalog`, the batch `POST`/`PUT`, `POST /api/catalog/listings` and
+`PATCH /api/catalog/:templateId`) refuses a `priceCents` above 0, new or changed from the stored price, from a seller whose
+payout account is not `complete`: `403` with `code: "payouts_required_to_charge"` (the client shows `errorCopy.js`'s sentence
+on the price step), and nothing is saved. A price of 0, an unchanged price and an admin are never refused, so a free product
+can be added and taken without payouts. The rule is on unless the Worker variable `PAYOUTS_REQUIRED_TO_CHARGE` is the string
+`false`, which the vitest bindings and `e2e/run-all.mjs` set for the fixtures that price products for unpaid sellers.
 
 ### `POST /api/catalog`
 
