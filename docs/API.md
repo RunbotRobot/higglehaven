@@ -10329,7 +10329,7 @@ once-a-day cron and does nothing unless the Worker variable `AUTO_PAYOUTS_ENABLE
 figure as the button, never more. It is skipped with a log line, paying nothing, when the balance cannot be read, Stripe is not set to
 Manual payouts, or the safe figure is under $100 (`AUTO_PAYOUT_MINIMUM_CENTS`). A payout is one `platform_payout_auto` row in the admin
 log with no admin user (the server did it) and the button's detail; the Stripe idempotency key carries the date, the balance and the amount,
-so a retried run the same Monday pays once. `worker/platform-payouts.test.js` owns the contract.
+so a retried run the same Monday pays once. A Monday that needs a look leaves one more row so a missed week is visible: `platform_payout_auto_skipped` (detail `reason` is `balance_unknown` or `not_manual`) and `platform_payout_auto_failed` (detail `message`); "off", "not a Monday" and "under the minimum" write nothing, and a failed log write never hides the real outcome. `worker/platform-payouts.test.js` owns the contract.
 
 
 ### Self-dealing flags (#2019, sub-issue of #1212)
