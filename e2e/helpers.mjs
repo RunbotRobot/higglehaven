@@ -114,6 +114,9 @@ export async function ensureAdminSession() {
       }),
     });
     const cookie = extractSessionCookie(signedUp.response);
+    // #5150: the server refuses every world route (the admin's world and landlet calls included) until the card step is
+    // cleared; Stripe is never configured here, so confirm-card's simulated fallback grants it, as a real signup's modal does.
+    await adminApi('/auth/confirm-card', cookie, { method: 'POST' });
     const bootstrapped = await adminApi('/auth/admin-bootstrap', cookie, {
       method: 'POST',
       body: JSON.stringify({ secret: ADMIN_BOOTSTRAP_SECRET }),
