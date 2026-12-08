@@ -9,8 +9,15 @@
 // Never guess a tax and never silently charge none:
 //  1. the state answers: use it and store it by normalised address and quarter;
 //  2. no answer in time (one retry): a stored answer for the same address this quarter;
-//  3. else a stored answer for the same ZIP this quarter, only where every stored answer for that ZIP agrees;
+//  3. else the stored answers for the same ZIP this quarter, only where there are at least two (different addresses) and
+//     every one agrees;
 //  4. else `{ unavailable: true }`: the caller tells the buyer the tax cannot be worked out right now.
+// `null` means only "not a Washington address". A Washington address the state cannot place (ResultCode 6, or a ZIP-only
+// answer for an order that has a street) is `{ unplaced: true }`: the buyer is asked to check the address, and it is never
+// read as "no tax" (higglehaven2's second read on #5145). The state's result codes (dor.wa.gov, "WA Sales Tax Rate Lookup
+// URL Interface"): 0 address found; 1 address not found, ZIP+4 located; 2 to 4 address corrected and found; 5 only the
+// 5-digit ZIP located; 6 nothing found; 7 invalid latitude/longitude; 9 internal error. 7, 9 and a reply that is not an
+// answer at all (a maintenance page) are "no answer" and fall to the stored tiers like a timeout.
 // A ZIP-only question (ResultCode 5) is asked only when the order has no street address (a digital good with a
 // billing ZIP); a shipped product always sends its street address. `tier` says which answered, so the caller can count it.
 // Not verified from a session: the state's own terms for this service (dor.wa.gov refuses this environment). One request
@@ -39,15 +46,18 @@ export function addressKey(address) {
   return [squash(address?.line1), squash(address?.city), squash(String(address?.postalCode || '').replace(/\s/g, ''))].join('|');
 }
 
-// "LocationCode=1726 Rate=0.1055 ResultCode=2" -> { locationCode: 1726, rateBps: 1055, resultCode: 2 }, or null when the
-// state could not place the address (ResultCode 9, -1 values) or the text is not an answer.
+// "LocationCode=1726 Rate=0.1055 ResultCode=2" -> { locationCode: 1726, rateBps: 1055, resultCode: 2 };
+// `{ unplaced: true }` when the state looked and found nothing (ResultCode 6); null when there is no usable answer
+// (an internal error, an invalid-coordinates code, or text that is not an answer).
 export function parseStateAnswer(text) {
   const read = (name) => new RegExp(`${name}\\s*=\\s*(-?[0-9.]+)`, 'i').exec(String(text || ''))?.[1];
+  const resultCode = Number(read('ResultCode'));
+  if (!Number.isFinite(resultCode)) return null;
+  if (resultCode === 6) return { unplaced: true };
+  if (resultCode < 0 || resultCode > 5) return null;
   const locationCode = Number(read('LocationCode'));
   const rate = Number(read('Rate'));
-  const resultCode = Number(read('ResultCode'));
-  if (![locationCode, rate, resultCode].every(Number.isFinite)) return null;
-  if (locationCode <= 0 || rate < 0 || rate >= 1 || resultCode < 0 || resultCode > 5) return null;
+  if (![locationCode, rate].every(Number.isFinite) || locationCode <= 0 || rate < 0 || rate >= 1) return null;
   return { locationCode, rateBps: Math.round(rate * 10000), resultCode };
 }
 
@@ -57,15 +67,18 @@ async function askState(address, fetchFn) {
     try {
       const res = await fetchFn(`${STATE_RATE_URL}?${query}`, { signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
       if (!res.ok) continue;
-      return { answered: true, answer: parseStateAnswer(await res.text()) };
+      const answer = parseStateAnswer(await res.text());
+      if (!answer) continue; // an internal error or an unreadable reply is no answer: retry once, then the stored tiers
+      return { answered: true, answer };
     } catch { /* no answer in time: retry once, then the stored tiers */ }
   }
   return { answered: false };
 }
 
 // -> { rateBps, locationCode, quarter, resultCode, tier: 'state'|'stored_address'|'stored_zip' }
-//  | null  (not a Washington address, or the state could not place it)
-//  | { unavailable: true }
+//  | null  (not a Washington address)
+//  | { unplaced: true }  (a Washington address the state looked up and could not place)
+//  | { unavailable: true }  (could not ask, and nothing stored to use)
 export async function lookupWashingtonRate(address, { fetchFn, store, now = new Date() } = {}) {
   if (!isWashingtonAddress(address)) return null;
   const quarter = quarterOf(now);
@@ -76,9 +89,9 @@ export async function lookupWashingtonRate(address, { fetchFn, store, now = new 
 
   const asked = await askState(address, fetchFn);
   if (asked.answered) {
-    if (!asked.answer) return null;
+    if (asked.answer.unplaced) return { unplaced: true };
     // A ZIP-only answer is for an order with no street address; with a street it means the state did not find the street.
-    if (hasStreet && asked.answer.resultCode === 5) return null;
+    if (hasStreet && asked.answer.resultCode === 5) return { unplaced: true };
     const result = { ...asked.answer, quarter, tier: 'state' };
     await store?.put({ key, quarter, zip5: zip, ...asked.answer });
     return result;
@@ -87,7 +100,9 @@ export async function lookupWashingtonRate(address, { fetchFn, store, now = new 
   const same = await store?.getByAddress(key, quarter);
   if (same) return { rateBps: same.rateBps, locationCode: same.locationCode, resultCode: same.resultCode, quarter, tier: 'stored_address' };
   const zipRows = zip ? await store?.getByZip(zip, quarter) : null;
-  if (zipRows?.length && zipRows.every((r) => r.rateBps === zipRows[0].rateBps && r.locationCode === zipRows[0].locationCode)) {
+  // One stored answer cannot show that a ZIP's addresses agree (a ZIP can span jurisdictions with different local rates),
+  // so the ZIP tier needs at least two answers, from different addresses, and every one the same.
+  if (zipRows?.length >= 2 && zipRows.every((r) => r.rateBps === zipRows[0].rateBps && r.locationCode === zipRows[0].locationCode)) {
     return { rateBps: zipRows[0].rateBps, locationCode: zipRows[0].locationCode, resultCode: 5, quarter, tier: 'stored_zip' };
   }
   return { unavailable: true };

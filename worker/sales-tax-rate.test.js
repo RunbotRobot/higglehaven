@@ -24,8 +24,10 @@ describe('parseStateAnswer (#5109)', () => {
     for (const [, , , text, code, bps] of REAL) expect(parseStateAnswer(text)).toMatchObject({ locationCode: code, rateBps: bps });
     expect(parseStateAnswer('LocationCode=1726 Rate=0.1055 ResultCode=5')).toMatchObject({ resultCode: 5 });
   });
-  it('the state failing to place an address is no answer', () => {
+  it('code 6 is the state finding nothing; 9, 7 and an unreadable reply are no answer', () => {
+    expect(parseStateAnswer('LocationCode=-1 Rate=-1 ResultCode=6')).toEqual({ unplaced: true });
     expect(parseStateAnswer('LocationCode=-1 Rate=-1 ResultCode=9')).toBeNull();
+    expect(parseStateAnswer('LocationCode=-1 Rate=-1 ResultCode=7')).toBeNull();
     expect(parseStateAnswer('<html>oops</html>')).toBeNull();
     expect(parseStateAnswer('')).toBeNull();
   });
@@ -47,10 +49,19 @@ describe('lookupWashingtonRate (#5109)', () => {
     expect(out).toBeNull();
     expect(asked).toBe(0);
   });
-  it('is null when the state cannot place a street address, and a ZIP-only answer for one is not used', async () => {
+  it('is unplaced, never null, when the state cannot place a street address; a ZIP-only answer for one is not used', async () => {
     const a = { line1: '1 Nowhere Rd', city: 'Seattle', region: 'WA', postalCode: '98104', country: 'US' };
-    expect(await lookupWashingtonRate(a, { fetchFn: answering('LocationCode=-1 Rate=-1 ResultCode=9'), now: NOW })).toBeNull();
-    expect(await lookupWashingtonRate(a, { fetchFn: answering('LocationCode=1726 Rate=0.1055 ResultCode=5'), now: NOW })).toBeNull();
+    expect(await lookupWashingtonRate(a, { fetchFn: answering('LocationCode=-1 Rate=-1 ResultCode=6'), now: NOW })).toEqual({ unplaced: true });
+    expect(await lookupWashingtonRate(a, { fetchFn: answering('LocationCode=1726 Rate=0.1055 ResultCode=5'), now: NOW })).toEqual({ unplaced: true });
+  });
+  it('an internal error or a maintenance page is no answer: it falls to the stored tiers', async () => {
+    const a = { line1: '600 4th Ave', city: 'Seattle', region: 'WA', postalCode: '98104', country: 'US' };
+    const store = memoryStore();
+    await lookupWashingtonRate(a, { fetchFn: answering(REAL[0][3]), store, now: NOW });
+    for (const body of ['LocationCode=-1 Rate=-1 ResultCode=9', '<html>maintenance</html>']) {
+      expect(await lookupWashingtonRate(a, { fetchFn: answering(body), store, now: NOW })).toMatchObject({ rateBps: 1055, tier: 'stored_address' });
+      expect(await lookupWashingtonRate({ ...a, line1: '9 Other St' }, { fetchFn: answering(body), store: memoryStore(), now: NOW })).toEqual({ unavailable: true });
+    }
   });
   it('uses a ZIP-only answer when the order has no street address', async () => {
     const out = await lookupWashingtonRate({ region: 'WA', postalCode: '98104', country: 'US' },
@@ -74,6 +85,7 @@ describe('lookupWashingtonRate (#5109)', () => {
     const store = memoryStore();
     const seattle = (line1) => ({ line1, city: 'Seattle', region: 'WA', postalCode: '98104', country: 'US' });
     await lookupWashingtonRate(seattle('600 4th Ave'), { fetchFn: answering(REAL[0][3]), store, now: NOW });
+    expect(await lookupWashingtonRate(seattle('1 Unseen St'), { fetchFn: silent, store, now: NOW })).toEqual({ unavailable: true }); // one answer is not agreement
     await lookupWashingtonRate(seattle('700 5th Ave'), { fetchFn: answering(REAL[0][3]), store, now: NOW });
     expect(await lookupWashingtonRate(seattle('1 Unseen St'), { fetchFn: silent, store, now: NOW })).toMatchObject({ rateBps: 1055, tier: 'stored_zip' });
     await lookupWashingtonRate(seattle('800 6th Ave'), { fetchFn: answering('LocationCode=1727 Rate=0.104 ResultCode=2'), store, now: NOW });
