@@ -554,11 +554,39 @@ below) requires the session's account to have both `ageAttestedAt` set and
 cleared this gate gets `403` with
 `{ "error": "...", "verificationRequired": true }` — the extra field lets
 the frontend distinguish this from an ordinary ownership/permission `403`.
-Account-level endpoints stay reachable regardless (`GET
-/api/builders|sellers/me`, `age-attest`, `card-setup-intent`,
-`confirm-card`, logout) since a session needs them to clear the gate in
-the first place. Shopping (browsing, buying, reviewing, sign-posts) needs
-no account at all, so it's unaffected either way.
+Account-level endpoints stay reachable regardless (`age-attest`,
+`card-setup-intent`, `confirm-card`, logout) since a session needs them to
+clear the gate in the first place.
+
+**The adult gate (#5150).** Since 2026-12-08 this is no longer only about
+builder and seller actions: higglehaven is for adults, and nobody uses any
+part of the app, shopping included, before the card-or-ID step. In
+`worker/lib/adult-gate.js`, a request that carries a valid session whose
+account has no age attestation or `trustTier "none"` is refused for **every**
+`/api` route except `/api/auth/*` (its own account: sign up and in, sign out,
+the email, age, card and ID steps and their provider callbacks, password and
+email change, export, delete), `health`, `csp-report` and the three public
+switches `legal-config`, `shipping-config`, `basket-config` (booleans, no
+content). Default deny: a route added later is closed until it is listed
+there on purpose, and `worker/adult-gate.test.js` walks every dispatched
+route with every method as an unverified session. The refusal is one shape,
+`403 { "code": "adult_gate", "verificationRequired": true, "ageAttested":
+bool, "trustTier": "none"|... }`, which the client turns into the
+card-or-ID step. The account is read on every request, so an old open
+session is refused too (no grandfathering) and clearing the step opens the
+world on the same session. **It fails closed:** if the account cannot be
+read the answer is `503 { "code": "adult_gate_unavailable" }` and nothing is
+served. Fleet accounts are `credit_card` from fleet sign-in and are
+unaffected.
+
+*Signed-out reads (what the gate does not cover).* A request with no session
+(or an expired or unknown one) has no account to check, so the gate lets it
+through to the handler, as do server-to-server calls with their own keys
+(Stripe, Didit and Tripo webhooks, the assistant inbox, the Control Room).
+Behind the site-wide preview passphrase, a signed-out visitor can still read
+the public world routes (catalog, landlets, placed instances) and static
+`/models/*` and `/uploads/*`. Closing those is the next leaf of #5150; it
+changes what e2e tests and the signed-out entry screens fetch.
 
 ### `POST /api/auth/didit-verification-session`, `GET /api/auth/didit-verification-status`, `POST /api/auth/didit-webhook`
 

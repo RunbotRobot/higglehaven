@@ -30,8 +30,18 @@ function isEndedSession(response, body) {
   }
 }
 
+// #5150: the server refuses every world route to an account that has not cleared the card-or-ID step
+// (worker/lib/adult-gate.js). The account code turns that one refusal into the step, once.
+let adultGateHandler = null;
+export function setAdultGateHandler(handler) {
+  adultGateHandler = handler;
+}
+
 function apiError(response, body, fallback) {
   const endedSession = isEndedSession(response, body);
+  if (response.status === 403 && body.code === 'adult_gate') {
+    try { adultGateHandler?.(body); } catch (handlerError) { console.warn('Adult-gate handler failed:', handlerError); }
+  }
   const error = new Error(endedSession ? SESSION_ENDED_MESSAGE : playerErrorMessage(body.code, body.error || fallback));
   if (endedSession) {
     error.sessionEnded = true;

@@ -21,6 +21,7 @@ import {
   confirmCard, reportCardRefusal, startDiditVerification, fetchDiditVerificationStatus,
   getTurnstileSitekey,
   setSessionEndedHandler,
+  setAdultGateHandler,
 } from '../api.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { showNotice } from '../ui/noticeModal.js';
@@ -317,6 +318,14 @@ setSessionEndedHandler(() => {
     sessionEndedPromptOpen = false;
     if (user && user.email !== previous.email) resetLocalSessionState();
   });
+});
+
+// #5150: a call refused by the server's adult gate means this account has not cleared the card-or-ID step (an old
+// tab, a session opened before the rule). Show the same step the screens show, once; completing it needs no new sign-in.
+setAdultGateHandler((body) => {
+  if (!currentAuthUser) return;
+  const user = { ...currentAuthUser, ageAttested: body.ageAttested === true, trustTier: body.trustTier ?? 'none' };
+  requireVerification(user).catch(() => {});
 });
 
 export function setCurrentAuthUser(user) {

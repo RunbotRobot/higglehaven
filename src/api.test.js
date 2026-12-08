@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   confirmCard, createInstancesRemote, createVideoGenerationJob, deleteInstancesRemote, deleteLandletLevel, fetchAllAuctions, fetchAllLandlets,
   fetchBundles, fetchCatalog, fetchCreditOrbStanding, fetchCurrentUser, fetchSharedBundles, replaceLandletDraft, submitFeedbackBugReport,
-  markPurchaseShipped, restoreArchivedVersion, setPurchaseTracking, setSessionEndedHandler, shownErrorMessage, uploadModelFile, upsertInstancesRemote,
+  markPurchaseShipped, restoreArchivedVersion, setPurchaseTracking, setAdultGateHandler, setSessionEndedHandler, shownErrorMessage, uploadModelFile, upsertInstancesRemote,
 } from './api.js';
 
 // fetchAllLandlets makes real fetch() calls against /api/... — mock the
@@ -669,6 +669,28 @@ describe('a session that ended while the page was open (#4577)', () => {
     const handler = vi.fn();
     setSessionEndedHandler(handler);
     failWith(401, { error: 'Something else' });
+    await fetchBundles().catch(() => {});
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('the adult gate refusal (#5150)', () => {
+  afterEach(() => setAdultGateHandler(null));
+  it('tells the account code once, carrying what the server says about the account', async () => {
+    const handler = vi.fn();
+    setAdultGateHandler(handler);
+    const body = { error: 'Age attestation and credit-card (or government-ID) verification are required to continue.', code: 'adult_gate', verificationRequired: true, ageAttested: true, trustTier: 'none' };
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 403, url: 'https://higglehaven.test/api/bundles', json: () => Promise.resolve(body) })));
+    const error = await fetchBundles().catch((err) => err);
+    expect(error.status).toBe(403);
+    expect(error.body.verificationRequired).toBe(true);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith(body);
+  });
+  it('ignores any other 403', async () => {
+    const handler = vi.fn();
+    setAdultGateHandler(handler);
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 403, url: 'https://higglehaven.test/api/bundles', json: () => Promise.resolve({ error: 'Nope' }) })));
     await fetchBundles().catch(() => {});
     expect(handler).not.toHaveBeenCalled();
   });

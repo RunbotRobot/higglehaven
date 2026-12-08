@@ -1295,18 +1295,31 @@ describe('Authentication', () => {
     expect(signedUp.response.status).toBe(201);
     const session = (options) => withSession(extractSessionCookie(signedUp.response), options);
 
-    const me = await api('/builders/me', session());
-    const builderId = me.body.builder.builderId;
+    // #5150: an unverified session reaches its own account (/auth/*) and nothing else, not even its builder profile.
+    expect((await api('/auth/me', session())).response.status).toBe(200);
+    const refusedMe = await api('/builders/me', session());
+    expect(refusedMe.response.status).toBe(403);
+    expect(refusedMe.body).toMatchObject({ code: 'adult_gate', verificationRequired: true, ageAttested: true, trustTier: 'none' });
 
-    const blocked = await api(`/builders/${builderId}`, session({
+    const confirmed = await api('/auth/confirm-card', session({ method: 'POST' }));
+    expect(confirmed.response.status).toBe(200);
+
+    const me = await api('/builders/me', session());
+    expect(me.response.status).toBe(200);
+    const builderId = me.body.builder.builderId;
+    // Clearing the step opens everything; the builder-action gate is unchanged, so check it on a second unverified account.
+    const second = await api('/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: `auth-unverified-b-${crypto.randomUUID()}@example.com`, password: 'a fine long password', username: `user-${crypto.randomUUID().slice(0, 8)}`, ageAttested: true,
+      }),
+    });
+    const blocked = await api(`/builders/${builderId}`, withSession(extractSessionCookie(second.response), {
       method: 'PATCH',
       body: JSON.stringify({ label: 'ShouldBeBlocked' }),
     }));
     expect(blocked.response.status).toBe(403);
     expect(blocked.body.verificationRequired).toBe(true);
-
-    const confirmed = await api('/auth/confirm-card', session({ method: 'POST' }));
-    expect(confirmed.response.status).toBe(200);
 
     const allowed = await api(`/builders/${builderId}`, session({
       method: 'PATCH',
