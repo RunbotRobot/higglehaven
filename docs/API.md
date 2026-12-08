@@ -3168,6 +3168,15 @@ that left the seller's list) and `delistedTemplateIds`, the subset that was
 delisted rather than deleted because shoppers own it (#3279, see the single-item
 `DELETE` below). An id that is already delisted reads as missing (`404`).
 
+### Charging needs payouts (#5160)
+
+Every route that saves a seller's price (`POST /api/catalog`, the batch `POST`/`PUT`, `POST /api/catalog/listings` and
+`PATCH /api/catalog/:templateId`) refuses a `priceCents` above 0, new or changed from the stored price, from a seller whose
+payout account is not `complete`: `403` with `code: "payouts_required_to_charge"` (the client shows `errorCopy.js`'s sentence
+on the price step), and nothing is saved. A price of 0, an unchanged price and an admin are never refused, so a free product
+can be added and taken without payouts. The rule is on unless the Worker variable `PAYOUTS_REQUIRED_TO_CHARGE` is the string
+`false`, which the vitest bindings and `e2e/run-all.mjs` set for the fixtures that price products for unpaid sellers.
+
 ### `POST /api/catalog`
 
 **Seller-less products (#4287).** A create with no `sellerId` (a system or placeholder product) needs an **admin session** on a
