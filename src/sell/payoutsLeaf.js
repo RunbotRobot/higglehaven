@@ -16,6 +16,7 @@
 // owed (read from the server, even when it is $0.00), then what is needed to be paid, and the form is behind one
 // button in every state (it used to be the first screen for a seller who had not set up payouts, a request for
 // the last four digits of an SSN before any word about money). The same calls, fields and words as before.
+import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { openLeaf } from '../ui/bud.js';
 import { firstBlankFieldMessage, plainPayoutMessage } from '../payoutFormText.js';
 import {
@@ -112,6 +113,7 @@ function buildForm(account, onSubmitted) {
   add(stepOne, 'ssnLast4', 'SSN (last 4 digits)', 'text', { inputMode: 'numeric' });
   // #2927: Stripe started requiring this once account creation moved to Accounts v2 (#2924).
   add(stepOne, 'phone', 'Phone number', 'tel');
+  attachPhoneFormat(inputs.phone); // #5164
 
   // Step 2: where you live, and where to pay you.
   const stepTwo = el('div', 'payout-step');
@@ -196,7 +198,7 @@ function buildForm(account, onSubmitted) {
           dobMonth: Number(inputs.dobMonth.value),
           dobYear: Number(inputs.dobYear.value),
           ssnLast4: inputs.ssnLast4.value,
-          phone: inputs.phone.value,
+          phone: phoneToSend(inputs.phone.value),
           addressLine1: inputs.addressLine1.value,
           addressCity: inputs.addressCity.value,
           addressState: inputs.addressState.value,

@@ -54,6 +54,7 @@
 // from src/main.js. settings/modal.js's renderSettingsSection just calls
 // renderBuildSettingsSection() rather than reaching into this module's own
 // state directly.
+import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { worldCanvasName } from '../world/canvasName.js';
 import * as THREE from 'three';
 import { signSizeLabel, signLetteringLabel, signColourLabel } from './signStyleChoice.js';
@@ -6481,6 +6482,7 @@ async function renderRedeemHigglesField() {
     const input = document.createElement('input');
     input.type = type;
     if (key === 'addressCountry') input.value = 'US';
+    if (key === 'phone') attachPhoneFormat(input); // #5164
     if (key === 'dobMonth') { input.min = '1'; input.max = '12'; }
     if (key === 'dobDay') { input.min = '1'; input.max = '31'; }
     label.appendChild(input);
@@ -6520,7 +6522,7 @@ async function renderRedeemHigglesField() {
           dobMonth: Number(inputs.dobMonth.value),
           dobYear: Number(inputs.dobYear.value),
           ssnLast4: inputs.ssnLast4.value,
-          phone: inputs.phone.value,
+          phone: phoneToSend(inputs.phone.value),
           addressLine1: inputs.addressLine1.value,
           addressCity: inputs.addressCity.value,
           addressState: inputs.addressState.value,
