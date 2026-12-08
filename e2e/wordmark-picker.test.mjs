@@ -7,7 +7,7 @@
 //   - "Back to the default look" and the close button at the upper right.
 import { launchPage, chooseIdentity, finish } from './helpers.mjs';
 
-const LABEL = 'Wordmark Picker';
+const LABEL = 'WordmarkPicker'; // no space (#4407)
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
 

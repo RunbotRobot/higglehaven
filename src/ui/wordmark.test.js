@@ -22,7 +22,7 @@ const fakeApi = (log) => ({
 });
 
 describe('which lettering a stored choice draws (#3782)', () => {
-  it('draws the default when the shared list offers nothing else, whatever is stored', () => {
+  it('draws the default when the list offers nothing else, whatever is stored', () => {
     expect(resolveWordmark({ styleId: 'script', colourId: 'berry' }, { styles: ['default'], colours: ['default'] })).toEqual({ styleId: DEFAULT_WORDMARK_ID, colourId: DEFAULT_WORDMARK_ID });
   });
   it('draws an id the list offers and the renderer knows', () => {
@@ -102,13 +102,13 @@ describe('loading a face (#3782)', () => {
 });
 
 describe('wordmark picker options (#3783)', () => {
-  it('offers only the default while the shared list holds only the default, so no picker is drawn', async () => {
+  it('offers only the default while the list holds only the default, so no picker is drawn', async () => {
     const { wordmarkOptions, wordmarkChoiceAvailable } = await import('./wordmark.js');
-    const only = { styles: ['default'], colours: ['default'] };
-    expect(wordmarkChoiceAvailable(only)).toBe(false);
-    expect(wordmarkOptions(only).styles).toEqual([{ id: 'default', label: 'Default' }]);
+    const onlyDefault = { styles: ['default'], colours: ['default'] };
+    expect(wordmarkChoiceAvailable(onlyDefault)).toBe(false);
+    expect(wordmarkOptions(onlyDefault).styles).toEqual([{ id: 'default', label: 'Default' }]);
   });
-  it('offers every candidate style and colour pair from the shared list (#3771, 2026-12-08)', async () => {
+  it('offers the whole decided set today: seven lettering styles and six colour pairs after the default (#3771)', async () => {
     const { wordmarkOptions, wordmarkChoiceAvailable } = await import('./wordmark.js');
     expect(wordmarkChoiceAvailable()).toBe(true);
     expect(wordmarkOptions().styles).toHaveLength(8);
