@@ -21,7 +21,7 @@ export default defineConfig(async () => {
           // same "test env gets its own deterministic value" reasoning
           // this config already uses for TEST_MIGRATIONS.
           // #4603: wrangler.jsonc switches shipping costs on for the live Worker; the tests mean "off unless a test sets it", so the suite starts with it off.
-          bindings: { TEST_MIGRATIONS: migrations, ADMIN_BOOTSTRAP_SECRET: 'test-admin-bootstrap-secret', SHIPPING_COSTS_ENABLED: 'false' },
+          bindings: { TEST_MIGRATIONS: migrations, ADMIN_BOOTSTRAP_SECRET: 'test-admin-bootstrap-secret', SHIPPING_COSTS_ENABLED: 'false', PAYOUTS_REQUIRED_TO_CHARGE: 'false' }, // #5160: the many fixtures that price a product for a seller with no payout account; worker/payouts-to-charge.test.js turns the rule on
         },
       }),
     ],
