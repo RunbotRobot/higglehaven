@@ -284,12 +284,19 @@ verifyIdInsteadBtn.addEventListener('click', async () => {
 // null if they logged out instead of clearing it (see verifyLogoutBtn).
 // Already-verified users resolve immediately without ever showing the
 // modal.
+// #5150: one step open at a time. The account window's own close can raise the same step (below) while a caller
+// already has it open, and two callers must share one prompt, not stack two.
+let verificationStepPromise = null;
 export async function requireVerification(user) {
   if (user.ageAttested && user.trustTier !== 'none') return user;
-  openVerifyModal(user);
-  const result = await waitForVerifyResult();
-  closeVerifyModal();
-  return result;
+  if (verificationStepPromise) return verificationStepPromise;
+  verificationStepPromise = (async () => {
+    openVerifyModal(user);
+    const result = await waitForVerifyResult();
+    closeVerifyModal();
+    return result;
+  })();
+  try { return await verificationStepPromise; } finally { verificationStepPromise = null; }
 }
 
 export let currentAuthUser = null;
@@ -525,6 +532,14 @@ function closeAuthModal() {
   authModalEl.classList.remove('visible');
   closeModalA11y(authModalEl);
   if (notifyNullOnAuthModalClose) notifyAuthResult(null);
+  // #5150 (owner report: a new account walked the world before the card-or-ID step): a page opened from an email link
+  // (verify, reset, return from the ID provider) skips Shop's own entry gate so the link's message is not overwritten.
+  // When that message is dismissed, the gate that was skipped is raised here for an account that has not cleared it.
+  // Signing out stays the way out of the step, as everywhere else. Not while a password-reset link for another account is open
+  // in the window: closing it unfinished would raise this account's step and signing out would lose the link.
+  if (accountRecoveryFlowActive && !pendingResetToken && currentAuthUser && !(currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none')) {
+    requireVerification(currentAuthUser).catch(() => {});
+  }
 }
 
 // #2929: a suspended account's own /auth/me response carries a
@@ -555,6 +570,9 @@ async function refreshCurrentUser() {
     adoptAccountFirstHints(currentAuthUser);
     // #4602: a signed-in person's shipping destination, so the world can dim what does not ship to them.
     if (currentAuthUser) loadShippingDestination(fetchShippingDestination, { force: true });
+    // #5150: a refresh that finds the account cleared (verified in another tab, or by a poll nobody was waiting on) ends any
+    // card-or-ID step still open for it, so the step is never left up over an account that has already passed it.
+    if (currentAuthUser?.ageAttested && currentAuthUser.trustTier !== 'none' && pendingVerifyResolvers.length > 0) notifyVerifyResult(currentAuthUser);
   } catch (err) {
     console.warn('Could not refresh current user:', err);
   }
