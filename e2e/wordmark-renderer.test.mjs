@@ -1,6 +1,5 @@
-// #3782 (part of #3771): the renderer that draws a lándlet's name in its chosen lettering. In the real app
-// shared/wordmark-set.js offers only `default` until the owner picks, so the page hook draws as if every
-// candidate were offered. Checks, in a real browser:
+// #3782 (part of #3771): the renderer that draws a lándlet's name in its chosen lettering. The shared
+// list offers every candidate since 2026-12-08 (#3771); the scratch element below draws them directly. Checks, in a real browser:
 //   - the sign in the open menu stays the default look for a stored style the list does not offer;
 //   - a candidate face is fetched only when a name asks for it, once however many names ask, off the frame;
 //   - the name shows at once, in the fallback, then the face takes over under the same family name;
@@ -8,7 +7,7 @@
 //   - the default draws no hooks and fetches nothing.
 import { launchPage, chooseIdentity, finish } from './helpers.mjs';
 
-const LABEL = 'Wordmark Renderer';
+const LABEL = 'WordmarkRenderer'; // no space (#4407)
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
 
@@ -18,8 +17,8 @@ page.on('request', (req) => { if (req.url().includes('/design-directions/wordmar
 await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: true });
 await page.waitForSelector('body[data-bud="on"]', { timeout: 30000 });
 
-// The app's own sign, with a stored style the shared list does not offer: the default look, no face fetched.
-await page.evaluate(() => window.__testShowBudPlace({ name: 'Maple lándlet', builder: 'Ana', wordmarkStyle: 'script', wordmarkColors: 'berry' }));
+// The app's own sign, with a stored style the shared list does not offer (the whole decided set is offered now, #3771, so this one is not in it): the default look, no face fetched.
+await page.evaluate(() => window.__testShowBudPlace({ name: 'Maple lándlet', builder: 'Ana', wordmarkStyle: 'comic-sans', wordmarkColors: 'neon' }));
 const real = await page.evaluate(() => {
   const el = document.querySelector('#account-menu-landlet-info .bud-place-name');
   return { text: el.textContent, hooks: el.getAttributeNames().filter((n) => n.startsWith('data-wordmark')), style: el.getAttribute('style') };
