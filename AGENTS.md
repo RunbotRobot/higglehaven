@@ -1928,7 +1928,11 @@ most likely to come up again.
   legal name typed RUNBOT LLC in capitals as the IRS has it, statement
   descriptor HIGGLEHAVEN, Mercury as the payout bank, payouts on Manual). A public About page at `/about` says who
   runs higglehaven (#5091); it names the company and prints no address. Legal pages, receipts and tax forms name the company,
-  never the owner as a person. The owner never types the federal number to a
+  never the owner as a person. The company holds a
+  Washington reseller permit (active to 2028-12-03), kept on purpose on
+  2026-12-08 for possible wholesale through higglehaven: it is used only for
+  goods the company buys to resell, never for supplies, equipment or anything
+  personal. The owner never types the federal number to a
   session, and no session asks for it.
 
 - **Sales tax is worked out by higglehaven itself, is never part of what
@@ -2045,6 +2049,43 @@ most likely to come up again.
   the most it can lose per person is capped and stated before anything is built;
   and until the fix exists the limit is at least said plainly ("A message that
   limits or refuses an action states the limit").
+
+- **The owner's attention is rationed: their list holds only what only they
+  can do, and the fleet decides the rest.** (2026-12-08.) With a job and
+  courier driving, the owner could not keep up: "we seem to be getting a
+  larger and larger backlog without me being able to complete things." They
+  asked whether the agents could be given a small daily budget to test real
+  purchases themselves; told that Stripe's rules forbid testing in live mode
+  with real cards (and that a card given to one session is given to all), they
+  dropped it: "I'll just have to get to things when I can. Please manage my
+  task list in a way that takes into consideration my limited amount of
+  attention. Increase the amount of initiative that you and/or the sessions
+  take. Delete information from tasks that you don't think are necessary any
+  more." So:
+  - A task goes into the owner's list only for a decision that is really
+    theirs, a yes that moves money or changes access, or a step only a person
+    can take (their identity, their card, their phone). There are no more
+    "try this" tasks; this replaces "one test per task" above. The session
+    that ships a change looks at it on the live site, and that look is the
+    check.
+  - Before setting `waitingOn: "owner"`, ask whether a default with a way
+    back would do. If the standing decisions, docs/SPEC.md or the brand point
+    to one option, take it, build it, and say on the card what was chosen and
+    how to undo it. If higglehaven1 was going to offer the owner a default
+    ("if I say nothing, the team builds A"), the default is simply built.
+    What still goes to the owner: a switch that charges or pays real money,
+    access and credentials, legal and identity steps, deleting live data, and
+    a real fork in product direction.
+  - higglehaven1 keeps tasks short, removes what has gone stale, and moves
+    answered notes to the bottom. It still never completes or deletes a task
+    the owner wrote.
+  - Payments are tested in Stripe's test mode, never with a real card on the
+    live site. One real purchase by the owner proves the live keys; nothing
+    else about money waits on a live test by them.
+  The principle: every item put in front of a person who has little time
+  costs them more than the item is usually worth, so the default answer to
+  "should the owner see this?" is no, and the burden is on the item. Deciding
+  and saying so, with a way back, is the service; asking is the exception.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2367,7 +2408,9 @@ this paragraph:
   their own phone** (the bloom, the height gesture). A layout fix for an edge size, a
   wording, a default, a sibling surface that lacks what its sibling has: decide it from
   the standing decisions and say which one. higglehaven1 turned back two cards last
-  weekend that the decisions already covered (#4866, #4891).
+  weekend that the decisions already covered (#4866, #4891). Since 2026-12-08 the owner's
+  list takes no "try this" tasks at all ("The owner's attention is rationed"): a variant
+  goes to them only when the choice is one they would notice and mind; otherwise pick.
 - **In hand.** Payments (#5126: one price with a bank discount, the 3% in three shares;
   the research leaf comes first, and anything it forces goes to the owner). Sales tax
   (#1402, leaves #5109 to #5117 behind a switch that is off; the rate comes from the
@@ -2376,7 +2419,8 @@ this paragraph:
   automatic schedule stays off). The cart is built, was walked again on 2026-12-07 and
   waits only on the owner's words in chat (#4666, #4737: nobody else merges it). A purchase
   under 50 cents (#5135: the plain sentence first, then the tab's design, written on the
-  issue before any code). "Product" never "item" (#5119). Owner reports still open: #5121
+  issue before any code). The card-or-ID step before entry, as the spec says (#5150, an
+  owner report, sign-in path). "Product" never "item" (#5119). Owner reports still open: #5121
   (the showroom cap needs its measurement), #5018, #5019.
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says

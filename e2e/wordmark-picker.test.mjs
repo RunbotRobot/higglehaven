@@ -7,7 +7,7 @@
 //   - "Back to the default look" and the close button at the upper right.
 import { launchPage, chooseIdentity, finish } from './helpers.mjs';
 
-const LABEL = 'Wordmark Picker';
+const LABEL = 'WordmarkPicker'; // no space (#4407)
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
 
@@ -60,12 +60,22 @@ view = await page.evaluate(() => ({
 check(view.colour === null && view.style === 'script', `a refusal restores the previous choice (${JSON.stringify(view)})`);
 check(view.text === 'That colour is not on offer here.' && view.select !== 'none', `the reason stays and is selectable (${JSON.stringify(view)})`);
 
-// Back to the default look.
+// The lettering samples wear the colour chosen now, not the one the picker opened with.
 await page.evaluate(() => { window.__refuse = null; });
+await page.click('#wordmark-colours .wordmark-option[data-id="berry"]');
+await page.evaluate(() => window.__release());
+await page.waitForFunction(() => document.querySelector('#wordmark-colours .wordmark-option[data-id="berry"]').getAttribute('aria-checked') === 'true');
+const sampleColours = () => page.evaluate(() => [...document.querySelectorAll('#wordmark-styles .bud-place-name')].map((el) => el.dataset.wordmarkColour ?? null));
+let samples = await sampleColours();
+check(samples.length === 8 && samples.slice(1).every((c) => c === 'berry'), `after a colour is chosen every lettering sample wears it (${JSON.stringify(samples)})`);
+
+// Back to the default look.
 await page.click('#wordmark-default-btn');
 await page.evaluate(() => window.__release());
 await page.waitForFunction(() => !document.querySelector('#wordmark-preview .bud-place-name').dataset.wordmark);
 check(await page.evaluate(() => window.__saves.at(-1).styleId === 'default' && window.__saves.at(-1).colourId === 'default'), 'the default button saves the default look');
+samples = await sampleColours();
+check(samples.every((c) => c === null), `and back at the default look no sample keeps a colour (${JSON.stringify(samples)})`);
 
 // Keyboard: the lettering row is one tab stop and the arrow keys move along it without saving anything.
 await page.focus('#wordmark-styles .wordmark-option[tabindex="0"]');

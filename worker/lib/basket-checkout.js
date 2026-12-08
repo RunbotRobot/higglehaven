@@ -18,7 +18,7 @@ import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
-  resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
+  resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow,
 } from './purchase-creation.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
@@ -97,7 +97,7 @@ export async function handleBasketCheckout(request, env) {
   }));
   const shares = basketShippingShares(shareInputs);
   looked.forEach(({ basketLine, instance, template, landlet }, i) => {
-    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) });
+    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) }, commissionRatesFor(env));
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,

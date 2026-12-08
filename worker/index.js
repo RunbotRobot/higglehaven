@@ -149,7 +149,7 @@ import {
 } from './lib/reputation.js';
 import { handleCounterfeitRefundBuyers } from './lib/counterfeit-refunds.js';
 import { handleSuspendedSellerRefunds, handleSuspendedSellerRefundList } from './lib/suspended-seller-refunds.js';
-import { handlePlatformPayouts } from './lib/platform-payouts.js'; // #5098
+import { handlePlatformPayouts, runAutomaticPayout } from './lib/platform-payouts.js'; // #5098
 // #2619 (leaf of #2536): seller-payout claim/resume, builder
 // higgles-redemption, W-9/W-8BEN tax-ID collection, and 1099
 // tax-reporting/e-filing handlers, extracted into
@@ -656,6 +656,10 @@ export default {
       // by hand", and the check reads a few thousand schema rows.
       ctx.waitUntil(checkSchemaDrift(env, { expected: schemaSnapshot, sendEmail }).catch((error) => {
         console.error('checkSchemaDrift failed', error);
+      }));
+      // #5098 slice 4: the weekly payout to the company bank. A no-op unless AUTO_PAYOUTS_ENABLED is "true" (the owner's switch, off).
+      ctx.waitUntil(runAutomaticPayout(env).catch((error) => {
+        console.error('runAutomaticPayout failed', error);
       }));
     }
   },
@@ -4161,6 +4165,20 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     filingReference: row.filing_reference,
   }));
 
+  // #5135: what the person owes on a tab for purchases too small for a card, keyed on the account so it is read with or without a builder profile.
+  const purchaseTabs = (await db.prepare(`
+    SELECT tab_id, state, amount_cents, first_line_at, settled_at, written_off_at, created_at
+    FROM purchase_tabs WHERE user_id = ? ORDER BY created_at DESC
+  `).bind(userId).all()).results.map((row) => ({
+    tabId: row.tab_id,
+    state: row.state,
+    amountCents: row.amount_cents,
+    firstLineAt: row.first_line_at,
+    settledAt: row.settled_at,
+    writtenOffAt: row.written_off_at,
+    createdAt: row.created_at,
+  }));
+
   // #4142: a seller's own listings (what they put up for sale). The joins on
   // catalog_templates further down describe what a person OWNS; this is what
   // they SELL. No embedding, moderation flag or test-model marker.
@@ -4202,6 +4220,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       creditOrbsCollected: [],
       listings,
       tax1099Forms: tax1099FormsExport,
+      purchaseTabs,
     };
   }
   const builderId = builderRow.builder_id;
@@ -4338,6 +4357,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     })),
     listings,
     tax1099Forms: tax1099FormsExport,
+    purchaseTabs,
   };
 }
 

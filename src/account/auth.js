@@ -284,12 +284,19 @@ verifyIdInsteadBtn.addEventListener('click', async () => {
 // null if they logged out instead of clearing it (see verifyLogoutBtn).
 // Already-verified users resolve immediately without ever showing the
 // modal.
+// #5150: one step open at a time. The account window's own close can raise the same step (below) while a caller
+// already has it open, and two callers must share one prompt, not stack two.
+let verificationStepPromise = null;
 export async function requireVerification(user) {
   if (user.ageAttested && user.trustTier !== 'none') return user;
-  openVerifyModal(user);
-  const result = await waitForVerifyResult();
-  closeVerifyModal();
-  return result;
+  if (verificationStepPromise) return verificationStepPromise;
+  verificationStepPromise = (async () => {
+    openVerifyModal(user);
+    const result = await waitForVerifyResult();
+    closeVerifyModal();
+    return result;
+  })();
+  try { return await verificationStepPromise; } finally { verificationStepPromise = null; }
 }
 
 export let currentAuthUser = null;
@@ -351,6 +358,7 @@ const authAccountSuspensionEl = document.getElementById('auth-account-suspension
 const authAccountVerifiedEl = document.getElementById('auth-account-verified');
 const authAccountTrustTierEl = document.getElementById('auth-account-trust-tier');
 const authVerifyIdBtn = document.getElementById('auth-verify-id-btn');
+const authVerifyCardBtn = document.getElementById('auth-verify-card-btn'); // #5150
 const authResendVerifyBtn = document.getElementById('auth-resend-verify-btn');
 const authLogoutBtn = document.getElementById('auth-logout-btn');
 
@@ -472,10 +480,11 @@ function refreshAccountAuthUI() {
     // verification via Didit is the higher trust tier, above the
     // credit-card tier — only offer the button while there's still
     // somewhere to go (not yet id_verified).
-    const trustTierLabels = { none: 'Not ID-verified', credit_card: 'Credit-card verified', id_verified: '✓ ID-verified' };
+    const trustTierLabels = { none: 'Not verified yet', credit_card: 'Credit-card verified', id_verified: '✓ ID-verified' };
     authAccountTrustTierEl.textContent = trustTierLabels[currentAuthUser.trustTier] || '';
     authAccountTrustTierEl.classList.toggle('verified', currentAuthUser.trustTier === 'id_verified');
     authVerifyIdBtn.hidden = currentAuthUser.trustTier === 'id_verified';
+    authVerifyCardBtn.hidden = currentAuthUser.trustTier !== 'none'; // #5150: the card step has a place to be done from
     // #1067: pollDiditVerificationStatus's own 5-minute-timeout copy
     // promises this "will pick up automatically next time you open your
     // account" — nothing here actually did that until now. Reconciles a
@@ -523,6 +532,14 @@ function closeAuthModal() {
   authModalEl.classList.remove('visible');
   closeModalA11y(authModalEl);
   if (notifyNullOnAuthModalClose) notifyAuthResult(null);
+  // #5150 (owner report: a new account walked the world before the card-or-ID step): a page opened from an email link
+  // (verify, reset, return from the ID provider) skips Shop's own entry gate so the link's message is not overwritten.
+  // When that message is dismissed, the gate that was skipped is raised here for an account that has not cleared it.
+  // Signing out stays the way out of the step, as everywhere else. Not while a password-reset link for another account is open
+  // in the window: closing it unfinished would raise this account's step and signing out would lose the link.
+  if (accountRecoveryFlowActive && !pendingResetToken && currentAuthUser && !(currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none')) {
+    requireVerification(currentAuthUser).catch(() => {});
+  }
 }
 
 // #2929: a suspended account's own /auth/me response carries a
@@ -553,6 +570,9 @@ async function refreshCurrentUser() {
     adoptAccountFirstHints(currentAuthUser);
     // #4602: a signed-in person's shipping destination, so the world can dim what does not ship to them.
     if (currentAuthUser) loadShippingDestination(fetchShippingDestination, { force: true });
+    // #5150: a refresh that finds the account cleared (verified in another tab, or by a poll nobody was waiting on) ends any
+    // card-or-ID step still open for it, so the step is never left up over an account that has already passed it.
+    if (currentAuthUser?.ageAttested && currentAuthUser.trustTier !== 'none' && pendingVerifyResolvers.length > 0) notifyVerifyResult(currentAuthUser);
   } catch (err) {
     console.warn('Could not refresh current user:', err);
   }
@@ -832,6 +852,22 @@ async function pollDiditVerificationStatus(setStatusFn = setAuthStatus, onApprov
   };
   await tick();
 }
+
+// #5150 leaf 3: the same card-or-ID step Build, Sell and Buy open, reachable from the account itself. It is not closable
+// (requireVerification's modal), so signing out stays the way out, as it is everywhere else.
+authVerifyCardBtn.addEventListener('click', async () => {
+  setAuthStatus('');
+  authVerifyCardBtn.disabled = true;
+  try {
+    // The step draws under the account window, so the account window gives way to it (and is back to read afterwards).
+    closeAuthModal();
+    if (currentAuthUser) await requireVerification(currentAuthUser);
+  } finally {
+    if (currentAuthUser) openAuthModal();
+    authVerifyCardBtn.disabled = false;
+    refreshAccountAuthUI();
+  }
+});
 
 authVerifyIdBtn.addEventListener('click', async () => {
   setAuthStatus('');

@@ -826,7 +826,8 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "higglesRedemptions": [{ "redemptionId": "...", "amountCents": 1000, "...": "..." }],
     "higglesEarningsEvents": [{ "eventId": "...", "amountCents": 50, "createdAt": "..." }],
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
-    "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }]
+    "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
+    "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
 ```
@@ -10279,12 +10280,21 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
   `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
+### The 3% commission in three shares, behind `PAYMENT_CHOICE_ENABLED` (#5139, leaf 1 of #5126)
+
+`worker/lib/purchase-creation.js` prices every order, quote, card charge and cart line through `computePurchaseAmounts(..., commission)`,
+and every caller passes `commissionRatesFor(env)`. While `PAYMENT_CHOICE_ENABLED` is anything but the string `"true"` (the default),
+the rates are the live ones: commission 2%, half to the builder. With it on, the commission is 3%: 1% to the builder (still paid as
+higgles), 1% to higglehaven and 1% for the bank that moves the money, so `builderShareCents` is a third of `commissionCents`,
+`platformShareCents` is the other two thirds (of which 1% of the sale pays the bank) and the seller keeps 97%. The refund of 99% does not
+change: it is 1 minus the builder's 1%. The switch is the owner's yes; nothing sets it.
+
+
 ### Pay out to the company bank (#5098)
 
 The platform's earnings reach the company bank only by the owner's own tap. The amount is never typed: it is the safe figure of
 `worker/lib/payout-safe-amount.js` (Stripe's available USD balance, minus every higgle still owed to a builder, minus a cushion
-of the larger of $50 and the last 30 days of commission). Nothing runs on a schedule yet; the automatic sweep is a later slice,
-behind its own off switch (`AUTO_PAYOUTS_ENABLED`).
+of the larger of $50 and the last 30 days of commission). The automatic weekly sweep is built and OFF (below).
 
 ```
 GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
@@ -10299,6 +10309,14 @@ POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arriv
   carries an idempotency key made from the balance and the amount, so a double tap pays once.
 - One `platform_payout` row per payout in the admin action log, with the amount, the balance, what was owed, the cushion and the
   bank's last four.
+
+**Automatic weekly payout (#5098 slice 4, switched off).** `runAutomaticPayout` (worker/lib/platform-payouts.js) runs from `scheduled()`'s
+once-a-day cron and does nothing unless the Worker variable `AUTO_PAYOUTS_ENABLED` is exactly `"true"`. Only the owner switches that on
+("Switching on a path that charges or pays real money is the owner's tap"). When on, it acts on Mondays (UTC) only and pays the same safe
+figure as the button, never more. It is skipped with a log line, paying nothing, when the balance cannot be read, Stripe is not set to
+Manual payouts, or the safe figure is under $100 (`AUTO_PAYOUT_MINIMUM_CENTS`). A payout is one `platform_payout_auto` row in the admin
+log with no admin user (the server did it) and the button's detail; the Stripe idempotency key carries the date, the balance and the amount,
+so a retried run the same Monday pays once. `worker/platform-payouts.test.js` owns the contract.
 
 
 ### Self-dealing flags (#2019, sub-issue of #1212)

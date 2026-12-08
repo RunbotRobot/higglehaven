@@ -70,6 +70,22 @@ const D1_MAX_BOUND_PARAMETERS = 100;
 const PURCHASE_COMMISSION_RATE = 0.02; // "2% standard for seller-listed products"
 const PURCHASE_BUILDER_SPLIT = 0.5; // "Universal 50/50 split"
 const PURCHASE_BUILDER_FLOOR_RATE = 0.005; // "0.5% floor protecting builders"
+
+// #5139 (leaf 1 of #5126): the commission is 3% in three equal shares, 1% to the builder (still paid as higgles), 1% to higglehaven and
+// 1% for the bank that moves the money; the seller keeps 97%. It is built behind PAYMENT_CHOICE_ENABLED, off unless the variable is the
+// string "true", and the owner's yes switches it on ("Switching on a path that charges or pays real money is the owner's tap"), so until
+// then 2% and the 50/50 split above are what is live. The builder's part of the commission is a third, so `platformShareCents` (what
+// higglehaven keeps of the commission) is 2%, of which 1% pays the bank. The refund haircut stays 99%: it is 1 minus the builder's 1%
+// (purchase-lifecycle.js). Every place that prices an order reads these through commissionRatesFor(env), so a quote, a charge and a
+// cart line cannot disagree about which rate is in force.
+export function paymentChoiceEnabled(env) {
+  return env?.PAYMENT_CHOICE_ENABLED === 'true';
+}
+export const LIVE_COMMISSION = Object.freeze({ commissionRate: PURCHASE_COMMISSION_RATE, builderSplit: PURCHASE_BUILDER_SPLIT });
+export const THREE_SHARE_COMMISSION = Object.freeze({ commissionRate: 0.03, builderSplit: 1 / 3 });
+export function commissionRatesFor(env) {
+  return paymentChoiceEnabled(env) ? THREE_SHARE_COMMISSION : LIVE_COMMISSION;
+}
 // quantity had no upper bound at all until this was added — a single
 // call with an absurd quantity could mint an arbitrary amount of a
 // builder's higgles_balance_cents and higgles_earnings_events credit in
@@ -282,7 +298,7 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
   if (priceForMe && paysWithCard && shippingCostsEnabled(env) && requiresShippingAddress(template)) {
     const where = await startingAddressPriceFieldsFor(db, user.user_id, shippingCountriesOf(template));
     if (where && shipsToCountryOf(template, where.country)) {
-      const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode });
+      const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode }, commissionRatesFor(env));
       if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.chargeCents };
     }
   }
@@ -381,7 +397,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
     ? { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }
     : null;
   return writePurchaseRow(
-    env, instance, template, landlet, computePurchaseAmounts(template, input, buyerBuilder.label, simulatedShipping),
+    env, instance, template, landlet, computePurchaseAmounts(template, input, buyerBuilder.label, simulatedShipping, commissionRatesFor(env)),
     // #888: unlike the real-money checkout->finalize path, there's no time
     // gap here between reading template and writing the purchase — template
     // is already fresh in this same request, so deriving isAvatarCategory
@@ -429,7 +445,7 @@ export function handleShippingConfig(env) {
   return json({ costsEnabled: shippingCostsEnabled(env) });
 }
 
-export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null) {
+export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null, commission = LIVE_COMMISSION) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing
   // an absurd totalCents (and the higgles-balance/land-cap credit that
@@ -462,9 +478,9 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // (simulated) path and the real-money path below, which shares this
   // function.
   if (totalCents > MAX_MONEY_CENTS) throw new HttpError(`total price must be ${MAX_MONEY_CENTS} cents or fewer`, 400);
-  const commissionCents = Math.round(totalCents * PURCHASE_COMMISSION_RATE);
+  const commissionCents = Math.round(totalCents * commission.commissionRate);
   const builderShareCents = Math.max(
-    Math.round(commissionCents * PURCHASE_BUILDER_SPLIT),
+    Math.round(commissionCents * commission.builderSplit),
     Math.round(totalCents * PURCHASE_BUILDER_FLOOR_RATE),
   );
   // The floor exists to protect the BUILDER, not to guarantee higglehaven's
@@ -529,7 +545,7 @@ export function assertAboveCardMinimum(chargeCents) {
 
 async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null) {
   // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
-  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode });
+  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env));
   assertAboveCardMinimum(amounts.chargeCents);
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so

@@ -82,11 +82,12 @@
 
   async function payOut() {
     if (busy) return;
+    busy = true; // from the first line, so a fast double click opens one dialog, not two (second read of #5106)
     resultLine.hidden = true;
     showError('');
     // Read the figure again so the amount confirmed is the one Stripe has now, not one from when the panel opened.
     const fresh = await load();
-    if (!fresh || !fresh.known || !(fresh.safeCents > 0)) return;
+    if (!fresh || !fresh.known || !(fresh.safeCents > 0)) { busy = false; render(); return; }
     const confirmed = await window.adminConfirm({
       title: 'Pay out to the company bank',
       message: 'Pay out ' + dollars(fresh.safeCents) + ' to the bank account ending ' + (fresh.bankLast4 || 'unknown')
@@ -95,8 +96,7 @@
         + (fresh.scheduleIsManual ? '' : ' Stripe is not set to Manual payouts, so this can race its own schedule.'),
       confirmLabel: 'Pay out ' + dollars(fresh.safeCents),
     });
-    if (!confirmed) return;
-    busy = true;
+    if (!confirmed) { busy = false; render(); return; }
     payBtn.disabled = true;
     let refusal = '';
     try {
