@@ -48,6 +48,10 @@ const stillOnStepOne = await leaf.locator('label', { hasText: 'First name' }).lo
 console.log('Next on a blank step says what is missing and stays (should be true, true):', /^First name is required\.$/.test(blankMessage.trim()), stillOnStepOne);
 const fills = [['First name', 'Test'], ['Last name', 'Person'], ['Month', '5'], ['Day', '17'], ['Year', '1990'], ['SSN (last 4 digits)', '1234'], ['Phone number', '2025550100']];
 for (const [label, value] of fills) await leaf.locator('label', { hasText: label }).locator('input').first().fill(value);
+// #5164: a ten-digit phone number is shown as (xxx) xxx-xxxx once the field is left (the field is left).
+await leaf.locator('label', { hasText: 'Phone number' }).locator('input').first().blur();
+const phoneShown = await leaf.locator('label', { hasText: 'Phone number' }).locator('input').first().inputValue();
+console.log('the phone number shows as (xxx) xxx-xxxx after leaving the field (should be true):', phoneShown === '(202) 555-0100', phoneShown);
 await leaf.locator('button', { hasText: 'Next' }).click();
 const back = await inView('Back');
 const submit = await inView('Set up payout account');
@@ -56,5 +60,5 @@ await leaf.locator('button', { hasText: 'Back' }).click();
 const firstName = await leaf.locator('label', { hasText: 'First name' }).locator('input').isVisible();
 console.log('Back returns to About you (should be true):', firstName);
 
-const pass = /^First name is required\.$/.test(blankMessage.trim()) && stillOnStepOne && firstScreenOk && next && back && submit && firstName && errors.length === 0;
+const pass = phoneShown === '(202) 555-0100' && /^First name is required\.$/.test(blankMessage.trim()) && stillOnStepOne && firstScreenOk && next && back && submit && firstName && errors.length === 0;
 await finish(browser, { pass, label: '#3704: the Payouts leaf opens from the Sell bud and its two steps fit the phone screen', errors });

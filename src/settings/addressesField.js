@@ -3,6 +3,7 @@
 // default, Remove (confirmed in its own modal), and one form to add or edit. The server decides every rule (which field
 // is wrong, the cap, which countries need a region); the client only shows what it says. Required fields start empty
 // with one helper line, and a refusal names the field, stays until dismissed and can be selected.
+import { attachPhoneFormat } from '../ui/phoneField.js';
 import { fetchAddresses, addAddress, editAddress, removeAddress, makeAddressDefault } from '../api.js';
 import { notifySavedAddressesChanged } from '../shop/addressChange.js'; // #4958: an open product card prices for the address Buy starts on
 import { confirmDestructive } from '../ui/confirmModal.js';
@@ -171,9 +172,9 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
     inputs.country = select;
     const phoneLabel = el('label', '', 'Phone for the carrier (optional)');
     const phone = el('input');
-    phone.type = 'tel';
     phone.maxLength = 20;
     phone.value = existing?.phone ?? '';
+    attachPhoneFormat(phone); // #5164
     phoneLabel.appendChild(phone);
     form.appendChild(phoneLabel);
     inputs.phone = phone;
