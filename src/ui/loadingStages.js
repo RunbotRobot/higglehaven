@@ -32,6 +32,20 @@ let tipsStarted = false;
 
 export function loadingFailed() { return failed; }
 
+// #5180 (found walking #5150): when the server's adult gate refused the world's own reads, the card-or-ID step is the one
+// message a person should get. The opening screen stays as the plain brand backdrop: no status words, no tip, no "check your
+// connection" (a refusal is not a network failure), and it does not go on to name later stages. The page loads the world again
+// once the step is cleared (src/account/auth.js).
+let quiet = false;
+export function quietLoadingScreen(doc = typeof document === 'undefined' ? null : document) {
+  quiet = true;
+  stopLoadingTips();
+  const label = doc && doc.getElementById('loading-stage');
+  if (label) label.textContent = '';
+  const tip = doc && doc.getElementById('loading-tip');
+  if (tip) tip.hidden = true;
+}
+
 function currentProgress() {
   let best = 0;
   for (const stage of LOADING_STAGES) if (reached.has(stage.id)) best = Math.max(best, stage.progress);
@@ -43,7 +57,7 @@ function paint(doc) {
   if (!screen) return;
   screen.style.setProperty('--loading-progress', String(currentProgress()));
   const label = doc.getElementById('loading-stage');
-  if (!label) return;
+  if (!label || quiet) return;
   // The words name what is being waited on after the furthest stage reached.
   const last = [...LOADING_STAGES].reverse().find((stage) => reached.has(stage.id));
   label.textContent = last.waitingOn;
@@ -127,6 +141,7 @@ export function resetLoadingStagesForTest() {
   reached.clear();
   reached.add('painted');
   failed = false;
+  quiet = false;
   tipTimer = null;
   tipsStarted = false;
 }

@@ -5,6 +5,7 @@ import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, extractSessionCookie, signupBuilder, withSession } from './test-helpers.js';
 import { ALLOWED_ROUTE_PREFIXES, adultGate } from './lib/adult-gate.js';
+import { ADULT_GATE_MESSAGE } from '../src/errorCopy.js';
 
 const sources = import.meta.glob('./index.js', { query: '?raw', import: 'default', eager: true });
 
@@ -53,6 +54,12 @@ describe('the walk: every route, as an unverified session (#5150)', () => {
       }));
     }
   }, 120000);
+
+  it('says the sentence the client recognises, so the step is the only message (#5180)', async () => {
+    const account = await unverifiedAccount();
+    const result = await api('/catalog', account.session());
+    expect(result.body.error).toBe(ADULT_GATE_MESSAGE);
+  });
 
   it('refuses a route nobody dispatches too: default deny, not a list of the closed ones', async () => {
     const account = await unverifiedAccount();
