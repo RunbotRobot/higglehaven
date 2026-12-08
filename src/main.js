@@ -891,7 +891,7 @@ saveBundleBtn.addEventListener('click', async () => {
         // The bundle itself already saved successfully above — that's the
         // primary, already-expected action, so a grouping failure doesn't
         // roll it back or block the success message, only appends to it.
-        console.error('Bundle saved, but could not group its items:', groupErr);
+        console.error('Bundle saved, but could not group its products:', groupErr);
         statusMessage += ' (couldn\'t bundle the products in place)';
       }
     }
