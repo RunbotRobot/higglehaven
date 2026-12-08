@@ -17,6 +17,7 @@
 // button in every state (it used to be the first screen for a seller who had not set up payouts, a request for
 // the last four digits of an SSN before any word about money). The same calls, fields and words as before.
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
+import { attachCountryPicker, getCountryCode } from '../ui/countryField.js';
 import { openLeaf } from '../ui/bud.js';
 import { firstBlankFieldMessage, plainPayoutMessage } from '../payoutFormText.js';
 import {
@@ -131,7 +132,8 @@ function buildForm(account, onSubmitted) {
   placeAdd('addressState', 'State');
   placeAdd('addressPostalCode', 'ZIP code');
   stepTwo.append(place);
-  add(stepTwo, 'addressCountry', 'Country (2-letter code)', 'text', { value: 'US' });
+  add(stepTwo, 'addressCountry', 'Country', 'text');
+  attachCountryPicker(inputs.addressCountry, { value: 'US' }); // #5164: names, typing jumps to a match; the code is what is sent
   stepTwo.append(el('h3', 'payout-step-title', 'Your bank'));
   stepTwo.append(el('p', 'payout-why', 'Where your payouts are sent.'));
   add(stepTwo, 'routingNumber', 'Bank routing number', 'text', { inputMode: 'numeric' });
@@ -187,6 +189,7 @@ function buildForm(account, onSubmitted) {
     formStatus.classList.remove('error');
     const blank = firstBlankFieldMessage(STEP_TWO_FIELDS, valuesOf(inputs));
     if (blank) { showFormError(blank); return; }
+    if (!getCountryCode(inputs.addressCountry)) { showFormError('Choose a country from the list.'); return; }
     submitBtn.disabled = true;
     backBtn.disabled = true;
     try {
@@ -203,7 +206,7 @@ function buildForm(account, onSubmitted) {
           addressCity: inputs.addressCity.value,
           addressState: inputs.addressState.value,
           addressPostalCode: inputs.addressPostalCode.value,
-          addressCountry: inputs.addressCountry.value,
+          addressCountry: getCountryCode(inputs.addressCountry),
         },
         externalAccount: {
           routingNumber: inputs.routingNumber.value,
