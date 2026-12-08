@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CARD_DOCK_MAX_SHARE, CARD_GAP_PX, CARD_MARGIN_PX, CARD_MAX_ANCHOR_RADIUS_PX, CARD_MIN_ANCHOR_RADIUS_PX, CARD_TOP_CLEAR_PX,
-  clampAnchorRadius, placeProductCard, productCardState, sellerLine,
+  clampAnchorRadius, isSceneryProduct, placeProductCard, productCardState, sellerLine,
 } from './productCardLayout.js';
 
 const PHONE = { width: 390, height: 844 };
@@ -393,5 +393,24 @@ describe('a product that does not ship to the shopper (#4602)', () => {
   });
   it('leaves an ordinary product alone', () => {
     expect(productCardState({ template: { priceCents: 500, stockQuantity: null }, inRange: true }).canBuy).toBe(true);
+  });
+});
+
+describe('productCardState, scenery: a built-in product with no seller (#5160)', () => {
+  const builtIn = { priceCents: 500, sellerId: null, stockQuantity: null };
+
+  it('offers no Buy, no basket, no refund text and no refusal, only what it is', () => {
+    const state = productCardState({ template: builtIn, inRange: true, basketEnabled: true });
+    expect(state).toEqual({ canBuy: false, canReview: false, canReturnPolicy: false, stateText: 'Part of the scenery.' });
+    expect(productCardState({ template: builtIn, inRange: false }).stateText).toBe('Part of the scenery.');
+  });
+
+  it('is only a template whose sellerId is null: a seller, a missing key and a testing model are not scenery', () => {
+    expect(isSceneryProduct(builtIn)).toBe(true);
+    expect(isSceneryProduct({ priceCents: 500, sellerId: 'seller_1' })).toBe(false);
+    expect(isSceneryProduct({ priceCents: 500 })).toBe(false);
+    expect(isSceneryProduct({ priceCents: 500, sellerId: null, isTestModel: true })).toBe(false);
+    expect(isSceneryProduct(null)).toBe(false);
+    expect(productCardState({ template: { priceCents: 500, sellerId: 'seller_1' }, inRange: true }).canBuy).toBe(true);
   });
 });
