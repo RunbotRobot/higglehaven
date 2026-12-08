@@ -288,6 +288,7 @@ verifyIdInsteadBtn.addEventListener('click', async () => {
 // #5150: one step open at a time. The account window's own close can raise the same step (below) while a caller
 // already has it open, and two callers must share one prompt, not stack two.
 let verificationStepPromise = null;
+let adultGateRefusedThisLoad = false;
 export async function requireVerification(user) {
   if (user.ageAttested && user.trustTier !== 'none') return user;
   if (verificationStepPromise) return verificationStepPromise;
@@ -295,6 +296,9 @@ export async function requireVerification(user) {
     openVerifyModal(user);
     const result = await waitForVerifyResult();
     closeVerifyModal();
+    // #5150: an unverified account that reloaded the page had its world reads refused (they start before the account is
+    // known). Now that the step is cleared, load the world again rather than leave it half drawn.
+    if (result && adultGateRefusedThisLoad) { try { window.location.reload(); } catch { /* not a browser */ } }
     return result;
   })();
   try { return await verificationStepPromise; } finally { verificationStepPromise = null; }
@@ -323,7 +327,8 @@ setSessionEndedHandler(() => {
 // #5150: a call refused by the server's adult gate means this account has not cleared the card-or-ID step (an old
 // tab, a session opened before the rule). Show the same step the screens show, once; completing it needs no new sign-in.
 setAdultGateHandler((body) => {
-  if (!currentAuthUser) return;
+  // Before the page knows who is signed in, a refusal means the boot reads outran the account check (a reload).
+  if (!currentAuthUser) { adultGateRefusedThisLoad = true; return; }
   // A refusal can arrive after the step was cleared (a read sent while the form was open): the page already knows the
   // account is verified, so a late answer must not open the step again.
   if (currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none') return;
