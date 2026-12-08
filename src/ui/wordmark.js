@@ -40,8 +40,8 @@ export const WORDMARK_COLOUR_PAIRS = {
   ink: { label: 'Ink', ink: '#16240a', accent: '#6ca42e' },
   berry: { label: 'Berry', ink: '#8a2450', accent: '#e2694f' },
   sky: { label: 'Sky', ink: '#17608f', accent: '#4a9bd1' },
-  clay: { label: 'Clay', ink: '#7d4310', accent: '#e0a030' },
-  bark: { label: 'Bark', ink: '#4a3520', accent: '#f6d65c' },
+  clay: { label: 'Clay', ink: '#7d4310', accent: '#c98a1a' },
+  bark: { label: 'Bark', ink: '#4a3520', accent: '#c9a227' },
 };
 
 // The choices a builder is offered, for the picker (#3783): the default first, then every id the shared list
