@@ -102,7 +102,7 @@ function extractSessionCookie(response) {
 // the server, which now refuses every world route until it is. Call it with the real sign-up response; with no session
 // cookie in it (any other call) it does nothing. Stripe is never configured here, so confirm-card's simulated fallback grants it.
 export async function grantCardOnServer(response) {
-  const setCookie = (await response.headerValue('set-cookie')) ?? '';
+  const setCookie = response.headers()['set-cookie'] ?? '';
   const match = setCookie.match(/hh_session=([^;]+)/);
   if (!match) return;
   await fetch(`${BASE_URL}/api/auth/confirm-card`, { method: 'POST', headers: { cookie: `hh_session=${match[1]}` } });
