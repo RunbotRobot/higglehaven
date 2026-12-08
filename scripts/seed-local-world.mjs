@@ -107,6 +107,7 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
       const tag = Date.now().toString(36);
       const signup = await must('POST', '/auth/signup', null, { email: `seed-admin-${tag}@e2e.test`, password: SEED_PASSWORD, username: `seed-admin-${tag}`, ageAttested: true });
       const cookie = sessionOf(signup.response);
+      await call('POST', '/auth/confirm-card', cookie); // #5150: the world is closed until the card step is cleared
       const boot = await call('POST', '/auth/admin-bootstrap', cookie, { secret: ADMIN_SECRET });
       if (!boot.ok) throw new Error(`seed-local-world: admin bootstrap refused (${boot.status}); does .dev.vars set ADMIN_BOOTSTRAP_SECRET=${ADMIN_SECRET}?`);
       return cookie;

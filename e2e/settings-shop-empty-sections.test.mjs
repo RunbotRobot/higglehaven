@@ -1,11 +1,12 @@
 // #3568: Settings > Shop does not draw "My avatars" or "My animations" for a
 // shopper who owns neither. A new account has nothing to pick, so both
 // sections (and the disabled Equip button) stay out of sight.
-import { launchPage, chooseIdentity, openAccountMenu, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, openAccountMenu, finish, grantCardOnServer } from './helpers.mjs';
 
 const { browser, page, errors } = await launchPage({ viewport: { width: 390, height: 844 } });
 async function patch(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

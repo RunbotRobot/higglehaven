@@ -24,7 +24,8 @@ const browser = await chromium.launch({ executablePath: CHROMIUM_PATH || undefin
 const page = await browser.newPage({ viewport: { width: 420, height: 860 } });
 const errors = [];
 page.on('pageerror', (err) => errors.push(err.message));
-page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+// #5150: the adult gate's API 403s while the card step is open are not page errors (see launchPage in helpers.mjs).
+page.on('console', (msg) => { if (msg.type() === 'error' && !(/status of 403/.test(msg.text()) && /\/api\//.test(msg.location().url ?? ''))) errors.push(msg.text()); });
 page.on('dialog', async (dialog) => {
   if (dialog.type() === 'prompt') await dialog.accept(LABEL);
   else await dialog.accept();

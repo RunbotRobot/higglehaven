@@ -4,13 +4,14 @@
 // chat panel offers Unmute. Same trustTier client-side-patch workaround and
 // mocked poll endpoint as nearby-chat-mute-and-report.test.mjs (muting itself
 // is purely local; nothing reaches the server).
-import { launchPage, chooseIdentity, finish, budClick } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, budClick, grantCardOnServer } from './helpers.mjs';
 
 const LABEL = 'Nearby Chat Mute Persist Tester';
 const { browser, page, errors } = await launchPage({ promptAnswer: 'unused' });
 
 async function patchTrustTierToIdVerified(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

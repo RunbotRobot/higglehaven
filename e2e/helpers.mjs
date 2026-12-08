@@ -98,6 +98,16 @@ function extractSessionCookie(response) {
   return match ? `hh_session=${match[1]}` : null;
 }
 
+// #5150: a test that fakes the card step on the client (patches the sign-up response to read id_verified) must also clear it on
+// the server, which now refuses every world route until it is. Call it with the real sign-up response; with no session
+// cookie in it (any other call) it does nothing. Stripe is never configured here, so confirm-card's simulated fallback grants it.
+export async function grantCardOnServer(response) {
+  const setCookie = (await response.headerValue('set-cookie')) ?? '';
+  const match = setCookie.match(/hh_session=([^;]+)/);
+  if (!match) return;
+  await fetch(`${BASE_URL}/api/auth/confirm-card`, { method: 'POST', headers: { cookie: `hh_session=${match[1]}` } });
+}
+
 // One throwaway admin account, reused for the lifetime of this process
 // (each e2e test file runs as its own process — see run-all.mjs — so this
 // caches per file, not across the whole suite).

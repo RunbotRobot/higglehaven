@@ -3,13 +3,14 @@
 // refuses an action ...", the shapes in docs/DESIGN.md "Things said out of
 // turn"), not in a modal over the world. The owned lists are mocked so no
 // product has to be bought; every failure is a 500 from a mocked route.
-import { launchPage, chooseIdentity, openAccountMenu, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, openAccountMenu, finish, grantCardOnServer } from './helpers.mjs';
 
 const { browser, page, errors } = await launchPage({ viewport: { width: 390, height: 844 } });
 
 const json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 async function patch(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });
