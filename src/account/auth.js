@@ -351,6 +351,7 @@ const authAccountSuspensionEl = document.getElementById('auth-account-suspension
 const authAccountVerifiedEl = document.getElementById('auth-account-verified');
 const authAccountTrustTierEl = document.getElementById('auth-account-trust-tier');
 const authVerifyIdBtn = document.getElementById('auth-verify-id-btn');
+const authVerifyCardBtn = document.getElementById('auth-verify-card-btn'); // #5150
 const authResendVerifyBtn = document.getElementById('auth-resend-verify-btn');
 const authLogoutBtn = document.getElementById('auth-logout-btn');
 
@@ -472,10 +473,11 @@ function refreshAccountAuthUI() {
     // verification via Didit is the higher trust tier, above the
     // credit-card tier — only offer the button while there's still
     // somewhere to go (not yet id_verified).
-    const trustTierLabels = { none: 'Not ID-verified', credit_card: 'Credit-card verified', id_verified: '✓ ID-verified' };
+    const trustTierLabels = { none: 'Not verified yet', credit_card: 'Credit-card verified', id_verified: '✓ ID-verified' };
     authAccountTrustTierEl.textContent = trustTierLabels[currentAuthUser.trustTier] || '';
     authAccountTrustTierEl.classList.toggle('verified', currentAuthUser.trustTier === 'id_verified');
     authVerifyIdBtn.hidden = currentAuthUser.trustTier === 'id_verified';
+    authVerifyCardBtn.hidden = currentAuthUser.trustTier !== 'none'; // #5150: the card step has a place to be done from
     // #1067: pollDiditVerificationStatus's own 5-minute-timeout copy
     // promises this "will pick up automatically next time you open your
     // account" — nothing here actually did that until now. Reconciles a
@@ -832,6 +834,22 @@ async function pollDiditVerificationStatus(setStatusFn = setAuthStatus, onApprov
   };
   await tick();
 }
+
+// #5150 leaf 3: the same card-or-ID step Build, Sell and Buy open, reachable from the account itself. It is not closable
+// (requireVerification's modal), so signing out stays the way out, as it is everywhere else.
+authVerifyCardBtn.addEventListener('click', async () => {
+  setAuthStatus('');
+  authVerifyCardBtn.disabled = true;
+  try {
+    // The step draws under the account window, so the account window gives way to it (and is back to read afterwards).
+    closeAuthModal();
+    if (currentAuthUser) await requireVerification(currentAuthUser);
+  } finally {
+    if (currentAuthUser) openAuthModal();
+    authVerifyCardBtn.disabled = false;
+    refreshAccountAuthUI();
+  }
+});
 
 authVerifyIdBtn.addEventListener('click', async () => {
   setAuthStatus('');
