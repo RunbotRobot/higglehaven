@@ -324,8 +324,10 @@ setSessionEndedHandler(() => {
 // tab, a session opened before the rule). Show the same step the screens show, once; completing it needs no new sign-in.
 setAdultGateHandler((body) => {
   if (!currentAuthUser) return;
-  const user = { ...currentAuthUser, ageAttested: body.ageAttested === true, trustTier: body.trustTier ?? 'none' };
-  requireVerification(user).catch(() => {});
+  // A refusal can arrive after the step was cleared (a read sent while the form was open): the page already knows the
+  // account is verified, so a late answer must not open the step again.
+  if (currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none') return;
+  requireVerification({ ...currentAuthUser, ageAttested: body.ageAttested === true, trustTier: body.trustTier ?? 'none' }).catch(() => {});
 });
 
 export function setCurrentAuthUser(user) {
