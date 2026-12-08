@@ -467,6 +467,13 @@ const noThankYouSheet = !(await page.evaluate(() => /Thank you/.test(document.ge
 console.log('card line after purchase:', cardLine, '| no "Thank you!" sheet:', noThankYouSheet, '| native dialogs (should be none):', dialogMessages);
 const purchaseCompleted = /Yours now/.test(cardLine) && noThankYouSheet && dialogMessages.length === 0;
 
+// #5150: until the card step is cleared the server's adult gate answers the world's own background reads with a 403 (the
+// browser logs each as "Failed to load resource"). That is the gate working while the card form is open, so those lines
+// are not page errors; any other error still fails the test.
+for (const list of [errors, sellerErrors]) {
+  list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
+}
+
 const pass = stripeAccountComplete && purchaseCompleted && noConfirmBeforeSheet && sheetNamesPrice && sheetSaysRefund && payNamesAmount && previewStillOpen && errors.length === 0 && sellerErrors.length === 0;
 await page.close();
 await browser.close();

@@ -21,6 +21,7 @@ import {
   confirmCard, reportCardRefusal, startDiditVerification, fetchDiditVerificationStatus,
   getTurnstileSitekey,
   setSessionEndedHandler,
+  setAdultGateHandler,
 } from '../api.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { showNotice } from '../ui/noticeModal.js';
@@ -287,6 +288,7 @@ verifyIdInsteadBtn.addEventListener('click', async () => {
 // #5150: one step open at a time. The account window's own close can raise the same step (below) while a caller
 // already has it open, and two callers must share one prompt, not stack two.
 let verificationStepPromise = null;
+let adultGateRefusedThisLoad = false;
 export async function requireVerification(user) {
   if (user.ageAttested && user.trustTier !== 'none') return user;
   if (verificationStepPromise) return verificationStepPromise;
@@ -294,6 +296,9 @@ export async function requireVerification(user) {
     openVerifyModal(user);
     const result = await waitForVerifyResult();
     closeVerifyModal();
+    // #5150: an unverified account that reloaded the page had its world reads refused (they start before the account is
+    // known). Now that the step is cleared, load the world again rather than leave it half drawn.
+    if (result && adultGateRefusedThisLoad) { try { window.location.reload(); } catch { /* not a browser */ } }
     return result;
   })();
   try { return await verificationStepPromise; } finally { verificationStepPromise = null; }
@@ -317,6 +322,19 @@ setSessionEndedHandler(() => {
     sessionEndedPromptOpen = false;
     if (user && user.email !== previous.email) resetLocalSessionState();
   });
+});
+
+// #5150: a call refused by the server's adult gate means this account has not cleared the card-or-ID step (an old
+// tab, a session opened before the rule). Show the same step the screens show, once; completing it needs no new sign-in.
+setAdultGateHandler((body, url = '') => {
+  // A refused read of the world itself (catalog, landlets, world) means the world did not load: once the step is cleared the
+  // page loads it again. Other refused reads (the shipping address, a person's avatar) refetch on their own.
+  if (/\/api\/(catalog|landlets|world)(\?|$)/.test(url)) adultGateRefusedThisLoad = true;
+  if (!currentAuthUser) return;
+  // A refusal can arrive after the step was cleared (a read sent while the form was open): the page already knows the
+  // account is verified, so a late answer must not open the step again.
+  if (currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none') return;
+  requireVerification({ ...currentAuthUser, ageAttested: body.ageAttested === true, trustTier: body.trustTier ?? 'none' }).catch(() => {});
 });
 
 export function setCurrentAuthUser(user) {

@@ -25,6 +25,7 @@ async function newAccount(label) {
     body: JSON.stringify({ email, password: 'e2e-refund-open-pass-123', username: `${label}-${stamp}`, ageAttested: true }),
   });
   const cookie = signedUp.response.headers.get('set-cookie').match(/hh_session=([^;]+)/)[0];
+  await api('/auth/confirm-card', cookie, { method: 'POST' }); // #5150: the server's adult gate
   return { email, cookie };
 }
 

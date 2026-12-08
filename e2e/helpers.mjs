@@ -98,6 +98,16 @@ function extractSessionCookie(response) {
   return match ? `hh_session=${match[1]}` : null;
 }
 
+// #5150: a test that fakes the card step on the client (patches the sign-up response to read id_verified) must also clear it on
+// the server, which now refuses every world route until it is. Call it with the real sign-up response; with no session
+// cookie in it (any other call) it does nothing. Stripe is never configured here, so confirm-card's simulated fallback grants it.
+export async function grantCardOnServer(response) {
+  const setCookie = response.headers()['set-cookie'] ?? '';
+  const match = setCookie.match(/hh_session=([^;]+)/);
+  if (!match) return;
+  await fetch(`${BASE_URL}/api/auth/confirm-card`, { method: 'POST', headers: { cookie: `hh_session=${match[1]}` } });
+}
+
 // One throwaway admin account, reused for the lifetime of this process
 // (each e2e test file runs as its own process — see run-all.mjs — so this
 // caches per file, not across the whole suite).
@@ -114,6 +124,9 @@ export async function ensureAdminSession() {
       }),
     });
     const cookie = extractSessionCookie(signedUp.response);
+    // #5150: the server refuses every world route (the admin's world and landlet calls included) until the card step is
+    // cleared; Stripe is never configured here, so confirm-card's simulated fallback grants it, as a real signup's modal does.
+    await adminApi('/auth/confirm-card', cookie, { method: 'POST' });
     const bootstrapped = await adminApi('/auth/admin-bootstrap', cookie, {
       method: 'POST',
       body: JSON.stringify({ secret: ADMIN_BOOTSTRAP_SECRET }),
@@ -356,7 +369,12 @@ export async function launchPage({ promptAnswer = 'E2E Tester', viewport = { wid
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
   page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
+    if (msg.type() !== 'error') return;
+    // #5150: while a fresh account's card step is open the server's adult gate answers the world's background reads with a
+    // 403 (the browser logs each as "Failed to load resource"). That is the gate working, not a page error; a 403 from
+    // anywhere else, and every other error, still counts.
+    if (/Failed to load resource: the server responded with a status of 403/.test(msg.text()) && /\/api\//.test(msg.location().url ?? '')) return;
+    errors.push(msg.text());
   });
   page.on('dialog', async (dialog) => {
     if (dialog.type() === 'prompt') await dialog.accept(promptAnswer);

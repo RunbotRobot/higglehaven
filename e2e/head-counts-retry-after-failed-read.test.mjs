@@ -5,11 +5,17 @@
 // the dot and the friends count must then appear without the person doing anything.
 // Like dm-badge.test.mjs, the account is patched to read as verified on the client (the real endpoints refuse an
 // unverified one), and the voice polls that start with it are answered empty.
-import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, finish, grantCardOnServer } from './helpers.mjs';
 
 const LABEL = 'Head Counts Retry Tester';
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
 
+// #5150: this page only fakes the tier on the client; the server must be cleared too (see grantCardOnServer in helpers.mjs).
+await page.route('**/api/auth/signup', async (route) => {
+  const response = await route.fetch();
+  await grantCardOnServer(response);
+  await route.fulfill({ response });
+});
 await page.route('**/api/auth/me', async (route) => {
   const response = await route.fetch();
   const body = await response.json();

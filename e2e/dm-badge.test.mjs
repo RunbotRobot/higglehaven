@@ -17,13 +17,14 @@
 // (same approach e2e/community-sign-truncation.test.mjs already uses for
 // an analogous hard-to-reach-for-real case) tests the frontend wiring in
 // isolation from that unrelated reachability gap.
-import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish, grantCardOnServer } from './helpers.mjs';
 
 const LABEL = 'DM Badge Suite Tester';
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
 
 await page.route('**/api/auth/me', async (route) => {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

@@ -21,6 +21,7 @@ const signup = await fetch(`${BASE_URL}/api/auth/signup`, {
 });
 if (signup.status !== 201) throw new Error(`signup failed (${signup.status})`);
 const token = /hh_session=([^;]+)/.exec(signup.headers.get('set-cookie') || '')?.[1];
+localD1(`UPDATE users SET trust_tier = 'credit_card' WHERE email = '${email}'`); // #5150: the server's adult gate
 localD1(`UPDATE users SET is_admin_viewer = 1 WHERE email = '${email}'`);
 
 const page = await browser.newPage();

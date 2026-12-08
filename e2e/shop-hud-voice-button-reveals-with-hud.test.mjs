@@ -14,7 +14,7 @@
 // workaround: patch /api/auth/me's trustTier client-side, after the real
 // signup flow, then reload.
 import { chromium } from 'playwright';
-import { chooseIdentity, finish } from './helpers.mjs';
+import { chooseIdentity, finish, grantCardOnServer } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || null;
@@ -24,7 +24,8 @@ const browser = await chromium.launch({ executablePath: CHROMIUM_PATH || undefin
 const page = await browser.newPage({ viewport: { width: 420, height: 860 } });
 const errors = [];
 page.on('pageerror', (err) => errors.push(err.message));
-page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+// #5150: the adult gate's API 403s while the card step is open are not page errors (see launchPage in helpers.mjs).
+page.on('console', (msg) => { if (msg.type() === 'error' && !(/status of 403/.test(msg.text()) && /\/api\//.test(msg.location().url ?? ''))) errors.push(msg.text()); });
 page.on('dialog', async (dialog) => {
   if (dialog.type() === 'prompt') await dialog.accept(LABEL);
   else await dialog.accept();
@@ -76,6 +77,7 @@ await page.waitForTimeout(1500);
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
 await page.route('**/api/auth/me', async (route) => {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

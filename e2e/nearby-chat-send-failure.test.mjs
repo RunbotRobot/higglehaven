@@ -16,7 +16,7 @@
 // the send endpoint itself to reject lets this test exercise the frontend
 // failure-handling in isolation, without needing to actually exhaust
 // NEARBY_CHAT_SEND_RATE_LIMIT_MAX for real.
-import { launchPage, chooseIdentity, finish, budClick } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, budClick, grantCardOnServer } from './helpers.mjs';
 
 const LABEL = 'Nearby Chat Send Failure Tester';
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
@@ -29,6 +29,7 @@ const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
 // as /api/auth/me, not just that endpoint alone.
 async function patchTrustTierToIdVerified(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

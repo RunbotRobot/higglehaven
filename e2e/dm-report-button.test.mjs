@@ -4,7 +4,7 @@
 // and the report request is recorded. Checks: the button sits in the header beside Block; Cancel sends nothing; sending
 // posts the person's id and the optional reason once and says so in the thread's own status line; a refusal is said
 // there too and stays; and nothing about it reaches the other person (the client sends only the one request).
-import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish, grantCardOnServer } from './helpers.mjs';
 
 const LABEL = 'DM Report Tester';
 const FRIEND_LABEL = 'DM Report Friend';
@@ -14,6 +14,7 @@ const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
 
 await page.route('**/api/auth/me', async (route) => {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

@@ -11,7 +11,7 @@
 // already documents and uses (this deployment never configures
 // DIDIT_API_KEY, so there's no real way to drive an account to
 // trust_tier === 'id_verified' otherwise).
-import { launchPage, chooseIdentity, finish, budClick } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, budClick, grantCardOnServer } from './helpers.mjs';
 
 const REPORT_REASON = 'inappropriate conduct';
 const LABEL = 'Nearby Chat Mute Report Tester';
@@ -21,6 +21,7 @@ const { browser, page, errors } = await launchPage();
 
 async function patchTrustTierToIdVerified(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });
