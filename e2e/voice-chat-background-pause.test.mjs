@@ -20,7 +20,7 @@
 // without a real DIDIT_API_KEY (see voice-chat-core.test.mjs's own header
 // comment for the full reasoning).
 import { chromium } from 'playwright';
-import { chooseIdentity, finish, goToMode } from './helpers.mjs';
+import { chooseIdentity, finish, goToMode, grantCardOnServer } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || null;
@@ -31,6 +31,7 @@ const POLL_INTERVAL_MS = 1200;
 
 async function patchTrustTierToIdVerified(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

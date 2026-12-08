@@ -14,7 +14,7 @@
 // workaround: patch /api/auth/me's trustTier client-side, after the real
 // signup flow, then reload.
 import { chromium } from 'playwright';
-import { chooseIdentity, finish } from './helpers.mjs';
+import { chooseIdentity, finish, grantCardOnServer } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || null;
@@ -77,6 +77,7 @@ await page.waitForTimeout(1500);
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
 await page.route('**/api/auth/me', async (route) => {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

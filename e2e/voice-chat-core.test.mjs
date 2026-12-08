@@ -29,7 +29,7 @@
 // coordinates directly, since this test needs them genuinely within voice
 // range of each other.
 import { chromium } from 'playwright';
-import { chooseIdentity, finish, budClick } from './helpers.mjs';
+import { chooseIdentity, finish, budClick, grantCardOnServer } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || null;
@@ -59,6 +59,7 @@ async function fetchJson(page, path, options) {
 // actually lands the patched 'id_verified' value into currentAuthUser.
 async function patchTrustTierToIdVerified(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

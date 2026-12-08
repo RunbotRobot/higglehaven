@@ -7,7 +7,7 @@
 // Same trustTier client-side patch as nearby-chat-mute-and-report.test.mjs (no Didit key here), and the
 // same injected fake avatar as shop-other-avatar-animation.test.mjs. Read back through
 // window.__shopOtherAvatars[].hasSpeechCue.
-import { launchPage, chooseIdentity, finish, budClick } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, budClick, grantCardOnServer } from './helpers.mjs';
 
 const LABEL = 'Nearby Chat Speech Cue Tester';
 const LANDLET_ID = 'nearby-chat-speech-cue-landlet';
@@ -23,6 +23,7 @@ const { browser, page, errors } = await launchPage();
 // the server's own id_verified gate on /api/nearby-chat is never reached.
 async function patchTrustTierToIdVerified(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

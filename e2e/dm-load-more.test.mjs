@@ -20,7 +20,7 @@
 // reading nextCursor at all), so this mocks every DM-related endpoint
 // (page.route(), same technique #1215's own test and e2e/dm-badge.test.mjs
 // already use) rather than fighting either real limit.
-import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, finish, grantCardOnServer } from './helpers.mjs';
 
 const LABEL = 'DM Pagination Tester';
 const FRIEND_LABEL = 'DM Pagination Friend';
@@ -33,6 +33,7 @@ const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
 // it without a real DIDIT-verified account.
 await page.route('**/api/auth/me', async (route) => {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

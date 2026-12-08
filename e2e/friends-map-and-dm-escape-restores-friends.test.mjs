@@ -14,7 +14,7 @@
 // DIDIT_API_KEY, so there's no real way to drive an account to
 // trust_tier === 'id_verified' — mocking /api/auth/me's own trustTier is
 // the same approach that test already uses to reach the "Message" button.
-import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, waitForText, finish, addFriendByName } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, openAccountMenu, waitForText, finish, addFriendByName, grantCardOnServer } from './helpers.mjs';
 
 const ALICE = 'Escape Restore Suite Alice';
 const BOB = 'Escape Restore Suite Bob';
@@ -29,6 +29,7 @@ const bobPage = bobSession.page;
 // own comment on why a later registration races the real bootstrap call.
 await alicePage.route('**/api/auth/me', async (route) => {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });

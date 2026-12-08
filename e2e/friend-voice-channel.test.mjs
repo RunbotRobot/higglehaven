@@ -56,7 +56,7 @@
 // GET/POST /api/voice/signal and GET /api/voice/ice-config -- it needs a
 // Node-side in-memory mock below rather than a real call.
 import { chromium } from 'playwright';
-import { chooseIdentity, claimLandlet, openAccountMenu, waitForText, finish, addFriendByName, budClick, budAware, clickAccountEntry } from './helpers.mjs';
+import { chooseIdentity, claimLandlet, openAccountMenu, waitForText, finish, addFriendByName, budClick, budAware, clickAccountEntry, grantCardOnServer } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || null;
@@ -72,6 +72,7 @@ async function fetchJson(page, path, options) {
 
 async function patchTrustTierToIdVerified(route) {
   const response = await route.fetch();
+  await grantCardOnServer(response);
   const body = await response.json();
   if (body.user) body.user.trustTier = 'id_verified';
   await route.fulfill({ response, contentType: 'application/json', body: JSON.stringify(body) });
