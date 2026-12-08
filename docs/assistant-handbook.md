@@ -173,6 +173,24 @@ touches one ends by sending the assistant to the runbook's hand-off.
 #my-lands-cap-note | The cap grows as your products earn higgles.
 ```
 
+### How do I change the lettering and colours of my lándlet's name?
+
+1. Tap the round higglehaven logo at the top left to open the menu, then tap "My lándlets".
+2. Find the lándlet you want. Each one has a row of buttons; tap "Wordmark" (it sits beside "Rename").
+3. A window shows the name at the top, then "Lettering" with the name written in each style, then "Colours" with a colour chip for each pair. Tap one of each. The name changes at once.
+4. Tap "Default" (or the default button under the name) to go back to the standard look, then close the window.
+
+**You will see:** the name at the top of the open menu, and in "My lándlets", in the lettering and colours they chose. Shoppers who visit see it the same way.
+
+**If something goes wrong:**
+- The window says it could not save and puts their last choice back: read out the sentence and try again in a moment.
+- There is no "Wordmark" button: only a lándlet they own has one. Offer the steps for claiming one ("How do I get my own lándlet?").
+- It looks different from this: ask what they see, and offer to pass it to the team.
+
+```controls any
+#my-lands-btn | My lándlets
+```
+
 ### How do I wear an avatar I bought, or apply an animation?
 
 1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then "Settings", then the "Shop" tab.

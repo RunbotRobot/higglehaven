@@ -4,8 +4,10 @@
 // faces and colours themselves belong to the renderer (#3782). The owner's pick
 // from the lettering page (#3780) is added here, in one place.
 export const DEFAULT_WORDMARK_ID = 'default';
-export const WORDMARK_STYLE_IDS = [DEFAULT_WORDMARK_ID];
-export const WORDMARK_COLOR_IDS = [DEFAULT_WORDMARK_ID];
+// 2026-12-08 (higglehaven1, #3771: the pick put to the owner was made with the default they were offered): all
+// seven lettering styles and all six colour pairs are on offer; a style nobody uses can be dropped here later.
+export const WORDMARK_STYLE_IDS = [DEFAULT_WORDMARK_ID, 'round', 'airy', 'serif', 'slab', 'script', 'stencil', 'hand'];
+export const WORDMARK_COLOR_IDS = [DEFAULT_WORDMARK_ID, 'meadow', 'ink', 'berry', 'sky', 'clay', 'bark'];
 
 
 // #5026 leaf b (higglehaven1, 2026-12-04: "use the same lettering and colour set a lándlet wordmark offers, from one

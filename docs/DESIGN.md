@@ -127,9 +127,10 @@ Not built yet; do not describe these to a person as if they exist:
   id that `shared/wordmark-set.js` does not offer draws the default look. The owner's pick
   from the lettering page is one line in that set.
   Builders choose in My lándlets, Wordmark (beside Rename; `src/ui/wordmarkPicker.js`, #3783), which is
-  drawn only once the set offers more than the default. The name wears the choice in the open menu (Shop
-  and Build) and in the My lándlets list (#3784); the assistant handbook gets its Wordmark steps when the
-  owner's pick makes the button appear, since the handbook is tested against the real controls.
+  drawn only once the set offers more than the default (all seven styles and six colour pairs
+  are on offer since 2026-12-08). The name wears the choice in the open menu (Shop
+  and Build) and in the My lándlets list (#3784); the assistant handbook has its Wordmark steps (a
+  button built while the app runs, so its controls line lists only My lándlets).
 - **Loading tips that last** (#3763): paced for a slow reader, switchable off in
   Settings, kept under Help.
 
