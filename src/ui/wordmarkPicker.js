@@ -56,7 +56,12 @@ coloursEl.addEventListener('keydown', onArrowKey);
 function paint() {
   const { styleId, colourId } = current();
   renderWordmark(previewNameEl, { name: state.name, styleId, colourId }, state.offered);
-  for (const button of stylesEl.querySelectorAll('.wordmark-option')) button.setAttribute('aria-checked', String(button.dataset.id === styleId));
+  for (const button of stylesEl.querySelectorAll('.wordmark-option')) {
+    button.setAttribute('aria-checked', String(button.dataset.id === styleId));
+    // The samples wear the colours chosen now (they were drawn once, at open, and kept the colour the picker opened with).
+    const sample = button.querySelector('.bud-place-name');
+    if (sample) renderWordmark(sample, { name: state.name, styleId: button.dataset.id, colourId }, state.offered);
+  }
   for (const button of coloursEl.querySelectorAll('.wordmark-option')) button.setAttribute('aria-checked', String(button.dataset.id === colourId));
   defaultBtn.disabled = styleId === DEFAULT_WORDMARK_ID && colourId === DEFAULT_WORDMARK_ID;
   // Keep the tab stop on the chosen option, unless focus is inside the group right now (an arrow walk in progress).
