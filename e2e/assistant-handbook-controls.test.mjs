@@ -27,7 +27,7 @@ const modes = ['build', 'shop', 'sell'].filter((mode) => controls.some((control)
 // "any" controls are checked in the first mode visited (they are on every page).
 const firstMode = modes[0] || 'build';
 
-const LABEL = 'Handbook Controls';
+const LABEL = 'HandbookControls'; // no space (#4407)
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
 
 async function read(selector) {
