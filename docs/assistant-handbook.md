@@ -1140,7 +1140,10 @@ lándlets are shown here.
    small window opens under it and asks which way. Tap "Create or upload my own model". The
    window is now called "Create or upload a model".
 2. Fill in "Name". Fill in "Price": it starts empty on purpose, so type a number
-   in dollars, or 0 for a free product.
+   in dollars, or 0 for a free product. A price above 0 needs a payout account: when they type
+   one and have not set payouts up, a line under the price says "To charge for a product, set up
+   payouts first. A free product can be added without them." with an underlined "Set up payouts"
+   link. Typing 0 takes the line away, and a free product needs no payouts.
 3. Most people have no model of their product yet, so the window offers making one first: "Make a
    model from a video". Tap "Record" (it reads "Choose a video" on a computer with no camera) and
    film one well-lit object, walking slowly all the way around it. If you already have a model file,
@@ -1169,6 +1172,10 @@ your "My products" list).
 - The window says "Name is required.", "Enter a price — use 0 for a free product.",
   "Record a video first." or "Choose a .glb or .fbx file first." Fill in the one it names and
   tap the button again. The app checks the price on this first step, not later.
+- The line "To charge for a product, set up payouts first. A free product can be added without
+  them." is under the price: they have no payout account yet. Tap "Set up payouts" (the steps are
+  in "Where do I set up payouts and tax forms?"), then come back and add the product; or make it
+  free, which needs nothing. A product is never saved with a price and left not on sale.
 - You are on the file way and have no model file: tap "Make a model from a video instead" under
   the file picker. It takes a short video of one object and uses one of your video credits, which
   the video part of the window shows. "Upload a model file I already have" goes back to the file.
@@ -1299,6 +1306,8 @@ nobody owns and nothing uses is removed completely.
 3. "Set up payouts" opens two short steps: "About you", then "Where you live" and "Your bank". Use "Next" and "Back" to move between them; the last step's button is "Set up payout account". If an account already exists, "Change payout details" (or "Continue setup", when the payment provider needs something more) opens the same steps.
 4. Once a payout account exists, a "Cash out" button appears whenever something is available. Under the amount owed the leaf says "Available to cash out", and "Held" and "Next eligible" when some sales are still clearing. Tapping "Cash out" says "Payout requested." beside the balance. The button is not there while nothing is available.
 5. Tax paperwork is not in Sell. It is in Settings, on the "General" tab, in the closed row "Account and tax": "Tax paperwork" shows its status (it says "Not needed yet" until combined earnings make it required), and "Show the tax form" opens the form (it opens by itself once earnings have crossed the reporting threshold and none is on file, and the status then says "Needed now"). They pick "W-9 (US person)" or "W-8BEN (non-US person)", fill every field (a blank one is refused by its name), and tap "Submit tax paperwork" (or "Update tax paperwork" once one is on file), which says "Submitted." beside the button. An identity check, where one is asked for, is filled in on the screen that asks for it.
+
+6. Why it matters: charging for a product needs a complete payout account, and giving a product away does not. Until payouts are set up they can add and list free products (anyone verified can take them), and a price above 0 is not accepted, so a product is never sitting priced but not on sale.
 
 **You will see:** at the top of the "Payouts" leaf, how much is owed to them so far, then the payout account's status.
 
