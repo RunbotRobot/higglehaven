@@ -75,7 +75,7 @@ Anything about *using* the world, in a shopper's terms:
 - **Finding things.** Where to look for products, how to tap a product to see it,
   how reviews and prices show.
 - **Building.** What Build mode is for (placing things on your own lándlet),
-  claiming a first lándlet, moving, turning and removing items.
+  claiming a first lándlet, moving, turning and removing products.
 - **Selling.** What Sell mode is for, in general terms.
 - **Orbs.** Glowing orbs in the world give free model-generation credits when you
   walk into them, up to a limit per fifteen minutes. If someone hits the limit,

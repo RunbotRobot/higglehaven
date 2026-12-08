@@ -263,10 +263,10 @@ motion, not the only way to move. Other people see the same.
 
 ### What is higglehaven, and what can I do here?
 
-1. higglehaven is a world you walk around in. The lándlets, items and products in it
+1. higglehaven is a world you walk around in. The lándlets and products in it
    are made by the people who use it.
 2. In "Shop" you walk the world, look at products and buy them.
-3. In "Build" you claim a lándlet of your own and fill it with items.
+3. In "Build" you claim a lándlet of your own and fill it with products.
 4. In "Sell" you put your own products up for sale.
 5. The round logo at the top left (the bud) is the menu. It opens "Shop", "Build"
    and "Sell", your account, and "Help", which holds these pages and a way to ask an
@@ -481,7 +481,7 @@ label:has(#verify-age-attest) | at least 18
    "Cart" in the stem of leaves. Things are grouped by seller. Each has "+" and "−" to change how many, and
    "Remove" to take it out.
 
-**You will see:** the card says "Added to your cart." A cart holds up to 20 different items.
+**You will see:** the card says "Added to your cart." A cart holds up to 20 different products.
 Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mode and choose Add to cart to gather things here."
 
 **If something goes wrong:**
@@ -515,7 +515,7 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
 - The list is empty but they remember buying: ask which account they are signed in
   as; another account would have a different list. If it still looks wrong, use the
   runbook's hand-off, because a missing purchase is a money question.
-- Rating a seller is for after they have had the item, so it is offered here, not at
+- Rating a seller is for after they have had the product, so it is offered here, not at
   checkout.
 
 ```controls any
@@ -774,25 +774,25 @@ top left is the small round bud with the higglehaven logo: tap it and it unfolds
 
 1. In Build, tap the small round bud with the higglehaven logo at the top left,
    then the Build petal, then tap "Add product". A short strip opens at the bottom: a "Search" box and a
-   row of items to swipe, the ones used most recently first.
+   row of products to swipe, the ones used most recently first.
 2. Swipe along the row, or type in the "Search" box. For the whole list, tap
    "All products": a wider panel opens with the "Search" box and, on the same row,
-   "All", "Products" and "Bundles", which narrow it to everything, single items
-   or saved bundles. The items scroll underneath; "Manual" and "Prompt" are at
+   "All", "Products" and "Bundles", which narrow it to everything, single products
+   or saved bundles. The products scroll underneath; "Manual" and "Prompt" are at
    the top, beside the close button.
-3. Tap an item's name. The list closes and the top of the screen says "Tap a spot
-   to place" and the item's name.
+3. Tap a product's name. The list closes and the top of the screen says "Tap a spot
+   to place" and the product's name.
 4. Tap the ground where you want it. On a keyboard, press Enter instead: it places the
-   item where the camera is looking, in the middle of the screen.
+   product where the camera is looking, in the middle of the screen.
 
-**You will see:** the item stands where you tapped and is already selected, with a
+**You will see:** the product stands where you tapped and is already selected, with a
 small card beside it that has "Copy", "Delete" and "More", and three rings and three arrows around it.
 
 **If something goes wrong:**
 - The search finds nothing: the list says No products match what they typed, and then: Try fewer letters, or clear the search to see everything.
 - Changed your mind before tapping the ground: the "Add product" petal in the bud
   now reads "Cancel placing". Tap the bud, then the Build petal, then that.
-- The item is not where you wanted. It is selected, so drag it (below), or tap
+- The product is not where you wanted. It is selected, so drag it (below), or tap
   tap the "Undo" arrow at the top right to take it back.
 - Nothing seems to happen when tapping the ground: ask what the top of the screen
   says, and offer to pass it to the team if it does not explain.
@@ -824,9 +824,9 @@ go. It stops at the edge of how far you can go and never turns upside down.
 **If something goes wrong:**
 - Nothing moves: a box or a window is open and has the keys. Close it, or press
   Escape, and try again.
-- You can move the view, move and turn the selected item, and delete or undo by
-  key so far: picking and placing items still need a mouse or a touch screen for now.
-  With an item selected, Shift with the arrow keys moves the item instead of the view.
+- You can move the view, move and turn the selected product, and delete or undo by
+  key so far: picking and placing products still need a mouse or a touch screen for now.
+  With a product selected, Shift with the arrow keys moves the product instead of the view.
 
 ```controls build
 #add-item-btn | Add product
@@ -834,38 +834,38 @@ go. It stops at the edge of how far you can go and never turns upside down.
 
 ### How do I move a product?
 
-1. Tap the item. It gets three rings and three straight lines with an arrow at each end
-   (red, green and blue), and a small card beside it. The rings turn the item and the
+1. Tap the product. It gets three rings and three straight lines with an arrow at each end
+   (red, green and blue), and a small card beside it. The rings turn the product and the
    arrows move it.
 2. To move it along one line only, drag one of the arrows: red and green slide it across the
-   ground, blue lifts and lowers it. Or put a finger in the middle of the item and drag. It slides along the ground under your
+   ground, blue lifts and lowers it. Or put a finger in the middle of the product and drag. It slides along the ground under your
    finger, staying at the same height. If you start the drag on empty ground
-   instead, the view turns and the item stays put.
+   instead, the view turns and the product stays put.
 3. Let go where you want it. It saves by itself.
 4. To move it one small exact step, tap one of the arrows (a quick tap, without sliding your
    finger): it moves a tenth of a metre, or a quarter of a foot, the way that arrow points. Red and
    green steps go across the ground, blue lifts or lowers it. A bundle steps the same way, all
    together. On a keyboard, hold Shift: Shift with the arrow keys slides the
-   selected item a small step, Shift with Page Up and Page Down lifts and lowers it,
+   selected product a small step, Shift with Page Up and Page Down lifts and lowers it,
    and Shift with Q and E turns it.
 
-**You will see:** the item follows your finger and stays where you leave it.
+**You will see:** the product follows your finger and stays where you leave it.
 
 **If something goes wrong:**
 - It will not go any further: it has reached a limit and the app stops it there,
   saying so at the top of the screen. If the message is about how high or how deep
   the lándlet goes, see the levels entry below.
 - You want to line it up with something nearby: tap "More" on the card beside the
-  item, then "Snap" so it is yellow. A dragged item then lines its edges and
-  middle up with items close to it.
+  product, then "Snap" so it is yellow. A dragged product then lines its edges and
+  middle up with products close to it.
 - Wrong spot: tap the "Undo" arrow at the top right.
-- You want to place it exactly: tap an arrow beside the item. Each tap slides it one small step (a tenth of
-  a metre, or a quarter of a foot) the way that arrow points, along the item's own direction, so sliding
+- You want to place it exactly: tap an arrow beside the product. Each tap slides it one small step (a tenth of
+  a metre, or a quarter of a foot) the way that arrow points, along the product's own direction, so sliding
   along a turned wall is one tap; the blue arrows raise or lower it. Tap "More" on the card to read its
   height, beside the word "Height". At the edge of the lándlet a tap (or a drag)
-  simply stops: the item rests against the edge and no line appears, because the edge can be seen. If any other
+  simply stops: the product rests against the edge and no line appears, because the edge can be seen. If any other
   tap does nothing, a line says why: the floor, or something in the way.
-- A note says "Part of this is off your lándlet. Move it back to keep editing it.": the item reaches past the
+- A note says "Part of this is off your lándlet. Move it back to keep editing it.": the product reaches past the
   edge of the lándlet. Drag it back inside. A save can also say "That's past the edge of this lándlet."
 
 ```controls build
@@ -874,19 +874,19 @@ go. It stops at the edge of how far you can go and never turns upside down.
 
 ### How do I turn a product?
 
-1. Tap the item. Three rings appear around it (and three arrows, which move it instead),
+1. Tap the product. Three rings appear around it (and three arrows, which move it instead),
    and a line on the card reads the angles.
-2. Drag the blue ring to turn the item flat, like a record on a turntable. The line
+2. Drag the blue ring to turn the product flat, like a record on a turntable. The line
    calls this "Turn".
 3. To tip it over instead, drag the red ring (tips it one way) or the green ring (tips it the
    other way). The line calls these "Tilt red" and "Tilt green". To type an exact number instead,
    tap "More" on the card and use "Angles".
 
-**You will see:** the item turns as you drag, and the line on the card shows how far.
+**You will see:** the product turns as you drag, and the line on the card shows how far.
 
 **If something goes wrong:**
 - It turned the wrong way or too far: tap the "Undo" arrow at the top right.
-- You want an exact angle: tap "More" on the card beside the item, and type the angle in degrees under
+- You want an exact angle: tap "More" on the card beside the product, and type the angle in degrees under
   "Angles": "Turn", "Tilt red" or "Tilt green" (the same three the line reads). An empty or invalid
   number is put back as it was.
 - A bundle says "This bundle is too big to turn any further here." It cannot turn
@@ -898,17 +898,17 @@ go. It stops at the edge of how far you can go and never turns upside down.
 
 ### How do I copy a product?
 
-1. Tap the item, then tap "Copy" on the card beside it. The top of the screen says
-   "Copied 1 item".
+1. Tap the product, then tap "Copy" on the card beside it. The top of the screen says
+   "Copied 1 product".
 2. Tap the bud, then the Build petal, then "Tools", then "Paste" (it is only listed once something is
-   copied). With the item still selected, the copy appears
+   copied). With the product still selected, the copy appears
    right on top of it.
 3. To put the copy somewhere else instead, tap empty ground first so nothing is
    selected, then tap "Paste" the same way. The top of the screen says "Tap a spot to paste 1
-   item": tap the ground where it should go.
+   product": tap the ground where it should go.
 4. The copy is selected, so drag it to place it exactly.
 
-**You will see:** a second item, the same as the first.
+**You will see:** a second product, the same as the first.
 
 **If something goes wrong:**
 - Changed your mind about where to paste: the "Add product" petal in the bud now
@@ -922,22 +922,22 @@ go. It stops at the edge of how far you can go and never turns upside down.
 
 ### How do I remove a product, or get it back?
 
-1. Tap the item.
+1. Tap the product.
 2. Tap "Delete" on the card beside it. On a keyboard, press Delete or Backspace
-   with the item selected instead.
+   with the product selected instead.
 
-**You will see:** the item disappears at once. There is no "are you sure" for a
-single item.
+**You will see:** the product disappears at once. There is no "are you sure" for a
+single product.
 
 **If something goes wrong:**
 - It was a mistake: tap the "Undo" arrow at the top right, straight away and it comes back. On a keyboard, press Ctrl and Z (Cmd and Z on a Mac), and Ctrl, Shift and Z to redo.
-- It is gone and "Undo" no longer brings it back: items taken off by the world
+- It is gone and "Undo" no longer brings it back: products taken off by the world
   itself (for example because their seller was suspended) wait under "Removed products".
   Tap the round logo, the Build petal, then "Tools": "Removed products" is in that sheet, and it only shows
   while something is waiting (it then reads "Removed products" with the number in brackets). Tap it to see
   the list. If it is not there, offer to pass it to the team.
 - They want to see where something stood: "Faded products" in the same "Tools" sheet (see "How do I see
-  items that are not live?").
+  products that are not live?").
 
 ```controls build
 #delete-item | Delete
@@ -945,19 +945,19 @@ single item.
 #pending-restoration-btn | Removed products
 ```
 
-### How do I see items that are not live?
+### How do I see products that are not live?
 
 1. Tap the round logo at the top left, the Build petal, then "Tools", then "Faded products".
 2. Everything that is not live on their lándlet (sold out, removed, taken off by a suspension) now shows as a
    faint copy of itself where it stood. Tap "Faded products" again to hide them.
-3. Tap a faint item to open the "Removed products" list at its row, when it was removed.
+3. Tap a faint product to open the "Removed products" list at its row, when it was removed.
 
-**You will see:** faint, see-through copies in the places those items stood; the button reads as switched on
+**You will see:** faint, see-through copies in the places those products stood; the button reads as switched on
 while they show. Only the builder sees them, never a shopper, and the choice is remembered.
 
 **If something goes wrong:**
 - Nothing fades in: nothing on their lándlet is out of stock or removed right now. That is not a fault.
-- An item with no model to show is drawn as a faint outline carrying its name.
+- A product with no model to show is drawn as a faint outline carrying its name.
 
 ```controls build
 #toggle-ghosts | Faded products
@@ -970,7 +970,7 @@ while they show. Only the builder sees them, never a shopper, and the choice is 
 2. Tap it again to go back further.
 3. If you went too far, tap the "Redo" arrow next to it to put things back. It is greyed until you have undone something.
 
-**You will see:** the item jumps back to how it was. "Redo" stays greyed until you have
+**You will see:** the product jumps back to how it was. "Redo" stays greyed until you have
 undone something. A screen reader says "Undone." or "Redone.", and "Nothing to undo." or
 "Nothing to redo." for the keys Ctrl+Z and Ctrl+Y when there is nothing to do.
 
@@ -988,19 +988,19 @@ undone something. A screen reader says "Undone." or "Redone.", and "Nothing to u
 1. Tap the bud, then the Build petal, then "Tools", then "Multi-Select". The sheet goes away and the bud
    says "Selecting" while it is on. Before anything is chosen, the "Brush" slider
    is in the Tools sheet: tap the bud, the Build petal, then "Tools" again to change it.
-2. Tap each item you want, or drag across several: the slider sets how wide the
+2. Tap each product you want, or drag across several: the slider sets how wide the
    sweep is. Once something is chosen, the slider is on the card beside the
-   chosen items, so you can change the sweep without leaving them.
-3. The card beside the items says how many are chosen, for example "2 items
+   chosen products, so you can change the sweep without leaving them.
+3. The card beside the products says how many are chosen, for example "2 products
    selected".
 4. Tap the bud, the Build petal, "Tools", then "Multi-Select" again when you want to go back to
-   choosing one item at a time. The bud says "Menu" again.
+   choosing one product at a time. The bud says "Menu" again.
 
-**You will see:** the same card as for one item, with "Copy", "Delete" and the rest acting
-on all of them; and a drag that starts on any chosen item moves all of them together.
+**You will see:** the same card as for one product, with "Copy", "Delete" and the rest acting
+on all of them; and a drag that starts on any chosen product moves all of them together.
 
 **If something goes wrong:**
-- Some buttons on the card are greyed out, such as "Trim": they work on one item at
+- Some buttons on the card are greyed out, such as "Trim": they work on one product at
   a time.
 - The card, with its count and the slider, only shows once something is chosen.
 
@@ -1011,9 +1011,9 @@ on all of them; and a drag that starts on any chosen item moves all of them toge
 
 ### How do I make a bundle, and use it again?
 
-1. Select two or more items (see the entry above).
+1. Select two or more products (see the entry above).
 2. Tap "Bundle" on the card that opens beside them. They become one thing: one box around them,
-   moved and turned together. Choosing several items ends when you tap "Bundle", so the new bundle
+   moved and turned together. Choosing several products ends when you tap "Bundle", so the new bundle
    has its rings and arrows on it at once.
 3. To keep it for later, tap "Save bundle", give it a name, choose whether
    "Anyone can place this bundle" or "Only you can place this bundle", and tap
@@ -1062,7 +1062,7 @@ label:has(#bundle-name-share-private) | Only you can place this bundle
 **If something goes wrong:**
 - The app says "That's as high as this lándlet goes. Use Build level above to
   build higher." or "That's as deep as this lándlet goes. Use Dig level below to
-  go deeper." It means an item has hit the top or bottom level you have.
+  go deeper." It means a product has hit the top or bottom level you have.
 - "Build level above" or "Dig level below" is greyed out and the sheet says "A new level takes
   ... and you have ... left. The cap grows as your products earn higgles.": a new level would take
   more of the lándlet cap than is left. Nothing is sent when it is greyed. Read the sentence out with
@@ -1070,7 +1070,7 @@ label:has(#bundle-name-share-private) | Only you can place this bundle
   hand-off.
 - A level that is refused after a tap: the app says why in words. Read it out and do not promise more
   than it says.
-- "Remove this level" takes the items on that level off your lándlet. Say so
+- "Remove this level" takes the products on that level off your lándlet. Say so
   before the person taps it.
 
 ```controls build
@@ -1086,7 +1086,7 @@ label:has(#bundle-name-share-private) | Only you can place this bundle
 
 1. Tap the bud, then the Build petal, then "Tools", then "Measure". The bud says "Measuring" while it is
    on.
-2. Tap one point: an item's surface or the bare ground. Tap a second point.
+2. Tap one point: a product's surface or the bare ground. Tap a second point.
 3. The top of the screen reads the straight-line distance and how much of it is
    across, along and up, for example "5.83m — Δx 0.55m, Δy 5.80m, Δz 0.00m".
 4. Drag either point to adjust it, or tap somewhere else to start a new
@@ -1097,7 +1097,7 @@ top of the screen.
 
 **If something goes wrong:**
 - Nothing is read out: turn "Measure" on first, then tap both points.
-- Taps select items instead: "Measure" is off. The bud should say "Measuring".
+- Taps select products instead: "Measure" is off. The bud should say "Measuring".
 
 ```controls build
 #toggle-measure | Measure
