@@ -1058,6 +1058,15 @@
       "payload": "TEXT|1||0",
       "to_user_id": "TEXT|1||0"
     },
+    "wa_sales_tax_rate_answers": {
+      "address_key": "TEXT|1||1",
+      "asked_at": "TEXT|1|datetime('now')|0",
+      "location_code": "INTEGER|1||0",
+      "quarter": "TEXT|1||2",
+      "rate_bps": "INTEGER|1||0",
+      "result_code": "INTEGER|1||0",
+      "zip5": "TEXT|1||0"
+    },
     "world_settings": {
       "coordinate_rotation_deg": "REAL|1|210|0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1727,6 +1736,10 @@
     "index:idx_voice_signaling_messages_recipient": {
       "tbl": "voice_signaling_messages",
       "sql": "CREATE INDEX idx_voice_signaling_messages_recipient ON voice_signaling_messages(to_user_id, landlet_id, created_at, message_id)"
+    },
+    "index:idx_wa_sales_tax_rate_answers_zip": {
+      "tbl": "wa_sales_tax_rate_answers",
+      "sql": "CREATE INDEX idx_wa_sales_tax_rate_answers_zip ON wa_sales_tax_rate_answers (quarter, zip5)"
     },
     "trigger:ncmec_evidence_no_update": {
       "tbl": "ncmec_evidence",
