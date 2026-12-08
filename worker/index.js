@@ -4165,6 +4165,20 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     filingReference: row.filing_reference,
   }));
 
+  // #5135: what the person owes on a tab for purchases too small for a card, keyed on the account so it is read with or without a builder profile.
+  const purchaseTabs = (await db.prepare(`
+    SELECT tab_id, state, amount_cents, first_line_at, settled_at, written_off_at, created_at
+    FROM purchase_tabs WHERE user_id = ? ORDER BY created_at DESC
+  `).bind(userId).all()).results.map((row) => ({
+    tabId: row.tab_id,
+    state: row.state,
+    amountCents: row.amount_cents,
+    firstLineAt: row.first_line_at,
+    settledAt: row.settled_at,
+    writtenOffAt: row.written_off_at,
+    createdAt: row.created_at,
+  }));
+
   // #4142: a seller's own listings (what they put up for sale). The joins on
   // catalog_templates further down describe what a person OWNS; this is what
   // they SELL. No embedding, moderation flag or test-model marker.
@@ -4206,6 +4220,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       creditOrbsCollected: [],
       listings,
       tax1099Forms: tax1099FormsExport,
+      purchaseTabs,
     };
   }
   const builderId = builderRow.builder_id;
@@ -4342,6 +4357,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     })),
     listings,
     tax1099Forms: tax1099FormsExport,
+    purchaseTabs,
   };
 }
 

@@ -154,6 +154,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       creditOrbsCollected: [],
       listings: [],
       tax1099Forms: [],
+      purchaseTabs: [],
     });
   });
 
@@ -176,6 +177,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       creditOrbsCollected: [],
       listings: [],
       tax1099Forms: [],
+      purchaseTabs: [],
     });
   });
 
