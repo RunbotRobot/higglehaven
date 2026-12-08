@@ -1,6 +1,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupBuilder, signupAdmin } from './test-helpers.js';
+import { runAutomaticPayout, AUTO_PAYOUT_MINIMUM_CENTS } from './lib/platform-payouts.js';
 
 // #5098 slice 2: the owner's "Pay out to bank". Stripe is faked through fetch.
 let admin;
@@ -89,5 +90,61 @@ describe('Pay out to bank (#5098)', () => {
     expect((await pay({ expectedCents: 100 })).response.status).toBe(409);
     expect((await pay({ expectedCents: 0 })).response.status).toBe(400);
     expect(calls.some((c) => c.path === 'payouts')).toBe(false);
+  });
+});
+
+// #5098 slice 4: the weekly sweep, built switched off.
+describe('Automatic weekly payout (#5098, switched off)', () => {
+  const MONDAY = new Date('2026-12-07T03:00:00Z');
+  const TUESDAY = new Date('2026-12-08T03:00:00Z');
+  const paid = (calls) => calls.filter((c) => c.path === 'payouts');
+  afterEach(() => { delete env.AUTO_PAYOUTS_ENABLED; });
+
+  it('does nothing at all while the switch is off, whatever the day or the balance', async () => {
+    const calls = fakeStripe({ available: 500000 });
+    expect(env.AUTO_PAYOUTS_ENABLED).toBeUndefined();
+    expect(await runAutomaticPayout(env, MONDAY)).toEqual({ status: 'off' });
+    env.AUTO_PAYOUTS_ENABLED = 'false';
+    expect(await runAutomaticPayout(env, MONDAY)).toEqual({ status: 'off' });
+    env.AUTO_PAYOUTS_ENABLED = 'TRUE';
+    expect(await runAutomaticPayout(env, MONDAY)).toEqual({ status: 'off' });
+    expect(calls.length).toBe(0);
+  });
+
+  it('acts only on a Monday', async () => {
+    env.AUTO_PAYOUTS_ENABLED = 'true';
+    const calls = fakeStripe({ available: 500000 });
+    expect((await runAutomaticPayout(env, TUESDAY)).status).toBe('not_payout_day');
+    expect(calls.length).toBe(0);
+  });
+
+  it('pays exactly the safe figure once with the date in its idempotency key, and logs it with no admin user', async () => {
+    env.AUTO_PAYOUTS_ENABLED = 'true';
+    const calls = fakeStripe({ available: 500000 });
+    const { body: seen } = await look();
+    const safe = seen.payout.safeCents;
+    expect(safe).toBeGreaterThanOrEqual(AUTO_PAYOUT_MINIMUM_CENTS);
+    const result = await runAutomaticPayout(env, MONDAY);
+    expect(result).toMatchObject({ status: 'paid', paidOutCents: safe, payoutId: 'po_1' });
+    const sent = paid(calls);
+    expect(sent.length).toBe(1);
+    expect(sent[0].body.get('amount')).toBe(String(safe));
+    expect(sent[0].key).toBe(`platform-payout-auto-2026-12-07-500000-${safe}`);
+    const log = await env.DB.prepare("SELECT admin_user_id, detail_json FROM admin_action_log WHERE action_type = 'platform_payout_auto' ORDER BY rowid DESC LIMIT 1").first();
+    expect(log.admin_user_id).toBeNull();
+    expect(JSON.parse(log.detail_json)).toMatchObject({ amountCents: safe, availableCents: 500000, bankLast4: '6789' });
+  });
+
+  it('is skipped, paying nothing, when the balance is unknown, Stripe is not on Manual, or the safe figure is under the minimum', async () => {
+    env.AUTO_PAYOUTS_ENABLED = 'true';
+    let calls = fakeStripe({ failBalance: true });
+    expect((await runAutomaticPayout(env, MONDAY)).status).toBe('unknown');
+    expect(paid(calls).length).toBe(0);
+    calls = fakeStripe({ available: 500000, interval: 'weekly' });
+    expect((await runAutomaticPayout(env, MONDAY)).status).toBe('not_manual');
+    expect(paid(calls).length).toBe(0);
+    calls = fakeStripe({ available: 6000 });
+    expect((await runAutomaticPayout(env, MONDAY)).status).toBe('below_minimum');
+    expect(paid(calls).length).toBe(0);
   });
 });

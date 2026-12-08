@@ -10293,8 +10293,7 @@ change: it is 1 minus the builder's 1%. The switch is the owner's yes; nothing s
 
 The platform's earnings reach the company bank only by the owner's own tap. The amount is never typed: it is the safe figure of
 `worker/lib/payout-safe-amount.js` (Stripe's available USD balance, minus every higgle still owed to a builder, minus a cushion
-of the larger of $50 and the last 30 days of commission). Nothing runs on a schedule yet; the automatic sweep is a later slice,
-behind its own off switch (`AUTO_PAYOUTS_ENABLED`).
+of the larger of $50 and the last 30 days of commission). The automatic weekly sweep is built and OFF (below).
 
 ```
 GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
@@ -10309,6 +10308,14 @@ POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arriv
   carries an idempotency key made from the balance and the amount, so a double tap pays once.
 - One `platform_payout` row per payout in the admin action log, with the amount, the balance, what was owed, the cushion and the
   bank's last four.
+
+**Automatic weekly payout (#5098 slice 4, switched off).** `runAutomaticPayout` (worker/lib/platform-payouts.js) runs from `scheduled()`'s
+once-a-day cron and does nothing unless the Worker variable `AUTO_PAYOUTS_ENABLED` is exactly `"true"`. Only the owner switches that on
+("Switching on a path that charges or pays real money is the owner's tap"). When on, it acts on Mondays (UTC) only and pays the same safe
+figure as the button, never more. It is skipped with a log line, paying nothing, when the balance cannot be read, Stripe is not set to
+Manual payouts, or the safe figure is under $100 (`AUTO_PAYOUT_MINIMUM_CENTS`). A payout is one `platform_payout_auto` row in the admin
+log with no admin user (the server did it) and the button's detail; the Stripe idempotency key carries the date, the balance and the amount,
+so a retried run the same Monday pays once. `worker/platform-payouts.test.js` owns the contract.
 
 
 ### Self-dealing flags (#2019, sub-issue of #1212)

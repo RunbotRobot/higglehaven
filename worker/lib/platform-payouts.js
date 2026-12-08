@@ -101,3 +101,40 @@ export async function handlePlatformPayouts(request, env) {
   }).run();
   return json({ paidOutCents: expectedCents, payoutId: payout?.id ?? null, status: payout?.status ?? null, arrivalDate: payout?.arrival_date ?? null });
 }
+
+// #5098 slice 4: the automatic weekly sweep, BUILT SWITCHED OFF. It does nothing unless the Worker variable AUTO_PAYOUTS_ENABLED is the
+// string "true", and nobody sets that but the owner ("Switching on a path that charges or pays real money is the owner's tap"). It runs
+// from scheduled()'s once-a-day cron and acts only on a Monday (UTC), and pays the same safe figure as the owner's button, never more:
+// it is skipped, with a log line and no payout, when the switch is off, the balance cannot be read, Stripe is not on Manual payouts (an
+// automatic Stripe schedule would race it), or the safe figure is under the minimum. A payout is one `platform_payout_auto` row in the
+// admin log (no admin user: the server did it), with the same detail as the button's row. Stripe's idempotency key carries the date, the
+// balance and the amount, so a retried run on the same Monday pays once.
+export const AUTO_PAYOUT_MINIMUM_CENTS = 10000;
+export const AUTO_PAYOUT_WEEKDAY_UTC = 1; // Monday
+
+export async function runAutomaticPayout(env, now = new Date()) {
+  if (env.AUTO_PAYOUTS_ENABLED !== 'true') return { status: 'off' };
+  if (now.getUTCDay() !== AUTO_PAYOUT_WEEKDAY_UTC) return { status: 'not_payout_day' };
+  const overview = await loadOverview(env);
+  if (!overview.known) { console.log('automatic payout skipped: Stripe balance could not be read'); return { status: 'unknown' }; }
+  if (!overview.scheduleIsManual) { console.log('automatic payout skipped: Stripe is not set to Manual payouts'); return { status: 'not_manual' }; }
+  if (overview.safeCents < AUTO_PAYOUT_MINIMUM_CENTS) { console.log('automatic payout skipped: the safe amount is under the minimum'); return { status: 'below_minimum', safeCents: overview.safeCents }; }
+  const amount = overview.safeCents;
+  const day = now.toISOString().slice(0, 10);
+  const payout = await stripeRequest(env, 'POST', 'payouts', {
+    amount,
+    currency: 'usd',
+    description: 'higglehaven earnings to the company bank (weekly)',
+    metadata: { initiatedBy: 'automatic', source: 'auto-payout' },
+  }, `platform-payout-auto-${day}-${overview.availableCents}-${amount}`);
+  await adminActionLogStatement(env.DB, null, 'platform_payout_auto', 'stripe_payout', payout?.id ?? null, {
+    amountCents: amount,
+    availableCents: overview.availableCents,
+    owedToBuildersCents: overview.owedToBuildersCents,
+    cushionCents: overview.cushionCents,
+    bankLast4: overview.bankLast4,
+    status: payout?.status ?? null,
+    arrivalDate: payout?.arrival_date ?? null,
+  }).run();
+  return { status: 'paid', paidOutCents: amount, payoutId: payout?.id ?? null };
+}
