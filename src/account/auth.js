@@ -535,8 +535,9 @@ function closeAuthModal() {
   // #5150 (owner report: a new account walked the world before the card-or-ID step): a page opened from an email link
   // (verify, reset, return from the ID provider) skips Shop's own entry gate so the link's message is not overwritten.
   // When that message is dismissed, the gate that was skipped is raised here for an account that has not cleared it.
-  // Signing out stays the way out of the step, as everywhere else.
-  if (accountRecoveryFlowActive && currentAuthUser && !(currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none')) {
+  // Signing out stays the way out of the step, as everywhere else. Not while a password-reset link for another account is open
+  // in the window: closing it unfinished would raise this account's step and signing out would lose the link.
+  if (accountRecoveryFlowActive && !pendingResetToken && currentAuthUser && !(currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none')) {
     requireVerification(currentAuthUser).catch(() => {});
   }
 }
@@ -569,6 +570,9 @@ async function refreshCurrentUser() {
     adoptAccountFirstHints(currentAuthUser);
     // #4602: a signed-in person's shipping destination, so the world can dim what does not ship to them.
     if (currentAuthUser) loadShippingDestination(fetchShippingDestination, { force: true });
+    // #5150: a refresh that finds the account cleared (verified in another tab, or by a poll nobody was waiting on) ends any
+    // card-or-ID step still open for it, so the step is never left up over an account that has already passed it.
+    if (currentAuthUser?.ageAttested && currentAuthUser.trustTier !== 'none' && pendingVerifyResolvers.length > 0) notifyVerifyResult(currentAuthUser);
   } catch (err) {
     console.warn('Could not refresh current user:', err);
   }
