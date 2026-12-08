@@ -2725,6 +2725,7 @@ export function sellerFromRow(row) {
   return {
     sellerId: row.seller_id,
     label: row.label,
+    acceptsTab: row.accepts_tab !== 0, // #5135: may this seller's digital products under the card minimum be bought on a tab
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
