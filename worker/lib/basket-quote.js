@@ -7,7 +7,7 @@
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
-import { resolvePurchaseTarget, computePurchaseAmounts, shippingCostsEnabled } from './purchase-creation.js';
+import { resolvePurchaseTarget, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled } from './purchase-creation.js';
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
 
@@ -131,7 +131,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   }
   const priced = resolved.map((r) => {
     if (r.error) return { ...r.base, status: statusFor(r.error), code: r.error.code, message: r.error.message, shipping: null };
-    const amounts = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents, enabled: shippingOn });
+    const amounts = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents, enabled: shippingOn }, commissionRatesFor(env));
     const common = {
       ...r.base,
       productName: r.template.name,

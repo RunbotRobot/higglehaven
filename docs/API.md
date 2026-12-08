@@ -10279,6 +10279,16 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
   `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
+### The 3% commission in three shares, behind `PAYMENT_CHOICE_ENABLED` (#5139, leaf 1 of #5126)
+
+`worker/lib/purchase-creation.js` prices every order, quote, card charge and cart line through `computePurchaseAmounts(..., commission)`,
+and every caller passes `commissionRatesFor(env)`. While `PAYMENT_CHOICE_ENABLED` is anything but the string `"true"` (the default),
+the rates are the live ones: commission 2%, half to the builder. With it on, the commission is 3%: 1% to the builder (still paid as
+higgles), 1% to higglehaven and 1% for the bank that moves the money, so `builderShareCents` is a third of `commissionCents`,
+`platformShareCents` is the other two thirds (of which 1% of the sale pays the bank) and the seller keeps 97%. The refund of 99% does not
+change: it is 1 minus the builder's 1%. The switch is the owner's yes; nothing sets it.
+
+
 ### Pay out to the company bank (#5098)
 
 The platform's earnings reach the company bank only by the owner's own tap. The amount is never typed: it is the safe figure of

@@ -59,7 +59,8 @@ const STRIPE_RATE_LIMIT_MAX = 20;
 // only if that policy itself changes, not silently drift if the
 // commission rate ever does. #2614 moved PURCHASE_COMMISSION_RATE/
 // PURCHASE_BUILDER_SPLIT themselves into worker/lib/purchase-creation.js;
-// this constant's own derivation still references their values there.
+// this constant's own derivation still references their values there. #5139: with PAYMENT_CHOICE_ENABLED on, the builder's part is 1%
+// of the sale again (a third of a 3% commission), so the 99% still equals 1 minus the builder's share.
 // #4341: whether the product an order was for is set to not accept returns, so the seller's own views can say so
 // instead of offering a Refund the server will refuse (handlePurchaseRefund below reads the same flag).
 function templateNoReturns(metadataJson) {
