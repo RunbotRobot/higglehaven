@@ -685,7 +685,7 @@ describe('the adult gate refusal (#5150)', () => {
     expect(error.status).toBe(403);
     expect(error.body.verificationRequired).toBe(true);
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler).toHaveBeenCalledWith(body);
+    expect(handler).toHaveBeenCalledWith(body, 'https://higglehaven.test/api/bundles');
   });
   it('ignores any other 403', async () => {
     const handler = vi.fn();

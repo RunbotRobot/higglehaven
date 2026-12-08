@@ -40,7 +40,7 @@ export function setAdultGateHandler(handler) {
 function apiError(response, body, fallback) {
   const endedSession = isEndedSession(response, body);
   if (response.status === 403 && body.code === 'adult_gate') {
-    try { adultGateHandler?.(body); } catch (handlerError) { console.warn('Adult-gate handler failed:', handlerError); }
+    try { adultGateHandler?.(body, response.url); } catch (handlerError) { console.warn('Adult-gate handler failed:', handlerError); }
   }
   const error = new Error(endedSession ? SESSION_ENDED_MESSAGE : playerErrorMessage(body.code, body.error || fallback));
   if (endedSession) {

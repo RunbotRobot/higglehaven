@@ -326,9 +326,11 @@ setSessionEndedHandler(() => {
 
 // #5150: a call refused by the server's adult gate means this account has not cleared the card-or-ID step (an old
 // tab, a session opened before the rule). Show the same step the screens show, once; completing it needs no new sign-in.
-setAdultGateHandler((body) => {
-  // Before the page knows who is signed in, a refusal means the boot reads outran the account check (a reload).
-  if (!currentAuthUser) { adultGateRefusedThisLoad = true; return; }
+setAdultGateHandler((body, url = '') => {
+  // A refused read of the world itself (catalog, landlets, world) means the world did not load: once the step is cleared the
+  // page loads it again. Other refused reads (the shipping address, a person's avatar) refetch on their own.
+  if (/\/api\/(catalog|landlets|world)(\?|$)/.test(url)) adultGateRefusedThisLoad = true;
+  if (!currentAuthUser) return;
   // A refusal can arrive after the step was cleared (a read sent while the form was open): the page already knows the
   // account is verified, so a late answer must not open the step again.
   if (currentAuthUser.ageAttested && currentAuthUser.trustTier !== 'none') return;
