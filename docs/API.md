@@ -826,7 +826,8 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "higglesRedemptions": [{ "redemptionId": "...", "amountCents": 1000, "...": "..." }],
     "higglesEarningsEvents": [{ "eventId": "...", "amountCents": 50, "createdAt": "..." }],
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
-    "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }]
+    "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
+    "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
 ```
