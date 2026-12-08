@@ -100,7 +100,7 @@ export async function signup(email, password, extra = {}) {
   // unverified-session gate itself signs up its own account and skips this
   // (see worker/auth.test.js's "Authentication" describe block).
   if (result.response.ok) {
-    await env.DB.prepare("UPDATE users SET trust_tier = 'credit_card' WHERE email = ?").bind(email).run();
+    await env.DB.prepare("UPDATE users SET trust_tier = 'credit_card' WHERE email = ?").bind(email.trim().toLowerCase()).run();
   }
   return result;
 }
