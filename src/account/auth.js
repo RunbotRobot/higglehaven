@@ -692,6 +692,9 @@ authForms.login.addEventListener('submit', async (event) => {
     closeAuthModal();
     authForms.login.reset();
     notifyAuthResult(currentAuthUser);
+    // #5150: a page opened from an email link and not signed in drew none of the world (the server refuses a request with no
+    // session), so signing in starts Shop afresh, through the gate, instead of leaving an empty screen.
+    if (worldWithheld) leaveAccountScopedModeIfNeeded();
   } catch (err) {
     setAuthStatus(err.message || 'Couldn\'t log in.', 'error');
   }
@@ -1305,6 +1308,9 @@ async function runUndoEmailChange(token) {
 // comment for why forcing it on top here would actively get in the way,
 // not just look redundant.
 export let accountRecoveryFlowActive = false;
+// #5150: set by Shop's entry when the server refused the world to a visitor with no session (an email-link page): signing in then starts Shop afresh.
+let worldWithheld = false;
+export function setWorldWithheld(value) { worldWithheld = value === true; }
 
 export const authInitPromise = (async () => {
   const params = new URLSearchParams(location.search);

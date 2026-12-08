@@ -17,9 +17,8 @@
 //    and didit.js), so the person stays outside and is told so.
 //
 // What this leaves alone, on purpose, and says so (the PR says it again):
-//  - a request with no session (a signed-out visitor, or a server-to-server call with its own key: Stripe, Didit and Tripo
-//    webhooks, the assistants' inbox, the Control Room API): there is no account to check. What a signed-out visitor can read
-//    is a separate question (docs/API.md, "Signed-out reads").
+//  - a request with no session: there is no account to check here; signed out, it is refused too (SIGNED_OUT_WORLD_CLOSED below,
+//    docs/API.md "Signed-out reads"), except for the Control Room API, which carries its own key.
 //  - an expired or unknown session cookie: the same as no session; the handler answers 401 as before.
 //  - routes that are not the world: see ALLOWED_ROUTE_PREFIXES.
 import { json } from './http.js';
@@ -34,6 +33,19 @@ import { parseCookies, sha256Hex, SESSION_COOKIE_NAME } from './auth.js';
 //    they carry no content.
 export const ALLOWED_ROUTE_PREFIXES = new Set(['health', 'csp-report', 'auth', 'legal-config', 'shipping-config', 'basket-config']);
 
+// #5150 (the rest of leaf 4): a request with NO session gets nothing of the world either. On unless SIGNED_OUT_WORLD_CLOSED is the
+// string 'false' (the vitest bindings and e2e/run-all.mjs pin it off, because most of the suites read the public routes signed out;
+// worker/signed-out-world.test.js turns it on and walks every route). Signed out, the same allow-list applies, plus the one route
+// that carries its own key and no cookie: the Control Room API (x-control-room-key, or an admin session). The webhooks live under
+// /auth, the assistants and the fleet sign in with a session like everyone else, so they are inside the gate already.
+export const SIGNED_OUT_EXTRA_ROUTE_PREFIXES = new Set(['control-room']);
+export function signedOutWorldClosed(env) {
+  return env?.SIGNED_OUT_WORLD_CLOSED !== 'false';
+}
+export function signInRequiredRefusal() {
+  return json({ error: 'Sign in to continue.', code: 'sign_in_required' }, 401);
+}
+
 // The one refusal. `extra` carries the account's real state so the client can show the right step without another call.
 export function adultGateRefusal({ ageAttested, trustTier }) {
   return json({
@@ -46,10 +58,11 @@ export function adultGateRefusal({ ageAttested, trustTier }) {
 }
 
 // Null to let the request go on; a Response to refuse it. `route` is the /api path split into segments.
-export async function adultGate(request, db, route) {
+export async function adultGate(request, db, route, env = null) {
   if (ALLOWED_ROUTE_PREFIXES.has(route[0])) return null;
+  const signedOut = () => (signedOutWorldClosed(env) && !SIGNED_OUT_EXTRA_ROUTE_PREFIXES.has(route[0]) ? signInRequiredRefusal() : null);
   const token = parseCookies(request.headers.get('cookie'))[SESSION_COOKIE_NAME];
-  if (!token) return null; // no session: nothing to check here (see the header)
+  if (!token) return signedOut(); // no session: nothing of the world, unless the switch is off (see SIGNED_OUT_WORLD_CLOSED)
   let row;
   try {
     const tokenHash = await sha256Hex(token);
@@ -63,7 +76,7 @@ export async function adultGate(request, db, route) {
     console.error('adult gate could not read the session', error);
     return json({ error: 'Could not check your account right now. Try again in a moment.', code: 'adult_gate_unavailable' }, 503);
   }
-  if (!row) return null; // an expired or unknown cookie is a signed-out request
+  if (!row) return signedOut(); // an expired or unknown cookie is a signed-out request
   if (row.age_attested_at !== null && row.trust_tier !== 'none') return null;
   return adultGateRefusal({ ageAttested: row.age_attested_at !== null, trustTier: row.trust_tier });
 }

@@ -78,7 +78,7 @@ function fleetWranglerVars(testFile) {
 // answers GET /api/shipping-config as on itself" (upload-shipping-costs does), so every file starts with it off, as the unit suite does.
 function shippingWranglerVars() {
   // #5160: payouts are required to charge on the live Worker; the e2e fixtures price products for sellers with no payout account, so every file starts with that off.
-  return ['--var', 'SHIPPING_COSTS_ENABLED:false', '--var', 'PAYOUTS_REQUIRED_TO_CHARGE:false'];
+  return ['--var', 'SHIPPING_COSTS_ENABLED:false', '--var', 'PAYOUTS_REQUIRED_TO_CHARGE:false', '--var', 'SIGNED_OUT_WORLD_CLOSED:false'];
 }
 // A literal IP, not the "localhost" hostname — Node/Chromium's dual-stack
 // DNS resolution can intermittently try ::1 first (Happy Eyeballs), and a

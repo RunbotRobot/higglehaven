@@ -581,13 +581,23 @@ unaffected.
 
 *Uploaded files.* `/uploads/*` (sellers' models and pictures, served from R2 outside `handleApi`) runs the same gate, with the same refusal and the same fail-closed answer. Files that ship with the build (the script, styles, built-in `/models/*`, the pictures the sign-in screens and the step use) stay open: they are nobody's content and the step itself needs them (decided 2026-12-08).
 
-*Signed-out reads (what the gate does not cover).* A request with no session
-(or an expired or unknown one) has no account to check, so the gate lets it
-through to the handler, as do server-to-server calls with their own keys
-(Stripe, Didit and Tripo webhooks, the assistant inbox, the Control Room).
-Behind the site-wide preview passphrase, a signed-out visitor can still read
-the public world routes (catalog, landlets, placed instances) and `/uploads/*`. Closing those is the next leaf of #5150; it
-changes what e2e tests and the signed-out entry screens fetch.
+*Signed-out reads (closed).* A request with no session (or an expired or
+unknown one) gets nothing of the world either: every `/api` route outside the
+same allow-list, and `/uploads/*`, answers `401 { code: 'sign_in_required' }`
+(default deny, so a route added later is closed too). The one exception beyond
+the allow-list is `control-room`, which carries its own key (or an admin
+session) and answers for itself; the webhooks live under `auth`, and the
+assistants and the fleet sign in with a session like everyone else. On unless
+`SIGNED_OUT_WORLD_CLOSED` is the string `false` (the vitest bindings and
+`e2e/run-all.mjs` pin it off, because most suites read the public routes signed
+out; `worker/signed-out-world.test.js` turns it on and walks every route).
+Before this closed, behind the site-wide preview passphrase a signed-out
+visitor could read the public world routes (catalog, landlets, placed
+instances, world, auctions, builders, sellers, credit orbs, far placements) and
+`/uploads/*`. Files that ship with the build stay open, as above. The client
+starts its world requests before it knows who is signed in; a refused prefetch
+is made again after the gate, and a visitor on an email-link page with no
+session sees none of the world (signing in starts Shop afresh).
 
 ### `POST /api/auth/didit-verification-session`, `GET /api/auth/didit-verification-status`, `POST /api/auth/didit-webhook`
 

@@ -479,7 +479,7 @@ async function routeRequest(request, env, ctx) {
     // #5150: sellers' models and pictures are the world's content, so the adult gate covers them too (same lookup, same
     // fail-closed answer). Files that ship with the build (everything else here) stay open: they are nobody's content and
     // the sign-in screens and the step itself need them.
-    const gated = await adultGate(request, env.DB, ['uploads']);
+    const gated = await adultGate(request, env.DB, ['uploads'], env);
     if (gated) return gated;
     return handleUploadedAsset(request, env).catch((error) => {
       console.error(error);
@@ -797,7 +797,7 @@ async function handleApi(request, env, url, ctx) {
   // #5150 (leaf 4): the adult gate. Every route from here on is closed to a signed-in session that has not cleared the
   // card-or-ID step (default deny, a short allow-list in worker/lib/adult-gate.js), so the API refuses what the screens
   // already keep out.
-  const gated = await adultGate(request, env.DB, route);
+  const gated = await adultGate(request, env.DB, route, env);
   if (gated) return gated;
 
   if (route[0] === 'builders') {

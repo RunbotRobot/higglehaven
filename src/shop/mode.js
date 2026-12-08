@@ -56,7 +56,7 @@ import { shopGroundUsesBiomeTexture } from './groundLook.js';
 import { landlet, createGroundTexture, normalizeGroundShapeUVs, disposeObject, disposeMaterialTextures } from '../world/models.js';
 import { scene, camera, renderer, registerModeFrameUpdate, registerFacingOverride } from '../world/scene.js';
 import { activeCatalog, setActiveCatalog } from '../world/state.js';
-import { authInitPromise, accountRecoveryFlowActive, currentAuthUser } from '../account/auth.js';
+import { authInitPromise, accountRecoveryFlowActive, currentAuthUser, setWorldWithheld } from '../account/auth.js';
 import { ensureShopperIdentity } from '../account/identity.js';
 import {
   controls, rotateControls, translateControls, clearSelection,
@@ -493,9 +493,12 @@ export async function enterShopMode() {
   const startPublicLoads = () => {
     const catalog = fetchCatalog();
     const worldAndLandlets = Promise.all([fetchWorld(), fetchAllLandlets()]);
-    catalog.catch(() => {});
-    worldAndLandlets.catch(() => {});
-    return { catalog, worldAndLandlets, startedAt: performance.now() };
+    // #5150: the server answers a request with no session (or an account that has not cleared the card-or-ID step) with a refusal,
+    // so a prefetch started before sign-in fails by design. It is made again after the gate (below), never used as an answer.
+    const loads = { catalog, worldAndLandlets, startedAt: performance.now(), refused: false };
+    catalog.catch(() => { loads.refused = true; });
+    worldAndLandlets.catch(() => { loads.refused = true; });
+    return loads;
   };
   let publicLoads = startPublicLoads();
 
@@ -527,9 +530,19 @@ export async function enterShopMode() {
       showShopAccessGate();
       return;
     }
+  } else if (!currentAuthUser) {
+    // #5150: a visitor who came through an email link and is not signed in sees the link's own message and nothing of the world when
+    // the server refuses a request with no session (it does on the live site; the suites pin that off, and then the world loads
+    // underneath as it always did). With nothing to draw, signing in starts Shop afresh through the gate (setWorldWithheld).
+    await Promise.allSettled([publicLoads.catalog, publicLoads.worldAndLandlets]);
+    if (publicLoads.refused) {
+      setWorldWithheld(true);
+      showShopAccessGate();
+      return;
+    }
   }
   markLoadingStage('signedin'); // #3738
-  if (performance.now() - publicLoads.startedAt > SHOP_PREFETCH_MAX_AGE_MS) publicLoads = startPublicLoads();
+  if (publicLoads.refused || performance.now() - publicLoads.startedAt > SHOP_PREFETCH_MAX_AGE_MS) publicLoads = startPublicLoads();
 
   // #3745: what needs the signed-in user starts the moment sign-in is known and
   // runs while the world below is still loading. Same conditions as where each
