@@ -89,6 +89,11 @@ async function handleSellers(request, env, db, route, url) {
     return handleMySeller(request, db);
   }
 
+  // #5135: the seller's own choice about tabs, see handleSellerTabSetting.
+  if (request.method === 'PATCH' && route.length === 3 && route[1] === 'me' && route[2] === 'tab') {
+    return handleSellerTabSetting(request, db);
+  }
+
   if (request.method === 'GET' && route.length === 1) {
     // #2095: GET /api/builders's identical GET route.length===1 branch
     // above gates on this exact same check (added by #1844) before its
@@ -308,6 +313,21 @@ async function requireSeller(db, sellerId) {
 
 async function handleMySeller(request, db) {
   const user = await requireCurrentUser(request, db);
+  const row = await getOrCreateSellerForUser(db, user);
+  return json({ seller: sellerFromRow(row) });
+}
+
+// #5135: PATCH /api/sellers/me/tab { acceptsTab: boolean }. The seller decides whether shoppers may buy their digital products that cost
+// under the card minimum on a tab (paid when the shopper's tab is charged; if it never is within the write-off time, that sale did not
+// happen). On by default. It changes nothing a shopper sees until the Buy path that reads it exists.
+async function handleSellerTabSetting(request, db) {
+  const user = await requireCurrentUser(request, db);
+  const seller = await getOrCreateSellerForUser(db, user);
+  await checkRateLimit(db, `seller-tab:${seller.seller_id}`, SELLER_RENAME_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  if (typeof input.acceptsTab !== 'boolean') throw new HttpError('acceptsTab must be true or false', 400);
+  await db.prepare("UPDATE sellers SET accepts_tab = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE seller_id = ?")
+    .bind(input.acceptsTab ? 1 : 0, seller.seller_id).run();
   const row = await getOrCreateSellerForUser(db, user);
   return json({ seller: sellerFromRow(row) });
 }

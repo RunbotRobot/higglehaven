@@ -2027,6 +2027,12 @@ profile every time.
 same login-wall/fallback-to-Shop behavior "Builders" above describes for
 `ensureBuilderIdentity()` applies identically to `ensureSellerIdentity()`.
 
+### `PATCH /api/sellers/me/tab`
+
+Requires a session (`401` without one). Body `{ "acceptsTab": true | false }` (anything else is `400`); rate limited like a rename. Sets the
+calling seller's own choice about tabs (#5135): whether shoppers may buy their digital products that cost under the card minimum on a tab.
+On by default. Answers `{ seller }`, which now carries `acceptsTab` (also on `GET /api/sellers/me`). Nothing a shopper sees reads it yet.
+
 ### `GET /api/sellers`
 
 Lists sellers, oldest first. Cursor-paginated the same way
