@@ -579,13 +579,14 @@ read the answer is `503 { "code": "adult_gate_unavailable" }` and nothing is
 served. Fleet accounts are `credit_card` from fleet sign-in and are
 unaffected.
 
+*Uploaded files.* `/uploads/*` (sellers' models and pictures, served from R2 outside `handleApi`) runs the same gate, with the same refusal and the same fail-closed answer. Files that ship with the build (the script, styles, built-in `/models/*`, the pictures the sign-in screens and the step use) stay open: they are nobody's content and the step itself needs them (decided 2026-12-08).
+
 *Signed-out reads (what the gate does not cover).* A request with no session
 (or an expired or unknown one) has no account to check, so the gate lets it
 through to the handler, as do server-to-server calls with their own keys
 (Stripe, Didit and Tripo webhooks, the assistant inbox, the Control Room).
 Behind the site-wide preview passphrase, a signed-out visitor can still read
-the public world routes (catalog, landlets, placed instances) and static
-`/models/*` and `/uploads/*`. Closing those is the next leaf of #5150; it
+the public world routes (catalog, landlets, placed instances) and `/uploads/*`. Closing those is the next leaf of #5150; it
 changes what e2e tests and the signed-out entry screens fetch.
 
 ### `POST /api/auth/didit-verification-session`, `GET /api/auth/didit-verification-status`, `POST /api/auth/didit-webhook`

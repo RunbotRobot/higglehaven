@@ -476,6 +476,11 @@ async function routeRequest(request, env, ctx) {
   // from their own path prefix so they never collide with the built-in
   // models under /models/.
   if (url.pathname.startsWith('/uploads/')) {
+    // #5150: sellers' models and pictures are the world's content, so the adult gate covers them too (same lookup, same
+    // fail-closed answer). Files that ship with the build (everything else here) stay open: they are nobody's content and
+    // the sign-in screens and the step itself need them.
+    const gated = await adultGate(request, env.DB, ['uploads']);
+    if (gated) return gated;
     return handleUploadedAsset(request, env).catch((error) => {
       console.error(error);
       if (error instanceof HttpError) return json({ error: error.message }, error.status);

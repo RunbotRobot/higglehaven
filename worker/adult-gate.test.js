@@ -1,7 +1,7 @@
 // #5150 (leaf 4): the adult gate on the server. A session whose account has not cleared the card-or-ID step (no age attestation,
 // or trust_tier 'none') gets nothing of the world from the API: default deny, a short allow-list, one refusal shape, and a walk
 // of every route the Worker dispatches, in the same shape as the look-only admin's route test (worker/admin-viewer.test.js).
-import { applyD1Migrations, env } from 'cloudflare:test';
+import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, extractSessionCookie, signupBuilder, withSession } from './test-helpers.js';
 import { ALLOWED_ROUTE_PREFIXES, adultGate } from './lib/adult-gate.js';
@@ -63,6 +63,24 @@ describe('the walk: every route, as an unverified session (#5150)', () => {
 
   it('keeps the allow-list to exactly the routes that are not the world', () => {
     expect([...ALLOWED_ROUTE_PREFIXES].sort()).toEqual(['auth', 'basket-config', 'csp-report', 'health', 'legal-config', 'shipping-config']);
+  });
+});
+
+describe('uploaded files are the world too (#5150)', () => {
+  const get = (token, path) => SELF.fetch(`https://higglehaven.test${path}`, { headers: token ? { cookie: `hh_session=${token}` } : {} });
+  it('refuses /uploads/* to a signed-in unverified session, with the one refusal, and serves a verified one as before', async () => {
+    const account = await unverifiedAccount();
+    const refused = await get(account.token, '/uploads/anything.glb');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ ...REFUSAL, ageAttested: true, trustTier: 'none' });
+    const person = await signupBuilder('gate-uploads');
+    const served = await get(person.sessionToken, '/uploads/anything.glb');
+    expect(served.status).not.toBe(403);
+  });
+  it('leaves files that ship with the build open', async () => {
+    const account = await unverifiedAccount();
+    const page = await get(account.token, '/');
+    expect(page.status).not.toBe(403);
   });
 });
 
