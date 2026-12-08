@@ -9242,6 +9242,12 @@ answer — but as of #653, the simulated one is admin-only:**
   shopper. Before a seller ever connects Stripe, this means ordinary
   shoppers simply can't buy from them yet — an accepted tradeoff, not an
   oversight.
+  **One exception (#5160, owner 2026-12-08, "charging needs payouts, giving
+  away does not"):** a real seller's product priced at 0 can be taken by any
+  verified buyer, whether or not the seller has set up payouts, through this
+  same no-card write (a total of 0: no charge, no commission). A product with
+  no seller (the built-ins, which are scenery) is still refused at any
+  price. `worker/free-product-purchase.test.js` owns the contract.
 - **Real-money checkout** (#453, sub-issue of #347/#324): once a
   product's seller has *fully completed* Stripe Connect Custom onboarding
   (`stripe_onboarding_status = 'complete'`, see "Stripe Connect" above)
