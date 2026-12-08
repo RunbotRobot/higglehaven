@@ -2711,6 +2711,10 @@ Redeem button surfacing #653's real pause message).
 ### `GET /api/sellers/me/payouts`
 ### `POST /api/sellers/me/payouts`
 
+**#5160:** the `GET` answer also carries `payoutsNeededToCharge` (boolean): true when this seller cannot save a product with a
+price above 0 yet, by the rule `payouts_required_to_charge` enforces on the save routes (the switch is on, the account is not an
+admin's, the payout account is not complete). The price step reads it to say so beside the field; the server stays the authority.
+
 Seller payout/cash-out (#454) — a real-money sale's proceeds
 (`totalCents - commissionCents`) already land in the seller's own Stripe
 Custom-account balance the instant it's charged, via the real-money

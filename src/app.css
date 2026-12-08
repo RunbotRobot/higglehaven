@@ -3274,6 +3274,21 @@
       #upload-modal-content label[hidden] {
         display: none;
       }
+      /* #5160: under a price field: charging needs payouts; the link goes to Payouts. */
+      .payouts-to-charge-note {
+        font-size: var(--text-xs);
+        color: rgb(var(--ink-rgb) / 0.75);
+        margin-top: var(--space-xs);
+      }
+      .payouts-to-charge-link {
+        background: none;
+        border: 0;
+        padding: var(--space-sm) 0;
+        font: inherit;
+        color: inherit;
+        text-decoration: underline;
+        cursor: pointer;
+      }
       /* #3252: helper line under the price field (replaces a "0.00"
          placeholder that read as an already-entered value). */
       #upload-modal-content .field-hint {
