@@ -229,6 +229,33 @@ describe('Seller Stripe Connect account', () => {
 // request validation, rate limiting, and the race guards) to keep this
 // migration-specific coverage easy to find on its own.
 describe('Accounts v2 migration (#2920)', () => {
+  // #5173: a refusal about the platform is never shown to the seller; one about their details still is.
+  it.each([
+    ['Your account must be activated in order to create accounts. You can activate your accounts at https://dashboard.stripe.com/account/onboarding.', 503, 'payout_setup_unavailable'],
+    ['Invalid routing number', 400, null],
+  ])('maps Stripe refusal %j', async (stripeMessage, expectedStatus, expectedCode) => {
+    const seller = await signupSeller(`stripe-5173-${expectedStatus}`);
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === 'https://api.stripe.com/v2/core/accounts' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ error: { message: stripeMessage } }), { status: 400 });
+      }
+      return originalFetch(input, init);
+    };
+    let posted;
+    try {
+      posted = await api('/sellers/me/stripe-account', seller.session({ method: 'POST', body: JSON.stringify(validPayload()) }));
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    expect(posted.response.status).toBe(expectedStatus);
+    expect(posted.body.code ?? null).toBe(expectedCode);
+    if (expectedCode) expect(JSON.stringify(posted.body)).not.toMatch(/stripe\.com|activated/i);
+  });
+
   it('creates the account via POST /v2/core/accounts with the v2 identity/configuration shape, then attaches the bank account via the still-interoperable v1 endpoint', async () => {
     const seller = await signupSeller('stripe-v2-create-shape');
     const originalFetch = globalThis.fetch;

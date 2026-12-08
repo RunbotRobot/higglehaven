@@ -20,6 +20,8 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   auction_already_active: 'This lándlet already has an auction running.',
   auction_not_owner: 'Only the current owner of a claimed lándlet can start an auction on it.',
   service_unavailable: "That isn't available right now. Try again later.",
+  // #5173: Stripe refused to create the account for a reason on higglehaven's side, not the seller's details.
+  payout_setup_unavailable: "Payout set-up isn't available right now. The problem is on higglehaven's side and you've done nothing wrong. What you typed is still here, so try again in a little while.",
   upstream_failed: "That didn't go through on our side. Try again in a moment.",
   unreadable_request: "That didn't go through. Reload and try again.",
   stale_reference: 'Something you were working with was removed or changed. Reload and try again.',

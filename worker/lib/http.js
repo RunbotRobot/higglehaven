@@ -46,6 +46,7 @@ export const ERROR_CODES = Object.freeze({
   NOT_FOR_SALE: 'not_for_sale', // #3948
   SELLER_NOT_READY: 'seller_not_ready', // #4462
   PAYOUTS_REQUIRED_TO_CHARGE: 'payouts_required_to_charge', // #5160
+  PAYOUT_SETUP_UNAVAILABLE: 'payout_setup_unavailable', // #5173
   ALREADY_OWNED: 'already_owned', // #4462
   PAYMENT_INCOMPLETE: 'payment_incomplete', // #4289
   PAYMENT_PROCESSING: 'payment_processing', // #4289

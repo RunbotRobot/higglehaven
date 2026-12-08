@@ -518,7 +518,29 @@ async function stripeAccountCreateIdempotencyKey(prefix, id, v2AccountParams, v1
   return `${prefix}:${id}:${contentHash}`;
 }
 
+// #5173: Stripe refuses an account create for a reason about the PLATFORM (Connect not finished in
+// the Dashboard, platform not activated) in words addressed to the platform's owner, with a Dashboard
+// link. A seller must never read that. Matched on what only a platform-level refusal says; a refusal
+// about the seller's own details (a bad routing number, a mismatched name) never mentions these.
+export function isPlatformSideStripeRefusal(message) {
+  return typeof message === 'string'
+    && /must be activated|dashboard\.stripe\.com|signed up for connect|connect (is not|isn't) enabled|platform (profile|is not)/i.test(message);
+}
+
 async function createOrUpdateStripeAccount(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey) {
+  try {
+    return await createOrUpdateStripeAccountInner(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey);
+  } catch (error) {
+    if (error instanceof HttpError && isPlatformSideStripeRefusal(error.message)) {
+      // The raw text goes to the server log (and so to the owner's tools), never to the seller.
+      console.error('Stripe refused connected-account set-up for a platform-side reason:', error.message);
+      throw new HttpError('Payout set-up is not available right now.', 503, { code: ERROR_CODES.PAYOUT_SETUP_UNAVAILABLE });
+    }
+    throw error;
+  }
+}
+
+async function createOrUpdateStripeAccountInner(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey) {
   let accountId = existingAccountId;
   let createdNewAccount = false;
   if (existingAccountId) {
