@@ -147,4 +147,49 @@ describe('Automatic weekly payout (#5098, switched off)', () => {
     expect((await runAutomaticPayout(env, MONDAY)).status).toBe('below_minimum');
     expect(paid(calls).length).toBe(0);
   });
+
+  const problemRows = async () => (await env.DB.prepare(
+    "SELECT action_type, admin_user_id, detail_json FROM admin_action_log WHERE action_type IN ('platform_payout_auto_skipped', 'platform_payout_auto_failed') ORDER BY rowid",
+  ).all()).results;
+
+  it('leaves an admin-log row for a skipped Monday (unknown balance, not Manual) and a failed one, and none for the normal skips', async () => {
+    env.AUTO_PAYOUTS_ENABLED = 'true';
+    await env.DB.prepare("DELETE FROM admin_action_log WHERE action_type IN ('platform_payout_auto_skipped', 'platform_payout_auto_failed')").run();
+    // The normal outcomes write nothing: off, not a Monday, under the minimum.
+    fakeStripe({ available: 6000 });
+    await runAutomaticPayout(env, TUESDAY);
+    await runAutomaticPayout(env, MONDAY);
+    delete env.AUTO_PAYOUTS_ENABLED;
+    await runAutomaticPayout(env, MONDAY);
+    expect(await problemRows()).toEqual([]);
+    env.AUTO_PAYOUTS_ENABLED = 'true';
+    fakeStripe({ failBalance: true });
+    await runAutomaticPayout(env, MONDAY);
+    fakeStripe({ available: 500000, interval: 'daily' });
+    await runAutomaticPayout(env, MONDAY);
+    const rows = await problemRows();
+    expect(rows.map((r) => r.action_type)).toEqual(['platform_payout_auto_skipped', 'platform_payout_auto_skipped']);
+    expect(rows.every((r) => r.admin_user_id === null)).toBe(true);
+    expect(rows.map((r) => JSON.parse(r.detail_json))).toEqual([
+      { day: '2026-12-07', reason: 'balance_unknown' },
+      { day: '2026-12-07', reason: 'not_manual', scheduleInterval: 'daily' },
+    ]);
+  });
+
+  it('records a thrown error as a failed row and still throws it to scheduled()', async () => {
+    env.AUTO_PAYOUTS_ENABLED = 'true';
+    await env.DB.prepare("DELETE FROM admin_action_log WHERE action_type = 'platform_payout_auto_failed'").run();
+    fakeStripe({ available: 500000 });
+    const stripe = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(typeof input === 'string' ? input : input.url).endsWith('/payouts')) return new Response('{"error":{"message":"Stripe is down"}}', { status: 500, headers: { 'content-type': 'application/json' } });
+      return stripe(input, init);
+    };
+    await expect(runAutomaticPayout(env, MONDAY)).rejects.toThrow();
+    const failed = (await problemRows()).filter((r) => r.action_type === 'platform_payout_auto_failed');
+    expect(failed.length).toBe(1);
+    expect(failed[0].admin_user_id).toBeNull();
+    expect(JSON.parse(failed[0].detail_json)).toMatchObject({ day: '2026-12-07' });
+    expect(JSON.parse(failed[0].detail_json).message.length).toBeGreaterThan(0);
+  });
 });

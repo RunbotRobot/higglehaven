@@ -112,29 +112,54 @@ export async function handlePlatformPayouts(request, env) {
 export const AUTO_PAYOUT_MINIMUM_CENTS = 10000;
 export const AUTO_PAYOUT_WEEKDAY_UTC = 1; // Monday
 
+// A skipped or failed Monday leaves one admin-log row so the owner can see a missed week instead of learning of it from money that did not
+// arrive (second read of #5148). Only the outcomes that need a look are recorded: balance unknown, Stripe not on Manual, and a thrown
+// error. "Off", "not a Monday" and "under the minimum" are normal and write nothing. The row is best effort: if the log write itself fails
+// it is logged and never hides the real outcome.
+async function recordAutomaticPayoutProblem(env, actionType, detail) {
+  try {
+    await adminActionLogStatement(env.DB, null, actionType, 'stripe_payout', null, detail).run();
+  } catch (error) {
+    console.error('automatic payout problem could not be written to the admin log', error);
+  }
+}
+
 export async function runAutomaticPayout(env, now = new Date()) {
   if (env.AUTO_PAYOUTS_ENABLED !== 'true') return { status: 'off' };
   if (now.getUTCDay() !== AUTO_PAYOUT_WEEKDAY_UTC) return { status: 'not_payout_day' };
-  const overview = await loadOverview(env);
-  if (!overview.known) { console.log('automatic payout skipped: Stripe balance could not be read'); return { status: 'unknown' }; }
-  if (!overview.scheduleIsManual) { console.log('automatic payout skipped: Stripe is not set to Manual payouts'); return { status: 'not_manual' }; }
-  if (overview.safeCents < AUTO_PAYOUT_MINIMUM_CENTS) { console.log('automatic payout skipped: the safe amount is under the minimum'); return { status: 'below_minimum', safeCents: overview.safeCents }; }
-  const amount = overview.safeCents;
   const day = now.toISOString().slice(0, 10);
-  const payout = await stripeRequest(env, 'POST', 'payouts', {
-    amount,
-    currency: 'usd',
-    description: 'higglehaven earnings to the company bank (weekly)',
-    metadata: { initiatedBy: 'automatic', source: 'auto-payout' },
-  }, `platform-payout-auto-${day}-${overview.availableCents}-${amount}`);
-  await adminActionLogStatement(env.DB, null, 'platform_payout_auto', 'stripe_payout', payout?.id ?? null, {
-    amountCents: amount,
-    availableCents: overview.availableCents,
-    owedToBuildersCents: overview.owedToBuildersCents,
-    cushionCents: overview.cushionCents,
-    bankLast4: overview.bankLast4,
-    status: payout?.status ?? null,
-    arrivalDate: payout?.arrival_date ?? null,
-  }).run();
-  return { status: 'paid', paidOutCents: amount, payoutId: payout?.id ?? null };
+  try {
+    const overview = await loadOverview(env);
+    if (!overview.known) {
+      console.log('automatic payout skipped: Stripe balance could not be read');
+      await recordAutomaticPayoutProblem(env, 'platform_payout_auto_skipped', { day, reason: 'balance_unknown' });
+      return { status: 'unknown' };
+    }
+    if (!overview.scheduleIsManual) {
+      console.log('automatic payout skipped: Stripe is not set to Manual payouts');
+      await recordAutomaticPayoutProblem(env, 'platform_payout_auto_skipped', { day, reason: 'not_manual', scheduleInterval: overview.scheduleInterval });
+      return { status: 'not_manual' };
+    }
+    if (overview.safeCents < AUTO_PAYOUT_MINIMUM_CENTS) { console.log('automatic payout skipped: the safe amount is under the minimum'); return { status: 'below_minimum', safeCents: overview.safeCents }; }
+    const amount = overview.safeCents;
+    const payout = await stripeRequest(env, 'POST', 'payouts', {
+      amount,
+      currency: 'usd',
+      description: 'higglehaven earnings to the company bank (weekly)',
+      metadata: { initiatedBy: 'automatic', source: 'auto-payout' },
+    }, `platform-payout-auto-${day}-${overview.availableCents}-${amount}`);
+    await adminActionLogStatement(env.DB, null, 'platform_payout_auto', 'stripe_payout', payout?.id ?? null, {
+      amountCents: amount,
+      availableCents: overview.availableCents,
+      owedToBuildersCents: overview.owedToBuildersCents,
+      cushionCents: overview.cushionCents,
+      bankLast4: overview.bankLast4,
+      status: payout?.status ?? null,
+      arrivalDate: payout?.arrival_date ?? null,
+    }).run();
+    return { status: 'paid', paidOutCents: amount, payoutId: payout?.id ?? null };
+  } catch (error) {
+    await recordAutomaticPayoutProblem(env, 'platform_payout_auto_failed', { day, message: String(error?.message || error).slice(0, 300) });
+    throw error; // scheduled() logs it too
+  }
 }
