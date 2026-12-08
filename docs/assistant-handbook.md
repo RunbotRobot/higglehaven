@@ -173,6 +173,27 @@ touches one ends by sending the assistant to the runbook's hand-off.
 #my-lands-cap-note | The cap grows as your products earn higgles.
 ```
 
+### How do I change how my lándlet's name looks?
+
+1. Tap the round logo at the top left to open the menu, then tap "My lándlets". (They need a lándlet of their own: the steps for claiming one are in "How do I get my own lándlet?".)
+2. Their lándlet is a row with its name and two buttons under it: "Rename" and "Wordmark". Tap "Wordmark".
+3. A window called "Wordmark" opens with their lándlet's name drawn at the top in the look it has now. Under "Lettering" the name is drawn once in each lettering style on offer, and under "Colours" each colour pair is a small button with a swatch and its word (Meadow, Ink, Berry, Sky, Clay, Bark).
+4. Tapping a lettering or a colour applies it straight away: the name at the top changes, and it is saved. There is no Save button.
+5. "Back to the default look" puts the plain look back. The close button is the cross at the upper right.
+6. Everyone who opens the menu on that lándlet sees the name in the chosen look, in the open menu and in "My lándlets". Only the builder who owns the lándlet can change it.
+
+**You will see:** the name at the top of the window changing as they tap, and the same look in the menu afterwards.
+
+**If something goes wrong:**
+- A line of text appears saying why a choice was refused, and the previous look comes back. It stays until they close the window, so they can select and copy it. Offer to pass it to the team.
+- There is no "Wordmark" button: they have not claimed a lándlet, or they are looking at someone else's. It is only drawn for the builder who owns that lándlet.
+- They want their own picture or logo instead of lettering: that is not offered; the choice is a set of lettering styles and colours.
+
+```controls any
+#my-lands-btn | My lándlets
+#wordmark-modal-title | Wordmark
+```
+
 ### How do I wear an avatar I bought, or apply an animation?
 
 1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once), then "Settings", then the "Shop" tab.
