@@ -359,7 +359,12 @@ export async function launchPage({ promptAnswer = 'E2E Tester', viewport = { wid
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
   page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
+    if (msg.type() !== 'error') return;
+    // #5150: while a fresh account's card step is open the server's adult gate answers the world's background reads with a
+    // 403 (the browser logs each as "Failed to load resource"). That is the gate working, not a page error; a 403 from
+    // anywhere else, and every other error, still counts.
+    if (/Failed to load resource: the server responded with a status of 403/.test(msg.text()) && /\/api\//.test(msg.location().url ?? '')) return;
+    errors.push(msg.text());
   });
   page.on('dialog', async (dialog) => {
     if (dialog.type() === 'prompt') await dialog.accept(promptAnswer);
