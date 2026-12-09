@@ -14,6 +14,7 @@
 //   delete-account flow below needs to set — hence the
 //   setAccountSessionEnding() import from shop/presenceAndContent.js.
 // Zero behavior change otherwise.
+import { quietLoadingScreen, resumeLoadingScreen } from '../ui/loadingStages.js';
 import {
   signUp, logIn, logOut, deleteAccount, exportMyData, changePassword, signOutOtherDevices,
   fetchCurrentUser, fetchShippingDestination, requestPasswordReset, resetPassword, verifyEmail, undoEmailChange,
@@ -293,9 +294,13 @@ export async function requireVerification(user) {
   if (user.ageAttested && user.trustTier !== 'none') return user;
   if (verificationStepPromise) return verificationStepPromise;
   verificationStepPromise = (async () => {
+    // #5180: while the step is up it is the only message; the opening screen behind it says nothing (it would still read
+    // "Checking if you're signed in" while the step is exactly that). The words come back once the step is done.
+    quietLoadingScreen();
     openVerifyModal(user);
     const result = await waitForVerifyResult();
     closeVerifyModal();
+    resumeLoadingScreen();
     // #5150: an unverified account that reloaded the page had its world reads refused (they start before the account is
     // known). Now that the step is cleared, load the world again rather than leave it half drawn.
     if (result && adultGateRefusedThisLoad) { try { window.location.reload(); } catch { /* not a browser */ } }

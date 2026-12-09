@@ -37,6 +37,10 @@ export function loadingFailed() { return failed; }
 // connection" (a refusal is not a network failure), and it does not go on to name later stages. The page loads the world again
 // once the step is cleared (src/account/auth.js).
 let quiet = false;
+export function resumeLoadingScreen(doc = typeof document === 'undefined' ? null : document) {
+  quiet = false;
+  paint(doc);
+}
 export function quietLoadingScreen(doc = typeof document === 'undefined' ? null : document) {
   quiet = true;
   stopLoadingTips();
