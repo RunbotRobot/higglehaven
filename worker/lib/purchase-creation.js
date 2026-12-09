@@ -738,7 +738,11 @@ export async function finalizeSucceededPaymentIntent(env, paymentIntent) {
   // idempotent per line, so a redelivery or a second caller simply completes what is missing.
   if (paymentIntent.metadata?.basketOrderId) return finalizeBasketPaymentIntent(env, paymentIntent);
   const existingRow = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
-  if (existingRow) return json({ purchase: purchaseFromRow(existingRow) });
+  if (existingRow) {
+    // #5187: a redelivery repairs a stamp a first finalize missed (idempotent: only a purchase still without a code).
+    await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntentId, e));
+    return json({ purchase: purchaseFromRow(existingRow) });
+  }
   try {
     const written = await writeFinalizedPurchase(env, paymentIntent);
     await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntentId, e)); // #5187
@@ -746,7 +750,10 @@ export async function finalizeSucceededPaymentIntent(env, paymentIntent) {
   } catch (error) {
     // Lost the race to a concurrent finalize/webhook: its row is the answer.
     const winner = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
-    if (winner) return json({ purchase: purchaseFromRow(winner) });
+    if (winner) {
+      await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntentId, e)); // #5187
+      return json({ purchase: purchaseFromRow(winner) });
+    }
     throw error;
   }
 }
