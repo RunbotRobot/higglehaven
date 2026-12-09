@@ -16,6 +16,7 @@
 // owed (read from the server, even when it is $0.00), then what is needed to be paid, and the form is behind one
 // button in every state (it used to be the first screen for a seller who had not set up payouts, a request for
 // the last four digits of an SSN before any word about money). The same calls, fields and words as before.
+import { attachDobAutoAdvance } from '../ui/dobField.js';
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { attachCountryPicker, getCountryCode } from '../ui/countryField.js';
 import { openLeaf } from '../ui/bud.js';
@@ -109,6 +110,7 @@ function buildForm(account, onSubmitted) {
   dobAdd('dobMonth', 'Month', { min: '1', max: '12' });
   dobAdd('dobDay', 'Day', { min: '1', max: '31' });
   dobAdd('dobYear', 'Year');
+  attachDobAutoAdvance({ month: inputs.dobMonth, day: inputs.dobDay, year: inputs.dobYear }); // #5164 B
   dob.append(dobRow);
   stepOne.append(dob);
   add(stepOne, 'ssnLast4', 'SSN (last 4 digits)', 'text', { inputMode: 'numeric' });
