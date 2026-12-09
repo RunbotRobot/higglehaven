@@ -635,6 +635,16 @@ export async function renameSeller(sellerId, label) {
   return seller;
 }
 
+// #5135: the seller's switch for digital products under the card minimum bought on a tab. Answers the seller.
+export async function setSellerAcceptsTab(acceptsTab) {
+  const { seller } = await requestJson('/sellers/me/tab', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ acceptsTab }),
+  });
+  return seller;
+}
+
 // #744: DELETE /api/sellers/:sellerId (worker/index.js, added by #732)
 // existed with no frontend wrapper at all -- unlike deleteBuilder above,
 // this doesn't release any owned resource (a seller has no landlet), it

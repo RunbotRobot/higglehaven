@@ -30,4 +30,17 @@ describe('PATCH /api/sellers/me/tab', () => {
     await api('/sellers/me/tab', { method: 'PATCH', ...a.session(), body: JSON.stringify({ acceptsTab: false }) });
     expect((await api('/sellers/me', b.session())).body.seller.acceptsTab).toBe(true);
   });
+
+  it('says the write-off days, and that tabs are not available while the Worker variable is off', async () => {
+    const person = await signupBuilder('tab-switch-flag');
+    const seller = (await api('/sellers/me', person.session())).body.seller;
+    expect(seller.tabWriteOffDays).toBe(30);
+    expect(seller.tabsAvailable).toBe(false);
+    env.TAB_PURCHASES_ENABLED = 'true';
+    try {
+      expect((await api('/sellers/me', person.session())).body.seller.tabsAvailable).toBe(true);
+    } finally {
+      env.TAB_PURCHASES_ENABLED = undefined;
+    }
+  });
 });

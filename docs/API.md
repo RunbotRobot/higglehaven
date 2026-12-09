@@ -2031,7 +2031,7 @@ same login-wall/fallback-to-Shop behavior "Builders" above describes for
 
 Requires a session (`401` without one). Body `{ "acceptsTab": true | false }` (anything else is `400`); rate limited like a rename. Sets the
 calling seller's own choice about tabs (#5135): whether shoppers may buy their digital products that cost under the card minimum on a tab.
-On by default. Answers `{ seller }`, which now carries `acceptsTab` (also on `GET /api/sellers/me`). Nothing a shopper sees reads it yet.
+On by default. Answers `{ seller }`, which now carries `acceptsTab` and `tabWriteOffDays` (the days after which an unsettled tab is written off; also on `GET /api/sellers/me`). `GET /api/sellers/me` also says `tabsAvailable`: true only while the Worker variable `TAB_PURCHASES_ENABLED` is the string `"true"` (off; the saved card and the Buy path are not built yet), and Sell's Storefront leaf shows the switch only then. Nothing a shopper sees reads `acceptsTab` yet.
 
 ### `GET /api/sellers`
 

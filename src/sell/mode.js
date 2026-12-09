@@ -47,6 +47,8 @@ import { openOrdersLeaf } from './ordersLeaf.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { promptModerationCategory } from '../ui/moderationCategoryModal.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
+import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
+import { formatCents } from '../../shared/money.js';
 import { promptBundleName } from '../ui/bundleNameModal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
 import {
@@ -64,7 +66,7 @@ import {
   createCatalogListing, createCatalogTemplate, deleteCatalogTemplate, deleteProductReview,
   fetchProductReviews, fetchPurchases, fetchSellerFeedback,
   updateCatalogTemplate, fetchCatalogTemplate, uploadModelFile,
-  fetchMySeller, renameSeller, deleteSeller,
+  fetchMySeller, renameSeller, deleteSeller, setSellerAcceptsTab,
 } from '../api.js';
 import { buildCatalogPickerButtons } from '../catalog/picker.js';
 import { dimensionsChanged } from '../catalog/upload.js';
@@ -2740,10 +2742,52 @@ function renderSellerIdentityField(container, rerender) {
   });
 }
 
+// #5135: the seller's choice about digital products that cost less than a card can be charged. On by default; the sentence beside
+// the switch says what it means for them, and the number of days is the server's (seller.tabWriteOffDays), never a second copy here.
+async function renderTabSwitch(container) {
+  let seller;
+  try {
+    seller = await fetchMySeller();
+  } catch (err) {
+    return;
+  }
+  // Shown only while shoppers can buy on a tab at all: a switch that changes nothing is not offered.
+  if (!seller.tabsAvailable) return;
+  const row = document.createElement('div');
+  row.className = 'settings-radio-row';
+  const labelEl = document.createElement('label');
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = seller.acceptsTab !== false;
+  box.addEventListener('change', async () => {
+    const desired = box.checked;
+    box.disabled = true;
+    showInlineActionStatus(row, '');
+    try {
+      await setSellerAcceptsTab(desired);
+    } catch (err) {
+      box.checked = !desired;
+      showInlineActionStatus(row, err.message || 'Couldn\'t change this.');
+    } finally {
+      box.disabled = false;
+    }
+  });
+  labelEl.append(box, document.createTextNode(`Let shoppers buy my digital products under ${formatCents(CARD_MINIMUM_CENTS)} on a tab`));
+  row.append(labelEl);
+  const note = document.createElement('div');
+  note.className = 'settings-empty-note tab-switch-note';
+  const days = Number.isFinite(seller.tabWriteOffDays) ? seller.tabWriteOffDays : null;
+  note.textContent = days === null
+    ? 'You are paid when the shopper\'s tab is charged; if it never is, that sale did not happen.'
+    : `You are paid when the shopper's tab is charged; if it is not charged within ${days} days, that sale did not happen.`;
+  container.prepend(row, note);
+}
+
 function openStorefrontLeaf() {
   const paint = (body) => {
     body.innerHTML = '';
     renderSellerIdentityField(body, () => paint(body));
+    void renderTabSwitch(body);
   };
   openLeaf({
     id: 'storefront',
