@@ -430,6 +430,7 @@ function toCompanyAccountParams(input, params) {
   const phone = stringValue(company.phone, 'company.phone');
   if (!/^\+?[0-9()\s-]{7,20}$/.test(phone)) throw new HttpError('company.phone must be a valid phone number', 400);
   const country = stringValue(company.addressCountry, 'company.addressCountry').toUpperCase();
+  requireUnitedStates(country);
   const address = {
     line1: stringValue(company.addressLine1, 'company.addressLine1'),
     city: stringValue(company.addressCity, 'company.addressCity'),
@@ -497,10 +498,18 @@ function toCompanyAccountParams(input, params) {
   };
 }
 
+// #5164 (owner, 2026-12-09): payouts are for sellers in the United States only today (the form asks for the last four of an SSN, so nothing
+// else can complete). Any other country is refused with this sentence, the same one the form shows beside its fixed country.
+export const PAYOUT_COUNTRY_MESSAGE = 'Payouts are available to sellers in the United States for now.';
+function requireUnitedStates(country) {
+  if (country !== 'US') throw new HttpError(PAYOUT_COUNTRY_MESSAGE, 400);
+}
+
 function buildPersonStripeAccountParams(input, userEmail, request, productDescription) {
   const individual = input.individual || {};
   const externalAccount = input.externalAccount || {};
   const country = stringValue(individual.addressCountry, 'individual.addressCountry').toUpperCase();
+  requireUnitedStates(country);
   const ssnLast4 = stringValue(individual.ssnLast4, 'individual.ssnLast4');
   if (!/^\d{4}$/.test(ssnLast4)) throw new HttpError('individual.ssnLast4 must be exactly 4 digits', 400);
   const phone = stringValue(individual.phone, 'individual.phone');
