@@ -251,5 +251,6 @@
   "0266_purchase_tabs.sql": "a64e2a0f33e8b0a3f27a8e438a6c03909ab48230f6aa37c0425288221f834790",
   "0267_wa_sales_tax_rate_answers.sql": "73ea14eb333578ffa9f551ead14b75f41172d46659956ffc5ba32d1ae2b36ea3",
   "0268_seller_accepts_tab.sql": "2b8d9679d092e2de68ec7acd7d7782bfe5563ab9a608495ab5db7b378913b20f",
-  "0269_purchase_order_code.sql": "72eb0c6414d6150b1939a37d7e166f35bc927e5e1fef67731fb13aca81305d25"
+  "0269_purchase_order_code.sql": "72eb0c6414d6150b1939a37d7e166f35bc927e5e1fef67731fb13aca81305d25",
+  "0270_tab_cards.sql": "2566128aca9aa880870a963c474438a5bbb27b0d452c3e934d983dfca3486043"
 }

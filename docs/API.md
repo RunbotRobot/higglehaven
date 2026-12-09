@@ -455,6 +455,17 @@ null` and no other way to clear it. `ageAttested` must be exactly `true`
 account is a no-op, not an error. Returns `{ "user": { ... } }`, same
 shape as signup's.
 
+### `POST /api/tab/card-setup`
+
+Part of the tab for a purchase too small for a card (#5135), first half of its saved card. Requires a session (`401` without one) and, like every
+route outside the sign-in allow-list, a verified account (the adult gate). Answers `404` unless the Worker variable `TAB_PURCHASES_ENABLED` is
+the string `"true"` (off). Body `{ "agreed": true }`: the person has been shown, in plain words, that the card is charged for what they owe on
+their tab; anything else is `400`. Rate limited per account. Makes the account's Stripe Customer once (only the internal account id goes to
+Stripe, as metadata) and a SetupIntent on it with `usage: off_session`, and answers `{ clientSecret, publishableKey }` for the browser to
+confirm with Stripe directly, so no card data passes through the Worker; where Stripe is not configured it answers `{ clientSecret: null,
+publishableKey: null, simulated: true }` like the card check. Recording the confirmed card is the second half. The row it keeps is
+`tab_cards` (Stripe's ids, brand and last four, when they agreed), which the data export carries as `commerce.tabCard`.
+
 ### `POST /api/auth/card-setup-intent` and `POST /api/auth/confirm-card`
 
 Session-gated (`401` without one). #556's credit-card half of the
@@ -866,6 +877,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "higglesEarningsEvents": [{ "eventId": "...", "amountCents": 50, "createdAt": "..." }],
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
     "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
+    "tabCard": null,
     "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
