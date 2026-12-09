@@ -272,7 +272,7 @@ function buildForm(account, onSubmitted) {
   const applyWho = (isBusiness) => {
     business = isBusiness;
     for (const [key, btn] of Object.entries(whoButtons)) btn.setAttribute('aria-checked', String((key === 'business') === isBusiness));
-    stepOneTitle.textContent = isBusiness ? 'About you, the person who represents the business' : 'About you';
+    stepOneTitle.textContent = isBusiness ? 'About you, as the business\'s representative' : 'About you';
     stepOneWhy.textContent = isBusiness
       ? 'Needed to confirm who runs the business. Only the last 4 digits of your SSN are asked for here.'
       : 'Needed to confirm who is being paid. Only the last 4 digits of your SSN are asked for here.';

@@ -66,7 +66,7 @@ await fill('EIN', '12-3456789');
 await next();
 
 const repHeading = ((await leaf.locator('.payout-step:not([hidden]) .payout-step-title').first().textContent()) || '').trim();
-console.log('the next step is the person who represents it (should be true):', /represents the business/.test(repHeading), repHeading);
+console.log('the next step is the business's representative (should be true):', /representative/.test(repHeading), repHeading);
 for (const [label, value] of [['First name', 'Ada'], ['Last name', 'Owner'], ['Month', '6'], ['Day', '12'], ['Year', '1990'], ['SSN (last 4 digits)', '1234']]) await fill(label, value);
 await fill('Phone number', '2065550100');
 await next();
@@ -97,5 +97,5 @@ const bodyOk = body.entityType === 'company'
 console.log('the request carries entityType company, the company and the representative (should be true):', bodyOk, JSON.stringify(Object.keys(body)));
 
 const pass = noSoleProp && defaultStep && businessStep && /^Legal name is required\.$/.test(blank) && /must be 9 digits/.test(shortEin)
-  && /represents the business/.test(repHeading) && /role/.test(roleMissing) && bankHeading && submitInView && bodyOk && errors.length === 0;
+  && /representative/.test(repHeading) && /role/.test(roleMissing) && bankHeading && submitInView && bodyOk && errors.length === 0;
 await finish(browser, { pass, label: '#5185: a business can be chosen in the payout form and goes out as a company', errors });
