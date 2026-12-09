@@ -3146,6 +3146,8 @@
         width: 100%;
         max-width: 360px;
         max-height: 90vh;
+        max-height: min(90vh, calc(var(--visible-height, 100dvh) - 32px)); /* #5183 */
+        box-sizing: border-box;
         overflow-y: auto;
         background: rgb(var(--panel-rgb) / 0.97);
         border-radius: var(--radius-lg);
@@ -3652,6 +3654,8 @@
       #shipping-address-modal {
         position: fixed;
         inset: 0;
+        box-sizing: border-box;
+        height: var(--visible-height, auto); /* #5183: see #auth-modal */
         z-index: 25;
         display: none;
         align-items: center;
@@ -3662,6 +3666,7 @@
       #shipping-address-modal.visible { display: flex; }
       #shipping-address-form {
         position: relative;
+        box-sizing: border-box; /* #5183: max-height counts the padding */
         width: 100%;
         max-width: 380px;
         max-height: 100%;
@@ -4626,6 +4631,8 @@
       #verify-modal {
         position: fixed;
         inset: 0;
+        box-sizing: border-box;
+        height: var(--visible-height, auto); /* #5183: see #auth-modal */
         z-index: 35;
         display: none;
         align-items: center;
@@ -5891,6 +5898,8 @@
       #auth-modal {
         position: fixed;
         inset: 0;
+        box-sizing: border-box;
+        height: var(--visible-height, auto); /* #5183: with a phone keyboard up, the overlay is the visible part only, so the panel centres above it */
         z-index: 40;
         display: none;
         align-items: center;
@@ -5905,7 +5914,9 @@
         position: relative;
         width: 100%;
         max-width: 360px;
+        box-sizing: border-box; /* #5183: max-height counts the padding */
         max-height: 90vh;
+        max-height: min(90vh, calc(var(--visible-height, 100dvh) - 32px)); /* #5183: above a phone keyboard */
         overflow-y: auto;
         background: rgb(var(--panel-rgb) / 0.97);
         border-radius: var(--radius-lg);
