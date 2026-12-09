@@ -84,11 +84,13 @@ const STEP_BUSINESS_FIELDS = [
 const BUSINESS_STRUCTURES = [
   ['single_member_llc', 'LLC with one owner'], ['multi_member_llc', 'LLC with more than one owner'],
   ['private_corporation', 'Corporation'], ['private_partnership', 'Partnership'],
-  ['sole_proprietorship', 'Sole proprietorship'], ['unincorporated_association', 'Unincorporated association'],
+  ['unincorporated_association', 'Unincorporated association'],
   ['incorporated_non_profit', 'Nonprofit'],
 ];
 // A structure with one owner needs no share to be typed: the person representing it owns all of it.
-const SOLE_OWNER_STRUCTURES = new Set(['single_member_llc', 'sole_proprietorship']);
+// A sole proprietorship is not offered: with no EIN it files under the owner's SSN, and this field must never invite a full
+// SSN into a request that crosses the Worker; that person chooses "A person", which asks for the last 4 only.
+const SOLE_OWNER_STRUCTURES = new Set(['single_member_llc']);
 const STEP_TWO_FIELDS = [
   ['addressLine1', 'Street address'], ['addressCity', 'City'], ['addressState', 'State'], ['addressPostalCode', 'ZIP code'],
   ['addressCountry', 'Country'], ['routingNumber', 'Bank routing number'], ['accountNumber', 'Bank account number'],

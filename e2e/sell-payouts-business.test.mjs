@@ -48,6 +48,9 @@ const blank = ((await leaf.locator('.payout-form .error').first().textContent().
 console.log('Next on a blank business step names the missing field (should be true):', /^Legal name is required\.$/.test(blank), blank);
 
 if (process.env.STILLS_DIR) await page.screenshot({ path: `${process.env.STILLS_DIR}/payouts-business-first.png` });
+const structureOptions = await shown.locator('label', { hasText: 'Business structure' }).locator('option').allTextContents();
+const noSoleProp = !structureOptions.some((o) => /sole proprietor/i.test(o)) && structureOptions.length > 3;
+console.log('the structure list has no sole proprietorship, which would invite a full SSN into the EIN field (should be true):', noSoleProp, JSON.stringify(structureOptions));
 await fill('Legal name', 'Runbot LLC');
 await shown.locator('label', { hasText: 'Business structure' }).locator('select').selectOption('single_member_llc');
 await fill('EIN', '12-345');
@@ -93,6 +96,6 @@ const bodyOk = body.entityType === 'company'
   && body.individual?.isOwner === undefined && body.externalAccount?.routingNumber === '110000000';
 console.log('the request carries entityType company, the company and the representative (should be true):', bodyOk, JSON.stringify(Object.keys(body)));
 
-const pass = defaultStep && businessStep && /^Legal name is required\.$/.test(blank) && /must be 9 digits/.test(shortEin)
+const pass = noSoleProp && defaultStep && businessStep && /^Legal name is required\.$/.test(blank) && /must be 9 digits/.test(shortEin)
   && /represents the business/.test(repHeading) && /role/.test(roleMissing) && bankHeading && submitInView && bodyOk && errors.length === 0;
 await finish(browser, { pass, label: '#5185: a business can be chosen in the payout form and goes out as a company', errors });
