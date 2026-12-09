@@ -50,7 +50,7 @@ import { disposeBatchTiers } from './batchTiers.js';
 import * as THREE from 'three';
 import { WALK_WORDS, LOOK_WORDS, FLY_WORDS, FRIEND_WORDS, HEIGHT_WORDS } from '../ui/gestureWords.js';
 import { markStartup } from '../ui/startupMarks.js';
-import { failLoadingStage, markLoadingStage } from '../ui/loadingStages.js';
+import { failLoadingStage, markLoadingStage, quietLoadingScreen } from '../ui/loadingStages.js';
 import { disposeOwnedMeshResources } from '../sharedModelResources.js';
 import { shopGroundUsesBiomeTexture } from './groundLook.js';
 import { landlet, createGroundTexture, normalizeGroundShapeUVs, disposeObject, disposeMaterialTextures } from '../world/models.js';
@@ -681,6 +681,8 @@ export async function enterShopMode() {
     [world, allLandlets] = await publicLoads.worldAndLandlets;
     markStartup('world-loaded');
   } catch (err) {
+    // #5180: the adult gate refused the read; the step is the message (see quietLoadingScreen), not a failed load.
+    if (err?.code === 'adult_gate') { quietLoadingScreen(); return; }
     shopStatusEl.textContent = err.message || 'Couldn\'t load the world.';
     // #3738: the opening screen says so too, and offers Try again.
     failLoadingStage(`${err.message || 'The world did not load.'} Check your connection, then tap Try again.`);

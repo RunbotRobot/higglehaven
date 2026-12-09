@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   LOADING_STAGES, completeLoadingBar, failLoadingStage, loadingFailed,
-  markLoadingStage, resetLoadingStagesForTest, startLoadingTips, stopLoadingTips,
+  markLoadingStage, quietLoadingScreen, resetLoadingStagesForTest, startLoadingTips, stopLoadingTips,
 } from './loadingStages.js';
 import { LOADING_TIPS, tipReadingMs } from './loadingTips.js';
 import { TIPS_NEXT_KEY, TIPS_OFF_KEY } from './loadingTipPrefs.js';
@@ -65,6 +65,17 @@ describe('the opening screen\'s stages', () => {
     expect(els['loading-problem-text'].textContent).toContain('did not load');
     markLoadingStage('frame', doc); // a failed screen does not carry on as if it were fine
     expect(els['loading-screen'].style.vars['--loading-progress']).toBeUndefined();
+  });
+
+  it('can be held quiet for the card-or-ID step: no words, no tip, no problem sentence (#5180)', () => {
+    const { doc, els } = fakePage();
+    els['loading-stage'].textContent = "Checking if you're signed in";
+    quietLoadingScreen(doc);
+    expect(els['loading-stage'].textContent).toBe('');
+    markLoadingStage('signedin', doc);
+    expect(els['loading-stage'].textContent).toBe('');
+    expect(els['loading-screen'].classList.contains('loading-screen-failed')).toBe(false);
+    expect(els['loading-tip'].hidden).toBe(true);
   });
 
   // A page's storage and clock, so the tip's timing can be driven by hand.

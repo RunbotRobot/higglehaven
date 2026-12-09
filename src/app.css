@@ -6079,6 +6079,7 @@
       }
       /* #4002: Change email and Verify with government ID are the same quiet button as their siblings. */
       #auth-change-email-btn,
+      #auth-verify-card-btn, /* #5180 */
       #auth-verify-id-btn,
       #auth-resend-verify-btn,
       #auth-logout-btn,

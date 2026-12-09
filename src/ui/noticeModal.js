@@ -8,6 +8,7 @@
 // to send on) sits in a read-only field the person selects from themselves
 // (#3303 as amended: copying is the platform's own selection, never a Copy
 // button).
+import { ADULT_GATE_MESSAGE } from '../errorCopy.js';
 import { openModalA11y, closeModalA11y } from './modal.js';
 
 const modalEl = document.getElementById('notice-modal');
@@ -64,6 +65,8 @@ let queue = Promise.resolve();
 // Resolves once the person closes it. `copyText` (optional) is shown in a
 // read-only, selectable field.
 export function showNotice(options = {}) {
+  // #5180: the adult gate's refusal is answered by the card-or-ID step itself; a notice repeating it over the step is noise.
+  if (options.message === ADULT_GATE_MESSAGE) return Promise.resolve();
   const shown = queue.then(() => present(options));
   queue = shown.catch(() => {});
   return shown;

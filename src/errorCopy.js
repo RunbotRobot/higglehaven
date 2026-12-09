@@ -70,6 +70,10 @@ export const PLAYER_ERROR_COPY = Object.freeze({
 
 // The player-facing text for a server error: the mapped copy for a known code,
 // otherwise `fallback` (the server's own message, or a generic line).
+// #5180: the server's adult-gate refusal sentence (worker/lib/adult-gate.js; worker/adult-gate.test.js pins that they match).
+// When it is the whole message, the card-or-ID step is already the answer, so the notice that would repeat it is not drawn.
+export const ADULT_GATE_MESSAGE = 'Age attestation and credit-card (or government-ID) verification are required to continue.';
+
 export function playerErrorMessage(code, fallback) {
   return (code && Object.hasOwn(PLAYER_ERROR_COPY, code) && PLAYER_ERROR_COPY[code]) || fallback;
 }
