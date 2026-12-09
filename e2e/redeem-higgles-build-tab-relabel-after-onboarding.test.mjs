@@ -92,6 +92,24 @@ await formField.locator('label', { hasText: 'Last name' }).locator('input').fill
 await formField.locator('label', { hasText: 'Birth day' }).locator('input').fill('9');
 await formField.locator('label', { hasText: 'Birth month' }).locator('input').fill('12');
 await formField.locator('label', { hasText: 'Birth year' }).locator('input').fill('1980');
+// #5164 B: this form's date of birth moves on by itself like the seller's (parity), and asks month, day, year in that order. Typed with a
+// real keyboard: 01, then 31, then 1988 lands in the three boxes and ends with the year box focused.
+const dobOrder = await formField.locator('label').evaluateAll((labels) => labels.map((l) => l.textContent).filter((t) => /^Birth/.test(t)));
+await formField.locator('label', { hasText: 'Birth month' }).locator('input').fill('');
+await formField.locator('label', { hasText: 'Birth day' }).locator('input').fill('');
+await formField.locator('label', { hasText: 'Birth year' }).locator('input').fill('');
+await formField.locator('label', { hasText: 'Birth month' }).locator('input').click();
+await page.keyboard.type('01311988');
+const dobTyped = [
+  await formField.locator('label', { hasText: 'Birth month' }).locator('input').inputValue(),
+  await formField.locator('label', { hasText: 'Birth day' }).locator('input').inputValue(),
+  await formField.locator('label', { hasText: 'Birth year' }).locator('input').inputValue(),
+];
+console.log('Birth boxes ask month, day, year (should be true):', dobOrder.join('|') === 'Birth month|Birth day|Birth year');
+console.log('Typing 01311988 fills 01 / 31 / 1988 (should be true):', dobTyped.join('/') === '01/31/1988', JSON.stringify(dobTyped));
+await formField.locator('label', { hasText: 'Birth month' }).locator('input').fill('12');
+await formField.locator('label', { hasText: 'Birth day' }).locator('input').fill('9');
+await formField.locator('label', { hasText: 'Birth year' }).locator('input').fill('1980');
 await formField.locator('label', { hasText: 'SSN' }).locator('input').fill('1234');
 // #5164 C: this payout form wears the same grey xxx-xx- lead as the seller's (parity across the two payout forms).
 const ssnLeadText = (await formField.locator('.ssn-lead').count()) === 1 ? await formField.locator('.ssn-lead').textContent() : null;
@@ -140,6 +158,7 @@ const landCapStillShowing = (await page.locator('#land-cap-field').textContent()
 console.log('Land Cap field still showing loaded text after the redraw (should be true):', landCapStillShowing);
 
 const pass =
+  dobOrder.join('|') === 'Birth month|Birth day|Birth year' && dobTyped.join('/') === '01/31/1988' &&
   ssnLeadText === 'xxx-xx-' &&
   relabeledBtnPresent === 1 &&
   staleSetUpBtnStillPresent === 0 &&
