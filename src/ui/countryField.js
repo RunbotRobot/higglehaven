@@ -32,6 +32,15 @@ export const PAYOUT_COUNTRY_NOTE = 'Payouts are available to sellers in the Unit
 export function fixCountryToUnitedStates(input) {
   input.type = 'hidden';
   input.value = 'US';
+  // The field is no longer a control, so its wrapper stops being a <label> (nothing to focus, and a label that holds the name "United States"
+  // would also answer a search for the label "State").
+  const wrap = input.closest('label');
+  if (wrap) {
+    const plainWrap = document.createElement('div');
+    plainWrap.className = wrap.className;
+    plainWrap.append(...wrap.childNodes);
+    wrap.replaceWith(plainWrap);
+  }
   const name = document.createElement('span');
   name.className = 'payout-fixed-value';
   name.textContent = 'United States';
