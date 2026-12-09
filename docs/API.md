@@ -2165,6 +2165,19 @@ No field submitted to `POST` (legal name, DOB, SSN, bank account, etc.) is
 ever stored on the seller's own row — only the resulting Stripe account id
 and a derived onboarding status are kept.
 
+**A business as the seller (#5185).** `POST` also takes `entityType: "company"`
+(default `"individual"`, today's body unchanged). Then `company` carries
+`legalName`, `taxId` (9 digits, an EIN; dashes allowed), `structure` (one of
+`single_member_llc`, `multi_member_llc`, `private_corporation`,
+`private_partnership`, `sole_proprietorship`, `unincorporated_association`,
+`incorporated_non_profit`), `phone` and `addressLine1`/`addressCity`/
+`addressState`/`addressPostalCode`/`addressCountry`, and `individual` describes
+the representative (the same fields as a person's body plus `title`, and for a
+structure that is not a sole owner `isOwner` and `percentOwnership`). The
+representative becomes a person on the Stripe account and is updated, not
+duplicated, on a re-submit. Nothing from `company` or the representative is
+stored or logged. `entityType: "company"` on the builder route is `400`.
+
 `GET` response:
 
 ```json
