@@ -1,5 +1,6 @@
 // #5183: with a phone keyboard up, only the top of the page is visible (src/ui/visibleArea.js publishes it as --visible-height). The
-// centred modals (sign-in, the card-or-ID step, the shipping address form) used to centre in the whole screen, so their lower half and
+// centred modals (sign-in, the card-or-ID step, the shipping address form, and the report, bundle name, review, sign note, moderation category,
+// message, feedback and restoration ones) used to centre in the whole screen, so their lower half and
 // their buttons sat under the keyboard. Each overlay now takes the visible height, so the panel centres above the keyboard and scrolls
 // inside it. This is the guard: at a keyboard-sized height, every one of them ends above it.
 import { launchPage, finish } from './helpers.mjs';
@@ -14,7 +15,10 @@ const VISIBLE = 420; // a phone with the keyboard up over a form
 const results = await page.evaluate((visible) => {
   const out = {};
   const root = document.documentElement;
-  for (const [overlay, panel] of [['auth-modal', 'auth-modal-content'], ['verify-modal', 'verify-modal-content'], ['shipping-address-modal', 'shipping-address-form']]) {
+  for (const [overlay, panel] of [['auth-modal', 'auth-modal-content'], ['verify-modal', 'verify-modal-content'], ['shipping-address-modal', 'shipping-address-form'],
+    ['report-reason-modal', 'report-reason-modal-content'], ['bundle-name-modal', 'bundle-name-modal-content'], ['product-review-modal', 'product-review-modal-content'],
+    ['note-modal', 'note-modal-content'], ['moderation-category-modal', 'moderation-category-modal-content'], ['dm-modal', 'dm-modal-content'],
+    ['feedback-modal', 'feedback-modal-content'], ['pending-restoration-modal', 'pending-restoration-modal-content']]) {
     const overlayEl = document.getElementById(overlay);
     const panelEl = document.getElementById(panel);
     // Geometry only: show the overlay and measure it, with and without the keyboard.
@@ -43,4 +47,4 @@ for (const [name, r] of Object.entries(results)) {
   console.log(`${name}: overlay is the visible height and the panel ends above the keyboard (should be true):`, ok);
   if (!ok) pass = false;
 }
-await finish(browser, { pass, label: 'Sign-in, the card-or-ID step and the shipping address form fit above a phone keyboard (#5183)', errors });
+await finish(browser, { pass, label: 'Every centred modal with a form fits above a phone keyboard (#5183)', errors });
