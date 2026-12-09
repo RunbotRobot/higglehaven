@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   LOADING_STAGES, completeLoadingBar, failLoadingStage, loadingFailed,
-  markLoadingStage, quietLoadingScreen, resetLoadingStagesForTest, startLoadingTips, stopLoadingTips,
+  markLoadingStage, quietLoadingScreen, resumeLoadingScreen, resetLoadingStagesForTest, startLoadingTips, stopLoadingTips,
 } from './loadingStages.js';
 import { LOADING_TIPS, tipReadingMs } from './loadingTips.js';
 import { TIPS_NEXT_KEY, TIPS_OFF_KEY } from './loadingTipPrefs.js';
@@ -76,6 +76,8 @@ describe('the opening screen\'s stages', () => {
     expect(els['loading-stage'].textContent).toBe('');
     expect(els['loading-screen'].classList.contains('loading-screen-failed')).toBe(false);
     expect(els['loading-tip'].hidden).toBe(true);
+    resumeLoadingScreen(doc); // the step is done: the words come back
+    expect(els['loading-stage'].textContent).not.toBe('');
   });
 
   // A page's storage and clock, so the tip's timing can be driven by hand.
