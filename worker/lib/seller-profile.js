@@ -472,7 +472,6 @@ function toCompanyAccountParams(input, params) {
         // only owner; no one else needs naming in that case. Anything else Stripe wants (other
         // owners, a document) goes through Stripe's own step, as it does for a person.
         executives_provided: true,
-        directors_provided: true,
         owners_provided: soleOwner || percentOwnership === 100,
       },
     },

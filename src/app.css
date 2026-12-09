@@ -1312,7 +1312,7 @@
       .payout-field { display: flex; flex-direction: column; gap: var(--space-3xs); min-width: 0; }
       .payout-label { font-size: var(--text-xs); color: rgb(var(--ink-rgb) / 0.75); }
       /* #3940: the payout fields are the one field look (DESIGN.md, "Inside a leaf"). Look only. */
-      .payout-field input {
+      .payout-field input, .payout-field select {
         width: 100%;
         box-sizing: border-box;
         min-height: 44px;
@@ -1323,6 +1323,12 @@
         color: var(--pill-text);
         font: var(--text-lg)/var(--leading-normal) var(--font-sans);
       }
+      /* #5185: who is being paid; the chosen one wears the primary look. */
+      .payout-who { display: flex; flex-direction: column; gap: var(--space-3xs); }
+      .payout-who[hidden], .payout-rep-extras[hidden] { display: none; }
+      .payout-who-row { display: flex; gap: var(--space-sm); }
+      .payout-who-btn { flex: 1 1 0; }
+      .payout-who-btn[aria-checked="true"] { border: none; background: var(--brand-green); color: var(--ink); }
       .payout-dob { display: flex; flex-direction: column; gap: var(--space-3xs); }
       .payout-dob-row, .payout-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
       .payout-dob-row { grid-template-columns: 1fr 1fr 1.4fr; }
