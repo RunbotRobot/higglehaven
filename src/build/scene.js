@@ -56,6 +56,7 @@
 // state directly.
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { fixCountryToUnitedStates } from '../ui/countryField.js';
+import { attachSsnLast4 } from '../ui/ssnField.js';
 import { worldCanvasName } from '../world/canvasName.js';
 import * as THREE from 'three';
 import { signSizeLabel, signLetteringLabel, signColourLabel } from './signStyleChoice.js';
@@ -6487,6 +6488,7 @@ async function renderRedeemHigglesField() {
     if (key === 'dobDay') { input.min = '1'; input.max = '31'; }
     label.appendChild(input);
     if (key === 'addressCountry') fixCountryToUnitedStates(input); // #5164
+    if (key === 'ssnLast4') attachSsnLast4(input); // #5164 C: the same grey xxx-xx- lead as the seller's payout form (parity across the two payout forms)
     form.appendChild(label);
     inputs[key] = input;
   }
