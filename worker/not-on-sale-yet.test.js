@@ -4,7 +4,7 @@
 // fixtures do), then it is turned on to read.
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, signupSeller, signupAdmin } from './test-helpers.js';
+import { api, signupSeller, signupAdmin, signupBuilder, createGreenbeltLandletAs } from './test-helpers.js';
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -57,5 +57,31 @@ describe('not on sale yet (#5160)', () => {
     const seen = await ids();
     expect(seen).toContain('nos-admin');
     expect(seen).not.toContain('nos-off');
+  });
+  it('carries a not-on-sale product a builder has placed, flagged, in that builder\'s own list only, so Build can draw a ghost', async () => {
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'false';
+    const admin = await signupAdmin('nosghostadmin');
+    const seller = await signupSeller('nosghostseller');
+    const builder = await signupBuilder('nosghostbuilder');
+    const other = await signupBuilder('nosghostother');
+    expect((await create(seller, 'nos-ghost', 900)).response.status).toBe(201);
+    const made = await createGreenbeltLandletAs(admin.session, 'nos-ghost-landlet', { x: 90000, y: 90000 });
+    expect(made.response.status).toBe(201);
+    expect((await api('/landlets/nos-ghost-landlet/claim', builder.session({ method: 'POST' }))).response.status).toBe(200);
+    const placed = await api('/instances', builder.session({
+      method: 'POST', body: JSON.stringify({ instanceId: 'nos-ghost-i', landletId: 'nos-ghost-landlet', templateId: 'nos-ghost', x: 0, y: 0 }),
+    }));
+    expect(placed.response.status).toBe(201);
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'true';
+    const mine = (await api('/catalog?limit=100', builder.session())).body;
+    const ghost = mine.templates.find((t) => t.templateId === 'nos-ghost');
+    expect(ghost?.notOnSale).toBe(true);
+    expect(mine.templates.filter((t) => t.templateId === 'nos-ghost')).toHaveLength(1);
+    expect(await ids(other.session())).not.toContain('nos-ghost');
+    expect(await ids()).not.toContain('nos-ghost');
+    // Back to a normal product once the seller's payouts are complete.
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_ghost', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const after = (await api('/catalog?limit=100', builder.session())).body.templates.find((t) => t.templateId === 'nos-ghost');
+    expect(after.notOnSale).toBeUndefined();
   });
 });

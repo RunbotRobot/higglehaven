@@ -62,3 +62,28 @@ export async function notOnSaleTemplateIds(db, rows) {
   const unpaid = new Set(results.map((row) => row.seller_id));
   return new Set(priced.filter((row) => unpaid.has(row.seller_id)).map((row) => row.template_id));
 }
+
+// #5160: the catalog rows of not-on-sale products that this builder has placed on their own lándlets, so Build can draw
+// each where it stands as a ghost (the builder "has full information": an empty spot with no explanation is what that
+// rule exists to prevent). Nothing here reaches a shopper: the list that carries it is the builder's own read, a
+// shopper's Shop skips a notOnSale product, and the far view and the published version leave it out on the server.
+// Suspended and permanently closed sellers have their own removal and are not repeated here.
+export async function placedNotOnSaleRows(db, env, builderId) {
+  const rule = onSaleCondition(env, null, 't');
+  if (!rule || !builderId) return [];
+  const { results } = await db.prepare(`
+    SELECT t.* FROM catalog_templates t
+    WHERE t.delisted_at IS NULL AND NOT ${rule.sql}
+      AND t.template_id IN (
+        SELECT pi.template_id FROM placed_instances pi
+        JOIN landlets l ON l.landlet_id = pi.landlet_id WHERE l.owner_builder_id = ?
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM sellers s JOIN account_suspensions a ON a.user_id = s.user_id
+          AND a.lifted_at IS NULL AND a.escalated_at IS NULL WHERE s.seller_id = t.seller_id
+      )
+      AND NOT EXISTS (SELECT 1 FROM closed_sellers c WHERE c.seller_id = t.seller_id)
+    LIMIT 200
+  `).bind(builderId).all();
+  return results;
+}
