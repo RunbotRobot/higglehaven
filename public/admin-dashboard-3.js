@@ -98,12 +98,12 @@
       <tr data-purchase-id="${escapeHtml(p.purchaseId)}">
         <td>${escapeHtml(window.hhDateTime(p.createdAt) || '—')}</td>
         <td>${escapeHtml(p.purchaseId)}</td>
-        <td>${escapeHtml(p.orderCode || '—')}</td>
         <td>${escapeHtml(p.templateId)}</td>
         <td>${escapeHtml(p.sellerId)} (deleted)</td>
         <td>${escapeHtml(p.buyerLabel || '—')}</td>
         <td>${formatCents(p.totalCents)}</td>
         <td>${p.refundedAt ? 'Refunded ' + escapeHtml(p.refundedAt) : (p.shippedAt ? 'Shipped ' + escapeHtml(p.shippedAt) : '—')}</td>
+        <td>${escapeHtml(p.orderCode || '—')}</td>
         <td>
           <button class="danger action-refund" ${canRefund(p) ? '' : 'disabled'}>Refund</button>
           <button class="secondary action-ship" ${canMarkShipped(p) ? '' : 'disabled'}>Mark Shipped</button>
@@ -114,7 +114,7 @@
     tableWrap.innerHTML = `
       <table>
         <thead>
-          <tr><th>When</th><th>Purchase id</th><th>Order code</th><th>Template</th><th>Seller</th><th>Buyer</th><th>Total</th><th>Status</th><th>Actions</th></tr>
+          <tr><th>When</th><th>Purchase id</th><th>Template</th><th>Seller</th><th>Buyer</th><th>Total</th><th>Status</th><th>Order code</th><th>Actions</th></tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
