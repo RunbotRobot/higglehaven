@@ -25,6 +25,7 @@
 // data centre handling the write and every other one expires within
 // FAR_PLACEMENT_CACHE_TTL_S; that bounded lag is the stated price of a global
 // cache with no purge fan-out. See docs/API.md "Far placements".
+import { onSaleCondition } from './payouts-to-charge.js';
 import { json, HttpError } from './http.js';
 import { builderNotSuspendedSql } from './auth.js';
 import { encodeFarPlacements } from './far-placements-encoding.js';
@@ -122,9 +123,15 @@ export async function invalidateFarPlacementCenters(centers) {
 // Whether a placed product may be drawn for a shopper: the catalog row exists,
 // is not delisted, and its seller is neither suspended nor permanently closed
 // (the predicates #3033 and #3057 apply to the published-version read).
-const TEMPLATE_VISIBLE_SQL = `EXISTS (
+// #5160: and not "not on sale yet" (a priced product whose seller has no complete payout account), the same definition the
+// catalog list uses; the rule's own switch turns it off. The tile is cached for FAR_PLACEMENT_CACHE_TTL_S, so a seller
+// finishing payouts shows again within that lag.
+const templateVisibleSql = (env) => {
+  const onSale = onSaleCondition(env, null, 't');
+  return `EXISTS (
   SELECT 1 FROM catalog_templates t
   WHERE t.template_id = i.template_id AND t.delisted_at IS NULL
+    ${onSale ? `AND ${onSale.sql}` : ''}
     AND NOT EXISTS (
       SELECT 1 FROM sellers s
       JOIN account_suspensions a ON a.user_id = s.user_id AND a.lifted_at IS NULL AND a.escalated_at IS NULL
@@ -132,11 +139,13 @@ const TEMPLATE_VISIBLE_SQL = `EXISTS (
     )
     AND NOT EXISTS (SELECT 1 FROM closed_sellers c WHERE c.seller_id = t.seller_id)
 )`;
+};
 
 const COLUMNS = `l.landlet_id AS landlet_id, l.center_x_m AS cx, l.center_y_m AS cy,
   i.template_id, i.x_m, i.y_m, i.z_m, i.rotation_x_rad, i.rotation_y_rad, i.rotation_z_rad, i.scale, i.crop_json`;
 
-async function loadTileRows(db, tile) {
+async function loadTileRows(db, tile, env) {
+  const TEMPLATE_VISIBLE_SQL = templateVisibleSql(env);
   const minX = tile.x * FAR_PLACEMENT_TILE_M;
   const minY = tile.y * FAR_PLACEMENT_TILE_M;
   const inTile = 'l.center_x_m >= ?1 AND l.center_x_m < ?2 AND l.center_y_m >= ?3 AND l.center_y_m < ?4';
@@ -172,7 +181,7 @@ const withCacheHeader = (response, state) => {
   return out;
 };
 
-export async function handleFarPlacements(request, db, url) {
+export async function handleFarPlacements(request, db, url, env) {
   if (request.method !== 'GET') return json({ error: 'Not found' }, 404);
   const tile = parseTile(url);
   const cache = caches.default;
@@ -181,7 +190,7 @@ export async function handleFarPlacements(request, db, url) {
   const cached = await cache.match(key);
   if (cached) return withCacheHeader(cached, 'hit');
 
-  const rows = await loadTileRows(db, tile);
+  const rows = await loadTileRows(db, tile, env);
   const body = encodeFarPlacements({ x: tile.x, y: tile.y, sizeM: FAR_PLACEMENT_TILE_M }, rows);
   const response = json(body);
   response.headers.set('cache-control', `public, max-age=${FAR_PLACEMENT_CACHE_TTL_S}`);

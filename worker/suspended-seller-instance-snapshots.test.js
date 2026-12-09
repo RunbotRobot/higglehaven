@@ -306,6 +306,32 @@ describe('Suspended seller content in a landlet\'s published version (#3033)', (
     const after = await api('/landlets/sss-live-landlet/live');
     expect(after.body.instances.map((i) => i.templateId)).toEqual([templateId]);
   });
+
+  // #5160: a priced product whose seller has no complete payout account is not on sale yet, so a shopper's read of the
+  // published version leaves it out, and it is back by itself when payouts are complete; the builder's own version keeps it.
+  it('leaves a not-on-sale product out of /live and brings it back once the seller\'s payouts are complete (#5160)', async () => {
+    const seller = await signupSeller('sss-nos-seller');
+    const builder = await signupAdmin('sss-nos-builder');
+    await createGreenbeltLandlet('sss-nos-landlet');
+    await claim('sss-nos-landlet', builder);
+    const templateId = await createSellerTemplate(seller, 'sss-nos-template');
+    await placeInstance('sss-nos-instance', 'sss-nos-landlet', templateId, builder);
+    const saved = await api('/landlets/sss-nos-landlet/versions', builder.session({ method: 'POST', body: JSON.stringify({ name: 'v1' }) }));
+    const versionId = saved.body.version.versionId;
+    await api(`/landlets/sss-nos-landlet/versions/${versionId}/activate`, builder.session({ method: 'POST' }));
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'true';
+    try {
+      const during = await api('/landlets/sss-nos-landlet/live');
+      expect(during.body.instances).toEqual([]);
+      const ownVersion = await api(`/landlets/sss-nos-landlet/versions/${versionId}`, builder.session());
+      expect(ownVersion.body.version.instances.map((i) => i.templateId)).toEqual([templateId]);
+      await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_nos', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
+      const after = await api('/landlets/sss-nos-landlet/live');
+      expect(after.body.instances.map((i) => i.templateId)).toEqual([templateId]);
+    } finally {
+      env.PAYOUTS_REQUIRED_TO_CHARGE = 'false';
+    }
+  });
 });
 
 // #3045: a level removed while a product is pending must not get that

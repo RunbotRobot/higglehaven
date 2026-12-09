@@ -3191,7 +3191,9 @@ Response:
 complete payout account (and is not an admin) is left out of this list, for everyone but its own seller. The seller's own copy of
 the list still holds it, with `notOnSale: true` on the template, so My products can say so and Build's picker does not offer it.
 Free products, products with no seller and an admin seller's products are never left out. It returns by itself the moment the
-seller's payout account is complete; nothing is deleted or repriced.
+seller's payout account is complete; nothing is deleted or repriced. The same rule leaves a placed copy of such a product out of
+`GET /api/landlets/:id/live` and `GET /api/far-placements` (the tile lags by its cache time), so a shopper never sees one; the
+builder's own draft and versions keep it.
 
 ### `GET /api/catalog/:templateId`
 

@@ -295,4 +295,23 @@ describe('far placements are dropped when a lándlet is emptied (#4147)', () => 
     await invalidateFarPlacementCenters(await farPlacementCentersForTemplates(env.DB, ['far-centers-template']));
     expect((await readTile(tile)).response.headers.get('x-far-placements-cache')).toBe('miss');
   });
+  it('leaves out a priced product whose seller has no complete payout account, and draws it again once they do (#5160)', async () => {
+    const tile = freshTile();
+    const seller = await signupSeller('far-notonsale-seller');
+    const builder = await signupAdmin('far-notonsale-builder');
+    await createTemplate('far-notonsale-template', seller);
+    await setupLandlet('far-notonsale-landlet', tile.center, builder);
+    await place(builder, 'far-notonsale-landlet', 'far-notonsale-template');
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'true';
+    try {
+      const hidden = await readTile(tile);
+      expect(hidden.body.landlets.flatMap((l) => l.items)).toHaveLength(0);
+      await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_far', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
+      await invalidateFarPlacementCenters(await farPlacementCentersForTemplates(env.DB, ['far-notonsale-template']));
+      const shown = await readTile(tile);
+      expect(shown.body.landlets.flatMap((l) => l.items)).toHaveLength(1);
+    } finally {
+      env.PAYOUTS_REQUIRED_TO_CHARGE = 'false';
+    }
+  });
 });
