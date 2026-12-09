@@ -57,6 +57,7 @@
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { attachSsnLast4 } from '../ui/ssnField.js';
+import { attachDobAutoAdvance } from '../ui/dobField.js';
 import { worldCanvasName } from '../world/canvasName.js';
 import * as THREE from 'three';
 import { signSizeLabel, signLetteringLabel, signColourLabel } from './signStyleChoice.js';
@@ -6460,8 +6461,9 @@ async function renderRedeemHigglesField() {
   const fields = [
     ['firstName', 'First name', 'text'],
     ['lastName', 'Last name', 'text'],
-    ['dobDay', 'Birth day', 'number'],
+    // #5164 B: month, day, year, the order the seller's payout form asks (and the order a box hands over to the next).
     ['dobMonth', 'Birth month', 'number'],
+    ['dobDay', 'Birth day', 'number'],
     ['dobYear', 'Birth year', 'number'],
     ['ssnLast4', 'SSN (last 4 digits)', 'text'],
     // #2927: Stripe started requiring this once account creation moved to
@@ -6503,6 +6505,7 @@ async function renderRedeemHigglesField() {
   }
   inputs.dobMonth.addEventListener('input', refreshDobDayMax);
   inputs.dobYear.addEventListener('input', refreshDobDayMax);
+  attachDobAutoAdvance({ month: inputs.dobMonth, day: inputs.dobDay, year: inputs.dobYear }); // #5164 B: parity with the seller's payout form
   const submitBtn = document.createElement('button');
   submitBtn.type = 'button';
   submitBtn.className = 'version-action-btn';
