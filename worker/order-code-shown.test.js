@@ -18,3 +18,15 @@ describe('the order code on a purchase', () => {
     }
   });
 });
+
+// #5187: the receipt email names the order's code, and says nothing about one when there is none.
+import { basketReceiptMessage } from './lib/email-layout.js';
+describe('the order code on the receipt email', () => {
+  const sections = [{ sellerName: 'Shop', lines: [{ name: 'Chair', quantity: 1, totalCents: 500 }] }];
+  it('is printed when the order has one', () => {
+    expect(basketReceiptMessage(sections, 500, 'K7M2Q9XA').text).toContain('Order K7M2Q9XA');
+  });
+  it('is left out when it does not', () => {
+    expect(basketReceiptMessage(sections, 500).text).not.toContain('Order ');
+  });
+});

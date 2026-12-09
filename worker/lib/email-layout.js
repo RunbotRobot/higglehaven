@@ -158,13 +158,15 @@ const emailMoney = formatCents; // #4681: the one formatter
 
 // #4617: one receipt for a basket that held products from several sellers: a line per seller naming what was bought
 // from them, then the total. `sections`: [{ sellerName, lines: [{ name, quantity, totalCents }] }].
-export function basketReceiptMessage(sections, totalCents) {
+export function basketReceiptMessage(sections, totalCents, orderCode = null) {
   const count = sections.reduce((n, section) => n + section.lines.length, 0);
   const paragraphs = sections.map((section) => {
     const items = section.lines.map((l) => `${l.name} × ${l.quantity} (${emailMoney(l.totalCents)})`).join(', ');
     return `From ${section.sellerName}: ${items}.`;
   });
   paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
+  // #5187: the code that follows the name on a card statement, so a charge can be matched to this order.
+  if (orderCode) paragraphs.push(`Order ${orderCode}. The same code follows higglehaven on your card statement.`);
   const heading = `Your order: ${count} ${count === 1 ? 'product' : 'products'} from ${sections.length} ${sections.length === 1 ? 'seller' : 'sellers'}`;
   return {
     subject: 'Your higglehaven order',

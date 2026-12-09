@@ -49,7 +49,7 @@ import {
   stripeConfigured, stripeRequest, appBaseUrl, generateToken, sendEmail, formatCents,
 } from '../index.js';
 import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
-import { orderCodeFor, randomOrderCode, stampOrderCode } from './order-code.js'; // #5187
+import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -774,6 +774,7 @@ async function writeFinalizedPurchase(env, paymentIntent) {
     builderShareCents: Number(meta.builderShareCents),
     platformShareCents: Number(meta.platformShareCents),
     shippingCents: Number(meta.shippingCents) || 0, // #4812: locked in at checkout, absent on an older payment
+    orderCode: meta.orderCode || null, // #5187: stored with the row so the receipt email can name it
   };
   const isDigitalGood = meta.isDigitalGood === 'true';
   const buyerBuilderId = meta.buyerBuilderId || null;
@@ -1091,7 +1092,12 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
   if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
 
-  const row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+  let row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+  // #5187: the code the payment carried goes on the row before the receipt names it (finalize stamps again, harmlessly).
+  if (paymentIntentId && !basket && isValidOrderCode(amounts.orderCode)) {
+    await db.prepare('UPDATE purchases SET order_code = ? WHERE purchase_id = ? AND order_code IS NULL').bind(amounts.orderCode, purchaseId).run().catch(() => {});
+    row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+  }
   // #4981: a basket sends its buyer one receipt; a single card purchase sends the same one, with one section. Real
   // charges only (a free or admin no-card purchase moved no money), never for a line of a basket (it has its own),
   // best-effort after the row committed so a mail failure never touches the purchase.
@@ -1107,7 +1113,7 @@ async function sendSingleReceipt(env, row) {
   if (!buyer?.email) return;
   const sections = [{ sellerName: row.seller_name || 'the seller',
     lines: [{ name: row.product_name || 'a product', quantity: row.quantity, totalCents: row.total_cents }] }];
-  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, row.total_cents) });
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, row.total_cents, row.order_code) });
 }
 
 // Exported so #888's regression test can call this directly with an
