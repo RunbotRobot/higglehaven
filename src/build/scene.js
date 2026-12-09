@@ -55,7 +55,7 @@
 // renderBuildSettingsSection() rather than reaching into this module's own
 // state directly.
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
-import { attachCountryPicker, getCountryCode } from '../ui/countryField.js';
+import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { worldCanvasName } from '../world/canvasName.js';
 import * as THREE from 'three';
 import { signSizeLabel, signLetteringLabel, signColourLabel } from './signStyleChoice.js';
@@ -6482,12 +6482,11 @@ async function renderRedeemHigglesField() {
     label.textContent = fieldLabel;
     const input = document.createElement('input');
     input.type = type;
-    const countryList = key === 'addressCountry' ? attachCountryPicker(input, { value: 'US' }) : null; // #5164
     if (key === 'phone') attachPhoneFormat(input); // #5164
     if (key === 'dobMonth') { input.min = '1'; input.max = '12'; }
     if (key === 'dobDay') { input.min = '1'; input.max = '31'; }
     label.appendChild(input);
-    if (countryList) label.appendChild(countryList);
+    if (key === 'addressCountry') fixCountryToUnitedStates(input); // #5164
     form.appendChild(label);
     inputs[key] = input;
   }
@@ -6514,11 +6513,6 @@ async function renderRedeemHigglesField() {
   submitBtn.addEventListener('click', async () => {
     formStatus.textContent = '';
     formStatus.classList.remove('error');
-    if (!getCountryCode(inputs.addressCountry)) {
-      formStatus.textContent = 'Choose a country from the list.';
-      formStatus.classList.add('error');
-      return;
-    }
     submitBtn.disabled = true;
     try {
       const updated = await submitBuilderStripeAccount({
@@ -6534,7 +6528,7 @@ async function renderRedeemHigglesField() {
           addressCity: inputs.addressCity.value,
           addressState: inputs.addressState.value,
           addressPostalCode: inputs.addressPostalCode.value,
-          addressCountry: getCountryCode(inputs.addressCountry),
+          addressCountry: inputs.addressCountry.value,
         },
         externalAccount: {
           routingNumber: inputs.routingNumber.value,

@@ -2,12 +2,14 @@
 // scrolling through hundreds of countries. Make sure the user can type to jump to the country they want." One shared control for every
 // place a country is asked for. The field shows country names and offers them as the person types (a browser's own suggestion list, so it
 // is a phone keyboard and a screen reader's combobox, not a second widget); a two-letter code typed by someone who knows it works too;
-// what the form sends stays the two-letter code, read with getCountryCode(), never the text.
+// what the form sends stays the two-letter code, never the text. The text-to-code rule is resolveCountryCode below; the control that uses it is
+// still to come (the owner's decision of 2026-12-09: a real picker with a search box, not a text box with a suggestion list, which Android
+// Chrome shows nothing in once the box is filled). Until another country is supported, the payout forms show the United States as fixed text.
 import { shippingCountryOptions } from '../shop/shippingCountries.js';
 
 // Lower case, accents removed, so "cote d'ivoire" finds "Côte d'Ivoire" and a capital never matters.
 function plain(text) {
-  return String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+  return String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
 // The code a person's text means, or '' when it means none (or more than one). A name or a two-letter code matches exactly; failing
@@ -23,36 +25,19 @@ export function resolveCountryCode(text, options = shippingCountryOptions()) {
   return starts.length === 1 ? starts[0].code : '';
 }
 
-let listCount = 0;
-
-// Makes an <input> a country field showing `value` (a code) as its name. Returns the <datalist> of names, which sits beside the input (put
-// it there yourself when the input has no parent yet).
-export function attachCountryPicker(input, { value = '', options = shippingCountryOptions() } = {}) {
-  const list = document.createElement('datalist');
-  list.id = `country-options-${++listCount}`;
-  for (const { name } of options) {
-    const option = document.createElement('option');
-    option.value = name;
-    list.appendChild(option);
-  }
-  input.type = 'text';
-  input.autocomplete = 'country-name';
-  input.setAttribute('list', list.id);
-  input.setAttribute('autocapitalize', 'words');
-  input.spellcheck = false;
-  if (input.parentNode) input.after(list); // else the caller puts the returned list beside the input
-  input._countryOptions = options;
-  const nameOf = (code) => options.find((option) => option.code === code)?.name;
-  if (value && nameOf(value)) input.value = nameOf(value);
-  // On leaving the field a text that means one country becomes that country's full name; anything else stays as typed, so the person
-  // sees what is wrong and is not given a guess.
-  input.addEventListener('blur', () => {
-    const code = resolveCountryCode(input.value, options);
-    if (code) input.value = nameOf(code);
-  });
-  return list;
-}
-
-export function getCountryCode(input) {
-  return resolveCountryCode(input.value, input._countryOptions || shippingCountryOptions());
+// #5164 (owner, 2026-12-09): the payout forms are for the United States only today, so the country is fixed text, not a control that looks
+// tappable: the input stays (hidden) holding the code the form sends, and the name and one plain line show in its place. The server refuses
+// any other country with the same sentence (worker/lib/seller-profile.js). When another country is supported the real picker replaces this.
+export const PAYOUT_COUNTRY_NOTE = 'Payouts are available to sellers in the United States for now.';
+export function fixCountryToUnitedStates(input) {
+  input.type = 'hidden';
+  input.value = 'US';
+  const name = document.createElement('span');
+  name.className = 'payout-fixed-value';
+  name.textContent = 'United States';
+  const note = document.createElement('span');
+  note.className = 'payout-why';
+  note.textContent = PAYOUT_COUNTRY_NOTE;
+  input.after(name, note);
+  return input;
 }

@@ -87,6 +87,14 @@ describe('Seller Stripe Connect account', () => {
     }));
     expect(badPhone.response.status).toBe(400);
 
+    // #5164: payouts are for the United States only today; any other country is refused with one plain sentence.
+    const otherCountry = await api('/sellers/me/stripe-account', seller.session({
+      method: 'POST',
+      body: JSON.stringify(validPayload({ individual: { addressCountry: 'DE' } })),
+    }));
+    expect(otherCountry.response.status).toBe(400);
+    expect(otherCountry.body.error).toBe('Payouts are available to sellers in the United States for now.');
+
     // #2927: optional (omitted entirely in validPayload's defaults), but
     // rejected if supplied malformed.
     const badIdNumber = await api('/sellers/me/stripe-account', seller.session({

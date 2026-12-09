@@ -18,7 +18,7 @@
 // the last four digits of an SSN before any word about money). The same calls, fields and words as before.
 import { attachDobAutoAdvance } from '../ui/dobField.js';
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
-import { attachCountryPicker, getCountryCode } from '../ui/countryField.js';
+import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { openLeaf } from '../ui/bud.js';
 import { firstBlankFieldMessage, plainPayoutMessage } from '../payoutFormText.js';
 import {
@@ -154,7 +154,7 @@ function buildForm(account, onSubmitted) {
   }
   stepBusiness.append(bizPlace);
   add(stepBusiness, 'companyAddressCountry', 'Country', 'text');
-  attachCountryPicker(inputs.companyAddressCountry, { value: 'US' });
+  fixCountryToUnitedStates(inputs.companyAddressCountry); // #5164
 
   // Step 1: the person.
   const stepOne = el('div', 'payout-step');
@@ -212,7 +212,7 @@ function buildForm(account, onSubmitted) {
   placeAdd('addressPostalCode', 'ZIP code');
   stepTwo.append(place);
   add(stepTwo, 'addressCountry', 'Country', 'text');
-  attachCountryPicker(inputs.addressCountry, { value: 'US' }); // #5164: names, typing jumps to a match; the code is what is sent
+  fixCountryToUnitedStates(inputs.addressCountry); // #5164
   const stepTwoBank = el('h3', 'payout-step-title', 'Your bank');
   const stepTwoBankWhy = el('p', 'payout-why', 'Where your payouts are sent.');
   stepTwo.append(stepTwoBank, stepTwoBankWhy);
@@ -289,7 +289,6 @@ function buildForm(account, onSubmitted) {
     const blank = firstBlankFieldMessage(stepFields(), valuesOf(inputs));
     if (blank) { showFormError(blank); return; }
     if (business && stepList()[stepIndex] === stepBusiness) {
-      if (!getCountryCode(inputs.companyAddressCountry)) { showFormError('Choose a country from the list.'); return; }
       if (!/^\d{9}$/.test(inputs.companyTaxId.value.replace(/[\s-]/g, ''))) { showFormError('EIN (tax number) must be 9 digits.'); return; }
     }
     if (business && stepList()[stepIndex] === stepOne) {
@@ -308,7 +307,6 @@ function buildForm(account, onSubmitted) {
     formStatus.classList.remove('error');
     const blank = firstBlankFieldMessage(STEP_TWO_FIELDS, valuesOf(inputs));
     if (blank) { showFormError(blank); return; }
-    if (!getCountryCode(inputs.addressCountry)) { showFormError('Choose a country from the list.'); return; }
     submitBtn.disabled = true;
     backBtn.disabled = true;
     try {
@@ -324,7 +322,7 @@ function buildForm(account, onSubmitted) {
         addressCity: inputs.addressCity.value,
         addressState: inputs.addressState.value,
         addressPostalCode: inputs.addressPostalCode.value,
-        addressCountry: getCountryCode(inputs.addressCountry),
+        addressCountry: inputs.addressCountry.value,
       };
       const body = {
         individual,
@@ -345,7 +343,7 @@ function buildForm(account, onSubmitted) {
           addressCity: inputs.companyAddressCity.value,
           addressState: inputs.companyAddressState.value,
           addressPostalCode: inputs.companyAddressPostalCode.value,
-          addressCountry: getCountryCode(inputs.companyAddressCountry),
+          addressCountry: inputs.companyAddressCountry.value,
         };
         individual.title = inputs.title.value.trim();
         if (!SOLE_OWNER_STRUCTURES.has(inputs.companyStructure.value) && inputs.percentOwnership.value !== '') {
