@@ -28,6 +28,7 @@
 // #account-menu-panel, so the account rows (Settings, Friends, My purchases, ...) are petals
 // without being rebuilt, and the id the e2e suite drives is unchanged.
 
+import './visibleArea.js'; // #5183: --visible-height while a phone keyboard is up
 import { stemPathD } from './stemPath.js';
 import { watchScrollFade } from './scrollFade.js';
 import { iconKeyFor, svgIcon } from './budIcons.js';
