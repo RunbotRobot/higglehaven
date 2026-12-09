@@ -311,7 +311,7 @@ async function sendBasketReceipt(env, order, purchases) {
     bySeller.get(seller).push({ name: p.product_name || 'a product', quantity: p.quantity, totalCents: p.total_cents });
   }
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
-  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents) });
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code) });
 }
 
 export async function finalizeBasketPaymentIntent(env, paymentIntent) {
