@@ -9688,7 +9688,7 @@ enforce:
   "purchaseId": "...", "createdAt": "...",
   "productName": "A Lovely Lamp", "sellerName": "...",
   "quantity": 2, "totalCents": 1000, "isDigitalGood": false,
-  "shippedAt": null, "refundedAt": null, "refundedAmountCents": 0,
+  "orderCode": "K7M2Q9XA", "shippedAt": null, "refundedAt": null, "refundedAmountCents": 0,
   "canLeaveFeedback": true, "feedback": null, "canDispute": true
 } ], "nextCursor": null }
 ```

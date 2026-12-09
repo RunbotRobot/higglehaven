@@ -1575,6 +1575,7 @@ export function purchaseFromRow(row) {
     commissionCents: row.commission_cents,
     builderShareCents: row.builder_share_cents,
     platformShareCents: row.platform_share_cents,
+    orderCode: row.order_code ?? null, // #5187: the short code that follows the name on a card statement and names this order
     createdAt: row.created_at,
     refundedAt: row.refunded_at,
     // #2247: the one place this app's own data now shows a partial refund

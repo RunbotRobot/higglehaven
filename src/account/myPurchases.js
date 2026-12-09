@@ -111,6 +111,13 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
   };
   renderMeta();
   row.append(name, meta);
+  // #5187: the code a bank statement shows after the name, plain selectable text so it can be copied.
+  if (purchase.orderCode) {
+    const code = document.createElement('div');
+    code.className = 'my-purchase-meta my-purchase-order-code';
+    code.textContent = `Order ${purchase.orderCode}`;
+    row.appendChild(code);
+  }
   // #4599: where it was sent, from the order's own copy.
   const addressText = shippingAddressLine(purchase.shippingAddress);
   if (addressText) {

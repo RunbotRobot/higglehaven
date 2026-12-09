@@ -6338,6 +6338,9 @@
         font-size: var(--text-2xs);
         color: var(--pill-text-soft);
       }
+      .my-purchase-order-code {
+        user-select: text;
+      }
       .my-purchase-feedback {
         margin-top: var(--space-sm);
         display: flex;
@@ -7908,7 +7911,8 @@
         font: var(--text-lg)/var(--leading-normal) var(--font-sans);
         user-select: text;
       }
-      .product-sale-row-ship-to {
+      .product-sale-row-ship-to,
+      .product-sale-row-order-code {
         user-select: text;
       }
       /* #4651: a disputed order, in full ink so it is read first; text only, selectable. */

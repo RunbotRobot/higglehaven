@@ -74,6 +74,13 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   time.className = 'product-sale-row-time';
   time.textContent = dateTimeText(purchase.createdAt);
   body.appendChild(time);
+  // #5187: the order's code, as the buyer's bank statement shows it, plain selectable text.
+  if (purchase.orderCode) {
+    const orderCode = document.createElement('div');
+    orderCode.className = 'product-sale-row-order-code';
+    orderCode.textContent = `Order ${purchase.orderCode}`;
+    body.appendChild(orderCode);
+  }
   // #4600: where to send it, from the order's own copy of the address the buyer gave, as plain selectable text (a
   // seller copies it onto a label). Nothing for a digital good, an older order, or one already refunded.
   const addressText = purchase.refundedAt ? null : shippingAddressLine(purchase.shippingAddress);
