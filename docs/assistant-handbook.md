@@ -507,6 +507,8 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
    with buttons to edit or delete it.
 4. When the seller has sent a physical order, its row says "Shipped" and, if the seller gave them, the carrier and
    "Tracking" number as plain text you can select and copy.
+5. Each purchase also shows "Order" and a short code. The same code follows higglehaven on the buyer's card
+   statement, so a charge on the statement can be matched to the purchase.
 
 **You will see:** a list of what you bought. Someone who has bought nothing yet sees
 "You haven't bought anything yet. Tap a product in Shop mode to buy it, and your orders will be listed here."

@@ -89,7 +89,7 @@
 
   function render() {
     const filter = filterInput.value.trim();
-    const filtered = filter ? purchases.filter((p) => p.purchaseId.includes(filter)) : purchases;
+    const filtered = filter ? purchases.filter((p) => p.purchaseId.includes(filter) || (p.orderCode && p.orderCode.toUpperCase().includes(filter.toUpperCase()))) : purchases;
     if (!filtered.length) {
       tableWrap.innerHTML = '<p class="empty">No matching purchases.</p>';
       return;
@@ -98,6 +98,7 @@
       <tr data-purchase-id="${escapeHtml(p.purchaseId)}">
         <td>${escapeHtml(window.hhDateTime(p.createdAt) || '—')}</td>
         <td>${escapeHtml(p.purchaseId)}</td>
+        <td>${escapeHtml(p.orderCode || '—')}</td>
         <td>${escapeHtml(p.templateId)}</td>
         <td>${escapeHtml(p.sellerId)} (deleted)</td>
         <td>${escapeHtml(p.buyerLabel || '—')}</td>
@@ -113,7 +114,7 @@
     tableWrap.innerHTML = `
       <table>
         <thead>
-          <tr><th>When</th><th>Purchase id</th><th>Template</th><th>Seller</th><th>Buyer</th><th>Total</th><th>Status</th><th>Actions</th></tr>
+          <tr><th>When</th><th>Purchase id</th><th>Order code</th><th>Template</th><th>Seller</th><th>Buyer</th><th>Total</th><th>Status</th><th>Actions</th></tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
