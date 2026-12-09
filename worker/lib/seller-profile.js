@@ -392,7 +392,113 @@ const STRIPE_BUSINESS_PROFILE_MCC = '5969';
 const STRIPE_BUSINESS_PROFILE_URL = 'https://higglehaven.com';
 const STRIPE_STATEMENT_DESCRIPTOR = 'HIGGLEHAVEN';
 
-function buildStripeAccountParams(input, userEmail, request, productDescription = 'higglehaven marketplace seller') {
+// #5185: a business can be the seller. The person's form stays the default; a body with
+// entityType 'company' carries the company's own details beside `individual`, which then
+// describes the representative (the person who opens and manages the account). Everything
+// about the company stays on Stripe: the tax number and the representative's details go out
+// in the same request and are never stored or logged here. Builder redemption stays
+// person-only, so only the seller route passes allowCompany.
+export const COMPANY_STRUCTURES = Object.freeze([
+  'single_member_llc', 'multi_member_llc', 'private_corporation', 'private_partnership',
+  'sole_proprietorship', 'unincorporated_association', 'incorporated_non_profit',
+]);
+// Structures where the representative is the one and only owner, so Stripe needs no other
+// owner named. Any other structure leaves owners to Stripe's own step (owners_provided stays false).
+const SOLE_OWNER_STRUCTURES = new Set(['single_member_llc', 'sole_proprietorship']);
+
+function buildStripeAccountParams(input, userEmail, request, productDescription = 'higglehaven marketplace seller', { allowCompany = false } = {}) {
+  if (input.entityType !== undefined && input.entityType !== 'individual' && input.entityType !== 'company') {
+    throw new HttpError('entityType must be individual or company', 400);
+  }
+  if (input.entityType === 'company' && !allowCompany) {
+    throw new HttpError('entityType company is not accepted here', 400);
+  }
+  const params = buildPersonStripeAccountParams(input, userEmail, request, productDescription);
+  return input.entityType === 'company' ? toCompanyAccountParams(input, params) : params;
+}
+
+// The company's own identity is added to the person-shaped params built from `individual`
+// (which validates the representative with the very same rules a person's form has).
+function toCompanyAccountParams(input, params) {
+  const company = input.company || {};
+  const representative = input.individual || {};
+  const structure = stringValue(company.structure, 'company.structure');
+  if (!COMPANY_STRUCTURES.includes(structure)) throw new HttpError('company.structure is not a supported business structure', 400);
+  const legalName = stringValue(company.legalName, 'company.legalName');
+  const taxId = stringValue(company.taxId, 'company.taxId').replace(/[\s-]/g, '');
+  if (!/^\d{9}$/.test(taxId)) throw new HttpError('company.taxId must be 9 digits', 400);
+  const phone = stringValue(company.phone, 'company.phone');
+  if (!/^\+?[0-9()\s-]{7,20}$/.test(phone)) throw new HttpError('company.phone must be a valid phone number', 400);
+  const country = stringValue(company.addressCountry, 'company.addressCountry').toUpperCase();
+  const address = {
+    line1: stringValue(company.addressLine1, 'company.addressLine1'),
+    city: stringValue(company.addressCity, 'company.addressCity'),
+    state: stringValue(company.addressState, 'company.addressState'),
+    postal_code: stringValue(company.addressPostalCode, 'company.addressPostalCode'),
+    country,
+  };
+  const title = stringValue(representative.title, 'individual.title');
+  const soleOwner = SOLE_OWNER_STRUCTURES.has(structure);
+  const ownsIt = representative.isOwner === true || soleOwner;
+  let percentOwnership = null;
+  if (ownsIt) {
+    percentOwnership = soleOwner ? 100 : boundedIntegerValue(representative.percentOwnership, 'individual.percentOwnership', 1, 100);
+  }
+
+  // Only the company's name goes in the v2 create (the shape this account type is created
+  // with); the rest goes through the v1 update that already follows, the same split the person's
+  // phone and business profile use. The person's identity block leaves the v2 create entirely.
+  const { individual: person, ...identityWithoutPerson } = params.v2AccountParams.identity;
+  const v2AccountParams = {
+    ...params.v2AccountParams,
+    identity: {
+      ...identityWithoutPerson,
+      entity_type: 'company',
+      business_details: { registered_name: legalName },
+    },
+  };
+  const { individual: personPhone, ...v1Rest } = params.v1ExternalAccountParams;
+  return {
+    v2AccountParams,
+    v1ExternalAccountParams: {
+      ...v1Rest,
+      company: {
+        name: legalName,
+        tax_id: taxId,
+        structure,
+        phone,
+        address,
+        // The representative is listed as an executive and, when they own it outright, as its
+        // only owner; no one else needs naming in that case. Anything else Stripe wants (other
+        // owners, a document) goes through Stripe's own step, as it does for a person.
+        executives_provided: true,
+        directors_provided: true,
+        owners_provided: soleOwner || percentOwnership === 100,
+      },
+    },
+    // The representative as a person on the account (Stripe's v1 persons shape, which accepts
+    // a v2-created account id like the account update above). Field names: the person's own
+    // fields in one place, so a wrong name is a one-line fix.
+    v1RepresentativeParams: {
+      first_name: person.given_name,
+      last_name: person.surname,
+      email: person.email,
+      dob: { day: person.date_of_birth.day, month: person.date_of_birth.month, year: person.date_of_birth.year },
+      ssn_last_4: person.id_numbers[0].value,
+      address: person.address,
+      phone: personPhone.phone,
+      ...(personPhone.id_number ? { id_number: personPhone.id_number } : {}),
+      relationship: {
+        representative: true,
+        executive: true,
+        title,
+        ...(ownsIt ? { owner: true, percent_ownership: percentOwnership } : {}),
+      },
+    },
+  };
+}
+
+function buildPersonStripeAccountParams(input, userEmail, request, productDescription) {
   const individual = input.individual || {};
   const externalAccount = input.externalAccount || {};
   const country = stringValue(individual.addressCountry, 'individual.addressCountry').toUpperCase();
@@ -527,14 +633,14 @@ function stripeV2AccountUpdateParams(v2AccountParams) {
 // treated as the genuine network-retry Stripe's own idempotency cache
 // exists to protect against -- only a content change (the likely fix to
 // whatever caused the first failure) mints a fresh key.
-async function stripeAccountCreateIdempotencyKey(prefix, id, v2AccountParams, v1ExternalAccountParams) {
+async function stripeAccountCreateIdempotencyKey(prefix, id, v2AccountParams, v1ExternalAccountParams, representativeParams) {
   // identity.attestations.terms_of_service.account.date is always
   // `new Date().toISOString()` (set fresh on every call, see
   // buildStripeAccountParams' own comment) -- hashing it in would make
   // even a byte-identical resubmit mint a different key every time,
   // defeating the whole point of scoping to content.
   const { identity: { attestations, ...identity }, ...restV2 } = v2AccountParams;
-  const contentHash = await sha256Hex(JSON.stringify([{ ...restV2, identity }, v1ExternalAccountParams]));
+  const contentHash = await sha256Hex(JSON.stringify([{ ...restV2, identity }, v1ExternalAccountParams, representativeParams ?? null]));
   return `${prefix}:${id}:${contentHash}`;
 }
 
@@ -547,9 +653,9 @@ export function isPlatformSideStripeRefusal(message) {
     && /must be activated|dashboard\.stripe\.com|signed up for connect|connect (is not|isn't) enabled|platform (profile|is not)/i.test(message);
 }
 
-async function createOrUpdateStripeAccount(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey) {
+async function createOrUpdateStripeAccount(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey, representativeParams) {
   try {
-    return await createOrUpdateStripeAccountInner(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey);
+    return await createOrUpdateStripeAccountInner(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey, representativeParams);
   } catch (error) {
     if (error instanceof HttpError && isPlatformSideStripeRefusal(error.message)) {
       // The raw text goes to the server log (and so to the owner's tools), never to the seller.
@@ -560,7 +666,7 @@ async function createOrUpdateStripeAccount(env, v2AccountParams, v1ExternalAccou
   }
 }
 
-async function createOrUpdateStripeAccountInner(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey) {
+async function createOrUpdateStripeAccountInner(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey, representativeParams) {
   let accountId = existingAccountId;
   let createdNewAccount = false;
   if (existingAccountId) {
@@ -572,7 +678,16 @@ async function createOrUpdateStripeAccountInner(env, v2AccountParams, v1External
   }
 
   try {
-    const account = await stripeRequest(env, 'POST', `accounts/${accountId}`, v1ExternalAccountParams);
+    let account = await stripeRequest(env, 'POST', `accounts/${accountId}`, v1ExternalAccountParams);
+    if (representativeParams) {
+      // #5185: a company's representative is a person on the account. On a re-submit the same
+      // person is updated, never added twice.
+      const existing = await stripeRequest(env, 'GET', `accounts/${accountId}/persons?relationship[representative]=true`);
+      const existingId = existing?.data?.[0]?.id;
+      await stripeRequest(env, 'POST', existingId ? `accounts/${accountId}/persons/${existingId}` : `accounts/${accountId}/persons`, representativeParams);
+      // Read the account again so the status and what is still due include the person just added.
+      account = await stripeRequest(env, 'GET', `accounts/${accountId}`);
+    }
     return { account, createdNewAccount };
   } catch (error) {
     if (createdNewAccount) {
@@ -600,7 +715,7 @@ async function handleSellerStripeAccount(request, env, db) {
 
   if (request.method === 'POST') {
     const input = await readJson(request);
-    const { v2AccountParams, v1ExternalAccountParams } = buildStripeAccountParams(input, user.email, request);
+    const { v2AccountParams, v1ExternalAccountParams, v1RepresentativeParams } = buildStripeAccountParams(input, user.email, request, undefined, { allowCompany: true });
     // #948: same placement as #839's own precedent (checkRateLimit ahead of
     // the stripeConfigured check) — this is what makes the limiter itself
     // exercisable in a test suite that never configures Stripe at all.
@@ -611,7 +726,8 @@ async function handleSellerStripeAccount(request, env, db) {
 
     const { account, createdNewAccount } = await createOrUpdateStripeAccount(
       env, v2AccountParams, v1ExternalAccountParams, sessionSeller.stripe_account_id,
-      await stripeAccountCreateIdempotencyKey('seller-account-create', sessionSeller.seller_id, v2AccountParams, v1ExternalAccountParams),
+      await stripeAccountCreateIdempotencyKey('seller-account-create', sessionSeller.seller_id, v2AccountParams, v1ExternalAccountParams, v1RepresentativeParams),
+      v1RepresentativeParams,
     );
 
     const status = deriveStripeOnboardingStatus(account);

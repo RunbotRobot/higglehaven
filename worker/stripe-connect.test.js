@@ -228,6 +228,121 @@ describe('Seller Stripe Connect account', () => {
 // the "Seller Stripe Connect account" suite above (which stays focused on
 // request validation, rate limiting, and the race guards) to keep this
 // migration-specific coverage easy to find on its own.
+// #5185: a business can be the seller. The representative is a person on the account; the tax number
+// and the representative's details go to Stripe in the request and nowhere else.
+describe('Company seller (#5185)', () => {
+  function companyPayload(overrides = {}) {
+    return {
+      ...validPayload(),
+      entityType: 'company',
+      company: {
+        legalName: 'Runbot LLC', taxId: '12-3456789', structure: 'single_member_llc', phone: '206-555-0101',
+        addressLine1: '1 Company Way', addressCity: 'SeaTac', addressState: 'WA', addressPostalCode: '98188', addressCountry: 'US',
+        ...overrides.company,
+      },
+      individual: { ...validPayload().individual, title: 'Owner', ...overrides.individual },
+    };
+  }
+
+  async function postCompany(name, payload, { existingPersons = [] } = {}) {
+    const seller = await signupSeller(name);
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    const calls = [];
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!url.startsWith('https://api.stripe.com/')) return originalFetch(input, init);
+      calls.push({ url, method: init?.method, body: init?.body, headers: init?.headers });
+      if (url === 'https://api.stripe.com/v2/core/accounts') return new Response(JSON.stringify({ id: 'acct_company_test' }), { status: 200 });
+      if (url.includes('/persons?')) return new Response(JSON.stringify({ data: existingPersons }), { status: 200 });
+      if (url.includes('/persons')) return new Response(JSON.stringify({ id: 'person_rep' }), { status: 200 });
+      return new Response(JSON.stringify({ id: 'acct_company_test', requirements: { currently_due: [] }, charges_enabled: false, payouts_enabled: false }), { status: 200 });
+    };
+    let posted;
+    try {
+      posted = await api('/sellers/me/stripe-account', seller.session({ method: 'POST', body: JSON.stringify(payload) }));
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    return { posted, calls };
+  }
+
+  it('creates a company account and lists the representative as its owner', async () => {
+    const { posted, calls } = await postCompany('company-create', companyPayload());
+    expect(posted.response.status).toBe(200);
+    const v2 = JSON.parse(calls.find((c) => c.url === 'https://api.stripe.com/v2/core/accounts').body);
+    expect(v2.identity.entity_type).toBe('company');
+    expect(v2.identity.business_details.registered_name).toBe('Runbot LLC');
+    expect(v2.identity.individual).toBeUndefined();
+    expect(v2.defaults.responsibilities).toEqual({ fees_collector: 'application', losses_collector: 'application' });
+    expect(v2.dashboard).toBe('none');
+
+    const update = new URLSearchParams(calls.find((c) => c.url === 'https://api.stripe.com/v1/accounts/acct_company_test').body);
+    expect(update.get('company[name]')).toBe('Runbot LLC');
+    expect(update.get('company[tax_id]')).toBe('123456789');
+    expect(update.get('company[structure]')).toBe('single_member_llc');
+    expect(update.get('company[address][city]')).toBe('SeaTac');
+    expect(update.get('company[owners_provided]')).toBe('true');
+    expect(update.get('external_account[routing_number]')).toBe('110000000');
+    expect(update.get('individual[phone]')).toBeNull();
+
+    const person = new URLSearchParams(calls.find((c) => c.url === 'https://api.stripe.com/v1/accounts/acct_company_test/persons' && c.method === 'POST').body);
+    expect(person.get('first_name')).toBe('Ada');
+    expect(person.get('ssn_last_4')).toBe('1234');
+    expect(person.get('dob[year]')).toBe('1990');
+    expect(person.get('relationship[representative]')).toBe('true');
+    expect(person.get('relationship[owner]')).toBe('true');
+    expect(person.get('relationship[percent_ownership]')).toBe('100');
+    expect(person.get('relationship[title]')).toBe('Owner');
+  });
+
+  it('updates the same representative on a re-submit instead of adding another', async () => {
+    const { calls } = await postCompany('company-resubmit', companyPayload(), { existingPersons: [{ id: 'person_old' }] });
+    expect(calls.some((c) => c.url === 'https://api.stripe.com/v1/accounts/acct_company_test/persons/person_old' && c.method === 'POST')).toBe(true);
+    expect(calls.some((c) => c.url === 'https://api.stripe.com/v1/accounts/acct_company_test/persons' && c.method === 'POST')).toBe(false);
+  });
+
+  it('leaves other owners to Stripe for a structure with more than one owner', async () => {
+    const payload = companyPayload({ company: { structure: 'multi_member_llc' }, individual: { isOwner: true, percentOwnership: 40 } });
+    const { calls } = await postCompany('company-multi', payload);
+    const update = new URLSearchParams(calls.find((c) => c.url === 'https://api.stripe.com/v1/accounts/acct_company_test').body);
+    expect(update.get('company[owners_provided]')).toBe('false');
+    const person = new URLSearchParams(calls.find((c) => c.url.endsWith('/persons') && c.method === 'POST').body);
+    expect(person.get('relationship[percent_ownership]')).toBe('40');
+  });
+
+  it.each([
+    ['a tax number that is not 9 digits', { company: { taxId: '12-345' } }, 'company.taxId'],
+    ['an unknown structure', { company: { structure: 'dao' } }, 'company.structure'],
+    ['a missing legal name', { company: { legalName: undefined } }, 'company.legalName'],
+    ['a missing representative title', { individual: { title: undefined } }, 'individual.title'],
+  ])('refuses %s and names the field', async (_label, overrides, field) => {
+    const { posted, calls } = await postCompany(`company-bad-${field}`, companyPayload(overrides));
+    expect(posted.response.status).toBe(400);
+    expect(JSON.stringify(posted.body)).toContain(field);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('never writes the tax number or the representative details to the database', async () => {
+    const { posted } = await postCompany('company-nostore', companyPayload());
+    expect(posted.response.status).toBe(200);
+    const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
+    for (const { name } of tables.results.filter((t) => !t.name.startsWith('_cf_') && !t.name.startsWith('sqlite'))) {
+      const rows = await env.DB.prepare(`SELECT * FROM "${name}"`).all();
+      const dump = JSON.stringify(rows.results);
+      expect(dump).not.toContain('123456789');
+      expect(dump).not.toContain('Runbot LLC');
+    }
+  });
+
+  it('is refused on the builder route, which stays person-only', async () => {
+    const builder = await signupBuilder('company-builder-refused');
+    const posted = await api('/builders/me/stripe-account', builder.session({ method: 'POST', body: JSON.stringify(companyPayload()) }));
+    expect(posted.response.status).toBe(400);
+  });
+});
+
 describe('Accounts v2 migration (#2920)', () => {
   // #5173: a refusal about the platform is never shown to the seller; one about their details still is.
   it.each([
