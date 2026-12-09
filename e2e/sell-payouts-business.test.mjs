@@ -66,7 +66,7 @@ await fill('EIN', '12-3456789');
 await next();
 
 const repHeading = ((await leaf.locator('.payout-step:not([hidden]) .payout-step-title').first().textContent()) || '').trim();
-console.log('the next step is the business's representative (should be true):', /representative/.test(repHeading), repHeading);
+console.log('the next step is the representative of the business (should be true):', /representative/.test(repHeading), repHeading);
 for (const [label, value] of [['First name', 'Ada'], ['Last name', 'Owner'], ['Month', '6'], ['Day', '12'], ['Year', '1990'], ['SSN (last 4 digits)', '1234']]) await fill(label, value);
 await fill('Phone number', '2065550100');
 await next();
