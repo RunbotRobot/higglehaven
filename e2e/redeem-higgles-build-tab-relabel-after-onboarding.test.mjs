@@ -93,6 +93,9 @@ await formField.locator('label', { hasText: 'Birth day' }).locator('input').fill
 await formField.locator('label', { hasText: 'Birth month' }).locator('input').fill('12');
 await formField.locator('label', { hasText: 'Birth year' }).locator('input').fill('1980');
 await formField.locator('label', { hasText: 'SSN' }).locator('input').fill('1234');
+// #5164 C: this payout form wears the same grey xxx-xx- lead as the seller's (parity across the two payout forms).
+const ssnLeadText = (await formField.locator('.ssn-lead').count()) === 1 ? await formField.locator('.ssn-lead').textContent() : null;
+console.log('The SSN field shows its grey lead xxx-xx- (should be true):', ssnLeadText === 'xxx-xx-');
 await formField.locator('label', { hasText: 'Street address' }).locator('input').fill('1 Compiler Lane');
 await formField.locator('label', { hasText: 'City' }).locator('input').fill('Arlington');
 await formField.locator('label', { hasText: 'State' }).locator('input').fill('VA');
@@ -137,6 +140,7 @@ const landCapStillShowing = (await page.locator('#land-cap-field').textContent()
 console.log('Land Cap field still showing loaded text after the redraw (should be true):', landCapStillShowing);
 
 const pass =
+  ssnLeadText === 'xxx-xx-' &&
   relabeledBtnPresent === 1 &&
   staleSetUpBtnStillPresent === 0 &&
   landCapStillShowing &&
