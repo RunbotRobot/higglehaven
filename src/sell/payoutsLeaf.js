@@ -16,6 +16,7 @@
 // owed (read from the server, even when it is $0.00), then what is needed to be paid, and the form is behind one
 // button in every state (it used to be the first screen for a seller who had not set up payouts, a request for
 // the last four digits of an SSN before any word about money). The same calls, fields and words as before.
+import { attachSsnLast4 } from '../ui/ssnField.js';
 import { attachDobAutoAdvance } from '../ui/dobField.js';
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { attachCountryPicker, getCountryCode } from '../ui/countryField.js';
@@ -180,6 +181,7 @@ function buildForm(account, onSubmitted) {
   dob.append(dobRow);
   stepOne.append(dob);
   add(stepOne, 'ssnLast4', 'SSN (last 4 digits)', 'text', { inputMode: 'numeric' });
+  attachSsnLast4(inputs.ssnLast4); // #5164 C
   // #2927: Stripe started requiring this once account creation moved to Accounts v2 (#2924).
   add(stepOne, 'phone', 'Phone number', 'tel');
   attachPhoneFormat(inputs.phone); // #5164

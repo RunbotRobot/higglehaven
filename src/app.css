@@ -1323,6 +1323,17 @@
         color: var(--pill-text);
         font: var(--text-lg)/var(--leading-normal) var(--font-sans);
       }
+      /* #5164 C: the grey xxx-xx- lead and the typed digits read as one field. */
+      .payout-field .ssn-box {
+        display: flex; align-items: center; min-height: 44px; box-sizing: border-box;
+        padding: 0 var(--space-md); border-radius: var(--radius-md);
+        border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
+        background: rgb(var(--ink-rgb) / var(--alpha-faint));
+        font: var(--text-lg)/var(--leading-normal) var(--font-sans);
+      }
+      .ssn-lead { color: rgb(var(--ink-rgb) / 0.4); user-select: none; pointer-events: none; white-space: pre; }
+      .payout-field .ssn-box input.ssn-input { border-width: 0; background: transparent; padding: var(--space-sm) 0 var(--space-sm) var(--space-3xs); min-height: 0; flex: 1; }
+
       /* #5185: who is being paid; the chosen one wears the primary look. */
       .payout-who { display: flex; flex-direction: column; gap: var(--space-3xs); }
       .payout-who[hidden], .payout-rep-extras[hidden] { display: none; }
