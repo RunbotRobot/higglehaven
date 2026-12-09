@@ -74,3 +74,9 @@ export function isPaidOut(tabState) {
 export function owedWithNextPurchase(tabState, tabCents) {
   return (tabState === TAB_STATES.OPEN || tabState === TAB_STATES.FAILED) && Number.isInteger(tabCents) && tabCents > 0 ? tabCents : 0;
 }
+
+// #5135: whether a shopper can buy on a tab at all. Off unless the variable is the string "true" (the saved card and the Buy path are not built
+// yet); the seller's switch in Sell is shown only while this is on, so nobody is offered a choice that does nothing. Turning it on is the owner's yes.
+export function tabPurchasesEnabled(env) {
+  return env.TAB_PURCHASES_ENABLED === 'true';
+}

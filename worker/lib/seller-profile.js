@@ -21,6 +21,7 @@
 // a plain rate-limit cap shared with code that stays in index.js, not
 // something worth threading an export through.
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
+import { tabPurchasesEnabled } from './tab-state.js';
 import { checkRateLimit } from './rate-limit.js';
 import { adminActionLogStatement } from './admin-log.js';
 import {
@@ -86,7 +87,7 @@ async function handleSellers(request, env, db, route, url) {
   }
 
   if (request.method === 'GET' && route.length === 2 && route[1] === 'me') {
-    return handleMySeller(request, db);
+    return handleMySeller(request, env, db);
   }
 
   // #5135: the seller's own choice about tabs, see handleSellerTabSetting.
@@ -311,10 +312,10 @@ async function requireSeller(db, sellerId) {
   return row;
 }
 
-async function handleMySeller(request, db) {
+async function handleMySeller(request, env, db) {
   const user = await requireCurrentUser(request, db);
   const row = await getOrCreateSellerForUser(db, user);
-  return json({ seller: sellerFromRow(row) });
+  return json({ seller: { ...sellerFromRow(row), tabsAvailable: tabPurchasesEnabled(env) } }); // #5135: the Sell switch is shown only while tabs exist
 }
 
 // #5135: PATCH /api/sellers/me/tab { acceptsTab: boolean }. The seller decides whether shoppers may buy their digital products that cost
