@@ -37,9 +37,9 @@ import { assertNotProhibitedContent } from './prohibited-content.js';
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { isValidStockQuantity, stockLimitMessage } from '../stockLimit.js';
 import { checkRateLimit } from './rate-limit.js';
-import { assertSellerCanCharge, onSaleCondition, notOnSaleTemplateIds } from './payouts-to-charge.js';
+import { assertSellerCanCharge, onSaleCondition, notOnSaleTemplateIds, placedNotOnSaleRows } from './payouts-to-charge.js';
 import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } from './validation.js';
-import { currentUser, assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
+import { currentUser, builderIdForUser, assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
 import { productSizeProblem } from '../../shared/model-limits.js';
 import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem, shippingUsRegionCostsProblem } from '../../shared/shipping-zones.js';
@@ -1646,14 +1646,24 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // #5160: the only not-on-sale products this list can still hold are the viewing seller's own; they are marked so
     // My products can say so and Build's picker and the world skip them.
     const notOnSaleIds = onSale ? await notOnSaleTemplateIds(db, page) : new Set();
+    // And, on the first page, the not-on-sale products this builder has placed on their own lándlets (flagged the same
+    // way), so Build can draw them as ghosts where they stand.
+    const placedHidden = onSale && !cursor && viewer
+      ? (await placedNotOnSaleRows(db, env, await builderIdForUser(db, viewer.user_id)))
+        .filter((row) => !page.some((own) => own.template_id === row.template_id))
+      : [];
     return json({
-      templates: page.map((row) => (notOnSaleIds.has(row.template_id) ? { ...templateFromRow(row), notOnSale: true } : templateFromRow(row))),
+      templates: [
+        ...page.map((row) => (notOnSaleIds.has(row.template_id) ? { ...templateFromRow(row), notOnSale: true } : templateFromRow(row))),
+        ...placedHidden.map((row) => ({ ...templateFromRow(row), notOnSale: true })),
+      ],
       nextCursor: hasMore
         ? (sort === 'name'
           ? encodeCatalogCursor(last.name, last.template_id)
           : encodeCatalogPriceCursor(last.price_cents, last.template_id))
         : null,
-      ...(totalCount === undefined ? {} : { totalCount }),
+      // the extra ghost rows are part of what the first page returns, so the client's gap check counts them too
+      ...(totalCount === undefined ? {} : { totalCount: totalCount + placedHidden.length }),
     });
   }
 

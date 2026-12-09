@@ -3193,7 +3193,9 @@ the list still holds it, with `notOnSale: true` on the template, so My products 
 Free products, products with no seller and an admin seller's products are never left out. It returns by itself the moment the
 seller's payout account is complete; nothing is deleted or repriced. The same rule leaves a placed copy of such a product out of
 `GET /api/landlets/:id/live` and `GET /api/far-placements` (the tile lags by its cache time), so a shopper never sees one; the
-builder's own draft and versions keep it.
+builder's own draft and versions keep it. A signed-in builder's first page of the catalog list also carries, flagged
+`notOnSale: true`, each not-on-sale product they have placed on their own lándlets (counted in `totalCount`), so Build draws it
+where it stands as a grey see-through ghost; Shop never draws a `notOnSale` product.
 
 ### `GET /api/catalog/:templateId`
 

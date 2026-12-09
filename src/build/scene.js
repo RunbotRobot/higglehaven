@@ -1607,6 +1607,9 @@ let buildFirstLoad = true;
 export async function addInstanceToScene(instance) {
   const object = await createMeshForInstance(instance);
   if (!object) return null;
+  // #5160: a product that is not on sale yet (its seller has no payouts) stands on the builder's lándlet as a ghost, the
+  // same grey see-through look as the other things that are not live; shoppers do not see it.
+  if (object.userData.template?.notOnSale) ghostify(object);
   // #2871: lives in landletElevationGroup, not `scene` directly, so this
   // single choke point's own "covers every way a new mesh can appear"
   // guarantee also means every placed product picks up the current

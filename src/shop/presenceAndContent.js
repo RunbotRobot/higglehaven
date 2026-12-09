@@ -1901,6 +1901,7 @@ async function loadShopLandletInstances(entry, myToken) {
     instances = loadedVersionId
       ? (await fetchLandletVersion(entry.record.landletId, loadedVersionId)).instances
       : await fetchInstances(entry.record.landletId);
+    instances = onlyOnSaleInstances(instances); // #5160
   } catch {
     if (myToken === entry.loadToken) entry.loaded = false; // allow a later pass to retry
     return;
@@ -1981,6 +1982,7 @@ async function applyShopVersionChange(entry) {
       instances = versionId
         ? (await fetchLandletVersion(entry.record.landletId, versionId)).instances
         : await fetchInstances(entry.record.landletId);
+      instances = onlyOnSaleInstances(instances); // #5160
     } catch {
       return; // nothing changed here: the next record refresh asks again
     }
@@ -2345,6 +2347,12 @@ async function buildAndAttachBatch(entry, members, myToken, group, run, solidAft
     timings: { placements: members.length, slices: 0, syncMs: 0, longestSliceMs: 0, stages: {} },
   };
   await stepBatchJob(job); // the first slice is this unit's own; the rest are queued units
+}
+
+// #5160: a product that is not on sale yet is never drawn in Shop, even on the builder's own lándlet (Build draws it as a ghost;
+// the catalog the builder reads carries it, flagged notOnSale, for that).
+function onlyOnSaleInstances(instances) {
+  return instances.filter((instance) => !findTemplate(instance.templateId)?.notOnSale);
 }
 
 // How soon an item should be built: the bigger it will look on screen, the
