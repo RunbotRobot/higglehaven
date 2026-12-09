@@ -77,6 +77,22 @@ const STEP_ONE_FIELDS = [
   ['firstName', 'First name'], ['lastName', 'Last name'], ['dobMonth', 'Birth month'], ['dobDay', 'Birth day'],
   ['dobYear', 'Birth year'], ['ssnLast4', 'SSN (last 4 digits)'], ['phone', 'Phone number'],
 ];
+// #5185: a business as the seller. These come first when the business is being paid.
+const STEP_BUSINESS_FIELDS = [
+  ['companyLegalName', 'Legal name'], ['companyStructure', 'Business structure'], ['companyTaxId', 'EIN (tax number)'],
+  ['companyPhone', 'Business phone number'], ['companyAddressLine1', 'Street address'], ['companyAddressCity', 'City'],
+  ['companyAddressState', 'State'], ['companyAddressPostalCode', 'ZIP code'], ['companyAddressCountry', 'Country'],
+];
+const BUSINESS_STRUCTURES = [
+  ['single_member_llc', 'LLC with one owner'], ['multi_member_llc', 'LLC with more than one owner'],
+  ['private_corporation', 'Corporation'], ['private_partnership', 'Partnership'],
+  ['unincorporated_association', 'Unincorporated association'],
+  ['incorporated_non_profit', 'Nonprofit'],
+];
+// A structure with one owner needs no share to be typed: the person representing it owns all of it.
+// A sole proprietorship is not offered: with no EIN it files under the owner's SSN, and this field must never invite a full
+// SSN into a request that crosses the Worker; that person chooses "A person", which asks for the last 4 only.
+const SOLE_OWNER_STRUCTURES = new Set(['single_member_llc']);
 const STEP_TWO_FIELDS = [
   ['addressLine1', 'Street address'], ['addressCity', 'City'], ['addressState', 'State'], ['addressPostalCode', 'ZIP code'],
   ['addressCountry', 'Country'], ['routingNumber', 'Bank routing number'], ['accountNumber', 'Bank account number'],
@@ -93,10 +109,60 @@ function buildForm(account, onSubmitted) {
 
   const form = el('div', 'payout-form');
 
+  // #5185: who is being paid. A person is today's form and stays the default; a business adds a
+  // step of its own first, and the person's step then describes whoever represents it.
+  let business = false;
+  const who = el('div', 'payout-who');
+  who.setAttribute('role', 'radiogroup');
+  who.setAttribute('aria-label', 'Who is being paid?');
+  who.append(el('span', 'payout-label', 'Who is being paid?'));
+  const whoRow = el('div', 'payout-who-row');
+  const whoButtons = {};
+  for (const [key, label] of [['person', 'A person'], ['business', 'A business']]) {
+    const btn = el('button', 'payout-btn payout-who-btn', label);
+    btn.type = 'button';
+    btn.setAttribute('role', 'radio');
+    btn.dataset.who = key;
+    whoButtons[key] = btn;
+    whoRow.append(btn);
+  }
+  who.append(whoRow);
+
+  // The business's own step.
+  const stepBusiness = el('div', 'payout-step');
+  stepBusiness.hidden = true;
+  stepBusiness.append(el('h3', 'payout-step-title', 'Your business'));
+  stepBusiness.append(el('p', 'payout-why', 'The business that is being paid, as it is registered.'));
+  add(stepBusiness, 'companyLegalName', 'Legal name', 'text');
+  const structureWrap = el('label', 'payout-field');
+  structureWrap.append(el('span', 'payout-label', 'Business structure'));
+  const structureSelect = document.createElement('select');
+  structureSelect.append(new Option('Choose one', ''));
+  for (const [value, label] of BUSINESS_STRUCTURES) structureSelect.append(new Option(label, value));
+  structureWrap.append(structureSelect);
+  inputs.companyStructure = structureSelect;
+  stepBusiness.append(structureWrap);
+  add(stepBusiness, 'companyTaxId', 'EIN (tax number)', 'text', { inputMode: 'numeric' });
+  add(stepBusiness, 'companyPhone', 'Business phone number', 'tel');
+  attachPhoneFormat(inputs.companyPhone);
+  add(stepBusiness, 'companyAddressLine1', 'Street address', 'text');
+  add(stepBusiness, 'companyAddressCity', 'City', 'text');
+  const bizPlace = el('div', 'payout-pair');
+  for (const [key, label] of [['companyAddressState', 'State'], ['companyAddressPostalCode', 'ZIP code']]) {
+    const made = field(label, 'text');
+    inputs[key] = made.input;
+    bizPlace.append(made.wrap);
+  }
+  stepBusiness.append(bizPlace);
+  add(stepBusiness, 'companyAddressCountry', 'Country', 'text');
+  attachCountryPicker(inputs.companyAddressCountry, { value: 'US' });
+
   // Step 1: the person.
   const stepOne = el('div', 'payout-step');
-  stepOne.append(el('h3', 'payout-step-title', 'About you'));
-  stepOne.append(el('p', 'payout-why', 'Needed to confirm who is being paid. Only the last 4 digits of your SSN are asked for here.'));
+  const stepOneTitle = el('h3', 'payout-step-title', 'About you');
+  stepOne.append(stepOneTitle);
+  const stepOneWhy = el('p', 'payout-why', 'Needed to confirm who is being paid. Only the last 4 digits of your SSN are asked for here.');
+  stepOne.append(stepOneWhy);
   add(stepOne, 'firstName', 'First name', 'text');
   add(stepOne, 'lastName', 'Last name', 'text');
   const dob = el('div', 'payout-dob');
@@ -119,6 +185,17 @@ function buildForm(account, onSubmitted) {
   // #2927: Stripe started requiring this once account creation moved to Accounts v2 (#2924).
   add(stepOne, 'phone', 'Phone number', 'tel');
   attachPhoneFormat(inputs.phone); // #5164
+  // #5185: only for a business, on the person who represents it.
+  const repExtras = el('div', 'payout-rep-extras');
+  repExtras.hidden = true;
+  const roleMade = field('Your role in the business (for example Owner)', 'text');
+  inputs.title = roleMade.input;
+  repExtras.append(roleMade.wrap);
+  const shareMade = field('Share of the business you own, in percent', 'number', { inputMode: 'numeric', min: '1', max: '100' });
+  inputs.percentOwnership = shareMade.input;
+  const shareNote = el('p', 'payout-why', 'Leave blank if you do not own part of it.');
+  repExtras.append(shareMade.wrap, shareNote);
+  stepOne.append(repExtras);
 
   // Step 2: where you live, and where to pay you.
   const stepTwo = el('div', 'payout-step');
@@ -138,8 +215,9 @@ function buildForm(account, onSubmitted) {
   stepTwo.append(place);
   add(stepTwo, 'addressCountry', 'Country', 'text');
   attachCountryPicker(inputs.addressCountry, { value: 'US' }); // #5164: names, typing jumps to a match; the code is what is sent
-  stepTwo.append(el('h3', 'payout-step-title', 'Your bank'));
-  stepTwo.append(el('p', 'payout-why', 'Where your payouts are sent.'));
+  const stepTwoBank = el('h3', 'payout-step-title', 'Your bank');
+  const stepTwoBankWhy = el('p', 'payout-why', 'Where your payouts are sent.');
+  stepTwo.append(stepTwoBank, stepTwoBankWhy);
   add(stepTwo, 'routingNumber', 'Bank routing number', 'text', { inputMode: 'numeric' });
   add(stepTwo, 'accountNumber', 'Bank account number', 'text', { inputMode: 'numeric' });
 
@@ -169,24 +247,63 @@ function buildForm(account, onSubmitted) {
   submitBtn.hidden = true;
   actions.append(backBtn, nextBtn, submitBtn);
 
-  const showStep = (second) => {
-    stepOne.hidden = second;
-    stepTwo.hidden = !second;
-    backBtn.hidden = !second;
-    nextBtn.hidden = second;
-    submitBtn.hidden = !second;
+  // The steps in order: the business's own (a business only), the person, then where they live and the bank.
+  let stepIndex = 0;
+  const stepList = () => (business ? [stepBusiness, stepOne, stepTwo] : [stepOne, stepTwo]);
+  const stepFields = () => {
+    const list = business ? [STEP_BUSINESS_FIELDS, STEP_ONE_FIELDS, STEP_TWO_FIELDS] : [STEP_ONE_FIELDS, STEP_TWO_FIELDS];
+    return list[stepIndex];
+  };
+  const showStep = (index) => {
+    stepIndex = index;
+    const steps = stepList();
+    const last = index === steps.length - 1;
+    for (const [n, step] of steps.entries()) step.hidden = n !== index;
+    for (const step of [stepBusiness, stepOne, stepTwo]) if (!steps.includes(step)) step.hidden = true;
+    who.hidden = index !== 0;
+    backBtn.hidden = index === 0;
+    nextBtn.hidden = last;
+    submitBtn.hidden = !last;
     formStatus.textContent = '';
     formStatus.classList.remove('error');
-    (second ? inputs.addressLine1 : inputs.firstName).focus({ preventScroll: true });
+    const first = steps[index].querySelector('input, select');
+    if (first) first.focus({ preventScroll: true });
   };
+  const applyWho = (isBusiness) => {
+    business = isBusiness;
+    for (const [key, btn] of Object.entries(whoButtons)) btn.setAttribute('aria-checked', String((key === 'business') === isBusiness));
+    stepOneTitle.textContent = isBusiness ? 'About you, the person who represents the business' : 'About you';
+    stepOneWhy.textContent = isBusiness
+      ? 'Needed to confirm who runs the business. Only the last 4 digits of your SSN are asked for here.'
+      : 'Needed to confirm who is being paid. Only the last 4 digits of your SSN are asked for here.';
+    repExtras.hidden = !isBusiness;
+    if (isBusiness) stepTwo.after(stepBusiness);
+    else stepBusiness.remove();
+    stepTwoBank.textContent = isBusiness ? 'The business\'s bank' : 'Your bank';
+    stepTwoBankWhy.textContent = isBusiness ? 'Where the business\'s payouts are sent. The account must be in the business\'s name.' : 'Where your payouts are sent.';
+    showStep(0);
+  };
+  whoButtons.person.addEventListener('click', () => applyWho(false));
+  whoButtons.business.addEventListener('click', () => applyWho(true));
   // #4339: a blank or impossible field is refused on the step that holds it, in the label's own words.
   const showFormError = (text) => { formStatus.textContent = text; formStatus.classList.add('error'); };
   nextBtn.addEventListener('click', () => {
-    const blank = firstBlankFieldMessage(STEP_ONE_FIELDS, valuesOf(inputs));
+    const blank = firstBlankFieldMessage(stepFields(), valuesOf(inputs));
     if (blank) { showFormError(blank); return; }
-    showStep(true);
+    if (business && stepList()[stepIndex] === stepBusiness) {
+      if (!getCountryCode(inputs.companyAddressCountry)) { showFormError('Choose a country from the list.'); return; }
+      if (!/^\d{9}$/.test(inputs.companyTaxId.value.replace(/[\s-]/g, ''))) { showFormError('EIN (tax number) must be 9 digits.'); return; }
+    }
+    if (business && stepList()[stepIndex] === stepOne) {
+      if (!inputs.title.value.trim()) { showFormError('Your role in the business is needed.'); return; }
+      if (!SOLE_OWNER_STRUCTURES.has(inputs.companyStructure.value) && inputs.percentOwnership.value !== '') {
+        const share = Number(inputs.percentOwnership.value);
+        if (!Number.isInteger(share) || share < 1 || share > 100) { showFormError('Share of the business you own must be a whole number from 1 to 100.'); return; }
+      }
+    }
+    showStep(stepIndex + 1);
   });
-  backBtn.addEventListener('click', () => showStep(false));
+  backBtn.addEventListener('click', () => showStep(stepIndex - 1));
 
   submitBtn.addEventListener('click', async () => {
     formStatus.textContent = '';
@@ -197,33 +314,55 @@ function buildForm(account, onSubmitted) {
     submitBtn.disabled = true;
     backBtn.disabled = true;
     try {
-      const updated = await submitSellerStripeAccount({
-        individual: {
-          firstName: inputs.firstName.value,
-          lastName: inputs.lastName.value,
-          dobDay: Number(inputs.dobDay.value),
-          dobMonth: Number(inputs.dobMonth.value),
-          dobYear: Number(inputs.dobYear.value),
-          ssnLast4: inputs.ssnLast4.value,
-          phone: phoneToSend(inputs.phone.value),
-          addressLine1: inputs.addressLine1.value,
-          addressCity: inputs.addressCity.value,
-          addressState: inputs.addressState.value,
-          addressPostalCode: inputs.addressPostalCode.value,
-          addressCountry: getCountryCode(inputs.addressCountry),
-        },
+      const individual = {
+        firstName: inputs.firstName.value,
+        lastName: inputs.lastName.value,
+        dobDay: Number(inputs.dobDay.value),
+        dobMonth: Number(inputs.dobMonth.value),
+        dobYear: Number(inputs.dobYear.value),
+        ssnLast4: inputs.ssnLast4.value,
+        phone: phoneToSend(inputs.phone.value),
+        addressLine1: inputs.addressLine1.value,
+        addressCity: inputs.addressCity.value,
+        addressState: inputs.addressState.value,
+        addressPostalCode: inputs.addressPostalCode.value,
+        addressCountry: getCountryCode(inputs.addressCountry),
+      };
+      const body = {
+        individual,
         externalAccount: {
           routingNumber: inputs.routingNumber.value,
           accountNumber: inputs.accountNumber.value,
           currency: 'usd',
         },
-      });
+      };
+      if (business) {
+        body.entityType = 'company';
+        body.company = {
+          legalName: inputs.companyLegalName.value,
+          taxId: inputs.companyTaxId.value,
+          structure: inputs.companyStructure.value,
+          phone: phoneToSend(inputs.companyPhone.value),
+          addressLine1: inputs.companyAddressLine1.value,
+          addressCity: inputs.companyAddressCity.value,
+          addressState: inputs.companyAddressState.value,
+          addressPostalCode: inputs.companyAddressPostalCode.value,
+          addressCountry: getCountryCode(inputs.companyAddressCountry),
+        };
+        individual.title = inputs.title.value.trim();
+        if (!SOLE_OWNER_STRUCTURES.has(inputs.companyStructure.value) && inputs.percentOwnership.value !== '') {
+          individual.isOwner = true;
+          individual.percentOwnership = Number(inputs.percentOwnership.value);
+        }
+      }
+      const updated = await submitSellerStripeAccount(body);
       // #1373: the balance and Cash out only exist once an account does, so a first-time submit
       // redraws the whole leaf (as it redrew Settings) rather than patching one part of it.
       onSubmitted(updated);
       return;
     } catch (err) {
-      // The server names the field by its API name; say it by the label, and Back reaches the first step.
+      // The server names the field by its API name; say it by the label, and Back reaches the earlier steps.
+      // Nothing typed is cleared: the form stays as it is, so one tap tries again (#5173).
       formStatus.textContent = plainPayoutMessage(err.message) || 'Couldn\'t submit — check the fields and go Back to fix them.';
       formStatus.classList.add('error');
     } finally {
@@ -232,7 +371,10 @@ function buildForm(account, onSubmitted) {
     }
   });
 
-  form.append(stepOne, stepTwo, formStatus, actions);
+  // The business's step is in the document only while a business is chosen (it sits after the person's steps there,
+  // and is shown first): a person's form is exactly what it was, with no second set of the same labels beside it.
+  form.append(who, stepOne, stepTwo, formStatus, actions);
+  applyWho(false);
   return form;
 }
 
