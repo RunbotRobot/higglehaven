@@ -52,6 +52,14 @@ for (const [label, value] of fills) await leaf.locator('label', { hasText: label
 await leaf.locator('label', { hasText: 'Phone number' }).locator('input').first().blur();
 const phoneShown = await leaf.locator('label', { hasText: 'Phone number' }).locator('input').first().inputValue();
 console.log('the phone number shows as (xxx) xxx-xxxx after leaving the field (should be true):', phoneShown === '(202) 555-0100', phoneShown);
+// #5164 C: a grey xxx-xx- lead the reader never hears, then only the typed digits, four at most.
+const ssnInput = leaf.locator('label', { hasText: 'SSN (last 4 digits)' }).locator('input').first();
+await ssnInput.fill('');
+await ssnInput.pressSequentially('9a8b7c65');
+const ssnTyped = await ssnInput.inputValue();
+const ssnLead = await leaf.locator('.ssn-lead').first().evaluate((n) => ({ text: n.textContent, hidden: n.getAttribute('aria-hidden') }));
+const ssnOk = ssnTyped === '9876' && ssnLead.text === 'xxx-xx-' && ssnLead.hidden === 'true';
+console.log('the SSN field keeps a grey xxx-xx- lead and only four typed digits (should be true):', ssnOk, ssnTyped, ssnLead);
 await leaf.locator('button', { hasText: 'Next' }).click();
 const back = await inView('Back');
 const submit = await inView('Set up payout account');
@@ -60,5 +68,5 @@ await leaf.locator('button', { hasText: 'Back' }).click();
 const firstName = await leaf.locator('label', { hasText: 'First name' }).locator('input').isVisible();
 console.log('Back returns to About you (should be true):', firstName);
 
-const pass = phoneShown === '(202) 555-0100' && /^First name is required\.$/.test(blankMessage.trim()) && stillOnStepOne && firstScreenOk && next && back && submit && firstName && errors.length === 0;
+const pass = ssnOk && phoneShown === '(202) 555-0100' && /^First name is required\.$/.test(blankMessage.trim()) && stillOnStepOne && firstScreenOk && next && back && submit && firstName && errors.length === 0;
 await finish(browser, { pass, label: '#3704: the Payouts leaf opens from the Sell bud and its two steps fit the phone screen', errors });
