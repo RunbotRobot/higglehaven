@@ -736,6 +736,7 @@
       "instance_id": "TEXT|1||0",
       "is_digital_good": "INTEGER|1|0|0",
       "last_dispute_event_at": "INTEGER|0||0",
+      "order_code": "TEXT|0||0",
       "paid_out_at": "TEXT|0||0",
       "payment_intent_id": "TEXT|0||0",
       "platform_refund_cents": "INTEGER|0||0",
@@ -1589,6 +1590,10 @@
     "index:idx_purchases_instance_id": {
       "tbl": "purchases",
       "sql": "CREATE INDEX idx_purchases_instance_id ON purchases(instance_id, created_at)"
+    },
+    "index:idx_purchases_order_code": {
+      "tbl": "purchases",
+      "sql": "CREATE INDEX idx_purchases_order_code ON purchases(order_code) WHERE order_code IS NOT NULL"
     },
     "index:idx_purchases_payment_intent_id": {
       "tbl": "purchases",
