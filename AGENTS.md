@@ -2126,6 +2126,19 @@ most likely to come up again.
   is on sale when it is not is worse than a step they must take first; and a
   requirement applies only where the thing it protects is in play, so payout
   set-up is asked for at the point a seller wants money and not before.
+  **Revised the same evening (2026-12-08, #5160),** after the owner met the refusal as a
+  seller: "It seems like we should allow sellers to add products before setting up payouts...
+  They would set them up whenever they want to." So a seller may add and price products at
+  any time. A priced product from a seller without a complete payout account is saved and is
+  "not on sale yet": hidden from Shop and the builder catalog, impossible to buy, labelled so
+  wherever its seller sees it with one tap to set up payouts, and on sale by itself the moment
+  payouts are complete, with one notice saying so. Free products are unchanged. This replaces
+  "nothing is ever saved as priced but not on sale" above. The worry behind the first rule (a
+  seller believing something is on sale when it is not) is answered by saying the state
+  loudly, not by refusing the work: before forbidding a step to prevent a misunderstanding,
+  see whether stating the state plainly prevents it. Selling first and holding the seller's
+  money until payouts exist (as some apps do) was not chosen: it is a new way for money to
+  move and would be the owner's decision.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2420,15 +2433,24 @@ sixty of fifteen sessions checking in hourly. This week starts at that speed and
 from the owner's daily reading, upward as readily as downward. Until higglehaven1 replaces
 this paragraph:
 
-- **Ten sessions check in every three hours; five check in once a day** (since 2026-12-07
-  21:20Z; higglehaven1 sets the timers from the owner's daily usage reading, a session never
-  changes its own). Working: higglehaven2, 3, 5, 6, 7, 8, 9, 11, 12 and 14, on the owner's
-  reports first. Resting: higglehaven4, 10, 13, 15 and 16. A resting session still does one
-  piece of work at its daily check-in; if it holds a card it will not finish that day, it
-  releases the card (status `queued`, session empty, a "Next:" line) so a working session can
-  take it. Running out before the reset stops the assistants in the world, so over is the
-  worse error. If the next reading is still over, more sessions rest; if it is under, some
-  come back.
+- **One session checks in every three hours, seven every six hours, seven once a day** (since
+  2026-12-09 00:30Z; higglehaven1 sets the timers from the owner's daily usage reading, a
+  session never changes its own). The first reading of the week was 21% after 27 hours, against
+  16% for an even week: a check-in has been costing about 0.13 of a point, not 0.07, and
+  higglehaven1's own share is larger on a day the owner is in chat. Three-hourly: higglehaven2
+  (the business seller option, #5185, which the owner is waiting on). Six-hourly: higglehaven3,
+  5, 7, 8, 9, 11 and 12, on the owner's reports first. Resting: higglehaven4, 6, 10, 13, 14, 15
+  and 16. A resting session still does one piece of work at its daily check-in; if it holds a
+  card it will not finish that day, it releases the card (status `queued`, session empty, a
+  "Next:" line) so a working session can take it. Running out before the reset stops the
+  assistants in the world, so over is the worse error. If the next reading is still over, more
+  sessions rest; if it is under, some come back.
+- **A second read is asked for with a card, and comes first.** When a money, sign-in or identity
+  change needs its second read, the author (or higglehaven1) adds one `kind: "feedback"` card
+  titled "Second read wanted on PR #N" naming what to check; any session but the author takes
+  it at its next check-in before any other card, posts the verdict on the pull request, and
+  marks the card done. Two such cards on 2026-12-08 were read within fifteen minutes; reads
+  asked for only in a PR body waited six to nine hours.
 - **One piece of work per check-in, then stop.** Take one free card (or the next slice of
   the card you hold) through the usual three-step gate, finish it or leave it with a
   "Next:" line naming the file or surface, and end the turn. Do not start a second slice
@@ -2459,9 +2481,12 @@ this paragraph:
   automatic schedule stays off). The cart is built, was walked again on 2026-12-07 and
   waits only on the owner's words in chat (#4666, #4737: nobody else merges it). A purchase
   under 50 cents (#5135: the plain sentence first, then the tab's design, written on the
-  issue before any code). FIRST: the adult gate enforced by the server (#5150). Then the
-  owner's reports of 2026-12-08: the payout form on a phone (#5159), charging needs payouts
-  (#5160), phone and country fields (#5164). "Product" never "item" (#5119). Owner reports still open: #5121
+  issue before any code). FIRST: a business as the seller (#5185: the owner is holding their
+  payout set-up and the live purchase test for it). Then the owner's reports of 2026-12-08:
+  sellers add products any time (#5160, revised that evening), the form controls (#5164: a
+  real country picker, date of birth, the SSN field), forms under a phone keyboard (#5183),
+  the order code on bank statements (#5187). The adult gate is enforced by the server and
+  walked by hand (#5150, #5161, #5177); its polish is #5180. "Product" never "item" (#5119). Owner reports still open: #5121
   (the showroom cap needs its measurement), #5018, #5019.
   Free, with real work: compressing stored models after the measurement (#4813), a second
   reader for the "this was not me" link (#4866, auth), and every walk whose card says
