@@ -39,6 +39,7 @@ import { landletLevelZRange } from '../../shared/level-range.js';
 import { levelFitsCap, LAND_CAP_DISPLAY_ROUNDING_BUFFER_M2 } from '../../shared/level-cap.js';
 import { checkRateLimit } from './rate-limit.js';
 import { invalidateFarPlacementsAt } from './far-placements.js';
+import { onSaleCondition } from './payouts-to-charge.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { readJson, stringValue, queryLimit, decodeCursor, encodeCursor } from './validation.js';
 import { fireNotifications } from './notifications.js';
@@ -764,7 +765,7 @@ function landletParams(landlet) {
   return [landlet.landletId, landlet.name, landlet.areaM2, landlet.center.x, landlet.center.y, landlet.status, landlet.ownerBuilderId, landlet.landClass, JSON.stringify(landlet.polygon), landlet.generatedAt, landlet.claimableAt, JSON.stringify(landlet.metadata), landlet.landType, landlet.biome ?? null, landlet.elevationM ?? null];
 }
 
-export async function handleLandlets(request, db, route, url) {
+export async function handleLandlets(request, db, route, url, env) {
   if (route.length >= 3 && route[2] === 'versions') {
     return handleLandletVersions(request, db, route, url);
   }
@@ -792,7 +793,7 @@ export async function handleLandlets(request, db, route, url) {
   }
 
   if (request.method === 'GET' && route.length === 3 && route[2] === 'live') {
-    return handleLiveLandlet(db, route[1]);
+    return handleLiveLandlet(db, route[1], env);
   }
 
   if (request.method === 'POST' && route.length === 3 && route[2] === 'generation-complete') {
@@ -1554,7 +1555,7 @@ export async function handleLandlets(request, db, route, url) {
   return json({ error: 'Not found' }, 404);
 }
 
-export async function handleLiveLandlet(db, landletId) {
+export async function handleLiveLandlet(db, landletId, env) {
   const row = await requireLandlet(db, landletId);
   const landlet = landletFromRow(row);
   if (!landlet.activeVersionId) {
@@ -1572,6 +1573,7 @@ export async function handleLiveLandlet(db, landletId) {
   // products reappear with no restore step, and the builder's own
   // GET .../versions/:id keeps returning the full snapshot. A NULL
   // seller_id (system/placeholder template) never matches, so is kept.
+  const notOnSale = onSaleCondition(env);
   const { results } = await db.prepare(`
     SELECT * FROM version_instances
     WHERE version_id = ?
@@ -1588,6 +1590,11 @@ export async function handleLiveLandlet(db, landletId) {
         JOIN closed_sellers ON closed_sellers.seller_id = catalog_templates.seller_id
         WHERE catalog_templates.template_id = version_instances.template_id
       )
+      -- #5160: and a product that is not on sale yet (a priced product whose seller has no complete payout account).
+      ${notOnSale ? `AND NOT EXISTS (
+        SELECT 1 FROM catalog_templates
+        WHERE catalog_templates.template_id = version_instances.template_id AND NOT ${notOnSale.sql}
+      )` : ''}
     ORDER BY source_instance_id
   `).bind(landlet.activeVersionId).all();
   return json({

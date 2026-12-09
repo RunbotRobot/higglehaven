@@ -919,12 +919,12 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (route[0] === 'landlets') {
-    return handleLandlets(request, env.DB, route, url);
+    return handleLandlets(request, env.DB, route, url, env);
   }
 
   // #3417: compact far-view placements by world tile (public read, edge-cached).
   if (route[0] === 'far-placements') {
-    return handleFarPlacements(request, env.DB, url);
+    return handleFarPlacements(request, env.DB, url, env);
   }
 
   if (route[0] === 'land-candidates') {
