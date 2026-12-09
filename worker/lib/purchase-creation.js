@@ -49,6 +49,7 @@ import {
   stripeConfigured, stripeRequest, appBaseUrl, generateToken, sendEmail, formatCents,
 } from '../index.js';
 import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
+import { orderCodeFor, randomOrderCode, stampOrderCode } from './order-code.js'; // #5187
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -577,12 +578,18 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // no longer match what Stripe billed the buyer.
   // #4459: nothing has been charged when creating the payment fails, so the buyer is told so in plain words (the
   // provider's own sentence stays in the log, never on the screen).
+  // #5187: the order's code, on the statement line and on the order. Derived from the idempotency key when there is one, so a
+  // retry sends Stripe identical parameters.
+  const idempotencyKey = purchaseIdempotencyKey(instance.instance_id, buyerBuilderId, input.idempotencyKey);
+  const orderCode = idempotencyKey ? await orderCodeFor(idempotencyKey) : await randomOrderCode();
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: amounts.chargeCents, // the whole price, shipping included; the platform's fee is on all of it
     currency: 'usd',
     application_fee_amount: amounts.commissionCents,
     transfer_data: { destination: seller.stripe_account_id },
+    statement_descriptor_suffix: orderCode, // #5187
     metadata: {
+      orderCode, // #5187
       instanceId: instance.instance_id,
       templateId: template.template_id,
       builderId: landlet.owner_builder_id,
@@ -603,7 +610,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       // the field caps, under Stripe's 500 per value).
       shippingAddress: shippingAddress ? JSON.stringify(shippingAddress) : '',
     },
-  }, purchaseIdempotencyKey(instance.instance_id, buyerBuilderId, input.idempotencyKey))
+  }, idempotencyKey)
     .catch((err) => {
       if (err instanceof HttpError && !err.code) {
         console.error('payment creation failed', err.message);
@@ -731,13 +738,22 @@ export async function finalizeSucceededPaymentIntent(env, paymentIntent) {
   // idempotent per line, so a redelivery or a second caller simply completes what is missing.
   if (paymentIntent.metadata?.basketOrderId) return finalizeBasketPaymentIntent(env, paymentIntent);
   const existingRow = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
-  if (existingRow) return json({ purchase: purchaseFromRow(existingRow) });
+  if (existingRow) {
+    // #5187: a redelivery repairs a stamp a first finalize missed (idempotent: only a purchase still without a code).
+    await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntentId, e));
+    return json({ purchase: purchaseFromRow(existingRow) });
+  }
   try {
-    return await writeFinalizedPurchase(env, paymentIntent);
+    const written = await writeFinalizedPurchase(env, paymentIntent);
+    await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntentId, e)); // #5187
+    return written;
   } catch (error) {
     // Lost the race to a concurrent finalize/webhook: its row is the answer.
     const winner = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
-    if (winner) return json({ purchase: purchaseFromRow(winner) });
+    if (winner) {
+      await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntentId, e)); // #5187
+      return json({ purchase: purchaseFromRow(winner) });
+    }
     throw error;
   }
 }

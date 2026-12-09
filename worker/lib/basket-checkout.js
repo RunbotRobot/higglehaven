@@ -11,6 +11,7 @@
 // skipped, so a redelivery or a second caller completes what is missing and nothing is recorded twice. A failure
 // throws, so the webhook is redelivered; nothing is lost and nothing is double-credited.
 import { json, HttpError, ERROR_CODES } from './http.js';
+import { orderCodeFor, stampOrderCode } from './order-code.js'; // #5187
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
@@ -144,11 +145,14 @@ export async function handleBasketCheckout(request, env) {
     }
   }
   const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines });
+  const orderCode = await orderCodeFor(basketOrderId);
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: totalCents,
     currency: 'usd',
     transfer_group: basketOrderId,
-    metadata: { basketOrderId, shippingAddress: shippingJson },
+    // #5187: the order's code (one per cart: one charge), derived from the basket order's own id so a retry matches.
+    statement_descriptor_suffix: orderCode,
+    metadata: { basketOrderId, shippingAddress: shippingJson, orderCode },
   }, `basket:${basketOrderId}`).catch((err) => {
     if (err instanceof HttpError && !err.code) {
       console.error('basket payment creation failed', err.message);
@@ -328,6 +332,7 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent) {
     const { row, deliveryConfirmUrl } = await recordBasketLine(env, order, line, paymentIntent, shippingAddressJson);
     if (deliveryConfirmUrl && row) deliveryConfirmUrls.push({ purchaseId: row.purchase_id, productName: line.product_name, url: deliveryConfirmUrl });
   }
+  await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntent.id, e)); // #5187
   const transferError = await transferSellerShares(env, order, paymentIntent);
   const firstFinalize = await markBasketOrderPaid(env, order.basket_order_id);
   // What was bought leaves the basket; anything added since stays.
