@@ -58,6 +58,22 @@ function clamp(value, lo, hi) {
 //   maxHeight: null, or the height (px) the card is to be shortened to (it scrolls inside) so it can sit
 //   above or below the thing instead of over it.
 //   anchor.fills (#4242): the thing covers most of the screen, so the card docks to an edge (see CARD_DOCK_MAX_SHARE).
+// #5183: a card taller than the part of the page that shows (a phone with its keyboard up over one of the card's fields, or any short
+// screen) used to be placed at the top with its lower part past the edge: only the branches that sit above or below the thing shortened it.
+// Whatever the branch, a card that cannot fit whole is shortened to the room there is (it scrolls inside) and kept on screen.
+function fitToScreen(result, card, viewport, minTop, margin) {
+  const room = Math.floor(viewport.height - minTop - margin);
+  if (result.maxHeight !== null && result.maxHeight !== undefined) return result;
+  if (!(card.height > room) || room < CARD_MIN_CAPPED_HEIGHT_PX) return result;
+  const top = clamp(result.top, minTop, Math.max(minTop, viewport.height - margin - room));
+  return {
+    ...result,
+    top,
+    maxHeight: room,
+    pointerY: clamp(result.pointerY + (result.top - top), CARD_POINTER_INSET_PX, Math.max(CARD_POINTER_INSET_PX, room - CARD_POINTER_INSET_PX)),
+  };
+}
+
 export function placeProductCard({
   anchor, card, viewport, margin = CARD_MARGIN_PX, gap = CARD_GAP_PX, topClear = CARD_TOP_CLEAR_PX,
   previousSide = null,
@@ -72,7 +88,7 @@ export function placeProductCard({
 
   if (anchor.behind || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) {
     // Nothing on screen to sit beside: centred, a third of the way down.
-    return {
+    return fitToScreen({
       left: clamp((viewport.width - card.width) / 2, margin, maxLeft),
       top: clamp(viewport.height * 0.3 - card.height / 2, minTop, maxTop),
       side: 'right',
@@ -80,7 +96,7 @@ export function placeProductCard({
       pointerY: card.height / 2,
       edge: true,
       maxHeight: null,
-    };
+    }, card, viewport, minTop, margin);
   }
 
   if (anchor.fills) {
@@ -170,9 +186,9 @@ export function placeProductCard({
   }
   const pointerY = clamp(y - top, CARD_POINTER_INSET_PX, Math.max(CARD_POINTER_INSET_PX, shown.height - CARD_POINTER_INSET_PX));
   const pointerX = clamp(x - left, CARD_POINTER_INSET_PX, Math.max(CARD_POINTER_INSET_PX, shown.width - CARD_POINTER_INSET_PX));
-  return {
+  return fitToScreen({
     left, top, side, pointerX, pointerY, edge: offScreen, maxHeight,
-  };
+  }, card, viewport, minTop, margin);
 }
 
 // The product's on-screen radius, in pixels: the distance between the

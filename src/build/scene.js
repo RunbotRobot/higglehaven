@@ -89,7 +89,7 @@ import { refresh as refreshPendingRestorations, setPendingSlotsListener } from '
 import { planSelectionBoxes, writeBoxEdges, BOX_EDGE_VERTICES, BOX_EDGE_FLOATS, batchCapacity } from './selectionBoxes.js';
 import { placementRotation } from './placementRotation.js';
 import {
-  hideItemCard, setItemCardCloseHandler, showItemCard, updateItemCard,
+  hideItemCard, markItemCardDirty, setItemCardCloseHandler, showItemCard, updateItemCard,
 } from './itemCard.js';
 import { setShopBuilderLabel } from '../shop/presenceAndContent.js';
 import { syncBuildSignSurface } from './signSurface.js';
@@ -3140,8 +3140,10 @@ function runSyntheticDrag(controls, mesh, change) {
 
 // Shows the height and the angles of the single selected item in the card; blocks are left out otherwise.
 function refreshCardNumbers(singleMesh = selectedMeshes.size === 1 ? [...selectedMeshes][0] : null) {
+  const blocksWereHidden = nudgeBlockEl.hidden;
   nudgeBlockEl.hidden = !singleMesh; // #4414: the block now only reads the height; the nudge is a tap on an axis arrow
   anglesBlockEl.hidden = !singleMesh;
+  if (blocksWereHidden !== nudgeBlockEl.hidden) markItemCardDirty(); // #5183: the card grew or shrank; place it by its real size
   if (!singleMesh) {
     nudgeHeightEl.textContent = '';
     return;
