@@ -37,9 +37,9 @@ import { assertNotProhibitedContent } from './prohibited-content.js';
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { isValidStockQuantity, stockLimitMessage } from '../stockLimit.js';
 import { checkRateLimit } from './rate-limit.js';
-import { assertSellerCanCharge } from './payouts-to-charge.js';
+import { assertSellerCanCharge, onSaleCondition } from './payouts-to-charge.js';
 import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } from './validation.js';
-import { assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
+import { currentUser, assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
 import { productSizeProblem } from '../../shared/model-limits.js';
 import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem, shippingUsRegionCostsProblem } from '../../shared/shipping-zones.js';
@@ -1568,6 +1568,13 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // it) is not for sale, so it leaves browsing and the seller's own list;
     // its owners still reach it through their owned list.
     conditions.push('delisted_at IS NULL');
+    // #5160: a priced product whose seller has no complete payout account is not on sale yet, so it is not in what a
+    // builder or shopper reads here; its own seller still sees it (My products labels it).
+    const onSale = onSaleCondition(env, (await currentUser(request, db))?.user_id ?? null);
+    if (onSale) {
+      conditions.push(onSale.sql);
+      bindings.push(...onSale.bindings);
+    }
     conditions.push(`NOT EXISTS (
       SELECT 1 FROM sellers
       JOIN account_suspensions ON account_suspensions.user_id = sellers.user_id
