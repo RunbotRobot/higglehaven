@@ -37,7 +37,7 @@ import { assertNotProhibitedContent } from './prohibited-content.js';
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { isValidStockQuantity, stockLimitMessage } from '../stockLimit.js';
 import { checkRateLimit } from './rate-limit.js';
-import { assertSellerCanCharge, onSaleCondition } from './payouts-to-charge.js';
+import { assertSellerCanCharge, onSaleCondition, notOnSaleTemplateIds } from './payouts-to-charge.js';
 import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } from './validation.js';
 import { currentUser, assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
@@ -1570,7 +1570,8 @@ export async function handleCatalog(request, db, route, url, models, env) {
     conditions.push('delisted_at IS NULL');
     // #5160: a priced product whose seller has no complete payout account is not on sale yet, so it is not in what a
     // builder or shopper reads here; its own seller still sees it (My products labels it).
-    const onSale = onSaleCondition(env, (await currentUser(request, db))?.user_id ?? null);
+    const viewer = await currentUser(request, db);
+    const onSale = onSaleCondition(env, viewer?.user_id ?? null);
     if (onSale) {
       conditions.push(onSale.sql);
       bindings.push(...onSale.bindings);
@@ -1642,8 +1643,11 @@ export async function handleCatalog(request, db, route, url, models, env) {
     const totalCount = cursor ? undefined : (await db.prepare(
       `SELECT COUNT(*) AS total FROM catalog_templates ${filterWhere}`,
     ).bind(...filterBindings).first()).total;
+    // #5160: the only not-on-sale products this list can still hold are the viewing seller's own; they are marked so
+    // My products can say so and Build's picker and the world skip them.
+    const notOnSaleIds = onSale ? await notOnSaleTemplateIds(db, page) : new Set();
     return json({
-      templates: page.map(templateFromRow),
+      templates: page.map((row) => (notOnSaleIds.has(row.template_id) ? { ...templateFromRow(row), notOnSale: true } : templateFromRow(row))),
       nextCursor: hasMore
         ? (sort === 'name'
           ? encodeCatalogCursor(last.name, last.template_id)

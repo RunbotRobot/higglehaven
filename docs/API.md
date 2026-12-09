@@ -3187,6 +3187,12 @@ Response:
 }
 ```
 
+**Not on sale yet (#5160).** While `PAYOUTS_REQUIRED_TO_CHARGE` is on, a priced product (price above 0) whose seller has no
+complete payout account (and is not an admin) is left out of this list, for everyone but its own seller. The seller's own copy of
+the list still holds it, with `notOnSale: true` on the template, so My products can say so and Build's picker does not offer it.
+Free products, products with no seller and an admin seller's products are never left out. It returns by itself the moment the
+seller's payout account is complete; nothing is deleted or repriced.
+
 ### `GET /api/catalog/:templateId`
 
 Fetches one catalog template. No `isTestModel` visibility rule here

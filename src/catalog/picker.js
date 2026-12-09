@@ -276,6 +276,9 @@ function buildCatalogTemplateTile(template) {
 export function buildCatalogPickerButtons() {
   catalogPickerGridEl.replaceChildren();
   for (const template of activeCatalog) {
+    // #5160: a priced product of the viewer's own whose payouts are not set up is not on sale yet, so it is not offered
+    // for placing (the server marks it; My products says so).
+    if (template.notOnSale) continue;
     const { tile, thumb } = buildCatalogTemplateTile(template);
     catalogPickerGridEl.appendChild(tile);
 

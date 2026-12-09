@@ -35,8 +35,14 @@ describe('not on sale yet (#5160)', () => {
     expect(anonymous).not.toContain('nos-priced');
     expect(await ids(other.session())).not.toContain('nos-priced');
     expect(await ids(seller.session())).toContain('nos-priced');
+    // The seller's own copy of the list marks it, so My products can say so; a free product is never marked.
+    const own = (await api('/catalog?limit=100', seller.session())).body.templates;
+    expect(own.find((t) => t.templateId === 'nos-priced').notOnSale).toBe(true);
+    expect(own.find((t) => t.templateId === 'nos-free').notOnSale).toBeUndefined();
     await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_nos', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
     expect(await ids()).toContain('nos-priced');
+    const paid = (await api('/catalog?limit=100', seller.session())).body.templates;
+    expect(paid.find((t) => t.templateId === 'nos-priced').notOnSale).toBeUndefined();
   });
 
   it('never hides an admin seller\'s product, and does nothing while the rule is off', async () => {

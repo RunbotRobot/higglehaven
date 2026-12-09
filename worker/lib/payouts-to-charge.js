@@ -47,3 +47,18 @@ export function onSaleCondition(env, ownerUserId = null, templateAlias = 'catalo
     bindings: ownerUserId ? [ownerUserId] : [],
   };
 }
+
+// Of these catalog rows, the ids that are not on sale yet (same definition as onSaleCondition, read per seller), for the
+// rows a seller sees of their own so the client can say so. Only meaningful while the rule is on.
+export async function notOnSaleTemplateIds(db, rows) {
+  const priced = rows.filter((row) => row.seller_id && row.price_cents > 0);
+  if (priced.length === 0) return new Set();
+  const sellerIds = [...new Set(priced.map((row) => row.seller_id))];
+  const { results } = await db.prepare(
+    `SELECT sellers.seller_id FROM sellers LEFT JOIN users ON users.user_id = sellers.user_id
+      WHERE sellers.seller_id IN (${sellerIds.map(() => '?').join(',')})
+        AND sellers.stripe_onboarding_status != 'complete' AND COALESCE(users.is_admin, 0) = 0`,
+  ).bind(...sellerIds).all();
+  const unpaid = new Set(results.map((row) => row.seller_id));
+  return new Set(priced.filter((row) => unpaid.has(row.seller_id)).map((row) => row.template_id));
+}
