@@ -104,6 +104,20 @@ const STEP_TWO_FIELDS = [
   ['addressLine1', 'Street address'], ['addressCity', 'City'], ['addressState', 'State'], ['addressPostalCode', 'ZIP code'],
   ['addressCountry', 'Country'], ['routingNumber', 'Bank routing number'], ['accountNumber', 'Bank account number'],
 ];
+// #5233: put a step's top at the top of whichever ancestor scrolls (never the page).
+function scrollStepToTop(step) {
+  let node = step.parentElement;
+  while (node && node !== document.body) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
+      const offset = step.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      node.scrollTop += offset;
+      return;
+    }
+    node = node.parentElement;
+  }
+}
+
 const valuesOf = (inputs) => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]));
 
 function buildForm(account, onSubmitted) {
@@ -275,6 +289,9 @@ function buildForm(account, onSubmitted) {
     formStatus.classList.remove('error');
     const first = steps[index].querySelector('input, select');
     if (first) first.focus({ preventScroll: true });
+    // #5233: a new step opens at its top. The leaf was left scrolled where the last step's Next
+    // button sat, so the person landed part-way down. Only the panel that scrolls is moved.
+    scrollStepToTop(steps[index]);
   };
   const applyWho = (isBusiness) => {
     business = isBusiness;
