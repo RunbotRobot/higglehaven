@@ -57,7 +57,8 @@ await page.waitForSelector('#bud-leaf-help .help-entry[open]', { timeout: 10000 
 await page.click('#bud-leaf-help .help-back');
 await page.click('#help-ask-assistant-btn');
 await page.waitForSelector('#assistant-chat-panel:not([hidden])', { timeout: 5000 });
-const leafGone = (await page.locator('#bud-leaf-help').count()) === 0;
+// The leaf folds away as the window opens (#4012), so wait for it rather than read it on the same frame.
+const leafGone = await page.waitForFunction(() => !document.querySelector('#bud-leaf-help'), null, { timeout: 5000 }).then(() => true, () => false);
 
 // Settings has no Ask an assistant button any more.
 await openAccountMenu(page);
