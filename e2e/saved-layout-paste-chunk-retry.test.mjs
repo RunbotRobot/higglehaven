@@ -121,10 +121,12 @@ await page.mouse.up();
 // DOM work per selection-count update than the 1-instance sibling test in
 // e2e/saved-layout-paste.test.mjs) -- wait for the real condition instead,
 // same waitForFunction idiom this file already uses elsewhere.
+// #5211: 15000ms was still the one short wait in a file whose other waits are 60000ms; on a slow runner it failed both attempts
+// of a shard on main (a re-run of the same commit passed, and it passes locally), so it has the same headroom as its siblings.
 await page.waitForFunction(
   (count) => document.getElementById('layout-preview-selection-count')?.textContent?.includes(String(count)),
   INSTANCE_COUNT,
-  { timeout: 15000 },
+  { timeout: 60000 },
 );
 const selectionAfterDrag = await page.locator('#layout-preview-selection-count').textContent();
 console.log(`selection count after marquee-drag (should include "${INSTANCE_COUNT} selected"):`, selectionAfterDrag);
