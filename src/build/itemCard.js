@@ -55,6 +55,13 @@ export function setItemCardCloseHandler(fn) {
   onClose = fn;
 }
 
+// #5183: something inside the card changed size (the Height and Angles blocks appear for one selected product): the next frame measures it
+// again. Without this the card kept the size it had when it was last measured and was placed as if the blocks were not there, so it could
+// run past the bottom of the screen, or under a phone keyboard.
+export function markItemCardDirty() {
+  card.markDirty();
+}
+
 export function isItemCardOpen() {
   return open;
 }

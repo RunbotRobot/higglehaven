@@ -136,9 +136,13 @@ describe('a card too tall to sit clear is shortened, not laid over the thing (#4
     expect(nudged.side).toBe(first.side);
   });
 
-  it('leaves a card overlapping, as before, when even a shortened one has no room', () => {
-    const place = placeProductCard({ anchor: { x: 130, y: 300, radius: 140 }, card: TALL, viewport: { width: 260, height: 600 } });
-    expect(place.maxHeight).toBeNull();
+  it('still lays a card over the thing when even a shortened one has no room clear of it, but never past the edge of the screen (#5183)', () => {
+    const viewport = { width: 260, height: 600 };
+    const place = placeProductCard({ anchor: { x: 130, y: 300, radius: 140 }, card: TALL, viewport });
+    // It overlaps the thing (it did before); what changed is that a card taller than the whole screen is shortened to the screen, where it
+    // used to run past the bottom edge.
+    expect(place.maxHeight).not.toBeNull();
+    expect(place.top + place.maxHeight).toBeLessThanOrEqual(viewport.height - CARD_MARGIN_PX);
   });
 });
 
@@ -412,5 +416,34 @@ describe('productCardState, scenery: a built-in product with no seller (#5160)',
     expect(isSceneryProduct({ priceCents: 500, sellerId: null, isTestModel: true })).toBe(false);
     expect(isSceneryProduct(null)).toBe(false);
     expect(productCardState({ template: { priceCents: 500, sellerId: 'seller_1' }, inRange: true }).canBuy).toBe(true);
+  });
+});
+
+describe('a card taller than the part of the page that shows (#5183)', () => {
+  const KEYBOARD_UP = { width: 390, height: 420 }; // a phone with its keyboard up
+  const TALL = { width: 200, height: 463 };
+
+  it('is shortened to the room there is and kept on screen when it sits beside the thing', () => {
+    const place = placeProductCard({ anchor: { x: 120, y: 200, radius: 30 }, card: TALL, viewport: KEYBOARD_UP });
+    const room = Math.floor(KEYBOARD_UP.height - Math.max(CARD_MARGIN_PX, CARD_TOP_CLEAR_PX) - CARD_MARGIN_PX);
+    expect(place.maxHeight).toBe(room);
+    expect(place.top).toBeGreaterThanOrEqual(Math.max(CARD_MARGIN_PX, CARD_TOP_CLEAR_PX));
+    expect(place.top + place.maxHeight).toBeLessThanOrEqual(KEYBOARD_UP.height - CARD_MARGIN_PX);
+  });
+
+  it('is shortened when nothing on screen is there to sit beside', () => {
+    const place = placeProductCard({ anchor: { behind: true }, card: TALL, viewport: KEYBOARD_UP });
+    expect(place.maxHeight).not.toBeNull();
+    expect(place.top + place.maxHeight).toBeLessThanOrEqual(KEYBOARD_UP.height - CARD_MARGIN_PX);
+  });
+
+  it('leaves a card that fits as it was', () => {
+    const place = placeProductCard({ anchor: { x: 120, y: 200, radius: 30 }, card: { width: 200, height: 120 }, viewport: KEYBOARD_UP });
+    expect(place.maxHeight).toBeNull();
+  });
+
+  it('does not shorten a card below the least it is worth showing', () => {
+    const place = placeProductCard({ anchor: { x: 120, y: 80, radius: 30 }, card: TALL, viewport: { width: 390, height: 200 } });
+    expect(place.maxHeight ?? null).toBeNull();
   });
 });
