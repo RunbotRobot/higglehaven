@@ -620,6 +620,18 @@ export async function deleteSellerProduct(template, returnFocusEl) {
   return true;
 }
 
+// #5160: the one tap from a "not on sale yet" line to Payouts (the same quiet link the price field's note uses).
+function payoutsTapLink() {
+  const link = document.createElement('button');
+  link.type = 'button';
+  link.className = 'payouts-to-charge-link';
+  link.textContent = 'Set up payouts';
+  link.addEventListener('click', () => {
+    openPayoutsLeaf();
+  });
+  return link;
+}
+
 function renderSellerList() {
   // Row DOM is about to be thrown away — an open preview would be left
   // pointing at a detached container, and any per-row event handler
@@ -641,6 +653,17 @@ function renderSellerList() {
     return;
   }
   sellerStatusEl.textContent = '';
+
+  // #5160: one line at the top counts the products waiting for payouts (of all the seller's products, not only the ones the filter shows).
+  const waiting = allTemplates.filter((template) => template.notOnSale).length;
+  if (waiting > 0) {
+    const waitingLine = document.createElement('p');
+    waitingLine.className = 'seller-waiting-line';
+    const waitingText = document.createElement('span');
+    waitingText.textContent = waiting === 1 ? '1 product is waiting for payouts.' : `${waiting} products are waiting for payouts.`;
+    waitingLine.append(waitingText, ' ', payoutsTapLink());
+    sellerListEl.appendChild(waitingLine);
+  }
 
   for (const template of templates) {
     const row = document.createElement('div');
@@ -699,7 +722,19 @@ function renderSellerList() {
       flaggedBadge.textContent = 'Removed — policy violation';
       toggle.appendChild(flaggedBadge);
     }
-    row.appendChild(toggle);
+    // #5160 (owner, 2026-12-08, revised): a priced product whose payouts are not set up is saved and "not on sale yet"; it says so here,
+    // beside its name, with the one tap to Payouts, so nobody believes it is on sale when it is not. The server marks it (notOnSale).
+    if (template.notOnSale) {
+      const notOnSale = document.createElement('div');
+      notOnSale.className = 'seller-row-not-on-sale';
+      const notOnSaleText = document.createElement('span');
+      notOnSaleText.textContent = 'Not on sale yet.';
+      notOnSale.append(notOnSaleText, ' ', payoutsTapLink());
+      row.appendChild(toggle);
+      row.appendChild(notOnSale); // beside the name, not inside the toggle (a button must not hold a button)
+    } else {
+      row.appendChild(toggle);
+    }
 
     const details = document.createElement('div');
     details.className = 'seller-row-details';

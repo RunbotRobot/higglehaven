@@ -5017,6 +5017,13 @@
         font-weight: var(--weight-semibold);
         color: var(--danger-text);
       }
+      /* #5160: a product that is not on sale yet (its seller has no payouts) says so beside its name; one count line tops the list. */
+      .seller-row-not-on-sale, .seller-waiting-line {
+        font-size: var(--text-sm);
+        font-weight: var(--weight-semibold);
+        color: var(--pill-text);
+      }
+      .seller-waiting-line { margin: 0 0 var(--space-sm); }
       .seller-row-dims {
         font-size: var(--text-sm);
         color: var(--pill-text);
