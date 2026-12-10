@@ -16,6 +16,7 @@
 // owed (read from the server, even when it is $0.00), then what is needed to be paid, and the form is behind one
 // button in every state (it used to be the first screen for a seller who had not set up payouts, a request for
 // the last four digits of an SSN before any word about money). The same calls, fields and words as before.
+import { startWorking, PAYOUT_WORKING_LINE } from '../ui/workingState.js';
 import { attachSsnLast4 } from '../ui/ssnField.js';
 import { attachDobAutoAdvance } from '../ui/dobField.js';
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
@@ -335,6 +336,8 @@ function buildForm(account, onSubmitted) {
     if (blank) { showFormError(blank); return; }
     submitBtn.disabled = true;
     backBtn.disabled = true;
+    // #5233: the set-up takes a while; from the first second the form is locked (what was typed stays) and says it is working.
+    const stopWorking = startWorking(form, PAYOUT_WORKING_LINE, { after: formStatus });
     try {
       const individual = {
         firstName: inputs.firstName.value,
@@ -388,6 +391,7 @@ function buildForm(account, onSubmitted) {
       formStatus.textContent = plainPayoutMessage(err.message) || 'Couldn\'t submit — check the fields and go Back to fix them.';
       formStatus.classList.add('error');
     } finally {
+      stopWorking();
       submitBtn.disabled = false;
       backBtn.disabled = false;
     }
