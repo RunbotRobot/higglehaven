@@ -1313,6 +1313,33 @@
       .payout-label { font-size: var(--text-xs); color: rgb(var(--ink-rgb) / 0.75); }
       /* #5164: the country is fixed text, not a field (payouts are for the United States only today); it is not tappable and takes no focus. */
       .payout-fixed-value { display: block; font: var(--text-lg)/var(--leading-normal) var(--font-sans); color: var(--ink); user-select: text; }
+      /* #5164 note A: the country picker. The native select stays in the form (the value the form reads), drawn as nothing; a button and a
+         search-and-list panel take its place. Look only; the behaviour is src/ui/countryPicker.js. */
+      .country-picker-native { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; pointer-events: none; overflow: hidden; }
+      .country-picker-button {
+        width: 100%; box-sizing: border-box; min-height: 44px; text-align: left;
+        padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md);
+        border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
+        background: rgb(var(--ink-rgb) / var(--alpha-faint)); color: var(--pill-text);
+        font: var(--text-md)/var(--leading-normal) var(--font-sans); cursor: pointer;
+      }
+      .country-picker-button.country-picker-empty-value { color: rgb(var(--ink-rgb) / 0.6); }
+      .country-picker-panel {
+        display: flex; flex-direction: column; gap: var(--space-xs); box-sizing: border-box;
+        padding: var(--space-sm); border-radius: var(--radius-md);
+        border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line)); background: var(--pill-bg, #fff);
+      }
+      .country-picker-panel[hidden] { display: none; }
+      .country-picker-search {
+        width: 100%; box-sizing: border-box; min-height: 44px; padding: var(--space-sm) var(--space-md);
+        border-radius: var(--radius-md); border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
+        background: rgb(var(--ink-rgb) / var(--alpha-faint)); color: var(--pill-text);
+        font: var(--text-md)/var(--leading-normal) var(--font-sans);
+      }
+      .country-picker-list { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow-y: auto; overscroll-behavior: contain; }
+      .country-picker-list li { padding: var(--space-sm) var(--space-md); min-height: 44px; box-sizing: border-box; display: flex; align-items: center; border-radius: var(--radius-sm, 6px); cursor: pointer; color: var(--pill-text); font: var(--text-md)/var(--leading-normal) var(--font-sans); }
+      .country-picker-list li.active, .country-picker-list li[aria-selected="true"] { background: rgb(var(--ink-rgb) / var(--alpha-faint)); }
+      .country-picker-empty { margin: 0; padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); color: rgb(var(--ink-rgb) / 0.75); }
       /* #3940: the payout fields are the one field look (DESIGN.md, "Inside a leaf"). Look only. */
       .payout-field input, .payout-field select {
         width: 100%;
