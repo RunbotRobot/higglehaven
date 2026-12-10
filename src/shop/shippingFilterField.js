@@ -50,10 +50,10 @@ export async function renderShippingFilterField(host, { isCurrent = () => true }
     select.value = facts.destination.chosenCountry || '';
     select.addEventListener('change', () => save({ country: select.value || null }));
     select.className = 'settings-shipping-country';
-    attachCountryPicker(select); // #5164 note A: every place a country is chosen is the one picker; the select holds the value
     country.append(el('div', 'settings-empty-note', 'Country I ship to'), select,
       el('div', 'settings-empty-note', 'Adding an address in Settings uses its country instead.'));
     field.appendChild(country);
+    attachCountryPicker(select); // #5164 note A: every place a country is chosen is the one picker; the select holds the value (attached once it has a parent: the button goes after it)
   }
   host.appendChild(field);
 
