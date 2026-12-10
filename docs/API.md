@@ -466,6 +466,17 @@ confirm with Stripe directly, so no card data passes through the Worker; where S
 publishableKey: null, simulated: true }` like the card check. Recording the confirmed card is the second half. The row it keeps is
 `tab_cards` (Stripe's ids, brand and last four, when they agreed), which the data export carries as `commerce.tabCard`.
 
+### `POST /api/tab/card-confirm` and `GET /api/tab/card`
+
+The second half of the saved card for a tab (#5135); same switch (`404` unless `TAB_PURCHASES_ENABLED` is `"true"`), same session and adult gate.
+`POST /api/tab/card-confirm { "setupIntentId": "seti_..." }` is called after the browser has confirmed the SetupIntent that `card-setup` made. It
+reads the SetupIntent back from Stripe and keeps the card only if it is this account's own tab set-up (`metadata.userId` and `purpose: "tab"`), on
+this account's own Stripe Customer, and `succeeded`; the payment method is read from Stripe too, never taken from the caller. `403` for someone
+else's, `400` before the person agreed through `card-setup` or when the card was not saved. Answers `{ card: { brand, last4 } }` and stores only
+Stripe's payment method id, the brand and the last four (where Stripe is not configured: `{ card: null, simulated: true }`). `GET /api/tab/card`
+answers `{ card: { brand, last4 } | null }`, the card the account has saved for a tab, to show it back to its owner. The card number never
+passes through the Worker.
+
 ### `POST /api/auth/card-setup-intent` and `POST /api/auth/confirm-card`
 
 Session-gated (`401` without one). #556's credit-card half of the

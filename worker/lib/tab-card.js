@@ -7,7 +7,7 @@
 import { json, HttpError } from './http.js';
 import { requireCurrentUser } from './auth.js';
 import { checkRateLimit } from './rate-limit.js';
-import { readJson } from './validation.js';
+import { readJson, stringValue } from './validation.js';
 import { stripeConfigured, stripeRequest } from '../index.js';
 import { tabPurchasesEnabled } from './tab-state.js';
 
@@ -22,6 +22,7 @@ export async function getOrCreateTabCustomer(db, env, userId) {
   if (!customer?.id) throw new HttpError('Could not set up a saved card right now.', 503);
   await db.prepare('INSERT OR IGNORE INTO tab_cards (user_id, stripe_customer_id) VALUES (?, ?)').bind(userId, customer.id).run();
   const row = await db.prepare('SELECT stripe_customer_id FROM tab_cards WHERE user_id = ?').bind(userId).first();
+  if (!row) throw new HttpError('Could not set up a saved card right now.', 503); // the insert was ignored (the Customer id is already on another account): never reached with real Stripe ids
   return row.stripe_customer_id;
 }
 
@@ -44,7 +45,48 @@ async function handleTabCardSetup(request, env, db) {
   return json({ clientSecret: setupIntent.client_secret, publishableKey: env.STRIPE_PUBLISHABLE_KEY });
 }
 
+// POST /api/tab/card-confirm { setupIntentId } -> { card: { brand, last4 } }. The browser has confirmed the SetupIntent with Stripe; this reads it back
+// from Stripe (never trusting an id or a card the caller sends) and keeps the payment method only if the SetupIntent is this account's own tab set-up, on
+// this account's own Customer, and succeeded. Only Stripe's ids, the brand and the last four are stored. Same shape as the sign-up card check's confirm
+// (worker/lib/stripe.js handleConfirmCard, #1072), for the same reason: derive the payment method from a resource already known to belong to the caller.
+async function handleTabCardConfirm(request, env, db) {
+  const user = await requireCurrentUser(request, db);
+  if (!tabPurchasesEnabled(env)) return json({ error: 'Not found' }, 404);
+  await checkRateLimit(db, `tab-card-confirm:${user.user_id}`, TAB_CARD_RATE_LIMIT_MAX);
+  const input = await readJson(request);
+  const setupIntentId = stringValue(input.setupIntentId, 'setupIntentId');
+  if (!stripeConfigured(env)) return json({ card: null, simulated: true });
+  const saved = await db.prepare('SELECT stripe_customer_id FROM tab_cards WHERE user_id = ? AND agreed_at IS NOT NULL').bind(user.user_id).first();
+  if (!saved) throw new HttpError('Start saving a card first.', 400);
+  const setupIntent = await stripeRequest(env, 'GET', `setup_intents/${encodeURIComponent(setupIntentId)}`);
+  if (setupIntent.metadata?.userId !== user.user_id || setupIntent.metadata?.purpose !== 'tab' || setupIntent.customer !== saved.stripe_customer_id) {
+    throw new HttpError('This card set-up does not belong to your account.', 403);
+  }
+  if (setupIntent.status !== 'succeeded' || typeof setupIntent.payment_method !== 'string') {
+    throw new HttpError('The card was not saved yet. Try again.', 400);
+  }
+  const paymentMethod = await stripeRequest(env, 'GET', `payment_methods/${encodeURIComponent(setupIntent.payment_method)}`);
+  if (paymentMethod.type !== 'card' || paymentMethod.customer !== saved.stripe_customer_id || !paymentMethod.card?.last4) {
+    throw new HttpError('The card was not saved yet. Try again.', 400);
+  }
+  const brand = String(paymentMethod.card.brand || '').slice(0, 20) || null;
+  const last4 = String(paymentMethod.card.last4);
+  await db.prepare("UPDATE tab_cards SET payment_method_id = ?, card_brand = ?, card_last4 = ?, confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE user_id = ?")
+    .bind(paymentMethod.id, brand, last4, user.user_id).run();
+  return json({ card: { brand, last4 } });
+}
+
+// GET /api/tab/card -> { card: { brand, last4 } | null }: the card the account has saved for a tab, for showing it back to its owner.
+async function handleTabCardRead(request, env, db) {
+  const user = await requireCurrentUser(request, db);
+  if (!tabPurchasesEnabled(env)) return json({ error: 'Not found' }, 404);
+  const row = await db.prepare('SELECT card_brand, card_last4 FROM tab_cards WHERE user_id = ? AND payment_method_id IS NOT NULL').bind(user.user_id).first();
+  return json({ card: row ? { brand: row.card_brand, last4: row.card_last4 } : null });
+}
+
 export async function handleTab(request, env, db, route) {
   if (request.method === 'POST' && route.length === 2 && route[1] === 'card-setup') return handleTabCardSetup(request, env, db);
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'card-confirm') return handleTabCardConfirm(request, env, db);
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'card') return handleTabCardRead(request, env, db);
   return json({ error: 'Not found' }, 404);
 }
