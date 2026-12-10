@@ -1316,14 +1316,14 @@
       /* #5164 note A: the country picker. The native select stays in the form (the value the form reads), drawn as nothing; a button and a
          search-and-list panel take its place. Look only; the behaviour is src/ui/countryPicker.js. */
       .country-picker-native { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; pointer-events: none; overflow: hidden; }
-      .country-picker-button {
+      .country-picker-control {
         width: 100%; box-sizing: border-box; min-height: 44px; text-align: left;
         padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md);
         border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
         background: rgb(var(--ink-rgb) / var(--alpha-faint)); color: var(--pill-text);
         font: var(--text-md)/var(--leading-normal) var(--font-sans); cursor: pointer;
       }
-      .country-picker-button.country-picker-empty-value { color: rgb(var(--ink-rgb) / 0.6); }
+      .country-picker-control.country-picker-empty-value { color: rgb(var(--ink-rgb) / 0.6); }
       .country-picker-panel {
         display: flex; flex-direction: column; gap: var(--space-xs); box-sizing: border-box;
         padding: var(--space-sm); border-radius: var(--radius-md);

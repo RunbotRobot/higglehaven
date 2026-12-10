@@ -15,7 +15,7 @@ await page.evaluate(() => { document.querySelector('.settings-account-fold').ope
 await page.waitForSelector('#settings-address-add-btn', { timeout: 30000 });
 await page.click('#settings-address-add-btn');
 
-const button = page.locator('#settings-address-form .country-picker-button');
+const button = page.locator('#settings-address-form .country-picker-control');
 const panel = page.locator('#settings-address-form .country-picker-panel');
 const search = page.locator('#settings-address-form .country-picker-search');
 const items = page.locator('#settings-address-form .country-picker-list li');
@@ -37,7 +37,7 @@ const narrowed = (await items.allInnerTexts()).join('|');
 await items.first().click();
 await panel.waitFor({ state: 'hidden', timeout: 5000 });
 const chose = (await button.innerText()) === 'Germany' && (await nativeValue()) === 'DE';
-const focusBack = await page.evaluate(() => document.activeElement?.classList.contains('country-picker-button'));
+const focusBack = await page.evaluate(() => document.activeElement?.classList.contains('country-picker-control'));
 
 // Nothing matching says so; Escape closes with focus back on the button, and the choice stands.
 await button.click();
@@ -45,7 +45,7 @@ await search.fill('zzz');
 const noMatch = await page.locator('#settings-address-form .country-picker-empty').isVisible() && (await items.count()) === 0;
 await page.keyboard.press('Escape');
 await panel.waitFor({ state: 'hidden', timeout: 5000 });
-const escapeKept = (await button.innerText()) === 'Germany' && await page.evaluate(() => document.activeElement?.classList.contains('country-picker-button'));
+const escapeKept = (await button.innerText()) === 'Germany' && await page.evaluate(() => document.activeElement?.classList.contains('country-picker-control'));
 
 // A two-letter code typed by someone who knows it works, with the keyboard alone.
 await button.click();

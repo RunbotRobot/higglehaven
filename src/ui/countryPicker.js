@@ -43,7 +43,7 @@ export function attachCountryPicker(select) {
 
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'country-picker-button';
+  button.className = 'country-picker-control';
   button.setAttribute('aria-haspopup', 'listbox');
   button.setAttribute('aria-expanded', 'false');
   select.after(button);
