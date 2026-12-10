@@ -40,7 +40,7 @@ import {
   stripeRequestV2, deriveStripeOnboardingStatus, requireSessionSeller, integerValue, selectRowsByIdsChunked,
   sellerDeletionStatements, appBaseUrl,
 } from '../index.js';
-import { classifyStripeRequirements, stripeStepEventuallyDueOnly } from './stripe-requirements.js';
+import { classifyStripeRequirements, stripeStepEventuallyDueOnly, plainRequirementProblems } from './stripe-requirements.js';
 // #1407 (sub-issue of #1404): the AI-made Stripe-reinstatement decision
 // flow, shared verbatim between the builder and seller sides -- see that
 // module's own header comment for the full rubric and design decisions.
@@ -788,6 +788,7 @@ async function handleSellerStripeAccount(request, env, db) {
     }
 
     return json(stripeAccountStatusJson(env, {
+      requirement_problems: plainRequirementProblems(account.requirements?.errors), // #5228
       stripe_account_id: account.id,
       stripe_onboarding_status: status,
       stripe_requirements_due: JSON.stringify(requirementsDue),
@@ -892,6 +893,7 @@ async function refreshStoredStripeStatus(env, db, table, idColumn, row) {
   await notifyProductsNowOnSale(db, env, row.stripe_account_id, [{ table, row }], status); // #5160
   return {
     ...row,
+    requirement_problems: plainRequirementProblems(account.requirements?.errors), // #5228: shown, not stored
     stripe_onboarding_status: status,
     stripe_requirements_due: JSON.stringify(requirementsDue),
     stripe_requirements_eventually_due: JSON.stringify(requirementsEventuallyDue),

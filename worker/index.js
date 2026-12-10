@@ -3301,6 +3301,8 @@ export function stripeAccountStatusJson(env, row) {
     // collect. Never blocks anything; status above ignores it.
     requirementsEventuallyDue: eventuallyDueOnly(row.stripe_requirements_due, row.stripe_requirements_eventually_due),
     stripeStepEventuallyDue: stripeStepEventuallyDueOnly(row.stripe_requirements_due, row.stripe_requirements_eventually_due),
+    // #5228: one plain line per check Stripe failed; only present on a read that just re-asked Stripe.
+    requirementProblems: Array.isArray(row.requirement_problems) ? row.requirement_problems : [],
     updatedAt: row.stripe_updated_at,
   };
 }
