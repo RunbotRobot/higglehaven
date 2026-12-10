@@ -54,6 +54,7 @@
 // from src/main.js. settings/modal.js's renderSettingsSection just calls
 // renderBuildSettingsSection() rather than reaching into this module's own
 // state directly.
+import { startWorking, PAYOUT_WORKING_LINE } from '../ui/workingState.js';
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { attachSsnLast4 } from '../ui/ssnField.js';
@@ -6530,6 +6531,8 @@ async function renderRedeemHigglesField() {
     formStatus.textContent = '';
     formStatus.classList.remove('error');
     submitBtn.disabled = true;
+    // #5233: parity with the seller's payout form: locked (what was typed stays) and says it is working while the request is out.
+    const stopWorking = startWorking(form, PAYOUT_WORKING_LINE, { after: formStatus });
     try {
       const updated = await submitBuilderStripeAccount({
         individual: {
@@ -6567,6 +6570,7 @@ async function renderRedeemHigglesField() {
       formStatus.textContent = err.message || 'Couldn\'t submit — check the fields above.';
       formStatus.classList.add('error');
     } finally {
+      stopWorking();
       submitBtn.disabled = false;
     }
   });

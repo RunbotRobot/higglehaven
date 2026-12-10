@@ -1344,6 +1344,10 @@
       .country-picker-list li { padding: var(--space-sm) var(--space-md); min-height: 44px; box-sizing: border-box; display: flex; align-items: center; border-radius: var(--radius-md); cursor: pointer; color: var(--pill-text); font: var(--text-md)/var(--leading-normal) var(--font-sans); }
       .country-picker-list li.active, .country-picker-list li[aria-selected="true"] { background: rgb(var(--ink-rgb) / var(--alpha-faint)); }
       .country-picker-empty { margin: 0; padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); color: rgb(var(--ink-rgb) / 0.75); }
+      /* #5233: while a slow submit is out, the form says it is working: the opening screen's breathing flower and one plain line. */
+      .working-state { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-sm) 0; font-size: var(--text-sm); color: var(--pill-text); }
+      .working-flower { flex: none; }
+      .working-flower-core { fill: var(--sun); }
       /* #3940: the payout fields are the one field look (DESIGN.md, "Inside a leaf"). Look only. */
       .payout-field input, .payout-field select {
         width: 100%;
