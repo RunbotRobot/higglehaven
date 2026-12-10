@@ -1142,10 +1142,11 @@ lándlets are shown here.
    small window opens under it and asks which way. Tap "Create or upload my own model". The
    window is now called "Create or upload a model".
 2. Fill in "Name". Fill in "Price": it starts empty on purpose, so type a number
-   in dollars, or 0 for a free product. A price above 0 needs a payout account: when they type
-   one and have not set payouts up, a line under the price says "To charge for a product, set up
-   payouts first. A free product can be added without them." with an underlined "Set up payouts"
-   link. Typing 0 takes the line away, and a free product needs no payouts.
+   in dollars, or 0 for a free product. A price above 0 is saved either way, but the product only goes
+   on sale once a payout account is complete: when they type one and have not set payouts up, a line
+   under the price says "Without payouts set up, this product is saved but not on sale yet. It goes on
+   sale by itself once payouts are complete." with an underlined "Set up payouts" link. Typing 0 takes
+   the line away, and a free product needs no payouts.
 3. Most people have no model of their product yet, so the window offers making one first: "Make a
    model from a video". Tap "Record" (it reads "Choose a video" on a computer with no camera) and
    film one well-lit object, walking slowly all the way around it. If you already have a model file,
@@ -1174,10 +1175,11 @@ your "My products" list).
 - The window says "Name is required.", "Enter a price — use 0 for a free product.",
   "Record a video first." or "Choose a .glb or .fbx file first." Fill in the one it names and
   tap the button again. The app checks the price on this first step, not later.
-- The line "To charge for a product, set up payouts first. A free product can be added without
-  them." is under the price: they have no payout account yet. Tap "Set up payouts" (the steps are
-  in "Where do I set up payouts and tax forms?"), then come back and add the product; or make it
-  free, which needs nothing. A product is never saved with a price and left not on sale.
+- The line "Without payouts set up, this product is saved but not on sale yet. It goes on sale by
+  itself once payouts are complete." is under the price: they have no complete payout account yet.
+  The product is saved with its price and shoppers cannot see or buy it until then. Tap "Set up
+  payouts" (the steps are in "Where do I set up payouts and tax forms?") whenever they like; it goes
+  on sale by itself when that is complete. Or make it free, which needs nothing.
 - You are on the file way and have no model file: tap "Make a model from a video instead" under
   the file picker. It takes a short video of one object and uses one of your video credits, which
   the video part of the window shows. "Upload a model file I already have" goes back to the file.

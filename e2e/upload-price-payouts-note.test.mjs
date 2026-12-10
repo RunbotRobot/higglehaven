@@ -1,4 +1,4 @@
-// #5160 slice (a): charging needs payouts, giving away does not. The upload wizard says so beside the price field once it
+// #5160 slice (a), reworded (revised rule: saving a price is never refused). The upload wizard says the product will be not on sale yet beside the price field once it
 // holds a price above 0 and the server says this seller needs payouts to charge (GET /api/sellers/me/payouts
 // `payoutsNeededToCharge`); a free price sees nothing (the server rule itself is tested in worker/payouts-to-charge.test.js). The e2e Worker runs with the
 // rule off, so the answer is switched on for the page here, the same body with the one field changed.
@@ -40,10 +40,10 @@ await page.waitForTimeout(100);
 const hintStill = (await page.locator('#upload-price-hint').textContent()).trim();
 
 const pass = hiddenAtStart && hiddenForFree && hasLink &&
-  text.includes('To charge for a product, set up payouts first') && text.includes('A free product can be added without them') &&
+  text.includes('saved but not on sale yet') && text.includes('goes on sale by itself once payouts are complete') &&
   hintStill.includes('Enter 0 for a free product') && errors.length === 0;
 await finish(browser, {
   pass,
-  label: '#5160: the price step says payouts are needed to charge, only for a price above 0',
+  label: '#5160: the price step says a priced product is not on sale yet without payouts, only for a price above 0',
   errors,
 });
