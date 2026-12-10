@@ -1364,8 +1364,10 @@
         background: rgb(var(--ink-rgb) / var(--alpha-faint));
         font: var(--text-lg)/var(--leading-normal) var(--font-sans);
       }
+      /* #5164 E: the focus ring belongs to the whole field, never to the typed part alone. */
+      .payout-field .ssn-box:focus-within { outline: auto 1px -webkit-focus-ring-color; }
       .ssn-lead { color: rgb(var(--ink-rgb) / 0.4); user-select: none; pointer-events: none; white-space: pre; }
-      .payout-field .ssn-box input.ssn-input { border-width: 0; background: transparent; padding: var(--space-sm) 0 var(--space-sm) var(--space-3xs); min-height: 0; flex: 1; }
+      .payout-field .ssn-box input.ssn-input { border-width: 0; outline: none; background: transparent; padding: var(--space-sm) 0 var(--space-sm) var(--space-3xs); min-height: 0; flex: 1; }
 
       /* #5185: who is being paid; the chosen one wears the primary look. */
       .payout-who { display: flex; flex-direction: column; gap: var(--space-3xs); }
