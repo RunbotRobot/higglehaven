@@ -29,6 +29,13 @@ const closedAtFirst = await panel.isHidden();
 await button.tap().catch(() => button.click());
 await panel.waitFor({ state: 'visible', timeout: 5000 });
 const wholeList = (await items.count()) > 50;
+// The open panel is as wide as the form's fields, not squeezed beside the trigger (its search box used to clip to "Search co").
+const widths = await page.evaluate(() => {
+  const panelEl = document.querySelector('#settings-address-form .country-picker-panel');
+  const formEl = document.querySelector('#settings-address-form');
+  return { panel: panelEl.getBoundingClientRect().width, form: formEl.getBoundingClientRect().width };
+});
+const panelWide = widths.panel >= widths.form * 0.9;
 const searchFocused = await page.evaluate(() => document.activeElement?.classList.contains('country-picker-search'));
 
 // Typing narrows it; choosing closes it and sets the name and the code.
@@ -54,6 +61,6 @@ await page.keyboard.press('Enter');
 await panel.waitFor({ state: 'hidden', timeout: 5000 });
 const codeWorks = (await button.innerText()) === 'United States' && (await nativeValue()) === 'US';
 
-console.log({ startsEmpty, closedAtFirst, wholeList, searchFocused, narrowed, chose, focusBack, noMatch, escapeKept, codeWorks });
-const pass = startsEmpty && closedAtFirst && wholeList && searchFocused && narrowed === 'Germany' && chose && focusBack && noMatch && escapeKept && codeWorks && errors.length === 0;
+console.log({ startsEmpty, closedAtFirst, wholeList, panelWide, widths, searchFocused, narrowed, chose, focusBack, noMatch, escapeKept, codeWorks });
+const pass = startsEmpty && closedAtFirst && wholeList && panelWide && searchFocused && narrowed === 'Germany' && chose && focusBack && noMatch && escapeKept && codeWorks && errors.length === 0;
 await finish(browser, { pass, label: '#5164: the country picker opens a searchable list and holds no free text', errors });

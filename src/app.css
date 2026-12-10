@@ -1330,6 +1330,10 @@
         border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line)); background: rgb(var(--panel-rgb));
       }
       .country-picker-panel[hidden] { display: none; }
+      /* #5164: in a label that is a row (the payout and address forms: words left, field right) the open panel took the little room left
+         beside the trigger and the search box clipped to "Search co". The label wraps and the panel takes a whole row of its own. */
+      label:has(> .country-picker-panel) { flex-wrap: wrap; }
+      label > .country-picker-panel { flex: 1 0 100%; }
       .country-picker-search {
         width: 100%; box-sizing: border-box; min-height: 44px; padding: var(--space-sm) var(--space-md);
         border-radius: var(--radius-md); border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
