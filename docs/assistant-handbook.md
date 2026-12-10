@@ -953,6 +953,7 @@ single product.
 2. Everything that is not live on their lándlet (sold out, removed, taken off by a suspension) now shows as a
    faint copy of itself where it stood. Tap "Faded products" again to hide them.
 3. Tap a faint product to open the "Removed products" list at its row, when it was removed.
+4. A priced product whose seller has not set up payouts is also drawn faint on a builder's own lándlet, where it stood (it is "not on sale yet", so it is not offered for placing and shoppers do not see it); it is solid again by itself once the seller's payouts are complete.
 
 **You will see:** faint, see-through copies in the places those products stood; the button reads as switched on
 while they show. Only the builder sees them, never a shopper, and the choice is remembered.
@@ -1247,7 +1248,7 @@ price and stock. The original maker's listing is not changed.
    tap "Save". Leave the box blank for no limit; 0 marks it sold out.
 
 **You will see:** the new name or price on the product straight away, and the word
-"Saved." beside the button.
+"Saved." beside the button. A priced product with no payout account set up also carries "Not on sale yet." and a "Set up payouts" link under its name.
 
 **If something goes wrong:**
 - "You already have another product named ... Rename anyway?" You can keep the
@@ -1311,7 +1312,7 @@ nobody owns and nothing uses is removed completely.
 4. Once a payout account exists, a "Cash out" button appears whenever something is available. Under the amount owed the leaf says "Available to cash out", and "Held" and "Next eligible" when some sales are still clearing. Tapping "Cash out" says "Payout requested." beside the balance. The button is not there while nothing is available.
 5. Tax paperwork is not in Sell. It is in Settings, on the "General" tab, in the closed row "Account and tax": "Tax paperwork" shows its status (it says "Not needed yet" until combined earnings make it required), and "Show the tax form" opens the form (it opens by itself once earnings have crossed the reporting threshold and none is on file, and the status then says "Needed now"). They pick "W-9 (US person)" or "W-8BEN (non-US person)", fill every field (a blank one is refused by its name), and tap "Submit tax paperwork" (or "Update tax paperwork" once one is on file), which says "Submitted." beside the button. An identity check, where one is asked for, is filled in on the screen that asks for it.
 
-6. Why it matters: charging for a product needs a complete payout account, and giving a product away does not. Until payouts are set up they can add and list free products (anyone verified can take them), and a price above 0 is not accepted, so a product is never sitting priced but not on sale.
+6. Why it matters: charging for a product needs a complete payout account, and giving a product away does not. Until payouts are set up they can add any product, free or priced. A free product is on sale at once (anyone verified can take it). A priced product is saved but "not on sale yet": shoppers and other builders cannot see or buy it, and it goes on sale by itself the moment the payout account is complete, with one notice saying so ("Your payouts are set up. 3 products are now on sale."). In "My products" each such product says "Not on sale yet." with a "Set up payouts" link, and one line at the top counts them ("3 products are waiting for payouts."). If a payout account later stops being complete, the same products go off sale again and the notice that Stripe needs more information says so.
 
 **You will see:** at the top of the "Payouts" leaf, how much is owed to them so far, then the payout account's status.
 
