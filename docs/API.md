@@ -2527,6 +2527,8 @@ still listed, not removed for a violation) gets one notice, "Your payouts are se
 `products`; "1 product is now on sale." for one); a repeat finds the status already `complete` and says nothing. When it stops
 being `complete`, the notice above gains "Your priced products are not on sale until then." for such a seller.
 
+Cron re-read (#5228): every ten minutes the cron also re-reads from Stripe up to five seller and five builder payout accounts that are not `complete` and were last read more than thirty minutes ago (the one read longest ago first), through the same refresh as the Payouts leaf, so a row follows Stripe when no webhook arrives. Nothing changes for a row already up to date.
+
 **#3237** (`POST /api/auth/stripe-webhook-v2`): our connected accounts are
 Accounts v2. Stripe delivers a v2 account's v1 `account.updated` only to an
 endpoint registered for *Connected accounts*, while this app's endpoint is
