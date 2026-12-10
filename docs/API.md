@@ -473,7 +473,7 @@ The second half of the saved card for a tab (#5135); same switch (`404` unless `
 reads the SetupIntent back from Stripe and keeps the card only if it is this account's own tab set-up (`metadata.userId` and `purpose: "tab"`), on
 this account's own Stripe Customer, and `succeeded`; the payment method is read from Stripe too, never taken from the caller. `403` for someone
 else's, `400` before the person agreed through `card-setup` or when the card was not saved. Answers `{ card: { brand, last4 } }` and stores only
-Stripe's payment method id, the brand and the last four (where Stripe is not configured: `{ card: null, simulated: true }`). `GET /api/tab/card`
+Stripe's payment method id, the brand and the last four (where Stripe is not configured: `{ card: null, simulated: true }`). Confirming a different card than the one saved replaces it and detaches the old payment method at Stripe (best effort; if Stripe cannot be reached the new card is still saved and one `tab_payment_method_detach_failed` admin-log row, no admin user, names the old payment method id). `GET /api/tab/card`
 answers `{ card: { brand, last4 } | null }`, the card the account has saved for a tab, to show it back to its owner. The card number never
 passes through the Worker.
 

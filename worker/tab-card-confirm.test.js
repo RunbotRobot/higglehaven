@@ -10,7 +10,7 @@ afterEach(() => { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = unde
 
 // seti: what Stripe says the SetupIntent is; pm: what it says the payment method is.
 let customerCounter = 0;
-function stubStripe({ seti = {}, pm = {}, customer = null } = {}) {
+function stubStripe({ seti = {}, pm = {}, customer = null, failDetach = false, calls = null } = {}) {
   const customerId = customer ?? `cus_confirm_${++customerCounter}`;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   env.STRIPE_PUBLISHABLE_KEY = 'pk_test_x';
@@ -18,6 +18,8 @@ function stubStripe({ seti = {}, pm = {}, customer = null } = {}) {
     const url = String(typeof input === 'string' ? input : input.url);
     if (!url.includes('api.stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
+    calls?.push({ method: init?.method, path });
+    if (path.endsWith('/detach')) return failDetach ? new Response('{"error":{"message":"down"}}', { status: 500, headers: { 'content-type': 'application/json' } }) : new Response('{"id":"pm_old"}', { status: 200, headers: { 'content-type': 'application/json' } });
     let body;
     if (path === 'customers') body = { id: customerId };
     else if (path === 'setup_intents') body = { id: 'seti_new', client_secret: 'secret' };
@@ -85,5 +87,39 @@ describe('POST /api/tab/card-confirm', () => {
     expect((await confirm()).response.status).toBe(400);
     const row = await env.DB.prepare('SELECT payment_method_id FROM tab_cards WHERE user_id = ?').bind(userId).first();
     expect(row.payment_method_id).toBeNull();
+  });
+});
+
+describe('replacing the saved card (#5135)', () => {
+  async function saveCard(person, meta, paymentMethodId, extra = {}) {
+    const customer = `cus_replace_${meta.userId}`;
+    const calls = [];
+    stubStripe({ customer, seti: { metadata: meta, payment_method: paymentMethodId }, pm: { id: paymentMethodId }, calls, ...extra });
+    await post(person, '/tab/card-setup', { agreed: true });
+    const done = await post(person, '/tab/card-confirm', { setupIntentId: 'seti_new' });
+    return { done, calls };
+  }
+  it('detaches the old payment method at Stripe, and not when the same card is confirmed again', async () => {
+    const { person, userId, meta } = await agreed('tab-replace-ok');
+    const first = await saveCard(person, meta, 'pm_old');
+    expect(first.done.response.status).toBe(200);
+    expect(first.calls.some((c) => c.path.endsWith('/detach'))).toBe(false);
+    const again = await saveCard(person, meta, 'pm_old');
+    expect(again.calls.some((c) => c.path.endsWith('/detach'))).toBe(false);
+    const second = await saveCard(person, meta, 'pm_new');
+    expect(second.done.response.status).toBe(200);
+    expect(second.calls.filter((c) => c.path.endsWith('/detach'))).toEqual([{ method: 'POST', path: 'payment_methods/pm_old/detach' }]);
+    const row = await env.DB.prepare('SELECT payment_method_id FROM tab_cards WHERE user_id = ?').bind(userId).first();
+    expect(row.payment_method_id).toBe('pm_new');
+  });
+  it('keeps the new card and leaves one admin-log row when the old one cannot be detached', async () => {
+    const { person, userId, meta } = await agreed('tab-replace-down');
+    await saveCard(person, meta, 'pm_down_old');
+    const second = await saveCard(person, meta, 'pm_down_new', { failDetach: true });
+    expect(second.done.response.status).toBe(200);
+    expect((await env.DB.prepare('SELECT payment_method_id FROM tab_cards WHERE user_id = ?').bind(userId).first()).payment_method_id).toBe('pm_down_new');
+    const row = await env.DB.prepare("SELECT admin_user_id, detail_json FROM admin_action_log WHERE action_type = 'tab_payment_method_detach_failed' AND target_id = 'pm_down_old'").first();
+    expect(row.admin_user_id).toBeNull();
+    expect(JSON.parse(row.detail_json)).toEqual({ paymentMethodId: 'pm_down_old' });
   });
 });

@@ -6,6 +6,7 @@
 // sits behind the adult gate like every route outside the sign-in allow-list.
 import { json, HttpError } from './http.js';
 import { requireCurrentUser } from './auth.js';
+import { adminActionLogStatement } from './admin-log.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue } from './validation.js';
 import { stripeConfigured, stripeRequest } from '../index.js';
@@ -56,7 +57,7 @@ async function handleTabCardConfirm(request, env, db) {
   const input = await readJson(request);
   const setupIntentId = stringValue(input.setupIntentId, 'setupIntentId');
   if (!stripeConfigured(env)) return json({ card: null, simulated: true });
-  const saved = await db.prepare('SELECT stripe_customer_id FROM tab_cards WHERE user_id = ? AND agreed_at IS NOT NULL').bind(user.user_id).first();
+  const saved = await db.prepare('SELECT stripe_customer_id, payment_method_id FROM tab_cards WHERE user_id = ? AND agreed_at IS NOT NULL').bind(user.user_id).first();
   if (!saved) throw new HttpError('Start saving a card first.', 400);
   const setupIntent = await stripeRequest(env, 'GET', `setup_intents/${encodeURIComponent(setupIntentId)}`);
   if (setupIntent.metadata?.userId !== user.user_id || setupIntent.metadata?.purpose !== 'tab' || setupIntent.customer !== saved.stripe_customer_id) {
@@ -73,6 +74,17 @@ async function handleTabCardConfirm(request, env, db) {
   const last4 = String(paymentMethod.card.last4);
   await db.prepare("UPDATE tab_cards SET payment_method_id = ?, card_brand = ?, card_last4 = ?, confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE user_id = ?")
     .bind(paymentMethod.id, brand, last4, user.user_id).run();
+  // A replaced card is detached at Stripe so the account never holds a card there that the app no longer shows (second read of #5213). Best effort and
+  // never silent: the new card is already saved, so a failure here leaves one admin-log row naming the old payment method id to remove by hand.
+  if (saved.payment_method_id && saved.payment_method_id !== paymentMethod.id) {
+    try {
+      await stripeRequest(env, 'POST', `payment_methods/${encodeURIComponent(saved.payment_method_id)}/detach`);
+    } catch (error) {
+      console.error('tab card: could not detach the replaced payment method at Stripe', saved.payment_method_id, error);
+      await adminActionLogStatement(db, null, 'tab_payment_method_detach_failed', 'stripe_payment_method', saved.payment_method_id, { paymentMethodId: saved.payment_method_id })
+        .run().catch((logError) => console.error('tab card: could not log the payment method left at Stripe', saved.payment_method_id, logError));
+    }
+  }
   return json({ card: { brand, last4 } });
 }
 
