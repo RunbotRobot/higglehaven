@@ -2508,6 +2508,12 @@ information before it can pay you out. Open Payouts to finish."). A repeat of
 the same event finds the status already moved and says nothing; no Stripe
 requirement names appear in it.
 
+Not-on-sale notices (#5160, only while `PAYOUTS_REQUIRED_TO_CHARGE` is on): the same moves also tell a *seller* what they
+mean for their priced products. When the account becomes `complete`, a seller with at least one priced product (price above 0,
+still listed, not removed for a violation) gets one notice, "Your payouts are set up. N products are now on sale." (kind
+`products`; "1 product is now on sale." for one); a repeat finds the status already `complete` and says nothing. When it stops
+being `complete`, the notice above gains "Your priced products are not on sale until then." for such a seller.
+
 **#3237** (`POST /api/auth/stripe-webhook-v2`): our connected accounts are
 Accounts v2. Stripe delivers a v2 account's v1 `account.updated` only to an
 endpoint registered for *Connected accounts*, while this app's endpoint is
