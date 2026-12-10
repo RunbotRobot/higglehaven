@@ -743,9 +743,8 @@ export async function handleSellerPayouts(request, env, db) {
 
   if (request.method === 'GET') {
     const summary = await sellerPayoutSummaryJson(env, db, sessionSeller);
-    // #5160: whether this seller must set up payouts before charging for a product, by the same rule the save routes
-    // apply (assertSellerCanCharge: the switch, an admin exempt, a complete account), so the price step can say so
-    // beside the field instead of only after a refusal.
+    // #5160: whether a priced product of this seller is "not on sale yet" for want of payouts, by the same rule the catalog reads
+    // apply (onSaleCondition: the switch, an admin exempt, a complete account), so the price step can say so beside the field.
     const payoutsNeededToCharge = payoutsRequiredToCharge(env) && !user.is_admin && sessionSeller.stripe_onboarding_status !== 'complete';
     return json({ ...summary, payoutsNeededToCharge });
   }

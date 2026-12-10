@@ -2781,9 +2781,9 @@ Redeem button surfacing #653's real pause message).
 ### `GET /api/sellers/me/payouts`
 ### `POST /api/sellers/me/payouts`
 
-**#5160:** the `GET` answer also carries `payoutsNeededToCharge` (boolean): true when this seller cannot save a product with a
-price above 0 yet, by the rule `payouts_required_to_charge` enforces on the save routes (the switch is on, the account is not an
-admin's, the payout account is not complete). The price step reads it to say so beside the field; the server stays the authority.
+**#5160:** the `GET` answer also carries `payoutsNeededToCharge` (boolean): true when a priced product of this seller is "not on sale yet"
+for want of payouts, by the rule `onSaleCondition` applies to the catalog reads (the switch is on, the account is not an admin's, the payout
+account is not complete). The price step reads it to say so beside the field.
 
 Seller payout/cash-out (#454) — a real-money sale's proceeds
 (`totalCents - commissionCents`) already land in the seller's own Stripe
@@ -3252,14 +3252,17 @@ that left the seller's list) and `delistedTemplateIds`, the subset that was
 delisted rather than deleted because shoppers own it (#3279, see the single-item
 `DELETE` below). An id that is already delisted reads as missing (`404`).
 
-### Charging needs payouts (#5160)
+### Selling needs payouts only to be on sale (#5160)
 
-Every route that saves a seller's price (`POST /api/catalog`, the batch `POST`/`PUT`, `POST /api/catalog/listings` and
-`PATCH /api/catalog/:templateId`) refuses a `priceCents` above 0, new or changed from the stored price, from a seller whose
-payout account is not `complete`: `403` with `code: "payouts_required_to_charge"` (the client shows `errorCopy.js`'s sentence
-on the price step), and nothing is saved. A price of 0, an unchanged price and an admin are never refused, so a free product
-can be added and taken without payouts. The rule is on unless the Worker variable `PAYOUTS_REQUIRED_TO_CHARGE` is the string
-`false`, which the vitest bindings and `e2e/run-all.mjs` set for the fixtures that price products for unpaid sellers.
+A seller may add and price products at any time: no save route (`POST /api/catalog`, the batch `POST`/`PUT`, `POST /api/catalog/listings`,
+`PATCH /api/catalog/:templateId`) refuses a price. A priced product whose seller's payout account is not `complete` (an admin seller is
+exempt, and so are free and seller-less products) is "not on sale yet", derived from the seller's payout status on every read, so it goes on
+sale by itself the moment the account is complete: it is left out of `GET /api/catalog` for everyone but its own seller (whose copy carries
+`notOnSale: true`; a builder's own placed copies come back flagged the same way, drawn as a ghost in Build), left out of
+`GET /api/landlets/:id/live` and `GET /api/far-placements`, and cannot be bought. The earlier rule that refused the save (`403`
+`payouts_required_to_charge`) is gone, replaced by this one (owner, 2026-12-08, revised that evening). On unless the Worker variable
+`PAYOUTS_REQUIRED_TO_CHARGE` is the string `false`, which the vitest bindings and `e2e/run-all.mjs` set for the fixtures that price
+products for unpaid sellers.
 
 ### `POST /api/catalog`
 

@@ -1,11 +1,13 @@
-// #5160 (owner, 2026-12-08): charging needs payouts, giving away does not. The server refuses a price above 0 from a seller
-// whose payout account is not complete (code payouts_required_to_charge); this is the same sentence asked beside the price
-// field, on the step that holds it, with the way to Payouts, so the seller learns it before saving rather than after. It shows
-// only for a price above 0 (0 stays free, with "Enter 0 for a free product" untouched) and only when the server says this
-// seller needs payouts to charge (GET /api/sellers/me/payouts `payoutsNeededToCharge`, which already leaves out an admin and
-// a switched-off rule). If that cannot be read the note stays away: the server's own refusal is the backstop, not this.
+// #5160 (owner, 2026-12-08, revised that evening): a seller may add and price products at any time. A priced product whose payout
+// account is not complete is saved and "not on sale yet"; this is that said beside the price field, on the step that holds it, with
+// the way to Payouts. It shows only for a price above 0 (0 stays free, with "Enter 0 for a free product" untouched) and only when the
+// server says this seller has no payouts to charge with (GET /api/sellers/me/payouts `payoutsNeededToCharge`, which already leaves out
+// an admin and a switched-off rule). If that cannot be read the note stays away; the server decides what is on sale, not this.
 import { fetchSellerPayouts } from '../api.js';
-import { PLAYER_ERROR_COPY } from '../errorCopy.js';
+
+// #5160 (revised): saving a price is never refused; the product is saved and stays "not on sale yet" until payouts are complete, then goes
+// on sale by itself. Said beside the price, with the way to Payouts, so nobody believes it is on sale when it is not.
+export const PAYOUTS_NOT_ON_SALE_NOTE = 'Without payouts set up, this product is saved but not on sale yet. It goes on sale by itself once payouts are complete.';
 
 const CACHE_MS = 30000;
 let cached = null; // { at, needed }
@@ -41,7 +43,7 @@ export function attachPayoutsToChargeNote(input, anchor, onChange = null) {
   note.setAttribute('role', 'status');
   note.hidden = true;
   const text = document.createElement('span');
-  text.textContent = PLAYER_ERROR_COPY.payouts_required_to_charge;
+  text.textContent = PAYOUTS_NOT_ON_SALE_NOTE;
   const link = document.createElement('button');
   link.type = 'button';
   link.className = 'payouts-to-charge-link';
