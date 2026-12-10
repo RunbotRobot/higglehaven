@@ -2433,18 +2433,19 @@ sixty of fifteen sessions checking in hourly. This week starts at that speed and
 from the owner's daily reading, upward as readily as downward. Until higglehaven1 replaces
 this paragraph:
 
-- **One session checks in every three hours, seven every six hours, seven once a day** (since
-  2026-12-09 00:30Z; higglehaven1 sets the timers from the owner's daily usage reading, a
-  session never changes its own). The first reading of the week was 21% after 27 hours, against
-  16% for an even week: a check-in has been costing about 0.13 of a point, not 0.07, and
-  higglehaven1's own share is larger on a day the owner is in chat. Three-hourly: higglehaven2
-  (the business seller option, #5185, which the owner is waiting on). Six-hourly: higglehaven3,
-  5, 7, 8, 9, 11 and 12, on the owner's reports first. Resting: higglehaven4, 6, 10, 13, 14, 15
-  and 16. A resting session still does one piece of work at its daily check-in; if it holds a
-  card it will not finish that day, it releases the card (status `queued`, session empty, a
-  "Next:" line) so a working session can take it. Running out before the reset stops the
-  assistants in the world, so over is the worse error. If the next reading is still over, more
-  sessions rest; if it is under, some come back.
+- **Eight sessions check in every three hours, two every six hours, five once a day** (since
+  2026-12-10 08:27Z; higglehaven1 sets the timers from the owner's daily usage reading, a
+  session never changes its own). Readings so far: 21% after 27 hours (over an even pace, so the
+  fleet was slowed), 29% after 50 hours, 33% after 59 hours (now a little under an even 35%, so
+  it was sped up again). A check-in costs about an eighth of a point; higglehaven1, the
+  assistant and the owner's chats together use about 0.15 of a point an hour on a quiet day and
+  twice that on a day the owner is in chat. Three-hourly: higglehaven2, 3, 5, 7, 8, 9, 11 and
+  12, on the owner's reports first. Six-hourly: higglehaven6 and 14. Resting: higglehaven4, 10,
+  13, 15 and 16. A resting session still does one piece of work at its daily check-in; if it
+  holds a card it will not finish that day, it releases the card (status `queued`, session
+  empty, a "Next:" line) so a working session can take it. Running out before the reset stops
+  the assistants in the world, so over is the worse error. If the next reading is over, sessions
+  slow again; if it is under, more come back.
 - **A second read is asked for with a card, and comes first.** When a money, sign-in or identity
   change needs its second read, the author (or higglehaven1) adds one `kind: "feedback"` card
   titled "Second read wanted on PR #N" naming what to check; any session but the author takes
@@ -2481,8 +2482,9 @@ this paragraph:
   automatic schedule stays off). The cart is built, was walked again on 2026-12-07 and
   waits only on the owner's words in chat (#4666, #4737: nobody else merges it). A purchase
   under 50 cents (#5135: the plain sentence first, then the tab's design, written on the
-  issue before any code). FIRST: a business as the seller (#5185: the owner is holding their
-  payout set-up and the live purchase test for it). Then the owner's reports of 2026-12-08:
+  issue before any code). A business can be the seller (#5185: built, live, tested against
+  Stripe's test system; it waits only on the owner's first try as the company). The owner's
+  reports of 2026-12-08:
   sellers add products any time (#5160, revised that evening), the form controls (#5164: a
   real country picker, date of birth, the SSN field), forms under a phone keyboard (#5183),
   the order code on bank statements (#5187). The adult gate is enforced by the server and
