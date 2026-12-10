@@ -17,10 +17,14 @@ async function openShopSettings() {
 await openShopSettings();
 const offAtFirst = !(await page.isChecked('#settings-dim-unshippable'));
 await page.check('#settings-dim-unshippable');
-await page.selectOption('#settings-shipping-country', 'FR');
+// #5164 note A: the country is the shared picker: tap it, search, choose.
+await page.click('#settings-shipping-filter .country-picker-control');
+await page.fill('#settings-shipping-filter .country-picker-search', 'fran');
+await page.click('#settings-shipping-filter .country-picker-list li[data-code="FR"]');
+const shownName = await page.textContent('#settings-shipping-filter .country-picker-control');
 await page.waitForTimeout(800);
 
 const saved = await page.evaluate(async () => (await (await fetch('/api/shipping-destination', { credentials: 'include' })).json()).destination);
-console.log({ offAtFirst, saved });
-const pass = offAtFirst && saved.dimUnshippable === true && saved.country === 'FR' && saved.source === 'chosen' && errors.length === 0;
+console.log({ offAtFirst, saved, shownName });
+const pass = offAtFirst && saved.dimUnshippable === true && saved.country === 'FR' && saved.source === 'chosen' && /France/.test(shownName) && errors.length === 0;
 await finish(browser, { pass, label: '#4602: Settings > Shop keeps the dim switch and the country on the account', errors });
