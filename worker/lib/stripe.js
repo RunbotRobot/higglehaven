@@ -29,7 +29,7 @@ import { fireNotification } from './notifications.js';
 import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
 import { recordDisputeEvent, disputeRowFromEvent } from './purchase-disputes.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
-import { notifyPayoutSetupNeedsAttention } from './stripe-payout-notice.js';
+import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
 import { cardNotAcceptedMessage, CARD_ALREADY_USED_MESSAGE } from './card-refusal.js';
 import {
   stripeConfigured, stripeRequest, deriveStripeOnboardingStatus, userFromRow, formatCents,
@@ -200,7 +200,8 @@ export async function handleStripeWebhook(request, env, db) {
     }
     const results = await db.batch([mk('sellers'), mk('builders')]);
     const moved = before.filter(({ table }) => (results[table === 'sellers' ? 0 : 1]?.meta?.changes ?? 0) > 0);
-    await notifyPayoutSetupNeedsAttention(db, account.id, moved, status);
+    await notifyPayoutSetupNeedsAttention(db, account.id, moved, status, env);
+    await notifyProductsNowOnSale(db, env, account.id, moved, status); // #5160
     return json({ received: true });
   }
   if (event.type === 'payment_intent.succeeded') {
