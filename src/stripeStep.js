@@ -33,7 +33,9 @@ export function ownRequirementsDue(account) {
 // its own step; adds nothing otherwise.
 export function syncStripeStepPrompt(host, role, account) {
   host.querySelector('.stripe-step-prompt')?.remove();
-  const dueNow = !!(account && account.stripeStepRequirements && account.stripeStepRequirements.length > 0);
+  // #5228: an account Stripe has flagged always gets the way to Stripe, even when our stored list is empty
+  // (the link route re-reads Stripe first and says so if nothing is due).
+  const dueNow = !!(account && ((account.stripeStepRequirements && account.stripeStepRequirements.length > 0) || account.status === 'action_needed'));
   // Early heads-up (#2928): Stripe will ask for more later. Same step, softer
   // copy, never a requirement; nothing else on the panel changes for it.
   const dueLater = !dueNow && !!(account && account.stripeStepEventuallyDue && account.stripeStepEventuallyDue.length > 0);
