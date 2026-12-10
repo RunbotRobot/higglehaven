@@ -4,6 +4,7 @@
 // is wrong, the cap, which countries need a region); the client only shows what it says. Required fields start empty
 // with one helper line, and a refusal names the field, stays until dismissed and can be selected.
 import { attachPhoneFormat } from '../ui/phoneField.js';
+import { attachCountryPicker } from '../ui/countryPicker.js';
 import { fetchAddresses, addAddress, editAddress, removeAddress, makeAddressDefault } from '../api.js';
 import { notifySavedAddressesChanged } from '../shop/addressChange.js'; // #4958: an open product card prices for the address Buy starts on
 import { confirmDestructive } from '../ui/confirmModal.js';
@@ -168,6 +169,7 @@ export async function renderAddressesField(host, { isCurrent, confirmOptions = {
     for (const country of facts.countries) select.appendChild(new Option(country.name, country.code));
     select.value = existing?.country ?? '';
     countryLabel.appendChild(select);
+    attachCountryPicker(select); // #5164 note A: a tap opens the list, a search box narrows it; the select holds the value
     form.appendChild(countryLabel);
     inputs.country = select;
     const phoneLabel = el('label', '', 'Phone for the carrier (optional)');

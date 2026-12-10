@@ -5,6 +5,7 @@
 // the page is closed, so buying two things does not mean typing it twice.
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { shippingCountryOptions } from './shippingCountries.js';
+import { attachCountryPicker } from '../ui/countryPicker.js';
 import { regionRequired, postalCodeProblem } from '../../shared/address-rules.js';
 import { fetchAddresses, addAddress } from '../api.js';
 import { formFromSaved, savedFromForm, sameAsSaved, savedFittingCountries, startingSaved, savedLabel } from './savedAddressChoice.js';
@@ -36,6 +37,8 @@ let typed = false; // the person has started typing, so what they typed is not r
 let lastAddress = null; // until the page closes only, never stored
 let resolveAsk = null;
 let countriesBuilt = false;
+// #5164 note A: the country is a picker (a tap opens the list, a search box narrows it), the select underneath holds the value.
+attachCountryPicker(countryEl);
 
 function buildCountries() {
   if (countriesBuilt) return;
