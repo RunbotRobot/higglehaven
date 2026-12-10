@@ -3551,6 +3551,14 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     'SELECT report_id FROM bug_reports WHERE user_id = ? AND screenshot_url IS NOT NULL',
   ).bind(userId).all()).results.map((row) => row.report_id);
 
+  // #5135: the saved card for a tab and a tab still owed. Deletion is a soft delete, so tab_cards' foreign-key cascade never fires: the row goes
+  // explicitly, and the Stripe Customer (which holds the card) is deleted after the batch. A tab that is being charged right now is the one thing
+  // that holds the deletion back, briefly; any other live tab (at most the card minimum less a cent) is written off with the account, which is what
+  // the 30-day write-off would do anyway, and one card belongs to one account for good (card_fingerprints), so leaving does not buy a fresh tab.
+  const tabCardRow = await db.prepare('SELECT stripe_customer_id FROM tab_cards WHERE user_id = ?').bind(userId).first();
+  const chargingTab = await db.prepare("SELECT 1 AS charging FROM purchase_tabs WHERE user_id = ? AND state = 'charging'").bind(userId).first();
+  if (chargingTab) throw new HttpError('A payment on your tab is being processed. Try again in a few minutes.', 409);
+
   const statements = [];
   let landletsReleasedIndex = -1;
   if (builderId) {
@@ -3685,6 +3693,14 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     db.prepare(`
       DELETE FROM basket_lines WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
     `).bind(userId, ...guardBinds),
+    // #5135: a tab still owed is written off with the account, and the saved card row goes (gated like the rest).
+    db.prepare(`
+      UPDATE purchase_tabs SET state = 'written_off', written_off_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE user_id = ? AND state IN ('open', 'failed') AND ${builderOkClause} AND ${sellerOkClause}
+    `).bind(userId, ...guardBinds),
+    db.prepare(`
+      DELETE FROM tab_cards WHERE user_id = ? AND ${builderOkClause} AND ${sellerOkClause}
+    `).bind(userId, ...guardBinds),
   );
 
   const batchResults = await db.batch(statements);
@@ -3710,6 +3726,20 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     // deleted by another in-flight request). Retry-safe, same posture as
     // the builder/seller endpoints' own "concurrent delete" case.
     throw new HttpError('Account deletion did not complete. Retry', 409);
+  }
+  // #5135: the Stripe Customer that held the saved card goes too, now the deletion has really happened. Best effort (the account cannot be
+  // retried), but never silent: if Stripe cannot be reached, one admin-log row names the Customer id (an id at Stripe, nothing about the person)
+  // so it can be removed by hand, rather than leaving a card at Stripe that nothing here remembers.
+  if (tabCardRow?.stripe_customer_id) {
+    const customerId = tabCardRow.stripe_customer_id;
+    try {
+      if (!env || !stripeConfigured(env)) throw new Error('Stripe not available to delete the Customer');
+      await stripeRequest(env, 'DELETE', `customers/${encodeURIComponent(customerId)}`);
+    } catch (error) {
+      console.error('cascadeDeleteAccount: could not delete the tab Customer at Stripe', customerId, error);
+      await adminActionLogStatement(db, null, 'tab_customer_delete_failed', 'stripe_customer', customerId, { customerId })
+        .run().catch((logError) => console.error('cascadeDeleteAccount: could not log the tab Customer left at Stripe', customerId, logError));
+    }
   }
   if (env?.FEEDBACK) {
     for (const reportId of reportScreenshots) {

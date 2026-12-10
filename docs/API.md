@@ -726,6 +726,12 @@ account (5 attempts per 15 minutes, same bucket shape as
 `resend-verification` above) so the password check here can't be used to
 brute-force the real password via this endpoint instead of `/auth/login`.
 
+**#5135 (saved card for a tab):** the same cascade removes the account's `tab_cards` row (deletion is a soft delete, so the foreign key's cascade never
+fires), writes off a tab still owed (`open` or `failed` becomes `written_off`; a `settled` one is left), and afterward deletes the Stripe Customer that held
+the card. If Stripe cannot be reached the account is still deleted and one `tab_customer_delete_failed` admin-log row (no admin user) names the Customer
+id so it can be removed by hand. The one thing that holds the deletion back is a tab that is being charged right now: `409` ("A payment on your tab is
+being processed. Try again in a few minutes.") with nothing changed.
+
 #1148 (owner decision via the Control Room, 2026-10-16) settled the
 account's own builder/seller row(s): rather than leaving them orphaned
 but still live (including a still-connected Stripe account), this
