@@ -1663,7 +1663,13 @@ export async function handleCatalog(request, db, route, url, models, env) {
   }
 
   if (request.method === 'GET' && route.length === 2) {
-    const row = await db.prepare('SELECT * FROM catalog_templates WHERE template_id = ?').bind(route[1]).first();
+    // #5160 (second read of #5215): a not-on-sale product is not visible to anyone but its own seller (and an admin seller's
+    // are never off sale), the same condition the list above applies, so a stranger who knows an id gets the same 404 as for
+    // a product that does not exist.
+    const viewer = await currentUser(request, db);
+    const onSale = onSaleCondition(env, viewer?.user_id ?? null);
+    const row = await db.prepare(`SELECT * FROM catalog_templates WHERE template_id = ?${onSale ? ` AND ${onSale.sql}` : ''}`)
+      .bind(route[1], ...(onSale ? onSale.bindings : [])).first();
     // #1946: no admin-only visibility here either, same reasoning as the
     // list endpoint above.
     return row ? json({ template: templateFromRow(row) }) : json({ error: 'Catalog template not found' }, 404);
