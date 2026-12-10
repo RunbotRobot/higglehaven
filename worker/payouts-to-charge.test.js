@@ -42,8 +42,13 @@ describe('saving a price is never refused for want of payouts (#5160)', () => {
     expect(row.price_cents).toBe(500);
     expect(await listed(other.session())).not.toContain('payouts-priced-new');
     expect(await listed(seller.session())).toContain('payouts-priced-new');
+    // the single read by id is hidden the same way: a stranger (with or without a session) gets the 404 of a product that does not exist
+    expect((await api('/catalog/payouts-priced-new')).response.status).toBe(404);
+    expect((await api('/catalog/payouts-priced-new', other.session())).response.status).toBe(404);
+    expect((await api('/catalog/payouts-priced-new', seller.session())).response.status).toBe(200);
     await completePayouts(seller);
     expect(await listed(other.session())).toContain('payouts-priced-new');
+    expect((await api('/catalog/payouts-priced-new', other.session())).response.status).toBe(200);
   });
 
   it('lets a seller change a free product to a price and back, with no refusal', async () => {
