@@ -53,7 +53,12 @@ export function describePayoutStatus(account) {
       ? `Stripe needs more information: ${own.join(', ')}`
       : 'Your account needs one more step with Stripe.';
   }
-  if (account.status === 'action_needed') return 'Stripe flagged an issue with this account — resubmit below.';
+  if (account.status === 'action_needed') {
+    // #5228: Stripe holds the details of what it flagged; the step below takes the person to them.
+    return (account.stripeStepRequirements || []).length > 0
+      ? 'Stripe could not verify your details yet and needs a bit more from you.'
+      : 'Stripe flagged an issue with this account — resubmit below.';
+  }
   if (account.connected) return 'Your account was created — verification is pending.';
   return 'Not set up yet. Real-money sales are held until this is complete.';
 }
@@ -453,6 +458,12 @@ async function renderPayouts(body) {
   try {
     // #2928: back from Stripe's own onboarding step, re-read Stripe's view.
     account = await fetchSellerStripeAccount({ refresh: consumeStripeReturnMarker() });
+    // #5228: a stored status that is not yet complete may be older than Stripe's own checks (the
+    // snapshot is written the moment the account is made, and Stripe finishes verifying later), so
+    // read Stripe once more instead of showing a list that may be empty or out of date.
+    if (account.connected && account.status !== 'complete') {
+      try { account = await fetchSellerStripeAccount({ refresh: true }); } catch { /* the stored view is still shown */ }
+    }
   } catch (err) {
     if (stale()) return;
     body.append(accountBlock);

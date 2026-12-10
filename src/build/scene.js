@@ -6446,7 +6446,12 @@ async function renderRedeemHigglesField() {
         ? `Stripe needs more information: ${own.join(', ')}`
         : 'Your account needs one more step with Stripe.';
     }
-    if (redeemStatus.status === 'action_needed') return 'Stripe flagged an issue with this account — resubmit below.';
+    if (redeemStatus.status === 'action_needed') {
+      // #5228: same wording as the seller leaf.
+      return (redeemStatus.stripeStepRequirements || []).length > 0
+        ? 'Stripe could not verify your details yet and needs a bit more from you.'
+        : 'Stripe flagged an issue with this account — resubmit below.';
+    }
     if (redeemStatus.connected) return 'Your account was created — verification is pending.';
     return 'Not set up yet. Redeeming higgles for cash needs this first.';
   }
