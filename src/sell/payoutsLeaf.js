@@ -55,6 +55,8 @@ export function describePayoutStatus(account) {
   }
   if (account.status === 'action_needed') {
     // #5228: Stripe holds the details of what it flagged; the step below takes the person to them.
+    // #5228: Stripe's own reasons, one plain line each, when the read just asked it.
+    if ((account.requirementProblems || []).length > 0) return account.requirementProblems.join(' ');
     return (account.stripeStepRequirements || []).length > 0
       ? 'Stripe could not verify your details yet and needs a bit more from you.'
       : 'Stripe flagged an issue with this account — resubmit below.';

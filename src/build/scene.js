@@ -6448,6 +6448,7 @@ async function renderRedeemHigglesField() {
     }
     if (redeemStatus.status === 'action_needed') {
       // #5228: same wording as the seller leaf.
+      if ((redeemStatus.requirementProblems || []).length > 0) return redeemStatus.requirementProblems.join(' '); // #5228
       return (redeemStatus.stripeStepRequirements || []).length > 0
         ? 'Stripe could not verify your details yet and needs a bit more from you.'
         : 'Stripe flagged an issue with this account — resubmit below.';

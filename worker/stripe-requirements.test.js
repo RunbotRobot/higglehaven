@@ -247,3 +247,32 @@ describe('Stripe onboarding hand-off and resume (#2928)', () => {
     });
   });
 });
+
+// #5228: Stripe's failed checks become plain lines; an unknown code gets a general line, never Stripe's own reason text.
+import { plainRequirementProblems } from './lib/stripe-requirements.js';
+describe('plainRequirementProblems', () => {
+  it('maps the known codes to one plain line each', () => {
+    const lines = plainRequirementProblems([
+      { code: 'verification_failed_tax_id_match', requirement: 'company.tax_id', reason: 'secret 12-3456789' },
+      { code: 'verification_failed_keyed_identity', requirement: 'person_x.verification.document' },
+    ]);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('EIN');
+    expect(lines[1]).toContain('full SSN or a photo ID');
+    expect(lines.join(' ')).not.toContain('12-3456789');
+  });
+  it('gives an unknown code the general line, once, and ignores junk', () => {
+    expect(plainRequirementProblems([{ code: 'brand_new' }, { code: 'other_new' }, null, {}, 'x'])).toEqual(['Stripe could not verify part of your details.']);
+    expect(plainRequirementProblems(undefined)).toEqual([]);
+  });
+});
+
+// #5228: both payout surfaces print the plain lines when the read carried them (the leaves need a page to run, so the source is read).
+import payoutsLeafSource from '../src/sell/payoutsLeaf.js?raw';
+import sceneSource from '../src/build/scene.js?raw';
+describe('the payout surfaces show requirementProblems', () => {
+  it('seller leaf and builder redeem both print them for a flagged account', () => {
+    expect(payoutsLeafSource).toContain("account.requirementProblems.join(' ')");
+    expect(sceneSource).toContain("redeemStatus.requirementProblems.join(' ')");
+  });
+});

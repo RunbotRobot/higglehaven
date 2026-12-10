@@ -2239,6 +2239,13 @@ already send. The platform never collects those itself, not even in
 transit, so a non-empty list means the person needs Stripe's own
 onboarding step (see `POST .../stripe-onboarding-link` below).
 
+`requirementProblems` (#5228) is one plain sentence per check Stripe failed
+(from `requirements.errors`, by code: an EIN that does not match IRS records,
+an identity Stripe could not confirm; an unknown code gives one general
+sentence, never Stripe's own reason text). It is present only on a read that
+just re-asked Stripe (`?refresh=1`, or the answer to creating or updating the
+account) and is never stored; otherwise `[]`.
+
 `GET .../stripe-account?refresh=1` (#2928, "resume") re-reads the account
 from Stripe first and stores the fresh status and requirements before
 answering, rate-limited with the other Stripe account calls. It is
