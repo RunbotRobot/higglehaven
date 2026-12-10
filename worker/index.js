@@ -195,6 +195,7 @@ import { handleBasketCheckout, handleBasketConfig } from './lib/basket-checkout.
 // vertical levels -- extracted into worker/lib/land.js, see that module's
 // own header comment for what deliberately stayed here instead (and why).
 import { handleLandlets } from './lib/land.js';
+import { handleTab } from './lib/tab-card.js'; // #5135
 import { handleFarPlacements, invalidateFarPlacementsForLandlets } from './lib/far-placements.js';
 import { landletLevelZRange } from '../shared/level-range.js';
 import { itemInsideLandletOutline, turnedReach, footprintWithinSquare } from '../shared/landlet-outline.js';
@@ -917,6 +918,11 @@ async function handleApi(request, env, url, ctx) {
 
   if (route[0] === 'catalog') {
     return handleCatalog(request, env.DB, route, url, env.MODELS, env);
+  }
+
+  // #5135: the saved card for a tab (off unless TAB_PURCHASES_ENABLED).
+  if (route[0] === 'tab') {
+    return handleTab(request, env, env.DB, route);
   }
 
   if (route[0] === 'landlets') {
@@ -4194,6 +4200,12 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     createdAt: row.created_at,
   }));
 
+  // #5135: the card the person has agreed may be charged for a tab (Stripe holds the card; only its brand and last four are ours), null when none was ever saved.
+  const tabCardRow = await db.prepare('SELECT card_brand, card_last4, agreed_at, confirmed_at FROM tab_cards WHERE user_id = ?').bind(userId).first();
+  const tabCard = tabCardRow
+    ? { cardBrand: tabCardRow.card_brand, cardLast4: tabCardRow.card_last4, agreedAt: tabCardRow.agreed_at, confirmedAt: tabCardRow.confirmed_at }
+    : null;
+
   // #4142: a seller's own listings (what they put up for sale). The joins on
   // catalog_templates further down describe what a person OWNS; this is what
   // they SELL. No embedding, moderation flag or test-model marker.
@@ -4236,6 +4248,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       listings,
       tax1099Forms: tax1099FormsExport,
       purchaseTabs,
+      tabCard,
     };
   }
   const builderId = builderRow.builder_id;
@@ -4373,6 +4386,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     listings,
     tax1099Forms: tax1099FormsExport,
     purchaseTabs,
+    tabCard,
   };
 }
 
