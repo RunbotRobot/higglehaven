@@ -21,7 +21,7 @@
 //   rise:<up|down>[:ms]                   a finger sliding along the right edge (default 1000 ms) while
 //                                         flying: up rises, down sinks; flight is level (#4105)
 //   look:<dx>:<dy>                        drag the page by that many pixels
-//   tap:<x>:<y> | tap:<css selector>      tap a point or a named control (the first visible match;
+//   tap:<x>:<y> | tap:<css selector>      tap a point or a named control (the first visible match, scrolled into view first;
 //                                         `tap:text=Orders` works on a label too)
 //   type:<selector>:<text>                 tap a text box and type into it, replacing what is there (the selector holds no ":"; send with a tap step) (#4572, #3545)
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
@@ -510,6 +510,9 @@ async function controlOrFail(selector, what) {
 // A touch (or click) at the control's centre, sent straight to the page like a finger: Playwright's own
 // tap waits for stable frames first, which a slow phone's loading world can starve for tens of seconds.
 async function press(control) {
+  // A control below the fold of a panel that scrolls (a form in Settings) has a box outside the screen, and a touch at its centre
+  // lands on nothing, silently: bring it into view first (a no-op for a control already on screen).
+  await control.scrollIntoViewIfNeeded({ timeout: CONTROL_WAIT_MS }).catch(() => {});
   const box = await control.boundingBox({ timeout: CONTROL_WAIT_MS });
   if (!box) throw new Error('the control has no place on screen');
   const x = box.x + box.width / 2;
