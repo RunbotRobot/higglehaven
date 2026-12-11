@@ -33,6 +33,15 @@ describe('what is owed and the cushion, from the database', () => {
     ]);
     expect(await owedToBuildersCents(env.DB)).toBe(4000 + 1500 + 700);
   });
+  it('#5248: the parts of balances under a cent are owed too, and what is owed is rounded up to the cent', async () => {
+    const before = await owedToBuildersCents(env.DB);
+    await env.DB.prepare('UPDATE builders SET higgles_fraction_units = 400000 WHERE builder_id = ?').bind('pay-b1').run();
+    expect(await owedToBuildersCents(env.DB)).toBe(before + 1); // 0.4 of a cent is owed: one whole cent is kept back
+    await env.DB.prepare('UPDATE builders SET higgles_fraction_units = 700000 WHERE builder_id = ?').bind('pay-b2').run();
+    expect(await owedToBuildersCents(env.DB)).toBe(before + 2); // 1.1 cents in all: two are kept back
+    await env.DB.prepare('UPDATE builders SET higgles_fraction_units = 0').run();
+    expect(await owedToBuildersCents(env.DB)).toBe(before);
+  });
   it('keeps at least the floor, and the recent commission when that is larger', async () => {
     expect(await cushionCents(env.DB)).toBe(PAYOUT_CUSHION_FLOOR_CENTS);
     const insert = (id, commission, when) => env.DB.prepare(`

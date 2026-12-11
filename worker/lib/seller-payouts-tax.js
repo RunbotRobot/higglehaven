@@ -985,7 +985,7 @@ async function annualGrossIncome(db, { builderId, sellerId }, year) {
   const yearEnd = `${year + 1}-01-01T00:00:00.000Z`;
   const [higglesRow, payoutRow] = await Promise.all([
     db.prepare(`
-      SELECT COALESCE(SUM(amount_cents), 0) AS total FROM higgles_earnings_events
+      SELECT COALESCE(SUM(amount_cents), 0) + COALESCE(SUM(amount_units), 0) / 1000000 AS total FROM higgles_earnings_events
       WHERE builder_id = ? AND created_at >= ? AND created_at < ?
     `).bind(builderId, yearStart, yearEnd).first(),
     sellerId
@@ -1060,7 +1060,7 @@ async function generateTax1099Drafts(db, year) {
 
   const [necRows, kRows] = await Promise.all([
     db.prepare(`
-      SELECT b.user_id AS user_id, SUM(e.amount_cents) AS total
+      SELECT b.user_id AS user_id, SUM(e.amount_cents) + SUM(e.amount_units) / 1000000 AS total -- #5248: the parts under a cent count, summed whole
       FROM higgles_earnings_events e JOIN builders b ON b.builder_id = e.builder_id
       WHERE b.user_id IS NOT NULL AND e.created_at >= ? AND e.created_at < ?
       GROUP BY b.user_id HAVING total >= ?
@@ -1110,7 +1110,7 @@ async function pruneStaleTax1099Drafts(db, year, yearStart, yearEnd) {
     db.prepare(`
       SELECT f.form_id FROM tax_1099_forms f
       LEFT JOIN (
-        SELECT b.user_id AS user_id, SUM(e.amount_cents) AS total
+        SELECT b.user_id AS user_id, SUM(e.amount_cents) + SUM(e.amount_units) / 1000000 AS total -- #5248: the parts under a cent count, summed whole
         FROM higgles_earnings_events e JOIN builders b ON b.builder_id = e.builder_id
         WHERE b.user_id IS NOT NULL AND e.created_at >= ? AND e.created_at < ?
         GROUP BY b.user_id

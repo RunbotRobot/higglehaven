@@ -9843,7 +9843,11 @@ the sale gave: `purchases.builder_fraction_taken_units` records how much of a
 sale's fraction refunds have taken (all of it on a full refund or a dispute,
 the refunded proportion on a partial refund, returned when a dispute is won).
 The fraction is never escrowed (it is under a cent per sale). The earnings
-ledger row of a sale carries it in `amount_units`. A payment whose amounts
+ledger row of a sale carries it in `amount_units`, and the sums read from that
+ledger (the land cap's trailing earnings, the 1099 totals, the admin users
+table) add those parts up whole and round the total down to the cent. What
+builders are owed in the safe-payout figure (#5098) includes the parts under a
+cent, rounded UP to the cent. A payment whose amounts
 were locked in before this (a PaymentIntent or a cart line with no
 `builderShareUnits`) is finalized with the whole-cent share it was quoted,
 and a purchase from before it reads `builderShareUnits` as
@@ -14350,11 +14354,13 @@ Cursor-paginated: `?limit=` (1–100, default 100; Settings asks for 20) and `?c
 the last page). `holds` (commissions kept back until `releaseAt`, not released and not revoked, soonest first, at most 50)
 comes on the first page only. An event's `source` is `sale` (it has a purchase; `productName` is that order's own record of
 the product), `auction` (an auction's payout), `grant` (an admin grant) or `other`. A sale refunded or clawed back is no
-longer in the list, because its ledger row is removed. Nothing about the buyer is included.
+longer in the list, because its ledger row is removed. Nothing about the buyer is included. A sale's earning can be finer
+than a cent (#5248): `amountUnits` is the part under a cent, in millionths of a cent, beside `amountCents` (0 for everything
+that is not a sale's fraction), so the earning is `amountCents + amountUnits / 1000000` cents.
 
 ```json
 {
-  "earnings": [{ "eventId": "earnings-…", "amountCents": 5, "createdAt": "2026-11-01T10:00:00.000Z", "source": "sale", "productName": "Oak Bookshelf" }],
+  "earnings": [{ "eventId": "earnings-…", "amountCents": 5, "amountUnits": 0, "createdAt": "2026-11-01T10:00:00.000Z", "source": "sale", "productName": "Oak Bookshelf" }],
   "nextCursor": null,
   "holds": [{ "amountCents": 30, "releaseAt": "2026-12-10T00:00:00.000Z", "productName": "Oak Bookshelf" }]
 }

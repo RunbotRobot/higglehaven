@@ -22,6 +22,11 @@
 // by the owner ("I trust the fleet's judgment better than mine") --
 // reasoning for each is in PR #1109's own description, not repeated here
 // as a wall of comment text.
+//
+// #5248: a sale's share is now exact, and only its WHOLE cents (purchases.builder_share_cents, the share rounded down) pass
+// through this cap and its escrow. The part under a cent is credited to the builder's carry at once and is never held: it is
+// under one cent per sale and a refund or chargeback takes it back (worker/lib/builder-share.js), so it cannot be used to cash
+// out ahead of a reversal. Do not read a hold's amount as the whole of a sale's share.
 export const MIN_ESTABLISHED_COUNTERPARTIES = 5;
 export const NEW_BUILDER_FLAT_CAP_CENTS = 2000; // $20
 export const ESTABLISHED_CAP_MULTIPLIER = 5;

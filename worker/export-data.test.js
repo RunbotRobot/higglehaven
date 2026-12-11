@@ -260,7 +260,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       createdAt: expect.any(String),
     }]);
     expect(result.body.commerce.higglesEarningsEvents).toEqual([{
-      eventId, amountCents: 250, createdAt: expect.any(String),
+      eventId, amountCents: 250, amountUnits: 0, createdAt: expect.any(String), // #5248: the part under a cent, 0 here
     }]);
   });
 

@@ -16,6 +16,10 @@ describe('lines (#4709)', () => {
     expect(earningLineText({ source: 'auction', amountCents: 250, createdAt: '2026-11-01T10:00:00.000Z' })).toContain('An auction you ran paid out');
     expect(earningLineText({ source: 'grant', amountCents: 100, createdAt: '2026-11-01T10:00:00.000Z' })).toContain('Added by higglehaven');
     expect(earningLineText({ source: 'other', amountCents: 1, createdAt: '2026-11-01T10:00:00.000Z' })).toContain('Earned');
+    // #5248: a small sale's earning shows the part under a cent; whole cents read as before.
+    expect(earningLineText({ source: 'sale', productName: 'Paper Clip', amountCents: 0, amountUnits: 500000, createdAt: '2026-12-11T10:00:00.000Z' })).toContain('Sale of Paper Clip: $0.005 ·');
+    expect(earningLineText({ source: 'sale', productName: 'Desk', amountCents: 7, amountUnits: 500000, createdAt: '2026-12-11T10:00:00.000Z' })).toContain(': $0.075 ·');
+    expect(earningLineText({ source: 'sale', productName: 'Desk', amountCents: 24, createdAt: '2026-12-11T10:00:00.000Z' })).toContain(': $0.24 ·');
   });
   it('say when a held commission becomes available', () => {
     expect(holdLineText({ amountCents: 30, productName: 'Oak Bookshelf', releaseAt: '2026-12-10T00:00:00.000Z' }))
