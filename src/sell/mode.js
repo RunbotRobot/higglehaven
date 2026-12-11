@@ -1348,6 +1348,15 @@ function renderSellerList() {
     priceInput.type = 'text';
     priceInput.inputMode = 'decimal';
     pricePanel.appendChild(priceInput);
+    // #5264: say what the number is. Shipping is added from the seller's shipping settings and shoppers see one total
+    // ("Shipping is inside the price"); a digital good ships nothing, so it keeps only the first sentence.
+    const priceHelp = document.createElement('p');
+    priceHelp.className = 'seller-price-help field-hint';
+    const digitalNow = template.category === 'avatar' || template.category === 'animation' || !!digitalNoticeText(template, DIGITAL_GOOD_DISCLAIMER_TEXT);
+    priceHelp.textContent = digitalNow
+      ? "The product's own price."
+      : "The product's own price. Shipping is added from your shipping settings, and shoppers see one total.";
+    pricePanel.appendChild(priceHelp);
 
     // N50: reformat to "$123.45" once the seller leaves the field — see
     // parsePriceInputDollars/formatDollarsForPriceInput above.
