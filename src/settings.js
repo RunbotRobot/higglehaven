@@ -52,3 +52,30 @@ export function formatArea(squareMeters, decimals = 0, units = getUnits()) {
     maximumFractionDigits: decimals,
   })}${areaSuffix(units)}`;
 }
+
+// #5276: a person whose units are feet types and reads a size as feet and inches, never 1.09 ft. Storage stays metres.
+const INCHES_PER_FOOT = 12;
+// Metres to whole feet and inches rounded to a tenth of an inch; 11.96 in carries into the next foot, so "0 ft 12 in" cannot be printed.
+export function splitFeetInches(meters) {
+  const totalTenths = Math.round((meters / METERS_PER_FOOT) * INCHES_PER_FOOT * 10);
+  const feet = Math.floor(totalTenths / (INCHES_PER_FOOT * 10));
+  const inches = (totalTenths - feet * INCHES_PER_FOOT * 10) / 10;
+  return { feet, inches };
+}
+
+// Feet and inches (each may be blank or 0, inches may carry a decimal) to metres. A blank part is 0; a part that is not a number is NaN.
+export function joinFeetInches(feet, inches) {
+  const part = (v) => (v === '' || v === null || v === undefined ? 0 : Number(v));
+  const f = part(feet);
+  const i = part(inches);
+  if (!Number.isFinite(f) || !Number.isFinite(i) || f < 0 || i < 0) return NaN;
+  return (f * INCHES_PER_FOOT + i) * (METERS_PER_FOOT / INCHES_PER_FOOT);
+}
+
+// A size read back to a person: "1 ft 1 in", "9 in", "2 ft" in feet; the usual metres otherwise.
+export function formatSize(meters, units = getUnits()) {
+  if (units !== 'ft') return formatLength(meters, 2, units);
+  const { feet, inches } = splitFeetInches(meters);
+  if (feet === 0) return `${inches} in`;
+  return inches === 0 ? `${feet} ft` : `${feet} ft ${inches} in`;
+}
