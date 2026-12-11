@@ -218,3 +218,6 @@ body.viewer-mode #modelsErr, body.viewer-mode #ncmecReportsListErr, body.viewer-
 
 /* #4708: what a flagger typed, under the listing name in the flags queue. */
 .flag-reason { margin-top: 4px; font-size: 0.85em; font-style: italic; color: var(--muted, #5b6b5b); }
+
+/* #5287: a column heading a screen reader reads and the page does not draw. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

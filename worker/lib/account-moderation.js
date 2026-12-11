@@ -352,18 +352,30 @@ export async function removeClosedSellerPlacedInstances(db, sellerId) {
   return { instancesRemoved: removed };
 }
 
-async function snapshotAndRemoveSellerInstances(db, sellerId, { permanent }) {
+// #5287: an admin removing products from the catalog takes every placed copy of them out of every lándlet the way a closed
+// seller's are taken (snapshotted, permanent, listed under Removed products so the builder sees what used to stand there), and
+// returns who lost what so the caller can tell each builder once.
+export async function removePlacedInstancesOfTemplates(db, templateIds) {
+  return snapshotAndRemoveSellerInstances(db, null, { permanent: true, templateIds });
+}
+
+// #5287: `templateIds` scopes it to those products instead of a seller's whole listing (an admin removing a product that
+// any account may or may not own, so the seller on each snapshot is the product's own, or '' when it has none).
+async function snapshotAndRemoveSellerInstances(db, sellerId, { permanent, templateIds = null }) {
   const seller = { seller_id: sellerId };
   const empty = { removedByBuilder: new Map(), namesByBuilder: new Map(), removed: 0 };
+  const byTemplate = Array.isArray(templateIds);
+  if (byTemplate && templateIds.length === 0) return empty;
   const { results: instances } = await db.prepare(`
     SELECT placed_instances.*,
            catalog_templates.name AS retained_template_name,
            catalog_templates.category AS retained_template_category,
-           catalog_templates.image_url AS retained_template_image_url
+           catalog_templates.image_url AS retained_template_image_url,
+           catalog_templates.seller_id AS retained_seller_id
     FROM placed_instances
     JOIN catalog_templates ON catalog_templates.template_id = placed_instances.template_id
-    WHERE catalog_templates.seller_id = ?
-  `).bind(seller.seller_id).all();
+    WHERE ${byTemplate ? `catalog_templates.template_id IN (${templateIds.map(() => '?').join(', ')})` : 'catalog_templates.seller_id = ?'}
+  `).bind(...(byTemplate ? templateIds : [seller.seller_id])).all();
   if (instances.length === 0) return empty;
 
   // #2764: no special group-membership handling needed here -- deleting
@@ -397,6 +409,7 @@ async function snapshotAndRemoveSellerInstances(db, sellerId, { permanent }) {
       retained_template_name: templateName,
       retained_template_category: templateCategory,
       retained_template_image_url: templateImageUrl,
+      retained_seller_id: retainedSellerId,
       ...placedRow
     } = instance;
     statements.push(db.prepare(`
@@ -405,7 +418,7 @@ async function snapshotAndRemoveSellerInstances(db, sellerId, { permanent }) {
          template_name, template_category, template_image_url, permanent_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${permanent ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'})
     `).bind(
-      `sss-${crypto.randomUUID()}`, seller.seller_id, builderId, instance.landlet_id, instance.template_id,
+      `sss-${crypto.randomUUID()}`, seller.seller_id ?? retainedSellerId ?? '', builderId, instance.landlet_id, instance.template_id,
       JSON.stringify(placedRow), templateName, templateCategory, templateImageUrl,
     ));
     statements.push(db.prepare('DELETE FROM placed_instances WHERE instance_id = ?').bind(instance.instance_id));
