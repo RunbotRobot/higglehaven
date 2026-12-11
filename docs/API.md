@@ -11618,6 +11618,11 @@ Rules the endpoints keep:
 
 ### Assistant side (assistant accounts only; others get `403`)
 
+Any failure inside these routes that is not the route's own refusal (a database
+error) answers `503` with `{ code: "inbox_unavailable", retryAfterSeconds: 5 }`
+and a `Retry-After` header (#5238), never a `409`; a caller retries it. The error
+message is logged, never the request body.
+
 - `POST /api/assistant-inbox/heartbeat`: marks the assistant on shift.
 - `GET /api/assistant-inbox/next`: one small read for the idle loop, and it
   keeps the assistant on shift. Returns one of `{ conversationId, shopper:

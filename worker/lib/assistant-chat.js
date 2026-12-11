@@ -920,7 +920,24 @@ async function handleEscalateQuestion(request, db, questionId) {
   return json({ cardId, answered: true }, 201);
 }
 
+// #5238: a database error inside an inbox route is not the assistant's doing and not a "409 that already exists". The
+// assistants' shift program stops after two failures in a row, so a blip was read as a refusal and took one off the floor
+// for 94 minutes. A failure that is not one of the route's own refusals answers 503 with a retry hint, and the statement's
+// own error is logged (the message only: no request body, no shopper text).
+const INBOX_RETRY_AFTER_SECONDS = 5;
 export async function handleAssistantInbox(request, db, route) {
+  try {
+    return await routeAssistantInbox(request, db, route);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('assistant inbox failed', route.join('/'), error instanceof Error ? error.message : String(error));
+    return json({ error: 'The assistant inbox is busy. Try again shortly.', code: 'inbox_unavailable', retryAfterSeconds: INBOX_RETRY_AFTER_SECONDS }, 503, {
+      'retry-after': String(INBOX_RETRY_AFTER_SECONDS),
+    });
+  }
+}
+
+async function routeAssistantInbox(request, db, route) {
   if (route.length === 2 && route[1] === 'heartbeat' && request.method === 'POST') return handleHeartbeat(request, db);
   if (route.length === 2 && route[1] === 'next' && request.method === 'GET') return handleNext(request, db);
   if (route.length === 4 && route[1] === 'conversations' && request.method === 'POST') {
