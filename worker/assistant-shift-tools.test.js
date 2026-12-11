@@ -153,13 +153,44 @@ describe('the shift loop against the worker', () => {
     };
     const client = createClient({ baseUrl: BASE, loginName: 'assistant-juniper', fetchImpl: flaky });
     let ticks = 0;
-    const result = await runShift({ client, pollSeconds: 5, maxSeconds: 15, now: () => ticks * 1000, sleep: async () => { ticks += 5; } });
+    const result = await runShift({ client, pollSeconds: 5, maxSeconds: 60, now: () => ticks * 1000, sleep: async (ms) => { ticks += ms / 1000; } });
     expect(result).toEqual({ idle: true, reason: 'time limit' });
     expect(calls).toBeGreaterThan(2);
 
     // A coding session's name is not an assistant: the inbox refuses it and the loop stops with the reason.
     const coding = createClient({ baseUrl: BASE, loginName: 'higglehaven3', fetchImpl: viaWorker });
     await expect(runShift({ client: coding, pollSeconds: 5, maxSeconds: 15, sleep: noSleep })).rejects.toThrow(/403|refused/);
+  });
+
+  it('waits out an outage with backoff and exits only after half an hour of failures (#5238)', async () => {
+    const down = Object.assign(new Error('GET /api/assistant-inbox/next failed (503): busy'), { status: 503 });
+    const makeClient = (failUntilSeconds, clock) => ({
+      login: async () => {},
+      call: async (method, path) => {
+        if (path.endsWith('/next') && clock.t < failUntilSeconds) throw down;
+        return path.endsWith('/next') ? { idle: true } : {};
+      },
+    });
+    // A 20 minute outage: five seconds, 15, 45, two minutes, then five-minute waits, and the shift carries on after it.
+    const clock = { t: 0 };
+    const sleeps = [];
+    const recovered = await runShift({
+      client: makeClient(20 * 60, clock), pollSeconds: 5, maxSeconds: 1800, now: () => clock.t * 1000,
+      sleep: async (ms) => { sleeps.push(ms / 1000); clock.t += ms / 1000; if (clock.t > 2 * 3600) throw new Error('ran away'); },
+    });
+    expect(recovered).toEqual({ idle: true, reason: 'time limit' });
+    expect(sleeps.slice(0, 6)).toEqual([5, 15, 45, 120, 300, 300]);
+    // An outage that never ends is thrown after half an hour, not before.
+    const stuck = { t: 0 };
+    await expect(runShift({
+      client: makeClient(Infinity, stuck), pollSeconds: 5, maxSeconds: 3 * 3600, now: () => stuck.t * 1000,
+      sleep: async (ms) => { stuck.t += ms / 1000; },
+    })).rejects.toThrow(/503/);
+    expect(stuck.t).toBeGreaterThanOrEqual(30 * 60);
+    expect(stuck.t).toBeLessThan(40 * 60);
+    // A refusal that is not a hiccup still stops at once.
+    const refused = Object.assign(new Error('refused (403)'), { status: 403 });
+    await expect(runShift({ client: { login: async () => {}, call: async (m, path) => { if (path.endsWith('/next')) throw refused; return {}; } }, pollSeconds: 5, maxSeconds: 60, sleep: noSleep })).rejects.toThrow(/403/);
   });
 
   it('says plainly when the gate answers 401', async () => {
