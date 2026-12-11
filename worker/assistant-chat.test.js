@@ -665,3 +665,19 @@ describe('handing a conversation to another assistant', () => {
     expect((await handover(conversationId, { toAssistantUserId: clover.userId })).response.status).toBe(409);
   });
 });
+
+// #5238 leaf 1: two assistant polls in flight at once (a retry landing on a slow first call, or a restarted session beside
+// the old one) must each answer 200 with the question handed to exactly one of them, never a database error. Nothing in the
+// poll path inserts a row, so a 409 here would mean a write in it can collide with itself.
+describe('overlapping inbox polls', () => {
+  it('answers every poll 200 when several arrive at once, and hands a left question over once', async () => {
+    await endEverything();
+    await env.DB.prepare('DELETE FROM assistant_questions').run();
+    await goOnShift();
+    const shopper = await adult('ac-overlap-shopper');
+    expect((await post(shopper.session, '/assistant-chat/question', { text: 'Overlap question' })).response.status).toBe(201);
+    const polls = await Promise.all(Array.from({ length: 8 }, () => next()));
+    expect(polls.map((p) => p.response.status)).toEqual(Array(8).fill(200));
+    expect(polls.filter((p) => p.body.question?.text === 'Overlap question')).toHaveLength(1);
+  });
+});
