@@ -69,7 +69,7 @@ const readSign = (name) => page.evaluate(async (n) => {
   }
   return {
     w: Math.round(box.width), h: Math.round(box.height), right: Math.round(box.right), top: Math.round(box.top), bottom: Math.round(box.bottom),
-    compassLeft: Math.round(compass.left), firstLeafTop: Math.round(firstLeaf.top),
+    compassLeft: Math.round(compass.left), compassBottom: Math.round(compass.bottom), firstLeafTop: Math.round(firstLeaf.top),
     clipped: el.hasAttribute('data-clipped'), brokenWords,
   };
 }, name);
@@ -78,9 +78,9 @@ const longSign = await readSign(longName);
 console.log('short sign:', JSON.stringify(shortSign));
 console.log('long sign:', JSON.stringify(longSign));
 check(shortSign.brokenWords.length === 0, `no word of a short name is cut (${shortSign.brokenWords})`);
-check(shortSign.w > 110, `the sign has room (${shortSign.w}px wide, it was 91)`);
+check(shortSign.w > 110, `the sign has room (${shortSign.w}px wide, it was 91; #5253: the whole ring leaves the width right of 216px)`);
 check(longSign.brokenWords.length === 0, `no word of a long name is cut (${longSign.brokenWords})`);
-check(longSign.right <= longSign.compassLeft + 1, 'the sign stays left of the compass');
+check(longSign.right <= longSign.compassLeft + 1 || longSign.top >= longSign.compassBottom - 1, 'the sign stays clear of the compass (left of it, or under it in the whole-ring column; #5253)');
 check(longSign.bottom <= longSign.firstLeafTop, `the sign stops above the first leaf (${longSign.bottom} vs ${longSign.firstLeafTop})`);
 check(longSign.clipped, 'a name too long for the cap says so with its fade');
 check(!shortSign.clipped, 'a short name is not faded');

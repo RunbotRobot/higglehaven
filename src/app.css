@@ -1090,7 +1090,8 @@
         display: block;
         /* #5074: the word sits where the petal is widest, a little in from the tip. It had been pushed 30px out, so "Settings" ran past the
            outline at both ends; the box is now centred on x = 68 of the 96px petal, out where the next petal (thirty degrees on) has parted from this one. */
-        margin-left: 40px;
+        /* #5253: a level petal (Settings, pointing left) has its word near the rounded tip, so the word sits up to 6px nearer the head, the more level the petal. */
+        margin-left: calc(40px - 6px * abs(cos(var(--petal-turn))));
         /* A steep petal is only as wide, across the page, as it is thick (52px, so about 55px at 72 degrees), and the word, the lower
            line of the label, sat 13px off the petal's middle line: "Settings" was cut at both ends. The label slides along the
            middle line by that much, more the steeper the petal, so the word is centred on it (and the picture rides further up). */
@@ -1112,17 +1113,17 @@
       /* #5021 leaf b: five petals, thirty degrees apart (thirty-six at larger text; #5074: the wider ring would push the flower a further 28px right and the compass off a 390px screen), Shop first and Help last (the reading order). The head sits in
          the corner, so the whole flower moves in while it is open (--bloom-lift-x/y, below) until no petal is cut by the
          screen edge: a petal drawn down over the stem is the flower's own, the stem goes on behind it. */
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -22; }
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 8; animation-delay: 0.03s; }
-      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 38; animation-delay: 0.06s; }
-      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 68; animation-delay: 0.09s; }
-      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 98; animation-delay: 0.12s; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -36; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 36; animation-delay: 0.03s; }
+      body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 108; animation-delay: 0.06s; }
+      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 180; animation-delay: 0.09s; }
+      body[data-bud="on"] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 252; animation-delay: 0.12s; }
       /* Grown petals are wider and further out, so the ring opens a little more: thirty-six degrees apart. */
       body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -36; }
-      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 0; }
-      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 36; }
-      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 72; }
-      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 108; }
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="build"] { --ring-a: 36; }
+      body[data-petal-large] #bud-modes .mode-nav-btn[data-mode="sell"] { --ring-a: 108; }
+      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="settings"] { --ring-a: 180; }
+      body[data-petal-large] #bud-modes .ring-petal-btn[data-petal="help"] { --ring-a: 252; }
       /* The flower moves in while it is open and eases back as soon as it starts to fold (a leaf that opens from a petal must not find the head still lowered over it). The distance is what the outermost petals
          need: the first petal's rise above the head's centre (sin of its angle) and the last petal's reach to its left,
          plus half a petal's width and a margin, less where the head already sits (38px down, 40px across). It is the
@@ -1132,15 +1133,19 @@
          panel opened from the flower (Friends, z-index 22) reaches across the ring's corner, so while the flower is open
          it stands above those panels and a person can still reach every petal (the modals that ask a question stay above). */
       body:has(#account-menu-panel.expanded) #topbar-left { z-index: 24; }
+      /* #5253: the whole ring reaches lower than the half ring did, into the claim sheet (z-index 30), whose top is 76px down; the half ring
+         had stayed above that line. A person at the claim step still has to reach Shop, Build and Sell, so the open flower stands above it. */
+      body:has(#account-menu-panel.expanded):has(#claim-modal.visible) #topbar-left { z-index: 31; }
       #topbar-left {
         --bloom-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px + 96px * var(--petal-scale, 1));
-        --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.3746 + 24.1px * var(--petal-scale, 1) + 8px - 38px));
-        --bloom-lift-x: max(0px, calc(var(--bloom-reach) * 0.1392 + 25.7px * var(--petal-scale, 1) + 8px - 40px));
+        /* #5253: the petals go all the way round, so the head's centre has to stand a petal's reach, half its thickness and a margin
+           from the top and the left edge. It sits 48px down and 52px across when closed; the difference is how far it slides. */
+        --bloom-room: calc(var(--bloom-reach) + 26px * var(--petal-scale, 1) + 8px);
+        --bloom-lift-y: max(0px, calc(var(--bloom-room) - 48px));
+        --bloom-lift-x: max(0px, calc(var(--bloom-room) - 52px));
       }
-      body[data-petal-large] #topbar-left {
-        --bloom-lift-y: max(0px, calc(var(--bloom-reach) * 0.5878 + 21px * var(--petal-scale, 1) + 8px - 38px));
-        --bloom-lift-x: max(0px, calc(var(--bloom-reach) * 0.3090 + 24.7px * var(--petal-scale, 1) + 8px - 40px));
-      }
+      /* #5253: the whole-circle ring needs about 300px each way, and a phone on its side is 390 tall with the stem still to go below,
+         so there the flower keeps the half ring below (the leaves under it fit); a full ring on its side is #5253's open leaf. */
       /* #5074: a phone on its side (390px or less tall) has no vertical room for the wider ring: the flower moves down to keep its
          first petal on screen and the stem below it ran off the bottom. There the petals are the earlier, smaller 84 x 44 ones at
          thirty degrees (#5079: 52 thick like the full ones, with a smaller word, so Settings stays whole). */
@@ -1574,6 +1579,21 @@
         align-items: center;
         gap: var(--space-lg);
       }
+      /* #5253: the whole ring fills the upper left, so the compass stands in the free column to its right, under the undo row (y 92 and
+         below), and the sign beneath the Build petal (y 252 to 340, between the ring and the first leaf, right of the stem's curve): 216px
+         from the screen's left whatever the head's slide. A phone on its side keeps the half ring and the row where it was (above). */
+      @media (min-height: 521px) {
+        body[data-bud="on"] #bud-head-row {
+          top: calc(96px - 10px - var(--bud-size) - 8px - 164px - var(--bloom-lift-y)); /* 164px: the stem's start below the head (margin-top) */
+          left: calc(216px - 12px - var(--bloom-lift-x));
+          width: calc(100vw - 216px - 12px);
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 0;
+        }
+        body[data-bud="on"] #bud-head-row #compass-panel { order: -1; margin-left: 114px; } /* 330px from the screen's left: clear of the Shop petal, inside a 390px screen */
+        body[data-bud="on"] #bud-head-row #account-menu-landlet-info { margin-top: 108px; }
+      }
       body[data-bud="on"] #compass-panel {
         position: static;
         flex: none;
@@ -1602,6 +1622,10 @@
         user-select: text;
       }
       body[data-bud="on"] #account-menu-landlet-info[hidden] { display: none; }
+      /* #5253: under the Build petal the sign has the width from 216px to the screen's edge (after the base rule above, so it wins). */
+      @media (min-height: 521px) {
+        body[data-bud="on"] #account-menu-landlet-info { max-width: calc(100vw - 216px - 12px); max-height: 88px; }
+      }
       /* #3874: a phone on its side is 390px or less tall. The stem hangs 164px below the head so its first
          leaf clears the ring of petals (which end about 152px down); that left Settings and Help below
          the bottom of the screen. Short screens start the stem just under the ring (84px: the first
