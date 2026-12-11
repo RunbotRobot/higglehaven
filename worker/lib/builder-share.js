@@ -14,9 +14,12 @@
 // This file is the arithmetic only: pure functions, plus the two statements that move the carry. Nothing here reads a
 // request or decides who is paid.
 
-// One cent is this many units. Always an integer, never a float: a third of a cent (the 3% in three shares, #5139) loses
-// under a millionth of a cent per sale, and every sum stays far inside 2^53 (the largest sale's commission is about 3e12 units).
-export const SHARE_UNITS_PER_CENT = 1_000_000;
+import { SHARE_UNITS_PER_CENT } from '../../shared/money.js';
+
+// One cent is SHARE_UNITS_PER_CENT units (a million; defined in shared/money.js so what a person reads uses the same unit).
+// Always an integer, never a float: a third of a cent (the 3% in three shares, #5139) loses under a millionth of a cent per
+// sale, and every sum stays far inside 2^53 (the largest sale's commission is about 3e12 units).
+export { SHARE_UNITS_PER_CENT };
 const U = SHARE_UNITS_PER_CENT;
 
 // "0.5% floor protecting builders" (docs/SPEC.md 5), in units per cent of the sale's total: U * 5 / 1000.

@@ -10,6 +10,10 @@ export function formatCents(cents) {
   return USD.format(cents / 100);
 }
 
+// #5248: a builder's share of a sale is kept in whole units this fine: one cent is a million of them. Defined here so the
+// worker's arithmetic (worker/lib/builder-share.js) and anything a person reads agree on the size of a unit.
+export const SHARE_UNITS_PER_CENT = 1_000_000;
+
 // #5248: a builder's share of one sale is kept finer than a cent (a whole number of units, `unitsPerCent` to the cent), and a
 // notice about one sale shows it as it is: half a cent reads "$0.005". Up to two more decimals than a cent, cut and never rounded
 // up, so nothing reads as more than was earned; a whole number of cents reads exactly as formatCents does. An amount too small to

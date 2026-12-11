@@ -9398,6 +9398,7 @@ with the created `purchase`; on the real-money path, returns `200` with
     "totalCents": 5000,
     "commissionCents": 100,
     "builderShareCents": 50,
+    "builderShareUnits": 50000000,
     "platformShareCents": 50,
     "createdAt": "...",
     "refundedAt": null,
@@ -9818,16 +9819,39 @@ Builder," "0.5% floor protecting builders on low-commission affiliate
 products."
 
 ```
-commissionCents = round(totalCents * 0.02)
-builderShareCents = max(round(commissionCents * 0.5), round(totalCents * 0.005))
-platformShareCents = max(commissionCents - builderShareCents, 0)
+commissionCents   = round(totalCents * 0.02)
+builderShareUnits = min(commissionCents * U, max(floor(commissionCents * U / 2), totalCents * U * 0.005))   U = 1,000,000 units per cent
+builderShareCents = floor(builderShareUnits / U)
+platformShareCents = commissionCents - builderShareCents
 ```
 
+**The builder's share is exact (#5248, owner 2026-12-11).** It used to be
+rounded to a whole cent on every sale, so a 50 cent sale (commission one
+cent) credited the builder the whole cent. It is now worked out in whole
+units of a millionth of a cent (`worker/lib/builder-share.js`), never a
+float: `builderShareUnits` is the exact share, `builderShareCents` its whole
+cents rounded down, and the platform's exact share is
+`commissionCents * U - builderShareUnits`, so the two always add up to the
+commission. The whole cents go through the cents paths as before (cap,
+escrow, refunds, the earnings ledger); the part under a cent is credited to
+`builders.higgles_fraction_units` in the same batch and moves into
+`higgles_balance_cents` when it adds up to a cent. A builder's exact balance
+is `higgles_balance_cents * U + higgles_fraction_units`, and
+`higgles_balance_cents`, which is what is shown, redeemed and bid with, is
+that figure rounded down to the cent. Every reversal takes back exactly what
+the sale gave: `purchases.builder_fraction_taken_units` records how much of a
+sale's fraction refunds have taken (all of it on a full refund or a dispute,
+the refunded proportion on a partial refund, returned when a dispute is won).
+The fraction is never escrowed (it is under a cent per sale). The earnings
+ledger row of a sale carries it in `amount_units`. A payment whose amounts
+were locked in before this (a PaymentIntent or a cart line with no
+`builderShareUnits`) is finalized with the whole-cent share it was quoted,
+and a purchase from before it reads `builderShareUnits` as
+`builderShareCents * U`. What a buyer or seller is charged does not change.
+
 The floor exists to protect the *builder*, not to guarantee higglehaven's
-own take — if it pushes the builder's share above the commission itself
-(only possible at an unusually low commission rate; not reachable at this
-formula's fixed 2%/50%, but the code doesn't assume that won't change),
-the platform's own share is `0`, never negative. This math is identical on
+own take. It is capped at the commission itself, so the builder is never
+credited more than was collected and the platform's share is never negative. This math is identical on
 both the simulated and real-money paths (`computePurchaseAmounts` in
 `worker/index.js`) — what differs between them is only *where the money
 actually goes*, covered next.
