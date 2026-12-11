@@ -21,7 +21,7 @@ export default defineConfig(async () => {
           // same "test env gets its own deterministic value" reasoning
           // this config already uses for TEST_MIGRATIONS.
           // #4603: wrangler.jsonc switches shipping costs on for the live Worker; the tests mean "off unless a test sets it", so the suite starts with it off.
-          bindings: { TEST_MIGRATIONS: migrations, ADMIN_BOOTSTRAP_SECRET: 'test-admin-bootstrap-secret', SHIPPING_COSTS_ENABLED: 'false', PAYOUTS_REQUIRED_TO_CHARGE: 'false', SIGNED_OUT_WORLD_CLOSED: 'false' }, // #5160: the many fixtures that price a product for a seller with no payout account; worker/payouts-to-charge.test.js turns the rule on; #5150: most suites read the public routes signed out, worker/signed-out-world.test.js turns the closure on
+          bindings: { TEST_MIGRATIONS: migrations, ADMIN_BOOTSTRAP_SECRET: 'test-admin-bootstrap-secret', BASKET_CHECKOUT_ENABLED: 'false', SHIPPING_COSTS_ENABLED: 'false', PAYOUTS_REQUIRED_TO_CHARGE: 'false', SIGNED_OUT_WORLD_CLOSED: 'false' }, // #4666: wrangler.jsonc switches paying a cart on for the live Worker; the suite starts with it off and the basket files turn it on themselves; #5160: the many fixtures that price a product for a seller with no payout account; worker/payouts-to-charge.test.js turns the rule on; #5150: most suites read the public routes signed out, worker/signed-out-world.test.js turns the closure on
         },
       }),
     ],
