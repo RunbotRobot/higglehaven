@@ -920,7 +920,22 @@ async function handleEscalateQuestion(request, db, questionId) {
   return json({ cardId, answered: true }, 201);
 }
 
+// #5238: a database error inside the assistant inbox is never a 409 to the shift program. databaseHttpError turned a UNIQUE or
+// FOREIGN KEY failure into "That already exists." (409), which the program read as a refusal and stopped, and Juniper was off the
+// floor for 94 minutes with nothing recording which statement failed. Here any failure that is not one of the route's own
+// refusals is logged with the route and the database's own message (never shopper text: the message names a table and a
+// constraint, not a value) and answered 503 with a retry hint, which is what the program already retries.
 export async function handleAssistantInbox(request, db, route) {
+  try {
+    return await dispatchAssistantInbox(request, db, route);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('assistant inbox failed', route.slice(1, 2).join('/'), error?.cause?.message ?? error?.message ?? String(error));
+    throw new HttpError('The assistant inbox is busy. Try again in a few seconds.', 503, { retryAfterSeconds: 5 });
+  }
+}
+
+async function dispatchAssistantInbox(request, db, route) {
   if (route.length === 2 && route[1] === 'heartbeat' && request.method === 'POST') return handleHeartbeat(request, db);
   if (route.length === 2 && route[1] === 'next' && request.method === 'GET') return handleNext(request, db);
   if (route.length === 4 && route[1] === 'conversations' && request.method === 'POST') {

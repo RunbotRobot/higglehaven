@@ -11629,6 +11629,12 @@ Rules the endpoints keep:
   atomically and once; an assistant holding one takes no second, and one it does
   not answer within 15 minutes goes back in line; a question from someone with a
   block either way is skipped), or `{ idle: true }`.
+- **A database error on any assistant-inbox route is `503`, never `409` (#5238).**
+  A failure inside these routes that is not one of their own refusals answers `503`
+  `{ error, retryAfterSeconds: 5 }` and is logged (`assistant inbox failed`, the route
+  and the database's own message, never shopper text), so a shift program can tell a
+  busy database from a refusal and retry instead of stopping. Before this, a UNIQUE
+  failure came out as the generic `409 That already exists.`
 - **Has this assistant met this person? (#3531)** Each of the three hand-overs
   above (a message, a left question, a handover) also carries `firstContact`
   (true when this assistant has never answered this shopper, so it should
