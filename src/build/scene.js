@@ -3681,7 +3681,26 @@ export function handleMeasureClick() {
 // so this is a small dedicated pointerdown/move/up sequence — the same
 // shape as the free-look pointer tracking above, but scoped to Measure
 // mode and to a hit on one of the two endpoint hitboxes specifically.
+// #5285 (owner: turning the view while measuring must not move or clear the points). Which pointers are down, and whether
+// two or more were ever down during this press: a pinch, a two-finger pan or a second finger landing is a camera gesture, so
+// it never moves a grabbed point and the click that can follow it never places or restarts one (measureTapIsSteady).
+const activePointerIds = new Set();
+let pressWasMultiTouch = false;
+window.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse') activePointerIds.clear(); // a mouse has one pointer; a lost pointerup must not linger
+  if (activePointerIds.size === 0) pressWasMultiTouch = false;
+  activePointerIds.add(event.pointerId);
+  if (activePointerIds.size > 1) pressWasMultiTouch = true;
+}, { capture: true });
+const forgetPointer = (event) => { activePointerIds.delete(event.pointerId); };
+window.addEventListener('pointerup', forgetPointer, { capture: true });
+window.addEventListener('pointercancel', forgetPointer, { capture: true });
+// True for a press that was one finger (or the mouse) all the way: only that can be read as a tap on the world.
+export function measureTapIsSteady() {
+  return !pressWasMultiTouch;
+}
 let draggingMeasureMarker = null; // 'A' | 'B' | null
+let draggingMeasurePointerId = null; // the one pointer that grabbed it; no other pointer's moves drag it (#5285)
 export let measureMarkerWasDragged = false;
 export function setMeasureMarkerWasDragged(value) {
   measureMarkerWasDragged = value;
@@ -3708,9 +3727,20 @@ window.addEventListener('pointerdown', (event) => {
   // the only guaranteed next opportunity to clear it is the very next
   // pointerdown, whatever gesture that turns out to be.
   measureMarkerWasDragged = false;
+  // #5285: a second finger is a camera gesture (pinch, pan). It lets go of a point the first finger had grabbed, and it never
+  // grabs one itself, so the points stay where they were set while the view turns.
+  if (activePointerIds.size > 1) {
+    if (draggingMeasureMarker) {
+      draggingMeasureMarker = null;
+      draggingMeasurePointerId = null;
+      controls.enableRotate = true;
+    }
+    return;
+  }
   const hit = hitTestMeasureMarkerAt(event);
   if (!hit) return;
   draggingMeasureMarker = hit;
+  draggingMeasurePointerId = event.pointerId;
   // Grabbing an endpoint is not a one-finger-rotate gesture, but it must
   // not block a *two*-finger pan/pinch either (#1593) — so this disables
   // only OrbitControls' own rotate, the same way multiSelectMode's own
@@ -3725,6 +3755,7 @@ window.addEventListener('pointerdown', (event) => {
 }, { capture: true });
 renderer.domElement.addEventListener('pointermove', (event) => {
   if (!draggingMeasureMarker) return;
+  if (draggingMeasurePointerId !== null && event.pointerId !== draggingMeasurePointerId) return; // #5285
   raycaster.setFromCamera(ndcFromEvent(event), camera);
   const point = resolveMeasurePoint();
   if (!point) return;
@@ -3747,6 +3778,7 @@ renderer.domElement.addEventListener('pointermove', (event) => {
 function endMeasureMarkerDrag() {
   if (!draggingMeasureMarker) return;
   draggingMeasureMarker = null;
+  draggingMeasurePointerId = null;
   controls.enableRotate = true;
 }
 window.addEventListener('pointerup', endMeasureMarkerDrag);
@@ -3763,6 +3795,16 @@ window.__testStartMeasureMarkerDrag = () => {
   controls.enableRotate = false;
 };
 window.__testControlsEnableRotate = () => controls.enableRotate;
+// #5285: e2e reads where the two measurement points are in the world, and where a point's marker is on screen, so a
+// test can grab it with real pointer events and turn the view without guessing.
+window.__testMeasurePoints = () => ({ a: measurePointA ? measurePointA.toArray() : null, b: measurePointB ? measurePointB.toArray() : null });
+window.__testMeasureMarkerScreenPoint = (which) => {
+  const marker = which === 'B' ? measureMarkerB : measureMarkerA;
+  if (!marker.visible) return null;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const projected = marker.position.clone().project(camera);
+  return { x: rect.left + (projected.x * 0.5 + 0.5) * rect.width, y: rect.top + (-projected.y * 0.5 + 0.5) * rect.height };
+};
 
 // Multi-Select and Move/Rotate are sibling tools that can't both be active
 // (see updateSelectionUI's multiSelectMode branch) — pressing either gizmo
@@ -3798,6 +3840,7 @@ function exitMeasureMode() {
   // per endMeasureMarkerDrag's own restore just above).
   if (draggingMeasureMarker) {
     draggingMeasureMarker = null;
+    draggingMeasurePointerId = null;
     controls.enableRotate = true;
   }
   updateSelectionUI();
