@@ -1287,13 +1287,13 @@
         position: absolute;
         top: 4px;
         right: 6px;
-        width: 44px; /* #3818: a tap target of at least 44px */
-        height: 44px;
+        width: max(44px, 2.75rem); /* #3818: a tap target of at least 44px; #5164: grows with the root text size */
+        height: max(44px, 2.75rem);
         border: none;
         border-radius: var(--radius-round);
         background: transparent;
         color: var(--ink);
-        font-size: 24px;
+        font-size: 1.5rem; /* #5164: scales with the root text size (was 24px) */
         line-height: 1;
       }
       /* The Payouts leaf (#3704): labels above inputs at one width, the date of birth as one row, two short
