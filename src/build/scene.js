@@ -135,7 +135,9 @@ import { confirmDestructive } from '../ui/confirmModal.js';
 import { showNotice } from '../ui/noticeModal.js';
 import { recordVisibleMessage } from '../ui/visibleMessages.js';
 import { sayAtHead, clearSaying } from '../ui/headSaying.js'; // #3889: said beside the flower's head
-import { consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt } from '../stripeStep.js';
+import {
+  consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
+} from '../stripeStep.js';
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
@@ -6454,6 +6456,7 @@ async function renderRedeemHigglesField() {
         ? 'Stripe could not verify your details yet and needs a bit more from you.'
         : 'Stripe flagged an issue with this account — resubmit below.';
     }
+    if (isStripeChecking(redeemStatus)) return STRIPE_CHECKING_TEXT; // #5228: same words as the seller leaf
     if (redeemStatus.connected) return 'Your account was created — verification is pending.';
     return 'Not set up yet. Redeeming higgles for cash needs this first.';
   }
@@ -6469,6 +6472,14 @@ async function renderRedeemHigglesField() {
     syncStripeStepPrompt(statusField, 'builder', redeemStatus);
   }
   refreshStatusNote();
+  // #5228: while Stripe is still checking, ask again a few times (same watch as the seller leaf) and show the answer.
+  if (isStripeChecking(redeemStatus)) {
+    watchStripeCheck({
+      read: async () => { await refreshBuilderStripeAccount(); return fetchBuilderRedeemStatus(); },
+      isStale: () => myToken !== settingsRenderToken,
+      onSettled: (fresh) => { redeemStatus = fresh; refreshStatusNote(); },
+    });
+  }
 
   const fields = [
     ['firstName', 'First name', 'text'],

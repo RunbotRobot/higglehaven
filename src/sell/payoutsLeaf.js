@@ -26,7 +26,9 @@ import { firstBlankFieldMessage, plainPayoutMessage } from '../payoutFormText.js
 import {
   fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout,
 } from '../api.js';
-import { consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt } from '../stripeStep.js';
+import {
+  consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
+} from '../stripeStep.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { formatPriceCents, daysInMonth } from '../main.js';
 import { dateText } from '../dateText.js';
@@ -62,6 +64,7 @@ export function describePayoutStatus(account) {
       ? 'Stripe could not verify your details yet and needs a bit more from you.'
       : 'Stripe flagged an issue with this account — resubmit below.';
   }
+  if (isStripeChecking(account)) return STRIPE_CHECKING_TEXT; // #5228
   if (account.connected) return 'Your account was created — verification is pending.';
   return 'Not set up yet. Real-money sales are held until this is complete.';
 }
@@ -467,7 +470,8 @@ function buildOwed(account) {
   return { block, refresh };
 }
 
-async function renderPayouts(body) {
+// `known`: an account view just read from Stripe (the checking watch below), drawn as it is instead of being read again.
+async function renderPayouts(body, known = null) {
   renderToken += 1;
   const myToken = renderToken;
   const stale = () => myToken !== renderToken || !body.isConnected;
@@ -479,22 +483,26 @@ async function renderPayouts(body) {
   status.setAttribute('aria-live', 'polite');
   accountBlock.append(status);
 
-  let account;
-  try {
-    // #2928: back from Stripe's own onboarding step, re-read Stripe's view.
-    account = await fetchSellerStripeAccount({ refresh: consumeStripeReturnMarker() });
-    // #5228: a stored status that is not yet complete may be older than Stripe's own checks (the
-    // snapshot is written the moment the account is made, and Stripe finishes verifying later), so
-    // read Stripe once more instead of showing a list that may be empty or out of date.
-    if (account.connected && account.status !== 'complete') {
-      try { account = await fetchSellerStripeAccount({ refresh: true }); } catch { /* the stored view is still shown */ }
+  let account = known;
+  if (!account) {
+    try {
+      // #2928: back from Stripe's own onboarding step, re-read Stripe's view.
+      const backFromStripe = consumeStripeReturnMarker();
+      account = await fetchSellerStripeAccount({ refresh: backFromStripe });
+      // #5228: a stored status that is not yet complete may be older than Stripe's own checks (the
+      // snapshot is written the moment the account is made, and Stripe finishes verifying later), so
+      // read Stripe once more instead of showing a list that may be empty or out of date (unless the
+      // read above already asked Stripe).
+      if (!backFromStripe && account.connected && account.status !== 'complete') {
+        try { account = await fetchSellerStripeAccount({ refresh: true }); } catch { /* the stored view is still shown */ }
+      }
+    } catch (err) {
+      if (stale()) return;
+      body.append(accountBlock);
+      status.textContent = err.message || 'Couldn\'t load your payout account status.';
+      status.classList.add('error');
+      return;
     }
-  } catch (err) {
-    if (stale()) return;
-    body.append(accountBlock);
-    status.textContent = err.message || 'Couldn\'t load your payout account status.';
-    status.classList.add('error');
-    return;
   }
   // The leaf was closed, or redrawn, during that wait.
   if (stale()) return;
@@ -524,6 +532,20 @@ async function renderPayouts(body) {
     form.querySelector('input')?.focus({ preventScroll: true });
   });
   body.append(open, form);
+
+  // #5228: while Stripe is still checking, ask again a few times and show the answer when it has one. A form the person
+  // has opened is never redrawn under them: only the status line and the Stripe step change then.
+  if (isStripeChecking(account)) {
+    watchStripeCheck({
+      read: () => fetchSellerStripeAccount({ refresh: true }),
+      isStale: stale,
+      onSettled: (fresh) => {
+        if (form.hidden) { void renderPayouts(body, fresh); return; }
+        status.textContent = describePayoutStatus(fresh);
+        syncStripeStepPrompt(accountBlock, 'seller', fresh);
+      },
+    });
+  }
 
   await owed.refresh();
 }

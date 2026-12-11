@@ -22,6 +22,46 @@ export function consumeStripeReturnMarker() {
   }
 }
 
+// #5228: which payout panel Stripe sent the person back to ('seller' or 'builder'), or null when this load is not a
+// return from Stripe. It only reads the address: the panel that opens consumes the marker when it re-reads Stripe.
+export function stripeReturnRole(search) {
+  try {
+    const params = new URLSearchParams(search ?? window.location.search);
+    if (!params.get('stripe')) return null;
+    return params.get('role') === 'builder' ? 'builder' : 'seller';
+  } catch {
+    return null;
+  }
+}
+
+// #5228: Stripe checks what it was given after a submit or its own step, and that can take a few minutes. While it does,
+// the account is `pending` and nothing is asked of the person.
+export function isStripeChecking(account) {
+  return !!account && !!account.configured && !!account.connected && account.status === 'pending';
+}
+
+export const STRIPE_CHECKING_TEXT = 'Stripe is checking your details. Nothing more is needed from you right now.';
+
+// While Stripe is checking, the open panel asks again a few times, further apart each time (about two minutes in all),
+// and hands the first answer that is no longer "checking" to onSettled. It stops when the panel is gone (isStale) and
+// after the last delay; a failed read is just the next wait. Returns a function that stops it.
+export const STRIPE_CHECK_DELAYS_MS = [4000, 8000, 15000, 30000, 60000];
+export function watchStripeCheck({ read, isStale, onSettled, delays = STRIPE_CHECK_DELAYS_MS, setTimer = setTimeout }) {
+  let stopped = false;
+  let step = 0;
+  const tick = async () => {
+    if (stopped || isStale()) return;
+    let account = null;
+    try { account = await read(); } catch { /* asked again at the next delay */ }
+    if (stopped || isStale()) return;
+    if (account && !isStripeChecking(account)) { onSettled(account); return; }
+    step += 1;
+    if (step < delays.length) setTimer(tick, delays[step]);
+  };
+  if (delays.length > 0) setTimer(tick, delays[0]);
+  return () => { stopped = true; };
+}
+
 // The list shown to the person: only what our own form can fix. Items only
 // Stripe collects are covered by the step below instead of being listed raw.
 export function ownRequirementsDue(account) {

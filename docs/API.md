@@ -2272,7 +2272,11 @@ Worker secret set (e.g. local dev, the automated test suite) — same
 dev-mode-friendly pattern as `RESEND_API_KEY` elsewhere in this API.
 `status` is one of `not_started`, `pending`, `requirements_due` (see
 `requirementsCurrentlyDue`, Stripe's own `requirements.currently_due`
-field names), `action_needed`, or `complete`.
+field names), `action_needed`, or `complete`. While Stripe is only checking what
+it was given (its `disabled_reason` is `requirements.pending_verification` or
+`under_review` and nothing is currently due or past due) the status is `pending`,
+not `action_needed` (#5228): nothing is asked of the person, and the open panel
+asks again a few times over about two minutes and shows the answer.
 
 `POST` body — individual sellers only for now (a `business_type: company`
 flow is a fast-follow):

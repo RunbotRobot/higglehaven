@@ -3225,7 +3225,19 @@ export async function stripeRequestV2(env, method, path, params, idempotencyKey)
 // frontend can show without re-deriving Stripe's own logic.
 // Exported for worker/lib/stripe.js (#2541) -- its own webhook handler
 // needs this same account.updated status mapping.
+// #5228: two of Stripe's disabled reasons mean only that Stripe itself is still checking what it was given
+// (`requirements.pending_verification` right after a submit or its own step, `under_review` for its review). Nothing is
+// asked of the person then, so with nothing currently due the account is `pending`, not `action_needed`: the owner came
+// back from Stripe's step and read "Stripe flagged an issue" while Stripe was only checking.
+function stripeIsOnlyChecking(account) {
+  const reason = account.requirements?.disabled_reason;
+  return (reason === 'requirements.pending_verification' || reason === 'under_review')
+    && (account.requirements?.currently_due || []).length === 0
+    && (account.requirements?.past_due || []).length === 0;
+}
+
 export function deriveStripeOnboardingStatus(account) {
+  if (stripeIsOnlyChecking(account)) return 'pending';
   if (account.requirements?.disabled_reason) return 'action_needed';
   if ((account.requirements?.currently_due || []).length > 0) return 'requirements_due';
   if (account.charges_enabled && account.payouts_enabled) return 'complete';
