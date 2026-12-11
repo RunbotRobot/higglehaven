@@ -1143,7 +1143,9 @@ lándlets are shown here.
    small window opens under it and asks which way. Tap "Create or upload my own model". The
    window is now called "Create or upload a model".
 2. Fill in "Name". Fill in "Price": it starts empty on purpose, so type a number
-   in dollars, or 0 for a free product. A price above 0 is saved either way, but the product only goes
+   in dollars, or 0 for a free product. The line under it says "The product's own price.": for a
+   product that ships, shipping is added from the seller's shipping settings and shoppers see one total.
+   A price above 0 is saved either way, but the product only goes
    on sale once a payout account is complete: when they type one and have not set payouts up, a line
    under the price says "Without payouts set up, this product is saved but not on sale yet. It goes on
    sale by itself once payouts are complete." with an underlined "Set up payouts" link. Typing 0 takes
