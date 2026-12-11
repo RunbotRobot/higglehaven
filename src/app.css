@@ -5132,7 +5132,14 @@
         flex-direction: column;
         align-items: flex-start;
         gap: var(--space-xs);
+        /* #5281: opened, the settings are a block of their own (a tint, a little inset, a step smaller type), so the
+           last of them cannot be read as a sibling of what follows. Form controls keep their size: under 16px an
+           input makes a phone zoom the page on focus. */
+        padding: var(--space-sm);
+        border-radius: var(--radius-md);
+        background: rgb(var(--brand-green-rgb) / 0.12);
       }
+      .seller-more-settings :is(button, div, span, label, p, summary) { font-size: var(--text-xs); }
       .seller-more-settings[hidden] { display: none; }
       .seller-extensibility-panel {
         display: flex;
