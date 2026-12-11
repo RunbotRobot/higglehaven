@@ -1505,6 +1505,17 @@ disputes come first and the soonest due date first, then the rest newest first. 
 with `totalCount` saying when there are more; past that it needs paging. `evidenceError` is shown here and never to the
 seller. A plain GET, no writes.
 
+### `GET /api/auth/admin-products` (#5287)
+
+The Admin Dashboard's Products panel: every product listing (`catalog_templates`), delisted ones included, for an admin or a
+look-only admin (`requireAdminOrViewer`; a username is shown, never anything of a buyer, and no model URL or metadata).
+`{ "products": [{ "templateId", "name", "kind", "priceCents", "sellerLabel", "sellerState": "account|none|no_row|no_account",
+"sellerId", "createdAt", "delistedAt", "hiddenForFlag", "isTestModel", "copiesPlaced", "landletsPlacedOn", "orders" }],
+"totalCount", "limit": 1000 }`. `sellerLabel` is the seller's username, or "No seller" when `seller_id` is null; `sellerState`
+says why when there is no username (`no_row`: the seller row is gone; `no_account`: it has no user). A fixed number of queries
+whatever the count; built for today's size, the response saying when rows were left out (`totalCount` above the rows
+returned) so the page can say the table needs paging. Remove and Give to a seller are separate routes (#5287, later slices).
+
 ### `GET /api/auth/admin-users` (#4060)
 
 The Admin Dashboard's Users table (Accounts tab): every account in one `requireAdmin`-gated read, so the
