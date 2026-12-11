@@ -9,3 +9,16 @@ const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' 
 export function formatCents(cents) {
   return USD.format(cents / 100);
 }
+
+// #5248: a builder's share of one sale is kept finer than a cent (a whole number of units, `unitsPerCent` to the cent), and a
+// notice about one sale shows it as it is: half a cent reads "$0.005". Up to two more decimals than a cent, cut and never rounded
+// up, so nothing reads as more than was earned; a whole number of cents reads exactly as formatCents does. An amount too small to
+// show that way (under a hundredth of a cent) says so. Balances are not shown with this: they are whole cents, rounded down.
+export function formatCentsExact(units, unitsPerCent) {
+  const size = Math.abs(units);
+  const cents = Math.floor(size / unitsPerCent);
+  const hundredths = Math.floor(((size - cents * unitsPerCent) * 100) / unitsPerCent);
+  if (cents === 0 && hundredths === 0 && size > 0) return 'less than $0.0001';
+  const extra = hundredths === 0 ? '' : String(hundredths).padStart(2, '0').replace(/0$/, '');
+  return `${units < 0 ? '-' : ''}${formatCents(cents)}${extra}`;
+}
