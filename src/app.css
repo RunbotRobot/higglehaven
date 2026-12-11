@@ -1133,6 +1133,9 @@
          panel opened from the flower (Friends, z-index 22) reaches across the ring's corner, so while the flower is open
          it stands above those panels and a person can still reach every petal (the modals that ask a question stay above). */
       body:has(#account-menu-panel.expanded) #topbar-left { z-index: 24; }
+      /* #5253: the whole ring reaches lower than the half ring did, into the claim sheet (z-index 30), whose top is 76px down; the half ring
+         had stayed above that line. A person at the claim step still has to reach Shop, Build and Sell, so the open flower stands above it. */
+      body:has(#account-menu-panel.expanded):has(#claim-modal.visible) #topbar-left { z-index: 31; }
       #topbar-left {
         --bloom-reach: calc(var(--bud-size) / 2 + (var(--petal-scale, 1) - 1) * 130px + 96px * var(--petal-scale, 1));
         /* #5253: the petals go all the way round, so the head's centre has to stand a petal's reach, half its thickness and a margin
