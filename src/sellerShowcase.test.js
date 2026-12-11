@@ -42,10 +42,38 @@ describe('computeSellerShowcasePages', () => {
     expect(computeSellerShowcasePages([x, y, z]).map((p) => p.map((t) => t.templateId))).toEqual([['x'], ['y', 'z']]);
   });
 
-  it('never produces an empty page, even for a single template already over the cap on its own', () => {
+  it('never produces an empty page or drops a template, even one larger than a whole page on its own', () => {
     const huge = template('huge', { modelSizeBytes: SELLER_SHOWCASE_PAGE_BYTES_CAP * 2 });
-    const small = template('small', { modelSizeBytes: 100 });
-    expect(computeSellerShowcasePages([huge, small])).toEqual([[huge], [small]]);
+    expect(computeSellerShowcasePages([huge])).toEqual([[huge]]);
+    expect(computeSellerShowcasePages([huge, huge, huge]).flat()).toHaveLength(3);
+  });
+
+  it('weighs a product larger than a page at half a page, so four products with one 13 MB model are one page (#5121)', () => {
+    // The live case: a 13.4 MB model beside small ones (most with no stored size, counted as 1 MB each).
+    const big = template('big', { modelSizeBytes: 13375804 });
+    const small = [template('s1'), template('s2'), template('s3', { modelSizeBytes: 2159140 })];
+    expect(computeSellerShowcasePages([big, ...small]).map((p) => p.map((t) => t.templateId))).toEqual([['big', 's1', 's2', 's3']]);
+    // Companions stop at the other half of the budget, and two products each larger than a page never share one.
+    const bigger = template('bigger', { modelSizeBytes: 18 * 1024 * 1024 });
+    const pages = computeSellerShowcasePages([big, bigger, template('s4'), template('s5')]);
+    expect(pages.map((p) => p.map((t) => t.templateId))).toEqual([['big'], ['bigger', 's4', 's5']]);
+    const crowded = computeSellerShowcasePages([big, ...Array.from({ length: 8 }, (_, i) => template(`c${i}`))]);
+    expect(crowded[0].map((t) => t.templateId)).toEqual(['big', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5']);
+    expect(crowded.flat()).toHaveLength(9);
+  });
+
+  it('keeps two products larger than a page apart even when the last-page fix-up would join them', () => {
+    const h1 = template('h1', { modelSizeBytes: 13 * 1024 * 1024 });
+    const h2 = template('h2', { modelSizeBytes: 14 * 1024 * 1024 });
+    const pages = computeSellerShowcasePages([h1, template('a'), h2]);
+    expect(pages.every((page) => page.filter((t) => t.modelSizeBytes > SELLER_SHOWCASE_PAGE_BYTES_CAP).length <= 1)).toBe(true);
+    expect(pages.flat()).toHaveLength(3);
+  });
+
+  it('does not change the weight of a product at or under a page (an ordinary page is no heavier)', () => {
+    const edge = template('edge', { modelSizeBytes: SELLER_SHOWCASE_PAGE_BYTES_CAP });
+    const next = template('next', { modelSizeBytes: 100 });
+    expect(computeSellerShowcasePages([edge, next])).toEqual([[edge], [next]]);
   });
 
   it('treats a null modelSizeBytes (a pre-#540 template) as the flat estimate, not zero', () => {

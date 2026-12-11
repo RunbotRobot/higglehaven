@@ -27,30 +27,46 @@ export const SELLER_SHOWCASE_CELL_MARGIN_M = 3;
 // Greedy bin-packing by cumulative model size, in whatever order
 // `templates` already arrives in (myProducts()'s own order, so this
 // respects #542's shared sort/filter rather than re-sorting on its own) —
-// never an empty page, so even a single template whose own size already
-// exceeds the cap still gets a page to itself rather than being dropped.
+// never an empty page, so a template is never dropped (one larger than a page is weighed at half a page, see weightOf).
+// #5121 (owner: "I only have four products" and the showroom was already two scenes): a single model larger than a whole page (the live
+// data has a 13.4 MB one beside small ones) filled a page by itself and sent every product after it to the next page, so four products
+// read as a showroom that could not hold four. Such a product is weighed at half a page: it still loads in full, as it did alone, and its page
+// has room left for a few light companions (at most one such product per page, so a page carries one model larger than a page plus up to half a
+// page of others). A product at or under a page's size weighs what it weighs, so no ordinary page gets heavier.
+const isOverPage = (template) => (template.modelSizeBytes ?? SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES) > SELLER_SHOWCASE_PAGE_BYTES_CAP;
+const weightOf = (template) => {
+  const bytes = template.modelSizeBytes ?? SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES;
+  return bytes > SELLER_SHOWCASE_PAGE_BYTES_CAP ? SELLER_SHOWCASE_PAGE_BYTES_CAP / 2 : bytes;
+};
+
 export function computeSellerShowcasePages(templates) {
   const pages = [];
   let current = [];
   let currentBytes = 0;
+  let currentHasHuge = false;
   for (const template of templates) {
-    const bytes = template.modelSizeBytes ?? SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES;
-    if (current.length > 0 && currentBytes + bytes > SELLER_SHOWCASE_PAGE_BYTES_CAP) {
+    const bytes = weightOf(template);
+    const huge = isOverPage(template);
+    // At most one such product per page, so a page never carries two models each larger than a whole page.
+    if (current.length > 0 && (currentBytes + bytes > SELLER_SHOWCASE_PAGE_BYTES_CAP || (huge && currentHasHuge))) {
       pages.push(current);
       current = [];
       currentBytes = 0;
+      currentHasHuge = false;
     }
     current.push(template);
     currentBytes += bytes;
+    if (huge) currentHasHuge = true;
   }
   if (current.length > 0) pages.push(current);
   // #5121: a page break is never a surprise. When the greedy fill leaves one product alone on the last
   // page, move the one before it across if the two still fit the budget together, so a seller with
   // four products does not see a page holding a single one. Repeats only while it helps.
-  const bytesOf = (t) => t.modelSizeBytes ?? SELLER_SHOWCASE_UNKNOWN_MODEL_SIZE_BYTES;
+  const bytesOf = weightOf;
   const last = pages[pages.length - 1];
   const before = pages[pages.length - 2];
   if (last && last.length === 1 && before && before.length >= 2
+    && !(isOverPage(before[before.length - 1]) && isOverPage(last[0])) // never two products larger than a page together
     && bytesOf(before[before.length - 1]) + bytesOf(last[0]) <= SELLER_SHOWCASE_PAGE_BYTES_CAP) {
     last.unshift(before.pop());
   }
