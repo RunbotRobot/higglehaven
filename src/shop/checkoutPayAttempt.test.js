@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createCheckoutPayState, runPayAttempt, describePayFailure, PAY_STAGES, CHARGED_RETRY_MESSAGE, CONNECTION_LOST_MESSAGE, REFUSED_FALLBACK_MESSAGE,
   canLeaveAfterCharge, FINALIZE_FAILURES_BEFORE_CLOSE, CHARGED_CLOSED_MESSAGE,
-  isAlreadySucceededConfirmError,
+  isAlreadySucceededConfirmError, CARD_DETAILS_FALLBACK_MESSAGE,
 } from './checkoutPayAttempt.js';
 
 describe('runPayAttempt (#3116)', () => {
@@ -197,5 +197,34 @@ describe('after the card is charged (#4457)', () => {
     const declined = createCheckoutPayState();
     declined.finalizeFailures = 9;
     expect(canLeaveAfterCharge(declined)).toBe(false);
+  });
+});
+
+// #5247: an empty or half-filled card field is a field to fill, never "your payment didn't go through".
+describe('an incomplete card field says which part (#5247)', () => {
+  async function describeFor(error) {
+    const state = createCheckoutPayState();
+    const failure = await runPayAttempt(state, { confirm: async () => ({ error }), finalize: async () => ({}) }).catch((e) => e);
+    return describePayFailure(state, failure);
+  }
+
+  it.each([
+    ['incomplete_number', 'Enter your card number.'],
+    ['incomplete_expiry', 'Enter the expiry date.'],
+    ['incomplete_cvc', 'Enter the security code.'],
+    ['incomplete_zip', 'Enter your ZIP code.'],
+  ])('%s names the missing part', async (code, sentence) => {
+    expect(await describeFor({ type: 'validation_error', code, message: 'raw provider words' })).toBe(sentence);
+  });
+
+  it('a validation error with a code we have no sentence for still asks for the details, never a refusal', async () => {
+    const said = await describeFor({ type: 'validation_error', code: 'some_new_code', message: 'raw provider words' });
+    expect(said).toBe(CARD_DETAILS_FALLBACK_MESSAGE);
+    expect(said).not.toMatch(/didn't go through|not charged/i);
+  });
+
+  it('a real refusal (a decline) is unchanged', async () => {
+    expect(await describeFor({ type: 'card_error', code: 'card_declined' })).toMatch(/declined.*not charged/i);
+    expect(await describeFor({ type: 'card_error', code: 'some_unknown' })).toBe(REFUSED_FALLBACK_MESSAGE);
   });
 });
