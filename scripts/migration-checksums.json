@@ -253,5 +253,6 @@
   "0268_seller_accepts_tab.sql": "2b8d9679d092e2de68ec7acd7d7782bfe5563ab9a608495ab5db7b378913b20f",
   "0269_purchase_order_code.sql": "72eb0c6414d6150b1939a37d7e166f35bc927e5e1fef67731fb13aca81305d25",
   "0270_tab_cards.sql": "735e7c98c0fcbaea83a82bbdf1278393d865fbad19794172989f659cc9b40674",
-  "0271_builder_share_units.sql": "83d93c0a344b0c485e0557128f71bc773c3e88a9c3c2eb7fd12060e03b878a3e"
+  "0271_builder_share_units.sql": "83d93c0a344b0c485e0557128f71bc773c3e88a9c3c2eb7fd12060e03b878a3e",
+  "0272_sales_tax_amounts.sql": "7f4cf8d098cdd5b5976d6bdda933d01fb427dbd18a8e072a84b5802932a46167"
 }

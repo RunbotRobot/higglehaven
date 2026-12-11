@@ -178,6 +178,9 @@
       "shipping_additional_cents": "INTEGER|0||0",
       "shipping_cents": "INTEGER|1|0|0",
       "shipping_first_cents": "INTEGER|0||0",
+      "tax_cents": "INTEGER|1|0|0",
+      "tax_location_code": "INTEGER|0||0",
+      "tax_rate_bps": "INTEGER|0||0",
       "template_id": "TEXT|1||0",
       "total_cents": "INTEGER|1||0",
       "unit_price_cents": "INTEGER|1||0"
@@ -764,6 +767,9 @@
       "shipping_cents": "INTEGER|1|0|0",
       "stripe_payout_id": "TEXT|0||0",
       "stripe_transfer_id": "TEXT|0||0",
+      "tax_cents": "INTEGER|1|0|0",
+      "tax_location_code": "INTEGER|0||0",
+      "tax_rate_bps": "INTEGER|0||0",
       "template_id": "TEXT|1||0",
       "total_cents": "INTEGER|1||0",
       "tracking_number": "TEXT|0||0",
@@ -1762,6 +1768,10 @@
       "tbl": "wa_sales_tax_rate_answers",
       "sql": "CREATE INDEX idx_wa_sales_tax_rate_answers_zip ON wa_sales_tax_rate_answers (quarter, zip5)"
     },
+    "trigger:basket_order_lines_tax_fixed": {
+      "tbl": "basket_order_lines",
+      "sql": "CREATE TRIGGER basket_order_lines_tax_fixed BEFORE UPDATE OF tax_cents, tax_rate_bps, tax_location_code ON basket_order_lines FOR EACH ROW WHEN NEW.tax_cents IS NOT OLD.tax_cents OR NEW.tax_rate_bps IS NOT OLD.tax_rate_bps OR NEW.tax_location_code IS NOT OLD.tax_location_code BEGIN SELECT RAISE(ABORT, 'sales tax is fixed when the order is made'); END"
+    },
     "trigger:ncmec_evidence_no_update": {
       "tbl": "ncmec_evidence",
       "sql": "CREATE TRIGGER ncmec_evidence_no_update BEFORE UPDATE ON ncmec_evidence BEGIN SELECT RAISE(ABORT, 'ncmec_evidence rows are immutable'); END"
@@ -1781,6 +1791,10 @@
     "trigger:protect_landlet_candidate_ring_member_geometry": {
       "tbl": "landlet_candidates",
       "sql": "CREATE TRIGGER protect_landlet_candidate_ring_member_geometry BEFORE UPDATE OF area_m2, center_x_m, center_y_m, landlet_class, landlet_type, biome, elevation_m, polygon_json, ring_id ON landlet_candidates WHEN OLD.ring_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'generated ring candidates are immutable'); END"
+    },
+    "trigger:purchases_tax_fixed": {
+      "tbl": "purchases",
+      "sql": "CREATE TRIGGER purchases_tax_fixed BEFORE UPDATE OF tax_cents, tax_rate_bps, tax_location_code ON purchases FOR EACH ROW WHEN NEW.tax_cents IS NOT OLD.tax_cents OR NEW.tax_rate_bps IS NOT OLD.tax_rate_bps OR NEW.tax_location_code IS NOT OLD.tax_location_code BEGIN SELECT RAISE(ABORT, 'sales tax is fixed when the order is made'); END"
     },
     "trigger:reject_mismatched_adjacent_landlet_candidate_ring": {
       "tbl": "landlet_candidate_rings",
