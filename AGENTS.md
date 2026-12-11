@@ -929,6 +929,19 @@ most likely to come up again.
   tried first and measured with stills, and flat images are a design
   question that goes back to the owner with numbers. This is the same line
   as "The system may group things for its own efficiency, invisibly".
+  **The change itself is blended over time (2026-12-11, #5251).** After the
+  stored versions were regenerated the owner looked at their brick wall: "The
+  two model versions of the bricks are beautifully matched. But if you're
+  looking real hard, you can see the switch happen instantaneously. No amount
+  of matching will fix that. Let's create a period of time in which both
+  models are rendered simultaneously, with opacities gradually trading
+  places." So when a product or a set crosses a version boundary, both
+  versions are drawn for a short time and trade places, in both directions,
+  with a margin so it does not flip back and forth. How the fade is drawn is
+  the fleet's choice (a dithered fade keeps coverage whole; two
+  half-transparent copies let the background through at the midpoint); the
+  test is the owner's: neither a pop nor a thin moment can be seen, checked as
+  stretched stills, with the doubled drawing cost reported and capped.
 
 - **The owner reads email, not the session log; tell them only what
   they need to know.** (2026-11-10.) "I'd like to stop reading your
@@ -1865,6 +1878,13 @@ most likely to come up again.
   bar. The principle: when a shape is borrowed from the world (a flower), it
   is drawn whole and every part of it does something; a part that is only
   decoration is given a job or the design is changed until none is left over.
+  **All the way round (2026-12-11, #5253).** With the head in the corner the
+  five petals fanned only half a circle. The owner: "I'd like the menu's
+  petals to go all the eay around the flower, which means we need to move the
+  flower down and right." So the open flower's petals are spaced round the
+  full circle with every word whole. higglehaven1's default, told to the
+  owner: the closed bud stays in the corner and the head slides down and right
+  as it blooms, so nothing more stands on the world at rest.
 
 - **Words a person reads are the ones most people already use.**
   (2026-12-02, #5022.) "Why are we calling the checkout a basket? Isn't the
@@ -2139,6 +2159,66 @@ most likely to come up again.
   see whether stating the state plainly prevents it. Selling first and holding the seller's
   money until payouts exist (as some apps do) was not chosen: it is a new way for money to
   move and would be the owner's decision.
+  **Chosen by the owner on 2026-12-11 (#5272):** "I would actually prefer to let sellers sell
+  before they have set up payouts. When they want their money, they will be incentivized to
+  set them up! This seems like the lowest-friction solution to get sellers selling, and it
+  gives them the freedom to do setup when they want, which follows our business's
+  principles." So a seller will be able to sell before payouts exist, higglehaven holds their
+  share, and they receive it when they finish payout set-up. It is a new way for money to
+  move: designed on the issue first (how long Stripe allows a hold, unclaimed money, disputes,
+  a cap on what is held for one seller, the safe-payout figure), built behind a switch that
+  is off, and switched on by the owner's yes. Until then the "not on sale yet" rule above is
+  what is live. The principle: freedom to do set-up when a person wants it outranks a tidy
+  rule, and the platform takes on a bounded, stated risk to give it.
+
+- **The world has no addresses and no search; a place is found by walking, by what can
+  be seen from far off, and by landmarks.** (2026-12-11, #4795.) Offered a shareable address
+  for a lándlet (higglehaven1's recommendation), the owner: "I'm actually averse to giving
+  lándlets addresses. I like the idea that people would describe where it is by landmarks.
+  'It's just south of that big tree made out of staplers.'" And on a search by name: "I'd
+  really prefer no searches either. I want the feel to be a world that you just walk through
+  and discover." So nothing opens a lándlet from a link, and there is no list or search of
+  lándlets, people or products out in the world. What exists stays (walking and flying, the
+  far view, Nearby for what is in range, friends, Go to last location), and the far view
+  showing what each builder built matters more because of it. Not touched: the catalog a
+  builder searches in Build when choosing what to place. The principle: discovery is the
+  product ("Nothing explains itself unasked"); do not propose an address, a deep link to a
+  place or a directory again. A recommendation is only that.
+
+- **What a seller says about a product is the seller's to shape; the platform keeps no
+  list of fields.** (2026-12-11, #5258.) "We need to give sellers a description field for
+  their products." Then, on a 500-character limit: "Some products will need complicated
+  specs conveyed." And on who defines spec fields: "It feels real clean to just make all
+  spec fields be custom-defined per-product by the seller." So a product has an optional
+  plain-text description (2,000 characters) and up to twenty spec rows whose labels and
+  values the seller types; no presets, suggestions or per-category templates. The card shows
+  two lines over the world and the rest behind More. Comparing or filtering by a shared
+  field is given up on purpose.
+
+- **A seller can always remove their own product; the builder side absorbs it.**
+  (2026-12-11, #5265.) A delete was refused because the product was "still placed on a
+  lándlet (remove every placed instance of it first)". The owner: "The seller doesn't have
+  the access to remove the placed instances of other builders. The seller should be able to
+  delete their own product, and we have already built handling for this on the builder
+  side." So the delete goes through as a delist: placed copies become named removed items
+  for their builders (the ghost mechanism), each builder is told once, orders are untouched,
+  and the confirmation says how many lándlets first. A person is never asked to do something
+  only other people can do.
+
+- **A state of the world is not painted on the ground.** (2026-12-11, #5262.) A lándlet
+  still being generated was drawn flat brown. The owner: "Generating lándlets ... should have
+  the same standard flooring as other lándlets in the region." It says what it is in a plain
+  line when a person asks ("This lándlet opens when the world grows."). (Those lándlets are
+  not stuck: one joins the greenbelt only when it lies wholly inside the world radius, which
+  grows with users.)
+
+- **A provider's words never reach a person, and our own shortfall is said as ours.**
+  (2026-12-11, #5269, #5257, #5267.) Generating a model answered "Insufficient balance",
+  which was the provider's account running out, not the seller's credits; an unbundle
+  answered "Group not found". The owner: "The error should be more clear." A refusal that
+  comes from a provider or from our own internals is mapped to our sentence, says whose
+  problem it is, spends none of the person's credits, and shows on the owner's admin
+  dashboard so it is not first met by a customer.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2433,19 +2513,18 @@ sixty of fifteen sessions checking in hourly. This week starts at that speed and
 from the owner's daily reading, upward as readily as downward. Until higglehaven1 replaces
 this paragraph:
 
-- **Eight sessions check in every three hours, two every six hours, five once a day** (since
-  2026-12-10 08:27Z; higglehaven1 sets the timers from the owner's daily usage reading, a
-  session never changes its own). Readings so far: 21% after 27 hours (over an even pace, so the
-  fleet was slowed), 29% after 50 hours, 33% after 59 hours (now a little under an even 35%, so
-  it was sped up again). A check-in costs about an eighth of a point; higglehaven1, the
-  assistant and the owner's chats together use about 0.15 of a point an hour on a quiet day and
-  twice that on a day the owner is in chat. Three-hourly: higglehaven2, 3, 5, 7, 8, 9, 11 and
-  12, on the owner's reports first. Six-hourly: higglehaven6 and 14. Resting: higglehaven4, 10,
-  13, 15 and 16. A resting session still does one piece of work at its daily check-in; if it
-  holds a card it will not finish that day, it releases the card (status `queued`, session
-  empty, a "Next:" line) so a working session can take it. Running out before the reset stops
-  the assistants in the world, so over is the worse error. If the next reading is over, sessions
-  slow again; if it is under, more come back.
+- **Eight sessions check in every two hours, two every three hours, five once a day** (since
+  2026-12-11 17:31Z; higglehaven1 sets the timers from the owner's usage reading, a session
+  never changes its own). Readings: 21% after 27 hours (over, slowed), 29% after 50, 33% after
+  59 (sped up to three-hourly), 48% after 92.5 hours against an even 55%, with Fable at 36%:
+  under pace, so sped up again. About 117 check-ins a day should reach about 93% by the reset.
+  Two-hourly: higglehaven2, 3, 5, 7, 8, 9, 11 and 12. Three-hourly: higglehaven6 and 14.
+  Resting: higglehaven4, 10, 13, 15 and 16. A resting session still does one piece of work at
+  its daily check-in; if it holds a card it will not finish that day, it releases the card
+  (status `queued`, session empty, a "Next:" line) so a working session can take it. Running
+  out before the reset stops the assistants in the world, so over is the worse error. If the
+  next reading is over an even pace, the eight go back to three-hourly; if it is still well
+  under, resting sessions come back.
 - **A second read is asked for with a card, and comes first.** When a money, sign-in or identity
   change needs its second read, the author (or higglehaven1) adds one `kind: "feedback"` card
   titled "Second read wanted on PR #N" naming what to check; any session but the author takes
@@ -2474,32 +2553,31 @@ this paragraph:
   weekend that the decisions already covered (#4866, #4891). Since 2026-12-08 the owner's
   list takes no "try this" tasks at all ("The owner's attention is rationed"): a variant
   goes to them only when the choice is one they would notice and mind; otherwise pick.
-- **In hand.** Payments (#5126: one price with a bank discount, the 3% in three shares;
-  the research leaf comes first, and anything it forces goes to the owner). Sales tax
-  (#1402, leaves #5109 to #5117 behind a switch that is off; the rate comes from the
-  state's own lookup service, asked once per sale and kept on the order, #5109, free).
-  Payouts to the company bank (#5098: the panel is #5106, read and waiting to merge; the
-  automatic schedule stays off). The cart is built, was walked again on 2026-12-07 and
-  waits only on the owner's words in chat (#4666, #4737: nobody else merges it). A purchase
-  under 50 cents (#5135: the plain sentence first, then the tab's design, written on the
-  issue before any code). A business can be the seller (#5185: built, live, tested against
-  Stripe's test system; it waits only on the owner's first try as the company). The owner's
-  reports of 2026-12-08:
-  sellers add products any time (#5160, revised that evening), the form controls (#5164: a
-  real country picker, date of birth, the SSN field), forms under a phone keyboard (#5183),
-  the order code on bank statements (#5187). The adult gate is enforced by the server and
-  walked by hand (#5150, #5161, #5177); its polish is #5180. "Product" never "item" (#5119). Owner reports still open: #5121
-  (the showroom cap needs its measurement), #5018, #5019.
-  Free, with real work: compressing stored models after the measurement (#4813), a second
-  reader for the "this was not me" link (#4866, auth), and every walk whose card says
-  "Next:".
-- **Fable.** higglehaven1 runs on Fable and the coding sessions on Sonnet. The owner has a
-  Fable reset to use and wants some sessions on Fable while they do their normal work.
-  Fable has its own allowance inside the overall one, and higglehaven1 alone used about
-  three quarters of it last week, so one coding session moves first (the owner switches
-  the model in that session's own chat; no session changes its own or another's), and a
-  second only when two days of readings show room. A session on Fable takes the problems
-  that have resisted several tries, and money code; it does not check in more often.
+- **In hand, in this order.** (1) Payments (#5126; leaves #5139 to #5143): the owner's first
+  real sale on 2026-12-11 cost the platform 31 cents of Stripe's fee on a 50-cent sale, so
+  every card sale loses money until this is built and switched on. (2) Sales tax (#1402;
+  #5111 to #5117 and #5110): the owner asked to turn it on and it is not built; the report
+  also shows sales by destination state. (3) What the owner met as a seller and buyer that
+  day: flagged payout accounts (#5228), the checkout sheet (#5247), exact builder shares
+  (#5248), avatars and animations in the cart (#5256), deleting a placed product (#5265),
+  unbundling (#5267), a tap on a control while moving (#5260), model generation (#5269: the
+  four frames are sent as front, left, back, right with no check), the price field's note
+  (#5264), product descriptions and specs (#5258), the Didit balance (#5257). (4) The look:
+  the version cross-fade (#5251), petals all the way round (#5253), a generating lándlet's
+  ground (#5262). (5) Sell before payouts (#5272): design on the issue first. The cart has
+  been ON since 2026-12-11 (#5249, the owner's words in chat; revert it to switch off); its
+  remaining live walk is #4666. A business can be the seller and Stripe accepted the company
+  (#5185, closed). The legal pages are edited and wait on the owner's words (#4983). Payouts
+  to the company bank (#5098) stay held until there is a balance. A purchase under 50 cents:
+  the tab (#5135). Owner reports still open: #5121, #5018, #5019 (regenerated 2026-12-11;
+  stills wanted).
+- **Fable.** higglehaven1 runs on Fable; the owner switched higglehaven3 to Fable on
+  2026-12-11 for money code (the exact shares, then the payments leaves), because Fable was
+  at 36% with the week more than half gone. higglehaven9 has the sales tax leaves. No session
+  changes its own or another's model. If a reading shows Fable past about 85% before Sunday
+  evening, higglehaven1 slows higglehaven3's timer. A session on Fable takes the problems that
+  have resisted several tries, and money code; it does not check in more often than its
+  timer says.
 - **Real work only.** Something a shopper, builder, seller or the owner would notice, or
   that removes a real risk: a gap against docs/SPEC.md, a bug, a slow or janky path with
   a measurement, a refusal that does not say why, a missing test for something that has
