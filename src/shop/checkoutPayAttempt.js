@@ -93,6 +93,21 @@ const CARD_PROBLEM_COPY = Object.freeze({
   authentication_required: "Your bank asked for extra verification and it wasn't completed. You were not charged. Try again or use another card.",
   card_not_supported: "That card can't be used for this purchase. You were not charged. Try another card.",
 });
+// #5247: Stripe.js answers an empty or half-filled card field at once, before any card is touched, with a validation error
+// (`incomplete_number`, `incomplete_expiry`, `incomplete_cvc`, `incomplete_zip`, or an `invalid_*` code for a wrong value). Nothing was
+// refused: a part of the field was not filled, so the buyer is told which part, never "your payment didn't go through".
+const CARD_FIELD_COPY = Object.freeze({
+  incomplete_number: 'Enter your card number.',
+  incomplete_expiry: 'Enter the expiry date.',
+  incomplete_cvc: 'Enter the security code.',
+  incomplete_zip: 'Enter your ZIP code.',
+  invalid_number: "That card number isn't right. Check it and try again.",
+  invalid_expiry_year_past: 'That card has expired. Try another card.',
+  invalid_cvc: "That security code isn't right. Check it and try again.",
+  invalid_zip: "That ZIP code isn't right. Check it and try again.",
+});
+// A validation error whose code we have no sentence for is still a field to fix, not a refusal.
+export const CARD_DETAILS_FALLBACK_MESSAGE = 'Check your card details and try again.';
 // #4460: Stripe refused for a reason we have no sentence for. It is never echoed (it is the provider's wording,
 // and often not for a buyer to read); what the buyer needs is that nothing was charged and what to do.
 export const REFUSED_FALLBACK_MESSAGE = "Your payment didn't go through. You were not charged. Try again or use another card.";
@@ -111,6 +126,8 @@ export function describePayFailure(state, error) {
   if (error?.stripeType === 'api_connection_error') return CONNECTION_LOST_MESSAGE;
   const copy = error?.stripeCode && Object.hasOwn(CARD_PROBLEM_COPY, error.stripeCode) && CARD_PROBLEM_COPY[error.stripeCode];
   if (copy) return copy;
+  if (error?.stripeCode && Object.hasOwn(CARD_FIELD_COPY, error.stripeCode)) return CARD_FIELD_COPY[error.stripeCode];
+  if (error?.stripeType === 'validation_error') return CARD_DETAILS_FALLBACK_MESSAGE;
   // An answer from Stripe that is a refusal: say not charged. Anything else (a thrown error with no answer from
   // Stripe) might have happened after the card was touched, so it is not claimed to be a refusal.
   if (error?.stripeRefused) return REFUSED_FALLBACK_MESSAGE;
