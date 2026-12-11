@@ -66,8 +66,16 @@ await page.waitForTimeout(300);
 const afterClick = await points();
 check(same(afterClick.a, set.a) && same(afterClick.b, set.b), `a click after two fingers leaves the measurement alone (${JSON.stringify(afterClick)})`);
 
-// 4. A plain one-pointer tap on the ground still starts a fresh measurement.
-await page.mouse.click(190, 700);
+// 4. A plain one-pointer tap on the ground still starts a fresh measurement. The spot is chosen away from both markers on
+// screen (their grab areas are wide, and where the view ended up differs a little from run to run): a tap ON a marker
+// grabs it, which is the other thing a tap can mean.
+await page.waitForTimeout(800);
+const screenA = await markerAt('A');
+const screenB = await markerAt('B');
+const far = (candidate) => [screenA, screenB].every((m) => !m || Math.hypot(m.x - candidate[0], m.y - candidate[1]) > 140);
+const tapSpot = [[190, 760], [100, 740], [300, 740], [190, 690], [60, 700], [330, 700]].find(far);
+check(tapSpot !== undefined, 'a spot clear of both markers exists to tap');
+await page.mouse.click(...(tapSpot || [190, 760]));
 await page.waitForTimeout(400);
 const afterTap = await points();
 check(afterTap.a && !afterTap.b && !same(afterTap.a, set.a), `a single tap still starts a fresh measurement (${JSON.stringify(afterTap)})`);
