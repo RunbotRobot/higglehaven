@@ -162,6 +162,7 @@
     "basket_order_lines": {
       "basket_order_id": "TEXT|1||1",
       "builder_share_cents": "INTEGER|1||0",
+      "builder_share_units": "INTEGER|0||0",
       "buyer_label": "TEXT|0||0",
       "commission_cents": "INTEGER|1||0",
       "instance_id": "TEXT|1||0",
@@ -216,6 +217,7 @@
       "equipped_animation_template_id": "TEXT|0||0",
       "equipped_avatar_template_id": "TEXT|0||0",
       "higgles_balance_cents": "INTEGER|1|0|0",
+      "higgles_fraction_units": "INTEGER|1|0|0",
       "inactivity_warning_sent_at": "TEXT|0||0",
       "label": "TEXT|1||0",
       "land_cap_m2": "INTEGER|1|1000|0",
@@ -438,6 +440,7 @@
     },
     "higgles_earnings_events": {
       "amount_cents": "INTEGER|1||0",
+      "amount_units": "INTEGER|1|0|0",
       "builder_id": "TEXT|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "event_id": "TEXT|0||1",
@@ -724,8 +727,10 @@
     "purchases": {
       "basket_line_no": "INTEGER|0||0",
       "basket_order_id": "TEXT|0||0",
+      "builder_fraction_taken_units": "INTEGER|1|0|0",
       "builder_id": "TEXT|0||0",
       "builder_share_cents": "INTEGER|1||0",
+      "builder_share_units": "INTEGER|0||0",
       "buyer_builder_id": "TEXT|0||0",
       "buyer_label": "TEXT|0||0",
       "buyer_user_id": "TEXT|0||0",
