@@ -3608,10 +3608,12 @@
         align-items: center;
         gap: var(--space-sm);
       }
+      .length-inches-input[hidden], .length-inches-unit[hidden] { display: none; } /* #5276: an author display rule would beat the attribute */
       .upload-dimension-field span:first-child {
         flex: 1;
       }
-      .upload-dimension-input {
+      .upload-dimension-input,
+      .upload-dimension-field .length-inches-input {
         width: 6.5em;
         min-height: 44px;
         box-sizing: border-box;
@@ -5192,7 +5194,8 @@
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
         color: var(--pill-text);
       }
-      .seller-size-input {
+      .seller-size-input,
+      .seller-size-row .length-inches-input {
         padding: var(--space-xs) var(--space-sm);
         border-radius: var(--radius-md);
         border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));

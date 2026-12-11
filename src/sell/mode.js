@@ -60,7 +60,8 @@ import {
 } from '../world/models.js';
 import { ensureSellerIdentity } from '../account/identity.js';
 import { refreshNotificationsBadge } from '../account/menu.js';
-import { formatLength, fromDisplayLength, toDisplayLength, unitSuffix } from '../settings.js';
+import { formatLength, formatSize, fromDisplayLength, toDisplayLength, unitSuffix } from '../settings.js';
+import { attachLengthField } from '../ui/lengthField.js';
 import { rescaleModelFile } from '../modelOptimizer.js';
 import {
   createCatalogListing, createCatalogTemplate, deleteCatalogTemplate, deleteProductReview,
@@ -770,7 +771,7 @@ function renderSellerList() {
     dims.className = 'seller-row-dims';
     const refreshDimsText = () => {
       const { width, depth, height } = template.dimensions;
-      dims.textContent = `${formatLength(width)} × ${formatLength(depth)} × ${formatLength(height)}`;
+      dims.textContent = `${formatSize(width)} × ${formatSize(depth)} × ${formatSize(height)}`;
     };
     refreshDimsText();
     details.appendChild(dims);
@@ -1189,6 +1190,7 @@ function renderSellerList() {
     details.appendChild(sizePanel);
 
     const sizeInputs = {};
+    const sizeFields = {};
     for (const axis of AXIS_LIST) {
       const axisRow = document.createElement('label');
       axisRow.className = 'seller-size-row';
@@ -1203,11 +1205,14 @@ function renderSellerList() {
       axisRow.appendChild(input);
       sizePanel.appendChild(axisRow);
       sizeInputs[axis] = input;
+      // #5276: feet units give two fields, feet and inches.
+      sizeFields[axis] = attachLengthField({ input, label: text.textContent, onInput: () => onSizeEdited(axis) });
     }
 
     function fillSizeInputs() {
       for (const axis of AXIS_LIST) {
-        sizeInputs[axis].value = toDisplayLength(template.dimensions[AXIS_DIMENSION_KEY[axis]]).toFixed(2);
+        sizeFields[axis].refresh();
+        sizeFields[axis].setMeters(template.dimensions[AXIS_DIMENSION_KEY[axis]]);
       }
     }
     fillSizeInputs();
@@ -1216,19 +1221,17 @@ function renderSellerList() {
     // template's own current dimensions (not whatever's mid-edit in the
     // other fields), so repeated edits can't compound rounding error —
     // same approach as the upload wizard's proportional linking.
-    for (const axis of AXIS_LIST) {
-      sizeInputs[axis].addEventListener('input', () => {
-        const key = AXIS_DIMENSION_KEY[axis];
-        const editedMeters = fromDisplayLength(Number(sizeInputs[axis].value));
-        if (!Number.isFinite(editedMeters) || editedMeters <= 0) return;
-        const scaleFactor = editedMeters / template.dimensions[key];
-        if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return;
-        for (const otherAxis of AXIS_LIST) {
-          if (otherAxis === axis) continue;
-          const otherKey = AXIS_DIMENSION_KEY[otherAxis];
-          sizeInputs[otherAxis].value = toDisplayLength(template.dimensions[otherKey] * scaleFactor).toFixed(2);
-        }
-      });
+    function onSizeEdited(axis) {
+      const key = AXIS_DIMENSION_KEY[axis];
+      const editedMeters = sizeFields[axis].getMeters();
+      if (!Number.isFinite(editedMeters) || editedMeters <= 0) return;
+      const scaleFactor = editedMeters / template.dimensions[key];
+      if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return;
+      for (const otherAxis of AXIS_LIST) {
+        if (otherAxis === axis) continue;
+        const otherKey = AXIS_DIMENSION_KEY[otherAxis];
+        sizeFields[otherAxis].setMeters(template.dimensions[otherKey] * scaleFactor);
+      }
     }
 
     // Own classes, not .seller-row-status/.seller-save-btn (see the
@@ -1247,9 +1250,9 @@ function renderSellerList() {
       sizeStatus.textContent = '';
       sizeStatus.classList.remove('error');
       const nextDimensions = {
-        width: fromDisplayLength(Number(sizeInputs.x.value)),
-        depth: fromDisplayLength(Number(sizeInputs.y.value)),
-        height: fromDisplayLength(Number(sizeInputs.z.value)),
+        width: sizeFields.x.getMeters(),
+        depth: sizeFields.y.getMeters(),
+        height: sizeFields.z.getMeters(),
       };
       if (!Object.values(nextDimensions).every((value) => Number.isFinite(value) && value > 0)) {
         sizeStatus.textContent = 'Enter a positive size for each dimension.';

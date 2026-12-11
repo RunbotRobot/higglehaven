@@ -36,7 +36,8 @@ import { MAX_MODEL_BYTES, modelTooLargeMessage, isUploadableModelName, dimension
 import { optimizeModelFile, rescaleModelFile, convertFbxToGlb } from '../modelOptimizer.js';
 import { createAndUploadModelTiers, rescaleAndUploadModelTiers } from './modelTierUpload.js';
 import { describeAvatarClips, describeNoAnimationsForAvatar, defaultClipPicks, pickClipRole, clipRolesFromPicks } from '../avatarClipNames.js';
-import { unitSuffix, toDisplayLength, fromDisplayLength, formatLength } from '../settings.js';
+import { unitSuffix, toDisplayLength, fromDisplayLength, formatLength, formatSize } from '../settings.js';
+import { attachLengthField } from '../ui/lengthField.js';
 import { ensureSellerIdentity } from '../account/identity.js';
 import {
   AXIS_DIMENSION_KEY, AXIS_LIST,
@@ -317,6 +318,16 @@ const uploadDimensionInputEls = {
   z: document.querySelector('.upload-dimension-input[data-axis="z"]'),
 };
 const uploadDimensionUnitEls = [...document.querySelectorAll('.upload-dimension-unit')];
+// #5276: feet units give each dimension two fields, feet and inches (inches take a decimal).
+const uploadLengthFields = {};
+for (const axis of ['x', 'y', 'z']) {
+  uploadLengthFields[axis] = attachLengthField({
+    input: uploadDimensionInputEls[axis],
+    unitEl: uploadDimensionInputEls[axis].nextElementSibling,
+    label: { x: 'Width', y: 'Depth', z: 'Height' }[axis],
+    onInput: () => onUploadDimensionEdited(axis),
+  });
+}
 
 // Upload is a two-step wizard sharing one modal shell: 'file' (name + pick
 // a .glb) then 'dimensions' (confirm/adjust the measured real-world size
@@ -664,7 +675,7 @@ async function measureModelDimensions(modelUrl) {
 function setUploadDimensionInputs(dimensionsMeters) {
   for (const axis of AXIS_LIST) {
     const key = AXIS_DIMENSION_KEY[axis];
-    uploadDimensionInputEls[axis].value = toDisplayLength(dimensionsMeters[key]).toFixed(2);
+    uploadLengthFields[axis].setMeters(dimensionsMeters[key]);
   }
 }
 
@@ -672,7 +683,7 @@ function currentUploadDimensionsMeters() {
   const dims = {};
   for (const axis of AXIS_LIST) {
     const key = AXIS_DIMENSION_KEY[axis];
-    dims[key] = fromDisplayLength(Number(uploadDimensionInputEls[axis].value));
+    dims[key] = uploadLengthFields[axis].getMeters();
   }
   return dims;
 }
@@ -680,27 +691,26 @@ function currentUploadDimensionsMeters() {
 function refreshUploadDimensionUnits() {
   const suffix = unitSuffix();
   for (const el of uploadDimensionUnitEls) el.textContent = suffix;
+  for (const axis of AXIS_LIST) uploadLengthFields[axis].refresh();
 }
 
 // Editing any one dimension field rescales the OTHER TWO in lockstep to
 // hold the model's original proportions — always computed fresh off the
 // originally-measured dimensions (never off whatever's currently
 // displayed), so repeated edits can't compound rounding error.
-for (const axis of AXIS_LIST) {
-  uploadDimensionInputEls[axis].addEventListener('input', () => {
-    if (!uploadOriginalDimensions) return;
-    const key = AXIS_DIMENSION_KEY[axis];
-    const editedMeters = fromDisplayLength(Number(uploadDimensionInputEls[axis].value));
-    if (!Number.isFinite(editedMeters) || editedMeters <= 0) return;
-    const scaleFactor = editedMeters / uploadOriginalDimensions[key];
-    if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return;
-    for (const otherAxis of AXIS_LIST) {
-      if (otherAxis === axis) continue;
-      const otherKey = AXIS_DIMENSION_KEY[otherAxis];
-      uploadDimensionInputEls[otherAxis].value = toDisplayLength(uploadOriginalDimensions[otherKey] * scaleFactor).toFixed(2);
-    }
-    updateUploadDimensionLabels();
-  });
+function onUploadDimensionEdited(axis) {
+  if (!uploadOriginalDimensions) return;
+  const key = AXIS_DIMENSION_KEY[axis];
+  const editedMeters = uploadLengthFields[axis].getMeters();
+  if (!Number.isFinite(editedMeters) || editedMeters <= 0) return;
+  const scaleFactor = editedMeters / uploadOriginalDimensions[key];
+  if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return;
+  for (const otherAxis of AXIS_LIST) {
+    if (otherAxis === axis) continue;
+    const otherKey = AXIS_DIMENSION_KEY[otherAxis];
+    uploadLengthFields[otherAxis].setMeters(uploadOriginalDimensions[otherKey] * scaleFactor);
+  }
+  updateUploadDimensionLabels();
 }
 
 // A wider rounded-rect badge sized for a numeric string like "1.24m",
