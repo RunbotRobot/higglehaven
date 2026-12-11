@@ -166,15 +166,27 @@ export function nextPollSeconds(body, pollSeconds) {
   return Math.min(pollSeconds, Math.max(0.5, hinted));
 }
 
+// #5238: how long to wait after the nth failed poll in a row (1-based): 5 s, 15 s, 45 s, 2 min, then every 5 min.
+// A shift that stopped for a blip of a few minutes once kept an assistant off the floor for 94 minutes, so a hiccup
+// is waited out here rather than handed to the session that ran the program.
+export const POLL_RETRY_SECONDS = [5, 15, 45, 120];
+export const POLL_RETRY_LATER_SECONDS = 300;
+// An outage still going after this long (counted from the first failed poll) is real, and the program exits with it.
+export const POLL_RETRY_GIVE_UP_SECONDS = 30 * 60;
+export function retryDelaySeconds(failures) {
+  return POLL_RETRY_SECONDS[failures - 1] ?? POLL_RETRY_LATER_SECONDS;
+}
+
 // The idle loop. Signs in, goes on shift, then polls until a shopper writes, a
 // conversation ends without the assistant, or the time runs out. Returns the one
-// object the program prints. A short network or server hiccup (a 5xx, a 429 or
-// no answer at all) is retried; anything else, or five in a row, throws.
+// object the program prints. A server hiccup (a 5xx, a 429 or no answer at all) is
+// retried with backoff for up to half an hour; anything else throws at once.
 export async function runShift({ client, pollSeconds, maxSeconds, sleep, now = Date.now }) {
   await client.login();
   await client.call('POST', '/api/assistant-inbox/heartbeat');
   const deadline = now() + maxSeconds * 1000;
   let failures = 0;
+  let firstFailureAt = 0;
   while (now() < deadline) {
     let body;
     try {
@@ -182,9 +194,10 @@ export async function runShift({ client, pollSeconds, maxSeconds, sleep, now = D
       failures = 0;
     } catch (error) {
       failures += 1;
+      if (failures === 1) firstFailureAt = now();
       const retryable = !error.status || error.status >= 500 || error.status === 429;
-      if (failures >= 5 || !retryable) throw error;
-      await sleep(pollSeconds * 1000);
+      if (!retryable || now() - firstFailureAt >= POLL_RETRY_GIVE_UP_SECONDS * 1000) throw error;
+      await sleep(retryDelaySeconds(failures) * 1000);
       continue;
     }
     const outcome = classifyNext(body);
