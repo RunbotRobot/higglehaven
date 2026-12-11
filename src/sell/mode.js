@@ -2116,7 +2116,7 @@ function renderSellerList() {
     }
     // #3702 (Sell in the bud, 4/6, slice B): the per-product settings (digital good, returns, shipping,
     // size, price, extensibility, sit/lean) were seven "Edit ..." links stacked down the row. They are
-    // kept, with their panels and save handlers untouched, but folded under one "More settings" control
+    // kept, with their panels and save handlers untouched, but folded under one "Settings" control
     // so the row opened from a product's card reads as the product and its few actions, not as a form.
     const settingsEls = [
       digitalGoodText, digitalGoodToggle, digitalGoodPanel,
@@ -2128,7 +2128,7 @@ function renderSellerList() {
     const moreToggle = document.createElement('button');
     moreToggle.type = 'button';
     moreToggle.className = 'seller-extensibility-toggle seller-more-settings-toggle';
-    moreToggle.textContent = 'More settings ▾';
+    moreToggle.textContent = 'Settings ▾';
     moreToggle.setAttribute('aria-expanded', 'false');
     const moreBox = document.createElement('div');
     moreBox.className = 'seller-more-settings';
@@ -2150,7 +2150,7 @@ function renderSellerList() {
     moreToggle.addEventListener('click', () => {
       moreBox.hidden = !moreBox.hidden;
       moreToggle.setAttribute('aria-expanded', String(!moreBox.hidden));
-      moreToggle.textContent = `More settings ${moreBox.hidden ? '▾' : '▴'}`;
+      moreToggle.textContent = `Settings ${moreBox.hidden ? '▾' : '▴'}`;
     });
     sellerListEl.appendChild(row);
   }
