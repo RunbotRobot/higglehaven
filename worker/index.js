@@ -190,6 +190,7 @@ import { handleAddresses, handleShippingDestination, addressFromRow } from './li
 import { handleBasket, basketLineFromRow } from './lib/basket.js';
 import { handleBasketQuote } from './lib/basket-quote.js'; // #4613
 import { sweepBaskets } from './lib/basket-sweeps.js'; // #4615
+import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { handleBasketCheckout, handleBasketConfig } from './lib/basket-checkout.js'; // #4614, #4664
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
 // vertical levels -- extracted into worker/lib/land.js, see that module's
@@ -604,6 +605,10 @@ export default {
     // a seller's share that could not be transferred is sent once they can be paid.
     ctx.waitUntil(sweepBaskets(env).catch((error) => {
       console.error('sweepBaskets failed', error);
+    }));
+    // #5228: an unfinished payout account is re-read from Stripe, so its row follows Stripe even when a webhook never arrives.
+    ctx.waitUntil(sweepStripeAccountStatus(env).catch((error) => {
+      console.error('sweepStripeAccountStatus failed', error);
     }));
     // #3447: assistant conversations are kept no longer than nearby chat.
     ctx.waitUntil(pruneStaleAssistantChat(env.DB).catch((error) => {
