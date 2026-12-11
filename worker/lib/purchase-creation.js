@@ -52,6 +52,7 @@ import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
 import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
 import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractionStatement } from './builder-share.js'; // #5248
 import { formatCentsExact } from '../../shared/money.js'; // #5248
+import { PAYMENT_METHODS, paymentFigures } from '../../shared/payment-price.js'; // #5139
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -455,7 +456,17 @@ export function handleShippingConfig(env) {
   return json({ costsEnabled: shippingCostsEnabled(env) });
 }
 
-export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null, commission = LIVE_COMMISSION) {
+// #5139: `payment` is the way of paying, `{ method: 'card' | 'bank', cardChargeCents }` (from paymentChoiceFor below, so it is null
+// while PAYMENT_CHOICE_ENABLED is off and every figure is then exactly what it was). With it, the one function prices a card and a
+// bank payment alike (shared/payment-price.js holds the arithmetic and the design is on #5139): `listedCents` is the price in the
+// world for this line, shipping included, and what a card pays; `totalCents` becomes that price net of the card companies' charge,
+// which is what a bank pays and what the commission and every share are taken on, so the seller receives the same either way;
+// `cardChargeCents` is the charge a card payment carries on top (it passes straight through to the card companies, like tax, and
+// no share is taken on it); `bankDiscountCents` is what a bank payment did not pay; `chargeCents` is what the shopper is charged;
+// `applicationFeeCents` is what the platform keeps of the charge (the commission plus the card charge it pays on to Stripe) and
+// `sellerReceivesCents` the rest. A cart line is given its share of its payment's one charge in `payment.cardChargeCents`
+// (splitCardCharge); a single purchase works it out on its own amount.
+export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null, commission = LIVE_COMMISSION, payment = null) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing
   // an absurd totalCents (and the higgles-balance/land-cap credit that
@@ -479,7 +490,7 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   const shippingCents = shipping?.enabled && Number.isInteger(shipping.fixedCents) && shipping.fixedCents >= 0
     ? shipping.fixedCents
     : (shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity, shipping.destinationPostalCode) : 0);
-  const totalCents = unitPriceCents * quantity + shippingCents;
+  const listedCents = unitPriceCents * quantity + shippingCents;
   // #521: priceCents and quantity are each capped individually (above, and
   // at template-creation time), but neither cap bounds their product — a
   // request combining both at their ceilings reintroduces exactly the
@@ -487,7 +498,10 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // scale. Bounding totalCents itself closes that gap for both this
   // (simulated) path and the real-money path below, which shares this
   // function.
-  if (totalCents > MAX_MONEY_CENTS) throw new HttpError(`total price must be ${MAX_MONEY_CENTS} cents or fewer`, 400);
+  if (listedCents > MAX_MONEY_CENTS) throw new HttpError(`total price must be ${MAX_MONEY_CENTS} cents or fewer`, 400);
+  const pay = payment ? paymentFigures(listedCents, payment.method, payment.cardChargeCents) : null;
+  const totalCents = pay ? pay.priceCents : listedCents;
+  const cardChargeCents = pay ? pay.cardChargeCents : 0;
   const commissionCents = Math.round(totalCents * commission.commissionRate);
   // #5248 (owner, from the first real sale): the builder's share is exact, not rounded to a cent on every sale. It is worked
   // out in whole units (a millionth of a cent); `builderShareCents` is its whole cents, rounded DOWN, and goes through the
@@ -501,8 +515,19 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   return {
     quantity, buyerLabel, unitPriceCents, totalCents, commissionCents,
     builderShareCents: share.builderShareCents, builderShareUnits: share.builderShareUnits, platformShareCents: share.platformShareCents,
-    shippingCents, chargeCents: totalCents,
+    shippingCents, chargeCents: totalCents + cardChargeCents,
+    // #5139: with no way of paying given these are today's figures (the price is the charge, nothing on top, nothing off).
+    listedCents, paymentMethod: pay ? pay.method : 'card', cardChargeCents, bankDiscountCents: pay ? pay.bankDiscountCents : 0,
+    applicationFeeCents: commissionCents + cardChargeCents, sellerReceivesCents: totalCents - commissionCents,
   };
+}
+
+// #5139: the way of paying to hand computePurchaseAmounts, or null while the switch is off, so a caller cannot price by a way of
+// paying before the owner's yes. `cardChargeCents` is a cart line's share of its payment's charge; a single purchase leaves it out.
+export function paymentChoiceFor(env, method = 'card', cardChargeCents = undefined) {
+  if (!paymentChoiceEnabled(env)) return null;
+  if (!PAYMENT_METHODS.includes(method)) throw new HttpError('paymentMethod must be card or bank', 400);
+  return cardChargeCents === undefined ? { method } : { method, cardChargeCents };
 }
 
 // #453: creates a real Stripe PaymentIntent instead of immediately
