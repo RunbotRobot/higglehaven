@@ -31,3 +31,6 @@ ul { padding-left: 1.25rem; margin: 0 0 0.75rem; }
 .draft { padding: 0.75rem 1rem; border-radius: 12px; background: rgb(246 214 92 / 0.35); }
 a { color: var(--ink); }
 .back { display: inline-block; margin-top: 1.5rem; min-height: 44px; padding: 10px 0; }
+
+/* #4983: the company's logo on About; the black of the file reads as a dark tile on the pale page. */
+.company-logo { display: block; width: 96px; height: 96px; border-radius: 16px; margin: 0.5rem 0 1rem; }
