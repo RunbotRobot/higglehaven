@@ -684,6 +684,8 @@ import './ui/helpLeaf.js'; // #3762: the "?" leaf (how to move, how higglehaven 
 import './build/budPetals.js'; // #3690: Build's Undo/Redo pair petal and Levels leaf
 import { watchScrollingPanels } from './ui/scrollFadePanels.js'; // #5023: scrolling modal panels fade their cut edge
 import { startFirstVisitHints } from './ui/firstVisitHints.js'; // #3657: one quiet hint at a time the first time on a touch screen
+import { createTouchOnControl } from './ui/touchOnControl.js'; // #5260: a touch that starts on a control belongs to the control, whatever another finger is doing
+createTouchOnControl();
 startFirstVisitHints();
 watchScrollingPanels();
 
