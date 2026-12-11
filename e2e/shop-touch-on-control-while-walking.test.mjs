@@ -49,4 +49,31 @@ const after = await pos();
 check(Math.hypot(after.x - mid.x, after.y - mid.y) > 0.3, 'the walking finger keeps walking');
 await touch('touchEnd', []);
 await wait(300);
+
+// While flying with no finger down, one finger taps the X.
+await page.evaluate(() => window.__testToggleShopFlight());
+await wait(1500);
+check(await page.evaluate(() => document.body.classList.contains('shop-flying')), 'flying for the next case');
+await openHelp();
+const closeFly = await page.evaluate(() => { const c = document.querySelector('#bud-leaf-help .bud-leaf-close').getBoundingClientRect(); return { id: 1, x: c.left + c.width / 2, y: c.top + c.height / 2 }; });
+await touch('touchStart', [closeFly]);
+await touch('touchEnd', []);
+await wait(600);
+check(await page.evaluate(() => !document.querySelector('#bud-leaf-help')), 'flying, no other finger: the X closes the leaf');
+
+// A look drag held on the right half; a second finger taps the X: it closes, and the camera is not turned by that tap.
+await openHelp();
+const heldLook = { id: 1, x: 300, y: 700 };
+await touch('touchStart', [heldLook]);
+await touch('touchMove', [{ id: 1, x: 300, y: 700 }]);
+await wait(300);
+const viewBefore = JSON.stringify(await page.evaluate(() => window.__testShopCameraView()));
+const closeLook = await page.evaluate(() => { const c = document.querySelector('#bud-leaf-help .bud-leaf-close').getBoundingClientRect(); return { id: 2, x: c.left + c.width / 2, y: c.top + c.height / 2 }; });
+await touch('touchStart', [heldLook, closeLook]);
+await touch('touchEnd', [closeLook]);
+await wait(600);
+check(await page.evaluate(() => !document.querySelector('#bud-leaf-help')), 'a held look finger: the second finger closed the leaf');
+check(JSON.stringify(await page.evaluate(() => window.__testShopCameraView())) === viewBefore, 'the tap on the X did not turn the camera');
+await touch('touchEnd', []);
+await wait(300);
 await finish(browser, { pass: pass && errors.length === 0, label: '#5260: a touch that starts on a control belongs to the control while another thumb walks', errors });
