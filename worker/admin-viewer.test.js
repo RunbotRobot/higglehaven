@@ -217,6 +217,7 @@ describe('opting a route in is a deliberate, listed act (#4175)', () => {
     './lib/account-moderation.js',
     './lib/admin-delete-account.js',
     './lib/admin-landlet-search.js',
+    './lib/admin-products-table.js', // #5287: GET only, the Products table (usernames, counts; the Remove and Give routes need a full admin)
     './lib/admin-users-table.js',
     './lib/admin-video-jobs.js',
     './lib/admin-viewer-grant.js', // GET admin-role, which the dashboard page asks when it opens
@@ -243,7 +244,7 @@ describe('opting a route in is a deliberate, listed act (#4175)', () => {
     // and stays closed to a viewer; tax-education.js and world-generation.js hold writes. A second call in any of them
     // is a new route a viewer can read, and is decided here, on purpose (#4382).
     const COUNTS = {
-      './lib/account-moderation.js': 3, './lib/admin-delete-account.js': 1, './lib/admin-landlet-search.js': 1,
+      './lib/account-moderation.js': 3, './lib/admin-delete-account.js': 1, './lib/admin-landlet-search.js': 1, './lib/admin-products-table.js': 1,
       './lib/admin-users-table.js': 1, './lib/admin-video-jobs.js': 1, './lib/models.js': 1, './lib/tax-education.js': 2,
       './lib/world-generation.js': 4, './lib/admin-viewer-grant.js': 1, './lib/control-room.js': 2, './lib/counterfeit-refunds.js': 1,
       './lib/suspended-seller-refunds.js': 2, './lib/voice-relay-health.js': 1, './lib/platform-payouts.js': 1,
