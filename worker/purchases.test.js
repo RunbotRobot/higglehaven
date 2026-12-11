@@ -151,7 +151,11 @@ describe('Simulated purchases', () => {
     expect(separate.response.status).toBe(201);
     expect(separate.body.purchase.purchaseId).not.toBe(first.body.purchase.purchaseId);
     const afterSeparate = await builderRow(seller.builderId);
-    expect(afterSeparate.higgles_balance_cents).toBe(builderShareCents * 2);
+    // #5248: the balance is the exact total rounded down, not twice a rounded share. Each $7.50 sale gives 7.5 cents, so two
+    // give 15 (the old per-sale rounding gave 8 + 8).
+    expect(first.body.purchase.builderShareUnits).toBe(7_500_000);
+    expect(afterSeparate.higgles_balance_cents).toBe(15);
+    expect(afterSeparate.higgles_fraction_units).toBe(0);
   });
 
   // #974: purchaseIdempotencyKey used to be a pure function of instanceId +
@@ -234,7 +238,10 @@ describe('Simulated purchases', () => {
       .bind('purchase-idempotency-mismatch-instance').first();
     expect(purchaseCount.n).toBe(2);
     const after = await builderRow(seller.builderId);
-    expect(after.higgles_balance_cents).toBe(first.body.purchase.builderShareCents + resubmittedWithDifferentQuantity.body.purchase.builderShareCents);
+    // #5248: 7.5 cents and 37.5 cents make exactly 45; the whole-cent parts alone (7 + 37) would leave a cent behind.
+    const exactUnits = first.body.purchase.builderShareUnits + resubmittedWithDifferentQuantity.body.purchase.builderShareUnits;
+    expect(exactUnits).toBe(45_000_000);
+    expect(after.higgles_balance_cents).toBe(45);
 
     // The original, unedited retry (same key, same quantity) must still
     // dedup onto the first row -- this isn't a regression to "no dedup at

@@ -31,6 +31,8 @@ import { recordDisputeEvent, disputeRowFromEvent } from './purchase-disputes.js'
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
 import { cardNotAcceptedMessage, CARD_ALREADY_USED_MESSAGE } from './card-refusal.js';
+import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
+import { formatCentsExact } from '../../shared/money.js'; // #5248
 import {
   stripeConfigured, stripeRequest, deriveStripeOnboardingStatus, userFromRow, formatCents,
 } from '../index.js';
@@ -403,18 +405,23 @@ async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
   const alreadyClawedBackCents = purchase.total_cents > 0
     ? Math.min(creditedCents, Math.round((creditedCents * preDisputeRefundedCents) / purchase.total_cents))
     : 0;
-  const creditBackCents = creditedCents - alreadyClawedBackCents;
-  if (creditBackCents <= 0) return;
+  const creditBackCents = Math.max(creditedCents - alreadyClawedBackCents, 0);
+  // #5248: the part of the share under a cent that the reversal took comes back as well (what earlier partial refunds had
+  // taken stays taken). A small sale has no whole cent at all, so this runs before the "nothing to give back" return.
+  const fractionBackUnits = -(await settlePurchaseFraction(db, purchase.purchase_id, { refundedCents: preDisputeRefundedCents, giveBack: true }));
+  if (creditBackCents <= 0 && fractionBackUnits <= 0) return;
 
-  await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
-    .bind(creditBackCents, purchase.builder_id).run();
+  if (creditBackCents > 0) {
+    await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
+      .bind(creditBackCents, purchase.builder_id).run();
+  }
   // #836: the clawback removed this sale's earnings-ledger rows; the
   // reinstated sale counts toward the land-cap window again.
-  await db.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id) VALUES (?, ?, ?, ?)')
-    .bind(`earnings-${crypto.randomUUID()}`, purchase.builder_id, creditBackCents, purchase.purchase_id).run();
+  await db.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id, amount_units) VALUES (?, ?, ?, ?, ?)')
+    .bind(`earnings-${crypto.randomUUID()}`, purchase.builder_id, creditBackCents, purchase.purchase_id, Math.max(fractionBackUnits, 0)).run();
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
   await fireNotification(db, purchase.builder_id,
-    `The dispute on "${template?.name || 'A product'}" went your way, so ${formatCents(creditBackCents)} is back in your higgles.`, null, 'orders'); // #4498: a tap opens Orders
+    `The dispute on "${template?.name || 'A product'}" went your way, so ${formatCentsExact(creditBackCents * SHARE_UNITS_PER_CENT + Math.max(fractionBackUnits, 0), SHARE_UNITS_PER_CENT)} is back in your higgles.`, null, 'orders'); // #4498: a tap opens Orders
 }
 
 // #2247 (owner decision 2026-10-25, on the issue's own open question about
@@ -494,7 +501,11 @@ async function handlePartialRefundWebhookEvent(db, purchase, charge) {
     'SELECT amount_cents FROM commission_holds WHERE purchase_id = ? AND released_at IS NULL AND revoked_at IS NULL',
   ).bind(purchase.purchase_id).first();
   const creditedCents = activeHold ? purchase.builder_share_cents - activeHold.amount_cents : purchase.builder_share_cents;
-  if (creditedCents <= 0) return;
+  // #5248: the part of the share under a cent is taken back in the same proportion, cumulatively (the purchase keeps how much
+  // has been taken, so a repeated delivery changes nothing). It runs before the cents returns below: a small sale may have
+  // nothing but a fraction.
+  const fractionTakenUnits = await settlePurchaseFraction(db, purchase.purchase_id, { refundedCents: newRefundedCents });
+  if (creditedCents <= 0 && fractionTakenUnits <= 0) return;
   // Clawed back as the DIFFERENCE between two cumulative proportions
   // (rounded against the full refunded total each time), not a per-event
   // delta rounded on its own -- the same cumulative-then-diff shape
@@ -504,16 +515,18 @@ async function handlePartialRefundWebhookEvent(db, purchase, charge) {
   // summing several independently-rounded deltas can drift a cent or two
   // off the "true" proportional total, while re-deriving each cumulative
   // total from scratch and diffing never can.
-  const clawbackSoFarCents = Math.min(creditedCents, Math.round((creditedCents * purchase.refunded_amount_cents) / purchase.total_cents));
-  const clawbackTotalCents = Math.min(creditedCents, Math.round((creditedCents * newRefundedCents) / purchase.total_cents));
-  const clawbackCents = clawbackTotalCents - clawbackSoFarCents;
-  if (clawbackCents <= 0) return;
+  const clawbackSoFarCents = creditedCents > 0 ? Math.min(creditedCents, Math.round((creditedCents * purchase.refunded_amount_cents) / purchase.total_cents)) : 0;
+  const clawbackTotalCents = creditedCents > 0 ? Math.min(creditedCents, Math.round((creditedCents * newRefundedCents) / purchase.total_cents)) : 0;
+  const clawbackCents = Math.max(clawbackTotalCents - clawbackSoFarCents, 0);
+  if (clawbackCents <= 0 && fractionTakenUnits <= 0) return;
 
-  await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
-    .bind(clawbackCents, purchase.builder_id).run();
+  if (clawbackCents > 0) {
+    await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
+      .bind(clawbackCents, purchase.builder_id).run();
+  }
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
   await fireNotification(db, purchase.builder_id,
-    `A sale of "${template?.name || 'A product'}" was refunded in part, so ${formatCents(clawbackCents)} comes off your higgles.`, null, 'orders'); // #4498
+    `A sale of "${template?.name || 'A product'}" was refunded in part, so ${formatCentsExact(clawbackCents * SHARE_UNITS_PER_CENT + Math.max(fractionTakenUnits, 0), SHARE_UNITS_PER_CENT)} comes off your higgles.`, null, 'orders'); // #4498
 }
 
 // #556 (docs/SPEC.md §6): credit-card-type detection at signup, the

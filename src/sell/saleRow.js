@@ -8,6 +8,7 @@ import { markPurchaseShipped, setPurchaseTracking, refundPurchase } from '../api
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
 import { formatPriceCents } from '../main.js';
+import { formatCentsExact, SHARE_UNITS_PER_CENT } from '../../shared/money.js'; // #5248
 import { sellerKeepsCents, saleSummaryText } from './saleEarnings.js';
 import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.js';
 import { disputeSentence } from './saleDispute.js'; // #4651
@@ -67,7 +68,9 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   // #4585: a card sale says what the seller keeps; the host's higgles commission is not the seller's money.
   const keeps = sellerKeepsCents(purchase);
   commission.textContent = keeps == null
-    ? `You earned ${formatPriceCents(purchase.builderShareCents)}`
+    // #5248: the host's share of one sale can be finer than a cent, and is shown as it is ("$0.005"); an order from before
+    // the exact share carries whole cents only.
+    ? `You earned ${formatCentsExact(purchase.builderShareUnits ?? (purchase.builderShareCents || 0) * SHARE_UNITS_PER_CENT, SHARE_UNITS_PER_CENT)}`
     : `You keep ${formatPriceCents(keeps)}`;
   body.appendChild(commission);
   const time = document.createElement('div');

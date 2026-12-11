@@ -14,9 +14,12 @@
 // This file is the arithmetic only: pure functions, plus the two statements that move the carry. Nothing here reads a
 // request or decides who is paid.
 
-// One cent is this many units. Always an integer, never a float: a third of a cent (the 3% in three shares, #5139) loses
-// under a millionth of a cent per sale, and every sum stays far inside 2^53 (the largest sale's commission is about 3e12 units).
-export const SHARE_UNITS_PER_CENT = 1_000_000;
+import { SHARE_UNITS_PER_CENT } from '../../shared/money.js';
+
+// One cent is SHARE_UNITS_PER_CENT units (a million; defined in shared/money.js so what a person reads uses the same unit).
+// Always an integer, never a float: a third of a cent (the 3% in three shares, #5139) loses under a millionth of a cent per
+// sale, and every sum stays far inside 2^53 (the largest sale's commission is about 3e12 units).
+export { SHARE_UNITS_PER_CENT };
 const U = SHARE_UNITS_PER_CENT;
 
 // "0.5% floor protecting builders" (docs/SPEC.md 5), in units per cent of the sale's total: U * 5 / 1000.
@@ -116,7 +119,48 @@ export function settleFractionStatements(db, { purchaseId, builderId, fromTakenU
     : creditFractionStatement(db, builderId, -delta, guard, [purchaseId, fromTakenUnits]);
   return [
     move,
-    db.prepare('UPDATE purchases SET builder_fraction_taken_units = ? WHERE purchase_id = ? AND builder_fraction_taken_units = ?')
-      .bind(toTakenUnits, purchaseId, fromTakenUnits),
+    // Guarded on the builder still existing as well (second read of #5254): with the builder row gone the statement above
+    // moved nothing, so the figure must not advance either.
+    db.prepare(`
+      UPDATE purchases SET builder_fraction_taken_units = ?
+      WHERE purchase_id = ? AND builder_fraction_taken_units = ? AND EXISTS (SELECT 1 FROM builders WHERE builder_id = ?)
+    `).bind(toTakenUnits, purchaseId, fromTakenUnits, builderId),
   ];
+}
+
+// The exact share a sale's amounts carry, split the way the writers need it. `amounts.builderShareUnits` is absent on a
+// payment whose amounts were locked in before #5248 (a PaymentIntent or a cart line from before the deploy): that sale is
+// finalized with the whole-cent share it was quoted and has no fraction.
+export function saleShareParts(amounts) {
+  const cents = amounts.builderShareCents || 0;
+  const known = Number.isInteger(amounts.builderShareUnits) && amounts.builderShareUnits >= 0;
+  const shareUnits = known ? amounts.builderShareUnits : null;
+  const fractionUnits = purchaseFractionUnits({ builder_share_units: shareUnits, builder_share_cents: cents });
+  return { shareUnits, fractionUnits, exactUnits: cents * U + fractionUnits };
+}
+
+// Brings how much of one purchase's under-a-cent share has been taken back in line with how much of the sale has been
+// refunded, and moves the difference in the builder's carry. `refundedCents`: the cumulative amount refunded (anything at
+// or above the sale's total, or Infinity, is a full refund). A refund never gives any back, so the figure only rises;
+// `giveBack: true` is the dispute won, where the reversal's own taking is returned and the figure falls to what earlier
+// partial refunds had taken. Reads the purchase fresh (the caller's copy may be older than a concurrent delivery) and tries
+// once more if another delivery moved the figure in between. Returns the units taken from the builder (negative: given back).
+export async function settlePurchaseFraction(db, purchaseId, { refundedCents, giveBack = false }) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const row = await db.prepare(
+      'SELECT builder_id, total_cents, builder_share_cents, builder_share_units, builder_fraction_taken_units FROM purchases WHERE purchase_id = ?',
+    ).bind(purchaseId).first();
+    if (!row?.builder_id) return 0;
+    const fraction = purchaseFractionUnits(row);
+    const taken = Math.min(row.builder_fraction_taken_units || 0, fraction);
+    const wanted = fractionTakenTarget(fraction, refundedCents, row.total_cents);
+    const target = giveBack ? Math.min(taken, wanted) : Math.max(taken, wanted);
+    if (target === row.builder_fraction_taken_units) return 0;
+    const statements = settleFractionStatements(db, {
+      purchaseId, builderId: row.builder_id, fromTakenUnits: row.builder_fraction_taken_units, toTakenUnits: target,
+    });
+    const results = await db.batch(statements);
+    if (results[1].meta.changes === 1) return target - row.builder_fraction_taken_units;
+  }
+  return 0;
 }

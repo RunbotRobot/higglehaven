@@ -37,7 +37,7 @@ describe('computePurchaseAmounts shipping (#4812, #4603)', () => {
   });
   it('worked example: Canada, 1 item, $20 + $12.50 = $32.50; 2% = $0.65', () => {
     const ca = computePurchaseAmounts(withCosts, { quantity: 1 }, 'b', { enabled: true, destinationCountry: 'ca' });
-    expect(ca).toMatchObject({ totalCents: 3250, shippingCents: 1250, chargeCents: 3250, commissionCents: 65, builderShareCents: 33, platformShareCents: 32 });
+    expect(ca).toMatchObject({ totalCents: 3250, shippingCents: 1250, chargeCents: 3250, commissionCents: 65, builderShareCents: 32, builderShareUnits: 32_500_000, platformShareCents: 33 }); // #5248: 32.5 cents exactly, not 33 rounded up
   });
   it('a cheap item cannot dodge the 2% by putting its price in the shipping', () => {
     const sneaky = computePurchaseAmounts({ price_cents: 1, metadata_json: JSON.stringify({ shippingZones: ['us'], shippingZoneCosts: { us: 9999 } }) }, {}, 'b', { enabled: true, destinationCountry: 'US' });
