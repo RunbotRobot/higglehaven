@@ -5089,28 +5089,55 @@ document.addEventListener('keydown', (event) => {
   if (buildSelectStatusEl) buildSelectStatusEl.textContent = announceStop(name, index, stops.length, { bundle: members > 1 });
 });
 
+// #5267: the bundles an Unbundle is still being sent for. A big bundle takes seconds on the server, and the owner kept
+// tapping around meanwhile, so a second Unbundle for the same bundle asked for one that had just gone ("Group not found").
+const ungroupingGroupIds = new Set();
 ungroupBtn.addEventListener('click', async () => {
-  const groupedMesh = [...selectedMeshes].find((mesh) => mesh.userData.groupId);
+  const groupedMesh = [...selectedMeshes].find((mesh) => mesh.userData.groupId && !ungroupingGroupIds.has(mesh.userData.groupId));
   if (!groupedMesh || sceneMutationBusy) return;
   const groupId = groupedMesh.userData.groupId;
   showSelectionActionStatus('');
-  ungroupBtn.disabled = true;
+  // The action is felt at once: the products read as unbundled now, and the server confirms afterwards. A refusal puts
+  // the bundle back (below) with one plain sentence; "already gone" is the same result the builder asked for.
+  ungroupingGroupIds.add(groupId);
+  const before = new Map();
+  for (const mesh of productMeshes) {
+    if (mesh.userData.groupId === groupId) {
+      before.set(mesh, { groupId, bundleId: mesh.userData.bundleId ?? null });
+      mesh.userData.groupId = null;
+      mesh.userData.bundleId = null; // #3327: dissolving the group dissolves its link
+    }
+  }
+  updateSelectionUI();
   syncsInFlight += 1; // #3101: a refocus reconcile must not land mid-request
   try {
     const { ungroupedInstanceIds } = await ungroupInstancesRemote(groupId);
+    // A member the server did not dissolve (another session's change) is still bundled as far as the server goes.
     const ungroupedSet = new Set(ungroupedInstanceIds);
-    for (const mesh of productMeshes) {
-      if (mesh.userData.groupId === groupId && ungroupedSet.has(mesh.userData.instanceId)) {
-        mesh.userData.groupId = null;
-        mesh.userData.bundleId = null; // #3327: dissolving the group dissolves its link
+    for (const [mesh, prior] of before) {
+      if (!ungroupedSet.has(mesh.userData.instanceId)) {
+        mesh.userData.groupId = prior.groupId;
+        mesh.userData.bundleId = prior.bundleId;
       }
     }
     ungroupBtn.classList.add('pressed');
     setTimeout(() => ungroupBtn.classList.remove('pressed'), 150);
   } catch (err) {
-    console.error('Could not ungroup selection:', err);
-    showSelectionActionStatus(`Couldn't unbundle these products. ${err.message || 'Try again.'}`);
+    if (err?.status === 404) {
+      // The bundle was already dissolved (an earlier tap, or another session): the products are unbundled, as asked.
+    } else {
+      console.error('Could not ungroup selection:', err);
+      for (const [mesh, prior] of before) {
+        mesh.userData.groupId = prior.groupId;
+        mesh.userData.bundleId = prior.bundleId;
+      }
+      // A limit states itself (its message carries the numbers); anything else is the client's own sentence, never the server's wording.
+      showSelectionActionStatus(err?.status === 429 && err.message
+        ? err.message
+        : "Couldn't unbundle these products, so they are bundled again. Try again.");
+    }
   } finally {
+    ungroupingGroupIds.delete(groupId);
     syncSettled();
     updateSelectionUI();
   }
