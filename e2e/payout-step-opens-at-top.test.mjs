@@ -46,7 +46,7 @@ const stepOffset = () => page.evaluate(() => {
 });
 const opensAtTop = async (name) => {
   const s = await stepOffset();
-  const ok = s === null || s.offset <= 4;
+  const ok = s === null || (s.offset <= 12 && s.offset >= 4); // #5164: it rests a few px below the edge, clear of the fade
   console.log(`${name} opens at its top (should be true):`, ok, JSON.stringify(s));
   return ok && (s === null || s.pageScroll === 0);
 };

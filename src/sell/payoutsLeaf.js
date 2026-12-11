@@ -105,14 +105,16 @@ const STEP_TWO_FIELDS = [
   ['addressLine1', 'Street address'], ['addressCity', 'City'], ['addressState', 'State'], ['addressPostalCode', 'ZIP code'],
   ['addressCountry', 'Country'], ['routingNumber', 'Bank routing number'], ['accountNumber', 'Bank account number'],
 ];
-// #5233: put a step's top at the top of whichever ancestor scrolls (never the page).
+// #5233: put a step's top at the top of whichever ancestor scrolls (never the page). #5164: stop STEP_TOP_GAP_PX short of
+// the edge, so the heading is not left under the soft fade that edge casts once there is more above (seen at large text).
+const STEP_TOP_GAP_PX = 8;
 function scrollStepToTop(step) {
   let node = step.parentElement;
   while (node && node !== document.body) {
     const overflowY = getComputedStyle(node).overflowY;
     if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
       const offset = step.getBoundingClientRect().top - node.getBoundingClientRect().top;
-      node.scrollTop += offset;
+      node.scrollTop += offset - STEP_TOP_GAP_PX;
       return;
     }
     node = node.parentElement;
