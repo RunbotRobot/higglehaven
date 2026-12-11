@@ -258,11 +258,24 @@ describe('plainRequirementProblems', () => {
     ]);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('EIN');
+    expect(lines[0]).toContain('few weeks');
+    expect(lines[0]).toContain('IRS letter');
     expect(lines[1]).toContain('full SSN or a photo ID');
     expect(lines.join(' ')).not.toContain('12-3456789');
   });
+  it('never reads as the person having got something wrong (owner, 2026-12-10)', () => {
+    const codes = ['verification_failed_tax_id_match', 'verification_failed_keyed_identity', 'verification_failed_keyed_match', 'verification_document_name_mismatch',
+      'verification_document_expired', 'verification_document_failed_greyscale', 'verification_failed_address_match', 'verification_failed_id_number_match',
+      'verification_failed_residential_address', 'verification_requires_additional_memberships', 'invalid_address_po_box_not_allowed',
+      'invalid_dob_age_under_minimum', 'invalid_tos_acceptance', 'something_new'];
+    for (const code of codes) {
+      const [line] = plainRequirementProblems([{ code }]);
+      expect(line, code).not.toMatch(/\b(?:wrong|incorrect|invalid|mistake|failed|did not match|not valid|your fault)\b/i);
+      expect(line, code).toMatch(/\.$/);
+    }
+  });
   it('gives an unknown code the general line, once, and ignores junk', () => {
-    expect(plainRequirementProblems([{ code: 'brand_new' }, { code: 'other_new' }, null, {}, 'x'])).toEqual(['Stripe could not verify part of your details.']);
+    expect(plainRequirementProblems([{ code: 'brand_new' }, { code: 'other_new' }, null, {}, 'x'])).toEqual(['Stripe still needs to confirm part of your details.']);
     expect(plainRequirementProblems(undefined)).toEqual([]);
   });
 });

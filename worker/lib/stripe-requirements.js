@@ -80,22 +80,24 @@ export function stripeStepEventuallyDueOnly(storedCurrentlyDue, storedEventually
 // #5228: Stripe's own checks name what failed in `requirements.errors` ({ code, requirement, reason }). The seller reads one plain
 // line per known code; an unknown code gets a general line, never Stripe's own reason text (it can echo what was typed).
 // Only the code and the requirement name are used, and nothing here is stored.
+// Worded so that no line reads as the person having got something wrong (owner, 2026-12-10, on their own account): each says what
+// Stripe could not confirm and, where an ordinary cause exists, names it. The lines are joined into one paragraph, so each is whole sentences.
 const PLAIN_REQUIREMENT_PROBLEMS = {
-  verification_failed_tax_id_match: 'The tax number (EIN) did not match IRS records for this business name.',
-  verification_failed_keyed_identity: "Stripe could not confirm the representative's identity from the typed details; it needs a full SSN or a photo ID.",
-  verification_failed_keyed_match: 'The details typed did not match Stripe\'s records; check them or continue with Stripe.',
-  verification_document_name_mismatch: "The name on the document did not match the name on the account.",
-  verification_document_expired: 'The document that was uploaded has expired.',
-  verification_document_failed_greyscale: 'The document photo must be in colour.',
-  verification_failed_address_match: 'The address did not match Stripe\'s records.',
-  verification_failed_id_number_match: 'The ID number did not match Stripe\'s records.',
-  verification_failed_residential_address: 'The address given must be a home address, not a business one.',
-  verification_requires_additional_memberships: 'Stripe needs more people on the account, such as owners or directors.',
-  invalid_address_po_box_not_allowed: 'A P.O. box cannot be used as the address.',
-  invalid_dob_age_under_minimum: 'The date of birth is below the minimum age.',
-  invalid_tos_acceptance: 'The terms of service acceptance was not valid.',
+  verification_failed_tax_id_match: 'Stripe could not match the tax number (EIN) to IRS records for this business name. A new business can take a few weeks to appear in those records, and the name needs to read exactly as it does on the IRS letter that gave the number. Stripe will also take that letter.',
+  verification_failed_keyed_identity: "Stripe needs one more thing to confirm who the representative is: a full SSN or a photo ID, which goes to Stripe directly.",
+  verification_failed_keyed_match: "Stripe could not match some of the details to its records yet. Please check them, or continue with Stripe to finish confirming.",
+  verification_document_name_mismatch: "Stripe could not match the name on the document to the name on the account, which need to read the same.",
+  verification_document_expired: 'The document that was sent has passed its expiry date, so Stripe needs a current one.',
+  verification_document_failed_greyscale: 'Stripe needs the document photo in colour.',
+  verification_failed_address_match: "Stripe could not match the address to its records. It helps to write it as it appears on an official paper, such as a bank statement.",
+  verification_failed_id_number_match: "Stripe could not match the ID number to its records yet. Please check it, or continue with Stripe to finish confirming.",
+  verification_failed_residential_address: 'Stripe needs a home address here, not a business address.',
+  verification_requires_additional_memberships: 'Stripe needs more people listed on the account, such as owners or directors.',
+  invalid_address_po_box_not_allowed: 'Stripe cannot use a P.O. box as an address; it needs a street address.',
+  invalid_dob_age_under_minimum: 'The date of birth is below the minimum age Stripe accepts.',
+  invalid_tos_acceptance: 'The terms of service acceptance was not recorded.',
 };
-const GENERAL_REQUIREMENT_PROBLEM = 'Stripe could not verify part of your details.';
+const GENERAL_REQUIREMENT_PROBLEM = 'Stripe still needs to confirm part of your details.';
 
 export function plainRequirementProblems(errors) {
   const lines = [];
