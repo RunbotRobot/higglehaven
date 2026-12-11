@@ -865,6 +865,11 @@ function renderSellerList() {
       if (isMetadataSaveBusy()) return;
       digitalGoodStatus.textContent = '';
       digitalGoodStatus.classList.remove('error');
+      // #5266: busy and disabled BEFORE the read of the live product below, not after it: the read is a request, and until it came back a
+      // second panel's Save could start (the #424 race) and the button read as free to press. The read never throws (it falls back to what
+      // the row holds) and nothing between it and the save can, so the busy flag is always released by the finally below.
+      setMetadataSaveBusy(true);
+      for (const btn of metadataSaveButtons) btn.disabled = true;
       const nextMetadata = await freshMetadata(template);
       if (digitalGoodCheckbox.checked) {
         nextMetadata.digitalGoodDisclaimer = digitalGoodSelect.value;
@@ -874,8 +879,6 @@ function renderSellerList() {
       } else {
         delete nextMetadata.digitalGoodDisclaimer;
       }
-      setMetadataSaveBusy(true);
-      for (const btn of metadataSaveButtons) btn.disabled = true;
       try {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
@@ -949,14 +952,17 @@ function renderSellerList() {
       if (isMetadataSaveBusy()) return;
       noReturnsStatus.textContent = '';
       noReturnsStatus.classList.remove('error');
+      // #5266: busy and disabled BEFORE the read of the live product below, not after it: the read is a request, and until it came back a
+      // second panel's Save could start (the #424 race) and the button read as free to press. The read never throws (it falls back to what
+      // the row holds) and nothing between it and the save can, so the busy flag is always released by the finally below.
+      setMetadataSaveBusy(true);
+      for (const btn of metadataSaveButtons) btn.disabled = true;
       const nextMetadata = await freshMetadata(template);
       if (noReturnsCheckbox.checked) {
         nextMetadata.noReturns = true;
       } else {
         delete nextMetadata.noReturns;
       }
-      setMetadataSaveBusy(true);
-      for (const btn of metadataSaveButtons) btn.disabled = true;
       try {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
@@ -1105,6 +1111,11 @@ function renderSellerList() {
           return;
         }
       }
+      // #5266: busy and disabled BEFORE the read of the live product below, not after it: the read is a request, and until it came back a
+      // second panel's Save could start (the #424 race) and the button read as free to press. The read never throws (it falls back to what
+      // the row holds) and nothing between it and the save can, so the busy flag is always released by the finally below.
+      setMetadataSaveBusy(true);
+      for (const btn of metadataSaveButtons) btn.disabled = true;
       const nextMetadata = await freshMetadata(template);
       delete nextMetadata.domesticOnly; // the one model is shippingZones now
       if (zoneCostInputs.size > 0) { // with the switch off, costs a seller set elsewhere are left as they are
@@ -1119,8 +1130,6 @@ function renderSellerList() {
       } else {
         nextMetadata.shippingZones = chosen;
       }
-      setMetadataSaveBusy(true);
-      for (const btn of metadataSaveButtons) btn.disabled = true;
       try {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
