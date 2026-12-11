@@ -67,11 +67,24 @@ describe('the Privacy page says what the code does', () => {
     expect(STRIKE_LADDER_TEMPORARY_GRACE_DAYS).toBe(7); // reputation.js's strike ladder: warning, then 7 days, then removal
     expect(STRIKE_LADDER_PERMANENT_GRACE_DAYS).toBe(365);
     expect(termsHtml).toContain('suspends the account for 7 days');
-    expect(termsHtml).toContain('waiting period of one year');
+    expect(termsHtml).toContain('suspends the account at once'); // #4983: owner could not read "starts the removal after a waiting period"; 365 days is the grace above
+    expect(termsHtml).toContain('reinstated on appeal during the following year');
+    expect(termsHtml).not.toContain('waiting period of one year');
     expect(termsHtml).toContain('If an account is suspended');
     expect(termsHtml).toContain('they are not told'); // "A block is silent" (#3124)
     expect(privacyHtml).toContain('do not appear to them in the world or in chat');
     expect(privacyHtml).toContain('part of the download');
+  });
+  it('names the operator and says what an order keeps after a deletion, no more than the code does (#4983)', () => {
+    for (const html of [termsHtml, privacyHtml]) {
+      expect(html).toContain('Runbot LLC, 522 West Riverside Avenue, Ste N, Spokane, WA 99201');
+      expect(html).not.toMatch(/to be confirmed by the owner|\[Operator/);
+    }
+    expect(termsHtml).toContain('laws of the State of Washington');
+    // cascadeDeleteAccount keeps the order rows (buyer_user_id on a placeholder user, buyer_label = deleted-xxxx, product and shop names) and nothing
+    // deletes them at a term, so the page says "at least seven years" and never promises a purge.
+    expect(privacyHtml).toContain('are kept for at least seven years because tax law requires it');
+    expect(privacyHtml).not.toMatch(/deleted after seven years|removed after seven years/);
   });
   it('is linked from the Terms, and both link back to the world', () => {
     expect(termsHtml).toContain('href="/privacy"');
