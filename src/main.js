@@ -218,6 +218,7 @@ import { runClaimFlow } from './claim/flow.js';
 import {
   currentAuthUser, setCurrentAuthUser, accountRecoveryFlowActive, authInitPromise,
 } from './account/auth.js';
+import { stripeReturnRole } from './stripeStep.js'; // #5228
 // #2555: ensureBuilderIdentity/ensureSellerIdentity/ensureShopperIdentity
 // now live in src/account/identity.js.
 import { ensureBuilderIdentity, ensureSellerIdentity, ensureShopperIdentity } from './account/identity.js';
@@ -2466,6 +2467,19 @@ function addBuildModeNeighborOutlines(currentLandletRecord, allLandlets) {
 //
 // Runs after animate() has already started so the (empty, for now) scene
 // renders immediately rather than waiting on the network.
+// #5228: Stripe sends a person back to a plain load of the world, which said nothing about the payout account they had
+// just been working on. The return opens where that account is shown (a seller's Payouts leaf; a builder's redeem form
+// in Settings, Build tab), and that panel re-reads Stripe at once and drops the marker from the address.
+function openAfterStripeReturn() {
+  const role = stripeReturnRole();
+  if (!role) return;
+  if (role === 'builder') {
+    import('./settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open Settings:', err));
+  } else {
+    import('./sell/payoutsLeaf.js').then((m) => m.openPayoutsLeaf()).catch((err) => console.warn('Could not open Payouts:', err));
+  }
+}
+
 async function bootstrap() {
   markStartup('bootstrap-start');
   // Set by #mode-nav just before its reload; consumed
@@ -2486,6 +2500,7 @@ async function bootstrap() {
     if (document.body.classList.contains('shop-ready')) {
       refreshNotificationsBadge();
       refreshFriendsBadge();
+      openAfterStripeReturn();
     }
     return;
   }
