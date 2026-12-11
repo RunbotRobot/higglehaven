@@ -28,7 +28,7 @@ export const LEAF_BUTTONS = {
   friends: '#friends-btn',
   purchases: '#my-purchases-btn',
   settings: '#settings-btn',
-  help: '.bud-petal[id$="-help"]',
+  help: '#bud-petal-row-help', // #5290: Help is one of the open flower's five petals now (a ring petal, no longer a .bud-petal on the stem)
 };
 export const LEAVES = Object.keys(LEAF_BUTTONS);
 export const BURST_MAX_COUNT = 12;

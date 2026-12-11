@@ -8199,6 +8199,8 @@
 .legal-links { margin: var(--space-sm) 0 0; font-size: var(--text-sm, 0.8rem); text-align: center; color: rgb(var(--ink-rgb) / 0.7); }
 .legal-links a { color: inherit; text-decoration: underline; }
 .help-list .help-legal-links, .help-list .help-about-link { list-style: none; margin-top: var(--space-sm); }
+/* #5290 (a stranger's first ten minutes): the About link in Help drew as the browser's own blue underlined link, beside the quiet Terms and Privacy row. Same quiet dress as that row. */
+.help-list .help-about-link a { color: rgb(var(--ink-rgb) / 0.7); text-decoration: underline; font-size: var(--text-sm, 0.8rem); }
 
 /* #5183 (the rest of the centred modals): with a phone keyboard up, --visible-height (src/ui/visibleArea.js) is the part of the page that shows. The overlay
    takes it, so the panel centres above the keyboard, and the panel is capped by its overlay (100% is the overlay's own height less its padding, which
