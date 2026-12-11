@@ -18,6 +18,8 @@ export function earningsSource(row) {
   return 'other';
 }
 
+// #5248: an earning from a sale can be finer than a cent: `amountUnits` is the part under a cent (millionths of a cent) beside
+// `amountCents`, so a small sale's line reads what it gave and not $0.00.
 // GET /api/builders/me/higgles-earnings?limit=&cursor= -> { earnings, nextCursor, holds }
 // earnings: newest first, cursor-paged (default and maximum 100). holds: commissions kept back until their release time
 // (not released, not revoked), soonest first, on the first page only.
@@ -34,7 +36,7 @@ export async function handleMyHigglesEarnings(request, db) {
     bindings.push(cursor.createdAt, cursor.createdAt, cursor.id);
   }
   const { results } = await db.prepare(`
-    SELECT e.event_id, e.amount_cents, e.created_at, e.purchase_id,
+    SELECT e.event_id, e.amount_cents, e.amount_units, e.created_at, e.purchase_id,
            COALESCE(p.product_name, t.name) AS product_name
     FROM higgles_earnings_events e
     LEFT JOIN purchases p ON p.purchase_id = e.purchase_id
@@ -59,7 +61,7 @@ export async function handleMyHigglesEarnings(request, db) {
   }
   return json({
     earnings: rows.map((row) => ({
-      eventId: row.event_id, amountCents: row.amount_cents, createdAt: row.created_at, source: earningsSource(row), productName: row.product_name || null,
+      eventId: row.event_id, amountCents: row.amount_cents, amountUnits: row.amount_units ?? 0, createdAt: row.created_at, source: earningsSource(row), productName: row.product_name || null,
     })),
     nextCursor: hasMore ? encodeCursor(last.created_at, last.event_id) : null,
     holds,

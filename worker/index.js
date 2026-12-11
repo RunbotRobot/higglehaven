@@ -2114,13 +2114,15 @@ function computeNextLandCap(currentCapM2, trailingEarningsCents, ownedAreaM2) {
 // #3873/#3464: a caller that has just read this builder's own row in the same request (GET /api/builders/me, which
 // every Build and Sell start waits on) passes it as `knownBuilder` so the row is not read a second time, one
 // sequential D1 trip fewer; everyone else lets it be read here, as before.
+// #5248: an earning's part under a cent (amount_units, millionths of a cent) counts too: the sums below add them up whole
+// and round the total down to the cent.
 export async function recomputeLandCap(db, builderId, knownBuilder = null) {
   const builder = knownBuilder ?? await db.prepare('SELECT * FROM builders WHERE builder_id = ?').bind(builderId).first();
   if (!builder) return { nextCap: LAND_CAP_STARTER_M2, ownedAreaM2: 0 };
   const windowStart = new Date(Date.now() - LAND_CAP_TRAILING_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const [earningsRow, ownedRow, levelsRow] = await Promise.all([
     db.prepare(`
-      SELECT COALESCE(SUM(amount_cents), 0) AS total FROM higgles_earnings_events
+      SELECT COALESCE(SUM(amount_cents), 0) + COALESCE(SUM(amount_units), 0) / 1000000 AS total FROM higgles_earnings_events
       WHERE builder_id = ? AND created_at >= ?
     `).bind(builderId, windowStart).first(),
     db.prepare(`
@@ -2159,7 +2161,7 @@ async function recomputeLandCapsBatch(db, rows) {
   const windowStart = new Date(Date.now() - LAND_CAP_TRAILING_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const [earnings, owned, levels] = await Promise.all([
     db.prepare(`
-      SELECT builder_id, COALESCE(SUM(amount_cents), 0) AS total FROM higgles_earnings_events
+      SELECT builder_id, COALESCE(SUM(amount_cents), 0) + COALESCE(SUM(amount_units), 0) / 1000000 AS total FROM higgles_earnings_events
       WHERE created_at >= ? GROUP BY builder_id
     `).bind(windowStart).all(),
     db.prepare(`
@@ -4388,6 +4390,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     higglesEarningsEvents: higglesEarningsEvents.results.map((row) => ({
       eventId: row.event_id,
       amountCents: row.amount_cents,
+      amountUnits: row.amount_units ?? 0, // #5248: the part of the earning under a cent, in millionths of a cent
       createdAt: row.created_at,
     })),
     bundles: bundles.results.map(bundleFromRow),

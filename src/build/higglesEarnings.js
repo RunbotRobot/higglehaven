@@ -2,6 +2,7 @@
 // grant, newest first, twenty at a time) and the commissions still held with the day each becomes theirs.
 import { fetchMyHigglesEarnings } from '../api.js';
 import { formatHiggles } from '../main.js';
+import { formatCentsExact, SHARE_UNITS_PER_CENT } from '../../shared/money.js'; // #5248
 import { dateText } from '../dateText.js';
 
 const dayOf = (iso) => dateText(iso);
@@ -13,7 +14,9 @@ export function earningLineText(event) {
     : event.source === 'auction' ? 'An auction you ran paid out'
       : event.source === 'grant' ? 'Added by higglehaven'
         : 'Earned';
-  return `${what}: ${formatHiggles(event.amountCents)} · ${dayOf(event.createdAt)}`;
+  // #5248: a sale's earning can be finer than a cent, and reads as what it gave ("$0.005"), not $0.00.
+  const amount = formatCentsExact((event.amountCents || 0) * SHARE_UNITS_PER_CENT + (event.amountUnits || 0), SHARE_UNITS_PER_CENT);
+  return `${what}: ${amount} · ${dayOf(event.createdAt)}`;
 }
 
 // One line for a commission still held: the amount, the product, the day it becomes available.

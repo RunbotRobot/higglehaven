@@ -24,6 +24,16 @@ async function purchase(id, builderId, productName) {
 }
 
 describe('GET /api/builders/me/higgles-earnings (#4709)', () => {
+  it('#5248: a sale that gave less than a cent carries its part under a cent, so the line is not $0.00', async () => {
+    const tiny = await signupBuilder('hg-earn-tiny');
+    await purchase('hg-earn-tiny-p', tiny.builderId, 'Paper Clip');
+    await env.DB.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, amount_units, created_at, purchase_id) VALUES (?, ?, 0, 500000, ?, ?)')
+      .bind('earnings-tiny', tiny.builderId, '2026-12-11T10:00:00.000Z', 'hg-earn-tiny-p').run();
+    await event(tiny.builderId, 'earnings-whole', 5, '2026-12-10T10:00:00.000Z', 'hg-earn-tiny-p');
+    const { body } = await api('/builders/me/higgles-earnings', tiny.session());
+    expect(body.earnings.map((e) => [e.amountCents, e.amountUnits])).toEqual([[0, 500000], [5, 0]]);
+  });
+
   it('lists the builder\'s own earnings newest first, each with its source and the product sold, and only theirs', async () => {
     await purchase('hg-earn-p1', owner.builderId, 'Oak Bookshelf');
     await event(owner.builderId, 'earnings-aaa', 5, '2026-11-01T10:00:00.000Z', 'hg-earn-p1');

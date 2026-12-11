@@ -6,6 +6,8 @@
 // So the amount that may go to the bank is: Stripe's available balance, minus every higgle still owed to a builder, minus a cushion
 // for refunds and disputes, and never below zero. If the balance is not known, nothing pays out.
 
+import { SHARE_UNITS_PER_CENT } from '../../shared/money.js';
+
 // The cushion is the larger of a floor and the commission taken in the last CUSHION_WINDOW_DAYS: a refund or a dispute can only reach
 // back to a recent sale, and the commission of those sales is what the balance would be asked to give back.
 export const PAYOUT_CUSHION_FLOOR_CENTS = 5000;
@@ -15,10 +17,14 @@ export const PAYOUT_CUSHION_WINDOW_DAYS = 30;
 // the builder may redeem), so bids are not added again. A redemption that took its higgles out of the balance but whose Stripe
 // transfer has not happened yet (stripe_transfer_id IS NULL) is still owed from the platform balance, so it is added. The fleet's own
 // builder is counted like any other: over-reserving is the safe error.
+//
+// #5248: a builder's exact balance is higgles_balance_cents plus a part under a cent (higgles_fraction_units, in millionths of a
+// cent). Those parts are owed too, and what is owed is rounded UP to the cent here, since it is subtracted from what may leave.
 export async function owedToBuildersCents(db) {
-  const balances = await db.prepare('SELECT COALESCE(SUM(higgles_balance_cents), 0) AS cents FROM builders').first();
+  const balances = await db.prepare('SELECT COALESCE(SUM(higgles_balance_cents), 0) AS cents, COALESCE(SUM(higgles_fraction_units), 0) AS units FROM builders').first();
   const pending = await db.prepare('SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM higgles_redemptions WHERE stripe_transfer_id IS NULL').first();
-  return Math.max(Number(balances?.cents) || 0, 0) + Math.max(Number(pending?.cents) || 0, 0);
+  const carriedCents = Math.ceil(Math.max(Number(balances?.units) || 0, 0) / SHARE_UNITS_PER_CENT);
+  return Math.max((Number(balances?.cents) || 0) + carriedCents, 0) + Math.max(Number(pending?.cents) || 0, 0);
 }
 
 export async function cushionCents(db, now = new Date()) {
