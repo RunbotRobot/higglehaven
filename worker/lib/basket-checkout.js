@@ -115,6 +115,7 @@ export async function handleBasketCheckout(request, env) {
       shippingAdditionalCents: Number.isInteger(shareInputs[i].additionalCents) ? shareInputs[i].additionalCents : shareInputs[i].firstCents,
       commissionCents: amounts.commissionCents,
       builderShareCents: amounts.builderShareCents,
+      builderShareUnits: amounts.builderShareUnits, // #5248: the exact share, locked into the line like its other amounts
       platformShareCents: amounts.platformShareCents,
       isDigitalGood: isDigitalGoodTemplate(template), // #4739
       isAvatarCategory: template.category === 'avatar',
@@ -189,6 +190,7 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     totalCents: line.total_cents,
     commissionCents: line.commission_cents,
     builderShareCents: line.builder_share_cents,
+    builderShareUnits: line.builder_share_units ?? null, // #5248: NULL on a line from before the exact share (whole cents, no fraction)
     platformShareCents: line.platform_share_cents,
     shippingCents: line.shipping_cents || 0, // #4812
   };

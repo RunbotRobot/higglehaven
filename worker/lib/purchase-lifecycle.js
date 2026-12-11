@@ -31,6 +31,8 @@ import { latestDisputesByPurchase } from './purchase-disputes.js'; // #4651
 import { sessionIsPurchaseBuyer, BUYER_PURCHASES_MATCH_SQL } from './purchase-buyer.js';
 import { handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete } from './reputation.js';
 import { utcDayText } from '../../shared/date-text.js';
+import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
+import { formatCentsExact } from '../../shared/money.js'; // #5248
 import {
   stripeConfigured, stripeRequest, sellerExists, requireSessionSeller, formatCents,
 } from '../index.js';
@@ -718,6 +720,12 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
       await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
         .bind(clawbackAmountCents, purchase.builder_id).run();
     }
+    // #5248: the part of the builder's share under a cent comes back too, to the last unit: all of it for a whole refund,
+    // the refunded proportion when less than the line's total is returned (#4982), and never what an earlier partial refund
+    // already took (the purchase keeps its own running figure, so a repeated delivery changes nothing).
+    const fractionTakenUnits = await settlePurchaseFraction(db, purchase.purchase_id, {
+      refundedCents: refundShare < 1 ? refundGrossCents : Infinity,
+    });
     // #836 (owner decisions on the issue): the refunded sale no longer
     // counts toward land-cap-raising earnings -- remove the ledger rows it
     // (and any commission hold it later released) created. Runs after the
@@ -731,7 +739,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
     // reading the purchase row and this point would otherwise fail the
     // notification's own FK and roll back the clawback debit along with it.
     await fireNotification(db, purchase.builder_id,
-      `A sale of "${templateName}" was refunded, so ${formatCents(clawbackAmountCents)} comes off your higgles.`, null, 'orders'); // #4498
+      `A sale of "${templateName}" was refunded, so ${formatCentsExact(clawbackAmountCents * SHARE_UNITS_PER_CENT + fractionTakenUnits, SHARE_UNITS_PER_CENT)} comes off your higgles.`, null, 'orders'); // #4498
   }
 
   // #1304: tell the buyer what came back (the full total minus any earlier

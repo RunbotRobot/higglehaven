@@ -7,7 +7,7 @@ export function newBasketOrderId() {
 }
 
 // lines: [{ instanceId, templateId, sellerId, landletOwnerBuilderId, productName, buyerLabel, quantity, unitPriceCents,
-//           totalCents, commissionCents, builderShareCents, platformShareCents, isDigitalGood, isAvatarCategory,
+//           totalCents, commissionCents, builderShareCents, builderShareUnits, platformShareCents, isDigitalGood, isAvatarCategory,
 //           isAnimationCategory, shippingCents, shippingFirstCents, shippingAdditionalCents }] in basket order; line numbers are 1.. in that order.
 export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines }) {
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
@@ -22,13 +22,16 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
       INSERT INTO basket_order_lines
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
          quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents,
-         is_digital_good, is_avatar_category, is_animation_category, shipping_cents, shipping_first_cents, shipping_additional_cents)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         is_digital_good, is_avatar_category, is_animation_category, shipping_cents, shipping_first_cents, shipping_additional_cents,
+         builder_share_units)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(basketOrderId, i + 1, l.instanceId, l.templateId, l.sellerId ?? null, l.landletOwnerBuilderId ?? null,
       l.productName ?? null, l.buyerLabel ?? null, l.quantity, l.unitPriceCents, l.totalCents, l.commissionCents,
       l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0, l.shippingCents || 0,
       // #4982: the amounts the line was charged with, so a refund can re-split the seller's shipping over the lines that remain.
-      Number.isInteger(l.shippingFirstCents) ? l.shippingFirstCents : null, Number.isInteger(l.shippingAdditionalCents) ? l.shippingAdditionalCents : null)),
+      Number.isInteger(l.shippingFirstCents) ? l.shippingFirstCents : null, Number.isInteger(l.shippingAdditionalCents) ? l.shippingAdditionalCents : null,
+      // #5248: the builder's exact share of the line (NULL if the caller has none: whole cents, no fraction).
+      Number.isInteger(l.builderShareUnits) ? l.builderShareUnits : null)),
   ];
   await db.batch(statements);
   return { basketOrderId, totalCents };

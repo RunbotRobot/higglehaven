@@ -50,6 +50,8 @@ import {
 } from '../index.js';
 import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
 import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
+import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractionStatement } from './builder-share.js'; // #5248
+import { formatCentsExact } from '../../shared/money.js'; // #5248
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -70,7 +72,7 @@ const D1_MAX_BOUND_PARAMETERS = 100;
 // implements).
 const PURCHASE_COMMISSION_RATE = 0.02; // "2% standard for seller-listed products"
 const PURCHASE_BUILDER_SPLIT = 0.5; // "Universal 50/50 split"
-const PURCHASE_BUILDER_FLOOR_RATE = 0.005; // "0.5% floor protecting builders"
+// The "0.5% floor protecting builders" is applied in worker/lib/builder-share.js (#5248), capped at the commission.
 
 // #5139 (leaf 1 of #5126): the commission is 3% in three equal shares, 1% to the builder (still paid as higgles), 1% to higglehaven and
 // 1% for the bank that moves the money; the seller keeps 97%. It is built behind PAYMENT_CHOICE_ENABLED, off unless the variable is the
@@ -82,8 +84,10 @@ const PURCHASE_BUILDER_FLOOR_RATE = 0.005; // "0.5% floor protecting builders"
 export function paymentChoiceEnabled(env) {
   return env?.PAYMENT_CHOICE_ENABLED === 'true';
 }
-export const LIVE_COMMISSION = Object.freeze({ commissionRate: PURCHASE_COMMISSION_RATE, builderSplit: PURCHASE_BUILDER_SPLIT });
-export const THREE_SHARE_COMMISSION = Object.freeze({ commissionRate: 0.03, builderSplit: 1 / 3 });
+// #5248: `builderSplitParts` is the same split as a fraction, so a builder's exact share of a sale is worked out in whole
+// numbers (worker/lib/builder-share.js); `builderSplit` stays for anything that reads the rate.
+export const LIVE_COMMISSION = Object.freeze({ commissionRate: PURCHASE_COMMISSION_RATE, builderSplit: PURCHASE_BUILDER_SPLIT, builderSplitParts: Object.freeze({ num: 1, den: 2 }) });
+export const THREE_SHARE_COMMISSION = Object.freeze({ commissionRate: 0.03, builderSplit: 1 / 3, builderSplitParts: Object.freeze({ num: 1, den: 3 }) });
 export function commissionRatesFor(env) {
   return paymentChoiceEnabled(env) ? THREE_SHARE_COMMISSION : LIVE_COMMISSION;
 }
@@ -485,17 +489,18 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   // function.
   if (totalCents > MAX_MONEY_CENTS) throw new HttpError(`total price must be ${MAX_MONEY_CENTS} cents or fewer`, 400);
   const commissionCents = Math.round(totalCents * commission.commissionRate);
-  const builderShareCents = Math.max(
-    Math.round(commissionCents * commission.builderSplit),
-    Math.round(totalCents * PURCHASE_BUILDER_FLOOR_RATE),
-  );
-  // The floor exists to protect the BUILDER, not to guarantee higglehaven's
-  // own take — if it pushes the builder's share above the commission
-  // itself (only possible on an unusually low commission rate), the
-  // platform's own share is 0, never negative.
-  const platformShareCents = Math.max(commissionCents - builderShareCents, 0);
+  // #5248 (owner, from the first real sale): the builder's share is exact, not rounded to a cent on every sale. It is worked
+  // out in whole units (a millionth of a cent); `builderShareCents` is its whole cents, rounded DOWN, and goes through the
+  // cents machinery (cap, escrow, refunds) as before, while the part under a cent is carried per builder until it adds up to
+  // a cent. The 0.5% floor still protects the builder, capped at the commission itself, so the two shares always add up to
+  // exactly what the seller was charged and nothing is credited that was not collected.
+  const share = builderShareOfSale({
+    totalCents, commissionCents,
+    split: commission.builderSplitParts ?? { num: Math.round(commission.builderSplit * 1_000_000), den: 1_000_000 },
+  });
   return {
-    quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents,
+    quantity, buyerLabel, unitPriceCents, totalCents, commissionCents,
+    builderShareCents: share.builderShareCents, builderShareUnits: share.builderShareUnits, platformShareCents: share.platformShareCents,
     shippingCents, chargeCents: totalCents,
   };
 }
@@ -601,6 +606,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       shippingCents: String(amounts.shippingCents), // #4812
       commissionCents: String(amounts.commissionCents),
       builderShareCents: String(amounts.builderShareCents),
+      builderShareUnits: String(amounts.builderShareUnits), // #5248: the exact share, locked in here like every other amount
       platformShareCents: String(amounts.platformShareCents),
       isDigitalGood: String(isDigitalGood),
       buyerBuilderId: buyerBuilderId || '',
@@ -772,6 +778,8 @@ async function writeFinalizedPurchase(env, paymentIntent) {
     totalCents: Number(meta.totalCents),
     commissionCents: Number(meta.commissionCents),
     builderShareCents: Number(meta.builderShareCents),
+    // #5248: absent on a payment started before the exact share existed; that sale keeps the whole-cent share it was quoted.
+    builderShareUnits: /^\d+$/.test(meta.builderShareUnits || '') ? Number(meta.builderShareUnits) : null,
     platformShareCents: Number(meta.platformShareCents),
     shippingCents: Number(meta.shippingCents) || 0, // #4812: locked in at checkout, absent on an older payment
     orderCode: meta.orderCode || null, // #5187: stored with the row so the receipt email can name it
@@ -911,6 +919,13 @@ function ownedAnimationStatements(db, buyerBuilderId, templateId, purchaseId) {
   ];
 }
 
+// #5248: one row of the earnings ledger. `amountUnits` is the part of the earning under a cent (0 for everything that is not
+// a sale's fraction), beside the whole cents it always carried.
+function earningsEventStatement(db, { builderId, amountCents, amountUnits = 0, purchaseId }) {
+  return db.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id, amount_units) VALUES (?, ?, ?, ?, ?)')
+    .bind(`earnings-${crypto.randomUUID()}`, builderId, amountCents, purchaseId, amountUnits);
+}
+
 // Exported so #2267's own regression test can call this directly, the same
 // way writePurchaseRow and resolveFinalizeBuilderId already are -- the real
 // checkout -> finalize flow only ever reaches this fallback via a live
@@ -919,6 +934,8 @@ function ownedAnimationStatements(db, buyerBuilderId, templateId, purchaseId) {
 export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntentId, isDigitalGood, basket = null) {
   const db = env.DB;
   const { quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents } = amounts;
+  // #5248: the exact share this sale carries; the part under a cent goes to the builder's carry, not through the cents paths below.
+  const { shareUnits, fractionUnits, exactUnits } = saleShareParts(amounts);
   const purchaseId = `purchase-${crypto.randomUUID()}`;
   // builder_id is a real foreign key (unlike instance_id/template_id) —
   // the builder locked into this PaymentIntent's metadata at checkout
@@ -983,7 +1000,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1001,13 +1018,15 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         -- #4614: the basket order and line this charge belonged to (NULL outside a basket).
         ?, ?,
         -- #4812: the part of total_cents that was shipping (included in it, for the seller's view only).
+        ?,
+        -- #5248: the builder's exact share (NULL for a payment quoted before it existed: whole cents, no fraction).
         ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, sellerId, buyerBuilderStillExists ? meta.buyerBuilderId : null,
       meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
-      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0),
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- commissionCreditClaimStatement's own live subquery
@@ -1032,9 +1051,17 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
     statements.push(
       db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
         .bind(creditNowCents, builderId),
-      db.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id) VALUES (?, ?, ?, ?)')
-        .bind(`earnings-${crypto.randomUUID()}`, builderId, creditNowCents, purchaseId),
+      earningsEventStatement(db, { builderId, amountCents: creditNowCents, amountUnits: fractionUnits, purchaseId }),
     );
+  } else if (builderId && fractionUnits > 0) {
+    // #5248: a sale whose whole-cent part is nothing now (a small sale, or all of it escrowed) still earned its fraction:
+    // the ledger row carries it alone.
+    statements.push(earningsEventStatement(db, { builderId, amountCents: 0, amountUnits: fractionUnits, purchaseId }));
+  }
+  // #5248: the part under a cent is credited to the builder's carry in this same batch. It is never escrowed (it is under
+  // one cent per sale, and a refund takes it back); a builder who is gone simply has no row for it to change.
+  if (builderId && fractionUnits > 0) {
+    statements.push(creditFractionStatement(db, builderId, fractionUnits));
   }
   if (!newBuilderClaim && builderId && escrowCents > 0) {
     statements.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
@@ -1056,11 +1083,10 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
     creditNowCents = claimedRow ? claimedRow.credited_cents : 0;
     escrowCents = claimedRow ? builderShareCents - creditNowCents : 0;
     const followUp = [];
-    if (creditNowCents > 0) {
-      followUp.push(
-        db.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id) VALUES (?, ?, ?, ?)')
-          .bind(`earnings-${crypto.randomUUID()}`, builderId, creditNowCents, purchaseId),
-      );
+    // #5248: the sale's fraction rides on the same ledger row (alone when no whole cent was credited now). Only when the
+    // builder was still there for the claim: with the row gone the carry statement above changed nothing either.
+    if (claimedRow && (creditNowCents > 0 || fractionUnits > 0)) {
+      followUp.push(earningsEventStatement(db, { builderId, amountCents: creditNowCents, amountUnits: fractionUnits, purchaseId }));
     }
     if (escrowCents > 0) {
       followUp.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
@@ -1087,7 +1113,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
     // own identical notification below.
     const escrowNote = escrowCents > 0 ? ` (${formatCents(escrowCents)} held for ${COMMISSION_HOLD_DURATION_DAYS} days per standard review policy)` : '';
     await fireNotification(db, builderId,
-      `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
+      `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
   if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
@@ -1149,6 +1175,8 @@ function purchaseContentMatches(existingRow, templateId, amounts) {
 export async function writePurchaseRow(env, instance, template, landlet, amounts, paymentIntentId = null, isDigitalGood = false, buyerBuilderId = null, isAvatarCategory = template.category === 'avatar', idempotencyKey = null, isAnimationCategory = template.category === 'animation', allowOversell = false, shippingAddressJson = null, basket = null) {
   const db = env.DB;
   const { quantity, buyerLabel, unitPriceCents, totalCents, commissionCents, builderShareCents, platformShareCents } = amounts;
+  // #5248: the exact share this sale carries; the part under a cent goes to the builder's carry, not through the cents paths below.
+  const { shareUnits, fractionUnits, exactUnits } = saleShareParts(amounts);
   // #877: a retry (network blip, double-tap) after this exact write already
   // landed once finds it here instead of crediting the builder twice —
   // mirrors handlePurchaseFinalize's own idempotency check, just keyed off
@@ -1269,7 +1297,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         (purchase_id, instance_id, template_id, builder_id, seller_id, buyer_label, buyer_builder_id,
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
-         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents)
+         product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1287,13 +1315,15 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         -- #4614: the basket order and line this purchase came from (NULL outside a basket).
         ?, ?,
         -- #4812: the part of total_cents that was shipping (included in it, for the seller's view only).
+        ?,
+        -- #5248: the builder's exact share (NULL for a payment quoted before it existed: whole cents, no fraction).
         ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
       isDigitalGood ? 1 : 0, tokenHash, template.seller_id, buyerBuilderStillExists ? buyerBuilderId : null,
       template.template_id, template.template_id, template.seller_id, shippingAddressJson,
-      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0),
+      basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
@@ -1316,9 +1346,17 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     statements.push(
       db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
         .bind(creditNowCents, builderId),
-      db.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id) VALUES (?, ?, ?, ?)')
-        .bind(`earnings-${crypto.randomUUID()}`, builderId, creditNowCents, purchaseId),
+      earningsEventStatement(db, { builderId, amountCents: creditNowCents, amountUnits: fractionUnits, purchaseId }),
     );
+  } else if (builderId && fractionUnits > 0) {
+    // #5248: a sale whose whole-cent part is nothing now (a small sale, or all of it escrowed) still earned its fraction:
+    // the ledger row carries it alone.
+    statements.push(earningsEventStatement(db, { builderId, amountCents: 0, amountUnits: fractionUnits, purchaseId }));
+  }
+  // #5248: the part under a cent is credited to the builder's carry in this same batch. It is never escrowed (it is under
+  // one cent per sale, and a refund takes it back); a builder who is gone simply has no row for it to change.
+  if (builderId && fractionUnits > 0) {
+    statements.push(creditFractionStatement(db, builderId, fractionUnits));
   }
   if (!newBuilderClaim && builderId && escrowCents > 0) {
     statements.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
@@ -1347,11 +1385,10 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     creditNowCents = claimedRow ? claimedRow.credited_cents : 0;
     escrowCents = claimedRow ? builderShareCents - creditNowCents : 0;
     const followUp = [];
-    if (creditNowCents > 0) {
-      followUp.push(
-        db.prepare('INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id) VALUES (?, ?, ?, ?)')
-          .bind(`earnings-${crypto.randomUUID()}`, builderId, creditNowCents, purchaseId),
-      );
+    // #5248: the sale's fraction rides on the same ledger row (alone when no whole cent was credited now). Only when the
+    // builder was still there for the claim: with the row gone the carry statement above changed nothing either.
+    if (claimedRow && (creditNowCents > 0 || fractionUnits > 0)) {
+      followUp.push(earningsEventStatement(db, { builderId, amountCents: creditNowCents, amountUnits: fractionUnits, purchaseId }));
     }
     if (escrowCents > 0) {
       followUp.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
@@ -1369,7 +1406,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     // notification above.
     const escrowNote = escrowCents > 0 ? ` (${formatCents(escrowCents)} held for ${COMMISSION_HOLD_DURATION_DAYS} days per standard review policy)` : '';
     await fireNotification(db, builderId,
-      `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCents(builderShareCents)} in higgles.${escrowNote}`, null, 'orders'); // #4498
+      `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
   if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
@@ -1580,6 +1617,9 @@ export function purchaseFromRow(row) {
     shippingCents: row.shipping_cents ?? 0, // #4812: the part of totalCents that was shipping (included in it)
     commissionCents: row.commission_cents,
     builderShareCents: row.builder_share_cents,
+    // #5248: the builder's exact share in millionths of a cent (builderShareCents is its whole cents, rounded down). A row from
+    // before the exact share has none stored and reads as whole cents.
+    builderShareUnits: row.builder_share_units ?? (row.builder_share_cents ?? 0) * SHARE_UNITS_PER_CENT,
     platformShareCents: row.platform_share_cents,
     orderCode: row.order_code ?? null, // #5187: the short code that follows the name on a card statement and names this order
     createdAt: row.created_at,
