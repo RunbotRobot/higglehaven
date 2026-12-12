@@ -531,6 +531,8 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
     taxCents, taxRateBps: tax ? tax.rateBps : null, taxLocationCode: tax ? (tax.locationCode ?? null) : null,
     // #5139: with no way of paying given these are today's figures (the price is the charge, nothing on top, nothing off).
     listedCents, paymentMethod: pay ? pay.method : 'card', cardChargeCents, bankDiscountCents: pay ? pay.bankDiscountCents : 0,
+    // applicationFeeCents does not hold the tax (worker/sales-tax-amounts.test.js pins that): #5113, which passes a rate at
+    // checkout, adds taxCents to application_fee_amount there so the tax stays on the platform's side of the charge.
     applicationFeeCents: commissionCents + cardChargeCents, sellerReceivesCents: totalCents - commissionCents,
   };
 }
@@ -541,6 +543,21 @@ export function paymentChoiceFor(env, method = 'card', cardChargeCents = undefin
   if (!paymentChoiceEnabled(env)) return null;
   if (!PAYMENT_METHODS.includes(method)) throw new HttpError('paymentMethod must be card or bank', 400);
   return cardChargeCents === undefined ? { method } : { method, cardChargeCents };
+}
+
+// #5139: the three stored figures of how an order was paid, read back from a PaymentIntent's metadata (strings) and bound
+// into the purchases row. Anything missing or malformed reads as the default (a card, nothing on top, nothing off), which is
+// what every payment made with the switch off is.
+const wholeCentsOrZero = (value) => (typeof value === 'number' ? Number.isInteger(value) && value >= 0 : /^\d+$/.test(value || '')) ? Number(value) : 0;
+export function paymentChoiceFromMetadata(meta) {
+  return {
+    paymentMethod: meta?.paymentMethod === 'bank' ? 'bank' : 'card',
+    cardChargeCents: wholeCentsOrZero(meta?.cardChargeCents),
+    bankDiscountCents: wholeCentsOrZero(meta?.bankDiscountCents),
+  };
+}
+function paymentChoiceBinds(amounts) {
+  return [amounts?.paymentMethod === 'bank' ? 'bank' : 'card', wholeCentsOrZero(amounts?.cardChargeCents), wholeCentsOrZero(amounts?.bankDiscountCents)];
 }
 
 // #453: creates a real Stripe PaymentIntent instead of immediately
@@ -602,7 +619,10 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // #5113: null while SALES_TAX_ENABLED is off or the sale is not to Washington; a sale whose tax cannot be worked out is refused here, before any card.
   const tax = await taxForPurchase(env, env.DB, { userId: buyerUserId, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
   // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
-  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), null, tax);
+  // #5139: with the payment switch on, a card pays the price in the world and the shares are taken on it net of the card
+  // companies' charge (null, and so today's figures exactly, while the switch is off). Paying by bank is #5140's.
+  const payment = paymentChoiceFor(env, 'card');
+  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment, tax);
   assertAboveCardMinimum(amounts.chargeCents);
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
@@ -636,7 +656,10 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: amounts.chargeCents, // the whole price, shipping included; the platform's fee is on all of it
     currency: 'usd',
-    application_fee_amount: applicationFeeWithTaxCents(amounts), // #5113: commission plus any tax (no tax: the commission, as before)
+    // #5139, #5113: what the platform keeps of the charge: the commission, the card companies' charge it pays on to Stripe (0
+    // while the payment switch is off) and any sales tax (0 while the tax switch is off), so with both off this is the
+    // commission as before. The seller's transfer is the rest: totalCents - commissionCents in every case.
+    application_fee_amount: applicationFeeWithTaxCents(amounts),
     transfer_data: { destination: seller.stripe_account_id },
     statement_descriptor_suffix: orderCode, // #5187
     metadata: {
@@ -665,6 +688,13 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       // #4599: the address this order was bought for, locked in here like every other snapshot (about 360 characters at
       // the field caps, under Stripe's 500 per value).
       shippingAddress: shippingAddress ? JSON.stringify(shippingAddress) : '',
+      // #5139: how this payment was priced, locked in like every other amount. Sent only with the payment switch on, so a
+      // payment made with it off carries exactly the metadata it always did.
+      ...(payment ? {
+        paymentMethod: amounts.paymentMethod,
+        cardChargeCents: String(amounts.cardChargeCents),
+        bankDiscountCents: String(amounts.bankDiscountCents),
+      } : {}),
     },
   }, idempotencyKey)
     .catch((err) => {
@@ -838,6 +868,7 @@ async function writeFinalizedPurchase(env, paymentIntent) {
     taxLocationCode: /^\d+$/.test(meta.taxLocationCode || '') ? Number(meta.taxLocationCode) : null,
     shippingCents: Number(meta.shippingCents) || 0, // #4812: locked in at checkout, absent on an older payment
     orderCode: meta.orderCode || null, // #5187: stored with the row so the receipt email can name it
+    ...paymentChoiceFromMetadata(meta), // #5139: absent on a payment made with the switch off: a card, nothing on top
   };
   const isDigitalGood = meta.isDigitalGood === 'true';
   const buyerBuilderId = meta.buyerBuilderId || null;
@@ -1056,7 +1087,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
-         tax_cents, tax_rate_bps, tax_location_code)
+         tax_cents, tax_rate_bps, tax_location_code,
+         payment_method, card_charge_cents, bank_discount_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1078,6 +1110,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         -- #5248: the builder's exact share (NULL for a payment quoted before it existed: whole cents, no fraction).
         ?,
         -- #5112: the sales tax charged on top of total_cents, its rate and the state's location code (0, NULL, NULL when none).
+        ?, ?, ?,
+        -- #5139: how it was paid, the card companies' charge on top of total_cents, and what a bank payment did not pay.
         ?, ?, ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
@@ -1085,7 +1119,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
       isDigitalGood ? 1 : 0, tokenHash, sellerId, buyerBuilderStillExists ? meta.buyerBuilderId : null,
       meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
-      amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null),
+      amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
+      ...paymentChoiceBinds(amounts)),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- commissionCreditClaimStatement's own live subquery
@@ -1357,7 +1392,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
-         tax_cents, tax_rate_bps, tax_location_code)
+         tax_cents, tax_rate_bps, tax_location_code,
+         payment_method, card_charge_cents, bank_discount_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1379,6 +1415,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         -- #5248: the builder's exact share (NULL for a payment quoted before it existed: whole cents, no fraction).
         ?,
         -- #5112: the sales tax charged on top of total_cents, its rate and the state's location code (0, NULL, NULL when none).
+        ?, ?, ?,
+        -- #5139: how it was paid, the card companies' charge on top of total_cents, and what a bank payment did not pay.
         ?, ?, ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
@@ -1386,7 +1424,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
       isDigitalGood ? 1 : 0, tokenHash, template.seller_id, buyerBuilderStillExists ? buyerBuilderId : null,
       template.template_id, template.template_id, template.seller_id, shippingAddressJson,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
-      amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null),
+      amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
+      ...paymentChoiceBinds(amounts)),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
@@ -1689,6 +1728,12 @@ export function purchaseFromRow(row) {
     taxRateBps: row.tax_rate_bps ?? null,
     taxLocationCode: row.tax_location_code ?? null,
     orderCode: row.order_code ?? null, // #5187: the short code that follows the name on a card statement and names this order
+    // #5139: how it was paid. totalCents is the price the shares were taken on; a card payment was charged cardChargeCents on
+    // top of it (it went to the card companies), and a bank payment paid bankDiscountCents less than the price in the world.
+    paymentMethod: row.payment_method ?? 'card',
+    cardChargeCents: row.card_charge_cents ?? 0,
+    bankDiscountCents: row.bank_discount_cents ?? 0,
+    chargedCents: (row.total_cents ?? 0) + (row.card_charge_cents ?? 0),
     createdAt: row.created_at,
     refundedAt: row.refunded_at,
     // #2247: the one place this app's own data now shows a partial refund
