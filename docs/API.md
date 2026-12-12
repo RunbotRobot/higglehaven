@@ -10536,9 +10536,21 @@ bank_discount_cents`. A purchase object carries `paymentMethod`, `cardChargeCent
 request to Stripe is what it always was; a payment started before the switch went on finishes as it was quoted
 (`worker/payment-choice-checkout.test.js`).
 
-Not built yet, and the switch must not go on before they are: the cart's card side (one charge split over its lines), a refund of a
-card payment (the proportional `reverse_transfer` and the 99% rule read against a charge that now includes the card charge), paying by
-bank (#5140), and the settling rules (#5141).
+**The card side of a cart.** `POST /api/basket/checkout` with the switch on works the card companies' charge out once on the cart's card
+total (the sum of the prices shown) and splits it over the lines (`splitCardCharge`, ties by `instance_id`); each line's shares are taken
+on its price net of its part. `basket_orders.total_cents` is what the order's one payment charges (the lines' `total_cents`, their tax
+and their card charge: the sum of the prices shown, plus tax), which is the PaymentIntent's `amount`, the `totalCents` the response gives
+the payment sheet and what finalize checks the payment against; the order's `card_charge_cents` records the part of it that is the card
+charge. A line's own `total_cents` stays the price its shares are taken on. Each seller's Transfer is
+`total_cents - commission_cents` of their lines, as before, so the platform is left with the commissions and the card charge. A retry is
+handed its pending payment only if the lines carry the same card charge. A line refunded whole because its seller was stopped returns
+`total_cents + card_charge_cents`: everything the buyer paid for it. The receipt email shows what was paid for each line and their sum
+(`worker/payment-choice-cart.test.js`).
+
+Not built yet, and the switch must not go on before they are: a refund of a one-product card payment (the proportional
+`reverse_transfer` and the 99% rule read against a charge that now includes the card charge; a cart line's refund reverses the seller's
+part explicitly and already fits), the buyer's and seller's order views (they show `total_cents`, which for a card payment is less than
+the price paid: use `chargedCents`), paying by bank (#5140), and the settling rules (#5141).
 
 
 ### Pay out to the company bank (#5098)
