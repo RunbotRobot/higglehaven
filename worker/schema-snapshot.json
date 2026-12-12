@@ -604,6 +604,11 @@
       "read_at": "TEXT|0||0",
       "template_id": "TEXT|0||0"
     },
+    "operator_alert_sends": {
+      "dedupe_key": "TEXT|0||0",
+      "id": "INTEGER|0||1",
+      "sent_at": "INTEGER|1||0"
+    },
     "operator_alert_switches": {
       "enabled": "INTEGER|1|1|0",
       "kind": "TEXT|0||1",
@@ -1549,6 +1554,10 @@
     "index:idx_notifications_builder_id": {
       "tbl": "notifications",
       "sql": "CREATE INDEX idx_notifications_builder_id ON notifications(builder_id, read_at)"
+    },
+    "index:idx_operator_alert_sends_sent_at": {
+      "tbl": "operator_alert_sends",
+      "sql": "CREATE INDEX idx_operator_alert_sends_sent_at ON operator_alert_sends (sent_at)"
     },
     "index:idx_owned_animation_purchases_builder_template": {
       "tbl": "owned_animation_purchases",
