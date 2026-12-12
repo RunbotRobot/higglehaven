@@ -45,12 +45,12 @@ describe('computePurchaseAmounts with a tax', () => {
   it('with no tax every figure is what it was, and the charge is the price', () => {
     const a = withoutTax();
     expect(a).toMatchObject({ totalCents: 2000, commissionCents: 40, builderShareCents: 20, platformShareCents: 20, chargeCents: 2000, taxCents: 0, taxRateBps: null, taxLocationCode: null });
-    expect(computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, null)).toEqual(a);
+    expect(computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, null, null)).toEqual(a);
   });
 
   it('a $20 product at 8.9%: the charge is $21.78 and the commission and shares stay on the $20', () => {
     const plain = withoutTax();
-    const taxed = computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, { rateBps: 890, locationCode: 1726 });
+    const taxed = computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, null, { rateBps: 890, locationCode: 1726 });
     expect(taxed).toMatchObject({ totalCents: 2000, taxCents: 178, taxRateBps: 890, taxLocationCode: 1726, chargeCents: 2178 });
     for (const key of ['totalCents', 'commissionCents', 'builderShareCents', 'builderShareUnits', 'platformShareCents', 'shippingCents']) {
       expect(taxed[key]).toBe(plain[key]);
@@ -58,17 +58,27 @@ describe('computePurchaseAmounts with a tax', () => {
   });
 
   it('shipping is inside the price, so it is taxed with the goods', () => {
-    const taxed = computePurchaseAmounts(template, {}, 'someone', { enabled: true, fixedCents: 500 }, LIVE_COMMISSION, { rateBps: 890, locationCode: 1726 });
+    const taxed = computePurchaseAmounts(template, {}, 'someone', { enabled: true, fixedCents: 500 }, LIVE_COMMISSION, null, { rateBps: 890, locationCode: 1726 });
     expect(taxed).toMatchObject({ totalCents: 2500, shippingCents: 500, taxCents: 223, chargeCents: 2723, commissionCents: 50 });
   });
 
   it('a quantity of three is taxed once on the whole, not per unit', () => {
-    const three = computePurchaseAmounts({ ...template, price_cents: 333 }, { quantity: 3 }, 'someone', null, LIVE_COMMISSION, { rateBps: 1000, locationCode: 1 });
+    const three = computePurchaseAmounts({ ...template, price_cents: 333 }, { quantity: 3 }, 'someone', null, LIVE_COMMISSION, null, { rateBps: 1000, locationCode: 1 });
     expect(three).toMatchObject({ totalCents: 999, taxCents: 100, chargeCents: 1099 }); // 99.9 -> 100; per unit it would be 33 x 3 = 99
   });
 
+  it.each(['card', 'bank'])('with a way of paying (%s) the tax is on what the buyer pays before tax, and the shares are still on the price net of the card charge', (method) => {
+    const plain = computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, { method });
+    const taxed = computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, { method }, { rateBps: 890, locationCode: 1726 });
+    expect(taxed.taxCents).toBe(salesTaxCents(plain.chargeCents, 890));
+    expect(taxed.chargeCents).toBe(plain.chargeCents + taxed.taxCents);
+    for (const key of ['totalCents', 'commissionCents', 'builderShareCents', 'builderShareUnits', 'platformShareCents', 'cardChargeCents', 'bankDiscountCents', 'applicationFeeCents', 'sellerReceivesCents']) {
+      expect(taxed[key]).toBe(plain[key]);
+    }
+  });
+
   it('a rate of zero is a tax of zero with the rate and location still recorded', () => {
-    expect(computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, { rateBps: 0, locationCode: 2 })).toMatchObject({ taxCents: 0, taxRateBps: 0, taxLocationCode: 2, chargeCents: 2000 });
+    expect(computePurchaseAmounts(template, {}, 'someone', null, LIVE_COMMISSION, null, { rateBps: 0, locationCode: 2 })).toMatchObject({ taxCents: 0, taxRateBps: 0, taxLocationCode: 2, chargeCents: 2000 });
   });
 });
 

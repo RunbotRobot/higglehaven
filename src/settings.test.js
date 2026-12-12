@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromDisplayLength, formatLength, toDisplayLength, unitSuffix, areaSuffix, toDisplayArea, formatArea } from './settings.js';
+import { splitFeetInches, joinFeetInches, formatSize, fromDisplayLength, formatLength, toDisplayLength, unitSuffix, areaSuffix, toDisplayArea, formatArea } from './settings.js';
 
 // getUnits/setUnits aren't covered here: they read/write localStorage, a
 // browser global this test pool (workerd, not jsdom) doesn't provide.
@@ -123,5 +123,36 @@ describe('formatArea', () => {
   it('comma-separates thousands regardless of decimal count', () => {
     expect(formatArea(12345, 0, 'm')).toBe('12,345m²');
     expect(formatArea(12345, 2, 'm')).toBe('12,345.00m²');
+  });
+});
+
+// #5276: feet and inches.
+describe('feet and inches', () => {
+  it('splits metres into whole feet and inches to a tenth', () => {
+    expect(splitFeetInches(0.3048 * 1.09)).toEqual({ feet: 1, inches: 1.1 });
+    expect(splitFeetInches(0.0254 * 9.5)).toEqual({ feet: 0, inches: 9.5 });
+    expect(splitFeetInches(0.3048 * 2)).toEqual({ feet: 2, inches: 0 });
+  });
+  it('never prints 12 inches: 11.99 in is the next foot', () => {
+    expect(splitFeetInches(0.0254 * 11.99)).toEqual({ feet: 1, inches: 0 });
+    expect(formatSize(0.0254 * 11.99, 'ft')).toBe('1 ft');
+    expect(formatSize(0.0254 * 23.97, 'ft')).toBe('2 ft');
+  });
+  it('joins feet and inches into metres; a blank part is 0', () => {
+    expect(joinFeetInches(1, 1)).toBeCloseTo(0.3302, 4);
+    expect(joinFeetInches('', 13)).toBeCloseTo(0.3302, 4);
+    expect(joinFeetInches(2, '')).toBeCloseTo(0.6096, 4);
+    expect(joinFeetInches('', '')).toBe(0);
+    expect(joinFeetInches('abc', 1)).toBeNaN();
+    expect(joinFeetInches(-1, 0)).toBeNaN();
+  });
+  it('round-trips a typed size', () => {
+    const { feet, inches } = splitFeetInches(joinFeetInches(3, 7.5));
+    expect({ feet, inches }).toEqual({ feet: 3, inches: 7.5 });
+  });
+  it('formats in feet and in metres', () => {
+    expect(formatSize(0.3048 * 1.09, 'ft')).toBe('1 ft 1.1 in');
+    expect(formatSize(0.0254 * 9, 'ft')).toBe('9 in');
+    expect(formatSize(1.2345, 'm')).toBe('1.23m');
   });
 });

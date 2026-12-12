@@ -350,7 +350,7 @@ import { enterShopMode } from './shop/mode.js';
 import {
   productMeshes, selectedMeshes, multiSelectMode, pendingPlacement,
   enterPlacementMode, handlePlacementClick, handleMeasureClick,
-  measureMode, measureMarkerWasDragged, setMeasureMarkerWasDragged,
+  measureMode, measureMarkerWasDragged, setMeasureMarkerWasDragged, measureTapIsSteady,
   findRootProduct, toggleInSelection, selectOnly, smallItemNearTap,
   raycaster, ndcFromEvent, pointerDownPos, CLICK_DRAG_THRESHOLD_PX, consumeAxisTapClick,
   persistLayout, setProductInfo, relativeItemsForMeshes, updateSelectionUI,
@@ -942,6 +942,9 @@ renderer.domElement.addEventListener('click', (event) => {
   }
 
   if (measureMode) {
+    // #5285: a press that had two fingers down at any moment was a pinch or a pan, not a tap: it neither places a point nor
+    // starts the measurement over.
+    if (!measureTapIsSteady()) return;
     // A drag that grabbed and moved an endpoint (see the pointerdown/
     // pointermove handlers above) can still land under CLICK_DRAG_THRESHOLD_PX
     // and fire this native 'click' too — without this guard it would be

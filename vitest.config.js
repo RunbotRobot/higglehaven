@@ -41,7 +41,7 @@ export default defineConfig(async () => {
       // scripts (deliberately .mjs, matching those scripts' own
       // extension, since this whole config already runs under Node's
       // ESM loader regardless of the .js/.mjs split used elsewhere).
-      include: ['worker/**/*.test.js', 'src/**/*.test.js', 'scripts/**/*.test.mjs'],
+      include: ['worker/**/*.test.js', 'src/**/*.test.js', 'shared/**/*.test.js', 'scripts/**/*.test.mjs'], // shared/: found unrun under #5139, three files had never been part of the suite
       // A single worker/*.test.js file shares one D1 instance across its
       // own tests (one instance per test *file*, not per test), so a file
       // with enough tests accumulates real data that can make ordinary,

@@ -977,7 +977,7 @@ most likely to come up again.
 - **Open items live in the owner's todo list, in priority order; email
   is for emergencies.** (2026-11-12; replaces email as the channel in
   the entry above.) Two days of one-topic emails showed the flaw. The
-  owner, busy with a job and courier driving, had not got past the first
+  owner, busy with other work, had not got past the first
   step of the first long email, and: "Meanwhile, I don't know what
   higher priority things might have come up. If we were already live and
   using this workflow, there could be a major concern that I'm oblivious
@@ -1115,7 +1115,7 @@ most likely to come up again.
   cover, and let the owner choose; never quietly weaken the condition.
 
 - **AI may be the contact point for users.** (2026-11-11, #1419, after
-  the owner spoke with their CCO.) "We should be good to allow full AI
+  the owner took advice.) "We should be good to allow full AI
   assistance to users, given that there is a layer of separation between
   AI interacting with users and myself, and because we have measures in
   place to restrict minors from utilizing the site." This supersedes
@@ -1885,6 +1885,15 @@ most likely to come up again.
   full circle with every word whole. higglehaven1's default, told to the
   owner: the closed bud stays in the corner and the head slides down and right
   as it blooms, so nothing more stands on the world at rest.
+  **Six petals, and shorter (2026-12-11, #5300, #5301).** "We need the
+  assistant to be more quickly accessible. Let's add one more petal for it."
+  And, having seen the full circle: "I do like the petals fanned around the
+  whole flower now that I've seen it. Let's make the petals shorter. We also
+  need to do a better job of centering the words and icons within each petal."
+  So the open flower has six petals (Shop, Build, Sell, Settings, Help,
+  Assistant); the Assistant petal opens the assistant's window in one tap and
+  is the one door to it (higglehaven1's default: Help's own entry goes); and a
+  petal's picture and word sit centred in it at every angle, measured.
 
 - **Words a person reads are the ones most people already use.**
   (2026-12-02, #5022.) "Why are we calling the checkout a basket? Isn't the
@@ -1932,9 +1941,8 @@ most likely to come up again.
 - **The business is Runbot LLC.** (2026-12-02.) A Washington limited
   liability company, effective 2026-12-01, with higglehaven as its trade
   name; it has its federal number, and the state business license was
-  issued on 2026-12-04 (tax registration active, the SeaTac home
-  occupation endorsement active, HIGGLEHAVEN as its registered trade name,
-  the owner's SeaTac address as the business location; it expires
+  issued on 2026-12-04 (tax registration active, its local
+  endorsement active, HIGGLEHAVEN as its registered trade name; it expires
   2027-12-31). The state made it a quarterly excise tax filer: a return is
   due every quarter even with nothing to report, the first by 2027-02-01;
   those filings are the owner's and sit in their calendar. Collecting
@@ -2071,8 +2079,8 @@ most likely to come up again.
   limits or refuses an action states the limit").
 
 - **The owner's attention is rationed: their list holds only what only they
-  can do, and the fleet decides the rest.** (2026-12-08.) With a job and
-  courier driving, the owner could not keep up: "we seem to be getting a
+  can do, and the fleet decides the rest.** (2026-12-08.) With other work
+  taking their time, the owner could not keep up: "we seem to be getting a
   larger and larger backlog without me being able to complete things." They
   asked whether the agents could be given a small daily budget to test real
   purchases themselves; told that Stripe's rules forbid testing in live mode
@@ -2219,6 +2227,80 @@ most likely to come up again.
   comes from a provider or from our own internals is mapped to our sentence, says whose
   problem it is, spends none of the person's credits, and shows on the owner's admin
   dashboard so it is not first met by a customer.
+
+- **Government ID is the gate for what happens between users; talking to an assistant
+  needs only what getting in needs.** (2026-12-11, #5292.) Told that a card-verified person
+  could not reach Juniper, the owner: "Why is Juniper gated behind government ID
+  verification? I see that gate as being for user-to-user social features." The assistant's
+  own ID check dated from before the door existed; since "Nobody uses any part of
+  higglehaven before the card-or-ID step" every account inside is already an adult. So direct
+  messages, nearby chat and voice stay behind government ID on both sides, and an assistant is
+  open to anyone past the door. The principle: a gate guards the thing it was built for; when
+  a wider gate comes to stand in front of it, the inner one is removed where it no longer
+  protects anything. It changes who can put text in front of an assistant, so it gets a
+  second read, and the lock on the assistant session is unchanged.
+
+- **Six notes from a day of selling: a seller works in the units and with the handles
+  people already use, states what they charge, and shows the real thing.** (2026-12-11,
+  #5276, #5277, #5281, #5282, #5285, #5286.) Sizes: "We need to give sellers the ability to
+  enter product dimensions using feet and inches instead of feet with decimal values." The
+  Turn button built for "A seller decides how their product stands": "isn't what I intended.
+  I want sellers to be able to rotate using the same gizmos that are used in build mode."
+  Shipping: "I'd like sellers to have to explicitly state their shipping cost. I forgot to
+  add it, and it never prompted me, so it presumably defaulted to $0." The seller's settings:
+  "Let's just make it say 'Settings'", in a block of its own with smaller text, so its last
+  entry cannot be read as a sibling of what follows. Measuring in Build: "it should let me
+  rotate the view without moving the measurement point(s)." And photos: "we should keep
+  their photos for shoppers to see in product details so the artifacts of model generation
+  don't appear to be actual product defects." So: a length is typed and read as feet and
+  inches wherever a person in feet units meets it; one way to turn a thing, the rings, in
+  Sell as in Build ("One model, not a hybrid"); a cost a seller bears is never assumed to be
+  zero ("A required field never shows a placeholder that reads as a value"); a point a
+  person set stays where they set it while they look round it; and a generated model is
+  shown beside the seller's own pictures, which the seller sees and chooses first.
+
+- **Easy model creation for someone who has never made a model is vital; own every step
+  round the generator before thinking of replacing it.** (2026-12-11, #5283, #5269, #5278.)
+  The owner: "For higglehaven to be viable, easy model creation for users who have no
+  experience at it is absolutely vital." A day of their attempts gave a model sized by its
+  diagonal, one too tall for its base, and one with two lids because four frames from two
+  laps were labelled front, left, back and right. Only the proportions were the provider's
+  fault. So the fleet treats the path from a phone video to a placed product as a first-rank
+  surface: the seller sees and corrects the views before a credit is spent, the model is
+  straightened and can be sized side by side, failures are said in our words, and the engine
+  sits behind one interface so another can be tried. Training a generator of our own is out
+  of reach; which engine to call is researched and compared on the owner's own recordings
+  (#5283), and any metered cost is the owner's call.
+
+- **The first users are invited while it is rough, and the pitch says so.** (2026-12-11,
+  #5290, #5296.) Asked what blocked opening, and advised to wait for a clean walk, the owner:
+  "The nearly empty world is a selling point. The idea is, 'Hey, I've got this cool-but-buggy
+  thing I'm starting... Wanna get in on it at the start?'" They want about ten people who
+  use it, find bugs, suggest features and meet each other; "I definitely don't want people
+  to think I'm hiring or looking for investors!" The first post is for r/ClaudeCode, with
+  the adult step named (an ID check or a credit card) and no link to the repository. The
+  principle: for a first handful of users, honesty about the state is the offer; what must be
+  true first is what is unsafe or unlawful, not what is unpolished, and #5290 keeps that list
+  true. Because readers there will open the repository and test the assistant: a finding
+  that shows how to misuse the live site is fixed before it is described in public (or filed
+  with the detail left out), nothing about the owner as a person is written in this
+  repository, and the assistant lock is checked again before the post (#5296).
+
+- **Before a switch makes something public, read what it will show.** (2026-12-11, #4983.)
+  The Terms and Privacy pages went public at the owner's typed yes still carrying the line
+  "Draft for the owner's review. Not yet shown to the public."; higglehaven1 had run the
+  tests and not opened the pages. It was replaced within minutes (#5289). The live look comes
+  before the merge when the merge is what publishes; and a page written while hidden is
+  searched for words that are only true while it is hidden. The pages have been public
+  since 2026-12-11 (`LEGAL_PAGES_PUBLIC`); the About page's "2%" changes in the same pull
+  request that switches the 3% on (#5126).
+
+- **A provider that starts charging is paid a small capped amount by the owner, and the
+  site says plainly when a provider is out of credit.** (2026-12-11, #5257.) Didit priced
+  its ID check at 33 cents from 2026-11-01 and stops at a zero balance; the owner topped up
+  the minimum, $50 (about 150 checks, good for twelve months, auto top-up off), from the
+  company card. This is "Spend" applied: a prepaid amount that only real people's use draws
+  down. No session tops up a provider or changes a workflow.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2553,6 +2635,12 @@ this paragraph:
   weekend that the decisions already covered (#4866, #4891). Since 2026-12-08 the owner's
   list takes no "try this" tasks at all ("The owner's attention is rationed"): a variant
   goes to them only when the choice is one they would notice and mind; otherwise pick.
+- **First, what the owner needs before inviting about ten people (#5290):** the admin
+  Products table so they can clear 24 listings no account owns (#5287), assistants open to
+  anyone past the door (#5292, second read), the lock re-check (#5296), a stranger's first
+  ten minutes on a new account, a scan of the repository's history for secrets, and the
+  Assistant petal (#5300). Then the seller's day of 2026-12-11: #5269, #5278, #5276, #5277,
+  #5282, #5286, #5281, #5285, #5301.
 - **In hand, in this order.** (1) Payments (#5126; leaves #5139 to #5143): the owner's first
   real sale on 2026-12-11 cost the platform 31 cents of Stripe's fee on a 50-cent sale, so
   every card sale loses money until this is built and switched on. (2) Sales tax (#1402;
