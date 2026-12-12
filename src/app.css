@@ -1057,6 +1057,10 @@
       }
       /* The ring sits under the bud so every petal's base is tucked beneath it. */
       body[data-bud="on"] #account-menu-toggle { z-index: 1; }
+      /* #5301: one length for every petal (shorter than the 96px it was; thickness stays 52px, the touch target), and where along it the widest
+         part is, which is where the picture and the word are centred (0.6 of the way out; an oval, when the petal is grown, is widest at half). */
+      body[data-bud="on"] { --petal-len: 78px; --petal-mid: 0.6; }
+      body[data-petal-large][data-bud="on"] { --petal-mid: 0.5; }
       body[data-bud="on"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) {
         --petal-turn: calc(var(--ring-a) * 1deg + var(--ring-flip) * 180deg);
         position: absolute;
@@ -1065,7 +1069,7 @@
            so the ring follows --bud-size and any shape the bud takes, not a fixed circle. */
         left: calc(var(--bud-size) / 2);
         top: calc(var(--bud-size) / 2 - 26px * var(--petal-scale, 1));
-        width: calc(96px * var(--petal-scale, 1)); /* #5074: 96, not 84: the longest word (Settings) needs the room */
+        width: calc(var(--petal-len) * var(--petal-scale, 1)); /* #5301: 78 (was 96; #5074: the longest word (Settings) needs the room, and is centred in the widest part) */
         height: calc(52px * var(--petal-scale, 1)); /* #5074: 52, not 44: a near-upright petal is only as wide across the page as it is thick */
         /* #4877: at larger text the petal grows with it (set on <body> by src/ui/bud.js) and moves out so the
            three stay apart; at 100% these are the plain 96 x 52 petal on the bud's edge. */
@@ -1074,7 +1078,7 @@
         border: none;
         /* The petal: a point at the bud, widest about two thirds out, a soft tip. The clip also
            decides where a tap lands, so a tap on the empty corner of the box falls through. */
-        clip-path: path('M0 26 C 10 7, 38 0, 66 2 C 84 4, 96 15, 96 26 C 96 37, 84 48, 66 50 C 38 52, 10 45, 0 26 Z');
+        clip-path: path('M0 26 C 8 7, 31 0, 54 2 C 68 4, 78 15, 78 26 C 78 37, 68 48, 54 50 C 31 52, 8 45, 0 26 Z'); /* the 96px petal, its length scaled to --petal-len (78px) */
         background: linear-gradient(160deg, rgb(var(--pill-rgb) / 0.96), rgb(var(--panel-rgb) / 0.94));
         color: var(--pill-text);
         font: var(--text-md)/1 var(--font-sans);
@@ -1088,15 +1092,15 @@
       /* The word stays upright however the petal is turned, and sits where the petal is wide. */
       body[data-bud="on"] #bud-modes .mode-nav-label {
         display: block;
-        /* #5074: the word sits where the petal is widest, a little in from the tip. It had been pushed 30px out, so "Settings" ran past the
-           outline at both ends; the box is now centred on x = 68 of the 96px petal, out where the next petal (thirty degrees on) has parted from this one. */
-        /* #5253: a level petal (Settings, pointing left) has its word near the rounded tip, so the word sits up to 6px nearer the head, the more level the petal. */
-        margin-left: calc(40px - 6px * abs(cos(var(--petal-turn))));
-        /* A steep petal is only as wide, across the page, as it is thick (52px, so about 55px at 72 degrees), and the word, the lower
-           line of the label, sat 13px off the petal's middle line: "Settings" was cut at both ends. The label slides along the
-           middle line by that much, more the steeper the petal, so the word is centred on it (and the picture rides further up). */
-        --word-lift: calc(13px * var(--petal-scale, 1) * abs(sin(var(--petal-turn))));
-        translate: calc(sin(var(--petal-turn)) * var(--word-lift) * -1) calc(cos(var(--petal-turn)) * var(--word-lift) * -1);
+        /* #5301: the picture and its word are one block, centred on the petal's own centre line (half its thickness) in its widest part
+           (--petal-mid of the way out), at every angle: the block is placed by its centre and then turned upright about that centre, so no
+           angle needs its own nudge. (This replaces #5074's margin and #5253's lift and back-slide, which centred by eye.) */
+        position: absolute;
+        left: calc(var(--petal-len) * var(--petal-mid) * var(--petal-scale, 1));
+        top: calc(26px * var(--petal-scale, 1));
+        margin: 0;
+        min-width: calc(40px * var(--petal-scale, 1)); /* a block wider than it is tall, as it always was, however short the word */
+        translate: -50% -50%;
         transform: rotate(calc(var(--petal-turn) * -1));
         pointer-events: none;
         /* #3761: the picture first, its one small word under it. */
@@ -1107,7 +1111,6 @@
         font: var(--text-xs)/1 var(--font-sans);
         font-size: calc(var(--text-xs) * var(--petal-word-scale, 1)); /* #5074: the word grows with the petal, see layoutStem() */
       }
-      body[data-petal-large][data-bud="on"] #bud-modes .mode-nav-label { margin-left: 0; } /* the grown petal is an oval: its word is centred on it */
       body[data-bud="on"] #bud-modes .bud-icon { display: block; line-height: 0; color: var(--ink); }
       body[data-bud="on"] #bud-modes .bud-icon svg { display: block; width: 20px; height: 20px; }
       /* #5021 leaf b: five petals, thirty degrees apart (thirty-six at larger text; #5074: the wider ring would push the flower a further 28px right and the compass off a 390px screen), Shop first and Help last (the reading order). The head sits in
@@ -1150,6 +1153,7 @@
          first petal on screen and the stem below it ran off the bottom. There the petals are the earlier, smaller 84 x 44 ones at
          thirty degrees (#5079: 52 thick like the full ones, with a smaller word, so Settings stays whole). */
       @media (max-height: 520px) {
+        body[data-bud="on"] { --petal-len: 84px; --petal-mid: 0.66; } /* #5301: a phone on its side keeps its 84px petals (the half ring, thirty degrees apart): the block sits further out, where the neighbours have parted */
         body[data-bud="on"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) {
           top: calc(var(--bud-size) / 2 - 26px * var(--petal-scale, 1));
           width: calc(84px * var(--petal-scale, 1));
@@ -1158,8 +1162,6 @@
           transform-origin: 0 calc(26px * var(--petal-scale, 1));
         }
         body[data-petal-large][data-bud="on"] #bud-modes :is(.mode-nav-btn, .ring-petal-btn) { clip-path: ellipse(50% 50% at 50% 50%); }
-        body[data-bud="on"] #bud-modes .mode-nav-label { margin-left: 34px; } /* #5079: centred on the 84px petal, and the word-lift of the full-size petal applies */
-        body[data-petal-large][data-bud="on"] #bud-modes .mode-nav-label { margin-left: 0; }
         /* #5079: the steep Settings petal is only about as wide across the page as it is thick, so its word is a little smaller here. */
         body[data-bud="on"]:not([data-petal-large]) #bud-modes .mode-nav-label { font-size: calc(var(--text-xs) * var(--petal-word-scale, 1) * 0.86); }
         body[data-bud="on"] #bud-modes .mode-nav-btn[data-mode="shop"] { --ring-a: -22; }
