@@ -200,7 +200,9 @@
           window.__adminLoadUserDetail(user.userId);
         } catch (error) {
           event.currentTarget.disabled = false;
-          alert(error.message);
+          const errLine = document.getElementById('userSearchErr'); // the page's own error line above the Users table, never a browser dialog
+          errLine.textContent = error.message;
+          errLine.hidden = false;
         }
       });
       // #4175: the owner's switch for the look-only admin role (public/admin-dashboard-10.js holds the dialog).
