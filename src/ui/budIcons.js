@@ -66,11 +66,12 @@ const BY_ID = {
   'bud-petal-sell-payouts': 'coins',
   'bud-petal-sell-storefront': 'storefront',
   'bud-petal-row-help': 'help',
+  'bud-petal-row-assistant': 'assistant',
   'bud-petal-shop-chat': 'chat',
   'bud-petal-shop-nearby': 'nearby',
   'bud-petal-shop-basket': 'basket',
 };
-const BY_MODE = { shop: 'shop', build: 'build', sell: 'sell', settings: 'gear', help: 'help' }; // #5021: the last two are the ring's Settings and Help petals (data-petal)
+const BY_MODE = { shop: 'shop', build: 'build', sell: 'sell', settings: 'gear', help: 'help', assistant: 'assistant' }; // #5021: the last two are the ring's Settings and Help petals (data-petal)
 
 const warned = new Set();
 

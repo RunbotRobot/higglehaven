@@ -61,7 +61,7 @@ let leafId = null;
 const toggle = () => document.getElementById('account-menu-toggle');
 const panel = () => document.getElementById('account-menu-panel');
 
-const copyPetal = (p) => ({ id: p.id, label: p.label, name: p.name, run: p.run, domId: p.domId, element: p.element, visible: p.visible });
+const copyPetal = (p) => ({ id: p.id, label: p.label, name: p.name, run: p.run, domId: p.domId, element: p.element, visible: p.visible, holdOpen: p.holdOpen });
 
 function refuse(message) {
   if (import.meta.env?.DEV) throw new Error(`bud: ${message}`);
@@ -258,6 +258,13 @@ function syncBud() {
         // A petal whose word is a symbol ("?") names itself for a screen reader (#3818).
         if (petal.name) btn.setAttribute('aria-label', petal.name);
         btn.addEventListener('click', () => {
+          // #5300: a petal that opens a window with its contents in it (the Assistant) stays out, marked busy, until the window is up, then folds.
+          if (petal.holdOpen) {
+            if (btn.getAttribute('aria-busy') === 'true') return;
+            btn.setAttribute('aria-busy', 'true');
+            Promise.resolve(petal.run()).catch((err) => console.warn(`bud: ${petal.id} failed:`, err)).finally(() => { btn.removeAttribute('aria-busy'); foldBud(); });
+            return;
+          }
           foldBud();
           petal.run();
         });
@@ -284,7 +291,7 @@ function syncBud() {
 // Settings and Help live in the ring while the bud is on and in the panel (where they always were) while it is not,
 // so a mode with no bud (the layout preview) still has its Settings. They are the real buttons: the ring only gives
 // them the petal's shape and picture (adoptRingPetal), so nothing is wired twice.
-const RING_PETALS = { 'settings-btn': 'settings', 'bud-petal-row-help': 'help' };
+const RING_PETALS = { 'settings-btn': 'settings', 'bud-petal-row-help': 'help', 'bud-petal-row-assistant': 'assistant' }; // #5300: the Assistant is the sixth, last in reading order
 function homeRow(inBud) {
   const host = panel();
   if (!host) return;
@@ -587,6 +594,7 @@ export function currentLeafId() {
 
 function showMarks() {
   document.body.toggleAttribute('data-bud-mark', marks.size > 0);
+  document.body.toggleAttribute('data-bud-mark-assistant', marks.has('assistant')); // #5300: the Assistant petal wears the same mark as the head
   nameHead();
 }
 

@@ -1,4 +1,4 @@
-// #5021 leaf b: the open flower is five petals (Shop, Build, Sell, Settings, Help), every one of them whole on screen, at a
+// #5021 leaf b: the open flower is six petals (Shop, Build, Sell, Settings, Help, Assistant; five until #5300), every one of them whole on screen, at a
 // 390 and a 320 wide phone, in reading order, each a button with its word as its name; the flower moves in while it is open
 // and is back where it was when it has folded. STILLS_DIR=<dir> also saves a picture of each size.
 import { launchPage, chooseIdentity } from './helpers.mjs';
@@ -20,7 +20,7 @@ for (const viewport of SIZES) {
 
   const headBefore = await page.evaluate(() => { const r = document.querySelector('#account-menu-toggle').getBoundingClientRect(); return { x: r.x, y: r.y }; });
   await page.click('#account-menu-toggle');
-  await page.waitForFunction(() => document.querySelectorAll('#bud-modes button').length === 5
+  await page.waitForFunction(() => document.querySelectorAll('#bud-modes button').length === 6
     && [...document.querySelectorAll('#bud-modes button')].every((b) => Number(getComputedStyle(b).opacity) === 1), null, { timeout: 5000 });
   await page.waitForTimeout(700); // the move-in and the growing have settled
 
@@ -36,14 +36,14 @@ for (const viewport of SIZES) {
       }),
     };
   });
-  check(open.petals.map((p) => p.name).join(',') === 'Shop,Build,Sell,Settings,Help', `${tag}: five petals in reading order (${open.petals.map((p) => p.name)})`);
+  check(open.petals.map((p) => p.name).join(',') === 'Shop,Build,Sell,Settings,Help,Assistant', `${tag}: six petals in reading order (${open.petals.map((p) => p.name)})`);
   for (const p of open.petals) {
     check(p.left >= -0.5 && p.top >= -0.5 && p.right <= open.vw + 0.5 && p.bottom <= open.vh + 0.5,
       `${tag}: the ${p.name} petal is whole on screen (${Math.round(p.left)},${Math.round(p.top)} to ${Math.round(p.right)},${Math.round(p.bottom)} of ${open.vw}x${open.vh})`);
   }
   check(open.head.y > headBefore.y || open.head.x > headBefore.x, `${tag}: the flower has moved in while it is open (${JSON.stringify(headBefore)} -> ${JSON.stringify(open.head)})`);
   const named = await page.evaluate(() => [...document.querySelectorAll('#bud-modes button')].map((b) => b.getAttribute('aria-label') || b.textContent.trim()));
-  check(named.every((n) => /^(Shop|Build|Sell|Settings|Help)$/.test(n)), `${tag}: every petal is named by its word (${named})`);
+  check(named.every((n) => /^(Shop|Build|Sell|Settings|Help|Assistant)$/.test(n)), `${tag}: every petal is named by its word (${named})`);
   if (STILLS) await page.screenshot({ path: `${STILLS}/flower-open-${tag}.png` });
 
   // Help does what the Help petal of the row does: it opens the Help leaf.
@@ -57,5 +57,5 @@ for (const viewport of SIZES) {
 }
 console.log('page errors:', allErrors.length ? allErrors : 'none');
 const ok = pass && allErrors.length === 0;
-console.log(ok ? 'PASS: #5021 leaf b: five whole petals at 390 and 320 wide' : 'FAIL: #5021 leaf b: five whole petals at 390 and 320 wide');
+console.log(ok ? 'PASS: #5021 leaf b: six whole petals at 390 and 320 wide' : 'FAIL: #5021 leaf b: six whole petals at 390 and 320 wide');
 process.exit(ok ? 0 : 1);

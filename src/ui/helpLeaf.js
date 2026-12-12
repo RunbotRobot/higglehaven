@@ -132,4 +132,7 @@ export function openHelpLeaf() {
 if (typeof document !== 'undefined') {
   // #4025, #5021: Help is one of the ring's extra petals, registered once, the same in every mode.
   addBudPetals('row', [{ id: 'help', label: 'Help', run: openHelpLeaf }]);
+  // #5300: the Assistant is the ring's sixth petal: one tap opens its window (the thread, with its contents in it), the same in every mode;
+  // the petal stays out, marked busy, until the window is up (#3773).
+  addBudPetals('row', [{ id: 'assistant', label: 'Assistant', holdOpen: true, run: () => openAssistantQuestions() }]);
 }
