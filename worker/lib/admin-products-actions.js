@@ -1,4 +1,4 @@
-// #5287 (slice 2): Remove, from the admin dashboard's Products table. For products no account owns (so nobody can sign in and
+// #5287 (slices 2 and 3): Remove and Give to a seller, from the admin dashboard's Products table. For products no account owns (so nobody can sign in and
 // delete them), and the owner's own tap behind an in-app confirmation: "Clean-up of live data is done by the owner's own tap in
 // the admin dashboard, through a tool built for it; no session does it by hand."
 //
@@ -106,4 +106,41 @@ export async function handleAdminProductsRemove(request, db) {
 
   for (const [builderId, names] of namesByBuilder) await fireNotification(db, builderId, builderNotice(names));
   return json({ removed: inSentOrder(), buildersNotified: namesByBuilder.size });
+}
+
+// Give to a seller (slice 3): set one product's seller to a named seller account, so a product nobody owns (the built-ins, or an
+// upload made before its maker had a seller profile) can be priced, sold and edited by that person. The owner names the seller by
+// username, the way a person is named everywhere else. Placed copies do not change (they point at the product, not at its seller),
+// past orders keep the seller they were made with, and `products.original_seller_id` (who first made it) is left as the record of
+// provenance. One admin-log row, in the same batch as the change.
+export async function handleAdminProductsGive(request, db) {
+  const admin = await requireAdmin(request, db);
+  const body = await readJson(request);
+  const templateId = typeof body?.templateId === 'string' ? body.templateId : '';
+  const username = typeof body?.sellerUsername === 'string' ? body.sellerUsername.trim() : '';
+  if (!templateId) throw new HttpError('Choose the product to give.', 400);
+  if (!username) throw new HttpError('Name the seller by username.', 400);
+  const template = await db.prepare('SELECT template_id, name, seller_id, delisted_at FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
+  if (!template) throw new HttpError('That product is not in the catalog.', 404);
+  if (template.delisted_at) throw new HttpError('That product has been removed, so it cannot be given to a seller.', 409);
+  const seller = await db.prepare(`
+    SELECT s.seller_id, s.user_id, u.username FROM sellers s JOIN users u ON u.user_id = s.user_id
+    WHERE lower(u.username) = lower(?) AND u.deleted_at IS NULL
+  `).bind(username).first();
+  if (!seller) {
+    const account = await db.prepare('SELECT 1 AS x FROM users WHERE lower(username) = lower(?) AND deleted_at IS NULL').bind(username).first();
+    throw new HttpError(account
+      ? `${username} has no seller profile yet. It is made when they first open Sell, so ask them to do that, then try again.`
+      : `No account is named ${username}.`, 404);
+  }
+  const suspended = await db.prepare('SELECT 1 AS x FROM account_suspensions WHERE user_id = ? AND lifted_at IS NULL AND escalated_at IS NULL').bind(seller.user_id).first();
+  if (suspended) throw new HttpError(`${seller.username} is suspended, so a product cannot be given to them now.`, 409);
+  if (template.seller_id === seller.seller_id) return json({ templateId, name: template.name, outcome: 'unchanged', sellerUsername: seller.username });
+  await db.batch([
+    db.prepare("UPDATE catalog_templates SET seller_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE template_id = ?").bind(seller.seller_id, templateId),
+    adminActionLogStatement(db, admin.user_id, 'admin_give_product', 'catalog_template', templateId, {
+      name: template.name, fromSellerId: template.seller_id ?? null, toSellerId: seller.seller_id, toUsername: seller.username,
+    }),
+  ]);
+  return json({ templateId, name: template.name, outcome: 'given', sellerUsername: seller.username });
 }
