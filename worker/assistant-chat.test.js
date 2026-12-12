@@ -670,8 +670,22 @@ describe('handing a conversation to another assistant', () => {
 // the old one) must each answer 200 with the question handed to exactly one of them, never a database error. Nothing in the
 // poll path inserts a row, so a 409 here would mean a write in it can collide with itself.
 describe('overlapping inbox polls', () => {
+  it('#5308: an ending the assistant has not been told about is told to exactly one of several overlapping polls', async () => {
+    await endEverything();
+    await env.DB.prepare("UPDATE assistant_conversations SET assistant_told_ended_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status = 'ended' AND assistant_told_ended_at IS NULL").run(); // endings other tests left untold would be handed out too
+    await env.DB.prepare('DELETE FROM assistant_questions').run();
+    await goOnShift();
+    const shopper = await adult('ac-overlap-ended-shopper');
+    expect((await start(shopper)).response.status).toBe(201);
+    await post(shopper.session, '/assistant-chat/end');
+    const polls = await Promise.all(Array.from({ length: 8 }, () => next()));
+    expect(polls.map((p) => p.response.status)).toEqual(Array(8).fill(200));
+    expect(polls.filter((p) => p.body.ended)).toHaveLength(1);
+  });
+
   it('answers every poll 200 when several arrive at once, and hands a left question over once', async () => {
     await endEverything();
+    await env.DB.prepare("UPDATE assistant_conversations SET assistant_told_ended_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status = 'ended' AND assistant_told_ended_at IS NULL").run(); // endings other tests left untold would be handed out too
     await env.DB.prepare('DELETE FROM assistant_questions').run();
     await goOnShift();
     const shopper = await adult('ac-overlap-shopper');
