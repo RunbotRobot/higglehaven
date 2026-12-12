@@ -80,6 +80,36 @@ await page.waitForTimeout(400);
 const afterTap = await points();
 check(afterTap.a && !afterTap.b && !same(afterTap.a, set.a), `a single tap still starts a fresh measurement (${JSON.stringify(afterTap)})`);
 
+// The view has been turned several times by now, so the measurement is set up again with two taps on whatever ground is in view.
+await page.mouse.click(...(tapSpot || [190, 760]));
+await page.waitForTimeout(300);
+for (const spot of [[100, 740], [300, 740], [190, 690], [60, 700], [330, 700], [190, 600]]) {
+  if ((await points()).b) break;
+  await page.mouse.click(...spot);
+  await page.waitForTimeout(300);
+}
+check(Boolean((await points()).b), 'two points are set again before the real touches');
+
+// 3b. Real touches (Chrome DevTools Protocol, so the browser itself sends the pointer and click events): a one-finger orbit that
+// starts on empty ground, then a two-finger pinch/pan right across the markers, leave both points exactly where they were.
+const cdp = await page.context().newCDPSession(page);
+const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p) => ({ x: p.x, y: p.y, id: p.id })) });
+const beforeTouch = await points();
+await touch('touchStart', [{ id: 1, x: 195, y: 300 }]);
+await touch('touchMove', [{ id: 1, x: 240, y: 300 }]);
+await touch('touchMove', [{ id: 1, x: 290, y: 320 }]);
+await touch('touchEnd', []);
+await page.waitForTimeout(400);
+const mA = (await markerAt('A')) || { x: 150, y: 520 };
+const mB = (await markerAt('B')) || { x: 250, y: 520 };
+await touch('touchStart', [{ id: 1, x: mA.x, y: mA.y }, { id: 2, x: mB.x, y: mB.y }]);
+await touch('touchMove', [{ id: 1, x: mA.x - 20, y: mA.y + 10 }, { id: 2, x: mB.x + 20, y: mB.y - 10 }]);
+await touch('touchMove', [{ id: 1, x: mA.x - 40, y: mA.y + 20 }, { id: 2, x: mB.x + 40, y: mB.y - 20 }]);
+await touch('touchEnd', []);
+await page.waitForTimeout(500);
+const afterTouch = await points();
+check(same(afterTouch.a, beforeTouch.a) && same(afterTouch.b, beforeTouch.b), `real touches (an orbit and a two-finger pinch over the markers) leave both points where they were (${JSON.stringify(afterTouch)})`);
+
 await page.click('#toggle-measure');
 // OrbitControls asks the browser to capture the made-up pointer ids of step 2 and 3, which have no real pointer behind them.
 const realErrors = errors.filter((message) => !/(set|release)PointerCapture/.test(message));
