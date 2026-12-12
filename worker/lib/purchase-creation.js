@@ -52,6 +52,7 @@ import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
 import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
 import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractionStatement } from './builder-share.js'; // #5248
 import { salesTaxCents } from './sales-tax-amount.js'; // #5112
+import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures } from '../../shared/payment-price.js'; // #5139
 
@@ -311,7 +312,8 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     const where = await startingAddressPriceFieldsFor(db, user.user_id, shippingCountriesOf(template));
     if (where && shipsToCountryOf(template, where.country)) {
       const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode }, commissionRatesFor(env));
-      if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.chargeCents };
+      // #5113: the price in the world for this address (what a card pays before any tax), not the charge, which tax would raise.
+      if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.listedCents };
     }
   }
   return json({
@@ -380,7 +382,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
   // its own copy. Covers the card path, the higgles path and the no-card path alike.
   const shippingAddress = shippingAddressForPurchase(template, input);
   if (paysWithCard) {
-    return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress);
+    return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id);
   }
   // #1231: e2e/*.test.mjs only ever talks HTTP to a running dev server (no
   // direct D1 access the way worker/commerce.test.js's own mark-shipped/
@@ -607,12 +609,20 @@ export function assertAboveCardMinimum(chargeCents) {
   }
 }
 
-async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null) {
+// #5113: what the platform keeps of a charge, as Stripe's application_fee_amount: the commission, the card charge it pays on, and the
+// sales tax, which stays on the platform's balance for remittance so the seller's transfer (the charge less this) is the same as without tax.
+export function applicationFeeWithTaxCents(amounts) {
+  return amounts.applicationFeeCents + amounts.taxCents;
+}
+
+async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null, buyerUserId = null) {
+  // #5113: null while SALES_TAX_ENABLED is off or the sale is not to Washington; a sale whose tax cannot be worked out is refused here, before any card.
+  const tax = await taxForPurchase(env, env.DB, { userId: buyerUserId, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
   // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
   // #5139: with the payment switch on, a card pays the price in the world and the shares are taken on it net of the card
   // companies' charge (null, and so today's figures exactly, while the switch is off). Paying by bank is #5140's.
   const payment = paymentChoiceFor(env, 'card');
-  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment);
+  const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment, tax);
   assertAboveCardMinimum(amounts.chargeCents);
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
@@ -646,9 +656,10 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: amounts.chargeCents, // the whole price, shipping included; the platform's fee is on all of it
     currency: 'usd',
-    // #5139: the commission, plus the card companies' charge the platform pays on to Stripe (0 while the payment switch is
-    // off, so this is the commission as before). The seller's transfer is the rest: totalCents - commissionCents either way.
-    application_fee_amount: amounts.applicationFeeCents,
+    // #5139, #5113: what the platform keeps of the charge: the commission, the card companies' charge it pays on to Stripe (0
+    // while the payment switch is off) and any sales tax (0 while the tax switch is off), so with both off this is the
+    // commission as before. The seller's transfer is the rest: totalCents - commissionCents in every case.
+    application_fee_amount: applicationFeeWithTaxCents(amounts),
     transfer_data: { destination: seller.stripe_account_id },
     statement_descriptor_suffix: orderCode, // #5187
     metadata: {
@@ -706,6 +717,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     // #4812: what this payment charges and how much of it is shipping, so the sheet shows the real amount.
     chargeCents: amounts.chargeCents,
     shippingCents: amounts.shippingCents,
+    taxCents: amounts.taxCents, // #5113 (0 while the switch is off)
   });
 }
 

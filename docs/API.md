@@ -1516,6 +1516,18 @@ says why when there is no username (`no_row`: the seller row is gone; `no_accoun
 whatever the count; built for today's size, the response saying when rows were left out (`totalCount` above the rows
 returned) so the page can say the table needs paging. Remove and Give to a seller are separate routes (#5287, later slices).
 
+### `POST /api/auth/admin-products-remove` (#5287)
+
+Remove, from the Products table. Full admin only (`requireAdmin`; a look-only admin gets `403`). Body `{ "templateIds": [...] }`,
+one to 50 ids. For each product: every placed copy is taken off its lándlet the way a closed seller's are (snapshotted, permanent,
+listed under the builder's Removed products) and each affected builder is told once, however many products and copies; then the
+product is **deleted** when nothing points at it (no order, owned avatar or animation, saved layout, published version, backup or
+archived version), otherwise **delisted** (`delisted_at`), so every one of those keeps naming it; a delete the database refuses
+falls back to delisting. One `admin_action_log` row per product (`admin_remove_product`, with the outcome and how many copies on how
+many lándlets). Answers `{ "removed": [{ "templateId", "name", "outcome": "deleted|delisted|already_delisted|not_found",
+"copiesRemoved", "landletsAffected" }], "buildersNotified" }` in the order sent. Model files are not touched: a deleted product
+leaves its upload unreferenced and the scheduled cleanup reclaims it.
+
 ### `GET /api/auth/admin-users` (#4060)
 
 The Admin Dashboard's Users table (Accounts tab): every account in one `requireAdmin`-gated read, so the
@@ -2977,7 +2989,7 @@ when, and only when, the buy would be a card payment (`paysWithCard`; the no-car
 is on, the product is shipped (not a digital good), the signed-in buyer has a saved address the product is sent to, and that destination has a
 cost. The address is the one the Buy form starts on, from one shared choice (`shared/saved-address-choice.js`): the default if the product is
 sent to its country, otherwise the first saved address it is sent to (default first, then oldest first). `totalCents` is
-`computePurchaseAmounts(...).chargeCents` for that address's country and postal code, the same function the card checkout charges with, so
+`computePurchaseAmounts(...).listedCents` (the price in the world, before any sales tax) for that address's country and postal code, the same function the card checkout charges with, so
 the card, the payment sheet and the order carry one figure for the same address; the sheet's own price is for the address the buyer sends at
 Buy, which is that starting one unless they pick another. Anything else (the switch off, a no-card buy, no saved address that fits, a digital
 good, a country with no cost) leaves `shippingIncluded` out and the card shows the goods price. The answer never carries the address or any
@@ -13337,6 +13349,16 @@ charged as `chargeCents`) and `shippingCents` (the part of it that was shipping)
 platform's share are all taken on that full amount, so a one-cent item with the real price in its shipping cannot avoid the
 fee. `purchases.total_cents` therefore includes the shipping; `purchases.shipping_cents` (migration 0259, default 0) records the
 part that was shipping and is informational only, and the PaymentIntent metadata carries both `totalCents` and `shippingCents`.
+**Sales tax at checkout (#5113, part of #1402).** With `SALES_TAX_ENABLED=true` (off by default; nothing below happens while it is off) a
+card purchase works out the tax before any card is touched (`worker/lib/sales-tax-checkout.js`): a shipped product is taxed at the shipping
+address, a digital good at the buyer's default saved address, else at the one ZIP the buyer types as `taxZip` in the body. With none of
+those the answer is `400` code `tax_zip_needed` (a typed ZIP that is not five digits, or ZIP+4, is `tax_zip_invalid`); a Washington address
+the state's rate service cannot answer for, with no stored answer, is `503` code `tax_unavailable`. Each says the buyer was not charged. A
+sale to any other state has no tax. The PaymentIntent `amount` is the price plus the tax, `application_fee_amount` is the commission plus the
+tax (so the tax stays on the platform's balance for remittance and the seller's transfer is the same as without tax), the metadata carries
+`taxCents`, `taxRateBps` and `taxLocationCode`, and the response carries `taxCents` beside `chargeCents`. The commission and the shares
+are still taken on the price alone.
+
 Refunds, the seller's share, the payout transfers and the yearly gross have no shipping special case: they read `total_cents`
 (`refundAmountCents(total)` is 99% of it). Worked examples, $20.00 each, to the US at $5.00 an item: 1 item = $25.00, 2% = $0.50,
 builder $0.25, higglehaven $0.25, the seller keeps $24.50, a refund returns $24.75; 2 items = $50.00, 2% = $1.00, the seller

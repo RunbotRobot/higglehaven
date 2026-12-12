@@ -93,6 +93,7 @@ import {
 import { handleSelfDealingFlags, handleSoldOutMarkers } from './lib/purchases-admin.js';
 import { handleAdminUsers } from './lib/admin-users-table.js';
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
+import { handleAdminProductsRemove } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
@@ -3405,6 +3406,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #5287: the admin dashboard's table of every product listing (admin or look-only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-products') {
     return handleAdminProducts(request, db);
+  }
+  // #5287: Remove, from that table (full admin only; a look-only admin is refused).
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-products-remove') {
+    return handleAdminProductsRemove(request, db);
   }
   // #4651: the admin dashboard's list of Stripe disputes on orders (full admin only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-purchase-disputes') {
