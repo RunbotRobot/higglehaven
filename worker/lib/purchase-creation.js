@@ -750,10 +750,11 @@ export function requestedPaymentMethod(env, input) {
   const raw = input?.paymentMethod;
   if (raw === undefined || raw === null || raw === 'card') return 'card';
   if (raw === 'bank' && paymentChoiceEnabled(env)) return 'bank';
-  if (raw === 'bank') throw bankNotOffered();
+  if (raw === 'bank') throw bankNotOfferedError();
   throw new HttpError('paymentMethod must be card or bank', 400);
 }
-function bankNotOffered() {
+// Exported for the cart's checkout (worker/lib/basket-checkout.js), which refuses a bank payment in the same words.
+export function bankNotOfferedError() {
   return new HttpError('Paying by bank is not offered for this purchase. You were not charged.', 400, { code: ERROR_CODES.BANK_NOT_OFFERED });
 }
 // Stripe needs its ACH capability active on the seller's own account (as well as the platform's) before that seller's product
@@ -762,7 +763,7 @@ export function sellerTakesBankPayments(seller) {
   return seller?.bank_payments_status === 'active';
 }
 export function assertBankOffered(seller, bankChargeCents) {
-  if (!sellerTakesBankPayments(seller) || !bankPaymentAvailable(bankChargeCents)) throw bankNotOffered();
+  if (!sellerTakesBankPayments(seller) || !bankPaymentAvailable(bankChargeCents)) throw bankNotOfferedError();
 }
 
 // POST /api/instances/:id/pay-ways { quantity?, shippingAddress?, taxZip? } (#5140). What this exact order costs each way, so
@@ -910,8 +911,9 @@ export async function finalizeSucceededPaymentIntent(env, paymentIntent) {
   const paymentIntentId = paymentIntent.id;
   // #4614: a basket is one charge for many purchases; it has its own finalize (worker/lib/basket-checkout.js), which is
   // idempotent per line, so a redelivery or a second caller simply completes what is missing.
-  if (paymentIntent.metadata?.basketOrderId) return finalizeBasketPaymentIntent(env, paymentIntent);
-  const response = await finalizeOneProductPaymentIntent(env, paymentIntent);
+  const response = paymentIntent.metadata?.basketOrderId
+    ? await finalizeBasketPaymentIntent(env, paymentIntent)
+    : await finalizeOneProductPaymentIntent(env, paymentIntent);
   // #5140: the order exists now, so a bank payment that was on its way is marked as arrived and its buyer told (once: only
   // the call that moves the row tells them). My purchases leaves out a waiting row whose order exists, so a failure here
   // cannot show a paid order as still waiting; it is logged and the order stands.

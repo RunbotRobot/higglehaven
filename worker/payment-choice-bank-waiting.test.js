@@ -93,6 +93,10 @@ describe('the words for a bank payment on its way (#5140)', () => {
     expect(BANK_PAYMENT_WAITING_NOTE).toBe('A bank payment takes up to four business days. Your order is placed when it arrives.');
     expect(bankPaymentArrivedNotice('Blue Chair')).toBe('Your bank payment for "Blue Chair" arrived and your order is placed. It is in My purchases.');
     expect(bankPaymentFailedNotice('Blue Chair', 941)).toBe('Your bank payment of $9.41 for "Blue Chair" did not go through, so you have not been charged and the order was not placed. You can buy it again in Shop.');
+    // A cart's one payment names its first product and how many more, and says where the products are now.
+    expect(bankPaymentArrivedNotice('Blue Chair', 2)).toBe('Your bank payment for "Blue Chair" and 2 more arrived and your order is placed. It is in My purchases.');
+    expect(bankPaymentFailedNotice('Blue Chair', 3368, { moreCount: 1, inCart: true })).toBe('Your bank payment of $33.68 for "Blue Chair" and 1 more did not go through, so you have not been charged and the order was not placed. The products are still in your cart.');
+    expect(bankPaymentFailedNotice('Blue Chair', 941, { inCart: true })).toContain('The product is still in your cart.');
   });
   it('name the product, with its quantity or how many more products came with it', () => {
     expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 1, productCount: 1 })).toBe('Blue Chair');
@@ -100,8 +104,8 @@ describe('the words for a bank payment on its way (#5140)', () => {
     expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 1, productCount: 3 })).toBe('Blue Chair and 2 more');
     expect(bankPaymentWaitingNameText({ productName: 'Blue Chair' })).toBe('Blue Chair');
   });
-  for (const text of [BANK_PAYMENT_WAITING_NOTE, bankPaymentArrivedNotice('x'), bankPaymentFailedNotice('x', 100)]) {
-    it(`uses no internal word: ${text.slice(0, 40)}`, () => {
+  for (const text of [BANK_PAYMENT_WAITING_NOTE, bankPaymentArrivedNotice('x'), bankPaymentArrivedNotice('x', 2), bankPaymentFailedNotice('x', 100), bankPaymentFailedNotice('x', 100, { moreCount: 2, inCart: true })]) {
+    it(`uses no internal word: ${text.slice(0, 40)} ... ${text.slice(-30)}`, () => {
       expect(text).not.toMatch(/ACH|PaymentIntent|Stripe|processing|webhook|item\b/i);
     });
   }
@@ -114,6 +118,8 @@ describe('which payments are bank payments of ours', () => {
     expect(isBankPaymentIntent({ ...ours, metadata: { ...ours.metadata, paymentMethod: 'card' } })).toBe(false);
     expect(isBankPaymentIntent({ id: 'pi_1', metadata: { instanceId: 'i', templateId: 't' } })).toBe(false); // made with the switch off
     expect(isBankPaymentIntent({ id: 'pi_1', metadata: { paymentMethod: 'bank' } })).toBe(false); // not from our checkout
+    expect(isBankPaymentIntent({ id: 'pi_1', metadata: { paymentMethod: 'bank', basketOrderId: 'bko_1' } })).toBe(true); // a cart's one payment
+    expect(isBankPaymentIntent({ id: 'pi_1', metadata: { basketOrderId: 'bko_1' } })).toBe(false); // a cart paid by card
     expect(isBankPaymentIntent({ metadata: ours.metadata })).toBe(false);
     expect(isBankPaymentIntent(null)).toBe(false);
   });
@@ -217,17 +223,47 @@ describe('a bank payment that does not go through (#5140)', () => {
     expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentFailedNotice('Thing fails', 941), bankPaymentArrivedNotice('Thing fails')]);
   });
 
-  it('a failure before the payment was ever on its way is recorded without a notice, and blocks a late "on its way"', async () => {
+  it('a failure that arrives before the payment was ever recorded as on its way still tells the buyer, and blocks a late "on its way"', async () => {
+    // The "on its way" delivery can be the one that was lost, so the buyer may have left the sheet believing it was fine.
     const instanceId = await product('early');
     const buyer = await signupBuilder('pbw-buyer-early');
     const intent = await startPayment(instanceId, buyer, 'bank');
     const t0 = Math.floor(Date.now() / 1000);
     await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' }, t0 + 50);
     expect((await bankRow(intent.id)).status).toBe('failed');
-    expect(await bankNotices(buyer.builderId)).toEqual([]); // the sheet told them; they were still on it
+    expect(await bankNotices(buyer.builderId)).toEqual([{ message: bankPaymentFailedNotice('Thing early', 941), kind: 'purchases' }]);
     await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' }, t0);
     expect((await bankRow(intent.id)).status).toBe('failed');
     expect((await mine(buyer)).bankPayments).toEqual([]);
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' }, t0 + 50); // a redelivery
+    expect(await bankNotices(buyer.builderId)).toHaveLength(1);
+  });
+
+  it('two events in the same second: the one that ended the payment wins, whichever is applied first', async () => {
+    const t0 = Math.floor(Date.now() / 1000);
+    const failed = { status: 'requires_payment_method' };
+    // "on its way" first, then the failure with the same time: the failure is applied.
+    const a = await startPayment(await product('tie-a'), await signupBuilder('pbw-buyer-tie-a'), 'bank');
+    await postStripeWebhook('payment_intent.processing', { ...a, status: 'processing' }, t0);
+    await postStripeWebhook('payment_intent.payment_failed', { ...a, ...failed }, t0);
+    expect((await bankRow(a.id)).status).toBe('failed');
+    // The failure first, then "on its way" with the same time: it does not bring the payment back.
+    const b = await startPayment(await product('tie-b'), await signupBuilder('pbw-buyer-tie-b'), 'bank');
+    await postStripeWebhook('payment_intent.payment_failed', { ...b, ...failed }, t0);
+    await postStripeWebhook('payment_intent.processing', { ...b, status: 'processing' }, t0);
+    expect((await bankRow(b.id)).status).toBe('failed');
+  });
+
+  it('a payment that failed and then succeeded on a retry tells the buyer it arrived', async () => {
+    const instanceId = await product('retry');
+    const buyer = await signupBuilder('pbw-buyer-retry');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    const t0 = Math.floor(Date.now() / 1000);
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' }, t0);
+    await postStripeWebhook('payment_intent.succeeded', { ...intent, status: 'succeeded' }, t0 + 100); // no "on its way" seen in between
+    expect((await bankRow(intent.id)).status).toBe('succeeded');
+    expect(await orderCount(intent.id)).toBe(1);
+    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentFailedNotice('Thing retry', 941), bankPaymentArrivedNotice('Thing retry')]);
   });
 
   it('ignores a card that was declined, and a payment that is not from our checkout', async () => {
@@ -303,7 +339,7 @@ describe('My purchases never shows a paid order as still on its way', () => {
     const intent = await startPayment(instanceId, buyer, 'bank');
     await postStripeWebhook('payment_intent.succeeded', { ...intent, status: 'succeeded' });
     expect((await bankRow(intent.id)).status).toBe('succeeded'); // recorded as arrived even though it was never seen on its way
-    expect(await bankNotices(buyer.builderId)).toEqual([]); // and no notice: the buyer was at the sheet
+    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentArrivedNotice('Thing guard')]); // and the buyer is told: a bank payment never arrives while they are on the sheet
     // As if the write that closed the row had been lost.
     await env.DB.prepare("UPDATE bank_payments SET status = 'processing' WHERE payment_intent_id = ?").bind(intent.id).run();
     const page = await mine(buyer);

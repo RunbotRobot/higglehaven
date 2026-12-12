@@ -10648,16 +10648,48 @@ GET  /api/purchases/mine
   marks it `failed`, makes no order, and tells the buyer they were not charged; `payment_intent.succeeded` finalizes as for a card and
   marks it `succeeded`, telling the buyer it arrived. Only a PaymentIntent whose metadata says `paymentMethod: 'bank'` with our
   `instanceId` and `templateId` is touched: a declined card's `payment_failed` is ignored as before. A status moves only forwards:
-  `succeeded` is final, an event older than the newest one applied is skipped, a repeat changes nothing. The buyer is told only by the
-  call that moves a row out of `processing`, so a redelivery tells nobody twice, and a payment that ended while the buyer was still on the
-  sheet sends no notice. The Stripe webhook endpoint has to be sent `payment_intent.processing` and `payment_intent.payment_failed` as
-  well as the events it has now (a step in the Stripe dashboard, for the switch's card).
-- A cart's bank payment (the `basket_order_id` and `product_count` columns are for it) is the next slice.
+  `succeeded` is final, an event that is not newer than the newest one applied is skipped (on a tie in the same second `failed` wins over
+  `processing`), a repeat changes nothing. The buyer is told by whichever call ends the payment (`failed` or `succeeded`), whatever the
+  row said before, so a failure is told even when the payment was never recorded as on its way, and a retry that succeeds after a failure
+  is told too; a redelivery changes nothing and so tells nobody twice. The Stripe webhook endpoint has to be sent
+  `payment_intent.processing` and `payment_intent.payment_failed` as well as the events it has now (a step in the Stripe dashboard, for
+  the switch's card).
 - Tests: `worker/payment-choice-bank-waiting.test.js`.
 
-Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: the cart, sellers' capability, the
-sheets), the settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line:
-#5142, in the same change as the switch).
+**Paying a cart by bank (#5140, slice 3).** A cart is one payment, so the card companies' charge is worked out once on the cart's card
+total and paying by bank takes exactly that off, split over the lines (`bank_discount_cents` on each line and on the order). Every line's
+price, commission and seller transfer are the same as by card.
+
+```
+POST /api/basket/pay-ways  { shippingAddress?, expected?, taxZip? }
+  -> { card: { totalCents, taxCents }, bank: { offered, totalCents, savingCents, taxCents }, shippingCents }
+POST /api/basket/checkout  { ..., paymentMethod?: 'card' | 'bank' }
+  -> { requiresPayment, basketOrderId, totalCents, shippingCents, taxCents, clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents }
+```
+
+- `pay-ways` takes the body the checkout takes, prices the cart with the checkout's own function both ways and creates nothing. `404`
+  while the payment switch or cart checkout is off. It refuses a cart the checkout would refuse (a line that cannot be bought, an address
+  that is missing), with the checkout's own answer. It has its own rate limit, so looking does not use up paying's.
+- `bank.offered` is false unless every seller in the cart can take a bank payment (`sellers.bank_payments_status = 'active'`) and the bank
+  total is at least 50 cents. Stripe's documentation does not say whether the sellers of a cart (one payment on the platform's account,
+  then transfers) need the capability themselves, so the rule for one product is used.
+- `paymentMethod: 'bank'` on the checkout is refused with `400 { code: 'bank_not_offered' }`, before any order or payment is made, unless
+  the switch is on and `bank.offered` would be true. The PaymentIntent is for the bank total, with `payment_method_types[0]=us_bank_account`
+  and Stripe's default verification, and its metadata carries `paymentMethod: 'bank'` and `buyerUserId` beside `basketOrderId`. The order
+  stores `payment_method = 'bank'` and the discount. A retry is handed the payment it started only if it asks for the same way of paying.
+  `paymentMethod` and `bankDiscountCents` are in the answer only with the switch on.
+- While it settles the cart's one payment waits in `bank_payments` like one product's (`basket_order_id` set, `product_name` the first
+  line's, `product_count` the number of lines), read from the order the payment belongs to; a payment that names an order it is not the
+  payment of records nothing. No line is recorded and no seller is transferred to until it succeeds. A failure leaves the order `pending`
+  and the cart as it was, and the notice says the products are still in the cart.
+- The sweep of unpaid cart orders (`worker/lib/basket-sweeps.js`) leaves a bank order for eleven days where a card order is cancelled
+  after one, because a bank account confirmed by two small deposits takes days and Stripe allows ten; a payment that is `processing` is
+  never cancelled. A bank order the sweep finishes (a success that was never delivered) closes its waiting row and tells the buyer.
+- Tests: `worker/payment-choice-bank-cart.test.js`.
+
+Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: sellers' capability, the sheets), the
+settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the
+same change as the switch).
 
 
 ### Pay out to the company bank (#5098)
