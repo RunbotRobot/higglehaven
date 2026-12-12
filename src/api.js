@@ -1200,6 +1200,33 @@ export async function updateCatalogTemplate(templateId, patch) {
   return updated;
 }
 
+// #5286: a seller's own photos of a product (worker/lib/product-photos.js).
+export async function fetchProductPhotos(templateId) {
+  const { photos } = await requestJson(`/catalog/${encodeURIComponent(templateId)}/photos`);
+  return photos;
+}
+
+export async function addProductPhoto(templateId, imageDataUrl) {
+  const { photo } = await requestJson(`/catalog/${encodeURIComponent(templateId)}/photos`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ imageDataUrl }),
+  });
+  return photo;
+}
+
+export async function removeProductPhoto(templateId, photoId) {
+  await requestJson(`/catalog/${encodeURIComponent(templateId)}/photos/${encodeURIComponent(photoId)}`, { method: 'DELETE' });
+}
+
+export async function reorderProductPhotos(templateId, order) {
+  await requestJson(`/catalog/${encodeURIComponent(templateId)}/photos`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ order }),
+  });
+}
+
 export async function deleteCatalogTemplate(templateId) {
   await requestJson(`/catalog/${encodeURIComponent(templateId)}`, { method: 'DELETE' });
 }

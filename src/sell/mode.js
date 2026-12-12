@@ -40,6 +40,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { registerBudPetals, openLeaf } from '../ui/bud.js';
 import { openPayoutsLeaf } from './payoutsLeaf.js';
+import { buildProductPhotosPanel } from './productPhotos.js';
 import { parseStockInput } from '../../worker/stockLimit.js';
 import { buildSaleRow } from './saleRow.js';
 import { EMPTY_COPY } from '../ui/emptyState.js';
@@ -2156,6 +2157,28 @@ function renderSellerList() {
     moreActions.className = 'seller-row-actions';
     moreActions.append(previewBtn, duplicateBtn, flooringToggleBtn);
     moreBox.appendChild(moreActions);
+    // #5286: the seller's own photos of this product, built (and fetched) the first time Photos is opened so a long
+    // product list does not make a request per row.
+    if (template.sellerId) {
+      const photosBtn = document.createElement('button');
+      photosBtn.className = 'seller-row-action-btn seller-photos-toggle';
+      photosBtn.type = 'button';
+      photosBtn.textContent = 'Photos ▾';
+      photosBtn.setAttribute('aria-expanded', 'false');
+      let photosPanel = null;
+      let photosOpen = false;
+      photosBtn.addEventListener('click', () => {
+        if (!photosPanel) {
+          photosPanel = buildProductPhotosPanel(template);
+          moreActions.after(photosPanel);
+        }
+        photosOpen = !photosOpen;
+        photosPanel.hidden = !photosOpen;
+        photosBtn.setAttribute('aria-expanded', String(photosOpen));
+        photosBtn.textContent = `Photos ${photosOpen ? '▴' : '▾'}`;
+      });
+      moreActions.appendChild(photosBtn);
+    }
     for (const el of settingsEls) moreBox.appendChild(el);
     moreToggle.addEventListener('click', () => {
       moreBox.hidden = !moreBox.hidden;
