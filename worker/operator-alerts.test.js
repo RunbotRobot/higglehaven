@@ -1,0 +1,136 @@
+// #5320: the operator is emailed when a real person arrives: a sign-up, the age step passed, and a sign-in at most once per half hour.
+// Left out: fleet accounts (assistants among them), admins and accounts ticked "exclude". A failed send never breaks the sign-up or sign-in.
+import { applyD1Migrations, env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { api, extractSessionCookie, signup, withSession } from './test-helpers.js';
+import { ARRIVAL_QUIET_MS } from './lib/operator-alerts.js';
+
+const PASSWORD = 'a fine long password here';
+let operatorEmail;
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  operatorEmail = `operator-${crypto.randomUUID()}@example.com`;
+  await signup(operatorEmail, PASSWORD, { username: `operator-${crypto.randomUUID().slice(0, 6)}` });
+  await env.DB.prepare('UPDATE users SET is_admin = 1 WHERE email = ?').bind(operatorEmail).run();
+});
+
+// Runs `fn` with Resend "configured", every email captured, then waits for the off-request-path sends to land.
+async function capturing(fn, { failSends = false } = {}) {
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  env.RESEND_API_KEY = 'test-resend-api-key';
+  globalThis.fetch = async (input, init, ...rest) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url === 'https://api.resend.com/emails') {
+      if (failSends) throw new TypeError('network error');
+      sent.push(JSON.parse(init.body));
+      return new Response('{}', { status: 200 });
+    }
+    return originalFetch(input, init, ...rest);
+  };
+  try {
+    await fn();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  } finally {
+    globalThis.fetch = originalFetch;
+    env.RESEND_API_KEY = undefined;
+  }
+  return sent;
+}
+const toOperator = (sent) => sent.filter((mail) => mail.to.includes(operatorEmail));
+const alertsOnly = (sent) => toOperator(sent).filter((mail) => /^higglehaven: /.test(mail.subject));
+const newName = (label) => `${label}${crypto.randomUUID().slice(0, 6)}`;
+async function signUpPerson(label) {
+  const email = `${label}-${crypto.randomUUID()}@example.com`;
+  const username = newName(label);
+  let session;
+  const sent = await capturing(async () => {
+    const res = await signup(email, PASSWORD, { username });
+    session = extractSessionCookie(res.response);
+  });
+  return { email, username, session, sent };
+}
+const login = (email) => api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password: PASSWORD }), headers: { 'cf-connecting-ip': `alerts-${crypto.randomUUID()}` } });
+
+describe('operator emails for a new person (#5320)', () => {
+  it('a sign-up emails the operator the username and the time, and nothing private', async () => {
+    const person = await signUpPerson('arriver');
+    const mails = alertsOnly(person.sent);
+    expect(mails).toHaveLength(1);
+    expect(mails[0].subject).toBe(`higglehaven: ${person.username} just signed up`);
+    expect(mails[0].text).toContain(person.username);
+    expect(mails[0].text).toMatch(/Time: \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+    expect(mails[0].text).not.toContain(person.email);
+    expect(mails[0].html).not.toContain(person.email);
+  });
+
+  it('the sign-in straight after a sign-up is not a second arrival', async () => {
+    const person = await signUpPerson('quietafter');
+    const sent = await capturing(async () => { await login(person.email); });
+    expect(alertsOnly(sent)).toHaveLength(0);
+  });
+
+  it('passing the age step emails once, and never again for the same account', async () => {
+    const person = await signUpPerson('agestep');
+    // the test helpers stamp the card tier at sign-up; a real new account starts with none
+    await env.DB.prepare("UPDATE users SET trust_tier = 'none' WHERE email = ?").bind(person.email).run();
+    const first = await capturing(async () => { await api('/auth/confirm-card', withSession(person.session, { method: 'POST', body: JSON.stringify({}) })); });
+    expect(alertsOnly(first).map((m) => m.subject)).toEqual([`higglehaven: ${person.username} passed the age step`]);
+    const second = await capturing(async () => { await api('/auth/confirm-card', withSession(person.session, { method: 'POST', body: JSON.stringify({}) })); });
+    expect(alertsOnly(second)).toHaveLength(0);
+  });
+});
+
+describe('operator emails for an arrival (#5320)', () => {
+  it('a sign-in emails once, then not again inside the quiet period, then again after it', async () => {
+    const person = await signUpPerson('returner');
+    await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = NULL WHERE email = ?').bind(person.email).run();
+    const first = await capturing(async () => { await login(person.email); });
+    expect(alertsOnly(first).map((m) => m.subject)).toEqual([`higglehaven: ${person.username} is here`]);
+    const second = await capturing(async () => { await login(person.email); });
+    expect(alertsOnly(second)).toHaveLength(0);
+    const longAgo = new Date(Date.now() - ARRIVAL_QUIET_MS - 60_000).toISOString();
+    await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = ? WHERE email = ?').bind(longAgo, person.email).run();
+    const third = await capturing(async () => { await login(person.email); });
+    expect(alertsOnly(third)).toHaveLength(1);
+  });
+
+  it.each([
+    ['a fleet account', 'UPDATE users SET is_fleet = 1 WHERE email = ?'],
+    ['an admin', 'UPDATE users SET is_admin = 1 WHERE email = ?'],
+    ['an account ticked exclude', 'UPDATE users SET operator_alerts_excluded = 1 WHERE email = ?'],
+  ])('%s is left out of both kinds', async (_name, sql) => {
+    const person = await signUpPerson('leftout');
+    await env.DB.prepare(sql).bind(person.email).run();
+    await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = NULL WHERE email = ?').bind(person.email).run();
+    const sent = await capturing(async () => { await login(person.email); });
+    expect(alertsOnly(sent)).toHaveLength(0);
+  });
+
+  it('a kind switched off sends nothing, the other kind still does', async () => {
+    await env.DB.prepare("INSERT OR REPLACE INTO operator_alert_switches (kind, enabled) VALUES ('arrival', 0)").run();
+    try {
+      const person = await signUpPerson('switchedoff');
+      expect(alertsOnly(person.sent)).toHaveLength(1);
+      await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = NULL WHERE email = ?').bind(person.email).run();
+      const sent = await capturing(async () => { await login(person.email); });
+      expect(alertsOnly(sent)).toHaveLength(0);
+    } finally {
+      await env.DB.prepare("DELETE FROM operator_alert_switches WHERE kind = 'arrival'").run();
+    }
+  });
+
+  it('a send that fails never breaks the sign-up or the sign-in', async () => {
+    const email = `failing-${crypto.randomUUID()}@example.com`;
+    let signedUp;
+    let loggedIn;
+    await capturing(async () => {
+      signedUp = await signup(email, PASSWORD, { username: newName('failing') });
+      await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = NULL WHERE email = ?').bind(email).run();
+      loggedIn = await login(email);
+    }, { failSends: true });
+    expect(signedUp.response.status).toBe(201);
+    expect(loggedIn.response.status).toBe(200);
+  });
+});

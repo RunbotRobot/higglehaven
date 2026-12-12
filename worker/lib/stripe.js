@@ -15,6 +15,7 @@
 // worker/lib/builder-profile.js's own comment documents for its own
 // templateFromRow/recomputeLandCap imports (#2535).
 import { purchaseProductName } from './purchase-record.js';
+import { operatorAlert } from './operator-alerts.js';
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { timingSafeEqual, bytesToHex } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -625,8 +626,10 @@ export async function handleCardRefusal(request, env, db) {
   return json({ ok: true });
 }
 
-export async function handleConfirmCard(request, env, db) {
+export async function handleConfirmCard(request, env, db, ctx = null) {
   const user = await requireCurrentUser(request, db);
+  // #5320: the operator hears when an account passes the age step for the first time (neither tier held before this call).
+  const passedAgeStepBefore = user.trust_tier === 'credit_card' || user.trust_tier === 'id_verified';
   // #948: same placement as #839's own precedent — see handleCardSetupIntent's
   // own comment above.
   await checkRateLimit(db, `confirm-card:${user.user_id}`, STRIPE_RATE_LIMIT_MAX);
@@ -650,6 +653,7 @@ export async function handleConfirmCard(request, env, db) {
     // re-SELECT runs -- same race shape #2334/#2354/#2364/#2391/#2392
     // already fixed elsewhere, not an uncaught userFromRow(undefined) crash.
     if (!updated) return json({ error: 'Account no longer exists', code: ERROR_CODES.ACCOUNT_NOT_FOUND }, 404);
+    if (!passedAgeStepBefore) ctx?.waitUntil(operatorAlert(env, db, 'age_step', user.user_id));
     return json({ user: userFromRow(updated) });
   }
   // #1072: this used to trust a client-supplied paymentMethodId directly,
@@ -702,5 +706,6 @@ export async function handleConfirmCard(request, env, db) {
   // re-SELECT above -- a concurrent delete landing in the await gap since
   // the UPDATE can remove this row before this re-SELECT runs.
   if (!updated) return json({ error: 'Account no longer exists', code: ERROR_CODES.ACCOUNT_NOT_FOUND }, 404);
+  if (!passedAgeStepBefore) ctx?.waitUntil(operatorAlert(env, db, 'age_step', user.user_id));
   return json({ user: userFromRow(updated) });
 }
