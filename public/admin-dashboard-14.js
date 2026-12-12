@@ -1,6 +1,6 @@
 // #5287: the Products panel, the owner's table of every product listing: who sells it, how many copies are placed
 // and on how many lándlets, how many orders name it. Slice 2 adds Remove (tick rows, confirm in the page's own dialog naming each
-// product and what goes with it); Give to a seller is the next slice. Built for today's size (about thirty listings): every row is loaded and filtered in the page; at a few
+// product and what goes with it); slice 3 adds Give to a seller (ask for a username, then confirm naming the product and the seller). Built for today's size (about thirty listings): every row is loaded and filtered in the page; at a few
 // thousand, the server must page (the server says when rows were left out).
 (function () {
   const statusLine = document.getElementById('productsStatusLine');
@@ -43,12 +43,12 @@
       : 'No products.';
     if (!shown.length) { tableWrap.innerHTML = ''; return; }
     tableWrap.innerHTML = '<table><thead><tr><th><span class="visually-hidden">Choose</span></th><th>Product</th><th>Seller</th><th>Price</th><th>Added</th><th>Placed copies</th>'
-      + '<th>Lándlets</th><th>Orders</th><th>State</th></tr></thead><tbody>'
+      + '<th>Lándlets</th><th>Orders</th><th>State</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>'
       + shown.map((p) => '<tr data-template-id="' + escapeHtml(p.templateId) + '"><td>' + (p.delistedAt ? '' : '<input type="checkbox" class="products-pick" aria-label="Choose ' + escapeHtml(p.name) + '"' + (selected.has(p.templateId) ? ' checked' : '') + ' />') + '</td><td>' + escapeHtml(p.name) + '</td><td>' + escapeHtml(sellerText(p))
         + '</td><td>' + escapeHtml(dollars(p.priceCents)) + '</td><td>' + escapeHtml(when(p.createdAt)) + '</td><td>' + p.copiesPlaced
         + '</td><td>' + p.landletsPlacedOn + '</td><td>' + p.orders + '</td><td>'
         + escapeHtml([p.delistedAt ? 'Delisted' : 'Listed', p.hiddenForFlag ? 'hidden for a flag' : '', p.isTestModel ? 'testing model' : ''].filter(Boolean).join(', '))
-        + '</td></tr>').join('')
+        + '</td><td>' + (p.delistedAt ? '' : '<button class="secondary products-give" type="button">Give to a seller</button>') + '</td></tr>').join('')
       + '</tbody></table>';
     syncRemoveButton();
   }
@@ -99,6 +99,75 @@
     await load();
   }
   removeBtn.addEventListener('click', removeSelected);
+
+  // Ask for a username in the page's own dialog (a browser prompt can be suppressed on a phone and read as a cancel).
+  function askUsername(productName) {
+    return new Promise((resolve) => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'confirm-dialog admin-confirm-dialog';
+      dialog.setAttribute('role', 'dialog');
+      const form = document.createElement('form');
+      form.method = 'dialog';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Give "' + productName + '" to a seller';
+      const label = document.createElement('label');
+      label.textContent = 'Seller username ';
+      const input = document.createElement('input');
+      input.className = 'products-give-username';
+      input.autocomplete = 'off';
+      label.append(input);
+      const toolbar = document.createElement('div');
+      toolbar.className = 'toolbar';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'secondary';
+      cancel.textContent = 'Cancel';
+      const next = document.createElement('button');
+      next.type = 'submit';
+      next.textContent = 'Next';
+      toolbar.append(cancel, next);
+      form.append(heading, label, toolbar);
+      dialog.append(form);
+      document.body.append(dialog);
+      let answer = '';
+      cancel.addEventListener('click', () => dialog.close());
+      form.addEventListener('submit', () => { answer = input.value.trim(); });
+      dialog.addEventListener('close', () => { dialog.remove(); resolve(answer); });
+      dialog.showModal();
+      input.focus();
+    });
+  }
+  async function giveTo(p) {
+    const username = await askUsername(p.name);
+    if (!username) return;
+    const ok = await window.adminConfirm({
+      title: 'Give this product to ' + username + '?',
+      message: 'Give "' + p.name + '" to the seller ' + username + '. They will be able to price, sell and edit it. Copies already placed on lándlets do not change, and past orders keep the seller they were made with.',
+      confirmLabel: 'Give',
+    });
+    if (!ok) return;
+    resultLine.textContent = 'Giving…';
+    let body;
+    try {
+      const response = await fetch('/api/auth/admin-products-give', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ templateId: p.templateId, sellerUsername: username }) });
+      try { body = await response.json(); } catch (_) { body = null; }
+      if (!response.ok) throw new Error((body && body.error) || ('Request failed (' + response.status + ')'));
+    } catch (error) {
+      resultLine.textContent = 'Not given: ' + error.message;
+      return;
+    }
+    resultLine.textContent = body.outcome === 'unchanged'
+      ? '"' + body.name + '" already belongs to ' + body.sellerUsername + '.'
+      : 'Gave "' + body.name + '" to ' + body.sellerUsername + '.';
+    await load();
+  }
+  tableWrap.addEventListener('click', (event) => {
+    const button = event.target.closest && event.target.closest('.products-give');
+    if (!button) return;
+    const id = button.closest('tr').dataset.templateId;
+    const p = products.find((row) => row.templateId === id);
+    if (p) giveTo(p);
+  });
 
   let token = 0;
   async function load() {

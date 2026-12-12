@@ -63,5 +63,33 @@ await page.waitForFunction(() => /Removed 1/.test(document.getElementById('produ
 const after = (await (await fetch(`${BASE_URL}/api/auth/admin-products`, { headers: { cookie: adminCookie } })).json()).totalCount;
 console.log('confirming deletes it and the page says so (should be true):', after === before);
 
-const pass = anon.status === 401 && total > 0 && created.status === 201 && stillThere === before + 1 && after === before;
+// Give to a seller: a seller made for this test, a product no account owns, the username asked for, the confirmation naming both.
+const sellerName = `${tag}s`;
+const signedUp = await fetch(`${BASE_URL}/api/auth/signup`, {
+  method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ email: `${sellerName}@example.com`, password: 'a fine long password', username: sellerName, ageAttested: true }),
+});
+const sellerCookie = (signedUp.headers.get('set-cookie') || '').split(';')[0];
+// The card-or-ID step comes before anything of the world (#5150), seller profile included; Stripe is never configured here, so the simulated fallback grants it.
+await fetch(`${BASE_URL}/api/auth/confirm-card`, { method: 'POST', headers: { cookie: sellerCookie } });
+const sellerMe = await fetch(`${BASE_URL}/api/sellers/me`, { headers: { cookie: sellerCookie } });
+await fetch(`${BASE_URL}/api/catalog`, {
+  method: 'POST', headers: { cookie: adminCookie, 'content-type': 'application/json' },
+  body: JSON.stringify({ templateId: `gv-${tag}`, name: `Give me ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 0 }),
+});
+await page.click('#productsRefreshBtn');
+await page.fill('#productsFilterInput', `Give me ${tag}`);
+await page.waitForSelector(`#productsTableWrap tr[data-template-id="gv-${tag}"] .products-give`, { timeout: 15000 });
+await page.click(`#productsTableWrap tr[data-template-id="gv-${tag}"] .products-give`);
+await page.fill('dialog.admin-confirm-dialog .products-give-username', sellerName);
+await page.click('dialog.admin-confirm-dialog:has(.products-give-username) button[type="submit"]');
+await page.waitForSelector('dialog.admin-confirm-dialog[role="alertdialog"]', { timeout: 5000 });
+const giveText = await page.textContent('dialog.admin-confirm-dialog[role="alertdialog"]');
+console.log('the confirmation names the product and the seller (should be true):', giveText.includes(`Give me ${tag}`) && giveText.includes(sellerName));
+await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
+await page.waitForFunction(() => /Gave|Not given/.test(document.getElementById('productsResultLine').textContent), null, { timeout: 15000 });
+const givenRow = (await (await fetch(`${BASE_URL}/api/auth/admin-products`, { headers: { cookie: adminCookie } })).json()).products.find((p) => p.templateId === `gv-${tag}`);
+console.log('the table now shows that seller (should be true):', givenRow && givenRow.sellerLabel === sellerName);
+
+const pass = anon.status === 401 && total > 0 && created.status === 201 && stillThere === before + 1 && after === before && sellerMe.ok && givenRow && givenRow.sellerLabel === sellerName;
 await finish(browser, { pass, label: 'Admin Products panel (#5287): rows load with a seller column, the filter narrows and clears', errors });

@@ -96,3 +96,58 @@ describe('POST /auth/admin-products-remove (#5287)', () => {
     expect(again.body.removed[0].outcome).toBe('already_delisted');
   });
 });
+
+// Give to a seller (#5287, slice 3).
+describe('POST /auth/admin-products-give (#5287)', () => {
+  const give = (who, body) => api('/auth/admin-products-give', who.session({ method: 'POST', body: JSON.stringify(body) }));
+  const sellerOf = async (id) => (await env.DB.prepare('SELECT seller_id FROM catalog_templates WHERE template_id = ?').bind(id).first()).seller_id;
+  let sellerPerson;
+  let sellerId;
+  beforeAll(async () => {
+    const { signupSeller } = await import('./test-helpers.js');
+    sellerPerson = await signupSeller('give-product-seller');
+    sellerId = sellerPerson.sellerId;
+  });
+
+  it('refuses a signed-out caller, an ordinary person and a look-only admin, and changes nothing', async () => {
+    await addTemplate('give-guard');
+    expect((await api('/auth/admin-products-give', { method: 'POST', body: JSON.stringify({ templateId: 'give-guard', sellerUsername: 'give-product-seller' }), headers: { 'content-type': 'application/json' } })).response.status).toBe(401);
+    expect((await give(person, { templateId: 'give-guard', sellerUsername: 'give-product-seller' })).response.status).toBe(403);
+    expect((await give(viewer, { templateId: 'give-guard', sellerUsername: 'give-product-seller' })).response.status).toBe(403);
+    expect(await sellerOf('give-guard')).toBe(null);
+  });
+
+  it('sets the seller by username, leaves placed copies alone, logs it, and a second give says unchanged', async () => {
+    await addTemplate('give-ok', 'Orange brick');
+    await place('give-i1', 'rm-land-a', 'give-ok');
+    const result = await give(admin, { templateId: 'give-ok', sellerUsername: 'GIVE-Product-Seller' });
+    expect(result.response.status).toBe(200);
+    expect(result.body).toMatchObject({ outcome: 'given', sellerUsername: 'give-product-seller', name: 'Orange brick' });
+    expect(await sellerOf('give-ok')).toBe(sellerId);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM placed_instances WHERE template_id = 'give-ok'").first()).n).toBe(1);
+    const log = await env.DB.prepare("SELECT detail_json FROM admin_action_log WHERE action_type = 'admin_give_product' AND target_id = 'give-ok'").first();
+    expect(JSON.parse(log.detail_json)).toMatchObject({ fromSellerId: null, toSellerId: sellerId, toUsername: 'give-product-seller' });
+    expect((await give(admin, { templateId: 'give-ok', sellerUsername: 'give-product-seller' })).body.outcome).toBe('unchanged');
+  });
+
+  it('says why when it cannot: no such product, no such account, no seller profile yet, a removed product, a suspended seller', async () => {
+    await addTemplate('give-no');
+    expect((await give(admin, { templateId: 'give-missing', sellerUsername: 'give-product-seller' })).response.status).toBe(404);
+    const noAccount = await give(admin, { templateId: 'give-no', sellerUsername: 'nobody-by-this-name' });
+    expect(noAccount.response.status).toBe(404);
+    expect(noAccount.body.error).toContain('No account is named');
+    const noProfile = await give(admin, { templateId: 'give-no', sellerUsername: 'rm-products-person' });
+    expect(noProfile.response.status).toBe(404);
+    expect(noProfile.body.error).toContain('no seller profile yet');
+    expect((await give(admin, { templateId: 'give-no', sellerUsername: '' })).response.status).toBe(400);
+    await env.DB.prepare("UPDATE catalog_templates SET delisted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE template_id = 'give-no'").run();
+    expect((await give(admin, { templateId: 'give-no', sellerUsername: 'give-product-seller' })).response.status).toBe(409);
+    await env.DB.prepare("UPDATE catalog_templates SET delisted_at = NULL WHERE template_id = 'give-no'").run();
+    const sellerUser = await env.DB.prepare('SELECT user_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
+    await env.DB.prepare("INSERT INTO account_suspensions (suspension_id, user_id, admin_user_id, reason, grace_period_ends_at) VALUES ('give-susp', ?, ?, 'test', '2999-01-01T00:00:00.000Z')").bind(sellerUser.user_id, sellerUser.user_id).run();
+    const suspended = await give(admin, { templateId: 'give-no', sellerUsername: 'give-product-seller' });
+    expect(suspended.response.status).toBe(409);
+    expect(suspended.body.error).toContain('suspended');
+    expect(await sellerOf('give-no')).toBe(null);
+  });
+});
