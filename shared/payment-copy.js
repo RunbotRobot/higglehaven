@@ -20,3 +20,20 @@ export function bankPayLine(bankTotalCents, discountCents) {
 export function commissionShareLine(commissionPercent) {
   return `Out of each sale, ${commissionPercent}% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money.`;
 }
+
+// #5140: a bank payment while it settles. My purchases lists one that is on its way; the two notices are what the buyer is told
+// when it lands and when it does not (they are not at the sheet any more by then).
+export const BANK_PAYMENT_WAITING_NOTE = 'A bank payment takes up to four business days. Your order is placed when it arrives.';
+
+// "Paying by bank · $9.41", under the product's name.
+export function bankPaymentWaitingLine(amountCents) {
+  return `Paying by bank · ${formatCents(amountCents)}`;
+}
+
+export function bankPaymentArrivedNotice(productName) {
+  return `Your bank payment for "${productName}" arrived and your order is placed. It is in My purchases.`;
+}
+
+export function bankPaymentFailedNotice(productName, amountCents) {
+  return `Your bank payment of ${formatCents(amountCents)} for "${productName}" did not go through, so you have not been charged and the order was not placed. You can buy it again in Shop.`;
+}

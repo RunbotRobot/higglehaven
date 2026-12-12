@@ -10,7 +10,7 @@
 import { scheduleRetry } from '../retryRead.js';
 import { EMPTY_COPY } from '../ui/emptyState.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
-import { createPurchaseRow, basketHeadText } from './myPurchases.js';
+import { createPurchaseRow, basketHeadText, createBankPaymentRow } from './myPurchases.js';
 import { builderId, currentMode, currentLandletId } from '../world/state.js';
 import { isSentByMe } from './dmSide.js';
 import { currentAuthUser } from './auth.js';
@@ -1558,7 +1558,11 @@ async function renderMyPurchases() {
     return;
   }
   if (myLoadToken !== myPurchasesLoadToken) return;
-  if (page.purchases.length === 0) showMyPurchasesMessage(EMPTY_COPY.purchases);
+  // #5140: bank payments still on their way come first; an account with one has something to read, so it is not told it
+  // has bought nothing.
+  const waiting = page.bankPayments || [];
+  if (page.purchases.length === 0 && waiting.length === 0) showMyPurchasesMessage(EMPTY_COPY.purchases);
+  for (const payment of waiting) myPurchasesListEl.appendChild(createBankPaymentRow(payment));
   for (const purchase of page.purchases) appendMyPurchaseRow(purchase);
   myPurchasesNextCursor = page.nextCursor;
   myPurchasesLoadMoreBtn.hidden = !myPurchasesNextCursor;

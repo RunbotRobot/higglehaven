@@ -4265,6 +4265,21 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     createdAt: row.created_at,
   }));
 
+  // #5140: bank payments the person started, whatever came of them (on its way, arrived, did not go through), keyed on the
+  // account like the tab above. One that arrived is also an ordinary purchase in purchasesAsBuyer.
+  const bankPayments = (await db.prepare(`
+    SELECT product_name, product_count, quantity, amount_cents, status, created_at, updated_at
+    FROM bank_payments WHERE user_id = ? ORDER BY created_at DESC
+  `).bind(userId).all()).results.map((row) => ({
+    productName: row.product_name,
+    productCount: row.product_count,
+    quantity: row.quantity,
+    amountCents: row.amount_cents,
+    status: row.status,
+    startedAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
   // #5135: the card the person has agreed may be charged for a tab (Stripe holds the card; only its brand and last four are ours), null when none was ever saved.
   const tabCardRow = await db.prepare('SELECT card_brand, card_last4, agreed_at, confirmed_at FROM tab_cards WHERE user_id = ?').bind(userId).first();
   const tabCard = tabCardRow
@@ -4313,6 +4328,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       listings,
       tax1099Forms: tax1099FormsExport,
       purchaseTabs,
+      bankPayments,
       tabCard,
     };
   }
@@ -4452,6 +4468,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     listings,
     tax1099Forms: tax1099FormsExport,
     purchaseTabs,
+    bankPayments,
     tabCard,
   };
 }

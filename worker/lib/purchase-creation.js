@@ -55,6 +55,7 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
+import { isBankPaymentIntent, recordBankPaymentStatus } from './bank-payments.js'; // #5140
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -710,6 +711,10 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
         cardChargeCents: String(amounts.cardChargeCents),
         bankDiscountCents: String(amounts.bankDiscountCents),
       } : {}),
+      // #5140: a bank payment waits for days with no order row, so the account it belongs to is locked in here for My
+      // purchases and the notice that says how it ended (worker/lib/bank-payments.js). Bank only: a card payment's
+      // metadata is unchanged.
+      ...(method === 'bank' && buyerUserId ? { buyerUserId } : {}),
     },
   }, idempotencyKey)
     .catch((err) => {
@@ -868,6 +873,15 @@ export async function handlePurchaseFinalize(request, env) {
       }
       throw err;
     });
+  // #5140: a bank payment is `processing` for up to four business days, and that is how it is meant to go, not a failure to
+  // report. It is recorded as on its way (My purchases lists it) and the answer says so; the order itself is made when
+  // Stripe reports the payment succeeded (the payment_intent.succeeded webhook, or a later call here). The webhook for
+  // `processing` writes the same row, so a failure to write it here is logged and not shown to someone who has just paid.
+  if (paymentIntent.status === 'processing' && isBankPaymentIntent(paymentIntent)) {
+    await recordBankPaymentStatus(db, paymentIntent, 'processing')
+      .catch((err) => console.error('bank payment not recorded as on its way', paymentIntentId, err));
+    return json({ processing: true, bankPayment: { amountCents: paymentIntent.amount } }, 202);
+  }
   if (paymentIntent.status !== 'succeeded') {
     // #4289: a buyer reads the player copy (src/errorCopy.js), which says whether the card was charged; the Stripe
     // status stays in this log sentence. `processing` is the one state where money may be in flight.
@@ -897,6 +911,20 @@ export async function finalizeSucceededPaymentIntent(env, paymentIntent) {
   // #4614: a basket is one charge for many purchases; it has its own finalize (worker/lib/basket-checkout.js), which is
   // idempotent per line, so a redelivery or a second caller simply completes what is missing.
   if (paymentIntent.metadata?.basketOrderId) return finalizeBasketPaymentIntent(env, paymentIntent);
+  const response = await finalizeOneProductPaymentIntent(env, paymentIntent);
+  // #5140: the order exists now, so a bank payment that was on its way is marked as arrived and its buyer told (once: only
+  // the call that moves the row tells them). My purchases leaves out a waiting row whose order exists, so a failure here
+  // cannot show a paid order as still waiting; it is logged and the order stands.
+  if (isBankPaymentIntent(paymentIntent)) {
+    await recordBankPaymentStatus(db, paymentIntent, 'succeeded')
+      .catch((err) => console.error('bank payment not recorded as arrived', paymentIntentId, err));
+  }
+  return response;
+}
+
+async function finalizeOneProductPaymentIntent(env, paymentIntent) {
+  const db = env.DB;
+  const paymentIntentId = paymentIntent.id;
   const existingRow = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
   if (existingRow) {
     // #5187: a redelivery repairs a stamp a first finalize missed (idempotent: only a purchase still without a code).

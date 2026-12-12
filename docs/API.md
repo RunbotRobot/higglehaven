@@ -899,6 +899,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
     "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
     "tabCard": null,
+    "bankPayments": [{ "productName": "...", "productCount": 1, "quantity": 1, "amountCents": 941, "status": "processing", "startedAt": "...", "updatedAt": "..." }],
     "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
@@ -2609,6 +2610,10 @@ the webhook arrives first wins; the other finds the existing row (the
 `payment_intent_id` UNIQUE index plus an atomic batch make a concurrent
 loser roll back whole) and is a no-op. An unavailable item takes the same
 orphan-row path as a client finalize (#472). Other intents are ignored.
+
+**#5140**: `payment_intent.processing` and `payment_intent.payment_failed`,
+for a bank payment our checkout made (see "A bank payment while it
+settles"). Any other PaymentIntent, a declined card included, is ignored.
 
 **#1086/#2419**: `charge.refunded`, `charge.dispute.funds_withdrawn`, and
 `charge.dispute.funds_reinstated` — a charge can be reversed by Stripe's
@@ -10599,12 +10604,44 @@ POST /api/instances/:id/purchase  { ..., paymentMethod?: 'card' | 'bank' }
   otherwise) and the bank total; its application fee is the commission (plus any tax), so the seller's transfer is what a card sale sends
   them. It has its own idempotency key (the card key plus `:bank`). The page collects the bank account with Stripe.js; the details never
   pass through the Worker. `paymentMethod` and `bankDiscountCents` are in the answer only with the switch on.
-- Nothing yet records a bank payment while it settles: that, the webhooks, the cart, requesting the capability for sellers and the payment
-  sheets are the next slices (`worker/payment-choice-bank.test.js`).
+- Tests: `worker/payment-choice-bank.test.js`.
 
-Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: the waiting state and webhooks, the cart,
-sellers' capability, the sheets), the settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the
-seller's "you receive" line: #5142, in the same change as the switch).
+**A bank payment while it settles (#5140, slice 2; migration 0276, `worker/lib/bank-payments.js`).** A bank payment is `processing` for
+up to four business days, and for one product no order row exists until the payment is finalized. `bank_payments` holds one row per bank
+PaymentIntent (`processing`, `succeeded` or `failed`; the buyer's account, the product's name, the quantity, the amount, and
+`status_event_at`, the Stripe event's `created` of the newest event applied). Nothing is delivered and nobody is paid until the payment
+succeeds; delivering a digital product earlier is #5141's.
+
+```
+POST /api/purchases/finalize { paymentIntentId }
+  -> 202 { processing: true, bankPayment: { amountCents } }     a bank payment of ours that Stripe says is processing
+GET  /api/purchases/mine
+  -> { purchases, nextCursor, bankPayments: [{ productName, productCount, quantity, amountCents, startedAt }] }
+```
+
+- The bank PaymentIntent's metadata also carries `buyerUserId` (the paying account), so a payment that waits for days with no order row
+  is listed for, and its ending told to, the right person. A card payment's metadata is unchanged.
+- Finalize: a bank payment that is `processing` is recorded as on its way and answered `202` instead of the `payment_processing` error (a
+  card payment that is `processing` is refused as before). When the payment has succeeded the usual finalize runs and the row is marked
+  `succeeded`.
+- `bankPayments` is on the first page only (no `cursor`), newest first, at most 20, read in the same D1 round trip as the orders. It lists
+  the account's `processing` rows whose order does not exist yet, so a lost status write cannot show a paid order as still on its way. No
+  payment id and nothing of the bank account is in it. My purchases draws each above the orders with "Paying by bank" and the amount
+  (`shared/payment-copy.js`).
+- Webhooks (`POST /api/auth/stripe-webhook`): `payment_intent.processing` records the payment as on its way; `payment_intent.payment_failed`
+  marks it `failed`, makes no order, and tells the buyer they were not charged; `payment_intent.succeeded` finalizes as for a card and
+  marks it `succeeded`, telling the buyer it arrived. Only a PaymentIntent whose metadata says `paymentMethod: 'bank'` with our
+  `instanceId` and `templateId` is touched: a declined card's `payment_failed` is ignored as before. A status moves only forwards:
+  `succeeded` is final, an event older than the newest one applied is skipped, a repeat changes nothing. The buyer is told only by the
+  call that moves a row out of `processing`, so a redelivery tells nobody twice, and a payment that ended while the buyer was still on the
+  sheet sends no notice. The Stripe webhook endpoint has to be sent `payment_intent.processing` and `payment_intent.payment_failed` as
+  well as the events it has now (a step in the Stripe dashboard, for the switch's card).
+- A cart's bank payment (the `basket_order_id` and `product_count` columns are for it) is the next slice.
+- Tests: `worker/payment-choice-bank-waiting.test.js`.
+
+Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: the cart, sellers' capability, the
+sheets), the settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line:
+#5142, in the same change as the switch).
 
 
 ### Pay out to the company bank (#5098)

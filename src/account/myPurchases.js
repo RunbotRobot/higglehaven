@@ -13,6 +13,7 @@ import { formatCents as money } from '../../shared/money.js'; // #4681
 import { dateText } from '../dateText.js';
 import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
 import { isTestPurchase, TEST_PURCHASE_NOTE } from './testPurchase.js'; // #5120
+import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE } from '../../shared/payment-copy.js'; // #5140
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
@@ -91,6 +92,31 @@ function button(label, onClick) {
   b.textContent = label;
   b.addEventListener('click', onClick);
   return b;
+}
+
+// #5140: a bank payment still on its way, listed above the orders. It is not an order yet (nothing to rate, track or
+// report), so it is a name, what is being paid and one line saying how long a bank takes. `payment` is one entry of
+// `bankPayments` from GET /api/purchases/mine.
+export function bankPaymentWaitingNameText(payment) {
+  const more = (payment.productCount ?? 1) - 1;
+  if (more > 0) return `${payment.productName} and ${more} more`;
+  return (payment.quantity ?? 1) > 1 ? `${payment.productName} · Qty ${payment.quantity}` : payment.productName;
+}
+export function createBankPaymentRow(payment) {
+  const row = document.createElement('div');
+  row.className = 'my-purchase-row my-purchase-bank-waiting';
+  const name = document.createElement('div');
+  name.className = 'my-purchase-name';
+  name.textContent = bankPaymentWaitingNameText(payment);
+  const meta = document.createElement('div');
+  meta.className = 'my-purchase-meta';
+  const started = dateText(payment.startedAt);
+  meta.textContent = [bankPaymentWaitingLine(payment.amountCents), started].filter(Boolean).join(' · ');
+  const note = document.createElement('div');
+  note.className = 'my-purchase-note';
+  note.textContent = BANK_PAYMENT_WAITING_NOTE;
+  row.append(name, meta, note);
+  return row;
 }
 
 // callbacks: { onChanged(updatedPurchase) } -- a local update from the API's

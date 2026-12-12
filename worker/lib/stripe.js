@@ -28,6 +28,7 @@ import { clawBackPurchaseCommission, notifyBuyerOfRefund, notifySellerOfSaleChan
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 import { fireNotification } from './notifications.js';
 import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
+import { isBankPaymentIntent, recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import { recordDisputeEvent, disputeRowFromEvent } from './purchase-disputes.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
@@ -216,6 +217,19 @@ export async function handleStripeWebhook(request, env, db) {
     const paymentIntent = event.data?.object;
     if (paymentIntent?.id && ((paymentIntent.metadata?.instanceId && paymentIntent.metadata?.templateId) || paymentIntent.metadata?.basketOrderId)) { // #4614: or a basket
       await finalizeSucceededPaymentIntent(env, paymentIntent);
+    }
+    return json({ received: true });
+  }
+  if (event.type === 'payment_intent.processing' || event.type === 'payment_intent.payment_failed') {
+    // #5140: a bank payment on its way, or one that did not go through. Only a payment our own checkout made by bank (its
+    // metadata says so, which is only written with the payment switch on); a card that was declined at the sheet sends
+    // payment_failed too and is ignored here, as it always was. `processing` lists it in My purchases; `payment_failed`
+    // closes it and tells the buyer, and no order is made. The event's own time keeps a late delivery from moving the row
+    // backwards. A failure throws so Stripe redelivers.
+    const paymentIntent = event.data?.object;
+    if (isBankPaymentIntent(paymentIntent)) {
+      const eventAtS = Number.isInteger(event.created) && event.created > 0 ? event.created : Math.floor(Date.now() / 1000);
+      await recordBankPaymentStatus(db, paymentIntent, event.type === 'payment_intent.processing' ? 'processing' : 'failed', eventAtS);
     }
     return json({ received: true });
   }
