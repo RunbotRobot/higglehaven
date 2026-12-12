@@ -14,6 +14,8 @@ import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
 import { runBasketCheckoutFlow } from './productCheckout.js';
+import { withTaxZip } from './taxZip.js'; // #5116
+import { askForTaxZip } from './taxZipPrompt.js';
 import { showNotice } from '../ui/noticeModal.js';
 import { refreshOwnedAfterPurchase } from './productCard.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4970
@@ -109,9 +111,14 @@ function payControl(quote, repaint) {
         pay.disabled = true;
       }
       const expected = Object.fromEntries(expectedPrices(quote));
-      const intent = await startBasketCheckout({ expected, shippingAddress });
+      // #5116: a cart with a digital line and no address on file asks for the one ZIP, then goes ahead; cancelling stops it, nothing charged.
+      const intent = await withTaxZip(async (taxZip) => {
+        pay.disabled = true;
+        try { return await startBasketCheckout({ expected, shippingAddress, taxZip }); } catch (err) { pay.disabled = false; throw err; }
+      }, askForTaxZip);
+      if (!intent) return;
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
-      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0 });
+      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0 });
       refreshOwnedAfterPurchase();
       const links = finalized.deliveryConfirmUrls || [];
       if (links.length) {

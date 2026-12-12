@@ -2263,11 +2263,11 @@ export async function finalizePurchase(paymentIntentId) {
 
 // #4666 slice 2: starts the one card payment for the whole basket (POST /api/basket/checkout, #4614). `expected` is
 // { <instanceId>: <unitPriceCents> } of what the person last saw; a refusal is a 409 whose body carries `lines`.
-export async function startBasketCheckout({ expected, shippingAddress }) {
+export async function startBasketCheckout({ expected, shippingAddress, taxZip }) {
   return requestJson('/basket/checkout', {
     method: 'POST',
     headers: JSON_HEADERS,
-    body: JSON.stringify({ expected, ...(shippingAddress ? { shippingAddress } : {}) }),
+    body: JSON.stringify({ expected, ...(shippingAddress ? { shippingAddress } : {}), ...(taxZip ? { taxZip } : {}) }), // #5116: the one ZIP, only after the server asked
   });
 }
 
