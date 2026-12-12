@@ -71,6 +71,7 @@ describe('the cart and sales tax (#5114)', () => {
       const started = await checkout(buyer, { shippingAddress: WA_ADDRESS });
       expect(started.response.status, JSON.stringify(started.body)).toBe(200);
       expect(started.body.totalCents).toBe(3500);
+      expect(started.body.taxCents).toBe(0);
       expect(m.state.rateAsks).toBe(0);
       const { results } = await env.DB.prepare('SELECT tax_cents, tax_rate_bps FROM basket_order_lines WHERE basket_order_id = ?').bind(started.body.basketOrderId).all();
       expect(results.every((r) => r.tax_cents === 0 && r.tax_rate_bps === null)).toBe(true);
@@ -88,6 +89,7 @@ describe('the cart and sales tax (#5114)', () => {
       const taxes = [salesTaxCents(1000, 1055), salesTaxCents(2500, 1055)];
       expect(taxes).toEqual([106, 264]);
       expect(started.body.totalCents).toBe(3500 + 370);
+      expect(started.body.taxCents).toBe(370); // #5116: the part of the total that is tax, so the sheet can name it
       expect(m.state.rateAsks).toBe(1);
       const created = m.state.calls.filter((c) => c.path === 'payment_intents');
       expect(created).toHaveLength(1);

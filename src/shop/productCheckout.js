@@ -42,8 +42,8 @@ import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser 
 import { buyTimeAccountRefusal } from './buyAccountRefusal.js';
 import { loadStripeJs, formatPriceCents } from '../main.js';
 import { checkoutSummaryLines } from './shippingDisplay.js';
-import { promptBundleName } from '../ui/bundleNameModal.js'; // #5116: the one ZIP field, in the small prompt that already exists
-import { normalizeTaxZip, TAX_ZIP_REQUEST_MESSAGE, TAX_ZIP_INVALID_MESSAGE } from '../../shared/sales-tax-zip.js';
+import { withTaxZip } from './taxZip.js'; // #5116: the one ZIP a sale with no address on file asks for
+import { askForTaxZip } from './taxZipPrompt.js';
 import { createCheckoutPayState, runPayAttempt, describePayFailure, canLeaveAfterCharge, CHARGED_CLOSED_MESSAGE, PAY_STAGES } from './checkoutPayAttempt.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
 import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
@@ -318,8 +318,8 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { na
 // #4666 slice 2: the same sheet, card form, stages and retry rules Buy uses, for a basket's one payment ("One model, not
 // a hybrid"). Resolves with finalizePurchase's answer (purchases and one delivery link per physical line); rejects when
 // the person cancels, with the same 'Checkout cancelled.' message Buy's flow uses.
-export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0 }) {
-  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents });
+export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0, taxCents = 0 }) {
+  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents, taxCents }); // #5116: the cart's tax is its own line too
 }
 
 // #3116: e2e-only hook (same window.__test* convention as the other hooks in
@@ -434,21 +434,11 @@ export async function handleShopProductBuyClick() {
     }
     // #5116: a sale with no address on file to tax it at (a digital good, nothing saved) is refused before any card with a request for one
     // ZIP; it is asked for here, once, and the same Buy goes ahead with it. Cancelling stops the purchase; nothing was charged.
-    let taxZip;
-    let result;
-    for (;;) {
-      try {
-        result = await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress, taxZip });
-        break;
-      } catch (err) {
-        if (err?.code !== 'tax_zip_needed' && err?.code !== 'tax_zip_invalid') throw err;
-        productCardBuyButton().disabled = false;
-        const typed = await promptBundleName({ title: err.code === 'tax_zip_invalid' ? TAX_ZIP_INVALID_MESSAGE : TAX_ZIP_REQUEST_MESSAGE, initialName: taxZip || '', fieldLabel: 'ZIP code', saveLabel: 'Continue' });
-        productCardBuyButton().disabled = true;
-        if (!typed) return;
-        taxZip = normalizeTaxZip(typed.name) || typed.name;
-      }
-    }
+    const result = await withTaxZip(async (taxZip) => {
+      productCardBuyButton().disabled = true;
+      try { return await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress, taxZip }); } catch (err) { productCardBuyButton().disabled = false; throw err; }
+    }, askForTaxZip);
+    if (!result) return;
     if (result.requiresPayment) {
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say (#4461)
       // #4812: what Pay charges is the server's own figure (goods plus any shipping), never the card's price alone.
