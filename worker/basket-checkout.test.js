@@ -103,7 +103,7 @@ async function shippingWorld(tag, spec) {
     const seller = sellers[line.seller];
     const templateId = `bkco-ship-${n}-${tag}`;
     const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
-      templateId, name: `Ship ${n} ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: line.priceCents, sellerId: seller.sellerId,
+      templateId, name: `Ship ${n} ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: line.priceCents, sellerId: seller.sellerId, metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 0 } }, // #5282: stated at creation (0 is free); the test then sets its own
     }) }));
     expect(made.response.status).toBe(201);
     await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify(line.metadata), templateId).run();
