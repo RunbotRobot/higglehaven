@@ -36,7 +36,7 @@ import {
 // #2614: handleInstancePurchase itself moved out of worker/index.js into
 // worker/lib/purchase-creation.js -- import it from there directly instead
 // of via the '../index.js' circular-import path above.
-import { handleInstancePurchase, handleInstancePurchaseQuote } from './purchase-creation.js';
+import { handleInstancePurchase, handleInstancePurchaseQuote, handleInstancePayWays } from './purchase-creation.js';
 import { verifyOwnedGroupLinks, honoredGroupLink } from './bundle-links.js';
 
 // #827: unlike almost every other authenticated write in this file
@@ -847,6 +847,11 @@ export async function handleInstances(request, env, route, url) {
 
   if (request.method === 'GET' && route.length === 3 && route[2] === 'purchase-quote') {
     return handleInstancePurchaseQuote(request, env, route[1]);
+  }
+
+  // #5140: what this order costs by card and by bank, before any payment exists (404 while the payment switch is off).
+  if (request.method === 'POST' && route.length === 3 && route[2] === 'pay-ways') {
+    return handleInstancePayWays(request, env, route[1]);
   }
 
   return json({ error: 'Not found' }, 404);

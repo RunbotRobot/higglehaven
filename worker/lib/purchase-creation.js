@@ -54,7 +54,7 @@ import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractio
 import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
-import { PAYMENT_METHODS, paymentFigures } from '../../shared/payment-price.js'; // #5139
+import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -213,7 +213,7 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
   // fresh install before the platform owner adds it) should still have a
   // working storefront, exactly as before this feature existed.
   let seller = template.seller_id
-    ? await db.prepare('SELECT seller_id, user_id, stripe_account_id, stripe_onboarding_status, stripe_updated_at FROM sellers WHERE seller_id = ?').bind(template.seller_id).first()
+    ? await db.prepare('SELECT seller_id, user_id, stripe_account_id, stripe_onboarding_status, stripe_updated_at, bank_payments_status FROM sellers WHERE seller_id = ?').bind(template.seller_id).first()
     : null;
   // #3237 interim guard: account-status webhooks can be missed, and a stored
   // 'complete' older than the bound is re-read from Stripe before real money
@@ -621,9 +621,14 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
   // #5139: with the payment switch on, a card pays the price in the world and the shares are taken on it net of the card
   // companies' charge (null, and so today's figures exactly, while the switch is off). Paying by bank is #5140's.
-  const payment = paymentChoiceFor(env, 'card');
+  // #5140: the way of paying is chosen before the payment is created, because a card and a bank payment charge different
+  // amounts. `card` unless the request says `bank`, which is refused unless the switch is on, the seller's account can take a
+  // bank payment and the bank total reaches a bank payment's minimum.
+  const method = requestedPaymentMethod(env, input);
+  const payment = paymentChoiceFor(env, method);
   const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment, tax);
-  assertAboveCardMinimum(amounts.chargeCents);
+  if (method === 'bank') assertBankOffered(seller, amounts.chargeCents);
+  else assertAboveCardMinimum(amounts.chargeCents);
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has
@@ -651,11 +656,21 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // provider's own sentence stays in the log, never on the screen).
   // #5187: the order's code, on the statement line and on the order. Derived from the idempotency key when there is one, so a
   // retry sends Stripe identical parameters.
-  const idempotencyKey = purchaseIdempotencyKey(instance.instance_id, buyerBuilderId, input.idempotencyKey);
+  // #5140: a bank payment is a different payment from a card one for the same product (another amount, another kind), so it
+  // has its own key: a shopper who starts by card and then chooses bank must not be handed the card payment back.
+  const baseKey = purchaseIdempotencyKey(instance.instance_id, buyerBuilderId, input.idempotencyKey);
+  const idempotencyKey = baseKey && method === 'bank' ? `${baseKey}:bank` : baseKey;
   const orderCode = idempotencyKey ? await orderCodeFor(idempotencyKey) : await randomOrderCode();
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: amounts.chargeCents, // the whole price, shipping included; the platform's fee is on all of it
     currency: 'usd',
+    // #5140: a bank payment is an ACH Direct Debit. The page collects the bank account with Stripe.js, so the details go from the
+    // browser to Stripe and never pass through this Worker. Verification is Stripe's default: instant where the bank supports
+    // it, micro-deposits otherwise. A card payment sends neither field, as before.
+    ...(method === 'bank' ? {
+      payment_method_types: { 0: 'us_bank_account' },
+      payment_method_options: { us_bank_account: { verification_method: 'automatic' } },
+    } : {}),
     // #5139, #5113: what the platform keeps of the charge: the commission, the card companies' charge it pays on to Stripe (0
     // while the payment switch is off) and any sales tax (0 while the tax switch is off), so with both off this is the
     // commission as before. The seller's transfer is the rest: totalCents - commissionCents in every case.
@@ -718,6 +733,64 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     chargeCents: amounts.chargeCents,
     shippingCents: amounts.shippingCents,
     taxCents: amounts.taxCents, // #5113 (0 while the switch is off)
+    // #5140: which kind of payment this is, so the sheet shows a card field or collects a bank account. Sent only with the
+    // payment switch on, so the answer is what it always was while it is off.
+    ...(payment ? { paymentMethod: amounts.paymentMethod, bankDiscountCents: amounts.bankDiscountCents } : {}),
+  });
+}
+
+// #5140: the way of paying a purchase request asks for. Nothing, or `card`, is a card. `bank` is honoured only while the
+// payment switch is on; with it off, or for any other value, the request is refused before anything is priced or sent.
+export function requestedPaymentMethod(env, input) {
+  const raw = input?.paymentMethod;
+  if (raw === undefined || raw === null || raw === 'card') return 'card';
+  if (raw === 'bank' && paymentChoiceEnabled(env)) return 'bank';
+  if (raw === 'bank') throw bankNotOffered();
+  throw new HttpError('paymentMethod must be card or bank', 400);
+}
+function bankNotOffered() {
+  return new HttpError('Paying by bank is not offered for this purchase. You were not charged.', 400, { code: ERROR_CODES.BANK_NOT_OFFERED });
+}
+// Stripe needs its ACH capability active on the seller's own account (as well as the platform's) before that seller's product
+// can be paid for by bank; `sellers.bank_payments_status` is 'active' only then (migration 0275).
+export function sellerTakesBankPayments(seller) {
+  return seller?.bank_payments_status === 'active';
+}
+export function assertBankOffered(seller, bankChargeCents) {
+  if (!sellerTakesBankPayments(seller) || !bankPaymentAvailable(bankChargeCents)) throw bankNotOffered();
+}
+
+// POST /api/instances/:id/pay-ways { quantity?, shippingAddress?, taxZip? } (#5140). What this exact order costs each way, so
+// the payment sheet can offer the choice before any payment exists: the same body the purchase takes, priced by the same
+// functions the purchase uses, and nothing is created or charged. 404 while the payment switch is off, so the client draws
+// no choice it cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (tax included);
+// `bank.savingCents` is what paying by bank takes off the price, which is exactly what the card companies charge on it;
+// `bank.offered` is false when the seller cannot take a bank payment yet or the bank total is under a bank payment's minimum.
+export async function handleInstancePayWays(request, env, instanceId) {
+  const db = env.DB;
+  const user = await requireVerifiedSession(request, db);
+  if (!paymentChoiceEnabled(env)) throw new HttpError('Not found', 404);
+  await checkRateLimit(db, `purchase-quote:${user.user_id}`, PURCHASE_RATE_LIMIT_MAX);
+  let input = {};
+  try { input = await request.json(); } catch { input = {}; }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) input = {};
+  const { template, seller, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
+  if (!paysWithCard) throw new HttpError('Not found', 404);
+  const shippingAddress = shippingAddressForPurchase(template, input);
+  const tax = await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
+  const shipping = { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode };
+  const priced = (method) => computePurchaseAmounts(template, input, null, shipping, commissionRatesFor(env), paymentChoiceFor(env, method), tax);
+  const card = priced('card');
+  const bank = priced('bank');
+  return json({
+    card: { totalCents: card.chargeCents, taxCents: card.taxCents },
+    bank: {
+      offered: sellerTakesBankPayments(seller) && bankPaymentAvailable(bank.chargeCents),
+      totalCents: bank.chargeCents,
+      savingCents: bank.bankDiscountCents,
+      taxCents: bank.taxCents,
+    },
+    shippingCents: card.shippingCents,
   });
 }
 
