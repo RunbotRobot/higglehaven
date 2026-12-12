@@ -422,7 +422,7 @@ export function buildShopGroundMesh(record) {
   // classification exists at its location yet.
   // #3262 (owner decision 2026-11-08): a claimed plot gets the same ground, so
   // the shopper sees what the builder sees (see groundLook.js). Only
-  // generating and water plots keep their flat SHOP_PLOT_COLORS fill.
+  // water keeps its flat SHOP_PLOT_COLORS fill (#5262: a generating plot gets the ground too).
   const plotColorKey = plotColorKeyForLandlet(record);
   const texturedGround = shopGroundUsesBiomeTexture(plotColorKey);
   const groundMaterial = texturedGround
