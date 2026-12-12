@@ -73,16 +73,23 @@ await page.waitForTimeout(800);
 const screenA = await markerAt('A');
 const screenB = await markerAt('B');
 const far = (candidate) => [screenA, screenB].every((m) => !m || Math.hypot(m.x - candidate[0], m.y - candidate[1]) > 140);
-const tapSpot = [[190, 760], [100, 740], [300, 740], [190, 690], [60, 700], [330, 700]].find(far);
-check(tapSpot !== undefined, 'a spot clear of both markers exists to tap');
-await page.mouse.click(...(tapSpot || [190, 760]));
-await page.waitForTimeout(400);
-const afterTap = await points();
+const candidates = [[190, 760], [100, 740], [300, 740], [190, 690], [60, 700], [330, 700], [190, 640], [120, 600], [280, 600]].filter(far);
+check(candidates.length > 0, 'a spot clear of both markers exists to tap');
+// A tap that lands on something that is not ground (a control over the world, or sky) changes nothing, so the next spot is tried;
+// the first one that lands on ground restarts the measurement.
+let afterTap = await points();
+let tapSpot = null;
+for (const spot of candidates.length ? candidates : [[190, 760]]) {
+  tapSpot = spot;
+  await page.mouse.click(...spot);
+  await page.waitForTimeout(400);
+  afterTap = await points();
+  if (afterTap.a && !afterTap.b) break;
+}
 check(afterTap.a && !afterTap.b && !same(afterTap.a, set.a), `a single tap still starts a fresh measurement (${JSON.stringify(afterTap)})`);
 
 // The view has been turned several times by now, so the measurement is set up again with two taps on whatever ground is in view.
-await page.mouse.click(...(tapSpot || [190, 760]));
-await page.waitForTimeout(300);
+await page.waitForTimeout(100);
 for (const spot of [[100, 740], [300, 740], [190, 690], [60, 700], [330, 700], [190, 600]]) {
   if ((await points()).b) break;
   await page.mouse.click(...spot);
