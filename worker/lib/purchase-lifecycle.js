@@ -654,7 +654,7 @@ export function sellerDisputeNotice(purchase, evidenceDueBy) {
 // buyer did not ask for.
 // #4422: `sellerKeepsEarnings` is the platform-covered refund of a counterfeit order whose seller was already paid: the
 // seller's earnings stay as paid, so they are not told they were reduced.
-export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null } = {}) {
+export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null, cardChargeKeptCents = 0 } = {}) {
   // builder_id can be null (migrations/0062 — SET NULL on the host
   // builder's account deletion, not CASCADE, so this purchase's own record
   // survives). Nothing to claw a balance back from in that case, and
@@ -748,7 +748,12 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
   await notifyBuyerOfRefund(db, purchase,
     buyerRefundCents ?? purchase.total_cents - (purchase.refunded_amount_cents || 0),
     // #4982: when part of the line's shipping stays because the items they kept still need it, say so in one sentence.
-    { reason: buyerReason || (refundGrossCents != null && refundGrossCents < purchase.total_cents ? 'It includes the part of the shipping your other products do not need.' : '') });
+    // #5139: and when the order was paid by card with the card companies' charge on top, that the charge does not come back
+    // ("A message that limits or refuses an action states the limit"): the figure, and whose it is.
+    { reason: [
+      buyerReason || (refundGrossCents != null && refundGrossCents < purchase.total_cents ? 'It includes the part of the shipping your other products do not need.' : ''),
+      cardChargeKeptCents > 0 ? `The card companies keep their charge on a refund, so ${formatCents(cardChargeKeptCents)} of what you paid does not come back.` : '',
+    ].filter(Boolean).join(' ') });
 
   // #3072: the seller's side of the same reversal -- see notifySellerOfSaleChange.
   const sellerNotice = sellerKeepsEarnings ? null : (sellerNoticeOverride || sellerReversalNotice(purchase, refundGrossCents)); // #4651: a dispute words its own
@@ -985,6 +990,35 @@ export async function finalizeRefundReversal(env, purchase) {
         }
       } else if (taxCents > 0) {
         await refundTaxedSinglePurchase(env, purchase, refundCents, taxCents);
+      } else if ((purchase.card_charge_cents || 0) > 0) {
+        // #5139: a one-product card payment priced with the payment switch on. Its charge is the price PLUS the card companies'
+        // charge, and its application fee is the commission plus that charge, so Stripe's `reverse_transfer` and
+        // `refund_application_fee` (both in proportion to the refund over the whole charge) would take too little back from the
+        // seller and leave the platform out by about the card charge. So it is refunded the way a cart line is, in two explicit
+        // steps: the buyer gets the same 99% of the price from the charge, and the seller's part (the price less the commission:
+        // everything the transfer left them) is pulled back out of the destination charge's own transfer. The card companies keep
+        // their charge on a refund (Stripe does not return its processing fee), so it is not returned; the buyer's notice says
+        // so. The transfer is found before anything is sent, so a payment that cannot be read refunds nothing. Both calls are
+        // idempotent by key, so a retry after one landed completes the other.
+        const intent = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(purchase.payment_intent_id)}?expand%5B%5D=latest_charge`);
+        const transfer = intent?.latest_charge?.transfer;
+        const transferId = typeof transfer === 'string' ? transfer : transfer?.id;
+        if (!transferId) {
+          console.error('refund: no transfer on a destination charge', purchase.purchase_id);
+          throw new HttpError('This order\'s payment could not be read just now, so nothing was refunded. Try again in a moment.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
+        }
+        await stripeRequest(env, 'POST', 'refunds', {
+          payment_intent: purchase.payment_intent_id,
+          amount: refundCents,
+        }, refundIdempotencyKey(purchase.purchase_id));
+        const commissionPartCents = purchase.total_cents > 0 ? Math.round(purchase.commission_cents * grossCents / purchase.total_cents) : 0;
+        const sellerPartCents = grossCents - commissionPartCents;
+        if (sellerPartCents > 0) {
+          await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, {
+            amount: sellerPartCents,
+            metadata: { purchaseId: purchase.purchase_id },
+          }, `refund-reversal:${purchase.purchase_id}`);
+        }
       } else {
         await stripeRequest(env, 'POST', 'refunds', {
           payment_intent: purchase.payment_intent_id,
@@ -999,7 +1033,7 @@ export async function finalizeRefundReversal(env, purchase) {
     }
   }
   // #5003: the figures actually sent, so a caller's notice and clawback never re-read a figure a sibling refund moved.
-  return { grossCents, refundCents, taxCents, unreversedCents };
+  return { grossCents, refundCents, taxCents, unreversedCents, cardChargeKeptCents: purchase.payment_intent_id ? (purchase.card_charge_cents || 0) : 0 }; // #5115 the tax; #5139 what the card companies keep
 }
 
 // #4422 (owner chose B, 2026-11-27): the refund of a counterfeit order whose seller was already paid out, funded by
@@ -1144,7 +1178,7 @@ async function handlePurchaseRefund(request, env, purchaseId) {
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
   const refundDetails = sent; // #4982, #5003
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null, cardChargeKeptCents: refundDetails.cardChargeKeptCents || 0 });
 
   // Logged last, only once every step above (including the real Stripe
   // reversal) has actually completed — not batched with any of them, since
@@ -1256,7 +1290,7 @@ async function handlePurchaseDispute(request, env, purchaseId) {
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
   const refundDetails = refundSucceeded; // #4982, #5003
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null, cardChargeKeptCents: refundDetails.cardChargeKeptCents || 0 });
   // null adminUserId, same convention adminActionLogStatement's own video-
   // generation-sweep caller uses for a system/automated action with no
   // human admin in the loop — this is exactly that: nobody reviewed it.

@@ -51,6 +51,8 @@ export async function refundPurchaseBatch(env, purchases, { platformLine, fallba
         buyerReason,
         buyerRefundCents: purchase.payment_intent_id ? details.refundCents + (details.taxCents || 0) : null, // #5115: the tax goes back too
         refundGrossCents: purchase.payment_intent_id ? details.grossCents : null,
+        // #5139: either refund sends 99% of the price, so a card payment's share of the card companies' charge is not in it; the buyer is told.
+        cardChargeKeptCents: purchase.payment_intent_id ? (purchase.card_charge_cents || 0) : 0,
         sellerKeepsEarnings: platformLine,
       });
       refunded += 1;
