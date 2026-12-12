@@ -3335,7 +3335,7 @@ export function stripeAccountStatusJson(env, row) {
 // instead (and why).
 
 async function handleAuth(request, env, db, route, url, ctx) {
-  if (request.method === 'POST' && route.length === 2 && route[1] === 'signup') return handleSignup(request, env, db, url);
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'signup') return handleSignup(request, env, db, url, ctx);
   // #2941: a plain, unauthenticated site-key lookup -- same "safe to hand
   // to the browser by design" reasoning as STRIPE_PUBLISHABLE_KEY (see
   // worker/lib/purchase-creation.js's own comment on that one): a
@@ -3346,7 +3346,7 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'GET' && route.length === 2 && route[1] === 'turnstile-sitekey') {
     return json({ sitekey: env.TURNSTILE_SITE_KEY || null });
   }
-  if (request.method === 'POST' && route.length === 2 && route[1] === 'login') return handleLogin(request, db, url);
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'login') return handleLogin(request, db, url, env, ctx);
   if (request.method === 'POST' && route.length === 2 && route[1] === 'logout') return handleLogout(request, db, url);
   if (request.method === 'POST' && route.length === 2 && route[1] === 'delete-account') {
     return handleDeleteAccount(request, db, url, env);
@@ -3449,7 +3449,7 @@ async function handleAuth(request, env, db, route, url, ctx) {
     return handleCardSetupIntent(request, env, db);
   }
   if (request.method === 'POST' && route.length === 2 && route[1] === 'confirm-card') {
-    return handleConfirmCard(request, env, db);
+    return handleConfirmCard(request, env, db, ctx);
   }
   if (request.method === 'POST' && route.length === 2 && route[1] === 'card-refusal') {
     return handleCardRefusal(request, env, db);

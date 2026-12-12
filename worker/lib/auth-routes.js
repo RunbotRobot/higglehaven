@@ -48,6 +48,7 @@
 // worker/lib/builder-profile.js's own comment documents for
 // D1_MAX_BOUND_PARAMETERS), so it's exported here as a getter,
 // dummyPasswordHash(), instead.
+import { operatorAlert } from './operator-alerts.js';
 import { HttpError, json, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue } from './validation.js';
@@ -179,7 +180,7 @@ async function issueEmailVerification(env, db, userId, email) {
 // #4472: sign-up attempts one connection may make in a rate-limit window, whatever the address.
 export const SIGNUP_CONNECTION_RATE_LIMIT_MAX = 20;
 
-export async function handleSignup(request, env, db, url) {
+export async function handleSignup(request, env, db, url, ctx) {
   const input = await readJson(request);
   const email = emailValue(input.email);
   const password = passwordValue(input.password);
@@ -238,6 +239,8 @@ export async function handleSignup(request, env, db, url) {
   const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, userId, email);
   const sessionToken = await createSession(db, userId);
   const row = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(userId).first();
+  // #5320: the operator is told a real person arrived, off the request path; a failure never reaches the sign-up.
+  ctx?.waitUntil(operatorAlert(env, db, 'signup', userId));
 
   return json({
     user: userFromRow(row),
@@ -400,7 +403,7 @@ export async function handleUndoEmailChange(request, env, db) {
 
 const LOGIN_RATE_LIMIT_MAX = 10;
 
-export async function handleLogin(request, db, url) {
+export async function handleLogin(request, db, url, env = {}, ctx = null) {
   await checkRateLimit(db, `login:${clientIp(request)}`, LOGIN_RATE_LIMIT_MAX);
   const input = await readJson(request);
   const email = normalizeEmail(input.email);
@@ -451,6 +454,8 @@ export async function handleLogin(request, db, url) {
   const sessionToken = await createSession(db, row.user_id);
   const updated = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(row.user_id).first();
   if (!updated) return json({ error: 'Account no longer exists' }, 404);
+  // #5320: at most one email per person per half hour, off the request path.
+  ctx?.waitUntil(operatorAlert(env, db, 'arrival', row.user_id));
   return json(
     { user: userFromRow(updated) },
     200,
