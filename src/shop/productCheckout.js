@@ -42,6 +42,8 @@ import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser 
 import { buyTimeAccountRefusal } from './buyAccountRefusal.js';
 import { loadStripeJs, formatPriceCents } from '../main.js';
 import { checkoutSummaryLines } from './shippingDisplay.js';
+import { promptBundleName } from '../ui/bundleNameModal.js'; // #5116: the one ZIP field, in the small prompt that already exists
+import { normalizeTaxZip, TAX_ZIP_REQUEST_MESSAGE, TAX_ZIP_INVALID_MESSAGE } from '../../shared/sales-tax-zip.js';
 import { createCheckoutPayState, runPayAttempt, describePayFailure, canLeaveAfterCharge, CHARGED_CLOSED_MESSAGE, PAY_STAGES } from './checkoutPayAttempt.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
 import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
@@ -203,9 +205,9 @@ function closeCheckoutModal() {
 // opened this) covers the whole checkout, not just the initial setup.
 // `totalCents` is what Pay charges, shipping included (#4603); `shippingCents` (0 unless the server added shipping, #4812) is the
 // part of it that is shipping, so the sheet can mark the price as including it (src/shop/shippingDisplay.js).
-function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { name, totalCents, shippingCents = 0 }) {
+function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { name, totalCents, shippingCents = 0, taxCents = 0 }) {
   return new Promise((resolve, reject) => {
-    const summary = checkoutSummaryLines({ name, totalCents, shippingCents }, formatPriceCents);
+    const summary = checkoutSummaryLines({ name, totalCents, shippingCents, taxCents }, formatPriceCents);
     checkoutSummaryEl.replaceChildren(...summary.map((text) => { const line = document.createElement('div'); line.textContent = text; return line; }));
     checkoutStatusEl.textContent = 'Loading payment form…';
     checkoutStatusEl.classList.remove('error');
@@ -430,11 +432,27 @@ export async function handleShopProductBuyClick() {
       if (!confirmed) return;
       productCardBuyButton().disabled = true;
     }
-    const result = await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress });
+    // #5116: a sale with no address on file to tax it at (a digital good, nothing saved) is refused before any card with a request for one
+    // ZIP; it is asked for here, once, and the same Buy goes ahead with it. Cancelling stops the purchase; nothing was charged.
+    let taxZip;
+    let result;
+    for (;;) {
+      try {
+        result = await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress, taxZip });
+        break;
+      } catch (err) {
+        if (err?.code !== 'tax_zip_needed' && err?.code !== 'tax_zip_invalid') throw err;
+        productCardBuyButton().disabled = false;
+        const typed = await promptBundleName({ title: err.code === 'tax_zip_invalid' ? TAX_ZIP_INVALID_MESSAGE : TAX_ZIP_REQUEST_MESSAGE, initialName: taxZip || '', fieldLabel: 'ZIP code', saveLabel: 'Continue' });
+        productCardBuyButton().disabled = true;
+        if (!typed) return;
+        taxZip = normalizeTaxZip(typed.name) || typed.name;
+      }
+    }
     if (result.requiresPayment) {
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say (#4461)
       // #4812: what Pay charges is the server's own figure (goods plus any shipping), never the card's price alone.
-      const finalized = await runCheckoutFlow(result, { name, totalCents: Number.isInteger(result.chargeCents) ? result.chargeCents : priceCents, shippingCents: result.shippingCents || 0 });
+      const finalized = await runCheckoutFlow(result, { name, totalCents: Number.isInteger(result.chargeCents) ? result.chargeCents : priceCents, shippingCents: result.shippingCents || 0, taxCents: result.taxCents || 0 }); // #5116: the tax the server added, shown as its own line
       // #473: only clear the persisted idempotency key (see purchaseInstance
       // in src/api.js) once the purchase has genuinely finalized -- a
       // network failure anywhere before this point should leave it in

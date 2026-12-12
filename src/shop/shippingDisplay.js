@@ -5,9 +5,14 @@
 // order while the server switch is off) all of this says exactly what it said before. `money` formats cents.
 
 // The checkout sheet's summary: the name and the one price, marked as including shipping when some of it is.
-export function checkoutSummaryLines({ name, totalCents, shippingCents = 0 }, money) {
-  if (!(shippingCents > 0)) return [`${name} — ${money(totalCents)}`];
-  return [`${name} — ${money(totalCents)} (shipping included)`];
+// #5116: `totalCents` is what Pay charges. When the server added Washington sales tax (`taxCents`, 0 otherwise) the price line is the
+// charge less that tax and one more line names the tax, so the sheet adds up to the Pay amount. With no tax it says what it always said.
+export function checkoutSummaryLines({ name, totalCents, shippingCents = 0, taxCents = 0 }, money) {
+  const tax = Number.isInteger(taxCents) && taxCents > 0 ? taxCents : 0;
+  const priceCents = totalCents - tax;
+  const lines = [shippingCents > 0 ? `${name} — ${money(priceCents)} (shipping included)` : `${name} — ${money(priceCents)}`];
+  if (tax > 0) lines.push(`Washington sales tax — ${money(tax)}`);
+  return lines;
 }
 
 // One order's amount in My purchases: the one price.
