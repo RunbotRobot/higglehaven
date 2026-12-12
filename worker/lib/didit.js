@@ -14,6 +14,7 @@ import { json, HttpError, ERROR_CODES } from './http.js';
 import { timingSafeEqual, bytesToHex } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireCurrentUser } from './auth.js';
+import { operatorAlert } from './operator-alerts.js'; // #5320
 import { adminActionLogStatement } from './admin-log.js';
 import { appBaseUrl } from '../index.js';
 
@@ -337,7 +338,11 @@ function ignoreDiditStatus(status, sessionId) {
 // webhook re-applying the same value is a safe no-op either way); it's
 // only ever included in the batch when `approved` is true in the first
 // place, so a decline never reaches it.
-async function applyDiditDecision(db, sessionId, userId, approved, diditStatus = null) {
+async function applyDiditDecision(db, sessionId, userId, approved, diditStatus = null, env = null) {
+  // #5320: the operator is told once when an account passes the age step by ID (it had passed neither step before this decision).
+  const tierBefore = approved && env
+    ? (await db.prepare('SELECT trust_tier FROM users WHERE user_id = ?').bind(userId).first())?.trust_tier
+    : null;
   const statements = [
     db.prepare(`
       UPDATE didit_verification_sessions SET status = ?, end_reason = ?, processed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -353,6 +358,7 @@ async function applyDiditDecision(db, sessionId, userId, approved, diditStatus =
     `).bind(userId, sessionId));
   }
   await db.batch(statements);
+  if (tierBefore === 'none') await operatorAlert(env, db, 'age_step', userId); // never throws; sent once per account
 }
 
 // Shared by handleDiditVerificationStatus (poll the current session) and
@@ -380,7 +386,7 @@ export async function reconcileDiditSession(env, db, latest, userId) {
     return 'pending';
   }
   const approved = DIDIT_TERMINAL_STATUSES[overallStatus];
-  await applyDiditDecision(db, latest.session_id, userId, approved, overallStatus);
+  await applyDiditDecision(db, latest.session_id, userId, approved, overallStatus, env);
   return approved ? 'approved' : 'declined';
 }
 
@@ -465,6 +471,6 @@ export async function handleDiditWebhook(request, env, db) {
   }
   const session = await db.prepare('SELECT * FROM didit_verification_sessions WHERE session_id = ?').bind(sessionId).first();
   if (!session) return json({ received: true });
-  await applyDiditDecision(db, sessionId, session.user_id, DIDIT_TERMINAL_STATUSES[overallStatus], overallStatus);
+  await applyDiditDecision(db, sessionId, session.user_id, DIDIT_TERMINAL_STATUSES[overallStatus], overallStatus, env);
   return json({ received: true });
 }

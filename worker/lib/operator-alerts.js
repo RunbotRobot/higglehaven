@@ -14,6 +14,11 @@ import { renderEmail } from './email-layout.js';
 
 export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival'];
 export const ARRIVAL_QUIET_MS = 30 * 60 * 1000;
+// Mail providers' free plans allow about 100 emails a day, shared with the verification emails real people wait for. Past this many in any
+// rolling 24 hours the alerts stop (and the day's digest, when it is built, carries the rest); a person's own mail is never counted here.
+export const OPERATOR_ALERTS_PER_DAY = 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KEEP_SENDS_MS = 7 * DAY_MS;
 
 async function switchedOn(db, kind) {
   const row = await db.prepare('SELECT enabled FROM operator_alert_switches WHERE kind = ?').bind(kind).first();
@@ -87,6 +92,15 @@ export async function operatorAlert(env, db, event, userId) {
     }
     const to = await recipients(db);
     if (to.length === 0) return false;
+    // A slot under the daily cap, claimed in one statement; a once-only key (the age step) that was already claimed gets none.
+    const nowMs = Date.now();
+    const slot = await db.prepare(`
+      INSERT INTO operator_alert_sends (sent_at, dedupe_key)
+      SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM operator_alert_sends WHERE sent_at >= ?3) < ?4
+      ON CONFLICT (dedupe_key) DO NOTHING
+    `).bind(nowMs, event === 'age_step' ? `age_step:${userId}` : null, nowMs - DAY_MS, OPERATOR_ALERTS_PER_DAY).run();
+    if (slot.meta.changes !== 1) return false;
+    await db.prepare('DELETE FROM operator_alert_sends WHERE sent_at < ?').bind(nowMs - KEEP_SENDS_MS).run();
     const message = messageFor(event, user, appBaseUrl(env));
     const results = await Promise.all(to.map((address) => sendEmail(env, { to: address, ...message })));
     return results.some(Boolean);
