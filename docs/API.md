@@ -10555,9 +10555,17 @@ part (`total_cents - commission_cents`) on the destination charge's own transfer
 refund, so it is not returned, and the buyer's notice says so with the figure. A purchase with no card charge (every one made with the
 switch off) is refunded by the one proportional call, as before (`worker/payment-choice-refund.test.js`).
 
+**A refund made in Stripe's dashboard, or a dispute, on such a charge** (`worker/lib/stripe.js`). Stripe reports `amount_refunded`
+against the whole charge, while `refunded_amount_cents` and everything that reads it are in terms of `total_cents`. A partial refund is
+recorded in proportion (`priceTermsOfChargeRefund`: the refunded amount times `total_cents` over the price, card charge and tax the
+charge held), never more than the price; the buyer's notice names what really went back to them, from the event's own
+`previous_attributes.amount_refunded` when it carries one. A whole refund or a dispute records the price as fully refunded, as before,
+and tells the buyer the whole charge came back. A charge that holds only the price is handled exactly as before
+(`worker/payment-choice-webhook.test.js`). The platform-covered counterfeit refund (`finalizePlatformRefund`) is a plain refund of 99%
+of the price with no reversal, so it already fits; its buyer is told the card charge is not returned.
+
 Not built yet, and the switch must not go on before they are: the buyer's and seller's order views (they show `total_cents`, which for
-a card payment is less than the price paid: use `chargedCents`), a check of the dispute and Stripe-dashboard refund webhooks against a
-charge that holds a card charge, paying by bank (#5140), and the settling rules (#5141).
+a card payment is less than the price paid: use `chargedCents`), paying by bank (#5140), and the settling rules (#5141).
 
 
 ### Pay out to the company bank (#5098)
