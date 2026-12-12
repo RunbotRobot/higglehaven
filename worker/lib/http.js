@@ -55,6 +55,9 @@ export const ERROR_CODES = Object.freeze({
   UNREADABLE_REQUEST: 'unreadable_request', // #4442
   PRICE_CHANGED: 'price_changed', // #4456
   BELOW_CARD_MINIMUM: 'below_card_minimum', // #5135
+  TAX_ZIP_NEEDED: 'tax_zip_needed', // #5113
+  TAX_ZIP_INVALID: 'tax_zip_invalid', // #5113
+  TAX_UNAVAILABLE: 'tax_unavailable', // #5113
   SHIPPING_ADDRESS_REQUIRED: 'shipping_address_required', // #4599
   SHIPPING_ADDRESS_INVALID: 'shipping_address_invalid', // #4599
   NOT_SHIPPABLE_THERE: 'not_shippable_there', // #4599
