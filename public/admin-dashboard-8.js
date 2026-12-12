@@ -58,14 +58,9 @@
     return col.kind === 'date' && !isNil(value) ? String(value) : '';
   }
 
+  // #5322: the one shared compare (admin-tables.js), so every admin table sorts the same way.
   function compareValues(col, a, b) {
-    if (isNil(a) && isNil(b)) return 0;
-    if (isNil(a)) return 1; // empty values sort last whichever way the column goes
-    if (isNil(b)) return -1;
-    if (col.kind === 'number' || col.kind === 'money') return a - b;
-    if (col.kind === 'bool') return (a ? 1 : 0) - (b ? 1 : 0);
-    if (col.kind === 'date') return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
-    return String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
+    return window.adminCompareValues(col.kind, a, b);
   }
 
   function localDay(value) {
