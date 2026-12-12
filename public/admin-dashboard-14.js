@@ -1,6 +1,6 @@
-// #5287 (slice 1): the Products panel, the owner's table of every product listing: who sells it, how many copies are placed
-// and on how many lándlets, how many orders name it. Read-only here; Remove and Give to a seller are added to each row by the
-// following slices. Built for today's size (about thirty listings): every row is loaded and filtered in the page; at a few
+// #5287: the Products panel, the owner's table of every product listing: who sells it, how many copies are placed
+// and on how many lándlets, how many orders name it. Slice 2 adds Remove (tick rows, confirm in the page's own dialog naming each
+// product and what goes with it); Give to a seller is the next slice. Built for today's size (about thirty listings): every row is loaded and filtered in the page; at a few
 // thousand, the server must page (the server says when rows were left out).
 (function () {
   const statusLine = document.getElementById('productsStatusLine');
@@ -8,6 +8,9 @@
   const tableWrap = document.getElementById('productsTableWrap');
   const refreshBtn = document.getElementById('productsRefreshBtn');
   const filterInput = document.getElementById('productsFilterInput');
+  const removeBtn = document.getElementById('productsRemoveBtn');
+  const resultLine = document.getElementById('productsResultLine');
+  const selected = new Set();
   if (!statusLine || !tableWrap) return;
 
   function escapeHtml(value) {
@@ -39,15 +42,63 @@
       ? shown.length + ' shown · ' + products.length + ' loaded' + (meta.totalCount > products.length ? ' of ' + meta.totalCount + ' (the rest are not shown: this table needs paging)' : '')
       : 'No products.';
     if (!shown.length) { tableWrap.innerHTML = ''; return; }
-    tableWrap.innerHTML = '<table><thead><tr><th>Product</th><th>Seller</th><th>Price</th><th>Added</th><th>Placed copies</th>'
+    tableWrap.innerHTML = '<table><thead><tr><th><span class="visually-hidden">Choose</span></th><th>Product</th><th>Seller</th><th>Price</th><th>Added</th><th>Placed copies</th>'
       + '<th>Lándlets</th><th>Orders</th><th>State</th></tr></thead><tbody>'
-      + shown.map((p) => '<tr data-template-id="' + escapeHtml(p.templateId) + '"><td>' + escapeHtml(p.name) + '</td><td>' + escapeHtml(sellerText(p))
+      + shown.map((p) => '<tr data-template-id="' + escapeHtml(p.templateId) + '"><td>' + (p.delistedAt ? '' : '<input type="checkbox" class="products-pick" aria-label="Choose ' + escapeHtml(p.name) + '"' + (selected.has(p.templateId) ? ' checked' : '') + ' />') + '</td><td>' + escapeHtml(p.name) + '</td><td>' + escapeHtml(sellerText(p))
         + '</td><td>' + escapeHtml(dollars(p.priceCents)) + '</td><td>' + escapeHtml(when(p.createdAt)) + '</td><td>' + p.copiesPlaced
         + '</td><td>' + p.landletsPlacedOn + '</td><td>' + p.orders + '</td><td>'
         + escapeHtml([p.delistedAt ? 'Delisted' : 'Listed', p.hiddenForFlag ? 'hidden for a flag' : '', p.isTestModel ? 'testing model' : ''].filter(Boolean).join(', '))
         + '</td></tr>').join('')
       + '</tbody></table>';
+    syncRemoveButton();
   }
+
+  function syncRemoveButton() {
+    removeBtn.disabled = selected.size === 0;
+    removeBtn.textContent = selected.size ? 'Remove selected (' + selected.size + ')' : 'Remove selected';
+  }
+  tableWrap.addEventListener('change', (event) => {
+    const box = event.target.closest && event.target.closest('.products-pick');
+    if (!box) return;
+    const id = box.closest('tr').dataset.templateId;
+    if (box.checked) selected.add(id); else selected.delete(id);
+    syncRemoveButton();
+  });
+
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  // What the confirmation says for each product, from the rows already on screen: its name, and what goes with it.
+  function describe(p) {
+    const copies = p.copiesPlaced ? ' (' + (p.copiesPlaced === 1 ? '1 placed copy' : p.copiesPlaced + ' placed copies') + ' on ' + plural(p.landletsPlacedOn, 'lándlet') + ' come off)' : '';
+    return '"' + p.name + '"' + copies;
+  }
+  async function removeSelected() {
+    const chosen = products.filter((p) => selected.has(p.templateId));
+    if (!chosen.length) return;
+    const placed = chosen.reduce((n, p) => n + p.copiesPlaced, 0);
+    const message = 'Remove ' + chosen.map(describe).join('; ') + '. '
+      + (placed ? 'Each lándlet owner is told once, and the removed products stay listed under Removed products for them. ' : '')
+      + 'A product an order, a purchase or a saved layout still names is delisted instead of deleted, so those keep working. This cannot be undone from here.';
+    const ok = await window.adminConfirm({ title: chosen.length === 1 ? 'Remove this product?' : 'Remove ' + chosen.length + ' products?', message, confirmLabel: 'Remove' });
+    if (!ok) return;
+    removeBtn.disabled = true;
+    resultLine.textContent = 'Removing…';
+    let body;
+    try {
+      const response = await fetch('/api/auth/admin-products-remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ templateIds: chosen.map((p) => p.templateId) }) });
+      try { body = await response.json(); } catch (_) { body = null; }
+      if (!response.ok) throw new Error((body && body.error) || ('Request failed (' + response.status + ')'));
+    } catch (error) {
+      resultLine.textContent = 'Not removed: ' + error.message;
+      syncRemoveButton();
+      return;
+    }
+    const deleted = body.removed.filter((r) => r.outcome === 'deleted').length;
+    const delisted = body.removed.filter((r) => r.outcome === 'delisted').length;
+    resultLine.textContent = 'Removed ' + deleted + ' and delisted ' + delisted + (body.buildersNotified ? '; ' + plural(body.buildersNotified, 'lándlet owner') + ' told' : '') + '.';
+    selected.clear();
+    await load();
+  }
+  removeBtn.addEventListener('click', removeSelected);
 
   let token = 0;
   async function load() {
