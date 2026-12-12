@@ -857,13 +857,17 @@ async function transferStillHolds(env, transferId, purchaseId) {
   return { alreadyReversed: false, remainingCents };
 }
 
-// #5115: a one-product purchase that carried sales tax. Its charge is price + tax and its application fee is commission + tax (#5113), so
-// Stripe's own `reverse_transfer` and `refund_application_fee` (both in proportion to the refund over the whole charge) would dock the
-// seller for part of the tax and give back too little of the fee. So the buyer's refund is sent alone (the price part at 99%, #651, plus all
-// of the tax), and the two reversals are made for exactly their amounts: the seller gives back their share of the price part, exactly as
-// the proportional call does without tax, and the platform gives back its commission share plus all of the tax it held. The Transfer and the
-// application fee are read off the charge BEFORE anything is sent, so a missing one stops the refund cleanly; each call has its own
-// idempotency key, so a retry after one landed and the next did not completes the rest.
+// #5115: a one-product purchase that carried sales tax. Its charge is price + tax and its application fee is commission + tax (#5113), and
+// on a destination charge the Transfer is the WHOLE charge (price + tax) with the application fee collected back from the seller's account,
+// so the seller's net is transfer - fee = price - commission, and the tax nets to the platform. Stripe's own `reverse_transfer` and
+// `refund_application_fee` are both in proportion to the refund over the whole charge, which with tax in the charge would move the wrong
+// amounts, so the buyer's refund is sent alone (the price part at 99%, #651, plus all of the tax) and the two reversals are made for the
+// price part only: the Transfer is reversed by `refundCents` (the gross price part, exactly what the proportional call reverses without
+// tax) and the application fee is refunded by the commission's share of it, `commission * refundCents / total`. The seller's net change is
+// then -refundCents + commission * refundCents / total = -(total - commission) * refundCents / total, the same as without tax, and the tax
+// is never refunded to the seller: it passes through the platform to the buyer. Read off the charge BEFORE anything is sent, so a missing
+// Transfer or fee stops the refund cleanly; each call has its own idempotency key, so a retry after one landed and the next did not
+// completes the rest. (Second read by higglehaven2 on #5315 caught the first version, which reversed the seller's net and refunded the tax.)
 async function refundTaxedSinglePurchase(env, purchase, refundCents, taxCents) {
   const id = encodeURIComponent(purchase.payment_intent_id);
   const intent = await stripeRequest(env, 'GET', `payment_intents/${id}?expand[]=latest_charge`);
@@ -872,12 +876,13 @@ async function refundTaxedSinglePurchase(env, purchase, refundCents, taxCents) {
   const feeId = typeof charge?.application_fee === 'string' ? charge.application_fee : charge?.application_fee?.id;
   if (!transferId || !feeId) throw new HttpError('This order\'s payment could not be read from Stripe, so it was not refunded. Try again in a moment.', 502);
   await stripeRequest(env, 'POST', 'refunds', { payment_intent: purchase.payment_intent_id, amount: refundCents + taxCents }, refundIdempotencyKey(purchase.purchase_id));
-  const sellerPartCents = purchase.total_cents > 0 ? Math.round(((purchase.total_cents - purchase.commission_cents) * refundCents) / purchase.total_cents) : 0;
-  if (sellerPartCents > 0) {
-    await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, { amount: sellerPartCents, metadata: { purchaseId: purchase.purchase_id } }, `refund-reversal:${purchase.purchase_id}`);
+  if (refundCents > 0) {
+    await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, { amount: refundCents, metadata: { purchaseId: purchase.purchase_id } }, `refund-reversal:${purchase.purchase_id}`);
   }
-  const feeBackCents = (purchase.total_cents > 0 ? Math.round((purchase.commission_cents * refundCents) / purchase.total_cents) : 0) + taxCents;
-  await stripeRequest(env, 'POST', `application_fees/${encodeURIComponent(feeId)}/refunds`, { amount: feeBackCents }, `refund-fee:${purchase.purchase_id}`);
+  const feeBackCents = purchase.total_cents > 0 ? Math.round((purchase.commission_cents * refundCents) / purchase.total_cents) : 0;
+  if (feeBackCents > 0) {
+    await stripeRequest(env, 'POST', `application_fees/${encodeURIComponent(feeId)}/refunds`, { amount: feeBackCents }, `refund-fee:${purchase.purchase_id}`);
+  }
 }
 
 export async function finalizeRefundReversal(env, purchase) {

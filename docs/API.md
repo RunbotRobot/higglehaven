@@ -13377,9 +13377,10 @@ platform's balance for remittance. The cart quote does not carry the tax yet (#5
 99% rule, #651, is on the price alone; the tax is returned in full). Seller earnings, the yearly gross, the payout-safe figure and the builder's
 share read `total_cents`, so they ignore tax. A one-product order's charge is price plus tax and its application fee is commission plus tax, and
 Stripe's proportional `reverse_transfer` and `refund_application_fee` would dock the seller for part of the tax, so a taxed order is refunded in
-three explicit calls instead: the buyer's refund (`refundCents + taxCents`, no reversal flags), a Transfer reversal of the seller's share of the
-price part (`round((total - commission) * refundCents / total)`, as the proportional call gives without tax), and an application-fee refund of the
-commission's share plus all of the tax. The Transfer and the fee are read off the charge before anything is sent, so an unreadable charge is `502` and
+three explicit calls instead (on a destination charge the Transfer is the whole charge and the fee is collected back from the seller, so the seller's net is
+transfer minus fee): the buyer's refund (`refundCents + taxCents`, no reversal flags), a Transfer reversal of `refundCents` (the gross price part, as the
+proportional call reverses without tax) and an application-fee refund of the commission's share of it (`round(commission * refundCents / total)`), so the seller
+is down exactly what an untaxed refund takes and the tax is never refunded to the seller. The Transfer and the fee are read off the charge before anything is sent, so an unreadable charge is `502` and
 nothing is refunded. An untaxed order uses the single proportional call exactly as before. A cart line's refund sends `refundCents + taxCents` from
 the shared charge and reverses only the seller's price share from their Transfer (the tax was never in it). The platform-funded refund of a counterfeit
 order and a stopped seller's whole-line refund include the tax too, and the count and total the owner confirms before "Refund buyers" include it. A

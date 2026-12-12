@@ -174,7 +174,7 @@ function mockStripeForRefund() {
 }
 
 describe('a refund returns all of the tax (#5115)', () => {
-  it('a taxed one-product purchase: the buyer gets 99% of the price plus all the tax, the seller gives back only their share of the price, the platform gives back its commission share plus the tax', async () => {
+  it('a taxed one-product purchase: the buyer gets 99% of the price plus all the tax, the Transfer is reversed by the price part and the fee refunded by its commission share only, so the seller is down exactly what an untaxed refund takes and the tax goes to the buyer from the platform', async () => {
     const ctx = await hostWithProduct('refund-taxed', 2000);
     const { purchase } = await (await finalizeSucceededPaymentIntent(env, { id: 'pi_refund_taxed', metadata: metadataFor(ctx, { taxCents: '211', taxRateBps: '1055', taxLocationCode: '1726' }) })).json();
     const stripe = mockStripeForRefund();
@@ -186,9 +186,13 @@ describe('a refund returns all of the tax (#5115)', () => {
       expect(refund.body.get('reverse_transfer')).toBeNull(); // Stripe's proportional reversal would dock the seller for part of the tax
       expect(refund.body.get('refund_application_fee')).toBeNull();
       const reversal = stripe.calls.find((c) => c.path === 'transfers/tr_x/reversals');
-      expect(reversal.body.get('amount')).toBe(String(Math.round(1960 * 1980 / 2000))); // the seller's share of the 99% price part, as without tax
+      // On a destination charge the Transfer is the whole charge and the fee is collected back from the seller, so the seller's net change is
+      // -reversal + feeRefund. Reversing the price part and refunding the commission's share of it leaves them down exactly (price - commission) * 99%,
+      // as without tax; the tax is never refunded to the seller.
+      expect(reversal.body.get('amount')).toBe('1980');
       const feeBack = stripe.calls.find((c) => c.path === 'application_fees/fee_x/refunds');
-      expect(feeBack.body.get('amount')).toBe(String(Math.round(40 * 1980 / 2000) + 211)); // the commission share plus every cent of the tax
+      expect(feeBack.body.get('amount')).toBe(String(Math.round(40 * 1980 / 2000)));
+      expect(Number(reversal.body.get('amount')) - Number(feeBack.body.get('amount'))).toBe(1980 - 40); // the seller's net change: the same 99% of price less commission share as an untaxed refund
     } finally { stripe.restore(); }
   });
 
