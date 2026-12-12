@@ -10680,8 +10680,10 @@ POST /api/basket/checkout  { ..., paymentMethod?: 'card' | 'bank' }
   `paymentMethod` and `bankDiscountCents` are in the answer only with the switch on.
 - While it settles the cart's one payment waits in `bank_payments` like one product's (`basket_order_id` set, `product_name` the first
   line's, `product_count` the number of lines), read from the order the payment belongs to; a payment that names an order it is not the
-  payment of records nothing. No line is recorded and no seller is transferred to until it succeeds. A failure leaves the order `pending`
-  and the cart as it was, and the notice says the products are still in the cart.
+  payment of records nothing. No line is recorded and no seller is transferred to until it succeeds. The order's products leave the
+  cart when its payment is first recorded as on its way, so they cannot be paid for twice in the days it settles; a payment that then
+  fails puts back what it took (never over a line the shopper has added again since), leaves the order `pending`, and its notice says the
+  products are in the cart. A failure that was never recorded as on its way took nothing out and puts nothing back.
 - The sweep of unpaid cart orders (`worker/lib/basket-sweeps.js`) leaves a bank order for eleven days where a card order is cancelled
   after one, because a bank account confirmed by two small deposits takes days and Stripe allows ten; a payment that is `processing` is
   never cancelled. A bank order the sweep finishes (a success that was never delivered) closes its waiting row and tells the buyer.

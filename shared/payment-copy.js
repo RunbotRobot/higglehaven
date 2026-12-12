@@ -37,8 +37,8 @@ export function bankPaymentArrivedNotice(productName, moreCount = 0) {
   return `Your bank payment for ${paidFor(productName, moreCount)} arrived and your order is placed. It is in My purchases.`;
 }
 
-// `inCart`: the payment was for a cart, whose products stay in the cart when the payment does not go through.
+// `inCart`: the payment was for a cart, whose products are in the cart again when the payment does not go through.
 export function bankPaymentFailedNotice(productName, amountCents, { moreCount = 0, inCart = false } = {}) {
-  const next = inCart ? (moreCount > 0 ? 'The products are still in your cart.' : 'The product is still in your cart.') : 'You can buy it again in Shop.';
+  const next = inCart ? (moreCount > 0 ? 'The products are in your cart.' : 'The product is in your cart.') : 'You can buy it again in Shop.';
   return `Your bank payment of ${formatCents(amountCents)} for ${paidFor(productName, moreCount)} did not go through, so you have not been charged and the order was not placed. ${next}`;
 }

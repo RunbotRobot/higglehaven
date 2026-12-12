@@ -95,8 +95,8 @@ describe('the words for a bank payment on its way (#5140)', () => {
     expect(bankPaymentFailedNotice('Blue Chair', 941)).toBe('Your bank payment of $9.41 for "Blue Chair" did not go through, so you have not been charged and the order was not placed. You can buy it again in Shop.');
     // A cart's one payment names its first product and how many more, and says where the products are now.
     expect(bankPaymentArrivedNotice('Blue Chair', 2)).toBe('Your bank payment for "Blue Chair" and 2 more arrived and your order is placed. It is in My purchases.');
-    expect(bankPaymentFailedNotice('Blue Chair', 3368, { moreCount: 1, inCart: true })).toBe('Your bank payment of $33.68 for "Blue Chair" and 1 more did not go through, so you have not been charged and the order was not placed. The products are still in your cart.');
-    expect(bankPaymentFailedNotice('Blue Chair', 941, { inCart: true })).toContain('The product is still in your cart.');
+    expect(bankPaymentFailedNotice('Blue Chair', 3368, { moreCount: 1, inCart: true })).toBe('Your bank payment of $33.68 for "Blue Chair" and 1 more did not go through, so you have not been charged and the order was not placed. The products are in your cart.');
+    expect(bankPaymentFailedNotice('Blue Chair', 941, { inCart: true })).toContain('The product is in your cart.');
   });
   it('name the product, with its quantity or how many more products came with it', () => {
     expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 1, productCount: 1 })).toBe('Blue Chair');

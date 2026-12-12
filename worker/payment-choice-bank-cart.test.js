@@ -231,7 +231,7 @@ describe('paying a cart by bank (#5140)', () => {
       expect(waiting.bankPayments).toHaveLength(1);
       expect(waiting.bankPayments[0]).toMatchObject({ productName: `Thing 0 ${tag}`, productCount: 2, amountCents: 3368 });
       expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(0); // nobody is paid while it settles
-      expect(await cartCount(userId)).toBe(2); // and the cart is as it was
+      expect(await cartCount(userId)).toBe(0); // the products have left the cart, so they cannot be paid for twice while it settles
 
       const done = await finalizeSucceededPaymentIntent(env, { ...intent, status: 'succeeded' });
       expect(done.status).toBe(200);
@@ -258,7 +258,7 @@ describe('paying a cart by bank (#5140)', () => {
     });
   });
 
-  it('a cart payment that does not go through makes no order, pays nobody, and says the products are still in the cart', async () => {
+  it('a cart payment that does not go through makes no order, pays nobody, and puts the products back in the cart', async () => {
     on();
     const { buyer, userId, tag } = await world('fails');
     await withStripe(async (stripe) => {
@@ -266,7 +266,14 @@ describe('paying a cart by bank (#5140)', () => {
       const intent = stripe.intents.get(started.body.paymentIntentId);
       const t0 = Math.floor(Date.now() / 1000);
       await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing', t0);
+      expect(await cartCount(userId)).toBe(0);
+      // While it settles the shopper puts one of the two back in the cart themselves, three of it.
+      await env.DB.prepare('INSERT INTO basket_lines (user_id, instance_id, quantity) VALUES (?, ?, 3)').bind(userId, `pbc-i0-${tag}`).run();
       await recordBankPaymentStatus(env.DB, { ...intent, status: 'requires_payment_method' }, 'failed', t0 + 60);
+      // Both are in the cart again, and the line the shopper added is theirs, untouched.
+      expect((await env.DB.prepare('SELECT instance_id, quantity FROM basket_lines WHERE user_id = ? ORDER BY instance_id').bind(userId).all()).results)
+        .toEqual([{ instance_id: `pbc-i0-${tag}`, quantity: 3 }, { instance_id: `pbc-i1-${tag}`, quantity: 1 }]);
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'requires_payment_method' }, 'failed', t0 + 60); // a redelivery puts nothing back twice
       expect((await bankRow(intent.id)).status).toBe('failed');
       expect(await bankNotices(buyer.builderId)).toEqual([bankPaymentFailedNotice(`Thing 0 ${tag}`, 3368, { moreCount: 1, inCart: true })]);
       expect(await purchaseRows(started.body.basketOrderId)).toEqual([]);
@@ -287,6 +294,19 @@ describe('paying a cart by bank (#5140)', () => {
       expect(answer.body).toEqual({ processing: true, bankPayment: { amountCents: 3368 } });
       expect(await bankRow(started.body.paymentIntentId)).toMatchObject({ basket_order_id: started.body.basketOrderId, product_count: 2, status: 'processing' });
       expect(await purchaseRows(started.body.basketOrderId)).toEqual([]);
+    });
+  });
+
+  it('a failure that was never seen on its way leaves the cart alone (nothing was taken out of it)', async () => {
+    on();
+    const { buyer, userId, tag } = await world('failearly');
+    await withStripe(async (stripe) => {
+      const started = await checkout(buyer, { paymentMethod: 'bank' });
+      const intent = stripe.intents.get(started.body.paymentIntentId);
+      await env.DB.prepare('DELETE FROM basket_lines WHERE user_id = ? AND instance_id = ?').bind(userId, `pbc-i1-${tag}`).run(); // the shopper took one out
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'requires_payment_method' }, 'failed', Math.floor(Date.now() / 1000));
+      expect(await cartCount(userId)).toBe(1); // what they took out stays out
+      expect(await bankNotices(buyer.builderId)).toHaveLength(1);
     });
   });
 

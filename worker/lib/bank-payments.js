@@ -67,7 +67,7 @@ async function describePayment(db, paymentIntent) {
 export async function recordBankPaymentStatus(db, paymentIntent, status, eventAtS = 0) {
   if (!isBankPaymentIntent(paymentIntent) || !BANK_PAYMENT_STATUSES.includes(status)) return null;
   const at = Number.isInteger(eventAtS) && eventAtS > 0 ? eventAtS : 0;
-  const previous = await db.prepare('SELECT status, buyer_builder_id, basket_order_id, product_name, product_count, amount_cents FROM bank_payments WHERE payment_intent_id = ?')
+  const previous = await db.prepare('SELECT status, user_id, buyer_builder_id, basket_order_id, product_name, product_count, amount_cents FROM bank_payments WHERE payment_intent_id = ?')
     .bind(paymentIntent.id).first();
   let told = previous;
   let written;
@@ -83,7 +83,7 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
       console.error('bank payment has no buyer or order on record', paymentIntent.id);
       return null;
     }
-    told = { buyer_builder_id: described.builderId, basket_order_id: described.basketOrderId, product_name: described.productName, product_count: described.productCount, amount_cents: described.amountCents };
+    told = { user_id: described.userId, buyer_builder_id: described.builderId, basket_order_id: described.basketOrderId, product_name: described.productName, product_count: described.productCount, amount_cents: described.amountCents };
     written = await db.prepare(`
       INSERT INTO bank_payments (payment_intent_id, user_id, buyer_builder_id, basket_order_id, product_name, product_count, quantity, amount_cents, status, status_event_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -93,6 +93,19 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
   }
   const changed = (written.meta?.changes ?? 0) > 0;
   const previousStatus = previous?.status ?? null;
+  // A cart's products would otherwise sit in the cart for the days its payment settles, where they could be paid for a second
+  // time. So they leave the cart when its payment is first on its way (as they do when a card payment succeeds), and a
+  // payment that then fails puts back exactly what it took (never over a line the shopper has added again since; the cap
+  // on a cart's size is for adding, so what a failed payment returns is returned whatever the cart holds by then).
+  if (changed && told.basket_order_id) {
+    if (status === 'processing') {
+      await db.prepare('DELETE FROM basket_lines WHERE user_id = ? AND instance_id IN (SELECT instance_id FROM basket_order_lines WHERE basket_order_id = ?)')
+        .bind(told.user_id, told.basket_order_id).run();
+    } else if (status === 'failed' && previousStatus === 'processing') {
+      await db.prepare('INSERT OR IGNORE INTO basket_lines (user_id, instance_id, quantity) SELECT ?, instance_id, quantity FROM basket_order_lines WHERE basket_order_id = ?')
+        .bind(told.user_id, told.basket_order_id).run();
+    }
+  }
   // No silent loss: whichever call ends a bank payment tells the buyer how it ended, whatever the row said before (it may
   // never have been seen on its way: that delivery can be the one that was lost). The price is that a payment that fails
   // while the buyer is still on the sheet says so twice, there and here. `changed` keeps it to once per ending.
