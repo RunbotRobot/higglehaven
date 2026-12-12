@@ -349,7 +349,7 @@ async function sendBasketReceipt(env, order, purchases) {
     bySeller.get(seller).push({ name: p.product_name || 'a product', quantity: p.quantity, totalCents: p.total_cents + (p.card_charge_cents || 0) });
   }
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
-  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code) });
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code, purchases.reduce((sum, p) => sum + (p.tax_cents || 0), 0)) }); // #5116: the tax, itemised
 }
 
 export async function finalizeBasketPaymentIntent(env, paymentIntent) {

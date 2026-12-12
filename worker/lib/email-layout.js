@@ -158,12 +158,15 @@ const emailMoney = formatCents; // #4681: the one formatter
 
 // #4617: one receipt for a basket that held products from several sellers: a line per seller naming what was bought
 // from them, then the total. `sections`: [{ sellerName, lines: [{ name, quantity, totalCents }] }].
-export function basketReceiptMessage(sections, totalCents, orderCode = null) {
+// #5116: `taxCents` (0 while sales tax is off) is the Washington sales tax inside the total; it is itemised as its own line, as Washington
+// requires on a receipt, so the lines above and the tax add up to the total.
+export function basketReceiptMessage(sections, totalCents, orderCode = null, taxCents = 0) {
   const count = sections.reduce((n, section) => n + section.lines.length, 0);
   const paragraphs = sections.map((section) => {
     const items = section.lines.map((l) => `${l.name} × ${l.quantity} (${emailMoney(l.totalCents)})`).join(', ');
     return `From ${section.sellerName}: ${items}.`;
   });
+  if (Number.isInteger(taxCents) && taxCents > 0) paragraphs.push(`Washington sales tax: ${emailMoney(taxCents)}.`);
   paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
   // #5187: the code that follows the name on a card statement, so a charge can be matched to this order.
   if (orderCode) paragraphs.push(`Order ${orderCode}. The same code follows higglehaven on your card statement.`);
