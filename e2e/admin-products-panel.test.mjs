@@ -1,7 +1,7 @@
 // #5287 (slice 1): the Admin Dashboard's Products panel: the rows load, each says who sells it and how many copies are placed,
 // the filter narrows them, and a signed-out caller is refused. The endpoint's own contract is worker/admin-products-table.test.js.
 import { chromium } from 'playwright';
-import { ensureAdminSession, finish } from './helpers.mjs';
+import { ensureAdminSession, finish, localD1 } from './helpers.mjs';
 
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_PATH || null;
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
@@ -99,11 +99,13 @@ await fetch(`${BASE_URL}/api/catalog`, {
   method: 'POST', headers: { cookie: adminCookie, 'content-type': 'application/json' },
   body: JSON.stringify({ templateId: `gv-${tag}`, name: `Give me ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 0 }),
 });
+localD1(`UPDATE catalog_templates SET is_test_model = 1 WHERE template_id = 'gv-${tag}'`);
 await page.click('#productsRefreshBtn');
 await page.fill('#productsFilterInput', `Give me ${tag}`);
 await page.waitForSelector(`#productsTableWrap tr[data-template-id="gv-${tag}"] .products-give`, { timeout: 15000 });
 await page.click(`#productsTableWrap tr[data-template-id="gv-${tag}"] .products-give`);
 await page.fill('dialog.admin-confirm-dialog .products-give-username', sellerName);
+console.log('a product with the testing mark offers to clear it, ticked (should be true):', await page.isChecked('dialog.admin-confirm-dialog .products-give-clear-mark'));
 await page.click('dialog.admin-confirm-dialog:has(.products-give-username) button[type="submit"]');
 await page.waitForSelector('dialog.admin-confirm-dialog[role="alertdialog"]', { timeout: 5000 });
 const giveText = await page.textContent('dialog.admin-confirm-dialog[role="alertdialog"]');
@@ -112,6 +114,7 @@ await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await page.waitForFunction(() => /Gave|Not given/.test(document.getElementById('productsResultLine').textContent), null, { timeout: 15000 });
 const givenRow = (await (await fetch(`${BASE_URL}/api/auth/admin-products`, { headers: { cookie: adminCookie } })).json()).products.find((p) => p.templateId === `gv-${tag}`);
 console.log('the table now shows that seller (should be true):', givenRow && givenRow.sellerLabel === sellerName);
+console.log('and the testing mark is gone (should be true):', givenRow && givenRow.isTestModel === false);
 
-const pass = anon.status === 401 && total > 0 && ascMarked === 'ascending' && asc.join('|') === [...asc].sort(collate).join('|') && descMarked === 'descending' && desc.join('|') === [...asc].reverse().join('|') && byOrders.join() === [...byOrders].sort((a, b) => b - a).join() && sticky.box && sticky.head && created.status === 201 && stillThere === before + 1 && after === before && sellerMe.ok && givenRow && givenRow.sellerLabel === sellerName;
+const pass = anon.status === 401 && total > 0 && ascMarked === 'ascending' && asc.join('|') === [...asc].sort(collate).join('|') && descMarked === 'descending' && desc.join('|') === [...asc].reverse().join('|') && byOrders.join() === [...byOrders].sort((a, b) => b - a).join() && sticky.box && sticky.head && created.status === 201 && stillThere === before + 1 && after === before && sellerMe.ok && givenRow && givenRow.sellerLabel === sellerName && givenRow.isTestModel === false;
 await finish(browser, { pass, label: 'Admin Products panel (#5287): rows load with a seller column, the filter narrows and clears', errors });

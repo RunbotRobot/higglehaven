@@ -113,6 +113,10 @@ export async function handleAdminProductsRemove(request, db) {
 // username, the way a person is named everywhere else. Placed copies do not change (they point at the product, not at its seller),
 // past orders keep the seller they were made with, and `products.original_seller_id` (who first made it) is left as the record of
 // provenance. One admin-log row, in the same batch as the change.
+// `clearTestMark: true` (the page offers it for a product carrying the testing mark, ticked by default) also clears `is_test_model`
+// on the product and on its parent record, in the same batch: the mark is what stops a product being bought (the purchase and cart
+// routes), what puts "not for sale" on its card and "Testing Model" on its name in Build, and what every new copy of the product
+// inherits; it gates nothing else, so a product given to a seller to be sold has it cleared (#5287).
 export async function handleAdminProductsGive(request, db) {
   const admin = await requireAdmin(request, db);
   const body = await readJson(request);
@@ -120,7 +124,7 @@ export async function handleAdminProductsGive(request, db) {
   const username = typeof body?.sellerUsername === 'string' ? body.sellerUsername.trim() : '';
   if (!templateId) throw new HttpError('Choose the product to give.', 400);
   if (!username) throw new HttpError('Name the seller by username.', 400);
-  const template = await db.prepare('SELECT template_id, name, seller_id, delisted_at FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
+  const template = await db.prepare('SELECT template_id, name, seller_id, delisted_at, is_test_model, product_id FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
   if (!template) throw new HttpError('That product is not in the catalog.', 404);
   if (template.delisted_at) throw new HttpError('That product has been removed, so it cannot be given to a seller.', 409);
   const seller = await db.prepare(`
@@ -135,12 +139,19 @@ export async function handleAdminProductsGive(request, db) {
   }
   const suspended = await db.prepare('SELECT 1 AS x FROM account_suspensions WHERE user_id = ? AND lifted_at IS NULL AND escalated_at IS NULL').bind(seller.user_id).first();
   if (suspended) throw new HttpError(`${seller.username} is suspended, so a product cannot be given to them now.`, 409);
-  if (template.seller_id === seller.seller_id) return json({ templateId, name: template.name, outcome: 'unchanged', sellerUsername: seller.username });
-  await db.batch([
-    db.prepare("UPDATE catalog_templates SET seller_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE template_id = ?").bind(seller.seller_id, templateId),
-    adminActionLogStatement(db, admin.user_id, 'admin_give_product', 'catalog_template', templateId, {
-      name: template.name, fromSellerId: template.seller_id ?? null, toSellerId: seller.seller_id, toUsername: seller.username,
-    }),
-  ]);
-  return json({ templateId, name: template.name, outcome: 'given', sellerUsername: seller.username });
+  const clearTestMark = body?.clearTestMark === true && !!template.is_test_model;
+  if (template.seller_id === seller.seller_id && !clearTestMark) return json({ templateId, name: template.name, outcome: 'unchanged', sellerUsername: seller.username });
+  const statements = [];
+  if (template.seller_id !== seller.seller_id) {
+    statements.push(db.prepare("UPDATE catalog_templates SET seller_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE template_id = ?").bind(seller.seller_id, templateId));
+  }
+  if (clearTestMark) {
+    statements.push(db.prepare("UPDATE catalog_templates SET is_test_model = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE template_id = ?").bind(templateId));
+    if (template.product_id) statements.push(db.prepare('UPDATE products SET is_test_model = 0 WHERE product_id = ?').bind(template.product_id));
+  }
+  statements.push(adminActionLogStatement(db, admin.user_id, 'admin_give_product', 'catalog_template', templateId, {
+    name: template.name, fromSellerId: template.seller_id ?? null, toSellerId: seller.seller_id, toUsername: seller.username, clearedTestMark: clearTestMark,
+  }));
+  await db.batch(statements);
+  return json({ templateId, name: template.name, outcome: 'given', sellerUsername: seller.username, clearedTestMark: clearTestMark });
 }
