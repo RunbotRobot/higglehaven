@@ -11672,7 +11672,15 @@ Rules the endpoints keep:
   account. A question nobody answered still expires after 7 days.
 - **Untrusted input.** A shopper's words go only to the assistant's own inbox,
   as data. The one other place they are copied is the card an assistant files for
-  the team (below), in a marked quoted block.
+  the team (below), in a marked quoted block. The card's own note opens with an
+  `UNTRUSTED:` line too, because the assistant's summary is written after talking with
+  the public and can be shaped by them (#5296); the summary is made one line, so it
+  cannot start a section of its own.
+- **Cards per person (#5296).** At most 5 cards about one shopper are filed in a
+  day (`ASSISTANT_CARDS_PER_SHOPPER_PER_DAY`, counted from `assistant_card_followups`),
+  on top of the assistant's own 10 escalations per 15 minutes. The sixth is a `429`
+  with `limit` and `retryAfterSeconds` and a sentence the assistant can tell the person;
+  a left question stays as it was.
 
 ### Shopper side (any signed-in account)
 
@@ -13358,6 +13366,15 @@ sale to any other state has no tax. The PaymentIntent `amount` is the price plus
 tax (so the tax stays on the platform's balance for remittance and the seller's transfer is the same as without tax), the metadata carries
 `taxCents`, `taxRateBps` and `taxLocationCode`, and the response carries `taxCents` beside `chargeCents`. The commission and the shares
 are still taken on the price alone.
+
+**Sales tax in the cart (#5114, part of #1402).** With `SALES_TAX_ENABLED=true` `POST /api/basket/checkout` taxes each line by that line's own
+delivery address, by the same rule as a single purchase above (a digital line by the buyer's default saved address, else the one ZIP sent as
+`taxZip` in the body; the same `tax_zip_needed`, `tax_zip_invalid` and `tax_unavailable` refusals, before any card, for the whole cart). One
+rate lookup serves each distinct address. The line's `tax_cents`, `tax_rate_bps` and `tax_location_code` are locked into `basket_order_lines`,
+`basket_orders.total_cents` and the one PaymentIntent `amount` are the sum of every line's price plus its tax, and a retry of the same cart is
+handed its pending payment only while every line's tax is also the same. A cart pays sellers by Transfer, so there is no
+`application_fee_amount`: each seller's Transfer is still `total_cents - commission_cents` of their lines, never the tax, which stays on the
+platform's balance for remittance. The cart quote does not carry the tax yet (#5116).
 
 Refunds, the seller's share, the payout transfers and the yearly gross have no shipping special case: they read `total_cents`
 (`refundAmountCents(total)` is 99% of it). Worked examples, $20.00 each, to the US at $5.00 an item: 1 item = $25.00, 2% = $0.50,

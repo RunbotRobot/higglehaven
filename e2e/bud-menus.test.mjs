@@ -38,7 +38,7 @@ async function closeBud() {
 // One tap opens the petals, Sell's own stem and the row, together.
 await openBud();
 const ring = await page.evaluate(() => [...document.querySelectorAll('#bud-modes button')].map((b) => b.dataset.mode || b.dataset.petal));
-check(ring.join() === 'shop,build,sell,settings,help', `five petals around the head (the three places, Settings, Help) and no Menu petal (${ring})`); // #5021 leaf b
+check(ring.join() === 'shop,build,sell,settings,help,assistant', `six petals around the head (the three places, Settings, Help) and no Menu petal (${ring})`); // #5021 leaf b
 check((await page.locator('#bud-menu-general').count()) === 0, 'there is no Menu petal');
 const sellStem = await leaves();
 console.log('Sell stem:', JSON.stringify(sellStem));
@@ -58,7 +58,7 @@ const apart = await page.evaluate(() => {
   const distinct = centres.every((a, i) => centres.every((b, j) => i === j || Math.hypot(a.x - b.x, a.y - b.y) >= 34));
   return distinct && boxes.every((b) => b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight);
 });
-check(apart, 'the five petals do not touch each other and stay on screen');
+check(apart, 'the six petals do not touch each other and stay on screen');
 const stemBelowRing = await page.evaluate(() => {
   const ringBottom = Math.max(...[...document.querySelectorAll('#bud-modes button')].map((b) => b.getBoundingClientRect().bottom));
   return [...document.querySelectorAll('#account-menu-panel > button')].filter((b) => b.offsetParent !== null).every((b) => b.getBoundingClientRect().top >= ringBottom - 1);

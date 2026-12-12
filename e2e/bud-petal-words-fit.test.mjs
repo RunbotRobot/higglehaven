@@ -25,12 +25,12 @@ for (const c of CASES) {
   await page.waitForSelector('#shop-status:not(.visible)', { state: 'attached', timeout: 10000 });
   if (c.text) await page.evaluate((t) => { document.documentElement.style.fontSize = t; window.dispatchEvent(new Event('resize')); }, c.text);
   await page.click('#account-menu-toggle');
-  await page.waitForFunction(() => document.querySelectorAll('#bud-modes button').length === 5
+  await page.waitForFunction(() => document.querySelectorAll('#bud-modes button').length === 6
     && [...document.querySelectorAll('#bud-modes button')].every((b) => Number(getComputedStyle(b).opacity) === 1), null, { timeout: 5000 });
   await page.waitForTimeout(1200);
   const tag = `${c.width}x${c.height}${c.text ? ` text ${c.text}` : ''}`;
   if (STILLS) await page.screenshot({ path: `${STILLS}/petal-words-${tag.replace(/ /g, '-')}.png` });
-  const res = await page.evaluate(() => [...document.querySelectorAll('#bud-modes button')].map((btn) => {
+  const res = await page.evaluate(() => [...document.querySelectorAll('#bud-modes button')].filter((btn) => btn.getBoundingClientRect().width > 0).map((btn) => { // #5300: on a phone on its side the Assistant petal is not drawn (the half ring has no room for a sixth; Help keeps its entry)
     const label = btn.querySelector('.mode-nav-label');
     const node = [...label.childNodes].filter((x) => x.nodeType === 3).pop();
     const range = document.createRange();
