@@ -1,0 +1,313 @@
+// #5140 (part of #5126), slice 2: a bank payment while it settles (migration 0277, worker/lib/bank-payments.js). A bank payment
+// is `processing` for up to four business days: it is listed in My purchases as on its way, the order is made only when Stripe
+// says it succeeded, and one that fails makes no order and tells the buyer. Card payments, and everything with the payment
+// switch off, are as they were. Stripe is faked at the fetch boundary; webhooks are signed like Stripe's. Own file (own D1).
+import { applyD1Migrations, env, SELF } from 'cloudflare:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
+import { isBankPaymentIntent, recordBankPaymentStatus } from './lib/bank-payments.js';
+import { bankPaymentWaitingLine, bankPaymentArrivedNotice, bankPaymentFailedNotice, BANK_PAYMENT_WAITING_NOTE } from '../shared/payment-copy.js';
+import { bankPaymentWaitingNameText } from '../src/account/myPurchases.js';
+
+let seller;
+let host;
+let landletId;
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  env.STRIPE_WEBHOOK_SECRET = 'test-stripe-webhook-secret';
+  const adminSession = (await signupAdmin('pbw-admin')).session;
+  seller = await signupSeller('pbw-seller');
+  host = await signupAdmin('pbw-host');
+  landletId = 'pbw-landlet';
+  expect((await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }))).response.status).toBe(201);
+  expect((await api(`/landlets/${landletId}/claim`, host.session({ method: 'POST' }))).response.status).toBe(200);
+  await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_pbw', stripe_onboarding_status = 'complete', stripe_updated_at = ?, bank_payments_status = 'active' WHERE seller_id = ?")
+    .bind(new Date().toISOString(), seller.sellerId).run();
+});
+afterEach(() => { delete env.PAYMENT_CHOICE_ENABLED; });
+afterAll(() => { env.STRIPE_WEBHOOK_SECRET = undefined; });
+
+async function product(tag, priceCents = 1000) {
+  const templateId = `pbw-template-${tag}`;
+  const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+    templateId, name: `Thing ${tag}`, category: 'avatar', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents, sellerId: seller.sellerId,
+  }) }));
+  expect(made.response.status, JSON.stringify(made.body)).toBe(201);
+  const instanceId = `pbw-instance-${tag}`;
+  expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: 1, y: 0 }) }))).response.status).toBe(201);
+  return instanceId;
+}
+
+// Runs `fn` with Stripe faked. Creating a payment answers a new id; reading one answers whatever `stored` holds for it.
+async function withStripe(fn, stored = new Map()) {
+  const originalFetch = globalThis.fetch;
+  env.STRIPE_SECRET_KEY = 'test-stripe-key';
+  const calls = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    if (!url.includes('stripe.com')) return originalFetch(input, init);
+    const path = url.split('/v1/')[1];
+    calls.push({ path, method: init?.method || 'GET', body: new URLSearchParams(String(init?.body || '')) });
+    const answer = (init?.method || 'GET') === 'GET' && stored.has(path.replace('payment_intents/', ''))
+      ? stored.get(path.replace('payment_intents/', ''))
+      : { id: `pi_pbw_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_pbw' };
+    return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try { return await fn(calls); } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
+}
+const metadataOf = (sent) => Object.fromEntries([...sent.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
+
+// Starts a payment for the product the way the Buy sheet does and answers the PaymentIntent as Stripe would hold it.
+async function startPayment(instanceId, buyer, paymentMethod) {
+  env.PAYMENT_CHOICE_ENABLED = 'true';
+  return withStripe(async (calls) => {
+    const started = await api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod }) }));
+    expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+    const sent = calls.find((c) => c.path === 'payment_intents').body;
+    return { id: started.body.paymentIntentId, amount: Number(sent.get('amount')), metadata: metadataOf(sent) };
+  });
+}
+
+let eventCount = 0;
+async function postStripeWebhook(type, paymentIntent, created = Math.floor(Date.now() / 1000)) {
+  eventCount += 1;
+  const rawBody = JSON.stringify({ id: `evt_pbw_${eventCount}`, type, created, data: { object: paymentIntent } });
+  const ts = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`)));
+  const hex = [...sig].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  const response = await SELF.fetch('https://higglehaven.test/api/auth/stripe-webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${hex}` }, body: rawBody,
+  });
+  expect(response.status).toBe(200);
+}
+const mine = async (buyer) => (await api('/purchases/mine', buyer.session())).body;
+const bankRow = (id) => env.DB.prepare('SELECT user_id, buyer_builder_id, product_name, product_count, quantity, amount_cents, status FROM bank_payments WHERE payment_intent_id = ?').bind(id).first();
+const bankNotices = async (builderId) => (await env.DB.prepare("SELECT message, kind FROM notifications WHERE builder_id = ? AND message LIKE 'Your bank payment%' ORDER BY created_at, notification_id").bind(builderId).all()).results;
+const orderCount = async (id) => (await env.DB.prepare('SELECT count(*) AS n FROM purchases WHERE payment_intent_id = ?').bind(id).first()).n;
+
+describe('the words for a bank payment on its way (#5140)', () => {
+  it('say what is being paid, how long a bank takes, and how it ended', () => {
+    expect(bankPaymentWaitingLine(941)).toBe('Paying by bank · $9.41');
+    expect(BANK_PAYMENT_WAITING_NOTE).toBe('A bank payment takes up to four business days. Your order is placed when it arrives.');
+    expect(bankPaymentArrivedNotice('Blue Chair')).toBe('Your bank payment for "Blue Chair" arrived and your order is placed. It is in My purchases.');
+    expect(bankPaymentFailedNotice('Blue Chair', 941)).toBe('Your bank payment of $9.41 for "Blue Chair" did not go through, so you have not been charged and the order was not placed. You can buy it again in Shop.');
+  });
+  it('name the product, with its quantity or how many more products came with it', () => {
+    expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 1, productCount: 1 })).toBe('Blue Chair');
+    expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 3, productCount: 1 })).toBe('Blue Chair · Qty 3');
+    expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 1, productCount: 3 })).toBe('Blue Chair and 2 more');
+    expect(bankPaymentWaitingNameText({ productName: 'Blue Chair' })).toBe('Blue Chair');
+  });
+  for (const text of [BANK_PAYMENT_WAITING_NOTE, bankPaymentArrivedNotice('x'), bankPaymentFailedNotice('x', 100)]) {
+    it(`uses no internal word: ${text.slice(0, 40)}`, () => {
+      expect(text).not.toMatch(/ACH|PaymentIntent|Stripe|processing|webhook|item\b/i);
+    });
+  }
+});
+
+describe('which payments are bank payments of ours', () => {
+  it('only a payment our checkout made by bank for a product', () => {
+    const ours = { id: 'pi_1', metadata: { paymentMethod: 'bank', instanceId: 'i', templateId: 't' } };
+    expect(isBankPaymentIntent(ours)).toBe(true);
+    expect(isBankPaymentIntent({ ...ours, metadata: { ...ours.metadata, paymentMethod: 'card' } })).toBe(false);
+    expect(isBankPaymentIntent({ id: 'pi_1', metadata: { instanceId: 'i', templateId: 't' } })).toBe(false); // made with the switch off
+    expect(isBankPaymentIntent({ id: 'pi_1', metadata: { paymentMethod: 'bank' } })).toBe(false); // not from our checkout
+    expect(isBankPaymentIntent({ metadata: ours.metadata })).toBe(false);
+    expect(isBankPaymentIntent(null)).toBe(false);
+  });
+  it('locks the paying account into a bank payment, and leaves a card payment as it was', async () => {
+    const instanceId = await product('meta');
+    const buyer = await signupBuilder('pbw-buyer-meta');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    const account = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first();
+    expect(bank.metadata.buyerUserId).toBe(account.user_id);
+    const card = await startPayment(instanceId, buyer, 'card');
+    expect('buyerUserId' in card.metadata).toBe(false);
+  });
+});
+
+describe('a bank payment that arrives (#5140)', () => {
+  it('is listed as on its way, makes no order until it succeeds, then becomes the order and tells the buyer once', async () => {
+    const instanceId = await product('arrives');
+    const buyer = await signupBuilder('pbw-buyer-arrives');
+    const other = await signupBuilder('pbw-other-arrives');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    expect((await mine(buyer)).bankPayments).toEqual([]); // nothing until the bank has been asked
+
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' });
+    expect(await bankRow(intent.id)).toMatchObject({ buyer_builder_id: buyer.builderId, product_name: 'Thing arrives', product_count: 1, quantity: 1, amount_cents: 941, status: 'processing' });
+    const waiting = await mine(buyer);
+    expect(waiting.purchases).toEqual([]);
+    expect(waiting.bankPayments).toHaveLength(1);
+    expect(Object.keys(waiting.bankPayments[0]).sort()).toEqual(['amountCents', 'productCount', 'productName', 'quantity', 'startedAt']); // no payment id
+    expect(waiting.bankPayments[0]).toMatchObject({ productName: 'Thing arrives', productCount: 1, quantity: 1, amountCents: 941 });
+    expect(await orderCount(intent.id)).toBe(0); // nothing delivered, nobody paid
+    expect((await mine(other)).bankPayments).toEqual([]); // only its own account sees it
+    // The person's data export carries it, and nobody else's does.
+    const exported = (await api('/auth/export-data', buyer.session())).body.commerce.bankPayments;
+    expect(exported).toHaveLength(1);
+    expect(exported[0]).toMatchObject({ productName: 'Thing arrives', productCount: 1, quantity: 1, amountCents: 941, status: 'processing' });
+    expect((await api('/auth/export-data', other.session())).body.commerce.bankPayments).toEqual([]);
+    expect(await bankNotices(buyer.builderId)).toEqual([]); // the sheet says it is on its way; no notice for that
+
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' }); // a redelivery
+    expect((await mine(buyer)).bankPayments).toHaveLength(1);
+
+    await postStripeWebhook('payment_intent.succeeded', { ...intent, status: 'succeeded' });
+    expect((await bankRow(intent.id)).status).toBe('succeeded');
+    const after = await mine(buyer);
+    expect(after.bankPayments).toEqual([]);
+    expect(after.purchases).toHaveLength(1);
+    expect(after.purchases[0]).toMatchObject({ productName: 'Thing arrives', totalCents: 941, chargedCents: 941, paymentMethod: 'bank', bankDiscountCents: 59 });
+    expect(await bankNotices(buyer.builderId)).toEqual([{ message: bankPaymentArrivedNotice('Thing arrives'), kind: 'purchases' }]);
+
+    await postStripeWebhook('payment_intent.succeeded', { ...intent, status: 'succeeded' }); // a redelivery
+    expect(await orderCount(intent.id)).toBe(1);
+    expect(await bankNotices(buyer.builderId)).toHaveLength(1);
+    // A late "did not go through" for a payment that has arrived changes nothing: arrived is final.
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' });
+    expect((await bankRow(intent.id)).status).toBe('succeeded');
+    expect(await bankNotices(buyer.builderId)).toHaveLength(1);
+  });
+
+  it('only the first page of My purchases carries the waiting payments', async () => {
+    const instanceId = await product('pages');
+    const buyer = await signupBuilder('pbw-buyer-pages');
+    const done = await startPayment(instanceId, buyer, 'bank');
+    await postStripeWebhook('payment_intent.succeeded', { ...done, status: 'succeeded' });
+    const first = await mine(buyer);
+    expect(first.bankPayments).toEqual([]);
+    const cursor = btoa(JSON.stringify(['2999-01-01T00:00:00.000Z', 'z']));
+    const later = await api(`/purchases/mine?cursor=${encodeURIComponent(cursor)}`, buyer.session());
+    expect(later.response.status).toBe(200);
+    expect(later.body.purchases).toHaveLength(1);
+    expect('bankPayments' in later.body).toBe(false);
+  });
+});
+
+describe('a bank payment that does not go through (#5140)', () => {
+  it('makes no order, leaves My purchases, and tells the buyer once that they were not charged', async () => {
+    const instanceId = await product('fails');
+    const buyer = await signupBuilder('pbw-buyer-fails');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    const t0 = Math.floor(Date.now() / 1000);
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' }, t0);
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' }, t0 + 100);
+    expect((await bankRow(intent.id)).status).toBe('failed');
+    const after = await mine(buyer);
+    expect(after.bankPayments).toEqual([]);
+    expect(after.purchases).toEqual([]);
+    expect(await orderCount(intent.id)).toBe(0);
+    expect(await bankNotices(buyer.builderId)).toEqual([{ message: bankPaymentFailedNotice('Thing fails', 941), kind: 'purchases' }]);
+
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' }, t0 + 100); // a redelivery
+    expect(await bankNotices(buyer.builderId)).toHaveLength(1);
+    // The "on its way" event delivered late (it is older than the failure) does not bring the payment back.
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' }, t0);
+    expect((await bankRow(intent.id)).status).toBe('failed');
+    expect((await mine(buyer)).bankPayments).toEqual([]);
+    // The same payment tried again with another bank account is on its way again, and can still arrive.
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' }, t0 + 200);
+    expect((await bankRow(intent.id)).status).toBe('processing');
+    expect((await mine(buyer)).bankPayments).toHaveLength(1);
+    await postStripeWebhook('payment_intent.succeeded', { ...intent, status: 'succeeded' }, t0 + 300);
+    expect(await orderCount(intent.id)).toBe(1);
+    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentFailedNotice('Thing fails', 941), bankPaymentArrivedNotice('Thing fails')]);
+  });
+
+  it('a failure before the payment was ever on its way is recorded without a notice, and blocks a late "on its way"', async () => {
+    const instanceId = await product('early');
+    const buyer = await signupBuilder('pbw-buyer-early');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    const t0 = Math.floor(Date.now() / 1000);
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' }, t0 + 50);
+    expect((await bankRow(intent.id)).status).toBe('failed');
+    expect(await bankNotices(buyer.builderId)).toEqual([]); // the sheet told them; they were still on it
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' }, t0);
+    expect((await bankRow(intent.id)).status).toBe('failed');
+    expect((await mine(buyer)).bankPayments).toEqual([]);
+  });
+
+  it('ignores a card that was declined, and a payment that is not from our checkout', async () => {
+    const instanceId = await product('card');
+    const buyer = await signupBuilder('pbw-buyer-card');
+    const card = await startPayment(instanceId, buyer, 'card');
+    await postStripeWebhook('payment_intent.payment_failed', { ...card, status: 'requires_payment_method' });
+    await postStripeWebhook('payment_intent.processing', { ...card, status: 'processing' });
+    await postStripeWebhook('payment_intent.processing', { id: 'pi_not_ours', amount: 500, status: 'processing', metadata: { paymentMethod: 'bank' } });
+    expect((await env.DB.prepare("SELECT count(*) AS n FROM bank_payments WHERE payment_intent_id IN (?, 'pi_not_ours')").bind(card.id).first()).n).toBe(0);
+    expect(await bankNotices(buyer.builderId)).toEqual([]);
+    expect(await recordBankPaymentStatus(env.DB, card, 'processing')).toBeNull();
+    expect(await recordBankPaymentStatus(env.DB, { ...card, metadata: { ...card.metadata, paymentMethod: 'bank' } }, 'refunded')).toBeNull(); // not a status
+  });
+});
+
+describe('the buyer\'s own finalize call while a bank payment is on its way (#5140)', () => {
+  const finalize = (paymentIntentId) => api('/purchases/finalize', { method: 'POST', body: JSON.stringify({ paymentIntentId }) });
+
+  it('answers that it is on its way instead of an error, and lists it even before the webhook', async () => {
+    const instanceId = await product('finalize');
+    const buyer = await signupBuilder('pbw-buyer-finalize');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    const stored = new Map([[intent.id, { ...intent, status: 'processing' }]]);
+    await withStripe(async () => {
+      const answer = await finalize(intent.id);
+      expect(answer.response.status, JSON.stringify(answer.body)).toBe(202);
+      expect(answer.body).toEqual({ processing: true, bankPayment: { amountCents: 941 } });
+      expect((await finalize(intent.id)).response.status).toBe(202); // asked again: the same answer, still one row
+    }, stored);
+    expect((await mine(buyer)).bankPayments).toHaveLength(1);
+    expect(await orderCount(intent.id)).toBe(0);
+    // The webhook's failure closes a row this call made, and a later call here cannot reopen what a webhook closed.
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' });
+    expect((await bankRow(intent.id)).status).toBe('failed');
+    expect(await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing')).toEqual({ changed: false, previousStatus: 'failed' });
+    expect((await bankRow(intent.id)).status).toBe('failed');
+  });
+
+  it('makes the order when the payment has succeeded by then, and closes the waiting row', async () => {
+    const instanceId = await product('late');
+    const buyer = await signupBuilder('pbw-buyer-late');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' });
+    const stored = new Map([[intent.id, { ...intent, status: 'succeeded' }]]);
+    await withStripe(async () => {
+      const answer = await finalize(intent.id);
+      expect(answer.response.status, JSON.stringify(answer.body)).toBe(201);
+      expect(answer.body.purchase).toMatchObject({ totalCents: 941, paymentMethod: 'bank' });
+    }, stored);
+    expect((await bankRow(intent.id)).status).toBe('succeeded');
+    expect((await mine(buyer)).bankPayments).toEqual([]);
+  });
+
+  it('still refuses a card payment that has not completed, as before', async () => {
+    const instanceId = await product('cardwait');
+    const buyer = await signupBuilder('pbw-buyer-cardwait');
+    const card = await startPayment(instanceId, buyer, 'card');
+    const stored = new Map([[card.id, { ...card, status: 'processing' }]]);
+    await withStripe(async () => {
+      const answer = await finalize(card.id);
+      expect(answer.response.status).toBe(400);
+      expect(answer.body.code).toBe('payment_processing');
+    }, stored);
+    expect(await bankRow(card.id)).toBeNull();
+  });
+});
+
+describe('My purchases never shows a paid order as still on its way', () => {
+  it('leaves out a waiting row whose order exists', async () => {
+    const instanceId = await product('guard');
+    const buyer = await signupBuilder('pbw-buyer-guard');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    await postStripeWebhook('payment_intent.succeeded', { ...intent, status: 'succeeded' });
+    expect((await bankRow(intent.id)).status).toBe('succeeded'); // recorded as arrived even though it was never seen on its way
+    expect(await bankNotices(buyer.builderId)).toEqual([]); // and no notice: the buyer was at the sheet
+    // As if the write that closed the row had been lost.
+    await env.DB.prepare("UPDATE bank_payments SET status = 'processing' WHERE payment_intent_id = ?").bind(intent.id).run();
+    const page = await mine(buyer);
+    expect(page.purchases).toHaveLength(1);
+    expect(page.bankPayments).toEqual([]);
+  });
+});

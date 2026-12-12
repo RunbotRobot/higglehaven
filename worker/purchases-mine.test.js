@@ -69,7 +69,7 @@ describe('GET /api/purchases/mine (#3196)', () => {
     const buyer = await signupBuilder('mine-empty');
     const res = await mine(buyer);
     expect(res.response.status).toBe(200);
-    expect(res.body).toEqual({ purchases: [], nextCursor: null });
+    expect(res.body).toEqual({ purchases: [], nextCursor: null, bankPayments: [] }); // #5140: bank payments still on their way, none here
   });
 
   it('lists only the caller\'s purchases, newest first, and pages through them with the cursor', async () => {

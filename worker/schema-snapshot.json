@@ -152,6 +152,20 @@
       "y": "REAL|1||0",
       "z": "REAL|1||0"
     },
+    "bank_payments": {
+      "amount_cents": "INTEGER|1||0",
+      "basket_order_id": "TEXT|0||0",
+      "buyer_builder_id": "TEXT|0||0",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "payment_intent_id": "TEXT|0||1",
+      "product_count": "INTEGER|1|1|0",
+      "product_name": "TEXT|1||0",
+      "quantity": "INTEGER|1|1|0",
+      "status": "TEXT|1||0",
+      "status_event_at": "INTEGER|1|0|0",
+      "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "user_id": "TEXT|1||0"
+    },
     "basket_lines": {
       "added_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "instance_id": "TEXT|1||2",
@@ -1227,6 +1241,10 @@
     "index:idx_avatar_presence_landlet_id": {
       "tbl": "avatar_presence",
       "sql": "CREATE INDEX idx_avatar_presence_landlet_id ON avatar_presence(landlet_id, updated_at)"
+    },
+    "index:idx_bank_payments_user": {
+      "tbl": "bank_payments",
+      "sql": "CREATE INDEX idx_bank_payments_user ON bank_payments(user_id, status, created_at)"
     },
     "index:idx_basket_orders_status": {
       "tbl": "basket_orders",

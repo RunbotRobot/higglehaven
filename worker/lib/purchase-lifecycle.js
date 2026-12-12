@@ -13,6 +13,7 @@
 // the other way around): purchaseFromRow, handlePurchaseFinalize, and
 // every other helper exclusive to that leaf.
 import { purchaseProductName, ORPHANED_PRODUCT_NAME, ORPHANED_SELLER_NAME } from './purchase-record.js';
+import { waitingBankPaymentsStatement, waitingBankPaymentFromRow } from './bank-payments.js'; // #5140
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
 import { refundDetailsFor, refundCentsEach } from './refund-amounts.js'; // #4982
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
@@ -120,7 +121,7 @@ async function handleMyPurchases(request, env, url) {
     conditions.push('(p.created_at < ? OR (p.created_at = ? AND p.purchase_id < ?))');
     bindings.push(cursor.createdAt, cursor.createdAt, cursor.id);
   }
-  const { results } = await db.prepare(`
+  const purchasesStatement = db.prepare(`
     SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.shipping_cents, p.is_digital_good,
            p.payment_method, p.card_charge_cents, p.bank_discount_cents,
            p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
@@ -139,7 +140,13 @@ async function handleMyPurchases(request, env, url) {
     LEFT JOIN product_reviews pr ON pr.purchase_id = p.purchase_id
     WHERE ${conditions.join(' AND ')}
     ORDER BY p.created_at DESC, p.purchase_id DESC LIMIT ?
-  `).bind(...bindings, limit + 1).all();
+  `).bind(...bindings, limit + 1);
+  // #5140: the first page also carries the account's bank payments still on their way (none while the payment switch has
+  // never been on), read in the same round trip as the orders. A later page is orders only.
+  const [purchaseRows, waitingRows] = cursor
+    ? [await purchasesStatement.all(), null]
+    : await db.batch([purchasesStatement, waitingBankPaymentsStatement(db, user.user_id)]);
+  const results = purchaseRows.results;
   const hasMore = results.length > limit;
   const page = results.slice(0, limit);
   const last = page.at(-1);
@@ -200,6 +207,7 @@ async function handleMyPurchases(request, env, url) {
       };
     }),
     nextCursor: hasMore ? encodeCursor(last.created_at, last.purchase_id) : null,
+    ...(waitingRows ? { bankPayments: waitingRows.results.map(waitingBankPaymentFromRow) } : {}),
   });
 }
 
