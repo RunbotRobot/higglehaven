@@ -10547,10 +10547,17 @@ handed its pending payment only if the lines carry the same card charge. A line 
 `total_cents + card_charge_cents`: everything the buyer paid for it. The receipt email shows what was paid for each line and their sum
 (`worker/payment-choice-cart.test.js`).
 
-Not built yet, and the switch must not go on before they are: a refund of a one-product card payment (the proportional
-`reverse_transfer` and the 99% rule read against a charge that now includes the card charge; a cart line's refund reverses the seller's
-part explicitly and already fits), the buyer's and seller's order views (they show `total_cents`, which for a card payment is less than
-the price paid: use `chargedCents`), paying by bank (#5140), and the settling rules (#5141).
+**A refund of a card payment priced this way.** `finalizeRefundReversal` refunds a one-product purchase whose `card_charge_cents` is
+above 0 in two explicit steps, as a cart line always was: `POST refunds` for 99% of `total_cents` with no `reverse_transfer` and no
+`refund_application_fee` (both are proportional to the whole charge, which now holds the card charge), then a reversal of the seller's
+part (`total_cents - commission_cents`) on the destination charge's own transfer, read first from the PaymentIntent
+(`latest_charge.transfer`); if it cannot be read nothing is sent and the answer is `503`. The card companies keep their charge on a
+refund, so it is not returned, and the buyer's notice says so with the figure. A purchase with no card charge (every one made with the
+switch off) is refunded by the one proportional call, as before (`worker/payment-choice-refund.test.js`).
+
+Not built yet, and the switch must not go on before they are: the buyer's and seller's order views (they show `total_cents`, which for
+a card payment is less than the price paid: use `chargedCents`), a check of the dispute and Stripe-dashboard refund webhooks against a
+charge that holds a card charge, paying by bank (#5140), and the settling rules (#5141).
 
 
 ### Pay out to the company bank (#5098)
