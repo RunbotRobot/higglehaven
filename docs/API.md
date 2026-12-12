@@ -11658,7 +11658,15 @@ Rules the endpoints keep:
   account. A question nobody answered still expires after 7 days.
 - **Untrusted input.** A shopper's words go only to the assistant's own inbox,
   as data. The one other place they are copied is the card an assistant files for
-  the team (below), in a marked quoted block.
+  the team (below), in a marked quoted block. The card's own note opens with an
+  `UNTRUSTED:` line too, because the assistant's summary is written after talking with
+  the public and can be shaped by them (#5296); the summary is made one line, so it
+  cannot start a section of its own.
+- **Cards per person (#5296).** At most 5 cards about one shopper are filed in a
+  day (`ASSISTANT_CARDS_PER_SHOPPER_PER_DAY`, counted from `assistant_card_followups`),
+  on top of the assistant's own 10 escalations per 15 minutes. The sixth is a `429`
+  with `limit` and `retryAfterSeconds` and a sentence the assistant can tell the person;
+  a left question stays as it was.
 
 ### Shopper side (any signed-in account)
 
