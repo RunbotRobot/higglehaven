@@ -5095,6 +5095,13 @@
         color: var(--ink);
         font: var(--text-xs)/var(--leading-normal) var(--font-sans);
       }
+      /* #5286: a product's own photos in My products */
+      .seller-photos { display: flex; flex-direction: column; gap: var(--space-sm); margin-top: var(--space-sm); }
+      .seller-photos-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--space-sm); }
+      .seller-photo { display: flex; flex-direction: column; gap: var(--space-xs); }
+      .seller-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-md, 8px); background: rgb(var(--ink-rgb) / 0.06); }
+      .seller-photo-controls { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+      .seller-photo-controls .seller-row-action-btn { padding: var(--space-xs) var(--space-md); }
       .seller-row-action-btn.active {
         background: var(--brand-green);
         border-color: transparent;
