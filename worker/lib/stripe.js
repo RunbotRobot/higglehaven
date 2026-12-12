@@ -323,7 +323,7 @@ async function applyPurchaseReversalEvent(db, event, purchase) {
   // `return` here, entirely invisible to this app -- see
   // handlePartialRefundWebhookEvent's own comment for what it does instead.
   if (event.type === 'charge.refunded' && event.data?.object?.refunded !== true) {
-    await handlePartialRefundWebhookEvent(db, purchase, event.data.object);
+    await handlePartialRefundWebhookEvent(db, purchase, event.data.object, event.data?.previous_attributes?.amount_refunded);
     return;
   }
 
@@ -346,7 +346,15 @@ async function applyPurchaseReversalEvent(db, event, purchase) {
   const disputeOptions = isDisputeWithdrawal
     ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null) }
     : {};
-  await clawBackPurchaseCommission(db, purchase, template?.name || 'A product', disputeOptions);
+  // #5139: a whole refund made in Stripe's dashboard, or a dispute, returns the whole charge to the buyer, so their notice
+  // names that (the price, a card payment's card charge and any tax, less what earlier refunds sent) and not the price alone.
+  // Left out for a charge that holds only the price, so that notice is worded from the same figures as before.
+  const buyerOptions = chargeHeldCents(purchase) > purchase.total_cents
+    ? { buyerRefundCents: newlyRefundedOfChargeCents(
+      purchase, chargeHeldCents(purchase), event.type === 'charge.refunded' ? event.data?.previous_attributes?.amount_refunded : undefined,
+    ) }
+    : {};
+  await clawBackPurchaseCommission(db, purchase, template?.name || 'A product', { ...disputeOptions, ...buyerOptions });
 }
 
 // #2419 (owner decision 2026-10-25): reverses the money side of an
@@ -447,9 +455,42 @@ async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
 // re-delivering the same amount_refunded would otherwise double-claw-back
 // the builder) and rejects a same-or-shrinking value outright, which
 // should never happen for a real Stripe charge.
-async function handlePartialRefundWebhookEvent(db, purchase, charge) {
-  const newRefundedCents = charge.amount_refunded;
-  if (typeof newRefundedCents !== 'number' || newRefundedCents <= purchase.refunded_amount_cents) return;
+// #5139: a charge can hold more than the price the shares were taken on: a card payment priced with the payment switch on
+// carries the card companies' charge on top of `total_cents`, and a taxed sale its tax (#5112). Stripe reports a refund made
+// in its dashboard against the whole charge, while `refunded_amount_cents` and everything that reads it (the seller's share,
+// the builder's clawback, "fully refunded") are in terms of `total_cents`. These two convert between them in proportion; for a
+// charge that holds nothing but the price (every purchase made with both switches off) they return the amount unchanged.
+function chargeHeldCents(purchase) {
+  return purchase.total_cents + (purchase.card_charge_cents || 0) + (purchase.tax_cents || 0);
+}
+export function priceTermsOfChargeRefund(purchase, refundedOfChargeCents) {
+  const heldCents = chargeHeldCents(purchase);
+  if (heldCents <= purchase.total_cents || purchase.total_cents <= 0) return refundedOfChargeCents;
+  return Math.min(purchase.total_cents, Math.round((refundedOfChargeCents * purchase.total_cents) / heldCents));
+}
+export function chargeTermsOfPriceRefund(purchase, refundedOfPriceCents) {
+  const heldCents = chargeHeldCents(purchase);
+  if (heldCents <= purchase.total_cents || purchase.total_cents <= 0) return refundedOfPriceCents;
+  return Math.min(heldCents, Math.round((refundedOfPriceCents * heldCents) / purchase.total_cents));
+}
+
+// What a refund event newly sent back to the buyer, in the charge's own terms: the event's refunded total less the total it says
+// the charge had before (Stripe sends `previous_attributes` with the changed fields), or, when that is missing, less what this
+// order's earlier refunds come to once converted. Exact in the first case; within a cent in the second.
+function newlyRefundedOfChargeCents(purchase, refundedOfChargeCents, previousRefundedOfChargeCents) {
+  const before = Number.isInteger(previousRefundedOfChargeCents) && previousRefundedOfChargeCents >= 0
+    ? previousRefundedOfChargeCents
+    : chargeTermsOfPriceRefund(purchase, purchase.refunded_amount_cents || 0);
+  return Math.max(0, refundedOfChargeCents - before);
+}
+
+async function handlePartialRefundWebhookEvent(db, purchase, charge, previousRefundedOfChargeCents = undefined) {
+  const refundedOfChargeCents = charge.amount_refunded;
+  if (typeof refundedOfChargeCents !== 'number') return;
+  // #5139: in terms of the price (see above), so a refund of most of a charge that holds a card charge cannot be recorded
+  // as more than the price itself.
+  const newRefundedCents = priceTermsOfChargeRefund(purchase, refundedOfChargeCents);
+  if (newRefundedCents <= purchase.refunded_amount_cents) return;
 
   // Same optimistic-concurrency shape as every other guarded purchases
   // write in this file (refunded_at above, paid_out_at elsewhere) -- if a
@@ -462,8 +503,11 @@ async function handlePartialRefundWebhookEvent(db, purchase, charge) {
   ).bind(newRefundedCents, purchase.purchase_id, purchase.refunded_amount_cents).run();
   if (guard.meta.changes === 0) return;
 
-  // #1304: the buyer is told the newly refunded amount.
-  await notifyBuyerOfRefund(db, purchase, newRefundedCents - purchase.refunded_amount_cents, { partial: true });
+  // #1304: the buyer is told the newly refunded amount. #5139: what really went back to them, which for a charge that holds
+  // more than the price is the amount Stripe refunded, less what earlier refunds already sent.
+  await notifyBuyerOfRefund(db, purchase, chargeHeldCents(purchase) > purchase.total_cents
+    ? newlyRefundedOfChargeCents(purchase, refundedOfChargeCents, previousRefundedOfChargeCents)
+    : newRefundedCents - purchase.refunded_amount_cents, { partial: true });
 
   // #3072: the seller's share shrinks by the same refunded fraction the
   // payout and 1099-K math use -- tell them, whether or not a hosting builder exists.
