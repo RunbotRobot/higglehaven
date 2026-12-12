@@ -173,6 +173,8 @@ describe('everything that changes something refuses a look-only admin (#4175)', 
     const writes = [
       ['POST', '/auth/admin-delete-account', { userId: id, confirmUsername: 'viewer-test-target' }],
       ['POST', '/auth/admin-rename-account', { userId: id, newUsername: 'ViewerRenamed' }], // #4407
+      ['POST', '/auth/admin-set-operator-alerts', { userId: id, excluded: true }], // #5320
+      ['POST', '/auth/admin-set-operator-alerts', { kind: 'arrival', enabled: false }], // #5320
       ['POST', '/auth/grant-admin', { email: target.email }],
       ['POST', '/auth/suspend-account', { email: target.email }],
       ['POST', '/auth/unsuspend-account', { email: target.email }],

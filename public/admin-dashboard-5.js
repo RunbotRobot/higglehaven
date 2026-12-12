@@ -171,6 +171,7 @@
         <button class="secondary use-for-suspend-btn" type="button">Suspend this account</button>
         <button class="secondary rename-account-btn" type="button">Rename</button>
         <button class="secondary delete-account-btn" type="button">Delete account</button>
+        <button class="secondary operator-alerts-btn" type="button">${user.operatorAlertsExcluded ? 'Include in arrival emails' : 'Leave out of arrival emails'}</button>
         ${user.adminViewer || !user.adminViewerRefusal ? `<button class="secondary viewer-access-btn" type="button">${user.adminViewer ? 'Remove look-only access' : 'Give look-only access'}</button>` : ''}
         <h3 id="userLandletsHeading">Lándlets (${landlets.length})</h3>
         <table class="user-landlets" aria-labelledby="userLandletsHeading">
@@ -187,6 +188,21 @@
       userDetailWrap.querySelector('.delete-account-btn').addEventListener('click', () => openDeleteAccount(user.userId));
       // #4407: Rename (public/admin-dashboard-11.js holds the dialog).
       userDetailWrap.querySelector('.rename-account-btn').addEventListener('click', () => window.__adminOpenRenameDialog(user));
+      // #5320: leave this account out of (or back into) the emails sent when a real person arrives.
+      userDetailWrap.querySelector('.operator-alerts-btn').addEventListener('click', async (event) => {
+        event.currentTarget.disabled = true;
+        try {
+          const response = await fetch('/api/auth/admin-set-operator-alerts', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ userId: user.userId, excluded: !user.operatorAlertsExcluded }),
+          });
+          if (!response.ok) throw new Error(((await response.json().catch(() => null)) || {}).error || 'That did not go through.');
+          window.__adminLoadUserDetail(user.userId);
+        } catch (error) {
+          event.currentTarget.disabled = false;
+          alert(error.message);
+        }
+      });
       // #4175: the owner's switch for the look-only admin role (public/admin-dashboard-10.js holds the dialog).
       const viewerBtn = userDetailWrap.querySelector('.viewer-access-btn');
       if (viewerBtn) viewerBtn.addEventListener('click', () => window.__adminOpenViewerDialog(user));
@@ -411,4 +427,36 @@
 
     loadNcmecReports();
   };
+})();
+
+// #5320: the two switches for the emails sent when a real person arrives. The server answers a full admin only; for a look-only
+// admin the read is refused and the box stays hidden.
+(function () {
+  const box = document.getElementById('operatorAlertsBox');
+  if (!box) return;
+  const inputs = { new_account: document.getElementById('operatorAlertsNewAccount'), arrival: document.getElementById('operatorAlertsArrival') };
+  const note = document.getElementById('operatorAlertsNote');
+  const original = note.textContent;
+  fetch('/api/auth/admin-operator-alerts').then((response) => (response.ok ? response.json() : null)).then((result) => {
+    if (!result) return;
+    for (const [kind, input] of Object.entries(inputs)) input.checked = result.switches[kind] !== false;
+    box.hidden = false;
+  }).catch(() => {});
+  for (const [kind, input] of Object.entries(inputs)) {
+    input.addEventListener('change', async () => {
+      input.disabled = true;
+      try {
+        const response = await fetch('/api/auth/admin-set-operator-alerts', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, enabled: input.checked }),
+        });
+        if (!response.ok) throw new Error(((await response.json().catch(() => null)) || {}).error || 'That did not go through.');
+        note.textContent = original;
+      } catch (error) {
+        input.checked = !input.checked;
+        note.textContent = error.message;
+      } finally {
+        input.disabled = false;
+      }
+    });
+  }
 })();

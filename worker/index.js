@@ -96,6 +96,7 @@ import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
+import { handleAdminOperatorAlerts, handleAdminSetOperatorAlerts } from './lib/operator-alert-settings.js'; // #5320
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
 import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
@@ -3426,6 +3427,13 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #4175: the owner's switch for the look-only admin role (full admin only, logged).
   if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-set-viewer') {
     return handleAdminSetViewer(request, db);
+  }
+  // #5320: the owner's switches for the emails sent when a real person arrives, and who is left out of them (full admin only, logged).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-operator-alerts') {
+    return handleAdminOperatorAlerts(request, db);
+  }
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-set-operator-alerts') {
+    return handleAdminSetOperatorAlerts(request, db);
   }
   // #4077: the admin dashboard's Delete account: a preview of what goes with it, then the same cascade a person's own deletion runs.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-delete-account-preview') {

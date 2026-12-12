@@ -897,7 +897,7 @@ export async function handleAdminUserDetail(request, db, url) {
   const userId = (url.searchParams.get('userId') || '').trim();
   if (!userId) throw new HttpError('userId query parameter is required', 400);
   const row = await db.prepare(
-    `SELECT user_id, username, email, trust_tier, created_at, email_verified_at, is_admin, is_fleet, is_admin_viewer, deleted_at,
+    `SELECT user_id, username, email, trust_tier, created_at, email_verified_at, is_admin, is_fleet, is_admin_viewer, operator_alerts_excluded, deleted_at,
       card_refusal_code, card_refusal_decline_code, card_refusal_at, card_refusal_count
     FROM users WHERE user_id = ?`,
   ).bind(userId).first();
@@ -947,6 +947,8 @@ export async function handleAdminUserDetail(request, db, url) {
       // #4175: the dashboard draws the look-only switch from these (and not for an account it can only refuse).
       adminViewer: row.is_admin_viewer === 1,
       adminViewerRefusal: viewerRefusalFor(row),
+      // #5320: left out of the emails sent to the owner when a person arrives (the dashboard's switch for it).
+      operatorAlertsExcluded: row.operator_alerts_excluded === 1,
     },
     landlets: landletRows.map((l) => ({
       landletId: l.landlet_id,
