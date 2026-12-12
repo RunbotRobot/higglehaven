@@ -1160,7 +1160,7 @@ lándlets are shown here.
    place (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and
    South Korea, Everywhere else) under "Tick each place you ship to, and untick any you do not."; only the United States is ticked to start and at least one has to stay ticked
    ("Choose at least one place this ships to."). A digital good has no such row.
-   Once shipping amounts are on, each ticked place also has two boxes, "Shipping cost, $" and "Each additional product, $ (optional)",
+   Once shipping amounts are on, each ticked place also has two boxes, "Shipping cost, $" (it starts empty and has to be filled in: type 0 for free shipping) and "Each additional product, $ (optional)",
    and a ticked United States has a tick box "Different amounts by region" that opens the same two boxes for East, South, Midwest and West
    (a region left empty uses the United States amount). If those boxes are not there, there is no shipping amount to fill in. Either
    way a buyer never sees a separate shipping line: the price they see already includes it.

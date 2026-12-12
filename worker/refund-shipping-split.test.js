@@ -67,7 +67,7 @@ async function paidOrder(tag, spec, { address = TEST_SHIPPING_ADDRESS } = {}) {
   for (const [n, line] of spec.entries()) {
     const templateId = `rfsp-t${n}-${tag}`;
     const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
-      templateId, name: `Item ${n} ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: line.priceCents, sellerId: seller.sellerId,
+      templateId, name: `Item ${n} ${tag}`, color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: line.priceCents, sellerId: seller.sellerId, metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 0 } }, // #5282
     }) }));
     expect(made.response.status).toBe(201);
     await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify({ ...usCosts(line.first, line.additional), ...(line.metadata || {}) }), templateId).run();
