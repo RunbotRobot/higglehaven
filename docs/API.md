@@ -10485,8 +10485,22 @@ figure is then today's). With it, the result also carries:
 | `sellerReceivesCents` | `totalCents - commissionCents`, the same whichever way the shopper pays |
 | `paymentMethod` | `card` or `bank` |
 
-No caller passes a way of paying yet, and nothing is stored: the columns (`payment_method`, `card_charge_cents`, `bank_discount_cents`
-beside `total_cents`, the way `tax_cents` will sit) and the checkout that uses them are the next slices of #5139 and #5140.
+**Where it is stored (migration 0272).** `purchases`, and `basket_order_lines` and `basket_orders` for a cart, carry `payment_method`
+(`card` or `bank`, default `card`), `card_charge_cents` and `bank_discount_cents` (default 0), beside `total_cents` the way `tax_cents`
+will sit. `total_cents` stays the price the shares are taken on, so the seller receives `total_cents - commission_cents` as before; the
+shopper was charged `total_cents + card_charge_cents`; the price in the world was `total_cents + card_charge_cents +
+bank_discount_cents`. A purchase object carries `paymentMethod`, `cardChargeCents`, `bankDiscountCents` and `chargedCents`.
+
+**The card side of a one-product checkout.** With the switch on, `createPurchaseCheckout` prices a card payment
+(`paymentChoiceFor(env, 'card')`): the PaymentIntent's `amount` is the price in the world, `application_fee_amount` is
+`applicationFeeCents` (the commission plus the card charge), and the metadata locks in `paymentMethod`, `cardChargeCents` and
+`bankDiscountCents`, which finalize reads back and both purchase writers store. With the switch off none of the three is sent and the
+request to Stripe is what it always was; a payment started before the switch went on finishes as it was quoted
+(`worker/payment-choice-checkout.test.js`).
+
+Not built yet, and the switch must not go on before they are: the cart's card side (one charge split over its lines), a refund of a
+card payment (the proportional `reverse_transfer` and the 99% rule read against a charge that now includes the card charge), paying by
+bank (#5140), and the settling rules (#5141).
 
 
 ### Pay out to the company bank (#5098)
