@@ -35,9 +35,11 @@ function fillRatingOptions(select, existingRating) {
   select.value = existingRating == null ? '' : String(existingRating);
 }
 
+// #5139: the figure is what was paid for the order. `chargedCents` is that for each purchase (its price, plus the card
+// companies' charge when a card payment carried one); an order from a server that does not send it yet reads its total.
 export function basketHeadText(purchases) {
   const count = purchases.length;
-  const total = purchases.reduce((sum, p) => sum + (p.totalCents || 0), 0);
+  const total = purchases.reduce((sum, p) => sum + (p.chargedCents ?? p.totalCents ?? 0), 0);
   return `One order · ${count} ${count === 1 ? 'product' : 'products'} · ${money(total)}`;
 }
 

@@ -122,6 +122,7 @@ async function handleMyPurchases(request, env, url) {
   }
   const { results } = await db.prepare(`
     SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.shipping_cents, p.is_digital_good,
+           p.payment_method, p.card_charge_cents, p.bank_discount_cents,
            p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
            p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name,
            p.template_id, p.delivery_confirmed_at, t.name AS live_name, s.label AS live_seller_name,
@@ -157,6 +158,12 @@ async function handleMyPurchases(request, env, url) {
         sellerName: row.recorded_seller_name || row.live_seller_name || ORPHANED_SELLER_NAME,
         quantity: row.quantity,
         totalCents: row.total_cents,
+        // #5139: what the buyer paid for it. With the payment switch on a card payment carries the card companies' charge on top of
+        // totalCents (the price the shares were taken on), so this, not totalCents, is the figure a buyer's view shows.
+        chargedCents: row.total_cents + (row.card_charge_cents ?? 0),
+        paymentMethod: row.payment_method ?? 'card',
+        cardChargeCents: row.card_charge_cents ?? 0,
+        bankDiscountCents: row.bank_discount_cents ?? 0,
         shippingCents: row.shipping_cents ?? 0, // #4812: the part of totalCents that was shipping (included in it)
         isDigitalGood: !!row.is_digital_good,
         // #4599: the address this order was bought for, its own copy (null for a digital good or an older order).
