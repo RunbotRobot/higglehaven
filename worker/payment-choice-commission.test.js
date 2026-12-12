@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePurchaseAmounts, commissionRatesFor, paymentChoiceEnabled, paymentChoiceFor, LIVE_COMMISSION, THREE_SHARE_COMMISSION } from './lib/purchase-creation.js';
+import { computePurchaseAmounts, commissionRatesFor, paymentChoiceEnabled, paymentChoiceFor, applicationFeeWithTaxCents, LIVE_COMMISSION, THREE_SHARE_COMMISSION } from './lib/purchase-creation.js';
 import { splitCardCharge } from '../shared/payment-price.js';
 
 // #5139 (leaf 1 of #5126): the 3% commission in three equal shares, behind PAYMENT_CHOICE_ENABLED (off). With the switch off every
@@ -137,6 +137,18 @@ describe('one price, with a discount for paying by bank (#5139)', () => {
     const alone = priced(1000, 'card');
     const inCart = computePurchaseAmounts(template(1000), {}, null, null, commissionRatesFor(ON), paymentChoiceFor(ON, 'card', split.shares[0]));
     expect(inCart.sellerReceivesCents).toBeGreaterThan(alone.sellerReceivesCents);
+  });
+
+  it('with sales tax as well, the fee sent to Stripe holds the commission, the card charge and the tax, and the seller\'s transfer does not move (#5113)', () => {
+    const tax = { rateBps: 890, locationCode: 1726 };
+    for (const method of ['card', 'bank']) {
+      const plain = priced(1000, method);
+      const taxed = computePurchaseAmounts(template(1000), {}, null, null, commissionRatesFor(ON), paymentChoiceFor(ON, method), tax);
+      expect(taxed.taxCents).toBeGreaterThan(0);
+      expect(taxed.chargeCents).toBe(plain.chargeCents + taxed.taxCents);
+      expect(applicationFeeWithTaxCents(taxed)).toBe(taxed.commissionCents + taxed.cardChargeCents + taxed.taxCents);
+      expect(taxed.chargeCents - applicationFeeWithTaxCents(taxed)).toBe(913); // what the seller is sent, as without tax
+    }
   });
 
   it('a free product is free either way and carries no charge', () => {

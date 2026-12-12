@@ -8230,6 +8230,7 @@
 /* #4965: each amount box carries its caption above it, so the box is the full width of the line it wraps onto. */
 .upload-shipping-amount { display: flex; flex-direction: column; gap: 2px; flex: 1 1 10em; min-width: 0; margin-left: 8px; }
 .upload-shipping-amount-caption { font-size: 0.8em; opacity: 0.8; }
+.upload-shipping-amount-helper { display: block; font-size: 0.8em; opacity: 0.8; margin-top: 2px; } /* #5282 */
 .upload-shipping-cost, .upload-shipping-additional { width: 100%; min-width: 0; box-sizing: border-box; }
 .upload-shipping-regions { margin: 4px 0 8px 24px; }
 .upload-shipping-regions-toggle { display: block; font-size: 0.9em; }

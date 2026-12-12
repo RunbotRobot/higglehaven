@@ -160,10 +160,12 @@
       "user_id": "TEXT|1||1"
     },
     "basket_order_lines": {
+      "bank_discount_cents": "INTEGER|1|0|0",
       "basket_order_id": "TEXT|1||1",
       "builder_share_cents": "INTEGER|1||0",
       "builder_share_units": "INTEGER|0||0",
       "buyer_label": "TEXT|0||0",
+      "card_charge_cents": "INTEGER|1|0|0",
       "commission_cents": "INTEGER|1||0",
       "instance_id": "TEXT|1||0",
       "is_animation_category": "INTEGER|1|0|0",
@@ -186,11 +188,14 @@
       "unit_price_cents": "INTEGER|1||0"
     },
     "basket_orders": {
+      "bank_discount_cents": "INTEGER|1|0|0",
       "basket_order_id": "TEXT|0||1",
       "buyer_builder_id": "TEXT|0||0",
+      "card_charge_cents": "INTEGER|1|0|0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "paid_at": "TEXT|0||0",
       "payment_intent_id": "TEXT|0||0",
+      "payment_method": "TEXT|1|'card'|0",
       "status": "TEXT|1|'pending'|0",
       "total_cents": "INTEGER|1||0",
       "user_id": "TEXT|1||0"
@@ -728,6 +733,7 @@
       "written_off_at": "TEXT|0||0"
     },
     "purchases": {
+      "bank_discount_cents": "INTEGER|1|0|0",
       "basket_line_no": "INTEGER|0||0",
       "basket_order_id": "TEXT|0||0",
       "builder_fraction_taken_units": "INTEGER|1|0|0",
@@ -737,6 +743,7 @@
       "buyer_builder_id": "TEXT|0||0",
       "buyer_label": "TEXT|0||0",
       "buyer_user_id": "TEXT|0||0",
+      "card_charge_cents": "INTEGER|1|0|0",
       "commission_cents": "INTEGER|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "delivery_confirm_token_hash": "TEXT|0||0",
@@ -747,6 +754,7 @@
       "order_code": "TEXT|0||0",
       "paid_out_at": "TEXT|0||0",
       "payment_intent_id": "TEXT|0||0",
+      "payment_method": "TEXT|1|'card'|0",
       "platform_refund_cents": "INTEGER|0||0",
       "platform_share_cents": "INTEGER|1||0",
       "pre_dispute_refunded_amount_cents": "INTEGER|0||0",

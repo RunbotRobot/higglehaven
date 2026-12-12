@@ -66,7 +66,7 @@ export function shippingAdditionalToStore(costCents, additionalCents) {
 
 // #4965: an amount box with its caption above it, so the label stays on screen once a value is typed and when the box is narrow (a
 // placeholder is gone with the first digit). The caption is aria-hidden: the input's own aria-label already names zone and amount.
-export function shippingAmountField(input, caption) {
+export function shippingAmountField(input, caption, helper = null) {
   const wrap = document.createElement('span');
   wrap.className = 'upload-shipping-amount';
   const text = document.createElement('span');
@@ -75,8 +75,16 @@ export function shippingAmountField(input, caption) {
   text.textContent = caption;
   input.placeholder = '';
   wrap.append(text, input);
+  if (helper) {
+    const line = document.createElement('span');
+    line.className = 'upload-shipping-amount-helper';
+    line.textContent = helper;
+    wrap.append(line);
+  }
   return wrap;
 }
 
 export const SHIPPING_COST_CAPTION = 'Shipping cost, $';
+// #5282: the one line under it on the Add a product step: the box starts empty and is required, and 0 is how free shipping is said.
+export const SHIPPING_COST_HELPER = 'Enter 0 for free shipping';
 export const SHIPPING_ADDITIONAL_CAPTION = 'Each additional product, $ (optional)';

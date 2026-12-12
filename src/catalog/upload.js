@@ -61,7 +61,7 @@ import {
 import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from './shippingRegionFields.js';
-import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from './shippingCostSwitch.js';
+import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from './shippingCostSwitch.js';
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -204,8 +204,8 @@ function drawUploadShippingCostFields() {
     cost.inputMode = 'decimal';
     cost.className = 'upload-shipping-cost';
     cost.placeholder = 'Shipping cost, $';
-    cost.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
-    label.append(shippingAmountField(cost, SHIPPING_COST_CAPTION));
+    cost.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (required; enter 0 for free shipping)`);
+    label.append(shippingAmountField(cost, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER)); // #5282: starts empty, required, "Enter 0 for free shipping"
     uploadShippingCostInputs.set(zone.id, cost);
     const additional = document.createElement('input');
     additional.type = 'text';
@@ -248,10 +248,16 @@ function uploadShippingProblem() {
   if (uploadDigitalGoodCheckbox.checked) return null;
   for (const id of chosenUploadShippingZones()) {
     const input = uploadShippingCostInputs.get(id);
+    // #5282: while the amount boxes are drawn, each ticked place's amount is stated: an explicit 0 is fine, a blank box is not.
+    if (input && input.value.trim() === '') {
+      uploadShippingDetailsEl.open = true;
+      input.focus();
+      return `Say what shipping costs to ${SHIPPING_ZONES.find((zone) => zone.id === id)?.label ?? id}. Enter 0 for free shipping.`;
+    }
     if (input && Number.isNaN(shippingCostCentsFromInput(input.value))) {
       uploadShippingDetailsEl.open = true;
       input.focus();
-      return 'Enter the shipping cost as dollars, like 12.50, or leave it empty for none.';
+      return 'Enter the shipping cost as dollars, like 12.50, or 0 for free shipping.';
     }
     const additionalInput = uploadShippingAdditionalInputs.get(id);
     if (input && additionalInput) {
@@ -1399,12 +1405,12 @@ async function handleUploadDimensionsStep() {
       // #4601: all zones ticked is stored as nothing; an avatar or an animation is digital and has no shipping.
       const zones = chosenUploadShippingZones();
       if (zones.length < SHIPPING_ZONES.length) metadata.shippingZones = zones;
-      // #4812: only a zone that has a cost is stored (no entry is no cost), and only for a zone ticked.
+      // #4812: only a zone ticked is stored. #5282: while the amount boxes are drawn every ticked zone states its amount, so an entry of 0 means free, not unset.
       const costs = {};
       const additionalCosts = {};
       for (const id of zones) {
         const cents = uploadShippingCostInputs.has(id) ? shippingCostCentsFromInput(uploadShippingCostInputs.get(id).value) : 0;
-        if (cents > 0) costs[id] = cents;
+        if (uploadShippingCostInputs.has(id)) costs[id] = cents; // #5282: a stated amount is stored, an explicit 0 included
         const more = uploadShippingAdditionalInputs.has(id) ? shippingAdditionalToStore(cents, shippingAdditionalCentsFromInput(uploadShippingAdditionalInputs.get(id).value)) : null;
         if (more !== null) additionalCosts[id] = more;
       }

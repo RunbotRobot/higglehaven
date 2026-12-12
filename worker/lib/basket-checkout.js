@@ -20,9 +20,10 @@ import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-ad
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
-  resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
+  resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow,
 } from './purchase-creation.js';
+import { splitCardCharge } from '../../shared/payment-price.js'; // #5139
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
 import { isUserSuspended } from './account-moderation.js';
@@ -106,8 +107,19 @@ export async function handleBasketCheckout(request, env) {
   for (const { template, address } of looked) {
     taxes.push(await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress: address, input, memo: taxMemo }));
   }
-  looked.forEach(({ basketLine, instance, template, landlet }, i) => {
-    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) }, commissionRatesFor(env), null, taxes[i]);
+  // #5139: a cart is one payment, so with the payment switch on the card companies' charge is worked out once on the cart's
+  // card total (the sum of the prices shown) and split over the lines; each line's shares are then taken on its price net of
+  // its part of the charge. With the switch off `paymentChoiceFor` gives null and every line is priced exactly as before.
+  // Paying by bank is #5140's; this is the card side.
+  const priceLine = ({ basketLine, template }, i, payment = null) => computePurchaseAmounts(
+    template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) }, commissionRatesFor(env), payment, taxes[i],
+  );
+  const cardSplit = paymentChoiceFor(env, 'card')
+    ? splitCardCharge(looked.map((entry, i) => ({ listedCents: priceLine(entry, i).listedCents, key: entry.basketLine.instance_id })))
+    : null;
+  looked.forEach((entry, i) => {
+    const { instance, template, landlet } = entry;
+    const amounts = priceLine(entry, i, cardSplit ? paymentChoiceFor(env, 'card', cardSplit.shares[i]) : null);
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -127,12 +139,15 @@ export async function handleBasketCheckout(request, env) {
       builderShareUnits: amounts.builderShareUnits, // #5248: the exact share, locked into the line like its other amounts
       taxCents: amounts.taxCents, taxRateBps: amounts.taxRateBps, taxLocationCode: amounts.taxLocationCode, // #5112: the sales tax, locked into the line (0 and NULL until the cart passes a rate)
       platformShareCents: amounts.platformShareCents,
+      // #5139: how the line was priced (a card, nothing on top, nothing off while the payment switch is off).
+      paymentMethod: amounts.paymentMethod, cardChargeCents: amounts.cardChargeCents, bankDiscountCents: amounts.bankDiscountCents,
+      chargeCents: amounts.chargeCents,
       isDigitalGood: isDigitalGoodTemplate(template), // #4739
       isAvatarCategory: template.category === 'avatar',
       isAnimationCategory: template.category === 'animation',
     });
   });
-  assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.totalCents + (line.taxCents || 0), 0)); // #5135: the whole cart is one payment (its charge, tax included)
+  assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.chargeCents, 0)); // #5135: the whole cart is one payment (its charge: the card charge and the tax included)
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.
@@ -155,6 +170,7 @@ export async function handleBasketCheckout(request, env) {
       });
     }
   }
+  // #5139: the order's total is what its payment charges: the lines' prices, their tax and, with the payment switch on, the card charge.
   const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines });
   const orderCode = await orderCodeFor(basketOrderId);
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
@@ -204,6 +220,8 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     taxCents: line.tax_cents ?? 0, taxRateBps: line.tax_rate_bps ?? null, taxLocationCode: line.tax_location_code ?? null, // #5112
     platformShareCents: line.platform_share_cents,
     shippingCents: line.shipping_cents || 0, // #4812
+    // #5139: how the order was paid, and this line's share of the card charge and of the bank discount (defaults on an older order).
+    paymentMethod: order.payment_method === 'bank' ? 'bank' : 'card', cardChargeCents: line.card_charge_cents || 0, bankDiscountCents: line.bank_discount_cents || 0,
   };
   const basket = { basketOrderId: order.basket_order_id, lineNo: line.line_no };
   const isDigitalGood = !!line.is_digital_good;
@@ -294,6 +312,8 @@ export async function transferSellerShares(env, order, paymentIntent) {
 // The whole price back to the buyer for a line whose seller can no longer be paid: a Stripe refund of the full total
 // (no transfer exists to pull back, and the platform keeps no commission on a sale it did not complete), the line marked
 // refunded, and the builder's commission taken back the usual way. The guard is atomic; Stripe's own key makes a retry safe.
+// #5139: "whole" is everything the buyer paid for the line, so a card payment's share of the card companies' charge goes back
+// with it (the platform bears Stripe's fee on a sale it stopped). `refunded_amount_cents` stays in terms of `total_cents`.
 async function refundLineWhole(env, row) {
   const db = env.DB;
   const guard = await db.prepare(
@@ -304,7 +324,7 @@ async function refundLineWhole(env, row) {
   try {
     await stripeRequest(env, 'POST', 'refunds', {
       payment_intent: row.payment_intent_id,
-      amount: row.total_cents + (row.tax_cents || 0), // #5115: the tax goes back with it
+      amount: row.total_cents + (row.card_charge_cents || 0) + (row.tax_cents || 0), // #5115: the tax goes back with it, and the card charge (#5139)
     }, `refund-seller-stopped:${row.purchase_id}`);
   } catch (err) {
     await db.prepare('UPDATE purchases SET refunded_at = NULL, refunded_amount_cents = 0 WHERE purchase_id = ?').bind(row.purchase_id).run();
@@ -321,7 +341,9 @@ async function sendBasketReceipt(env, order, purchases) {
   for (const p of purchases) {
     const seller = p.seller_name || 'the seller';
     if (!bySeller.has(seller)) bySeller.set(seller, []);
-    bySeller.get(seller).push({ name: p.product_name || 'a product', quantity: p.quantity, totalCents: p.total_cents });
+    // #5139: the receipt shows what was paid for each line (its price plus a card payment's share of the card charge: the price
+    // in the world for a card) and their sum, which is what the payment charged.
+    bySeller.get(seller).push({ name: p.product_name || 'a product', quantity: p.quantity, totalCents: p.total_cents + (p.card_charge_cents || 0) });
   }
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
   await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code) });

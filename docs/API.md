@@ -10523,8 +10523,34 @@ figure is then today's). With it, the result also carries:
 | `sellerReceivesCents` | `totalCents - commissionCents`, the same whichever way the shopper pays |
 | `paymentMethod` | `card` or `bank` |
 
-No caller passes a way of paying yet, and nothing is stored: the columns (`payment_method`, `card_charge_cents`, `bank_discount_cents`
-beside `total_cents`, the way `tax_cents` will sit) and the checkout that uses them are the next slices of #5139 and #5140.
+**Where it is stored (migration 0273).** `purchases`, and `basket_order_lines` and `basket_orders` for a cart, carry `payment_method`
+(`card` or `bank`, default `card`), `card_charge_cents` and `bank_discount_cents` (default 0), beside `total_cents` the way `tax_cents`
+will sit. `total_cents` stays the price the shares are taken on, so the seller receives `total_cents - commission_cents` as before; the
+shopper was charged `total_cents + card_charge_cents`; the price in the world was `total_cents + card_charge_cents +
+bank_discount_cents`. A purchase object carries `paymentMethod`, `cardChargeCents`, `bankDiscountCents` and `chargedCents`.
+
+**The card side of a one-product checkout.** With the switch on, `createPurchaseCheckout` prices a card payment
+(`paymentChoiceFor(env, 'card')`): the PaymentIntent's `amount` is the price in the world, `application_fee_amount` is
+`applicationFeeCents` (the commission plus the card charge), and the metadata locks in `paymentMethod`, `cardChargeCents` and
+`bankDiscountCents`, which finalize reads back and both purchase writers store. With the switch off none of the three is sent and the
+request to Stripe is what it always was; a payment started before the switch went on finishes as it was quoted
+(`worker/payment-choice-checkout.test.js`).
+
+**The card side of a cart.** `POST /api/basket/checkout` with the switch on works the card companies' charge out once on the cart's card
+total (the sum of the prices shown) and splits it over the lines (`splitCardCharge`, ties by `instance_id`); each line's shares are taken
+on its price net of its part. `basket_orders.total_cents` is what the order's one payment charges (the lines' `total_cents`, their tax
+and their card charge: the sum of the prices shown, plus tax), which is the PaymentIntent's `amount`, the `totalCents` the response gives
+the payment sheet and what finalize checks the payment against; the order's `card_charge_cents` records the part of it that is the card
+charge. A line's own `total_cents` stays the price its shares are taken on. Each seller's Transfer is
+`total_cents - commission_cents` of their lines, as before, so the platform is left with the commissions and the card charge. A retry is
+handed its pending payment only if the lines carry the same card charge. A line refunded whole because its seller was stopped returns
+`total_cents + card_charge_cents`: everything the buyer paid for it. The receipt email shows what was paid for each line and their sum
+(`worker/payment-choice-cart.test.js`).
+
+Not built yet, and the switch must not go on before they are: a refund of a one-product card payment (the proportional
+`reverse_transfer` and the 99% rule read against a charge that now includes the card charge; a cart line's refund reverses the seller's
+part explicitly and already fits), the buyer's and seller's order views (they show `total_cents`, which for a card payment is less than
+the price paid: use `chargedCents`), paying by bank (#5140), and the settling rules (#5141).
 
 
 ### Pay out to the company bank (#5098)

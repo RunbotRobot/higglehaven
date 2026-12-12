@@ -42,7 +42,7 @@ import { readJson, stringValue, labelValue, assertReferencesExist, queryLimit } 
 import { currentUser, builderIdForUser, assertOwner, requireSessionBuilder, requireAdmin, requireAdminUnlessLocalWorker } from './auth.js';
 import { bytesToHex } from './crypto.js';
 import { productSizeProblem } from '../../shared/model-limits.js';
-import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem, shippingUsRegionCostsProblem } from '../../shared/shipping-zones.js';
+import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem, shippingUsRegionCostsProblem, shippingZonesOf, SHIPPING_ZONES } from '../../shared/shipping-zones.js';
 import { fireNotifications } from './notifications.js';
 import {
   templateFromRow, sellerExists, requireSessionSeller, assertReferenceExists,
@@ -140,6 +140,20 @@ function assertValidShippingZoneCosts(metadata) {
   if (metadata.shippingZoneCosts === undefined) return;
   const problem = shippingZoneCostsProblem(metadata.shippingZoneCosts, metadata);
   if (problem) throw new HttpError(problem, 400);
+}
+
+// #5282: while shipping costs are on, a seller adding a physical product says what shipping costs to every place it ships: an amount
+// for each zone, an explicit 0 included, never a missing one read as 0 ("A required field never shows a placeholder that reads as a
+// value"). Digital goods, avatars, animations and system products (no seller) have no shipping to state.
+function assertShippingAmountStated(template, env) {
+  if (env?.SHIPPING_COSTS_ENABLED !== 'true') return;
+  const metadata = template.metadata || {};
+  if (!template.sellerId || metadata.digitalGoodDisclaimer || template.category === 'avatar' || template.category === 'animation') return;
+  const costs = metadata.shippingZoneCosts || {};
+  const missing = shippingZonesOf(metadata).filter((zone) => !Number.isInteger(costs[zone]));
+  if (missing.length === 0) return;
+  const names = missing.map((zone) => SHIPPING_ZONES.find((z) => z.id === zone)?.label ?? zone);
+  throw new HttpError(`Say what shipping costs to ${names.join(', ')} (enter 0 for free shipping).`, 400);
 }
 
 // #4603: the optional lower amount for each item after the first, per zone; see shared/shipping-zones.js.
@@ -1776,6 +1790,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // just below for why this is hashed rather than used verbatim.
     const idempotencyKey = await catalogTemplateIdempotencyKey(input.sellerId, input.modelUrl, input.idempotencyKey);
     const template = validateTemplate(input, idempotencyKey || crypto.randomUUID());
+    assertShippingAmountStated(template, env);
     // #1758: unlike purchases/sign-posts (pinned to a fixed instance), the
     // real upload wizard reads name/price fresh off still-editable inputs
     // on every submit and never clears this key on failure -- a seller
