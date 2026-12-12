@@ -72,7 +72,7 @@ const ring = await page.evaluate(() => {
   const centres = boxes.map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 }));
   const bud = r(document.getElementById('account-menu-toggle'));
   const hub = { x: bud.left + bud.width / 2, y: bud.top + bud.height / 2 };
-  const angles = [-36, 36, 108]; // #5253: five petals seventy-two degrees apart all the way round (Settings 180 and Help 252 follow), the head slid down and right while it is open
+  const angles = [-60, 0, 60]; // #5300: six petals sixty degrees apart all the way round (Settings 120, Help 180 and Assistant 240 follow), the head slid down and right while it is open
   const column = [...document.querySelectorAll('#account-menu-panel button')].filter((b) => b.offsetParent !== null).map((b) => r(b));
   const word = document.querySelector('#account-menu-toggle .bud-word');
   return {
