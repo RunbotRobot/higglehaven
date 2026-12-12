@@ -1,15 +1,16 @@
 // #5320: the owner's controls for the emails the site sends them when a real person arrives (worker/lib/operator-alerts.js).
 // A full admin turns each kind off or on, and leaves one account out of them (their own test accounts); a look-only admin
-// reads nothing here, and every change is written to the admin log in the same batch as the change.
+// can read the switches and change nothing, and every change is written to the admin log in the same batch as the change.
 import { HttpError, json } from './http.js';
 import { readJson } from './validation.js';
-import { requireAdmin } from './auth.js';
+import { requireAdmin, requireAdminOrViewer } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { OPERATOR_ALERT_KINDS } from './operator-alerts.js';
 
-// GET /api/auth/admin-operator-alerts: { switches: { new_account, arrival } } (true = on; no row means on).
+// GET /api/auth/admin-operator-alerts: { switches: { new_account, arrival } } (true = on; no row means on). A look-only admin may read
+// it (the dashboard draws the two switches and locks them); the POST below needs a full admin.
 export async function handleAdminOperatorAlerts(request, db) {
-  await requireAdmin(request, db);
+  await requireAdminOrViewer(request, db);
   const { results } = await db.prepare('SELECT kind, enabled FROM operator_alert_switches').all();
   const switches = Object.fromEntries(OPERATOR_ALERT_KINDS.map((kind) => [kind, true]));
   for (const row of results) if (row.kind in switches) switches[row.kind] = row.enabled === 1;

@@ -36,6 +36,11 @@ describe('the switches for the arrival emails (#5320)', () => {
     const person = await signupBuilder('operator-alert-settings-person');
     expect((await post(person, { kind: 'arrival', enabled: false })).response.status).toBe(403);
     expect((await api('/auth/admin-operator-alerts', person.session())).response.status).toBe(403);
+    // a look-only admin may read the switches (the page draws them locked) and cannot change them
+    const fleet = await signupBuilder('operator-alert-settings-viewer');
+    await env.DB.prepare('UPDATE users SET is_fleet = 1, is_admin_viewer = 1 WHERE email = ?').bind(fleet.email).run();
+    expect((await api('/auth/admin-operator-alerts', fleet.session())).response.status).toBe(200);
+    expect((await post(fleet, { kind: 'arrival', enabled: false })).response.status).toBe(403);
     expect((await api('/auth/admin-operator-alerts')).response.status).toBe(401);
   });
 });

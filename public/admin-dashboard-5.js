@@ -431,8 +431,7 @@
   };
 })();
 
-// #5320: the two switches for the emails sent when a real person arrives. The server answers a full admin only; for a look-only
-// admin the read is refused and the box stays hidden.
+// #5320: the two switches for the emails sent when a real person arrives. A look-only admin reads them locked; a person is refused and the box stays hidden.
 (function () {
   const box = document.getElementById('operatorAlertsBox');
   if (!box) return;
@@ -443,6 +442,8 @@
     if (!result) return;
     for (const [kind, input] of Object.entries(inputs)) input.checked = result.switches[kind] !== false;
     box.hidden = false;
+    // A look-only admin reads the switches and changes nothing (the server refuses the write as well).
+    if (window.__adminRole) window.__adminRole.then((role) => { if (role === 'viewer') for (const input of Object.values(inputs)) input.disabled = true; });
   }).catch(() => {});
   for (const [kind, input] of Object.entries(inputs)) {
     input.addEventListener('change', async () => {
