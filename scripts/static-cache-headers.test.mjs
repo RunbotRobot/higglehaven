@@ -34,7 +34,7 @@ describe('public/_headers', () => {
   });
 
   it('gives every path at most one rule, so Cache-Control is never merged', () => {
-    const samples = ['/assets/index-abc.js', '/assets/three-abc.js', '/wordmark.png', '/bird-standing.png', '/bird-flying.png', '/favicon.svg', '/models/crate.glb', '/', '/viewport-refresh.js'];
+    const samples = ['/og-image.jpg', '/assets/index-abc.js', '/assets/three-abc.js', '/wordmark.png', '/bird-standing.png', '/bird-flying.png', '/favicon.svg', '/models/crate.glb', '/', '/viewport-refresh.js'];
     for (const path of samples) expect(rules.filter((r) => matches(r, path)).length).toBeLessThanOrEqual(1);
   });
 
