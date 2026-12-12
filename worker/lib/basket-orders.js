@@ -13,7 +13,9 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
   const basketOrderId = newBasketOrderId();
   // #4812: the order's total is what is charged, goods plus each line's shipping (0 while the switch is off).
-  const totalCents = lines.reduce((sum, l) => sum + l.totalCents, 0);
+  // #5114: plus each line's sales tax (0 while that switch is off), so the one PaymentIntent and the order agree; every seller's Transfer
+  // reads the line's total_cents less its commission, never the tax, which stays on the platform's balance for remittance.
+  const totalCents = lines.reduce((sum, l) => sum + l.totalCents + (Number.isInteger(l.taxCents) && l.taxCents > 0 ? l.taxCents : 0), 0);
   const db = env.DB;
   const statements = [
     db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents) VALUES (?, ?, ?, ?)`)
@@ -52,11 +54,11 @@ export async function findPendingBasketOrderForLines(env, { userId, lines }) {
   `).bind(userId, `-${BASKET_RETRY_WINDOW_MINUTES} minutes`).all();
   for (const candidate of candidates) {
     const { results: stored } = await env.DB.prepare(
-      'SELECT instance_id, quantity, total_cents, shipping_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
+      'SELECT instance_id, quantity, total_cents, shipping_cents, tax_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
     ).bind(candidate.basket_order_id).all();
     const same = stored.length === lines.length
       && stored.every((row, i) => row.instance_id === lines[i].instanceId && row.quantity === lines[i].quantity && row.total_cents === lines[i].totalCents
-        && row.shipping_cents === (lines[i].shippingCents || 0));
+        && row.shipping_cents === (lines[i].shippingCents || 0) && row.tax_cents === (lines[i].taxCents || 0)); // #5114: a changed rate is a different order
     if (same) return { basketOrderId: candidate.basket_order_id, totalCents: candidate.total_cents, paymentIntentId: candidate.payment_intent_id };
   }
   return null;
