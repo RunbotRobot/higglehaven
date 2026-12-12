@@ -60,6 +60,21 @@
   }
   window.addEventListener('resize', fixHeads);
 
+  // #5322: how any table sorts a column, in one place (the Users table and the Products table both read it): a value that is
+  // missing sorts last whichever way the column goes, numbers and money by size, dates as the text they are, yes/no with yes
+  // after no, and everything else as words, case-insensitively with digits read as numbers ("2" before "10"). `kind` is the
+  // column's kind (text, choice, bool, number, money, date).
+  window.adminCompareValues = function adminCompareValues(kind, a, b) {
+    var isNil = function (v) { return v === null || v === undefined || v === ''; };
+    if (isNil(a) && isNil(b)) return 0;
+    if (isNil(a)) return 1;
+    if (isNil(b)) return -1;
+    if (kind === 'number' || kind === 'money') return a - b;
+    if (kind === 'bool') return (a ? 1 : 0) - (b ? 1 : 0);
+    if (kind === 'date') return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+    return String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
+  };
+
   // After a table is redrawn, put the mark back on the same row if it is still there.
   var pending = false;
   function reapply() {

@@ -33,6 +33,21 @@
     return 'Seller has no account (' + p.sellerLabel + ')';
   }
 
+  // #5322: the columns, each with the kind the shared compare (admin-tables.js) sorts it by. A tap on a heading sorts by it, a
+  // second tap reverses; text starts A to Z, numbers and dates start largest and newest first, like the Users table.
+  const stateText = (p) => [p.delistedAt ? 'Delisted' : 'Listed', p.hiddenForFlag ? 'hidden for a flag' : '', p.isTestModel ? 'testing model' : ''].filter(Boolean).join(', ');
+  const COLUMNS = [
+    { key: 'name', label: 'Product', kind: 'text', get: (p) => p.name },
+    { key: 'seller', label: 'Seller', kind: 'text', get: sellerText },
+    { key: 'priceCents', label: 'Price', kind: 'money', get: (p) => p.priceCents },
+    { key: 'createdAt', label: 'Added', kind: 'date', get: (p) => p.createdAt },
+    { key: 'copiesPlaced', label: 'Placed copies', kind: 'number', get: (p) => p.copiesPlaced },
+    { key: 'landletsPlacedOn', label: 'Lándlets', kind: 'number', get: (p) => p.landletsPlacedOn },
+    { key: 'orders', label: 'Orders', kind: 'number', get: (p) => p.orders },
+    { key: 'state', label: 'State', kind: 'text', get: stateText },
+  ];
+  let sort = { key: 'createdAt', dir: 'desc' };
+
   let products = [];
   let meta = { totalCount: 0 };
   function draw() {
@@ -42,12 +57,16 @@
       ? shown.length + ' shown · ' + products.length + ' loaded' + (meta.totalCount > products.length ? ' of ' + meta.totalCount + ' (the rest are not shown: this table needs paging)' : '')
       : 'No products.';
     if (!shown.length) { tableWrap.innerHTML = ''; return; }
-    tableWrap.innerHTML = '<table><thead><tr><th><span class="visually-hidden">Choose</span></th><th>Product</th><th>Seller</th><th>Price</th><th>Added</th><th>Placed copies</th>'
-      + '<th>Lándlets</th><th>Orders</th><th>State</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>'
-      + shown.map((p) => '<tr data-template-id="' + escapeHtml(p.templateId) + '"><td>' + (p.delistedAt ? '' : '<input type="checkbox" class="products-pick" aria-label="Choose ' + escapeHtml(p.name) + '"' + (selected.has(p.templateId) ? ' checked' : '') + ' />') + '</td><td>' + escapeHtml(p.name) + '</td><td>' + escapeHtml(sellerText(p))
+    const col = COLUMNS.find((c) => c.key === sort.key) || COLUMNS[0];
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    // A stable order: equal values keep the order the server sent (newest first).
+    const ordered = shown.map((p, i) => ({ p, i })).sort((a, b) => dir * window.adminCompareValues(col.kind, col.get(a.p), col.get(b.p)) || a.i - b.i).map((x) => x.p);
+    const head = COLUMNS.map((c) => '<th scope="col"' + (c.key === sort.key ? ' aria-sort="' + (sort.dir === 'asc' ? 'ascending' : 'descending') + '"' : '') + '>'
+      + '<button type="button" class="admin-sort" data-sort="' + c.key + '">' + escapeHtml(c.label) + (c.key === sort.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : '') + '</button></th>').join('');
+    tableWrap.innerHTML = '<table><thead><tr><th><span class="visually-hidden">Choose</span></th>' + head + '<th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>'
+      + ordered.map((p) => '<tr data-template-id="' + escapeHtml(p.templateId) + '"><td>' + (p.delistedAt ? '' : '<input type="checkbox" class="products-pick" aria-label="Choose ' + escapeHtml(p.name) + '"' + (selected.has(p.templateId) ? ' checked' : '') + ' />') + '</td><td>' + escapeHtml(p.name) + '</td><td>' + escapeHtml(sellerText(p))
         + '</td><td>' + escapeHtml(dollars(p.priceCents)) + '</td><td>' + escapeHtml(when(p.createdAt)) + '</td><td>' + p.copiesPlaced
-        + '</td><td>' + p.landletsPlacedOn + '</td><td>' + p.orders + '</td><td>'
-        + escapeHtml([p.delistedAt ? 'Delisted' : 'Listed', p.hiddenForFlag ? 'hidden for a flag' : '', p.isTestModel ? 'testing model' : ''].filter(Boolean).join(', '))
+        + '</td><td>' + p.landletsPlacedOn + '</td><td>' + p.orders + '</td><td>' + escapeHtml(stateText(p))
         + '</td><td>' + (p.delistedAt ? '' : '<button class="secondary products-give" type="button">Give to a seller</button>') + '</td></tr>').join('')
       + '</tbody></table>';
     syncRemoveButton();
@@ -161,6 +180,16 @@
       : 'Gave "' + body.name + '" to ' + body.sellerUsername + '.';
     await load();
   }
+  tableWrap.addEventListener('click', (event) => {
+    const sortButton = event.target.closest && event.target.closest('.admin-sort');
+    if (!sortButton) return;
+    const key = sortButton.dataset.sort;
+    const col = COLUMNS.find((c) => c.key === key);
+    sort = sort.key === key
+      ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: col.kind === 'text' ? 'asc' : 'desc' };
+    draw();
+  });
   tableWrap.addEventListener('click', (event) => {
     const button = event.target.closest && event.target.closest('.products-give');
     if (!button) return;

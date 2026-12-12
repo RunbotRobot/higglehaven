@@ -33,6 +33,28 @@ console.log('a filter that matches nothing shows no rows (should be 0):', await 
 await page.fill('#productsFilterInput', '');
 console.log('clearing it brings every row back (should be true):', (await rowCount()) === total);
 
+// #5322: sorting by any column (a tap sorts, a second tap reverses, the sorted heading is marked) and a header that stays in view
+// (the table scrolls inside a box of bounded height and its heading cells are sticky, as on the Users table).
+const names = () => page.$$eval('#productsTableWrap tbody tr td:nth-child(2)', (tds) => tds.map((t) => t.textContent.trim()));
+await page.click('#productsTableWrap .admin-sort[data-sort="name"]');
+const asc = await names();
+const ascMarked = await page.$eval('#productsTableWrap th[aria-sort]', (th) => th.getAttribute('aria-sort'));
+await page.click('#productsTableWrap .admin-sort[data-sort="name"]');
+const desc = await names();
+const descMarked = await page.$eval('#productsTableWrap th[aria-sort]', (th) => th.getAttribute('aria-sort'));
+const collate = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+console.log('a tap sorts by Product A to Z and marks it (should be true):', ascMarked === 'ascending' && asc.join('|') === [...asc].sort(collate).join('|'));
+console.log('a second tap reverses it (should be true):', descMarked === 'descending' && desc.join('|') === [...asc].reverse().join('|'));
+await page.click('#productsTableWrap .admin-sort[data-sort="orders"]');
+const byOrders = await page.$$eval('#productsTableWrap tbody tr td:nth-child(8)', (tds) => tds.map((t) => Number(t.textContent)));
+console.log('a number column starts with the largest (should be true):', byOrders.join() === [...byOrders].sort((a, b) => b - a).join());
+const sticky = await page.evaluate(() => {
+  const wrap = document.getElementById('productsTableWrap');
+  const th = wrap.querySelector('thead th');
+  return { box: getComputedStyle(wrap).overflowY === 'auto' && getComputedStyle(wrap).maxHeight !== 'none', head: getComputedStyle(th).position === 'sticky' };
+});
+console.log('the table scrolls in a bounded box with a sticky heading (should be true):', sticky.box && sticky.head);
+
 // Remove: tick a product made for this test, see the confirmation name it and what goes with it, cancel (nothing changes), then confirm.
 const tag = `e2erm${Date.now().toString(36)}`;
 const made = await fetch(`${BASE_URL}/api/auth/admin-products`, { headers: { cookie: adminCookie } });
@@ -91,5 +113,5 @@ await page.waitForFunction(() => /Gave|Not given/.test(document.getElementById('
 const givenRow = (await (await fetch(`${BASE_URL}/api/auth/admin-products`, { headers: { cookie: adminCookie } })).json()).products.find((p) => p.templateId === `gv-${tag}`);
 console.log('the table now shows that seller (should be true):', givenRow && givenRow.sellerLabel === sellerName);
 
-const pass = anon.status === 401 && total > 0 && created.status === 201 && stillThere === before + 1 && after === before && sellerMe.ok && givenRow && givenRow.sellerLabel === sellerName;
+const pass = anon.status === 401 && total > 0 && ascMarked === 'ascending' && asc.join('|') === [...asc].sort(collate).join('|') && descMarked === 'descending' && desc.join('|') === [...asc].reverse().join('|') && byOrders.join() === [...byOrders].sort((a, b) => b - a).join() && sticky.box && sticky.head && created.status === 201 && stillThere === before + 1 && after === before && sellerMe.ok && givenRow && givenRow.sellerLabel === sellerName;
 await finish(browser, { pass, label: 'Admin Products panel (#5287): rows load with a seller column, the filter narrows and clears', errors });

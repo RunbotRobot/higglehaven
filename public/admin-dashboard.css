@@ -154,7 +154,8 @@
   /* #4495: a table drawn into one of these wrappers scrolls inside it instead of widening the whole page (on a phone the
      R2 model list made the page 980 px wide and the admin roster 472 px, so everything beside the table slid off screen). */
   [id$="TableWrap"], #ncmecReportsWrap, #videoJobsWrap, #ringDetailWrap, #outsideItemsWrap, #userDetailWrap { overflow-x: auto; max-width: 100%; }
-  .users-scroll { overflow: auto; max-height: calc(100vh - 150px); margin-bottom: 16px; border-radius: 12px; }
+  /* #5322: the box a table scrolls in, so its header can stay in view (the Users table and the Products table). */
+  .users-scroll, .admin-scroll { overflow: auto; max-height: calc(100vh - 150px); margin-bottom: 16px; border-radius: 12px; }
   /* #4073: fixed layout, each column a set width from its kind (the script sets the table's and each <col>'s
      width, and the owner drags a heading's right edge to change it). A value that does not fit is cut with an
      ellipsis and shown in full in the cell's title; it stays selectable. */
@@ -177,8 +178,8 @@
   .users-bulk button { min-height: 32px; padding: 4px 10px; font-size: 12px; }
   .users-bulk-all { margin: 0 0 10px; }
   .users-num { text-align: right; font-variant-numeric: tabular-nums; }
-  .users-sort { all: unset; cursor: pointer; font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; padding: 6px 2px; }
-  .users-sort:focus-visible, .users-open:focus-visible { outline: 2px solid #3f6e1c; outline-offset: 2px; }
+  .users-sort, .admin-sort { all: unset; cursor: pointer; font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; padding: 6px 2px; }
+  .users-sort:focus-visible, .admin-sort:focus-visible, .users-open:focus-visible { outline: 2px solid #3f6e1c; outline-offset: 2px; }
   .users-filter-row th { background: #f7f9f2; padding: 4px 6px; text-transform: none; letter-spacing: 0; }
   .users-filter-row input, .users-filter-row select { width: 100%; min-width: 0; font-size: 13px; padding: 5px 6px; box-sizing: border-box; }
   .users-range { display: flex; gap: 4px; }
