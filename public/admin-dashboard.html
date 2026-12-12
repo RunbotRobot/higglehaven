@@ -331,6 +331,13 @@
     <h2>Users</h2>
     <p class="sub">Every account, with the fields you choose. Tap a heading to sort (again to reverse); filter any column from the filter row; search across everything with the box. The choice of columns, sort and filters is remembered in this browser. A row's name opens that account's detail and actions below. Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/4060" target="_blank" rel="noopener">#4060</a>.</p>
     <p class="err" id="userSearchErr" hidden></p>
+    <!-- #5320: the emails sent to the admins when a real person arrives. Shown only to a full admin (the page asks the server). -->
+    <fieldset class="operator-alerts" id="operatorAlertsBox" hidden>
+      <legend>Emails to you when someone arrives</legend>
+      <label><input type="checkbox" id="operatorAlertsNewAccount" /> A new account, and when it passes the age step</label>
+      <label><input type="checkbox" id="operatorAlertsArrival" /> A sign-in, at most one per person per 30 minutes</label>
+      <p class="sub" id="operatorAlertsNote" role="status" aria-live="polite">Fleet accounts, admins and accounts you leave out (open an account below) never send one.</p>
+    </fieldset>
     <div class="toolbar users-toolbar">
       <input id="usersSearchInput" type="search" placeholder="Search every field" aria-label="Search every field of every user" />
       <button class="secondary" id="usersColumnsBtn" aria-expanded="false" aria-controls="usersColumnChooser">Columns</button>
