@@ -340,8 +340,9 @@ function ignoreDiditStatus(status, sessionId) {
 // place, so a decline never reaches it.
 async function applyDiditDecision(db, sessionId, userId, approved, diditStatus = null, env = null) {
   // #5320: the operator is told once when an account passes the age step by ID (it had passed neither step before this decision).
+  // The read must never get in the decision's way: if it fails, nothing is mailed and the decision is applied as always.
   const tierBefore = approved && env
-    ? (await db.prepare('SELECT trust_tier FROM users WHERE user_id = ?').bind(userId).first())?.trust_tier
+    ? (await db.prepare('SELECT trust_tier FROM users WHERE user_id = ?').bind(userId).first().catch(() => null))?.trust_tier
     : null;
   const statements = [
     db.prepare(`

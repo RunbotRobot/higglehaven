@@ -15,7 +15,7 @@ import { renderEmail } from './email-layout.js';
 export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival'];
 export const ARRIVAL_QUIET_MS = 30 * 60 * 1000;
 // Mail providers' free plans allow about 100 emails a day, shared with the verification emails real people wait for. Past this many in any
-// rolling 24 hours the alerts stop (and the day's digest, when it is built, carries the rest); a person's own mail is never counted here.
+// rolling 24 hours (counted per alert, so with two admin recipients that is up to twice as many emails: halve it then) the alerts stop (and the day's digest, when it is built, carries the rest); a person's own mail is never counted here.
 export const OPERATOR_ALERTS_PER_DAY = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_SENDS_MS = 7 * DAY_MS;
