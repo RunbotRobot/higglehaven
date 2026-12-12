@@ -24,6 +24,7 @@ import { readJson, stringValue } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireCurrentUser, userBlockExistsBetween, builderIdForUser, notBlockedEitherWayByUserSql } from './auth.js';
 import { fireNotification } from './notifications.js';
+import { hasPassedAdultGate } from './adult-gate.js';
 import { isAssistantUsername } from './fleet-agents.js';
 
 import { SHOPPER_MESSAGE_MAX_CHARS } from '../../shared/assistant-limits.js';
@@ -134,9 +135,13 @@ async function requireAssistant(request, db) {
   return user;
 }
 
+// #5292 (owner, 2026-12-11): talking to an assistant needs only what getting into the world needs: the adult step, by card or by
+// ID. The government-ID tier is for features between users (direct messages, voice between friends), not for help. The door
+// (worker/lib/adult-gate.js) already refuses a session that has not passed it; this is the same rule, from the same helper, for
+// a caller that reaches the handler some other way.
 function assertAdultVerified(user) {
-  if (user.trust_tier !== 'id_verified') {
-    throw new HttpError('ID verification is required to talk with an assistant.', 403, { idVerificationRequired: true });
+  if (!hasPassedAdultGate(user)) {
+    throw new HttpError('Age attestation and credit-card (or government-ID) verification are required to continue.', 403, { verificationRequired: true });
   }
 }
 

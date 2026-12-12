@@ -163,12 +163,26 @@ describe('asking an assistant', () => {
     expect((await api('/assistant-inbox/next')).response.status).toBe(401);
   });
 
-  it('needs an ID-verified shopper, and not a fleet account', async () => {
+  it('needs only the adult step (card or ID), and not a fleet account (#5292)', async () => {
     await goOnShift();
+    // Not through the door: refused with the door's own shape, and no leftover ID-only flag.
     const unverified = await signupBuilder('ac-unverified');
+    await env.DB.prepare("UPDATE users SET trust_tier = 'none', age_attested_at = NULL WHERE email = ?").bind(unverified.email).run();
     const refused = await start(unverified);
     expect(refused.response.status).toBe(403);
-    expect(refused.body.idVerificationRequired).toBe(true);
+    expect(refused.body.verificationRequired).toBe(true);
+    expect(refused.body.idVerificationRequired).toBeUndefined();
+    // Attested but no card or ID yet: still outside.
+    await env.DB.prepare("UPDATE users SET trust_tier = 'none', age_attested_at = '2026-01-01T00:00:00.000Z' WHERE email = ?").bind(unverified.email).run();
+    expect((await start(unverified)).response.status).toBe(403);
+    // A card-verified adult may talk to an assistant, leave a question and read answers.
+    await env.DB.prepare("UPDATE users SET trust_tier = 'credit_card', age_attested_at = '2026-01-01T00:00:00.000Z' WHERE email = ?").bind(unverified.email).run();
+    await endEverything();
+    const allowed = await start(unverified);
+    expect(allowed.response.status).toBe(201);
+    expect((await api('/assistant-chat/current', unverified.session())).response.status).toBe(200);
+    expect((await post(unverified.session, '/assistant-chat/send', { text: 'And the library?' })).response.status).toBe(201);
+    await endEverything();
     const coding = await fleetLogin('higglehaven4');
     await env.DB.prepare("UPDATE users SET trust_tier = 'id_verified' WHERE user_id = ?").bind(coding.userId).run();
     expect((await start(coding)).response.status).toBe(403);
@@ -495,6 +509,7 @@ describe('leaving a question', () => {
     await start(talking);
     expect((await leave(talking)).response.status).toBe(409);
     const unverified = await signupBuilder('aq-unverified');
+    await env.DB.prepare("UPDATE users SET trust_tier = 'none' WHERE email = ?").bind(unverified.email).run(); // #5292: signup leaves a test account on the card tier, which may now ask
     expect((await leave(unverified)).response.status).toBe(403);
     expect((await post(assistant.session, '/assistant-chat/question', { text: 'hi' })).response.status).toBe(403);
     expect((await leave(await adult('aq-long'), 'x'.repeat(281))).response.status).toBe(400);

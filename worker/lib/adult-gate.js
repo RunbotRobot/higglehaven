@@ -57,6 +57,13 @@ export function adultGateRefusal({ ageAttested, trustTier }) {
   }, 403);
 }
 
+// #5292: "has passed the door", in one place. An account has when it attested to being an adult and cleared the card-or-ID step
+// (trust_tier above 'none'). The gate below and any route that needs only that (talking to an assistant) read this, so the rule is
+// not copied. Features between users (direct messages, voice between friends) ask for the government-ID tier instead, not this.
+export function hasPassedAdultGate(user) {
+  return Boolean(user) && user.age_attested_at !== null && user.age_attested_at !== undefined && user.trust_tier !== 'none';
+}
+
 // Null to let the request go on; a Response to refuse it. `route` is the /api path split into segments.
 export async function adultGate(request, db, route, env = null) {
   if (ALLOWED_ROUTE_PREFIXES.has(route[0])) return null;
@@ -77,6 +84,6 @@ export async function adultGate(request, db, route, env = null) {
     return json({ error: 'Could not check your account right now. Try again in a moment.', code: 'adult_gate_unavailable' }, 503);
   }
   if (!row) return signedOut(); // an expired or unknown cookie is a signed-out request
-  if (row.age_attested_at !== null && row.trust_tier !== 'none') return null;
+  if (hasPassedAdultGate(row)) return null;
   return adultGateRefusal({ ageAttested: row.age_attested_at !== null, trustTier: row.trust_tier });
 }

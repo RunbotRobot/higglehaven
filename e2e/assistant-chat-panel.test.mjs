@@ -68,7 +68,8 @@ const usernameOf = async (page) => (await fetchJson(page, '/api/auth/me')).body.
 const usernameA = await usernameOf(pageA);
 const usernameB = await usernameOf(pageB);
 const quote = (value) => value.replace(/'/g, "''");
-sql(`UPDATE users SET trust_tier = 'id_verified' WHERE username = '${quote(usernameA)}'`);
+// #5292: a card-verified person (not the government-ID tier) can talk to an assistant.
+sql(`UPDATE users SET trust_tier = 'credit_card' WHERE username = '${quote(usernameA)}'`);
 sql(`UPDATE users SET is_fleet = 1, username = '${ASSISTANT_NAME}' WHERE username = '${quote(usernameB)}'`);
 
 // B's session now acts as the assistant's: on shift.
