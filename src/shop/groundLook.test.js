@@ -4,13 +4,13 @@ import { shopGroundUsesBiomeTexture } from './groundLook.js';
 // #3262: Shop mode shows the same biome ground on a claimed lándlet that Build
 // mode does; only land nobody has built on keeps a flat status colour.
 describe('shopGroundUsesBiomeTexture (#3262)', () => {
-  it('textures unclaimed and claimed land', () => {
+  it('textures unclaimed, claimed and still-generating land', () => {
     expect(shopGroundUsesBiomeTexture('greenbelt')).toBe(true);
     expect(shopGroundUsesBiomeTexture('claimed')).toBe(true);
+    expect(shopGroundUsesBiomeTexture('generating')).toBe(true); // #5262
   });
 
-  it('keeps a status fill for plots being generated and for water', () => {
-    expect(shopGroundUsesBiomeTexture('generating')).toBe(false);
+  it('keeps a status fill for water', () => {
     expect(shopGroundUsesBiomeTexture('water')).toBe(false);
   });
 
