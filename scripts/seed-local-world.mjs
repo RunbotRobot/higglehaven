@@ -30,6 +30,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SEED_PASSWORD, parseSeedArgs } from './seed-local-world-lib.mjs';
+import { shippingZonesOf } from '../shared/shipping-zones.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADMIN_SECRET = process.env.SEED_ADMIN_BOOTSTRAP_SECRET || 'local-dev-admin-secret';
@@ -149,7 +150,7 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     const fromFixtures = file.startsWith('fixtures/');
     const modelPath = fromFixtures ? path.join(repoRoot, 'e2e', file) : path.join(repoRoot, 'public', 'models', file);
     form.set('file', new Blob([await readFile(modelPath)], { type: 'model/gltf-binary' }), path.basename(file));
-    const url = (await must('POST', '/models', null, form)).data.modelUrl;
+    const url = (await must('POST', '/models', looker.cookie, form)).data.modelUrl; // #5281: signed in, like every other call here: since the sign-in gate (#5150) a cookieless upload is refused 401, which stopped the seed before any product
     modelUrls.set(file, url);
     return url;
   }
@@ -176,6 +177,14 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
     for (const role of ['idle', 'walk', 'fly']) if (clipNames.includes(role)) clipRoles[role] = role;
     return { skeletonSignature: createHash('sha256').update(canonical).digest('hex'), clipRoles };
   }
+  // #5282: a physical product states what shipping costs to every zone it ships to (an explicit 0 included), so the seeded ones say 0.
+  // The e2e runner turns shipping costs off, which is why only a plain `wrangler dev` showed the seed refused here (#5281).
+  function withShippingStated(spec) {
+    const metadata = spec.metadata ?? {};
+    const physical = !['avatar', 'animation'].includes(spec.category) && !metadata.digitalGoodDisclaimer;
+    if (!physical || metadata.shippingZoneCosts) return metadata;
+    return { ...metadata, shippingZoneCosts: Object.fromEntries(shippingZonesOf(metadata).map((zone) => [zone, 0])) };
+  }
   async function ensureProducts(person, specs) {
     const sellerId = (await must('GET', '/sellers/me', person.cookie)).data.seller.sellerId;
     const have = (await must('GET', `/catalog?sellerId=${sellerId}&limit=100`, person.cookie)).data.templates ?? [];
@@ -186,7 +195,7 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
         template = (await must('POST', '/catalog', person.cookie, {
           name: spec.name, category: spec.category, subcategory: spec.subcategory, color: spec.color,
           dimensions: spec.dimensions, priceCents: spec.priceCents, sellerId, modelUrl: await modelUrl(spec.model),
-          metadata: spec.metadata ?? {}, ...(spec.stockQuantity !== undefined ? { stockQuantity: spec.stockQuantity } : {}),
+          metadata: withShippingStated(spec), ...(spec.stockQuantity !== undefined ? { stockQuantity: spec.stockQuantity } : {}),
           ...(spec.model.startsWith('fixtures/') ? await (async () => {
             const meta = await riggedMeta(spec.model);
             return { skeletonSignature: meta.skeletonSignature, ...(spec.category === 'avatar' ? { clipRoles: meta.clipRoles } : {}) };
