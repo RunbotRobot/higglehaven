@@ -154,3 +154,26 @@ describe('the cart and sales tax (#5114)', () => {
     } finally { m.restore(); }
   });
 });
+
+describe('refunding a taxed cart line (#5115)', () => {
+  it('returns 99% of the line\'s price plus all of its tax from the shared charge, and takes only the seller\'s price share back out of their Transfer', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    env.SALES_TAX_ENABLED = 'true';
+    const { buyer, sellers } = await world('refund');
+    const m = mockWorld();
+    try {
+      const started = await checkout(buyer, { shippingAddress: WA_ADDRESS });
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      const pi = { id: started.body.paymentIntentId, status: 'succeeded', amount: 3870, latest_charge: 'ch_stb', metadata: { basketOrderId: started.body.basketOrderId, shippingAddress: JSON.stringify(WA_ADDRESS) } };
+      expect((await finalizeSucceededPaymentIntent(env, pi)).status).toBe(200);
+      const line = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? AND basket_line_no = 1').bind(started.body.basketOrderId).first();
+      expect(line.tax_cents).toBe(106);
+      const refunded = await api(`/purchases/${line.purchase_id}/refund`, sellers[0].session({ method: 'POST' }));
+      expect(refunded.response.status, JSON.stringify(refunded.body)).toBe(200);
+      const refund = m.state.calls.find((c) => c.path === 'refunds');
+      expect(refund.body.get('amount')).toBe(String(990 + 106));
+      const reversal = m.state.calls.find((c) => c.path.endsWith('/reversals'));
+      expect(reversal.body.get('amount')).toBe(String(1000 - 20)); // the price less the commission; none of the tax was ever in the Transfer
+    } finally { m.restore(); }
+  });
+});

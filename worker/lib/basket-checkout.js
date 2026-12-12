@@ -324,13 +324,13 @@ async function refundLineWhole(env, row) {
   try {
     await stripeRequest(env, 'POST', 'refunds', {
       payment_intent: row.payment_intent_id,
-      amount: row.total_cents + (row.card_charge_cents || 0),
+      amount: row.total_cents + (row.card_charge_cents || 0) + (row.tax_cents || 0), // #5115: the tax goes back with it, and the card charge (#5139)
     }, `refund-seller-stopped:${row.purchase_id}`);
   } catch (err) {
     await db.prepare('UPDATE purchases SET refunded_at = NULL, refunded_amount_cents = 0 WHERE purchase_id = ?').bind(row.purchase_id).run();
     throw err;
   }
-  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', { buyerRefundCents: row.total_cents });
+  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', { buyerRefundCents: row.total_cents + (row.tax_cents || 0) });
 }
 
 // One email to the buyer: a part per seller, then the total. Names and sellers are the orders' own records.

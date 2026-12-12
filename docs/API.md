@@ -13408,6 +13408,20 @@ handed its pending payment only while every line's tax is also the same. A cart 
 `application_fee_amount`: each seller's Transfer is still `total_cents - commission_cents` of their lines, never the tax, which stays on the
 platform's balance for remittance. The cart quote does not carry the tax yet (#5116).
 
+**Refunding a taxed order (#5115, part of #1402).** A refund returns all of the order's `tax_cents` on top of the usual 99% of the price part (the
+99% rule, #651, is on the price alone; the tax is returned in full). Seller earnings, the yearly gross, the payout-safe figure and the builder's
+share read `total_cents`, so they ignore tax. A one-product order's charge is price plus tax and its application fee is commission plus tax, and
+Stripe's proportional `reverse_transfer` and `refund_application_fee` would dock the seller for part of the tax, so a taxed order is refunded in
+three explicit calls instead (on a destination charge the Transfer is the whole charge and the fee is collected back from the seller, so the seller's net is
+transfer minus fee): the buyer's refund (`refundCents + taxCents`, no reversal flags), a Transfer reversal of `refundCents` (the gross price part, as the
+proportional call reverses without tax) and an application-fee refund of the commission's share of it (`round(commission * refundCents / total)`), so the seller
+is down exactly what an untaxed refund takes and the tax is never refunded to the seller. The Transfer and the fee are read off the charge before anything is sent, so an unreadable charge is `502` and
+nothing is refunded. An untaxed order uses the single proportional call exactly as before. A cart line's refund sends `refundCents + taxCents` from
+the shared charge and reverses only the seller's price share from their Transfer (the tax was never in it). The platform-funded refund of a counterfeit
+order and a stopped seller's whole-line refund include the tax too, and the count and total the owner confirms before "Refund buyers" include it. A
+cart line that keeps part of its shipping (#4982) still gets all of its line's tax back. The 99% rule and these rounding choices are the owner's CPA's to
+confirm before the switch is turned on.
+
 Refunds, the seller's share, the payout transfers and the yearly gross have no shipping special case: they read `total_cents`
 (`refundAmountCents(total)` is 99% of it). Worked examples, $20.00 each, to the US at $5.00 an item: 1 item = $25.00, 2% = $0.50,
 builder $0.25, higglehaven $0.25, the seller keeps $24.50, a refund returns $24.75; 2 items = $50.00, 2% = $1.00, the seller
