@@ -50,3 +50,38 @@ describe('a physical product states its shipping amount (#5282)', () => {
     expect((await create({}, { category: 'animation' })).response.status).toBe(201);
   });
 });
+
+describe('editing a product keeps its shipping amounts stated (#5282, slice 2)', () => {
+  const patch = (templateId, body) => api(`/catalog/${templateId}`, seller.session({ method: 'PATCH', body: JSON.stringify(body) }));
+  const idOf = (res) => res.body.template.templateId;
+
+  it('a product made before the rule (no stated amount) can still be renamed or repriced, but its shipping cannot be saved blank', async () => {
+    const legacy = await create({}); // made with the switch off, so no amount is stated
+    const id = idOf(legacy);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    expect((await patch(id, { name: 'Renamed thing' })).response.status).toBe(200);
+    expect((await patch(id, { priceCents: 1500 })).response.status).toBe(200);
+    const blank = await patch(id, { metadata: { shippingZones: ['us', 'ca'] } });
+    expect(blank.response.status).toBe(400);
+    expect(blank.body.error).toMatch(/enter 0 for free shipping/i);
+    expect((await patch(id, { metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 0 } } })).response.status).toBe(200);
+  });
+
+  it('an unrelated metadata edit on a product with no stated amount is not refused, and a stated amount cannot be removed', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const stated = await create({ shippingZones: ['us'], shippingZoneCosts: { us: 700 } });
+    const id = idOf(stated);
+    expect((await patch(id, { metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 700 }, noReturns: true } })).response.status).toBe(200);
+    const removed = await patch(id, { metadata: { shippingZones: ['us'] } });
+    expect(removed.response.status).toBe(400);
+  });
+
+  it('making an avatar a physical product needs its shipping stated', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const avatar = await create({}, { category: 'avatar' });
+    const id = idOf(avatar);
+    const physical = await patch(id, { category: 'furniture' });
+    expect(physical.response.status).toBe(400);
+    expect((await patch(id, { category: 'furniture', metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 0 } } })).response.status).toBe(200);
+  });
+});
