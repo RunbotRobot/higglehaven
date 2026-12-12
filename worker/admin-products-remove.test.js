@@ -130,6 +130,25 @@ describe('POST /auth/admin-products-give (#5287)', () => {
     expect((await give(admin, { templateId: 'give-ok', sellerUsername: 'give-product-seller' })).body.outcome).toBe('unchanged');
   });
 
+  it('clears the testing mark on the product and its parent record when asked, so it can be bought, and logs it', async () => {
+    await env.DB.prepare("INSERT INTO products (product_id, name, color, width_m, depth_m, height_m, is_test_model) VALUES ('give-mark-product', 'Marked', '#aaaaaa', 1, 1, 1, 1)").run();
+    await addTemplate('give-mark', 'Marked brick');
+    await env.DB.prepare("UPDATE catalog_templates SET is_test_model = 1, product_id = 'give-mark-product' WHERE template_id = 'give-mark'").run();
+    // Without the ask the mark stays.
+    const kept = await give(admin, { templateId: 'give-mark', sellerUsername: 'give-product-seller' });
+    expect(kept.body).toMatchObject({ outcome: 'given', clearedTestMark: false });
+    expect((await env.DB.prepare("SELECT is_test_model AS m FROM catalog_templates WHERE template_id = 'give-mark'").first()).m).toBe(1);
+    // With it, on a product the seller already holds, the mark goes: that is a change, not 'unchanged'.
+    const cleared = await give(admin, { templateId: 'give-mark', sellerUsername: 'give-product-seller', clearTestMark: true });
+    expect(cleared.body).toMatchObject({ outcome: 'given', clearedTestMark: true });
+    expect((await env.DB.prepare("SELECT is_test_model AS m FROM catalog_templates WHERE template_id = 'give-mark'").first()).m).toBe(0);
+    expect((await env.DB.prepare("SELECT is_test_model AS m FROM products WHERE product_id = 'give-mark-product'").first()).m).toBe(0);
+    const log = await env.DB.prepare("SELECT detail_json FROM admin_action_log WHERE action_type = 'admin_give_product' AND target_id = 'give-mark' ORDER BY rowid DESC").first();
+    expect(JSON.parse(log.detail_json)).toMatchObject({ clearedTestMark: true });
+    // Asking again, with nothing left to clear, changes nothing.
+    expect((await give(admin, { templateId: 'give-mark', sellerUsername: 'give-product-seller', clearTestMark: true })).body.outcome).toBe('unchanged');
+  });
+
   it('says why when it cannot: no such product, no such account, no seller profile yet, a removed product, a suspended seller', async () => {
     await addTemplate('give-no');
     expect((await give(admin, { templateId: 'give-missing', sellerUsername: 'give-product-seller' })).response.status).toBe(404);

@@ -120,7 +120,7 @@
   removeBtn.addEventListener('click', removeSelected);
 
   // Ask for a username in the page's own dialog (a browser prompt can be suppressed on a phone and read as a cancel).
-  function askUsername(productName) {
+  function askUsername(productName, isTestModel) {
     return new Promise((resolve) => {
       const dialog = document.createElement('dialog');
       dialog.className = 'confirm-dialog admin-confirm-dialog';
@@ -135,6 +135,17 @@
       input.className = 'products-give-username';
       input.autocomplete = 'off';
       label.append(input);
+      // A product carrying the testing mark cannot be bought, whoever sells it: offer to clear it in the same step (ticked).
+      let markBox = null;
+      let markLabel = null;
+      if (isTestModel) {
+        markLabel = document.createElement('label');
+        markBox = document.createElement('input');
+        markBox.type = 'checkbox';
+        markBox.checked = true;
+        markBox.className = 'products-give-clear-mark';
+        markLabel.append(markBox, document.createTextNode(' Also clear its testing mark (a product with the mark cannot be bought)'));
+      }
       const toolbar = document.createElement('div');
       toolbar.className = 'toolbar';
       const cancel = document.createElement('button');
@@ -145,30 +156,35 @@
       next.type = 'submit';
       next.textContent = 'Next';
       toolbar.append(cancel, next);
-      form.append(heading, label, toolbar);
+      form.append(heading, label);
+      if (markLabel) form.append(markLabel);
+      form.append(toolbar);
       dialog.append(form);
       document.body.append(dialog);
-      let answer = '';
+      let answer = null;
       cancel.addEventListener('click', () => dialog.close());
-      form.addEventListener('submit', () => { answer = input.value.trim(); });
+      form.addEventListener('submit', () => { answer = { username: input.value.trim(), clearTestMark: !!(markBox && markBox.checked) }; });
       dialog.addEventListener('close', () => { dialog.remove(); resolve(answer); });
       dialog.showModal();
       input.focus();
     });
   }
   async function giveTo(p) {
-    const username = await askUsername(p.name);
-    if (!username) return;
+    const answer = await askUsername(p.name, p.isTestModel);
+    if (!answer || !answer.username) return;
+    const username = answer.username;
+    const clearTestMark = answer.clearTestMark;
     const ok = await window.adminConfirm({
       title: 'Give this product to ' + username + '?',
-      message: 'Give "' + p.name + '" to the seller ' + username + '. They will be able to price, sell and edit it. Copies already placed on lándlets do not change, and past orders keep the seller they were made with.',
+      message: 'Give "' + p.name + '" to the seller ' + username + '. They will be able to price, sell and edit it. Copies already placed on lándlets do not change, and past orders keep the seller they were made with.'
+        + (clearTestMark ? ' Its testing mark is cleared too, so it can be bought once it is priced and the seller has finished payout set-up.' : ''),
       confirmLabel: 'Give',
     });
     if (!ok) return;
     resultLine.textContent = 'Giving…';
     let body;
     try {
-      const response = await fetch('/api/auth/admin-products-give', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ templateId: p.templateId, sellerUsername: username }) });
+      const response = await fetch('/api/auth/admin-products-give', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ templateId: p.templateId, sellerUsername: username, clearTestMark }) });
       try { body = await response.json(); } catch (_) { body = null; }
       if (!response.ok) throw new Error((body && body.error) || ('Request failed (' + response.status + ')'));
     } catch (error) {
@@ -177,7 +193,7 @@
     }
     resultLine.textContent = body.outcome === 'unchanged'
       ? '"' + body.name + '" already belongs to ' + body.sellerUsername + '.'
-      : 'Gave "' + body.name + '" to ' + body.sellerUsername + '.';
+      : 'Gave "' + body.name + '" to ' + body.sellerUsername + (body.clearedTestMark ? ' and cleared its testing mark.' : '.');
     await load();
   }
   tableWrap.addEventListener('click', (event) => {

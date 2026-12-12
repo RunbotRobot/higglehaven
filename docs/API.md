@@ -1534,14 +1534,18 @@ leaves its upload unreferenced and the scheduled cleanup reclaims it.
 
 ### `POST /api/auth/admin-products-give` (#5287)
 
-Give to a seller, from the Products table. Full admin only. Body `{ "templateId", "sellerUsername" }` (the username, case-insensitive,
+Give to a seller, from the Products table. Full admin only. Body `{ "templateId", "sellerUsername", "clearTestMark"? }` (the username, case-insensitive,
 as a person is named everywhere else). Sets the product's `seller_id` to that account's seller profile so a product nobody owns (the
 built-ins, or an upload made before its maker had a seller profile) can be priced, sold and edited by them. Placed copies do not
 change, past orders keep the seller they were made with, and `products.original_seller_id` stays as the record of who first made it.
 Refused with a sentence (`404`) for a product not in the catalog, an unknown username, or an account with no seller profile yet
 (it is made when they first open Sell); `409` for a removed (delisted) product or a suspended seller. Answers
-`{ "templateId", "name", "outcome": "given|unchanged", "sellerUsername" }`; one `admin_action_log` row (`admin_give_product`,
-with the old and new seller) in the same batch as the change.
+`{ "templateId", "name", "outcome": "given|unchanged", "sellerUsername", "clearedTestMark" }`; one `admin_action_log` row
+(`admin_give_product`, with the old and new seller and whether the mark was cleared) in the same batch as the change.
+`clearTestMark: true` also clears `is_test_model` on the product and its parent `products` record in that batch (the page offers it,
+ticked, for a product carrying the mark). The mark is what stops a product being bought (the purchase and cart routes refuse it), puts
+"not for sale" on its card and "Testing Model" on its name in Build, and is inherited by every new copy; it gates nothing else. Clearing
+it on a product its seller already holds is a change (`given`), not `unchanged`.
 
 ### `GET /api/auth/admin-users` (#4060)
 
