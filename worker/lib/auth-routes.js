@@ -48,7 +48,7 @@
 // worker/lib/builder-profile.js's own comment documents for
 // D1_MAX_BOUND_PARAMETERS), so it's exported here as a getter,
 // dummyPasswordHash(), instead.
-import { operatorAlert } from './operator-alerts.js';
+import { operatorAlert, ARRIVAL_QUIET_MS } from './operator-alerts.js';
 import { HttpError, json, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue } from './validation.js';
@@ -542,9 +542,16 @@ export async function handleSignOutOtherDevices(request, db) {
   return json({ signedOut: ended.meta?.changes ?? 0 });
 }
 
-export async function handleMe(request, db) {
+export async function handleMe(request, db, env = {}, ctx = null) {
   const user = await currentUser(request, db);
   if (!user) return json({ user: null });
+  // #5320: a person who comes back to the site with their session still good never signs in, so the page's own "who am I" is the
+  // moment they arrive. The operator is told at most once per person per half hour; the row already read says whether that half hour
+  // has not yet passed, so the usual call costs nothing. Off the request path, and it never throws.
+  const alertedAt = user.operator_arrival_alert_at ? Date.parse(user.operator_arrival_alert_at) : 0;
+  if (ctx && user.is_fleet !== 1 && user.is_admin !== 1 && !(alertedAt > Date.now() - ARRIVAL_QUIET_MS)) {
+    ctx.waitUntil(operatorAlert(env, db, 'arrival', user.user_id));
+  }
   // #2929: requireCurrentUser (every OTHER authenticated endpoint) throws
   // 403 for a suspended account before returning anything, so the #2031
   // in-app suspension notice (reason/grace-period-date/dispute contact,
