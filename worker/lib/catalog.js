@@ -50,6 +50,7 @@ import {
 } from '../index.js';
 import { getStorageUsage, reserveStorageBudget, formatBytes } from './storage.js';
 import { handleProductReviews, handleProductFlags } from './reputation.js';
+import { handleProductPhotos } from './product-photos.js';
 import { farPlacementCentersForTemplates, invalidateFarPlacementCenters } from './far-placements.js';
 
 // #1978: see this file's own header comment above for why these are
@@ -2230,6 +2231,11 @@ export async function handleCatalog(request, db, route, url, models, env) {
       await notifyBundleOwnersOfTemplateDeletion(db, [{ templateId: route[1], name: existing.name }]);
     }
     return json({ deleted: true, delisted: delistedIds.length > 0 });
+  }
+
+  // #5286: a seller's own photos of a product, kept beside the generated model.
+  if (route.length >= 3 && route[2] === 'photos') {
+    return handleProductPhotos(request, db, route, models, env, { requireSessionSeller });
   }
 
   if (route.length >= 3 && route[2] === 'reviews') {

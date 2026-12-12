@@ -258,5 +258,6 @@
   "0273_payment_choice_columns.sql": "6faae5678d953bf79e6718d370c654c566b7cd89372609b9fe24c17424fa5fb7",
   "0274_operator_alerts.sql": "3ed193c68f894e9583bde23387c499c517f784139dea5fa6de67fa1b652c261f",
   "0275_seller_bank_payments.sql": "b2dd0844a599fb33321ba4f25ce6d01b15ab28b41eee5bdf1827af97ad734fd7",
-  "0276_bank_payments.sql": "9fc99941a3d7e2cb588cba66572cc43c388c6cd203657556364908a5d5af89a7"
+  "0276_product_photos.sql": "a64a80679742f1e22a05f403ba36d6ffc3e822a5e0d7016fb0ab91bccda2f62a",
+  "0277_bank_payments.sql": "9fc99941a3d7e2cb588cba66572cc43c388c6cd203657556364908a5d5af89a7"
 }

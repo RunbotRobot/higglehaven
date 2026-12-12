@@ -678,6 +678,14 @@
       "template_id": "TEXT|1||0",
       "weight": "REAL|1|1|0"
     },
+    "product_photos": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "image_url": "TEXT|1||0",
+      "photo_id": "TEXT|0||1",
+      "position": "INTEGER|1||0",
+      "size_bytes": "INTEGER|1||0",
+      "template_id": "TEXT|1||0"
+    },
     "product_review_reports": {
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "reason": "TEXT|0||0",
@@ -1593,6 +1601,10 @@
     "index:idx_product_flags_template_status": {
       "tbl": "product_flags",
       "sql": "CREATE INDEX idx_product_flags_template_status ON product_flags(template_id, status)"
+    },
+    "index:idx_product_photos_template": {
+      "tbl": "product_photos",
+      "sql": "CREATE INDEX idx_product_photos_template ON product_photos (template_id, position)"
     },
     "index:idx_product_review_reports_pair": {
       "tbl": "product_review_reports",

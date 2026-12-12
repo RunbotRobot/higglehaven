@@ -3464,6 +3464,22 @@ The tier objects are protected from the orphan sweep exactly like a full model:
 an object named by any template's or product's `model_mid_url`/`model_far_url`
 is referenced and is neither swept nor deletable through `DELETE /uploads/:key`.
 
+### Product photos: `/api/catalog/:templateId/photos` (#5286)
+
+A seller's own photos of a product, kept so a shopper can tell a flaw in a generated model from a real defect. Slice 1 is the
+server only; the seller's step, the card and Build's catalog follow.
+
+- `GET` lists `{ photos: [{ photoId, imageUrl, position }] }` in the seller's order. Same visibility as the product itself:
+  a product the viewer cannot see answers `404`.
+- `POST` `{ imageDataUrl }` adds one (`201`, `{ photo }`). Seller of the product only (`403` otherwise). A JPEG, PNG or WebP
+  data URL whose real signature matches its type (`400`), at most 600 KB (`413`), at most 8 per product (`409`, "A product
+  can have at most 8 photos. Remove one to add another."). Stored content-addressed at `photos/<sha256>.<ext>` in the models
+  bucket and served by `GET /uploads/:key`; counts against the same storage budget as every other upload; rate limited per seller.
+- `DELETE /:photoId` removes one (seller only). The stored image stays in the bucket because another product's photo may be the same bytes.
+- `PUT` `{ order: [photoId, ...] }` sets the order; every current photo exactly once (`400` otherwise). Seller only.
+
+Deleting a product outright deletes its photos with it (`ON DELETE CASCADE`).
+
 ### `POST /api/catalog/listings`
 
 Shared-products (#2745, #2747): lets a seller attach their own listing
@@ -10606,7 +10622,7 @@ POST /api/instances/:id/purchase  { ..., paymentMethod?: 'card' | 'bank' }
   pass through the Worker. `paymentMethod` and `bankDiscountCents` are in the answer only with the switch on.
 - Tests: `worker/payment-choice-bank.test.js`.
 
-**A bank payment while it settles (#5140, slice 2; migration 0276, `worker/lib/bank-payments.js`).** A bank payment is `processing` for
+**A bank payment while it settles (#5140, slice 2; migration 0277, `worker/lib/bank-payments.js`).** A bank payment is `processing` for
 up to four business days, and for one product no order row exists until the payment is finalized. `bank_payments` holds one row per bank
 PaymentIntent (`processing`, `succeeded` or `failed`; the buyer's account, the product's name, the quantity, the amount, and
 `status_event_at`, the Stripe event's `created` of the newest event applied). Nothing is delivered and nobody is paid until the payment

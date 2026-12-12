@@ -1,4 +1,4 @@
-// #5140 (part of #5126), slice 2: a bank payment while it settles (migration 0276, worker/lib/bank-payments.js). A bank payment
+// #5140 (part of #5126), slice 2: a bank payment while it settles (migration 0277, worker/lib/bank-payments.js). A bank payment
 // is `processing` for up to four business days: it is listed in My purchases as on its way, the order is made only when Stripe
 // says it succeeded, and one that fails makes no order and tells the buyer. Card payments, and everything with the payment
 // switch off, are as they were. Stripe is faked at the fetch boundary; webhooks are signed like Stripe's. Own file (own D1).

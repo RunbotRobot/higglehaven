@@ -1,4 +1,4 @@
-// #5140 (part of #5126), slice 2: a bank payment while it settles (migration 0276).
+// #5140 (part of #5126), slice 2: a bank payment while it settles (migration 0277).
 //
 // A card payment succeeds while the shopper is on the sheet. A bank payment (ACH Direct Debit) is `processing` for up to four
 // business days, and for one product nothing is written until the payment is finalized. This keeps one row per bank payment
