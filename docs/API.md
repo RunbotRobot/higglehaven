@@ -1510,6 +1510,21 @@ disputes come first and the soonest due date first, then the rest newest first. 
 with `totalCount` saying when there are more; past that it needs paging. `evidenceError` is shown here and never to the
 seller. A plain GET, no writes.
 
+### `GET /api/auth/admin-sales-tax-report?quarter=2026Q4[&format=csv]` (#5117, part of #1402)
+
+The owner's quarterly sales tax report: for one calendar quarter (default: the one now), one row per location code and rate with the number of
+orders, `taxableSalesCents` (what the tax was worked out on: price plus a card's charge), `taxCollectedCents` for orders made in the quarter, and
+`refundedOrders`, `refundedTaxableSalesCents` and `taxRefundedCents` for orders **refunded** in the quarter (a refund returns all of the tax, so the
+order's whole tax comes off in the quarter it was refunded, whenever it was made; a chargeback counts the same way), `netTaxCents` (collected less
+refunded: what is left to remit), and `totals`. Only orders that carry a rate appear (a Washington sale; a rate of zero shows with no tax), read from
+the amounts each order stored (`tax_cents`, `tax_rate_bps`, `tax_location_code`), never from the rate service. A part-refund made only in
+Stripe's dashboard does not mark an order and is not in it. Quarters are cut at midnight UTC. `format=csv` answers the same rows as a download
+(`sales-tax-<quarter>.csv`, money in dollars, rate as a percentage, a Total row last). A bad quarter is `400`. **Full admin only**: it is
+financial, so a look-only admin is refused (`403`; pinned in `worker/admin-viewer.test.js`). Built for today's size: two grouped queries over the
+quarter's orders and one row per code; the `created_at` filter wants an index before a quarter holds hundreds of thousands of orders. Not tax
+advice: the owner's CPA confirms which date a sale belongs to before anything is filed. Not yet in the dashboard page, and sales by destination
+state is a later piece of #5117.
+
 ### `GET /api/auth/admin-products` (#5287)
 
 The Admin Dashboard's Products panel: every product listing (`catalog_templates`), delisted ones included, for an admin or a
