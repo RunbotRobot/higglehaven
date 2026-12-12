@@ -14,4 +14,15 @@ describe('the shipping display (#4603)', () => {
     expect(checkoutSummaryLines(order, money)).toEqual(['Lamp — $25.00 (shipping included)']);
     expect(orderAmountText(order, money)).toBe('$25.00');
   });
+
+  // #5116: the server's charge includes any Washington sales tax; the sheet names it as its own line and the lines add up to the Pay amount.
+  it('names the sales tax as its own line, and the price line plus the tax is the charge', () => {
+    expect(checkoutSummaryLines({ name: 'Lamp', totalCents: 2211, shippingCents: 0, taxCents: 211 }, money)).toEqual(['Lamp — $20.00', 'Washington sales tax — $2.11']);
+    expect(checkoutSummaryLines({ name: 'Lamp', totalCents: 2711, shippingCents: 500, taxCents: 211 }, money)).toEqual(['Lamp — $25.00 (shipping included)', 'Washington sales tax — $2.11']);
+  });
+  it('with no tax (zero, missing or not a number) says exactly what it said before', () => {
+    for (const taxCents of [0, undefined, null, NaN, -5, 1.5]) {
+      expect(checkoutSummaryLines({ name: 'Lamp', totalCents: 2000, shippingCents: 0, taxCents }, money)).toEqual(['Lamp — $20.00']);
+    }
+  });
 });

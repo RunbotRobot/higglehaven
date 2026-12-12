@@ -2229,13 +2229,14 @@ export async function getPurchasePriceForMe(instanceId) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase-quote?priceForMe=1`);
 }
 
-export async function purchaseInstance(instanceId, { quantity, buyerLabel, expectedUnitPriceCents, shippingAddress } = {}) {
+export async function purchaseInstance(instanceId, { quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, taxZip } = {}) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     // #4456: the price the shopper saw; the server refuses, uncharged, if it has changed since.
     // #4599: where a shipped product goes (left out for a digital good); the server checks it and keeps a copy on the order.
-    body: JSON.stringify({ quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, idempotencyKey: purchaseIdempotencyKey(instanceId) }),
+    // #5116: the one ZIP a sale with no address on file is taxed at (only sent after the server asked for it; left out otherwise).
+    body: JSON.stringify({ quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, ...(taxZip ? { taxZip } : {}), idempotencyKey: purchaseIdempotencyKey(instanceId) }),
   });
 }
 
