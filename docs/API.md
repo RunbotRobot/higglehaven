@@ -10467,6 +10467,27 @@ higgles), 1% to higglehaven and 1% for the bank that moves the money, so `builde
 `platformShareCents` is the other two thirds (of which 1% of the sale pays the bank) and the seller keeps 97%. The refund of 99% does not
 change: it is 1 minus the builder's 1%. The switch is the owner's yes; nothing sets it.
 
+**One price, with a discount for paying by bank (#5139; the design and its table are on the issue).** `shared/payment-price.js` holds the
+arithmetic: the card companies' charge on a payment is `cardChargeCents(cardTotal)` = 2.9% rounded to the nearest cent plus 30 cents,
+worked out once on the whole payment and split over a cart's lines by `splitCardCharge` (in proportion, largest remainder, ties by the
+line's key); paying by bank is offered when the bank total is at least 50 cents (`bankPaymentAvailable`). `computePurchaseAmounts` takes a
+sixth argument, the way of paying from `paymentChoiceFor(env, method, cardChargeCents)`, which is `null` while the switch is off (every
+figure is then today's). With it, the result also carries:
+
+| Field | Meaning |
+|---|---|
+| `listedCents` | the price in the world for the line, shipping included: what a card pays |
+| `totalCents` | that price net of the card companies' charge: what a bank pays, and what the commission and every share are taken on |
+| `cardChargeCents` | the charge a card payment carries on top of `totalCents` (0 for a bank payment); it passes through to the card companies and no share is taken on it |
+| `bankDiscountCents` | what a bank payment did not pay (0 for a card payment) |
+| `chargeCents` | what the shopper is charged: `totalCents + cardChargeCents` |
+| `applicationFeeCents` | `commissionCents + cardChargeCents`: what the platform keeps of the charge |
+| `sellerReceivesCents` | `totalCents - commissionCents`, the same whichever way the shopper pays |
+| `paymentMethod` | `card` or `bank` |
+
+No caller passes a way of paying yet, and nothing is stored: the columns (`payment_method`, `card_charge_cents`, `bank_discount_cents`
+beside `total_cents`, the way `tax_cents` will sit) and the checkout that uses them are the next slices of #5139 and #5140.
+
 
 ### Pay out to the company bank (#5098)
 
