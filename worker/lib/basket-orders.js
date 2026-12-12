@@ -23,15 +23,17 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
          quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          is_digital_good, is_avatar_category, is_animation_category, shipping_cents, shipping_first_cents, shipping_additional_cents,
-         builder_share_units)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         builder_share_units, tax_cents, tax_rate_bps, tax_location_code)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(basketOrderId, i + 1, l.instanceId, l.templateId, l.sellerId ?? null, l.landletOwnerBuilderId ?? null,
       l.productName ?? null, l.buyerLabel ?? null, l.quantity, l.unitPriceCents, l.totalCents, l.commissionCents,
       l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0, l.shippingCents || 0,
       // #4982: the amounts the line was charged with, so a refund can re-split the seller's shipping over the lines that remain.
       Number.isInteger(l.shippingFirstCents) ? l.shippingFirstCents : null, Number.isInteger(l.shippingAdditionalCents) ? l.shippingAdditionalCents : null,
       // #5248: the builder's exact share of the line (NULL if the caller has none: whole cents, no fraction).
-      Number.isInteger(l.builderShareUnits) ? l.builderShareUnits : null)),
+      Number.isInteger(l.builderShareUnits) ? l.builderShareUnits : null,
+      // #5112: the sales tax the line was charged (0 and NULL until the cart leaf passes a rate).
+      Number.isInteger(l.taxCents) && l.taxCents > 0 ? l.taxCents : 0, Number.isInteger(l.taxRateBps) ? l.taxRateBps : null, Number.isInteger(l.taxLocationCode) ? l.taxLocationCode : null)),
   ];
   await db.batch(statements);
   return { basketOrderId, totalCents };

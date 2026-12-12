@@ -51,6 +51,7 @@ import {
 import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
 import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
 import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractionStatement } from './builder-share.js'; // #5248
+import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures } from '../../shared/payment-price.js'; // #5139
 
@@ -466,7 +467,12 @@ export function handleShippingConfig(env) {
 // `applicationFeeCents` is what the platform keeps of the charge (the commission plus the card charge it pays on to Stripe) and
 // `sellerReceivesCents` the rest. A cart line is given its share of its payment's one charge in `payment.cardChargeCents`
 // (splitCardCharge); a single purchase works it out on its own amount.
-export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null, commission = LIVE_COMMISSION, payment = null) {
+// #5112: `tax` (the seventh argument) is `{ rateBps, locationCode }` from the state's lookup (worker/lib/sales-tax-rate.js), worked out by the
+// caller before this pure function runs, and is null until the checkout leaves (#5113, #5114) pass it behind SALES_TAX_ENABLED. Like the card
+// companies' charge above, the tax is on top of the price and passes through: `chargeCents` is the price plus the card charge plus the tax,
+// while `totalCents`, the commission, the builder's share and the platform's share are all still taken on the price before either. With no
+// `tax` every figure is exactly what it was.
+export function computePurchaseAmounts(template, input, fallbackBuyerLabel, shipping = null, commission = LIVE_COMMISSION, payment = null, tax = null) {
   const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
   // Capped as a sanity bound against a malformed/abusive request producing
   // an absurd totalCents (and the higgles-balance/land-cap credit that
@@ -503,6 +509,9 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   const totalCents = pay ? pay.priceCents : listedCents;
   const cardChargeCents = pay ? pay.cardChargeCents : 0;
   const commissionCents = Math.round(totalCents * commission.commissionRate);
+  // #5112: tax is on what the buyer pays for the product before tax (the price plus a card's charge: one price for a card, less the card
+  // companies' charge for a bank payment), never part of what the commission and the shares are taken on.
+  const taxCents = tax ? salesTaxCents(totalCents + cardChargeCents, tax.rateBps) : 0;
   // #5248 (owner, from the first real sale): the builder's share is exact, not rounded to a cent on every sale. It is worked
   // out in whole units (a millionth of a cent); `builderShareCents` is its whole cents, rounded DOWN, and goes through the
   // cents machinery (cap, escrow, refunds) as before, while the part under a cent is carried per builder until it adds up to
@@ -515,9 +524,13 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   return {
     quantity, buyerLabel, unitPriceCents, totalCents, commissionCents,
     builderShareCents: share.builderShareCents, builderShareUnits: share.builderShareUnits, platformShareCents: share.platformShareCents,
-    shippingCents, chargeCents: totalCents + cardChargeCents,
+    shippingCents, chargeCents: totalCents + cardChargeCents + taxCents,
+    // #5112: the sales tax on top of the price (0 and null while no rate is passed); it is not part of the price the shares are taken on.
+    taxCents, taxRateBps: tax ? tax.rateBps : null, taxLocationCode: tax ? (tax.locationCode ?? null) : null,
     // #5139: with no way of paying given these are today's figures (the price is the charge, nothing on top, nothing off).
     listedCents, paymentMethod: pay ? pay.method : 'card', cardChargeCents, bankDiscountCents: pay ? pay.bankDiscountCents : 0,
+    // applicationFeeCents does not hold the tax (worker/sales-tax-amounts.test.js pins that): #5113, which passes a rate at
+    // checkout, adds taxCents to application_fee_amount there so the tax stays on the platform's side of the charge.
     applicationFeeCents: commissionCents + cardChargeCents, sellerReceivesCents: totalCents - commissionCents,
   };
 }
@@ -653,6 +666,10 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       builderShareCents: String(amounts.builderShareCents),
       builderShareUnits: String(amounts.builderShareUnits), // #5248: the exact share, locked in here like every other amount
       platformShareCents: String(amounts.platformShareCents),
+      // #5112: the sales tax charged on top of the price, locked in here like every other amount (0 and empty until #5113 passes a rate).
+      taxCents: String(amounts.taxCents),
+      taxRateBps: amounts.taxRateBps == null ? '' : String(amounts.taxRateBps),
+      taxLocationCode: amounts.taxLocationCode == null ? '' : String(amounts.taxLocationCode),
       isDigitalGood: String(isDigitalGood),
       buyerBuilderId: buyerBuilderId || '',
       isAvatarCategory: String(isAvatarCategory),
@@ -833,6 +850,10 @@ async function writeFinalizedPurchase(env, paymentIntent) {
     // #5248: absent on a payment started before the exact share existed; that sale keeps the whole-cent share it was quoted.
     builderShareUnits: /^\d+$/.test(meta.builderShareUnits || '') ? Number(meta.builderShareUnits) : null,
     platformShareCents: Number(meta.platformShareCents),
+    // #5112: absent on a payment started before sales tax existed (and while the tax switch is off): no tax.
+    taxCents: /^\d+$/.test(meta.taxCents || '') ? Number(meta.taxCents) : 0,
+    taxRateBps: /^\d+$/.test(meta.taxRateBps || '') ? Number(meta.taxRateBps) : null,
+    taxLocationCode: /^\d+$/.test(meta.taxLocationCode || '') ? Number(meta.taxLocationCode) : null,
     shippingCents: Number(meta.shippingCents) || 0, // #4812: locked in at checkout, absent on an older payment
     orderCode: meta.orderCode || null, // #5187: stored with the row so the receipt email can name it
     ...paymentChoiceFromMetadata(meta), // #5139: absent on a payment made with the switch off: a card, nothing on top
@@ -1054,6 +1075,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
+         tax_cents, tax_rate_bps, tax_location_code,
          payment_method, card_charge_cents, bank_discount_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
@@ -1075,6 +1097,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         ?,
         -- #5248: the builder's exact share (NULL for a payment quoted before it existed: whole cents, no fraction).
         ?,
+        -- #5112: the sales tax charged on top of total_cents, its rate and the state's location code (0, NULL, NULL when none).
+        ?, ?, ?,
         -- #5139: how it was paid, the card companies' charge on top of total_cents, and what a bank payment did not pay.
         ?, ?, ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
@@ -1083,6 +1107,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
       isDigitalGood ? 1 : 0, tokenHash, sellerId, buyerBuilderStillExists ? meta.buyerBuilderId : null,
       meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
+      amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
       ...paymentChoiceBinds(amounts)),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
@@ -1355,6 +1380,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
          unit_price_cents, quantity, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
+         tax_cents, tax_rate_bps, tax_location_code,
          payment_method, card_charge_cents, bank_discount_cents)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
@@ -1376,6 +1402,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         ?,
         -- #5248: the builder's exact share (NULL for a payment quoted before it existed: whole cents, no fraction).
         ?,
+        -- #5112: the sales tax charged on top of total_cents, its rate and the state's location code (0, NULL, NULL when none).
+        ?, ?, ?,
         -- #5139: how it was paid, the card companies' charge on top of total_cents, and what a bank payment did not pay.
         ?, ?, ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
@@ -1384,6 +1412,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
       isDigitalGood ? 1 : 0, tokenHash, template.seller_id, buyerBuilderStillExists ? buyerBuilderId : null,
       template.template_id, template.template_id, template.seller_id, shippingAddressJson,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
+      amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
       ...paymentChoiceBinds(amounts)),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
@@ -1682,6 +1711,10 @@ export function purchaseFromRow(row) {
     // before the exact share has none stored and reads as whole cents.
     builderShareUnits: row.builder_share_units ?? (row.builder_share_cents ?? 0) * SHARE_UNITS_PER_CENT,
     platformShareCents: row.platform_share_cents,
+    // #5112: the sales tax charged on top of totalCents, with the rate and the state's location code it was worked out at.
+    taxCents: row.tax_cents ?? 0,
+    taxRateBps: row.tax_rate_bps ?? null,
+    taxLocationCode: row.tax_location_code ?? null,
     orderCode: row.order_code ?? null, // #5187: the short code that follows the name on a card statement and names this order
     // #5139: how it was paid. totalCents is the price the shares were taken on; a card payment was charged cardChargeCents on
     // top of it (it went to the card companies), and a bank payment paid bankDiscountCents less than the price in the world.

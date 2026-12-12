@@ -116,6 +116,7 @@ export async function handleBasketCheckout(request, env) {
       commissionCents: amounts.commissionCents,
       builderShareCents: amounts.builderShareCents,
       builderShareUnits: amounts.builderShareUnits, // #5248: the exact share, locked into the line like its other amounts
+      taxCents: amounts.taxCents, taxRateBps: amounts.taxRateBps, taxLocationCode: amounts.taxLocationCode, // #5112: the sales tax, locked into the line (0 and NULL until the cart passes a rate)
       platformShareCents: amounts.platformShareCents,
       isDigitalGood: isDigitalGoodTemplate(template), // #4739
       isAvatarCategory: template.category === 'avatar',
@@ -191,6 +192,7 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     commissionCents: line.commission_cents,
     builderShareCents: line.builder_share_cents,
     builderShareUnits: line.builder_share_units ?? null, // #5248: NULL on a line from before the exact share (whole cents, no fraction)
+    taxCents: line.tax_cents ?? 0, taxRateBps: line.tax_rate_bps ?? null, taxLocationCode: line.tax_location_code ?? null, // #5112
     platformShareCents: line.platform_share_cents,
     shippingCents: line.shipping_cents || 0, // #4812
   };

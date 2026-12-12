@@ -9411,12 +9411,27 @@ with the created `purchase`; on the real-money path, returns `200` with
     "builderShareCents": 50,
     "builderShareUnits": 50000000,
     "platformShareCents": 50,
+    "taxCents": 0,
+    "taxRateBps": null,
+    "taxLocationCode": null,
     "createdAt": "...",
     "refundedAt": null,
     "paymentIntentId": null
   }
 }
 ```
+
+`taxCents` (#5112, part of #1402) is the sales tax charged on top of `totalCents`
+(goods plus shipping), `taxRateBps` the combined rate it was worked out at in
+basis points and `taxLocationCode` the state's location code for the delivery
+address. They read `0`, `null`, `null` while `SALES_TAX_ENABLED` is off (nothing
+writes a tax yet) and for every order made before it. The commission, the
+builder's and the platform's shares, the seller's earnings and their yearly
+gross are taken on `totalCents`, never on the tax. The three figures are fixed
+when the order is made (a database trigger refuses any later change), and the
+cart's lines (`basket_order_lines`) carry the same three, locked at checkout.
+The tax is rounded to the nearest cent, a half cent up, on the whole sale
+(`worker/lib/sales-tax-amount.js`).
 
 `paymentIntentId` is only ever non-null for a purchase that went through
 the real-money path below.
@@ -10485,7 +10500,7 @@ figure is then today's). With it, the result also carries:
 | `sellerReceivesCents` | `totalCents - commissionCents`, the same whichever way the shopper pays |
 | `paymentMethod` | `card` or `bank` |
 
-**Where it is stored (migration 0272).** `purchases`, and `basket_order_lines` and `basket_orders` for a cart, carry `payment_method`
+**Where it is stored (migration 0273).** `purchases`, and `basket_order_lines` and `basket_orders` for a cart, carry `payment_method`
 (`card` or `bank`, default `card`), `card_charge_cents` and `bank_discount_cents` (default 0), beside `total_cents` the way `tax_cents`
 will sit. `total_cents` stays the price the shares are taken on, so the seller receives `total_cents - commission_cents` as before; the
 shopper was charged `total_cents + card_charge_cents`; the price in the world was `total_cents + card_charge_cents +
