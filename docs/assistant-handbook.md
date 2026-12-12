@@ -705,6 +705,8 @@ your messages when you tap "Message". Until then the panel says "No friends yet.
 
 ### How do I talk to an assistant?
 
+Anyone who has got past the adult check (a credit card or a government ID, either one) can talk to an assistant. There is no extra ID check for help; the government ID is only needed for messages and voice between friends.
+
 1. Tap an assistant's bird in the world, or tap the round logo (the bud), then "Help",
    then "Ask an assistant".
 2. A small window opens once your earlier messages are in it (a moment after the tap, while the

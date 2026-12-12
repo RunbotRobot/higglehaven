@@ -11705,9 +11705,11 @@ Rules the endpoints keep:
   (`{ userId, name }` of another assistant who is on shift, has nobody open and
   is not blocked either way with this shopper, or `null` when nobody is free);
   the panel offers a tap to go to them (#3448).
-- **Adults only.** The shopper must be ID-verified, as for nearby chat and direct
-  messages (`403` with `idVerificationRequired`). A fleet account cannot start a
-  conversation.
+- **Adults only (#5292).** The shopper must have passed the adult step by either
+  route, card or government ID: the same rule as the door (`hasPassedAdultGate` in
+  `worker/lib/adult-gate.js`), refused with `403` and `{ verificationRequired: true }`.
+  The government-ID tier stays the gate for direct messages and voice between friends,
+  not for help. A fleet account cannot start a conversation.
 - **Blocks apply** to assistants as to anyone: a block either way is the same
   plain `403 "You can't message this person."`
 - **Limits.** Shopper sends use nearby chat's budget (60 per 15 minutes); a
