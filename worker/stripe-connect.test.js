@@ -147,7 +147,10 @@ describe('Seller Stripe Connect account', () => {
       body: JSON.stringify(validPayload()),
     }));
     const { body } = await api('/sellers/me', seller.session());
-    const serialized = JSON.stringify(body.seller);
+    // The generated id and the timestamps are random digits and can contain "1234" by chance (a seller id did, on 2026-12-12, and failed an
+    // unrelated PR's run), so only the row's own fields are searched for the typed values.
+    const { sellerId, createdAt, updatedAt, ...ownFields } = body.seller;
+    const serialized = JSON.stringify(ownFields);
     expect(serialized).not.toContain('1234'); // ssnLast4
     expect(serialized).not.toContain('110000000'); // routing number
   });
