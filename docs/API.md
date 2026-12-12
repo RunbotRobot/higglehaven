@@ -13455,7 +13455,7 @@ rate lookup serves each distinct address. The line's `tax_cents`, `tax_rate_bps`
 `basket_orders.total_cents` and the one PaymentIntent `amount` are the sum of every line's price plus its tax, and a retry of the same cart is
 handed its pending payment only while every line's tax is also the same. A cart pays sellers by Transfer, so there is no
 `application_fee_amount`: each seller's Transfer is still `total_cents - commission_cents` of their lines, never the tax, which stays on the
-platform's balance for remittance. The checkout response (and a retry handed the same pending payment) carries `taxCents`, the part of `totalCents` that is sales tax (0 while the switch is off), so the payment sheet can name it; the cart quote does not carry the tax yet (#5116).
+platform's balance for remittance. The checkout response (and a retry handed the same pending payment) carries `taxCents`, the part of `totalCents` that is sales tax (0 while the switch is off), so the payment sheet can name it; the cart quote does not carry the tax yet (#5116). The cart's receipt email itemises it as its own "Washington sales tax" line before "Total paid" (only when there is some), and My purchases shows each order's `taxCents` beside its price.
 
 **Refunding a taxed order (#5115, part of #1402).** A refund returns all of the order's `tax_cents` on top of the usual 99% of the price part (the
 99% rule, #651, is on the price alone; the tax is returned in full). Seller earnings, the yearly gross, the payout-safe figure and the builder's

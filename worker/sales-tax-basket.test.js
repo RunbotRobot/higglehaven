@@ -40,15 +40,17 @@ async function world(tag, { digitalSecond = false } = {}) {
 }
 
 function mockWorld({ rateAnswer = RATE_ANSWER } = {}) {
-  const state = { calls: [], rateAsks: 0 };
+  const state = { calls: [], rateAsks: 0, emails: [] };
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
+  env.RESEND_API_KEY = 'test-resend-key';
   globalThis.fetch = async (input, init) => {
     const url = String(typeof input === 'string' ? input : input.url);
     if (url.includes('webgis.dor.wa.gov')) {
       state.rateAsks += 1;
       return rateAnswer ? new Response(rateAnswer, { status: 200 }) : new Response('down', { status: 503 });
     }
+    if (url.includes('api.resend.com')) { state.emails.push(JSON.parse(String(init?.body || '{}'))); return new Response('{}', { status: 200 }); }
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     const body = new URLSearchParams(String(init?.body || ''));
@@ -57,7 +59,7 @@ function mockWorld({ rateAnswer = RATE_ANSWER } = {}) {
     if (path === 'payment_intents') out = { id: `pi_stb_${crypto.randomUUID()}`, client_secret: 'cs_stb', amount: Number(body.get('amount')), metadata: {} };
     return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
   };
-  return { state, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; } };
+  return { state, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; env.RESEND_API_KEY = undefined; } };
 }
 
 const checkout = (who, body) => api('/basket/checkout', who.session({ method: 'POST', body: JSON.stringify(body) }));
@@ -109,6 +111,11 @@ describe('the cart and sales tax (#5114)', () => {
         expect(t.body.get('amount')).toBe(String(row.total_cents - row.commission_cents)); // price less commission, never the tax
       }
       expect(new Set(rows.map((r) => r.seller_id))).toEqual(new Set(sellers.map((s) => s.sellerId)));
+      // #5116: Washington requires the tax itemised on a receipt: its own line, and the lines plus the tax are the total paid.
+      expect(m.state.emails).toHaveLength(1);
+      expect(m.state.emails[0].text).toContain('Washington sales tax: $3.70.');
+      expect(m.state.emails[0].text).toContain('Total paid: $38.70.');
+      expect(rows.map((r) => r.tax_cents)).toEqual([106, 264]); // and each order carries its own, for My purchases
     } finally { m.restore(); }
   });
 
@@ -177,5 +184,15 @@ describe('refunding a taxed cart line (#5115)', () => {
       const reversal = m.state.calls.find((c) => c.path.endsWith('/reversals'));
       expect(reversal.body.get('amount')).toBe(String(1000 - 20)); // the price less the commission; none of the tax was ever in the Transfer
     } finally { m.restore(); }
+  });
+});
+
+describe('the cart receipt message (#5116)', () => {
+  const sections = [{ sellerName: 'A', lines: [{ name: 'Lamp', quantity: 1, totalCents: 1000 }] }];
+  it('itemises the tax only when there is some, and says exactly what it said before otherwise', async () => {
+    const { basketReceiptMessage } = await import('./lib/email-layout.js');
+    expect(basketReceiptMessage(sections, 1106, null, 106).text).toContain('Washington sales tax: $1.06.');
+    for (const tax of [0, undefined, null, -1]) expect(basketReceiptMessage(sections, 1000, null, tax).text).not.toContain('sales tax');
+    expect(basketReceiptMessage(sections, 1000).text).toBe(basketReceiptMessage(sections, 1000, null, 0).text);
   });
 });

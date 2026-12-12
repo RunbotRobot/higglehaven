@@ -25,4 +25,8 @@ describe('the shipping display (#4603)', () => {
       expect(checkoutSummaryLines({ name: 'Lamp', totalCents: 2000, shippingCents: 0, taxCents }, money)).toEqual(['Lamp — $20.00']);
     }
   });
+  it('shows the sales tax an order carried beside its price in My purchases, and nothing for an order with none', () => {
+    expect(orderAmountText({ totalCents: 2000, taxCents: 211 }, money)).toBe('$20.00 + $2.11 Washington sales tax');
+    for (const taxCents of [0, undefined, null, -1, 2.5]) expect(orderAmountText({ totalCents: 2000, taxCents }, money)).toBe('$20.00');
+  });
 });

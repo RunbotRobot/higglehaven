@@ -16,6 +16,7 @@ export function checkoutSummaryLines({ name, totalCents, shippingCents = 0, taxC
 }
 
 // One order's amount in My purchases: the one price.
-export function orderAmountText({ totalCents }, money) {
-  return money(totalCents);
+// #5116: an order that carried Washington sales tax shows it beside the price (the price is still the one price; the tax is on top).
+export function orderAmountText({ totalCents, taxCents = 0 }, money) {
+  return Number.isInteger(taxCents) && taxCents > 0 ? `${money(totalCents)} + ${money(taxCents)} Washington sales tax` : money(totalCents);
 }
