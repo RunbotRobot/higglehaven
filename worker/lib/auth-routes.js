@@ -549,7 +549,8 @@ export async function handleMe(request, db, env = {}, ctx = null) {
   // moment they arrive. The operator is told at most once per person per half hour; the row already read says whether that half hour
   // has not yet passed, so the usual call costs nothing. Off the request path, and it never throws.
   const alertedAt = user.operator_arrival_alert_at ? Date.parse(user.operator_arrival_alert_at) : 0;
-  if (ctx && user.is_fleet !== 1 && user.is_admin !== 1 && !(alertedAt > Date.now() - ARRIVAL_QUIET_MS)) {
+  // An account left out of these emails (fleet, admin, ticked exclude) never queues the check, so it costs those pages no queries.
+  if (ctx && user.is_fleet !== 1 && user.is_admin !== 1 && user.operator_alerts_excluded !== 1 && !(alertedAt > Date.now() - ARRIVAL_QUIET_MS)) {
     ctx.waitUntil(operatorAlert(env, db, 'arrival', user.user_id));
   }
   // #2929: requireCurrentUser (every OTHER authenticated endpoint) throws

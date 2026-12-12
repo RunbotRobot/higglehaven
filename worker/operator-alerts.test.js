@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { SELF } from 'cloudflare:test';
 import { api, extractSessionCookie, signup, withSession } from './test-helpers.js';
 import { ARRIVAL_QUIET_MS, OPERATOR_ALERTS_PER_DAY, operatorAlert } from './lib/operator-alerts.js';
+import { handleMe } from './lib/auth-routes.js';
 
 const PASSWORD = 'a fine long password here';
 let operatorEmail;
@@ -206,5 +207,29 @@ describe('a person who comes back with their session still good (#5320, slice 4)
     const none = await capturing(async () => { await api('/auth/me', withSession(fleet.session)); });
     expect(alertsOnly(none)).toHaveLength(0);
     expect((await api('/auth/me')).body.user).toBeNull(); // signed out: nothing, and nothing to mail
+  });
+});
+
+describe('the arrival check is not even queued for an account that is left out (#5320, second read)', () => {
+  it('GET /auth/me queues it for a plain account, and not for one ticked exclude, a fleet account or an admin', async () => {
+    const asked = async (person) => {
+      const queued = [];
+      const response = await handleMe(new Request('http://localhost/api/auth/me', withSession(person.session)), env.DB, env, { waitUntil: (promise) => queued.push(promise) });
+      await Promise.all(queued);
+      expect(response.status).toBe(200);
+      return queued.length;
+    };
+    const plain = await signUpPerson('queuedplain');
+    await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = NULL WHERE email = ?').bind(plain.email).run();
+    expect(await asked(plain)).toBe(1);
+    for (const [name, sql] of [
+      ['queuedexcluded', 'UPDATE users SET operator_alerts_excluded = 1, operator_arrival_alert_at = NULL WHERE email = ?'],
+      ['queuedfleet', 'UPDATE users SET is_fleet = 1, operator_arrival_alert_at = NULL WHERE email = ?'],
+      ['queuedadmin', 'UPDATE users SET is_admin = 1, operator_arrival_alert_at = NULL WHERE email = ?'],
+    ]) {
+      const person = await signUpPerson(name);
+      await env.DB.prepare(sql).bind(person.email).run();
+      expect(await asked(person), name).toBe(0);
+    }
   });
 });
