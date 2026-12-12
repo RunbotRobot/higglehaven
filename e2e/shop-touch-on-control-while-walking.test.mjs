@@ -76,4 +76,25 @@ check(await page.evaluate(() => !document.querySelector('#bud-leaf-help')), 'a h
 check(JSON.stringify(await page.evaluate(() => window.__testShopCameraView())) === viewBefore, 'the tap on the X did not turn the camera');
 await touch('touchEnd', []);
 await wait(300);
+
+// The flower's own head is a control too: with a thumb held walking, a second finger on the head opens the flower, and the walk goes on.
+const headRect = await page.evaluate(() => { const r = document.getElementById('account-menu-toggle').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+check(await page.evaluate(() => document.getElementById('account-menu-panel')?.classList.contains('expanded') !== true), 'the flower is folded before the head case');
+const walkHeld = { id: 1, x: 60, y: 760 };
+await touch('touchStart', [walkHeld]);
+await touch('touchMove', [{ id: 1, x: 60, y: 720 }]);
+const walkNow = { id: 1, x: 60, y: 720 };
+await touch('touchMove', [walkNow]);
+await wait(400);
+const headMid = await pos();
+const headTap = { id: 2, x: headRect.x, y: headRect.y };
+await touch('touchStart', [walkNow, headTap]);
+await touch('touchEnd', [headTap]);
+await wait(700);
+check(await page.evaluate(() => document.getElementById('account-menu-panel')?.classList.contains('expanded') === true), 'a second finger on the flower head opens the flower while a thumb walks');
+await wait(500);
+const headAfter = await pos();
+check(Math.hypot(headAfter.x - headMid.x, headAfter.y - headMid.y) > 0.3, 'the walking finger keeps walking while the flower opens');
+await touch('touchEnd', []);
+await wait(300);
 await finish(browser, { pass: pass && errors.length === 0, label: '#5260: a touch that starts on a control belongs to the control while another thumb walks', errors });
