@@ -6,8 +6,9 @@
 // pays anyone: the order is made by the usual finalize when Stripe says the payment succeeded, and a failed one makes none.
 //
 // Every row comes from a PaymentIntent this server created (its metadata says `paymentMethod: 'bank'`, which is only ever
-// written with the payment switch on), read either from a signed Stripe webhook or from Stripe itself by id. A cart's one
-// payment is a later slice; this handles one product.
+// written with the payment switch on), read either from a signed Stripe webhook or from Stripe itself by id. One product's
+// payment carries the product in its metadata; a cart's one payment carries only its order's id, and what it pays for is
+// read from the order (slice 3).
 import { fireNotification } from './notifications.js';
 import { bankPaymentArrivedNotice, bankPaymentFailedNotice } from '../../shared/payment-copy.js';
 
@@ -17,7 +18,8 @@ const WAITING_LIST_LIMIT = 20;
 
 export function isBankPaymentIntent(paymentIntent) {
   const meta = paymentIntent?.metadata;
-  return typeof paymentIntent?.id === 'string' && meta?.paymentMethod === 'bank' && !!meta.instanceId && !!meta.templateId;
+  return typeof paymentIntent?.id === 'string' && meta?.paymentMethod === 'bank'
+    && ((!!meta.instanceId && !!meta.templateId) || !!meta.basketOrderId);
 }
 
 // Which account is paying: the one locked into the payment when it was created, or the account behind the buyer's builder
@@ -30,61 +32,90 @@ async function buyerOf(db, meta) {
   return row?.user_id ? { userId: row.user_id, builderId } : null;
 }
 
-// A status may replace another only forwards: `succeeded` is final and always wins; otherwise the event must not be older
+// A status may replace another only forwards: `succeeded` is final and always wins; otherwise the event must be newer
 // than the newest one already applied (Stripe does not promise delivery order), and a repeat of the same status changes
-// nothing. `eventAtS` is the Stripe event's `created` (seconds); 0 is for a caller with no event (the buyer's own finalize
-// call), which can therefore create a row but never overrule what a webhook wrote.
+// nothing. Two events in the same second: the one that ended the payment wins, so `failed` may replace `processing` on a
+// tie and `processing` may not replace `failed` (a retried debit is always a later second). `eventAtS` is the Stripe
+// event's `created` (seconds); 0 is for a caller with no event (the buyer's own finalize call), which can therefore create
+// a row but never overrule what a webhook wrote.
 const forwardOnly = (incoming) => `bank_payments.status != ${incoming}.status AND bank_payments.status != 'succeeded'
-  AND (${incoming}.status = 'succeeded' OR ${incoming}.status_event_at >= bank_payments.status_event_at)`;
+  AND (${incoming}.status = 'succeeded' OR ${incoming}.status_event_at > bank_payments.status_event_at
+    OR (${incoming}.status = 'failed' AND ${incoming}.status_event_at = bank_payments.status_event_at))`;
 
-// Records where a bank payment stands and, when this call is the one that moved it out of `processing`, tells the buyer.
-// Returns null for a payment that is not one of ours by bank (or whose buyer cannot be found), else
-// { changed, previousStatus }. Safe to call again with the same event: the second call changes nothing and tells nobody.
+// What a new row says the payment is for. One product: the product named in the payment. A cart: its order's first line and
+// how many lines it has, read from the order this payment belongs to (null if it is not that order's payment).
+async function describePayment(db, paymentIntent) {
+  const meta = paymentIntent.metadata;
+  const amountCents = Number.isInteger(paymentIntent.amount) && paymentIntent.amount >= 0 ? paymentIntent.amount : 0;
+  if (meta.basketOrderId) {
+    const order = await db.prepare('SELECT user_id, buyer_builder_id, payment_intent_id FROM basket_orders WHERE basket_order_id = ?').bind(meta.basketOrderId).first();
+    if (!order || order.payment_intent_id !== paymentIntent.id) return null;
+    const first = await db.prepare('SELECT product_name FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no LIMIT 1').bind(meta.basketOrderId).first();
+    const { n } = await db.prepare('SELECT count(*) AS n FROM basket_order_lines WHERE basket_order_id = ?').bind(meta.basketOrderId).first();
+    return { userId: order.user_id, builderId: order.buyer_builder_id || null, basketOrderId: meta.basketOrderId, productName: first?.product_name || UNNAMED_PRODUCT, productCount: Math.max(1, n), quantity: 1, amountCents };
+  }
+  const buyer = await buyerOf(db, meta);
+  if (!buyer) return null;
+  const template = await db.prepare('SELECT name FROM catalog_templates WHERE template_id = ?').bind(meta.templateId).first();
+  const quantity = /^\d+$/.test(meta.quantity || '') && Number(meta.quantity) >= 1 ? Number(meta.quantity) : 1;
+  return { userId: buyer.userId, builderId: buyer.builderId, basketOrderId: null, productName: template?.name || UNNAMED_PRODUCT, productCount: 1, quantity, amountCents };
+}
+
+// Records where a bank payment stands and, when this call is the one that ended it, tells the buyer. Returns null for a
+// payment that is not one of ours by bank (or whose buyer cannot be found), else { changed, previousStatus }. Safe to call
+// again with the same event: the second call changes nothing and tells nobody.
 export async function recordBankPaymentStatus(db, paymentIntent, status, eventAtS = 0) {
   if (!isBankPaymentIntent(paymentIntent) || !BANK_PAYMENT_STATUSES.includes(status)) return null;
-  const meta = paymentIntent.metadata;
   const at = Number.isInteger(eventAtS) && eventAtS > 0 ? eventAtS : 0;
-  const previous = await db.prepare('SELECT status, buyer_builder_id, product_name, amount_cents FROM bank_payments WHERE payment_intent_id = ?')
+  const previous = await db.prepare('SELECT status, user_id, buyer_builder_id, basket_order_id, product_name, product_count, amount_cents FROM bank_payments WHERE payment_intent_id = ?')
     .bind(paymentIntent.id).first();
-  let row = previous;
-  if (!row) {
-    const buyer = await buyerOf(db, meta);
-    if (!buyer) {
-      console.error('bank payment has no buyer on record', paymentIntent.id);
+  let told = previous;
+  let written;
+  if (previous) {
+    written = await db.prepare(`
+      UPDATE bank_payments SET status = incoming.status, status_event_at = incoming.status_event_at, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      FROM (SELECT ? AS status, ? AS status_event_at) AS incoming
+      WHERE bank_payments.payment_intent_id = ? AND ${forwardOnly('incoming')}
+    `).bind(status, at, paymentIntent.id).run();
+  } else {
+    const described = await describePayment(db, paymentIntent);
+    if (!described) {
+      console.error('bank payment has no buyer or order on record', paymentIntent.id);
       return null;
     }
-    const template = await db.prepare('SELECT name FROM catalog_templates WHERE template_id = ?').bind(meta.templateId).first();
-    row = {
-      buyer_builder_id: buyer.builderId,
-      product_name: template?.name || UNNAMED_PRODUCT,
-      amount_cents: Number.isInteger(paymentIntent.amount) && paymentIntent.amount >= 0 ? paymentIntent.amount : 0,
-      userId: buyer.userId,
-    };
+    told = { user_id: described.userId, buyer_builder_id: described.builderId, basket_order_id: described.basketOrderId, product_name: described.productName, product_count: described.productCount, amount_cents: described.amountCents };
+    written = await db.prepare(`
+      INSERT INTO bank_payments (payment_intent_id, user_id, buyer_builder_id, basket_order_id, product_name, product_count, quantity, amount_cents, status, status_event_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(payment_intent_id) DO UPDATE SET status = excluded.status, status_event_at = excluded.status_event_at, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE ${forwardOnly('excluded')}
+    `).bind(paymentIntent.id, described.userId, described.builderId, described.basketOrderId, described.productName, described.productCount, described.quantity, described.amountCents, status, at).run();
   }
-  const quantity = /^\d+$/.test(meta.quantity || '') && Number(meta.quantity) >= 1 ? Number(meta.quantity) : 1;
-  const written = previous
-    ? await db.prepare(`
-        UPDATE bank_payments SET status = incoming.status, status_event_at = incoming.status_event_at, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-        FROM (SELECT ? AS status, ? AS status_event_at) AS incoming
-        WHERE bank_payments.payment_intent_id = ? AND ${forwardOnly('incoming')}
-      `).bind(status, at, paymentIntent.id).run()
-    : await db.prepare(`
-        INSERT INTO bank_payments (payment_intent_id, user_id, buyer_builder_id, product_name, quantity, amount_cents, status, status_event_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(payment_intent_id) DO UPDATE SET status = excluded.status, status_event_at = excluded.status_event_at, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-        WHERE ${forwardOnly('excluded')}
-      `).bind(paymentIntent.id, row.userId, row.buyer_builder_id, row.product_name, quantity, row.amount_cents, status, at).run();
   const changed = (written.meta?.changes ?? 0) > 0;
   const previousStatus = previous?.status ?? null;
-  // No silent loss: a payment the buyer left on its way is told when it lands and when it does not. A payment that failed
-  // or succeeded without ever being seen as on its way happened while the buyer was at the sheet, which says so itself.
-  if (changed && previousStatus === 'processing' && row.buyer_builder_id) {
-    const message = status === 'failed' ? bankPaymentFailedNotice(row.product_name, row.amount_cents)
-      : status === 'succeeded' ? bankPaymentArrivedNotice(row.product_name) : null;
-    if (message) {
-      await fireNotification(db, row.buyer_builder_id, message, null, 'purchases')
-        .catch((err) => console.error('bank payment notice failed', paymentIntent.id, err));
+  // A cart's products would otherwise sit in the cart for the days its payment settles, where they could be paid for a second
+  // time. So they leave the cart when its payment is first on its way (as they do when a card payment succeeds), and a
+  // payment that then fails puts back exactly what it took (never over a line the shopper has added again since; the cap
+  // on a cart's size is for adding, so what a failed payment returns is returned whatever the cart holds by then).
+  if (changed && told.basket_order_id) {
+    if (status === 'processing') {
+      await db.prepare('DELETE FROM basket_lines WHERE user_id = ? AND instance_id IN (SELECT instance_id FROM basket_order_lines WHERE basket_order_id = ?)')
+        .bind(told.user_id, told.basket_order_id).run();
+    } else if (status === 'failed' && previousStatus === 'processing') {
+      await db.prepare('INSERT OR IGNORE INTO basket_lines (user_id, instance_id, quantity) SELECT ?, instance_id, quantity FROM basket_order_lines WHERE basket_order_id = ?')
+        .bind(told.user_id, told.basket_order_id).run();
     }
+  }
+  // No silent loss: whichever call ends a bank payment tells the buyer how it ended, whatever the row said before (it may
+  // never have been seen on its way: that delivery can be the one that was lost). The price is that a payment that fails
+  // while the buyer is still on the sheet says so twice, there and here. `changed` keeps it to once per ending.
+  if (changed && told.buyer_builder_id && status !== 'processing') {
+    const more = (told.product_count ?? 1) - 1;
+    const message = status === 'failed'
+      ? bankPaymentFailedNotice(told.product_name, told.amount_cents, { moreCount: more, inCart: !!told.basket_order_id })
+      : bankPaymentArrivedNotice(told.product_name, more);
+    await fireNotification(db, told.buyer_builder_id, message, null, 'purchases')
+      .catch((err) => console.error('bank payment notice failed', paymentIntent.id, err));
   }
   return { changed, previousStatus };
 }

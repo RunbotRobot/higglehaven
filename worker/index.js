@@ -194,7 +194,7 @@ import { handleBasket, basketLineFromRow } from './lib/basket.js';
 import { handleBasketQuote } from './lib/basket-quote.js'; // #4613
 import { sweepBaskets } from './lib/basket-sweeps.js'; // #4615
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
-import { handleBasketCheckout, handleBasketConfig } from './lib/basket-checkout.js'; // #4614, #4664
+import { handleBasketCheckout, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
 // vertical levels -- extracted into worker/lib/land.js, see that module's
 // own header comment for what deliberately stayed here instead (and why).
@@ -878,6 +878,9 @@ async function handleApi(request, env, url, ctx) {
   }
   if (route[0] === 'basket' && route[1] === 'checkout' && route.length === 2 && request.method === 'POST') {
     return handleBasketCheckout(request, env); // #4614, behind BASKET_CHECKOUT_ENABLED
+  }
+  if (route[0] === 'basket' && route[1] === 'pay-ways' && route.length === 2 && request.method === 'POST') {
+    return handleBasketPayWays(request, env); // #5140, behind PAYMENT_CHOICE_ENABLED (and cart checkout)
   }
   if (route[0] === 'basket') {
     return handleBasket(request, env.DB, route);

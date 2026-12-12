@@ -21,9 +21,9 @@ import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
-  purchaseFromRow,
+  purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, sellerTakesBankPayments, bankNotOfferedError,
 } from './purchase-creation.js';
-import { splitCardCharge } from '../../shared/payment-price.js'; // #5139
+import { splitCardCharge, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
 import { isUserSuspended } from './account-moderation.js';
@@ -41,12 +41,14 @@ export function handleBasketConfig(env) {
   return json({ checkoutEnabled: basketCheckoutEnabled(env) });
 }
 
-// POST /api/basket/checkout { shippingAddress?, expected?: { <instanceId>: <unitPriceCents> } }
-export async function handleBasketCheckout(request, env) {
+// The part of paying a cart that comes before any price: the switch, the session, the cart's lines, and the same judgment
+// the cart quote shows (every line must be buyable at the price on the screen, or nothing is charged and each line says
+// why; never a partial charge). Shared by the checkout and by the route that prices the cart both ways (#5140).
+async function readCartForPayment(request, env, rateLimitName = 'basket-checkout') {
   const db = env.DB;
   if (!basketCheckoutEnabled(env)) throw new HttpError('Not found', 404);
   const user = await requireVerifiedSession(request, db);
-  await checkRateLimit(db, `basket-checkout:${user.user_id}`, BASKET_CHECKOUT_RATE_LIMIT_MAX);
+  await checkRateLimit(db, `${rateLimitName}:${user.user_id}`, BASKET_CHECKOUT_RATE_LIMIT_MAX);
   let input = {};
   try { input = await request.json(); } catch { input = {}; }
   if (!input || typeof input !== 'object') input = {};
@@ -57,9 +59,6 @@ export async function handleBasketCheckout(request, env) {
   if (!basketLines.length) throw new HttpError('Your cart is empty.', 400, { code: ERROR_CODES.NOT_FOR_SALE });
   const expected = new Map(Object.entries(input.expected && typeof input.expected === 'object' ? input.expected : {})
     .filter(([, cents]) => Number.isInteger(cents)));
-
-  // The same judgment the basket quote shows: every line must be buyable at the price on the screen, or nothing is
-  // charged and each line says why. Never a partial charge.
   const quote = await priceBasket(env, user, basketLines, expected);
   if (!quote.payable) {
     throw new HttpError('Some products in your cart cannot be bought right now. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
@@ -68,14 +67,20 @@ export async function handleBasketCheckout(request, env) {
     throw new HttpError('Your cart has a product that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
   if (!stripeConfigured(env)) throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.PAYMENTS_UNAVAILABLE });
+  return { db, user, input, buyerBuilder, basketLines };
+}
 
+// Every line of the cart, snapshotted from a fresh look at it and priced for `method` ('card' or 'bank'; the method only
+// matters with the payment switch on). Returns the lines as the order records them, the address the order ships to, and
+// whether every seller in the cart can take a bank payment.
+async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines }, method = 'card') {
   // Snapshot every line from a fresh look at it (the same shared function the quote used), so the order records what is
   // charged. The address is checked for each shipped product before any card is touched.
   const lines = [];
   let shippingAddress = null;
   const looked = [];
   for (const basketLine of basketLines) {
-    const { instance, template, landlet } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id);
+    const { instance, template, landlet, seller } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id);
     // #4672: a basket holds several products, so a refusal for the address names the one it is about.
     let address;
     try {
@@ -87,7 +92,7 @@ export async function handleBasketCheckout(request, env) {
       throw error;
     }
     if (address) shippingAddress = address;
-    looked.push({ basketLine, instance, template, landlet, address });
+    looked.push({ basketLine, instance, template, landlet, seller, address });
   }
   // #4951: shipping is one amount for each seller (the seller's largest per-item amount for the first item, their
   // "each additional product" amount for the rest), split across that seller's lines by the same function the quote reads,
@@ -110,7 +115,8 @@ export async function handleBasketCheckout(request, env) {
   // #5139: a cart is one payment, so with the payment switch on the card companies' charge is worked out once on the cart's
   // card total (the sum of the prices shown) and split over the lines; each line's shares are then taken on its price net of
   // its part of the charge. With the switch off `paymentChoiceFor` gives null and every line is priced exactly as before.
-  // Paying by bank is #5140's; this is the card side.
+  // #5140: paying by bank takes that same charge off: each line is not charged its part of it (its bank discount), and its
+  // shares are taken on the same net price as by card, so every seller is sent what a card payment sends them.
   const priceLine = ({ basketLine, template }, i, payment = null) => computePurchaseAmounts(
     template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) }, commissionRatesFor(env), payment, taxes[i],
   );
@@ -119,7 +125,7 @@ export async function handleBasketCheckout(request, env) {
     : null;
   looked.forEach((entry, i) => {
     const { instance, template, landlet } = entry;
-    const amounts = priceLine(entry, i, cardSplit ? paymentChoiceFor(env, 'card', cardSplit.shares[i]) : null);
+    const amounts = priceLine(entry, i, cardSplit ? paymentChoiceFor(env, method, cardSplit.shares[i]) : null);
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -147,13 +153,60 @@ export async function handleBasketCheckout(request, env) {
       isAnimationCategory: template.category === 'animation',
     });
   });
-  assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.chargeCents, 0)); // #5135: the whole cart is one payment (its charge: the card charge and the tax included)
+  // Stripe needs its bank capability on each seller's own account for a product sold by itself; for a cart (one payment on the
+  // platform's account, then a transfer to each seller) its documentation does not say whether the sellers need it too, so
+  // the same rule is used: every seller in the cart must have it.
+  return { lines, shippingAddress, sellersTakeBank: looked.every(({ seller }) => sellerTakesBankPayments(seller)) };
+}
+
+// POST /api/basket/pay-ways { shippingAddress?, expected?, taxZip? } (#5140). What this cart costs each way, so the payment
+// sheet can offer the choice before any payment exists: the same body the checkout takes, priced by the same function, and
+// nothing is created or charged. 404 while the payment switch (or cart checkout) is off, so the client draws no choice it
+// cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (shipping and tax included);
+// `bank.savingCents` is what paying by bank takes off, which is exactly what the card companies charge on this payment;
+// `bank.offered` is false when a seller in the cart cannot take a bank payment yet or the bank total is under the minimum.
+export async function handleBasketPayWays(request, env) {
+  if (!paymentChoiceEnabled(env)) throw new HttpError('Not found', 404);
+  const cart = await readCartForPayment(request, env, 'basket-pay-ways'); // its own allowance, so looking does not use up paying's
+  const sum = (lines, key) => lines.reduce((total, line) => total + (line[key] || 0), 0);
+  const card = await priceCartLines(env, cart, 'card');
+  const bank = await priceCartLines(env, cart, 'bank');
+  const bankTotalCents = sum(bank.lines, 'chargeCents');
+  return json({
+    card: { totalCents: sum(card.lines, 'chargeCents'), taxCents: sum(card.lines, 'taxCents') },
+    bank: {
+      offered: bank.sellersTakeBank && bankPaymentAvailable(bankTotalCents),
+      totalCents: bankTotalCents,
+      savingCents: sum(bank.lines, 'bankDiscountCents'),
+      taxCents: sum(bank.lines, 'taxCents'),
+    },
+    shippingCents: sum(card.lines, 'shippingCents'),
+  });
+}
+
+// POST /api/basket/checkout { shippingAddress?, expected?: { <instanceId>: <unitPriceCents> }, paymentMethod?: 'card' | 'bank' }
+// #5140: `paymentMethod` is a card unless it says `bank`, which is refused (`bank_not_offered`, nothing charged) unless the
+// payment switch is on, every seller in the cart can take a bank payment and the bank total reaches a bank payment's minimum.
+export async function handleBasketCheckout(request, env) {
+  const cart = await readCartForPayment(request, env);
+  const { db, user, input, buyerBuilder } = cart;
+  const method = requestedPaymentMethod(env, input);
+  const { lines, shippingAddress, sellersTakeBank } = await priceCartLines(env, cart, method);
+  const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0); // the whole cart is one payment (the card charge and the tax included)
+  if (method === 'bank') {
+    if (!sellersTakeBank || !bankPaymentAvailable(cartChargeCents)) throw bankNotOfferedError();
+  } else {
+    assertAboveCardMinimum(cartChargeCents); // #5135
+  }
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.
   const shippingJson = shippingAddress ? JSON.stringify(shippingAddress) : '';
   const linesShippingCents = lines.reduce((sum, l) => sum + (l.shippingCents || 0), 0); // #4812: the part of the total that is shipping
   const linesTaxCents = lines.reduce((sum, l) => sum + (l.taxCents || 0), 0); // #5116: and the part that is sales tax
+  // #5140: which kind of payment this is and what paying by bank took off, so the sheet shows a card field or collects a bank
+  // account. Sent only with the payment switch on, so the answer is what it always was while it is off.
+  const paidHow = paymentChoiceEnabled(env) ? { paymentMethod: method, bankDiscountCents: lines.reduce((sum, l) => sum + (l.bankDiscountCents || 0), 0) } : {};
   const existing = await findPendingBasketOrderForLines(env, { userId: user.user_id, lines }).catch(() => null);
   if (existing) {
     const reusable = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(existing.paymentIntentId)}`).catch(() => null);
@@ -169,6 +222,7 @@ export async function handleBasketCheckout(request, env) {
         clientSecret: reusable.client_secret,
         paymentIntentId: reusable.id,
         publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+        ...paidHow,
       });
     }
   }
@@ -181,7 +235,14 @@ export async function handleBasketCheckout(request, env) {
     transfer_group: basketOrderId,
     // #5187: the order's code (one per cart: one charge), derived from the basket order's own id so a retry matches.
     statement_descriptor_suffix: orderCode,
-    metadata: { basketOrderId, shippingAddress: shippingJson, orderCode },
+    // #5140: a bank payment is an ACH Direct Debit, as for one product: the page collects the bank account with Stripe.js (the
+    // details never pass through this Worker) and verification is Stripe's default. Its metadata says it is a bank payment and
+    // whose, so it can be listed as on its way while it settles (worker/lib/bank-payments.js). A card payment sends none of this.
+    ...(method === 'bank' ? {
+      payment_method_types: { 0: 'us_bank_account' },
+      payment_method_options: { us_bank_account: { verification_method: 'automatic' } },
+    } : {}),
+    metadata: { basketOrderId, shippingAddress: shippingJson, orderCode, ...(method === 'bank' ? { paymentMethod: 'bank', buyerUserId: user.user_id } : {}) },
   }, `basket:${basketOrderId}`).catch((err) => {
     if (err instanceof HttpError && !err.code) {
       console.error('basket payment creation failed', err.message);
@@ -199,6 +260,7 @@ export async function handleBasketCheckout(request, env) {
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+    ...paidHow,
   });
 }
 

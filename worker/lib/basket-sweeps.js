@@ -15,10 +15,15 @@
 import { fireNotification } from './notifications.js';
 import { finalizeBasketPaymentIntent, transferSellerShares } from './basket-checkout.js';
 import { getBasketOrder } from './basket-orders.js';
+import { recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import { stripeConfigured, stripeRequest } from '../index.js';
 
 export const BASKET_HEAL_AFTER_MS = 15 * 60 * 1000;
 export const BASKET_CANCEL_AFTER_MS = 24 * 60 * 60 * 1000;
+// #5140: a cart paid by bank whose bank account could not be verified at once waits on two small deposits, which take one
+// to two business days to arrive and which Stripe lets the shopper confirm for ten days. Cancelling it after a day would
+// cancel every such payment before it could be finished, so a bank order is left until Stripe's own window has closed.
+export const BASKET_BANK_CANCEL_AFTER_MS = 11 * 24 * 60 * 60 * 1000;
 const BASKET_TRANSFER_RETRY_AFTER_MS = 10 * 60 * 1000;
 const SWEEP_BATCH = 25;
 
@@ -36,13 +41,13 @@ export async function sweepPendingBasketOrders(env, nowMs = Date.now()) {
   if (!stripeConfigured(env)) return { healed: 0, cancelled: 0 };
   const db = env.DB;
   const { results } = await db.prepare(`
-    SELECT basket_order_id, payment_intent_id, created_at FROM basket_orders
+    SELECT basket_order_id, payment_intent_id, created_at, payment_method FROM basket_orders
     WHERE status = 'pending' AND created_at < ? ORDER BY created_at LIMIT ?
   `).bind(iso(nowMs - BASKET_HEAL_AFTER_MS), SWEEP_BATCH).all();
   let healed = 0;
   let cancelled = 0;
   for (const order of results) {
-    const stale = Date.parse(order.created_at) < nowMs - BASKET_CANCEL_AFTER_MS;
+    const stale = Date.parse(order.created_at) < nowMs - (order.payment_method === 'bank' ? BASKET_BANK_CANCEL_AFTER_MS : BASKET_CANCEL_AFTER_MS);
     try {
       if (!order.payment_intent_id) {
         // The payment was never created (it failed before its id was attached): nothing to cancel anywhere.
@@ -52,6 +57,8 @@ export async function sweepPendingBasketOrders(env, nowMs = Date.now()) {
       const paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${order.payment_intent_id}`);
       if (paymentIntent.status === 'succeeded') {
         await finalizeBasketPaymentIntent(env, paymentIntent);
+        // #5140: a bank payment that was listed as on its way is closed and its buyer told, as the webhook would have (nothing for a card).
+        await recordBankPaymentStatus(db, paymentIntent, 'succeeded').catch((err) => console.error('bank payment not recorded as arrived', paymentIntent.id, err));
         healed += 1;
       } else if (paymentIntent.status === 'canceled') {
         await closeOrder(db, order.basket_order_id);
