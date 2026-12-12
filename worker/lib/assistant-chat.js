@@ -600,15 +600,22 @@ async function handleNext(request, db) {
     }
   }
 
-  const ended = await db.prepare(`
-    SELECT conversation_id, ended_by FROM assistant_conversations
-    WHERE assistant_user_id = ? AND status = 'ended' AND ended_by IN ('shopper', 'timeout')
-      AND assistant_told_ended_at IS NULL AND ended_at >= ?
-    ORDER BY ended_at ASC LIMIT 1
-  `).bind(user.user_id, isoAgo(RECENT_END_MS)).first();
+  // #5308: one statement both picks the oldest ending this assistant has not been told about and stamps it, so polls in flight at
+  // once (a retry on a slow call, a restarted session beside the old one) cannot each be told about the same ending, which used to
+  // make every one of them answer `ended` and hand nobody the waiting question. The guard on the UPDATE keeps a second poll that
+  // picked the same row from stamping it twice: it gets no row back and goes on to the next thing.
+  const endedResult = await db.prepare(`
+    UPDATE assistant_conversations SET assistant_told_ended_at = ?1
+    WHERE conversation_id = (
+      SELECT conversation_id FROM assistant_conversations
+      WHERE assistant_user_id = ?2 AND status = 'ended' AND ended_by IN ('shopper', 'timeout')
+        AND assistant_told_ended_at IS NULL AND ended_at >= ?3
+      ORDER BY ended_at ASC LIMIT 1
+    ) AND assistant_told_ended_at IS NULL
+    RETURNING conversation_id, ended_by
+  `).bind(isoNow(), user.user_id, isoAgo(RECENT_END_MS)).all();
+  const ended = endedResult.results[0];
   if (ended) {
-    await db.prepare('UPDATE assistant_conversations SET assistant_told_ended_at = ? WHERE conversation_id = ?')
-      .bind(isoNow(), ended.conversation_id).run();
     return json({ ended: { conversationId: ended.conversation_id, endedBy: ended.ended_by } });
   }
 
