@@ -1207,7 +1207,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
     // own identical notification below.
     const escrowNote = escrowCents > 0 ? ` (${formatCents(escrowCents)} held for ${COMMISSION_HOLD_DURATION_DAYS} days per standard review policy)` : '';
     await fireNotification(db, builderId,
-      `A sale went through just as its listing was being changed (${formatCents(totalCents)} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
+      `A sale went through just as its listing was being changed (${formatCents(totalCents + wholeCentsOrZero(amounts?.cardChargeCents))} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
   if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
@@ -1508,7 +1508,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     // notification above.
     const escrowNote = escrowCents > 0 ? ` (${formatCents(escrowCents)} held for ${COMMISSION_HOLD_DURATION_DAYS} days per standard review policy)` : '';
     await fireNotification(db, builderId,
-      `"${template.name}" sold (${quantity}x, ${formatCents(totalCents)} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
+      `"${template.name}" sold (${quantity}x, ${formatCents(totalCents + wholeCentsOrZero(amounts?.cardChargeCents))} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
   if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });

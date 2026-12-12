@@ -19,5 +19,7 @@ describe('basketHeadText (#4617)', () => {
   it('counts the lines and adds up what was paid', () => {
     expect(basketHeadText([{ totalCents: 1250 }, { totalCents: 3000 }])).toBe('One order · 2 products · $42.50');
     expect(basketHeadText([{ totalCents: 500 }])).toBe('One order · 1 product · $5.00');
+    // #5139: what was paid, when a card payment carried the card companies' charge on top of the price.
+    expect(basketHeadText([{ totalCents: 962, chargedCents: 1000 }, { totalCents: 2406, chargedCents: 2500 }])).toBe('One order · 2 products · $35.00');
   });
 });

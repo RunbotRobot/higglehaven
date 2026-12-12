@@ -84,6 +84,8 @@ describe('a one-product card payment with the payment switch off (what is live)'
     expect(await storedRow('pi_pcc_off')).toEqual({
       total_cents: 1000, commission_cents: 20, builder_share_cents: 10, platform_share_cents: 10, payment_method: 'card', card_charge_cents: 0, bank_discount_cents: 0,
     });
+    const mine = await api('/purchases/mine', buyer.session());
+    expect(mine.body.purchases[0]).toMatchObject({ totalCents: 1000, chargedCents: 1000, cardChargeCents: 0, paymentMethod: 'card' });
   });
 });
 
@@ -111,6 +113,13 @@ describe('a one-product card payment with the payment switch on (#5139)', () => 
     expect(await storedRow('pi_pcc_on')).toEqual({
       total_cents: 941, commission_cents: 28, builder_share_cents: 9, platform_share_cents: 19, payment_method: 'card', card_charge_cents: 59, bank_discount_cents: 0,
     });
+    // The buyer's order list shows what they paid, and the builder's sale notice names the same total.
+    const mine = await api('/purchases/mine', buyer.session());
+    expect(mine.response.status).toBe(200);
+    expect(mine.body.purchases[0]).toMatchObject({ totalCents: 941, chargedCents: 1000, cardChargeCents: 59, paymentMethod: 'card', bankDiscountCents: 0 });
+    const hostBuilder = (await api('/builders/me', host.session())).body.builder;
+    const sold = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE '%Thing on%sold%'").bind(hostBuilder.builderId).first();
+    expect(sold.message).toContain('$10.00 total');
     // The seller's take, as every payout and earnings reader works it out, is what the transfer carried.
     const row = await storedRow('pi_pcc_on');
     expect(row.total_cents - row.commission_cents).toBe(913);

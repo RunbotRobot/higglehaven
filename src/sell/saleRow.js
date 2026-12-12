@@ -41,10 +41,16 @@ function buildTrackingBoxes(carrier, trackingNumber) {
 // #4340, #4982: a card order sends back 99% of what it is worth, and the server says how much. When items were bought
 // together and the seller still has to ship the others, the part of shipping those need is kept, so the figure is not
 // 99% of this line's total; say which it is, in the seller's terms.
-function refundNote(purchase) {
+// #5139: when the order carried the card companies' charge on top of the price, the row's total is larger than the price the
+// 99% is taken on, so the note names that price and says the charge is not returned.
+export function refundNote(purchase) {
   if (purchase.refundCents == null || purchase.refundCents === purchase.totalCents) return '';
-  if (purchase.refundCents === Math.round(purchase.totalCents * 0.99)) return ` (99% of ${formatPriceCents(purchase.totalCents)})`;
-  return ' (99% of the price, with the shipping the buyer\'s other products still need kept)';
+  const cardChargeCents = Number(purchase.cardChargeCents) || 0;
+  const kept = cardChargeCents > 0 ? `; the card companies keep their ${formatPriceCents(cardChargeCents)} charge` : '';
+  if (purchase.refundCents === Math.round(purchase.totalCents * 0.99)) {
+    return cardChargeCents > 0 ? ` (99% of the ${formatPriceCents(purchase.totalCents)} price${kept})` : ` (99% of ${formatPriceCents(purchase.totalCents)})`;
+  }
+  return ` (99% of the price, with the shipping the buyer\'s other products still need kept${kept})`;
 }
 
 export function buildSaleRow(purchase, { onChanged, showProduct = false }) {

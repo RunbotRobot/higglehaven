@@ -10568,8 +10568,14 @@ and tells the buyer the whole charge came back. A charge that holds only the pri
 (`worker/payment-choice-webhook.test.js`). The platform-covered counterfeit refund (`finalizePlatformRefund`) is a plain refund of 99%
 of the price with no reversal, so it already fits; its buyer is told the card charge is not returned.
 
-Not built yet, and the switch must not go on before they are: the buyer's and seller's order views (they show `total_cents`, which for
-a card payment is less than the price paid: use `chargedCents`), paying by bank (#5140), and the settling rules (#5141).
+**What the order views show.** `GET /api/purchases/mine` gives each purchase `chargedCents` (what the buyer paid: `totalCents` plus a card
+payment's card charge), `paymentMethod`, `cardChargeCents` and `bankDiscountCents`; My purchases totals an order from `chargedCents`.
+The seller's sale row shows the amount paid and how much of it was the card companies' charge, "You keep" is still worked out from the
+price, and the Refund confirmation names the price the 99% is taken on and says the charge is not returned. The builder's "sold"
+notice names the amount paid. An order with no card charge reads exactly as before.
+
+Not built yet, and the switch must not go on before they are: paying by bank (#5140), the settling rules (#5141), and the wording that
+says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the same change as the switch).
 
 
 ### Pay out to the company bank (#5098)

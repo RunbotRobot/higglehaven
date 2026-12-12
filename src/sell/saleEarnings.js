@@ -15,8 +15,17 @@ export function sellerKeepsCents(purchase) {
 // #4984: the summary line of a sale. When part of the total was shipping (the order's own record, kept since #4812), the
 // seller is told how much, so quantity x price not equalling the total is explained; an order with no shipping reads as
 // before. `formatPrice` is the app's price formatter, passed in so this stays pure.
+// #5139: the total is what the buyer paid. With the payment switch on a card payment carries the card companies' charge on top
+// of `totalCents` (the price the seller's 97% is taken on), so the row shows the amount paid and says how much of it was that
+// charge, which is why "You keep" is worked out from less than the total. An order with no card charge reads as before.
 export function saleSummaryText(purchase, formatPrice) {
-  const base = `${purchase.buyerLabel || 'Anonymous'} — ${purchase.quantity}x, ${formatPrice(purchase.totalCents)} total`;
+  const cardChargeCents = Number(purchase.cardChargeCents) || 0;
+  const paidCents = Number(purchase.totalCents) + cardChargeCents;
+  const base = `${purchase.buyerLabel || 'Anonymous'} — ${purchase.quantity}x, ${formatPrice(paidCents)} total`;
   const shippingCents = Number(purchase.shippingCents) || 0;
-  return shippingCents > 0 ? `${base} (includes ${formatPrice(shippingCents)} shipping)` : base;
+  const notes = [
+    shippingCents > 0 ? `includes ${formatPrice(shippingCents)} shipping` : '',
+    cardChargeCents > 0 ? `${formatPrice(cardChargeCents)} of it was the card companies' charge` : '',
+  ].filter(Boolean);
+  return notes.length ? `${base} (${notes.join('; ')})` : base;
 }

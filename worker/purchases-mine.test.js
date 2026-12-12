@@ -117,6 +117,9 @@ describe('GET /api/purchases/mine (#3196)', () => {
     const allowed = [
       'purchaseId', 'createdAt', 'productName', 'productKind', 'sellerName', 'quantity', 'totalCents', 'shippingCents', 'isDigitalGood', 'shippedAt',
       'refundedAt', 'shippingCarrier', 'trackingNumber', 'refundedAmountCents', 'canLeaveFeedback', 'feedback', 'canDispute', 'templateId', 'productReview', 'canReviewProduct', 'shippingAddress', 'addressClearedAt', 'basketOrderId', 'sellerCannotShip',
+      // #5139: what the buyer paid and how, all of it shown to them at checkout: the amount charged, card or bank, the card
+      // companies' charge a card payment carried, and what paying by bank took off.
+      'chargedCents', 'paymentMethod', 'cardChargeCents', 'bankDiscountCents',
     ].sort();
     for (const purchase of res.body.purchases) expect(Object.keys(purchase).sort()).toEqual(allowed);
     expect(JSON.stringify(res.body)).not.toMatch(/paymentIntent|payment_intent|tokenHash|commission|builderShare|platformShare/i);
