@@ -3361,7 +3361,7 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'POST' && route.length === 2 && route[1] === 'sign-out-other-devices') {
     return handleSignOutOtherDevices(request, db);
   }
-  if (request.method === 'GET' && route.length === 2 && route[1] === 'me') return handleMe(request, db);
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'me') return handleMe(request, db, env, ctx);
   if (request.method === 'GET' && route.length === 2 && route[1] === 'export-data') return handleExportData(request, db);
   if (request.method === 'POST' && route.length === 2 && route[1] === 'verify-email') return handleVerifyEmail(request, db);
   if (request.method === 'POST' && route.length === 2 && route[1] === 'request-password-reset') {

@@ -186,3 +186,25 @@ describe('the cap and the once-only age step (#5320, slice 3)', () => {
     }
   });
 });
+
+describe('a person who comes back with their session still good (#5320, slice 4)', () => {
+  it('the page asking who they are is an arrival once per half hour, and a fleet account or admin is not', async () => {
+    const person = await signUpPerson('comesback');
+    await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = NULL WHERE email = ?').bind(person.email).run();
+    const me = () => api('/auth/me', withSession(person.session));
+    const first = await capturing(async () => { expect((await me()).response.status).toBe(200); });
+    expect(alertsOnly(first).map((m) => m.subject)).toEqual([`higglehaven: ${person.username} is here`]);
+    const again = await capturing(async () => { await me(); await me(); });
+    expect(alertsOnly(again)).toHaveLength(0);
+    const longAgo = new Date(Date.now() - ARRIVAL_QUIET_MS - 60_000).toISOString();
+    await env.DB.prepare('UPDATE users SET operator_arrival_alert_at = ? WHERE email = ?').bind(longAgo, person.email).run();
+    const later = await capturing(async () => { await me(); });
+    expect(alertsOnly(later)).toHaveLength(1);
+
+    const fleet = await signUpPerson('comesbackfleet');
+    await env.DB.prepare('UPDATE users SET is_fleet = 1, operator_arrival_alert_at = NULL WHERE email = ?').bind(fleet.email).run();
+    const none = await capturing(async () => { await api('/auth/me', withSession(fleet.session)); });
+    expect(alertsOnly(none)).toHaveLength(0);
+    expect((await api('/auth/me')).body.user).toBeNull(); // signed out: nothing, and nothing to mail
+  });
+});
