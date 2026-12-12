@@ -22,7 +22,9 @@ const GROUP_SQL = `
   WHERE p.basket_order_id = ? AND p.seller_id IS ?
 `;
 
-const plain = (purchase) => ({ grossCents: purchase.total_cents, refundCents: refundAmountCents(purchase.total_cents) });
+// #5115: `taxCents` is the sales tax the order carried (0 for every order made before it, or with the switch off). A refund returns it in
+// full on top of `refundCents` (owner, 2026-12-06: "a refund returns all of the tax"); the 99% rule (#651) is on the price part alone.
+const plain = (purchase) => ({ grossCents: purchase.total_cents, refundCents: refundAmountCents(purchase.total_cents), taxCents: purchase.tax_cents || 0 });
 
 const linesOf = (rows) => rows.map((r) => ({ quantity: r.quantity, firstCents: r.first_cents, additionalCents: r.additional_cents, key: r.instance_id }));
 const combined = (rows) => shippingSharesCents(linesOf(rows)).reduce((sum, cents) => sum + cents, 0);
@@ -57,7 +59,7 @@ export async function refundDetailsForBatch(db, purchases, groups = new Map()) {
     // the sum of grosses across separate refunds needs the refunded gross recorded per purchase (#4997).
     const orderShippingCents = group.rows.reduce((sum, r) => sum + r.shipping_cents, 0);
     const grossCents = Math.max(0, target.total_cents - target.shipping_cents + Math.min(shippingBack, orderShippingCents));
-    details.set(purchase.purchase_id, { grossCents, refundCents: refundAmountCents(grossCents) });
+    details.set(purchase.purchase_id, { grossCents, refundCents: refundAmountCents(grossCents), taxCents: purchase.tax_cents || 0 });
     group.gone.add(target.purchase_id);
   }
   return details;

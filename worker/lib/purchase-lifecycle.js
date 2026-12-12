@@ -857,11 +857,34 @@ async function transferStillHolds(env, transferId, purchaseId) {
   return { alreadyReversed: false, remainingCents };
 }
 
+// #5115: a one-product purchase that carried sales tax. Its charge is price + tax and its application fee is commission + tax (#5113), so
+// Stripe's own `reverse_transfer` and `refund_application_fee` (both in proportion to the refund over the whole charge) would dock the
+// seller for part of the tax and give back too little of the fee. So the buyer's refund is sent alone (the price part at 99%, #651, plus all
+// of the tax), and the two reversals are made for exactly their amounts: the seller gives back their share of the price part, exactly as
+// the proportional call does without tax, and the platform gives back its commission share plus all of the tax it held. The Transfer and the
+// application fee are read off the charge BEFORE anything is sent, so a missing one stops the refund cleanly; each call has its own
+// idempotency key, so a retry after one landed and the next did not completes the rest.
+async function refundTaxedSinglePurchase(env, purchase, refundCents, taxCents) {
+  const id = encodeURIComponent(purchase.payment_intent_id);
+  const intent = await stripeRequest(env, 'GET', `payment_intents/${id}?expand[]=latest_charge`);
+  const charge = intent?.latest_charge && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+  const transferId = typeof charge?.transfer === 'string' ? charge.transfer : charge?.transfer?.id;
+  const feeId = typeof charge?.application_fee === 'string' ? charge.application_fee : charge?.application_fee?.id;
+  if (!transferId || !feeId) throw new HttpError('This order\'s payment could not be read from Stripe, so it was not refunded. Try again in a moment.', 502);
+  await stripeRequest(env, 'POST', 'refunds', { payment_intent: purchase.payment_intent_id, amount: refundCents + taxCents }, refundIdempotencyKey(purchase.purchase_id));
+  const sellerPartCents = purchase.total_cents > 0 ? Math.round(((purchase.total_cents - purchase.commission_cents) * refundCents) / purchase.total_cents) : 0;
+  if (sellerPartCents > 0) {
+    await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, { amount: sellerPartCents, metadata: { purchaseId: purchase.purchase_id } }, `refund-reversal:${purchase.purchase_id}`);
+  }
+  const feeBackCents = (purchase.total_cents > 0 ? Math.round((purchase.commission_cents * refundCents) / purchase.total_cents) : 0) + taxCents;
+  await stripeRequest(env, 'POST', `application_fees/${encodeURIComponent(feeId)}/refunds`, { amount: feeBackCents }, `refund-fee:${purchase.purchase_id}`);
+}
+
 export async function finalizeRefundReversal(env, purchase) {
   const db = env.DB;
   // #4982: what this refund returns is worked out first, from the lines of the order that are still standing (this one
   // included), so it is the same figure whether or not this purchase's own guard below has already run.
-  const { grossCents, refundCents } = await refundDetailsFor(db, purchase);
+  const { grossCents, refundCents, taxCents } = await refundDetailsFor(db, purchase);
   let unreversedCents = 0; // #5003: the part of the seller's share the transfer could not give back
   // The refunded_at read at each caller's own top is a fast-path only — two
   // concurrent reversal requests (a double-click, a client retry, or a
@@ -911,7 +934,7 @@ export async function finalizeRefundReversal(env, purchase) {
         // other did not completes the rest.
         await stripeRequest(env, 'POST', 'refunds', {
           payment_intent: purchase.payment_intent_id,
-          amount: refundCents,
+          amount: refundCents + taxCents, // #5115: the tax goes back in full, on top; it was never in the seller's Transfer, so nothing below changes
         }, refundIdempotencyKey(purchase.purchase_id));
         // #4982: only the part of the line that is refunded comes back out of the seller's transfer, with the commission
         // taken off it in proportion, so a seller who keeps the shipping the remaining items still need is not docked it.
@@ -955,6 +978,8 @@ export async function finalizeRefundReversal(env, purchase) {
             } catch (logError) { console.error('could not log a clamped refund reversal', purchase.purchase_id, logError); }
           }
         }
+      } else if (taxCents > 0) {
+        await refundTaxedSinglePurchase(env, purchase, refundCents, taxCents);
       } else {
         await stripeRequest(env, 'POST', 'refunds', {
           payment_intent: purchase.payment_intent_id,
@@ -969,7 +994,7 @@ export async function finalizeRefundReversal(env, purchase) {
     }
   }
   // #5003: the figures actually sent, so a caller's notice and clawback never re-read a figure a sibling refund moved.
-  return { grossCents, refundCents, unreversedCents };
+  return { grossCents, refundCents, taxCents, unreversedCents };
 }
 
 // #4422 (owner chose B, 2026-11-27): the refund of a counterfeit order whose seller was already paid out, funded by
@@ -984,7 +1009,7 @@ export function platformRefundIdempotencyKey(purchaseId) {
 }
 export async function finalizePlatformRefund(env, purchase) {
   const db = env.DB;
-  const { grossCents, refundCents } = await refundDetailsFor(db, purchase); // #4982
+  const { grossCents, refundCents, taxCents } = await refundDetailsFor(db, purchase); // #4982
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), platform_refund_cents = ?, refund_gross_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NOT NULL AND refunded_amount_cents = 0`,
@@ -999,14 +1024,14 @@ export async function finalizePlatformRefund(env, purchase) {
     try {
       await stripeRequest(env, 'POST', 'refunds', {
         payment_intent: purchase.payment_intent_id,
-        amount: refundCents,
+        amount: refundCents + taxCents, // #5115: the tax goes back in full too (it is the platform's own balance paying either way)
       }, platformRefundIdempotencyKey(purchase.purchase_id));
     } catch (err) {
       await release();
       throw err;
     }
   }
-  return { grossCents, refundCents }; // #5003: the figures sent
+  return { grossCents, refundCents, taxCents }; // #5003: the figures sent
 }
 
 // Refund + higgles-commission clawback (migrations/0052_purchase_refunds.sql
@@ -1114,7 +1139,7 @@ async function handlePurchaseRefund(request, env, purchaseId) {
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
   const refundDetails = sent; // #4982, #5003
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
 
   // Logged last, only once every step above (including the real Stripe
   // reversal) has actually completed — not batched with any of them, since
@@ -1226,7 +1251,7 @@ async function handlePurchaseDispute(request, env, purchaseId) {
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
   const refundDetails = refundSucceeded; // #4982, #5003
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null });
   // null adminUserId, same convention adminActionLogStatement's own video-
   // generation-sweep caller uses for a system/automated action with no
   // human admin in the loop — this is exactly that: nobody reviewed it.

@@ -154,3 +154,80 @@ describe('the order keeps its tax', () => {
     await expect(env.DB.prepare('UPDATE basket_order_lines SET tax_cents = 0 WHERE basket_order_id = ? AND line_no = 1').bind(basketOrderId).run()).rejects.toThrow(/sales tax is fixed/);
   });
 });
+
+// #5115: a refund returns all of the tax, on top of the 99% of the price (#651). Stripe is mocked and the calls it received are read back.
+function mockStripeForRefund() {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  env.STRIPE_SECRET_KEY = 'test-stripe-key';
+  globalThis.fetch = async (input, init) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    if (!url.includes('stripe.com')) return originalFetch(input, init);
+    const path = url.split('/v1/')[1];
+    const body = new URLSearchParams(String(init?.body || ''));
+    calls.push({ path, method: init?.method, body });
+    let out = { id: `re_${calls.length}` };
+    if (init?.method === 'GET' && path.startsWith('payment_intents/')) out = { id: 'pi', latest_charge: { id: 'ch_x', transfer: 'tr_x', application_fee: 'fee_x' } };
+    return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  return { calls, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; } };
+}
+
+describe('a refund returns all of the tax (#5115)', () => {
+  it('a taxed one-product purchase: the buyer gets 99% of the price plus all the tax, the seller gives back only their share of the price, the platform gives back its commission share plus the tax', async () => {
+    const ctx = await hostWithProduct('refund-taxed', 2000);
+    const { purchase } = await (await finalizeSucceededPaymentIntent(env, { id: 'pi_refund_taxed', metadata: metadataFor(ctx, { taxCents: '211', taxRateBps: '1055', taxLocationCode: '1726' }) })).json();
+    const stripe = mockStripeForRefund();
+    try {
+      const refunded = await api(`/purchases/${purchase.purchaseId}/refund`, adminSession({ method: 'POST' }));
+      expect(refunded.response.status, JSON.stringify(refunded.body)).toBe(200);
+      const refund = stripe.calls.find((c) => c.path === 'refunds');
+      expect(refund.body.get('amount')).toBe(String(1980 + 211));
+      expect(refund.body.get('reverse_transfer')).toBeNull(); // Stripe's proportional reversal would dock the seller for part of the tax
+      expect(refund.body.get('refund_application_fee')).toBeNull();
+      const reversal = stripe.calls.find((c) => c.path === 'transfers/tr_x/reversals');
+      expect(reversal.body.get('amount')).toBe(String(Math.round(1960 * 1980 / 2000))); // the seller's share of the 99% price part, as without tax
+      const feeBack = stripe.calls.find((c) => c.path === 'application_fees/fee_x/refunds');
+      expect(feeBack.body.get('amount')).toBe(String(Math.round(40 * 1980 / 2000) + 211)); // the commission share plus every cent of the tax
+    } finally { stripe.restore(); }
+  });
+
+  it('an untaxed purchase is refunded exactly as before: one call with the proportional reversals', async () => {
+    const ctx = await hostWithProduct('refund-plain', 2000);
+    const { purchase } = await (await finalizeSucceededPaymentIntent(env, { id: 'pi_refund_plain', metadata: metadataFor(ctx) })).json();
+    const stripe = mockStripeForRefund();
+    try {
+      expect((await api(`/purchases/${purchase.purchaseId}/refund`, adminSession({ method: 'POST' }))).response.status).toBe(200);
+      expect(stripe.calls.map((c) => c.path)).toEqual(['refunds']);
+      const body = stripe.calls[0].body;
+      expect([body.get('amount'), body.get('reverse_transfer'), body.get('refund_application_fee')]).toEqual(['1980', 'true', 'true']);
+    } finally { stripe.restore(); }
+  });
+
+  it('a taxed purchase whose charge cannot be read from Stripe is not refunded, and can be pressed again', async () => {
+    const ctx = await hostWithProduct('refund-unread', 2000);
+    const { purchase } = await (await finalizeSucceededPaymentIntent(env, { id: 'pi_refund_unread', metadata: metadataFor(ctx, { taxCents: '211', taxRateBps: '1055', taxLocationCode: '1726' }) })).json();
+    const originalFetch = globalThis.fetch;
+    const sent = [];
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (!url.includes('stripe.com')) return originalFetch(input, init);
+      sent.push(url.split('/v1/')[1]);
+      return new Response(JSON.stringify({ id: 'pi', latest_charge: null }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+      const refused = await api(`/purchases/${purchase.purchaseId}/refund`, adminSession({ method: 'POST' }));
+      expect(refused.response.status).toBe(502);
+      expect(sent.every((p) => p.startsWith('payment_intents/'))).toBe(true); // nothing was sent to the buyer
+      expect((await env.DB.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(purchase.purchaseId).first()).refunded_at).toBeNull();
+    } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
+  });
+
+  it('the plan the owner confirms (count and total) includes the tax that goes back', async () => {
+    const { refundDetailsForBatch } = await import('./lib/refund-amounts.js');
+    const details = await refundDetailsForBatch(env.DB, [{ purchase_id: 'p1', total_cents: 2000, tax_cents: 211 }, { purchase_id: 'p2', total_cents: 2000 }]);
+    expect(details.get('p1')).toMatchObject({ refundCents: 1980, taxCents: 211 });
+    expect(details.get('p2')).toMatchObject({ refundCents: 1980, taxCents: 0 });
+  });
+});
