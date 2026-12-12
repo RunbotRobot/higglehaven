@@ -17,6 +17,7 @@ import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
+import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
@@ -97,8 +98,16 @@ export async function handleBasketCheckout(request, env) {
     ...shippingAmountsFor(template, address?.country ?? null, shippingCostsEnabled(env), address?.postalCode ?? null),
   }));
   const shares = basketShippingShares(shareInputs);
+  // #5114: each line is taxed by its own delivery address (a digital good by the buyer's saved address, else the one ZIP they type), and the
+  // cart is one charge for the sum. Null per line while SALES_TAX_ENABLED is off; a line whose tax cannot be worked out refuses the whole cart
+  // before any card ("You were not charged"). Tax is never part of what the commission, the shares or a seller's Transfer are taken on.
+  const taxMemo = new Map();
+  const taxes = [];
+  for (const { template, address } of looked) {
+    taxes.push(await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress: address, input, memo: taxMemo }));
+  }
   looked.forEach(({ basketLine, instance, template, landlet }, i) => {
-    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) }, commissionRatesFor(env));
+    const amounts = computePurchaseAmounts(template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) }, commissionRatesFor(env), null, taxes[i]);
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -123,7 +132,7 @@ export async function handleBasketCheckout(request, env) {
       isAnimationCategory: template.category === 'animation',
     });
   });
-  assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.totalCents, 0)); // #5135: the whole cart is one payment
+  assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.totalCents + (line.taxCents || 0), 0)); // #5135: the whole cart is one payment (its charge, tax included)
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.

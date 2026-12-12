@@ -13345,6 +13345,15 @@ tax (so the tax stays on the platform's balance for remittance and the seller's 
 `taxCents`, `taxRateBps` and `taxLocationCode`, and the response carries `taxCents` beside `chargeCents`. The commission and the shares
 are still taken on the price alone.
 
+**Sales tax in the cart (#5114, part of #1402).** With `SALES_TAX_ENABLED=true` `POST /api/basket/checkout` taxes each line by that line's own
+delivery address, by the same rule as a single purchase above (a digital line by the buyer's default saved address, else the one ZIP sent as
+`taxZip` in the body; the same `tax_zip_needed`, `tax_zip_invalid` and `tax_unavailable` refusals, before any card, for the whole cart). One
+rate lookup serves each distinct address. The line's `tax_cents`, `tax_rate_bps` and `tax_location_code` are locked into `basket_order_lines`,
+`basket_orders.total_cents` and the one PaymentIntent `amount` are the sum of every line's price plus its tax, and a retry of the same cart is
+handed its pending payment only while every line's tax is also the same. A cart pays sellers by Transfer, so there is no
+`application_fee_amount`: each seller's Transfer is still `total_cents - commission_cents` of their lines, never the tax, which stays on the
+platform's balance for remittance. The cart quote does not carry the tax yet (#5116).
+
 Refunds, the seller's share, the payout transfers and the yearly gross have no shipping special case: they read `total_cents`
 (`refundAmountCents(total)` is 99% of it). Worked examples, $20.00 each, to the US at $5.00 an item: 1 item = $25.00, 2% = $0.50,
 builder $0.25, higglehaven $0.25, the seller keeps $24.50, a refund returns $24.75; 2 items = $50.00, 2% = $1.00, the seller

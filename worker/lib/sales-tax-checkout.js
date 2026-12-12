@@ -26,8 +26,17 @@ async function defaultSavedAddressFor(db, userId) {
 
 // -> { rateBps, locationCode } when tax is owed, null when none is (switch off, or the sale is not to Washington).
 // `isDigitalGood` and `shippingAddress` are the order's own; `input.taxZip` is the one ZIP the buyer types when nothing is on file.
-export async function taxForPurchase(env, db, { userId, isDigitalGood, shippingAddress, input = {}, fetchFn = fetch }) {
+// `memo` (a Map the cart passes) keeps the cart to one rate lookup per distinct address: a cart of ten products sent to one address asks once.
+export async function taxForPurchase(env, db, { userId, isDigitalGood, shippingAddress, input = {}, fetchFn = fetch, memo = null }) {
   if (!salesTaxEnabled(env)) return null;
+  const memoKey = memo ? JSON.stringify([!!isDigitalGood, isDigitalGood ? null : (shippingAddress ?? null), input.taxZip ?? null]) : null;
+  if (memo && memo.has(memoKey)) return memo.get(memoKey);
+  const result = await taxForPurchaseUncached(db, { userId, isDigitalGood, shippingAddress, input, fetchFn });
+  if (memo) memo.set(memoKey, result);
+  return result;
+}
+
+async function taxForPurchaseUncached(db, { userId, isDigitalGood, shippingAddress, input, fetchFn }) {
   let billingPostalCode = null;
   if (input.taxZip !== undefined && input.taxZip !== null && String(input.taxZip).trim() !== '') {
     billingPostalCode = normalizeTaxZip(input.taxZip);
