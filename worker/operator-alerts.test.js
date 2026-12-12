@@ -2,8 +2,9 @@
 // Left out: fleet accounts (assistants among them), admins and accounts ticked "exclude". A failed send never breaks the sign-up or sign-in.
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { SELF } from 'cloudflare:test';
 import { api, extractSessionCookie, signup, withSession } from './test-helpers.js';
-import { ARRIVAL_QUIET_MS } from './lib/operator-alerts.js';
+import { ARRIVAL_QUIET_MS, OPERATOR_ALERTS_PER_DAY, operatorAlert } from './lib/operator-alerts.js';
 
 const PASSWORD = 'a fine long password here';
 let operatorEmail;
@@ -132,5 +133,56 @@ describe('operator emails for an arrival (#5320)', () => {
     }, { failSends: true });
     expect(signedUp.response.status).toBe(201);
     expect(loggedIn.response.status).toBe(200);
+  });
+});
+
+describe('the cap and the once-only age step (#5320, slice 3)', () => {
+  it('the age step is mailed once per account however many paths report it', async () => {
+    const person = await signUpPerson('onceonly');
+    const sent = await capturing(async () => {
+      const id = (await env.DB.prepare('SELECT user_id FROM users WHERE email = ?').bind(person.email).first()).user_id;
+      await operatorAlert(env, env.DB, 'age_step', id);
+      await operatorAlert(env, env.DB, 'age_step', id);
+    });
+    expect(alertsOnly(sent).filter((m) => /passed the age step/.test(m.subject))).toHaveLength(1);
+  });
+
+  it('stops at the daily cap, and starts again when the slots age out', async () => {
+    await env.DB.prepare('DELETE FROM operator_alert_sends').run();
+    const now = Date.now();
+    for (let i = 0; i < OPERATOR_ALERTS_PER_DAY; i += 1) await env.DB.prepare('INSERT INTO operator_alert_sends (sent_at) VALUES (?)').bind(now - 1000 - i).run();
+    const capped = await signUpPerson('capped');
+    expect(alertsOnly(capped.sent)).toHaveLength(0);
+    await env.DB.prepare('UPDATE operator_alert_sends SET sent_at = ?').bind(now - 25 * 60 * 60 * 1000).run();
+    const open = await signUpPerson('uncapped');
+    expect(alertsOnly(open.sent)).toHaveLength(1);
+  });
+
+  it('an ID check that approves a person who had passed neither step mails the operator once; a person who had a card does not', async () => {
+    env.DIDIT_WEBHOOK_SECRET = 'test-didit-webhook-secret';
+    try {
+      const sign = async (payload) => {
+        const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.DIDIT_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+        return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      };
+      const approve = async (tierBefore) => {
+        const person = await signUpPerson('idcheck');
+        await env.DB.prepare('UPDATE users SET trust_tier = ? WHERE email = ?').bind(tierBefore, person.email).run();
+        const sessionId = `sess-${crypto.randomUUID()}`;
+        await env.DB.prepare("INSERT INTO didit_verification_sessions (session_id, user_id, status) VALUES (?, (SELECT user_id FROM users WHERE email = ?), 'pending')").bind(sessionId, person.email).run();
+        const body = JSON.stringify({ session_id: sessionId, status: 'Approved' });
+        const sent = await capturing(async () => {
+          const res = await SELF.fetch('https://higglehaven.test/api/auth/didit-webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-signature': await sign(body) }, body });
+          expect(res.status).toBe(200);
+        });
+        return { person, sent };
+      };
+      const fresh = await approve('none');
+      expect(alertsOnly(fresh.sent).map((m) => m.subject)).toEqual([`higglehaven: ${fresh.person.username} passed the age step`]);
+      const carded = await approve('credit_card');
+      expect(alertsOnly(carded.sent)).toHaveLength(0);
+    } finally {
+      env.DIDIT_WEBHOOK_SECRET = undefined;
+    }
   });
 });
