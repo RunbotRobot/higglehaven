@@ -45,6 +45,8 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   // #4456: refused before any card is touched: the price moved between the one the shopper saw and now.
   // #5135: refused before any card is touched; the figure is the one shared constant, never a second copy.
   below_card_minimum: `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. You were not charged.`,
+  // #5140: asked to pay by bank where that is not offered (the seller cannot take it yet, or the amount is under a bank payment's minimum).
+  bank_not_offered: 'Paying by bank is not offered for this purchase. You were not charged. You can pay by card.',
   // #5113: sales tax is worked out before any card is touched; each says nothing was charged.
   tax_zip_needed: `${TAX_ZIP_REQUEST_MESSAGE} You were not charged.`,
   tax_zip_invalid: `${TAX_ZIP_INVALID_MESSAGE} You were not charged.`,

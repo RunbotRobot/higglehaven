@@ -10578,8 +10578,33 @@ The seller's sale row shows the amount paid and how much of it was the card comp
 price, and the Refund confirmation names the price the 99% is taken on and says the charge is not returned. The builder's "sold"
 notice names the amount paid. An order with no card charge reads exactly as before.
 
-Not built yet, and the switch must not go on before they are: paying by bank (#5140), the settling rules (#5141), and the wording that
-says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the same change as the switch).
+**Paying by bank, one product, server side (#5140, slice 1; migration 0275).** The way of paying is chosen before a payment exists,
+because a card and a bank payment charge different amounts.
+
+```
+POST /api/instances/:id/pay-ways  { quantity?, shippingAddress?, taxZip? }
+  -> { card: { totalCents, taxCents }, bank: { offered, totalCents, savingCents, taxCents }, shippingCents }
+POST /api/instances/:id/purchase  { ..., paymentMethod?: 'card' | 'bank' }
+  -> { requiresPayment, clientSecret, paymentIntentId, publishableKey, chargeCents, shippingCents, taxCents, paymentMethod, bankDiscountCents }
+```
+
+- `pay-ways` takes the body the purchase takes and prices it by the same functions; it creates nothing. `404` while the payment switch is
+  off (and for an order that is not a card payment at all). `bank.savingCents` is what paying by bank takes off the price: exactly what
+  the card companies charge on it. `bank.offered` is false when the seller's account cannot take a bank payment
+  (`sellers.bank_payments_status` is not `active`: Stripe needs its ACH capability on the seller's account as well as the platform's) or
+  the bank total is under 50 cents.
+- `paymentMethod` on the purchase: nothing or `card` is a card payment, as before. `bank` is refused with `400 { code: 'bank_not_offered' }`
+  before anything is priced or sent to Stripe unless the switch is on and `bank.offered` would be true. A bank payment is created with
+  `payment_method_types[0]=us_bank_account`, Stripe's default verification (`automatic`: instant where the bank supports it, micro-deposits
+  otherwise) and the bank total; its application fee is the commission (plus any tax), so the seller's transfer is what a card sale sends
+  them. It has its own idempotency key (the card key plus `:bank`). The page collects the bank account with Stripe.js; the details never
+  pass through the Worker. `paymentMethod` and `bankDiscountCents` are in the answer only with the switch on.
+- Nothing yet records a bank payment while it settles: that, the webhooks, the cart, requesting the capability for sellers and the payment
+  sheets are the next slices (`worker/payment-choice-bank.test.js`).
+
+Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: the waiting state and webhooks, the cart,
+sellers' capability, the sheets), the settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the
+seller's "you receive" line: #5142, in the same change as the switch).
 
 
 ### Pay out to the company bank (#5098)
