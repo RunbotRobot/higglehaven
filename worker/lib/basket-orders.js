@@ -8,25 +8,36 @@ export function newBasketOrderId() {
 
 // lines: [{ instanceId, templateId, sellerId, landletOwnerBuilderId, productName, buyerLabel, quantity, unitPriceCents,
 //           totalCents, commissionCents, builderShareCents, builderShareUnits, platformShareCents, isDigitalGood, isAvatarCategory,
-//           isAnimationCategory, shippingCents, shippingFirstCents, shippingAdditionalCents }] in basket order; line numbers are 1.. in that order.
+//           isAnimationCategory, shippingCents, shippingFirstCents, shippingAdditionalCents, paymentMethod, cardChargeCents,
+//           bankDiscountCents }] in basket order; line numbers are 1.. in that order.
+// #5139: a line's `totalCents` stays the price the shares are taken on; with the payment switch on a card payment carries the
+// line's share of the card companies' charge on top (`card_charge_cents`). The ORDER's `total_cents` is what its one payment
+// charges: the lines' totals, their tax and their card charge (the same number as before with both switches off).
 export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines }) {
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
   const basketOrderId = newBasketOrderId();
   // #4812: the order's total is what is charged, goods plus each line's shipping (0 while the switch is off).
   // #5114: plus each line's sales tax (0 while that switch is off), so the one PaymentIntent and the order agree; every seller's Transfer
   // reads the line's total_cents less its commission, never the tax, which stays on the platform's balance for remittance.
-  const totalCents = lines.reduce((sum, l) => sum + l.totalCents + (Number.isInteger(l.taxCents) && l.taxCents > 0 ? l.taxCents : 0), 0);
+  // #5139: and plus each line's share of the card companies' charge (0 while the payment switch is off, and for a bank payment), for
+  // the same reason: the order's total is what its one payment charges. A line's own total_cents stays the price the shares are taken on.
+  const cents = (value) => (Number.isInteger(value) && value > 0 ? value : 0);
+  const cardChargeCents = lines.reduce((sum, l) => sum + cents(l.cardChargeCents), 0);
+  const bankDiscountCents = lines.reduce((sum, l) => sum + cents(l.bankDiscountCents), 0);
+  const paymentMethod = lines.some((l) => l.paymentMethod === 'bank') ? 'bank' : 'card';
+  const totalCents = lines.reduce((sum, l) => sum + l.totalCents + cents(l.taxCents), 0) + cardChargeCents;
   const db = env.DB;
   const statements = [
-    db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents) VALUES (?, ?, ?, ?)`)
-      .bind(basketOrderId, userId, buyerBuilderId, totalCents),
+    db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents, payment_method, card_charge_cents, bank_discount_cents)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(basketOrderId, userId, buyerBuilderId, totalCents, paymentMethod, cardChargeCents, bankDiscountCents),
     ...lines.map((l, i) => db.prepare(`
       INSERT INTO basket_order_lines
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
          quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          is_digital_good, is_avatar_category, is_animation_category, shipping_cents, shipping_first_cents, shipping_additional_cents,
-         builder_share_units, tax_cents, tax_rate_bps, tax_location_code)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         builder_share_units, tax_cents, tax_rate_bps, tax_location_code, card_charge_cents, bank_discount_cents)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(basketOrderId, i + 1, l.instanceId, l.templateId, l.sellerId ?? null, l.landletOwnerBuilderId ?? null,
       l.productName ?? null, l.buyerLabel ?? null, l.quantity, l.unitPriceCents, l.totalCents, l.commissionCents,
       l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0, l.shippingCents || 0,
@@ -35,7 +46,9 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
       // #5248: the builder's exact share of the line (NULL if the caller has none: whole cents, no fraction).
       Number.isInteger(l.builderShareUnits) ? l.builderShareUnits : null,
       // #5112: the sales tax the line was charged (0 and NULL until the cart leaf passes a rate).
-      Number.isInteger(l.taxCents) && l.taxCents > 0 ? l.taxCents : 0, Number.isInteger(l.taxRateBps) ? l.taxRateBps : null, Number.isInteger(l.taxLocationCode) ? l.taxLocationCode : null)),
+      Number.isInteger(l.taxCents) && l.taxCents > 0 ? l.taxCents : 0, Number.isInteger(l.taxRateBps) ? l.taxRateBps : null, Number.isInteger(l.taxLocationCode) ? l.taxLocationCode : null,
+      // #5139: the line's share of the payment's one card charge (on top of its total), and what a bank payment did not pay.
+      cents(l.cardChargeCents), cents(l.bankDiscountCents))),
   ];
   await db.batch(statements);
   return { basketOrderId, totalCents };
@@ -54,11 +67,12 @@ export async function findPendingBasketOrderForLines(env, { userId, lines }) {
   `).bind(userId, `-${BASKET_RETRY_WINDOW_MINUTES} minutes`).all();
   for (const candidate of candidates) {
     const { results: stored } = await env.DB.prepare(
-      'SELECT instance_id, quantity, total_cents, shipping_cents, tax_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
+      'SELECT instance_id, quantity, total_cents, shipping_cents, tax_cents, card_charge_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
     ).bind(candidate.basket_order_id).all();
     const same = stored.length === lines.length
       && stored.every((row, i) => row.instance_id === lines[i].instanceId && row.quantity === lines[i].quantity && row.total_cents === lines[i].totalCents
-        && row.shipping_cents === (lines[i].shippingCents || 0) && row.tax_cents === (lines[i].taxCents || 0)); // #5114: a changed rate is a different order
+        && row.shipping_cents === (lines[i].shippingCents || 0) && row.tax_cents === (lines[i].taxCents || 0) // #5114: a changed rate is a different order
+        && (row.card_charge_cents || 0) === (lines[i].cardChargeCents || 0)); // #5139: so is a cart priced on the other side of the payment switch
     if (same) return { basketOrderId: candidate.basket_order_id, totalCents: candidate.total_cents, paymentIntentId: candidate.payment_intent_id };
   }
   return null;
