@@ -96,7 +96,7 @@ import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
 import { buyerPaysSentence } from '../catalog/buyerPays.js';
-import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
+import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
 
@@ -1028,8 +1028,8 @@ function renderSellerList() {
         costInput.inputMode = 'decimal';
         costInput.className = 'upload-shipping-cost';
         costInput.placeholder = 'Shipping cost, $';
-        costInput.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (leave empty for none)`);
-        zoneLabel.appendChild(shippingAmountField(costInput, SHIPPING_COST_CAPTION));
+        costInput.setAttribute('aria-label', `Shipping cost to ${zone.label}, in dollars (required; enter 0 for free shipping)`);
+        zoneLabel.appendChild(shippingAmountField(costInput, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER)); // #5282: required, "Enter 0 for free shipping"
         zoneCostInputs.set(zone.id, costInput);
         const additionalInput = document.createElement('input');
         additionalInput.type = 'text';
@@ -1052,7 +1052,7 @@ function renderSellerList() {
       for (const [id, box] of zoneCheckboxes) box.checked = zones.includes(id);
       for (const [id, input] of zoneCostInputs) {
         const cents = template.metadata?.shippingZoneCosts?.[id];
-        input.value = Number.isInteger(cents) && cents > 0 ? (cents / 100).toFixed(2) : '';
+        input.value = Number.isInteger(cents) && cents >= 0 ? (cents / 100).toFixed(2) : ''; // #5282: a stated 0 shows as 0.00, an unstated amount as an empty box
       }
       if (usRegions) { usRegions.load(template.metadata); usRegions.setVisible(zones.includes('us')); }
       for (const [id, input] of zoneAdditionalInputs) {
@@ -1082,14 +1082,21 @@ function renderSellerList() {
       const additionalCosts = {};
       for (const [id, input] of zoneCostInputs) {
         if (!chosen.includes(id)) continue; // a cost only for a zone it ships to
-        const cents = shippingCostCentsFromInput(input.value);
-        if (Number.isNaN(cents)) {
-          domesticOnlyStatus.textContent = 'Enter the shipping cost as dollars, like 12.50, or leave it empty for none.';
+        // #5282: every place it ships has a stated amount; a blank box is refused here (it is not read as 0), and a stated 0 is stored.
+        if (input.value.trim() === '') {
+          domesticOnlyStatus.textContent = `Say what shipping costs to ${SHIPPING_ZONES.find((zone) => zone.id === id)?.label ?? id}. Enter 0 for free shipping.`;
           domesticOnlyStatus.classList.add('error');
           input.focus();
           return;
         }
-        if (cents > 0) costs[id] = cents;
+        const cents = shippingCostCentsFromInput(input.value);
+        if (Number.isNaN(cents)) {
+          domesticOnlyStatus.textContent = 'Enter the shipping cost as dollars, like 12.50, or 0 for free shipping.';
+          domesticOnlyStatus.classList.add('error');
+          input.focus();
+          return;
+        }
+        costs[id] = cents;
         const additionalInput = zoneAdditionalInputs.get(id);
         const additionalCents = shippingAdditionalCentsFromInput(additionalInput.value);
         const problem = shippingAdditionalProblem(cents, additionalCents);

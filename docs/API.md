@@ -13364,6 +13364,8 @@ nothing a shopper pays or sees changes yet; `shippingCostCents(metadata, country
 the one reader. The seller's fields (upload step and Edit shipping), the quote and the charge taking a destination are built
 below; the owner chose one display only (shipping is included in the price, 2026-11-30), so there is no Separate display.
 
+**A stated amount is required (#5282).** While `SHIPPING_COSTS_ENABLED` is `true`, creating a physical product with a seller (not a digital good, avatar or animation) is refused with `400` ("Say what shipping costs to <places> (enter 0 for free shipping).") unless `shippingZoneCosts` holds an integer for every zone it ships to; an explicit `0` is a stated amount, a missing key is not read as 0. `PATCH /catalog/:id` applies the same rule only when the edit touches `metadata.shippingZones`, `metadata.shippingZoneCosts` or the digital-good flag, or turns an avatar or animation into another category, so a product made before the rule can still be renamed, repriced or resized.
+
 **Each additional product (#4603, slice 3).** `metadata.shippingZoneAdditionalCosts` is an optional `{ zoneId: cents }` beside the
 zone costs: what each item AFTER the first costs to send to that zone. It may not be more than the zone's own amount (a zone
 with no amount has nothing to be lower than, so anything above 0 is refused) and is only for zones the product ships to; `400`

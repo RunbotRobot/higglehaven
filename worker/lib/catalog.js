@@ -2088,6 +2088,18 @@ export async function handleCatalog(request, db, route, url, models, env) {
       templateId: route[1],
       sellerId: existing.seller_id,
     }, route[1]);
+    // #5282: an edit that touches where a physical product ships, what shipping costs, or makes a digital product physical must leave
+    // every place it ships with a stated amount (an explicit 0 included). A product that already had none (made before this rule) is not
+    // refused for an edit that does not touch its shipping, so a price change, a rename or a resize still go through.
+    {
+      const before = templateFromRow(existing);
+      const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const shippingTouched = input.metadata !== undefined && !(same(before.metadata?.shippingZones, template.metadata?.shippingZones)
+        && same(before.metadata?.shippingZoneCosts, template.metadata?.shippingZoneCosts)
+        && same(before.metadata?.digitalGoodDisclaimer, template.metadata?.digitalGoodDisclaimer));
+      const becamePhysical = input.category !== undefined && input.category !== before.category && ['avatar', 'animation'].includes(before.category);
+      if (shippingTouched || becamePhysical) assertShippingAmountStated(template, env);
+    }
     await assertUploadedModelExists(models, template.modelUrl);
     await assertUploadedModelTiers(models, template);
     // #1742: same lost-update race #468 already fixed for bundles -- two
