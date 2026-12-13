@@ -3585,7 +3585,7 @@
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
         color: rgb(var(--ink-rgb) / 0.75);
       }
-      #upload-video-record-btn {
+      #upload-video-record-btn, #upload-video-views-use {
         min-height: 44px;
         padding: var(--space-sm) var(--space-2xl);
         border: none;
@@ -3595,6 +3595,20 @@
         font: var(--text-md)/var(--leading-normal) var(--font-sans);
         cursor: pointer;
       }
+      /* #5269 leaf 5: the four views of a video, checked before a credit is spent. */
+      #upload-video-views { margin-top: var(--space-md); }
+      .upload-video-views-title { font-weight: 600; margin-bottom: var(--space-xs); }
+      .upload-video-views-intro { font-size: var(--text-xs); margin: 0 0 var(--space-sm); }
+      .upload-video-views-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+      .upload-video-view { margin: 0; }
+      .upload-video-view canvas { width: 100%; height: auto; border-radius: var(--radius-sm, 6px); background: rgb(var(--ink-rgb) / 0.08); display: block; }
+      .upload-video-view figcaption { display: flex; flex-direction: column; font-size: var(--text-xs); margin: 2px 0; }
+      .upload-video-view-hint { opacity: 0.75; }
+      .upload-video-view input[type="range"] { width: 100%; }
+      #upload-video-views-note { font-size: var(--text-xs); min-height: 1.2em; margin: var(--space-sm) 0; }
+      #upload-video-views-note.error { color: var(--danger-text); }
+      #upload-video-views-use { margin-right: var(--space-sm); }
+      #upload-video-views-use:disabled { opacity: 0.45; cursor: default; }
       #upload-video-chosen {
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
         color: rgb(var(--ink-rgb) / 0.75);

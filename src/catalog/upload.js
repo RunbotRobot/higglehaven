@@ -66,6 +66,7 @@ import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCos
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
+import { VIDEO_VIEWS, defaultViewTimes, timeAtFraction, viewsProblem } from './videoViews.js'; // #5269 leaf 5
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
 
 // Custom product upload: a builder's own model (photogrammetry scan,
@@ -482,7 +483,10 @@ navigator.mediaDevices?.enumerateDevices?.().then((devices) => {
   refreshUploadVideoRecordLabel();
 }).catch(() => { /* unknown: keep the camera wording */ });
 uploadVideoRecordBtn.addEventListener('click', () => uploadVideoInput.click());
-uploadVideoInput.addEventListener('change', refreshUploadVideoRecordLabel);
+uploadVideoInput.addEventListener('change', () => {
+  refreshUploadVideoRecordLabel();
+  if (cancelVideoViews) cancelVideoViews(); // #5269: the four views were of the old video
+});
 
 // Switches step 'file' between its two mutually-exclusive input methods.
 // #1602's info-tooltip popups (upload-hint, upload-video-hint) are
@@ -581,6 +585,7 @@ uploadModalEl.addEventListener('drop', (event) => {
 function resetUploadModalToFileStep(mode = 'video') {
   uploadFlowToken++; // invalidate any in-flight handleUploadFileStep/startVideoGeneration call
   stopVideoGenPoll();
+  if (cancelVideoViews) cancelVideoViews(); // #5269: a views check still open is dropped with the rest of the flow
   uploadStep = 'file';
   uploadModelUrl = null;
   uploadModelSizeBytes = null;
@@ -1142,7 +1147,6 @@ async function handleUploadFileStep() {
 // hands the resulting model off into handleUploadFileStep's own existing
 // optimize -> upload -> measure -> preview chain unmodified -- confirmed
 // in #1621 that a generated mesh needs no special-casing there.
-const VIDEO_GEN_FRAME_COUNT = 4;
 const VIDEO_GEN_POLL_INTERVAL_MS = 3000;
 // Matches the client-cadence budget worker/index.js's own
 // VIDEO_GENERATION_STATUS_RATE_LIMIT_MAX (120) was sized around -- the
@@ -1160,15 +1164,36 @@ function stopVideoGenPoll() {
   }
 }
 
-// Draws a handful of evenly-spaced still frames from a video file --
-// no provider evaluated by #1617 accepts raw video directly, and this
-// has to happen here in the browser (Cloudflare Workers has no video-
-// decoding capability) before the video's own bytes ever go anywhere.
-async function extractVideoFrames(videoFile, frameCount) {
+// #5269 leaf 5 (the owner's models came out wrong: four stills at fixed moments were sent as front, left, back and right without
+// anyone looking at them, so a seller who did two laps, paused, or started on a corner handed the provider four mislabelled views).
+// Before a credit is spent the seller now sees the four views, labelled, each with a slider to pick a better moment in their video; the
+// default moments are the same four as before, so one steady lap needs no adjusting. A video too short, or views that are the same
+// picture, are refused here with what to do (src/catalog/videoViews.js). No provider evaluated by #1617 accepts raw video directly, and
+// Cloudflare Workers cannot decode one, so the stills are drawn here in the browser before anything is sent.
+let cancelVideoViews = null;
+
+function seekVideo(video, seconds) {
+  return new Promise((resolve, reject) => {
+    video.onseeked = () => resolve();
+    video.onerror = () => reject(new Error('Couldn\'t read this video file.'));
+    video.currentTime = seconds;
+  });
+}
+
+// Resolves with the four frames (JPEG blobs, in the order of VIDEO_VIEWS), or null when the seller goes back or the flow is dropped.
+async function confirmVideoViews(videoFile, myFlowToken) {
+  if (cancelVideoViews) cancelVideoViews();
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
   const url = URL.createObjectURL(videoFile);
+  let panel = null;
+  const cleanup = () => {
+    cancelVideoViews = null;
+    panel?.remove();
+    video.removeAttribute('src');
+    URL.revokeObjectURL(url);
+  };
   try {
     video.src = url;
     await new Promise((resolve, reject) => {
@@ -1178,28 +1203,131 @@ async function extractVideoFrames(videoFile, frameCount) {
     if (!Number.isFinite(video.duration) || video.duration <= 0) {
       throw new Error("Couldn't determine this video's length.");
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    const frames = [];
-    for (let i = 0; i < frameCount; i++) {
-      // The midpoint of each equal slice, not i/frameCount itself -- skips
-      // sampling the very first/last instant, often a half-raised phone or
-      // a hand still entering/leaving frame.
-      const t = ((i + 0.5) / frameCount) * video.duration;
-      await new Promise((resolve, reject) => {
-        video.onseeked = resolve;
-        video.onerror = () => reject(new Error('Couldn\'t read this video file.'));
-        video.currentTime = t;
-      });
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-      frames.push(blob);
+    if (myFlowToken !== uploadFlowToken) { cleanup(); return null; }
+    const duration = video.duration;
+    const defaults = defaultViewTimes(duration);
+    const width = video.videoWidth || 320;
+    const height = video.videoHeight || 240;
+    const THUMB_W = 120;
+    const thumbH = Math.max(1, Math.round((THUMB_W * height) / width));
+    const grey = document.createElement('canvas'); // a 16 x 16 greyscale copy of each view, to tell whether two views are the same picture
+    grey.width = 16;
+    grey.height = 16;
+    const greyCtx = grey.getContext('2d', { willReadFrequently: true });
+
+    panel = document.createElement('div');
+    panel.id = 'upload-video-views';
+    const heading = document.createElement('div');
+    heading.className = 'upload-video-views-title';
+    heading.textContent = 'Check the four views';
+    const intro = document.createElement('p');
+    intro.className = 'upload-video-views-intro';
+    intro.textContent = 'Each picture is one side of the product. Drag a slider to pick a better moment in your video. Nothing is used up until you choose Make my model.';
+    const grid = document.createElement('div');
+    grid.className = 'upload-video-views-grid';
+    const note = document.createElement('p');
+    note.id = 'upload-video-views-note';
+    note.setAttribute('role', 'status');
+    const useBtn = document.createElement('button');
+    useBtn.type = 'button';
+    useBtn.id = 'upload-video-views-use';
+    useBtn.textContent = 'Make my model from these views';
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.id = 'upload-video-views-back';
+    backBtn.className = 'auth-link-btn';
+    backBtn.textContent = 'Choose another video';
+
+    const slots = VIDEO_VIEWS.map((view, i) => {
+      const figure = document.createElement('figure');
+      figure.className = 'upload-video-view';
+      figure.dataset.view = view.field;
+      const canvas = document.createElement('canvas');
+      canvas.width = THUMB_W;
+      canvas.height = thumbH;
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', `${view.label} view of your product`);
+      const caption = document.createElement('figcaption');
+      const name = document.createElement('strong');
+      name.textContent = view.label;
+      const hint = document.createElement('span');
+      hint.className = 'upload-video-view-hint';
+      hint.textContent = view.hint;
+      caption.append(name, hint);
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '1000';
+      slider.step = '1';
+      slider.value = String(Math.round((defaults[i] / duration) * 1000));
+      slider.setAttribute('aria-label', `${view.label} view: the moment in your video`);
+      figure.append(canvas, caption, slider);
+      grid.appendChild(figure);
+      return { canvas, slider, thumb: null, seconds: defaults[i] };
+    });
+    panel.append(heading, intro, grid, note, useBtn, backBtn);
+    uploadVideoChosenEl.insertAdjacentElement('afterend', panel);
+
+    const drawSlot = async (slot) => {
+      slot.seconds = timeAtFraction(Number(slot.slider.value) / 1000, duration);
+      await seekVideo(video, slot.seconds);
+      slot.canvas.getContext('2d').drawImage(video, 0, 0, THUMB_W, thumbH);
+      try {
+        greyCtx.drawImage(video, 0, 0, 16, 16);
+        const data = greyCtx.getImageData(0, 0, 16, 16).data;
+        slot.thumb = Array.from({ length: 256 }, (_, k) => (data[k * 4] + data[k * 4 + 1] + data[k * 4 + 2]) / 3);
+      } catch {
+        slot.thumb = null; // a browser that will not read pixels back: no sameness check, the seller still sees the views
+      }
+    };
+    let chain = Promise.resolve();
+    const refresh = (slot) => {
+      chain = chain.then(async () => {
+        if (!panel) return;
+        if (slot) await drawSlot(slot);
+        const thumbs = slots.map((s) => s.thumb).filter(Boolean);
+        const problem = viewsProblem({ durationSeconds: duration, thumbs: thumbs.length === slots.length ? thumbs : [] });
+        note.textContent = problem || '';
+        note.classList.toggle('error', Boolean(problem));
+        useBtn.disabled = Boolean(problem);
+      }).catch((err) => { console.warn('Could not draw a view:', err); });
+      return chain;
+    };
+    setUploadStatus('');
+    for (const slot of slots) {
+      slot.slider.addEventListener('input', () => { refresh(slot); });
     }
-    return frames;
-  } finally {
-    URL.revokeObjectURL(url);
+    for (const slot of slots) await refresh(slot);
+
+    return await new Promise((resolve) => {
+      cancelVideoViews = () => { cleanup(); resolve(null); };
+      backBtn.addEventListener('click', () => { cleanup(); resolve(null); });
+      useBtn.addEventListener('click', async () => {
+        useBtn.disabled = true;
+        try {
+          await chain;
+          const full = document.createElement('canvas');
+          full.width = width;
+          full.height = height;
+          const ctx = full.getContext('2d');
+          const frames = [];
+          for (const slot of slots) {
+            await seekVideo(video, slot.seconds);
+            ctx.drawImage(video, 0, 0, width, height);
+            frames.push(await new Promise((done) => full.toBlob(done, 'image/jpeg', 0.92)));
+          }
+          cleanup();
+          resolve(frames);
+        } catch (err) {
+          console.warn('Could not read the chosen views:', err);
+          note.textContent = 'Couldn\'t read those views from your video. Choose another video and try again.';
+          note.classList.add('error');
+        }
+      });
+    });
+  } catch (err) {
+    cleanup();
+    throw err;
   }
 }
 
@@ -1265,8 +1393,14 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
 
 async function startVideoGeneration(videoFile, myFlowToken) {
   setUploadStatus('Reading video…');
-  const frames = await extractVideoFrames(videoFile, VIDEO_GEN_FRAME_COUNT);
-  if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while extracting frames
+  const frames = await confirmVideoViews(videoFile, myFlowToken); // #5269 leaf 5: the seller sees and can correct the four views first
+  if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while the views were showing
+  if (!frames) {
+    // The seller went back (or chose another video): nothing was sent and nothing was used.
+    uploadSubmitBtn.disabled = false;
+    setUploadStatus('');
+    return;
+  }
 
   setUploadStatus('Starting generation…');
   const fieldNames = ['front', 'left', 'back', 'right'];
