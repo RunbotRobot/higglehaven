@@ -3599,7 +3599,8 @@
       }
       /* #5278: the size step's "Set each side separately". */
       .upload-dimensions-unlock { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-xs); margin: var(--space-sm) 0; }
-      .upload-dimensions-unlock input:disabled + span { opacity: 0.5; }
+      .upload-dimensions-unlock input:disabled + span, .seller-size-unlock input:disabled + span { opacity: 0.5; }
+      .seller-size-unlock { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-xs); margin: var(--space-sm) 0; }
       /* #5269 leaf 5: the four views of a video, checked before a credit is spent. */
       #upload-video-views { margin-top: var(--space-md); }
       .upload-video-views-title { font-weight: 600; margin-bottom: var(--space-xs); }

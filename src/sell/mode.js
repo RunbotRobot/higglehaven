@@ -64,6 +64,7 @@ import { refreshNotificationsBadge } from '../account/menu.js';
 import { formatLength, formatSize, fromDisplayLength, toDisplayLength, unitSuffix } from '../settings.js';
 import { attachLengthField } from '../ui/lengthField.js';
 import { rescaleModelFile } from '../modelOptimizer.js';
+import { stretchFactors } from '../catalog/sizeStretch.js'; // #5278
 import {
   createCatalogListing, createCatalogTemplate, deleteCatalogTemplate, deleteProductReview,
   fetchProductReviews, fetchPurchases, fetchSellerFeedback,
@@ -1217,7 +1218,25 @@ function renderSellerList() {
       sizeFields[axis] = attachLengthField({ input, label: text.textContent, onInput: () => onSizeEdited(axis) });
     }
 
+    // #5278: "Set each side separately": off (the normal way) typing one side moves the other two; on, each side is typed on its own and the
+    // model is stretched to fit. Not for an avatar or an animation (a rig is not stretched).
+    const sizeUnlockRow = document.createElement('label');
+    sizeUnlockRow.className = 'seller-size-unlock';
+    const sizeUnlock = document.createElement('input');
+    sizeUnlock.type = 'checkbox';
+    sizeUnlock.className = 'seller-size-unlock-checkbox';
+    const sizeUnlockText = document.createElement('span');
+    sizeUnlockText.textContent = 'Set each side separately';
+    sizeUnlockRow.append(sizeUnlock, sizeUnlockText);
+    sizePanel.appendChild(sizeUnlockRow);
+    sizeUnlock.addEventListener('change', () => {
+      if (!sizeUnlock.checked) onSizeEdited('x'); // locked again: the other two follow the width as it stands
+    });
+
     function fillSizeInputs() {
+      const rig = template.category === 'avatar' || template.category === 'animation';
+      sizeUnlock.disabled = rig;
+      if (rig) sizeUnlock.checked = false;
       for (const axis of AXIS_LIST) {
         sizeFields[axis].refresh();
         sizeFields[axis].setMeters(template.dimensions[AXIS_DIMENSION_KEY[axis]]);
@@ -1230,6 +1249,7 @@ function renderSellerList() {
     // other fields), so repeated edits can't compound rounding error —
     // same approach as the upload wizard's proportional linking.
     function onSizeEdited(axis) {
+      if (sizeUnlock.checked) return; // #5278: each side is the seller's own
       const key = AXIS_DIMENSION_KEY[axis];
       const editedMeters = sizeFields[axis].getMeters();
       if (!Number.isFinite(editedMeters) || editedMeters <= 0) return;
@@ -1283,7 +1303,8 @@ function renderSellerList() {
       try {
         const patch = { dimensions: nextDimensions };
         if (template.modelUrl?.startsWith('/uploads/')) {
-          const scaleFactor = nextDimensions.width / template.dimensions.width;
+          // #5278: one number while the sides kept the model's shape (as always), else a stretch per side.
+          const scaleFactor = stretchFactors(template.dimensions, nextDimensions) ?? nextDimensions.width / template.dimensions.width;
           sizeStatus.textContent = 'Rescaling model…';
           const originalBlob = await fetch(template.modelUrl).then((res) => res.blob());
           const rescaledBlob = await rescaleModelFile(originalBlob, scaleFactor);
