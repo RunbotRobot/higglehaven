@@ -26,7 +26,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
-import { LoadingManager } from 'three';
+import { LoadingManager, Group } from 'three';
 // The simplifier itself (a locally patched SimplifyModifier that carries
 // uv1/uv2/uv3 through decimation) and its guards moved to geometrySimplify.js.
 import { countTriangles, simplifyGeometryOnePass } from './geometrySimplify.js';
@@ -300,9 +300,22 @@ export async function optimizeModelFile(file, onProgress) {
 // THREE.Scene's) is deliberate: a bare Scene has no transform in the glTF
 // spec, so GLTFExporter has nothing to write a scale onto for one — every
 // *node* under it does, which is what each of scene.children actually is.
+// #5278: `scaleFactor` is a number (the uniform resize below) or { x, y, z }, a stretch per side in the FILE's own axes (the file is
+// Y-up: x is the width, y the height, z the depth). A stretch is written as one wrapping node with that non-uniform scale and every
+// original root inside it, so it is right for rotated and multi-part models alike (scaling each root's own scale would stretch a rotated
+// one along its own axes). The uniform path keeps the node structure the rest of the app and its tests rely on.
 export async function rescaleModelFile(file, scaleFactor) {
   const arrayBuffer = await file.arrayBuffer();
   const gltf = await gltfLoader.parseAsync(arrayBuffer, '');
+  if (scaleFactor && typeof scaleFactor === 'object') {
+    const wrapper = new Group();
+    wrapper.name = 'size-stretch';
+    wrapper.scale.set(scaleFactor.x, scaleFactor.y, scaleFactor.z);
+    for (const child of [...gltf.scene.children]) wrapper.add(child);
+    gltf.scene.add(wrapper);
+    const stretched = await gltfExporter.parseAsync(gltf.scene, { binary: true, animations: gltf.animations });
+    return new Blob([stretched], { type: 'model/gltf-binary' });
+  }
   for (const child of gltf.scene.children) {
     // #1583: scaling only .scale is correct for a single root (anchored at
     // its own local origin), but leaves multiple sibling roots' relative

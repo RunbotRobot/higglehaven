@@ -68,6 +68,7 @@ import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCos
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { VIDEO_VIEWS, defaultViewTimes, timeAtFraction, viewsProblem } from './videoViews.js'; // #5269 leaf 5
+import { stretchFactors } from './sizeStretch.js'; // #5278
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
 
 // Custom product upload: a builder's own model (photogrammetry scan,
@@ -85,6 +86,7 @@ const uploadModalTitleEl = document.getElementById('upload-modal-title');
 const uploadStepFileEl = document.getElementById('upload-step-file');
 const uploadStepDimensionsEl = document.getElementById('upload-step-dimensions');
 const uploadDimensionsPreviewEl = document.getElementById('upload-dimensions-preview');
+const uploadDimensionsUnlockEl = document.getElementById('upload-dimensions-unlock'); // #5278
 const uploadAnimationsDetectedEl = document.getElementById('upload-animations-detected');
 const uploadNoAnimationsNoteEl = document.getElementById('upload-no-animations-note');
 // #2744: how many animation clips the model in the wizard carries (null until
@@ -600,6 +602,8 @@ function resetUploadModalToFileStep(mode = 'video') {
   uploadModelSource = 'file';
   uploadAvatarCategoryCheckbox.checked = false;
   uploadAnimationCategoryCheckbox.checked = false;
+  uploadDimensionsUnlockEl.checked = false; // #5278
+  syncUploadUnlockAvailability();
   disposeUploadDimensionPreview();
   uploadModalTitleEl.textContent = 'Create or upload a model'; // #4078
   uploadStepChooseEl.hidden = true;
@@ -709,12 +713,27 @@ function refreshUploadDimensionUnits() {
   for (const axis of AXIS_LIST) uploadLengthFields[axis].refresh();
 }
 
+// #5278: "Set each side separately". Not for an avatar or an animation (a rig is not stretched). Unticking it brings the other two
+// sides back to the model's own shape from the width as it stands.
+function syncUploadUnlockAvailability() {
+  const rig = uploadAvatarCategoryCheckbox.checked || uploadAnimationCategoryCheckbox.checked;
+  if (rig) uploadDimensionsUnlockEl.checked = false;
+  uploadDimensionsUnlockEl.disabled = rig;
+}
+uploadAvatarCategoryCheckbox.addEventListener('change', syncUploadUnlockAvailability);
+uploadAnimationCategoryCheckbox.addEventListener('change', syncUploadUnlockAvailability);
+uploadDimensionsUnlockEl.addEventListener('change', () => {
+  if (!uploadDimensionsUnlockEl.checked && uploadOriginalDimensions) onUploadDimensionEdited('x');
+  else updateUploadDimensionLabels();
+});
+
 // Editing any one dimension field rescales the OTHER TWO in lockstep to
 // hold the model's original proportions — always computed fresh off the
 // originally-measured dimensions (never off whatever's currently
 // displayed), so repeated edits can't compound rounding error.
 function onUploadDimensionEdited(axis) {
   if (!uploadOriginalDimensions) return;
+  if (uploadDimensionsUnlockEl.checked) { updateUploadDimensionLabels(); return; } // #5278: each side is the seller's own
   const key = AXIS_DIMENSION_KEY[axis];
   const editedMeters = uploadLengthFields[axis].getMeters();
   if (!Number.isFinite(editedMeters) || editedMeters <= 0) return;
@@ -1550,7 +1569,8 @@ async function handleUploadDimensionsStep() {
     // match, not just the number stored alongside it.
     if (dimensionsChanged(dimensions, uploadOriginalDimensions)) {
       setUploadStatus('Applying your size change…');
-      const scaleFactor = dimensions.width / uploadOriginalDimensions.width;
+      // #5278: one number while the sides kept the model's shape (the uniform resize, as always), else a stretch per side.
+      const scaleFactor = stretchFactors(uploadOriginalDimensions, dimensions) ?? dimensions.width / uploadOriginalDimensions.width;
       const originalBlob = await fetch(uploadModelUrl).then((res) => res.blob());
       if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while re-fetching the original
       const rescaledBlob = await rescaleModelFile(originalBlob, scaleFactor);
