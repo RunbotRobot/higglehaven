@@ -16,6 +16,7 @@
   <button class="nav-item" data-panel="landlets">Landlet overrides</button>
   <button class="nav-item" data-panel="tax">Tax / 1099 e-filing</button>
   <button class="nav-item" data-panel="tax-education">Tax education content</button>
+  <button class="nav-item" data-panel="sales-tax">Sales tax report</button>
   <button class="nav-item" data-panel="purchases">Purchases (admin fallback)</button>
   <button class="nav-item" data-panel="disputes">Disputes</button>
   <button class="nav-item" data-panel="payouts">Payouts to the bank</button>
@@ -472,6 +473,27 @@
     <p class="sub" id="productsResultLine" role="status"></p>
     <div id="productsTableWrap" class="admin-scroll"></div>
   </section>
+  <section class="panel" id="panel-sales-tax">
+    <p class="sub">Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/5117" target="_blank" rel="noopener">#5117</a></p>
+    <p class="sub">The tax collected and returned in a quarter, by location code (what the Washington return is filled in from), and sales by destination state (to see when a state's threshold is near). Read from what each order stored when it was made. Empty until sales tax is switched on.</p>
+    <p class="sub" id="salesTaxStatusLine">Loading…</p>
+    <p class="err" id="salesTaxErrLine" hidden></p>
+    <div class="toolbar">
+      <label for="salesTaxQuarterSelect">Quarter</label>
+      <select id="salesTaxQuarterSelect" aria-label="Quarter for the tax report"></select>
+      <button class="secondary" id="salesTaxRefreshBtn" type="button">Refresh</button>
+      <a id="salesTaxCsvLink" href="#" download>Download this quarter (CSV)</a>
+    </div>
+    <h3>Tax by location code</h3>
+    <div id="salesTaxTableWrap" class="admin-scroll"></div>
+    <h3>Sales by destination state: last 12 months</h3>
+    <div class="toolbar"><a id="salesByStateCsvLink" href="#" download>Download (CSV)</a></div>
+    <div id="salesByStateWrap" class="admin-scroll"></div>
+    <h3 id="salesByStateYearHeading">Calendar year</h3>
+    <div class="toolbar"><a id="salesByStateYearCsvLink" href="#" download>Download (CSV)</a></div>
+    <div id="salesByStateYearWrap" class="admin-scroll"></div>
+    <p class="sub" id="salesTaxNote"></p>
+  </section>
   <section class="panel" id="panel-video-jobs">
     <p class="sub">The most recent video-to-3D jobs, newest first. A failed job keeps why it failed (never shown to the builder). "Check the saved result" asks the provider about the job again, which costs nothing, and tries saving the model without saving it; the job and the builder's credit are left as they are. Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/4122" target="_blank" rel="noopener">#4122</a>.</p>
     <p class="err" id="videoJobsErr" hidden></p>
@@ -527,6 +549,7 @@
 <script src="/admin-dashboard-12.js"></script>
 <script src="/admin-dashboard-13.js"></script>
 <script src="/admin-dashboard-14.js"></script>
+<script src="/admin-dashboard-15.js"></script>
 <script src="/admin-tables.js"></script>
 </body>
 </html>
