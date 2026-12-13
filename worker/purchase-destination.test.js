@@ -54,6 +54,7 @@ describe('where an order was sent (#5117)', () => {
       const id = await order(`pi_pdest_${n}`, bad);
       const row = await destinationOf(id);
       expect(row, bad).toBeTruthy(); // the order exists whatever the address said
+      expect(row, bad).toMatchObject({ destination_country: null, destination_region: null }); // and a value that is not text is never stored as one
     }
   });
 
@@ -62,8 +63,8 @@ describe('where an order was sent (#5117)', () => {
     await env.DB.prepare('UPDATE purchases SET destination_country = NULL, destination_region = NULL WHERE purchase_id = ?').bind(id).run();
     await env.DB.prepare(`
       UPDATE purchases
-      SET destination_country = NULLIF(trim(json_extract(shipping_address_json, '$.country')), ''),
-          destination_region = NULLIF(trim(json_extract(shipping_address_json, '$.region')), '')
+      SET destination_country = CASE WHEN json_type(shipping_address_json, '$.country') = 'text' THEN NULLIF(trim(json_extract(shipping_address_json, '$.country')), '') END,
+          destination_region = CASE WHEN json_type(shipping_address_json, '$.region') = 'text' THEN NULLIF(trim(json_extract(shipping_address_json, '$.region')), '') END
       WHERE shipping_address_json IS NOT NULL AND json_valid(shipping_address_json)
     `).run();
     expect(await destinationOf(id)).toMatchObject({ destination_country: 'US', destination_region: 'TX' });

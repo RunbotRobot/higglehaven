@@ -1851,7 +1851,7 @@
     },
     "trigger:purchases_destination_from_address": {
       "tbl": "purchases",
-      "sql": "CREATE TRIGGER purchases_destination_from_address AFTER INSERT ON purchases WHEN NEW.shipping_address_json IS NOT NULL AND json_valid(NEW.shipping_address_json) BEGIN UPDATE purchases SET destination_country = NULLIF(trim(json_extract(NEW.shipping_address_json, '$.country')), ''), destination_region = NULLIF(trim(json_extract(NEW.shipping_address_json, '$.region')), '') WHERE purchase_id = NEW.purchase_id; END"
+      "sql": "CREATE TRIGGER purchases_destination_from_address AFTER INSERT ON purchases WHEN NEW.shipping_address_json IS NOT NULL AND json_valid(NEW.shipping_address_json) BEGIN UPDATE purchases SET destination_country = CASE WHEN json_type(NEW.shipping_address_json, '$.country') = 'text' THEN NULLIF(trim(json_extract(NEW.shipping_address_json, '$.country')), '') END, destination_region = CASE WHEN json_type(NEW.shipping_address_json, '$.region') = 'text' THEN NULLIF(trim(json_extract(NEW.shipping_address_json, '$.region')), '') END WHERE purchase_id = NEW.purchase_id; END"
     },
     "trigger:purchases_tax_fixed": {
       "tbl": "purchases",

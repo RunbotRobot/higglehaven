@@ -7,14 +7,14 @@
 --
 -- Filled by a trigger from the order's own address copy, so neither purchase writer changes and the buying path is untouched. The trigger
 -- never lets a bad address stop a paid order: it runs only when the stored text is valid JSON (`json_valid` does not raise), and a missing
--- field simply leaves NULL. Orders already made are filled once here from whatever address they still hold; one whose address was already
+-- field, or one that is not text (a number or an object), simply leaves NULL. Orders already made are filled once here from whatever address they still hold; one whose address was already
 -- cleared stays NULL.
 ALTER TABLE purchases ADD COLUMN destination_country TEXT;
 ALTER TABLE purchases ADD COLUMN destination_region TEXT;
 
 UPDATE purchases
-SET destination_country = NULLIF(trim(json_extract(shipping_address_json, '$.country')), ''),
-    destination_region = NULLIF(trim(json_extract(shipping_address_json, '$.region')), '')
+SET destination_country = CASE WHEN json_type(shipping_address_json, '$.country') = 'text' THEN NULLIF(trim(json_extract(shipping_address_json, '$.country')), '') END,
+    destination_region = CASE WHEN json_type(shipping_address_json, '$.region') = 'text' THEN NULLIF(trim(json_extract(shipping_address_json, '$.region')), '') END
 WHERE shipping_address_json IS NOT NULL AND json_valid(shipping_address_json);
 
 CREATE TRIGGER IF NOT EXISTS purchases_destination_from_address
@@ -22,7 +22,7 @@ AFTER INSERT ON purchases
 WHEN NEW.shipping_address_json IS NOT NULL AND json_valid(NEW.shipping_address_json)
 BEGIN
   UPDATE purchases
-  SET destination_country = NULLIF(trim(json_extract(NEW.shipping_address_json, '$.country')), ''),
-      destination_region = NULLIF(trim(json_extract(NEW.shipping_address_json, '$.region')), '')
+  SET destination_country = CASE WHEN json_type(NEW.shipping_address_json, '$.country') = 'text' THEN NULLIF(trim(json_extract(NEW.shipping_address_json, '$.country')), '') END,
+      destination_region = CASE WHEN json_type(NEW.shipping_address_json, '$.region') = 'text' THEN NULLIF(trim(json_extract(NEW.shipping_address_json, '$.region')), '') END
   WHERE purchase_id = NEW.purchase_id;
 END;

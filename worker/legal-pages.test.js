@@ -84,6 +84,8 @@ describe('the Privacy page says what the code does', () => {
     // cascadeDeleteAccount keeps the order rows (buyer_user_id on a placeholder user, buyer_label = deleted-xxxx, product and shop names) and nothing
     // deletes them at a term, so the page says "at least seven years" and never promises a purge.
     expect(privacyHtml).toContain('are kept for at least seven years because tax law requires it');
+    // #5117: an order also keeps the country and state or region it was sent to (migration 0279) after its address is cleared, and the page says so.
+    expect(privacyHtml).toContain('the country and state or region it was sent to');
     expect(privacyHtml).not.toMatch(/deleted after seven years|removed after seven years/);
   });
   it('is linked from the Terms, and both link back to the world', () => {
