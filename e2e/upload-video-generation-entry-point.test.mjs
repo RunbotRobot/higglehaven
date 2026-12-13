@@ -107,9 +107,28 @@ await page.setInputFiles('#upload-video-input', FIXTURE_PATH);
 const recordedLabel = (await page.textContent('#upload-video-record-btn')).trim();
 const chosenLine = (await page.textContent('#upload-video-chosen')).trim();
 console.log('after choosing a video the button reads Record again / Choose another video and the line says it is ready (should be true):', ['Record again', 'Choose another video'].includes(recordedLabel), chosenLine);
+// #5269 leaf 5: before anything is sent the seller sees the four views, labelled, with a slider each, and no credit is used.
+let jobCreateRequests = 0;
+page.on('request', (request) => { if (request.method() === 'POST' && /video-generation/.test(request.url())) jobCreateRequests += 1; });
 await page.click('#upload-submit-btn');
+await page.waitForSelector('#upload-video-views .upload-video-view', { timeout: 60000 });
+const viewLabels = await page.locator('#upload-video-views .upload-video-view strong').allTextContents();
+const viewSliders = await page.locator('#upload-video-views input[type="range"]').count();
+console.log('four labelled views with a slider each (should be Front,Left,Back,Right and 4):', viewLabels.join(','), viewSliders);
+if (viewLabels.join(',') !== 'Front,Left,Back,Right' || viewSliders !== 4) process.exitCode = 1;
+console.log('nothing sent while the views are showing (should be 0):', jobCreateRequests);
+if (jobCreateRequests !== 0) process.exitCode = 1;
+// Going back sends nothing and leaves the form ready to generate again.
+await page.click('#upload-video-views-back');
+await page.waitForSelector('#upload-video-views', { state: 'detached', timeout: 5000 });
+const reenabledAfterBack = await page.evaluate(() => !document.getElementById('upload-submit-btn').disabled);
+console.log('going back re-enables Generate and sent nothing (should be true, 0):', reenabledAfterBack, jobCreateRequests);
+if (!reenabledAfterBack || jobCreateRequests !== 0) process.exitCode = 1;
+await page.click('#upload-submit-btn');
+await page.waitForSelector('#upload-video-views-use:not([disabled])', { timeout: 60000 });
+await page.click('#upload-video-views-use');
 
-// extractVideoFrames (real decode + canvas draw of the real fixture) runs
+// The four views are drawn from the real fixture in the browser (real decode + canvas draw) before the job-create request ever fires; it runs
 // before the job-create request ever fires -- generous timeout for that
 // plus the request/response round trip.
 // #2639 (sub-issue of #2635): same waitForFunction arg/options bug as above
