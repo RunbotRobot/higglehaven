@@ -12886,6 +12886,13 @@ job doesn't exist, `403` if it belongs to a different builder):
 { "jobId": "job-<uuid>", "status": "processing", "modelUrl": null, "error": null }
 ```
 
+**A refusal from the provider is never passed on (#5269).** When the provider refuses a create call (its account is out of
+balance, a limit, anything else), `POST /api/video-generation-jobs` answers `503` with `code: "service_unavailable"` and our own
+sentence: "Model generation isn't available right now. This is a problem on our side, not with your video or your credits. Your
+credit has not been used." The credit is refunded as before (no task was billed). The provider's own message is never in the
+response; when the refusal is about balance, one `video_generation_provider_out_of_balance` row (at most one a day, with the
+provider's message in its detail) is written to the admin log so the owner sees it without a seller hitting it.
+
 Every answer also carries `createdAt` (the job's own start time, so a seller who reloads or opens Sell on another device sees
 the right elapsed time) and, while the job is still in flight, `stage` (#5269): `"sending"` (our row exists, the provider has no
 task yet), `"waiting"` (the provider has it queued) or `"making"` (it is working), plus `progress` (a whole number 0 to 100)

@@ -87,6 +87,7 @@ beforeAll(async () => {
     if (url === 'https://openapi.tripo3d.ai/v3/generation/multiview-to-model') {
       const body = JSON.parse(init.body);
       lastMultiviewBody = body;
+      if (globalThis.__tripoRefuse) return new Response(JSON.stringify(globalThis.__tripoRefuse.body), { status: globalThis.__tripoRefuse.status });
       if (!body.inputs || body.inputs.length < 2) {
         return new Response(JSON.stringify({ code: 1, message: 'at least 2 views required' }), { status: 400 });
       }
@@ -344,6 +345,39 @@ describe('Video-to-3D job creation (#1619)', () => {
     } finally {
       nextTaskStatus = 'success';
       nextTaskProgress = undefined;
+    }
+  });
+
+  // #5269 leaf 4: a refusal at create time is said in our words (never the provider's), spends no credit, and an empty
+  // provider account is written to the owner's admin log once a day.
+  it('says a provider refusal in our own words, spends no credit, and logs an empty provider account once a day', async () => {
+    const builder = await signupBuilderWithCredits('video-gen-provider-refusal');
+    const credits = async () => (await env.DB.prepare('SELECT video_generation_credits AS n FROM builders WHERE builder_id = ?').bind(builder.builderId).first()).n;
+    const before = await credits();
+    globalThis.__tripoRefuse = { status: 403, body: { code: 2010, message: 'Insufficient balance' } };
+    try {
+      const first = await postJobCreate(jobCreateForm(), { headers: { cookie: `hh_session=${builder.sessionToken}` } });
+      const firstBody = await first.json();
+      expect(first.status).toBe(503);
+      expect(firstBody.code).toBe('service_unavailable');
+      expect(firstBody.error).toBe('Model generation isn\'t available right now. This is a problem on our side, not with your video or your credits. Your credit has not been used.');
+      expect(JSON.stringify(firstBody)).not.toMatch(/balance/i);
+      expect(await credits()).toBe(before);
+      const second = await postJobCreate(jobCreateForm(), { headers: { cookie: `hh_session=${builder.sessionToken}` } });
+      expect(second.status).toBe(503);
+      const rows = await env.DB.prepare("SELECT detail_json FROM admin_action_log WHERE action_type = 'video_generation_provider_out_of_balance'").all();
+      expect(rows.results).toHaveLength(1);
+      expect(JSON.parse(rows.results[0].detail_json).providerMessage).toBe('Insufficient balance');
+
+      // another refusal (not about money) is also in our words and is not logged as a balance problem
+      globalThis.__tripoRefuse = { status: 400, body: { code: 1004, message: 'image rejected: some provider detail' } };
+      const other = await postJobCreate(jobCreateForm(), { headers: { cookie: `hh_session=${builder.sessionToken}` } });
+      const otherBody = await other.json();
+      expect(otherBody.error).not.toMatch(/image rejected|provider detail/);
+      expect(otherBody.error).toMatch(/Your credit has not been used/);
+      expect(await credits()).toBe(before);
+    } finally {
+      delete globalThis.__tripoRefuse;
     }
   });
 
