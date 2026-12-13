@@ -63,6 +63,7 @@ const VIEWER_CLOSED_READS = [
   '/admin-action-log', // the admin log
   '/auth/admin-purchase-disputes', // #4651: an order's seller, product and evidence state
   '/auth/admin-sales-tax-report', // #5117: tax collected and refunded, which is financial
+  '/auth/admin-sales-by-state', // #5117: sales count and dollars by state, which is financial
 ];
 
 describe('which dashboard reads a look-only admin gets (#4382)', () => {

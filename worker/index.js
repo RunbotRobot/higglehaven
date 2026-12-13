@@ -93,6 +93,7 @@ import {
 import { handleSelfDealingFlags, handleSoldOutMarkers } from './lib/purchases-admin.js';
 import { handleAdminUsers } from './lib/admin-users-table.js';
 import { handleAdminSalesTaxReport } from './lib/admin-sales-tax-report.js'; // #5117
+import { handleAdminSalesByState } from './lib/admin-sales-by-state.js'; // #5117
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
@@ -3417,6 +3418,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #5117: the owner's quarterly sales tax report (full admin only: it is financial).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-sales-tax-report') {
     return handleAdminSalesTaxReport(request, db, url);
+  }
+  // #5117: sales by destination state, rolling twelve months and the calendar year (full admin only: it is financial).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-sales-by-state') {
+    return handleAdminSalesByState(request, db, url);
   }
   // #5287: the admin dashboard's table of every product listing (admin or look-only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-products') {
