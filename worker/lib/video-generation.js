@@ -56,10 +56,41 @@ async function tripoRequest(env, method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || data?.code !== 0) {
-    throw new HttpError(data?.message || 'Tripo request failed', response.status >= 500 ? 502 : 400);
-  }
+  if (!response.ok || data?.code !== 0) throw providerRefusal(data, response.status, method);
   return data.data;
+}
+
+// #5269 leaf 4 (the owner met "Insufficient balance" on the form, which read as their own credits running out when the
+// provider's account was the one that was empty): a provider's words never reach a person. A refusal becomes our own
+// sentence, says it is on our side, and (at create time, where the credit is given back) says no credit was used. `kind`
+// is 'balance' when the provider's account is out of funds, so the owner's admin log can say so once a day; the raw
+// message stays only in the log detail, never in the response.
+export const PROVIDER_REFUSAL_MESSAGE = 'Model generation isn\'t available right now. This is a problem on our side, not with your video or your credits.';
+const PROVIDER_REFUSAL_CREDIT_NOT_USED = `${PROVIDER_REFUSAL_MESSAGE} Your credit has not been used.`;
+export function providerRefusalKind(data) {
+  const text = String(data?.message ?? '');
+  return data?.code === 2010 || /balance|insufficient|credit|quota|payment|billing/i.test(text) ? 'balance' : 'other';
+}
+function providerRefusal(data, status, method) {
+  const kind = providerRefusalKind(data);
+  // A refusal while polling a task that already started is not a refund case: the credit was spent on that task.
+  const message = method === 'GET' ? PROVIDER_REFUSAL_MESSAGE : PROVIDER_REFUSAL_CREDIT_NOT_USED;
+  const error = new HttpError(message, status >= 500 || kind === 'balance' ? 503 : 400, { code: ERROR_CODES.SERVICE_UNAVAILABLE }); // the form's own line for this code says the credit was not used and the video is still there
+  // A property of its own, not `extra`: `extra` is serialized into the response, and the provider's words must not be.
+  error.providerRefusal = { kind, providerStatus: status, providerMessage: String(data?.message ?? '').slice(0, 200) };
+  return error;
+}
+
+// One admin-log row a day, at most, when the provider refuses for balance, so the owner sees it without a seller hitting it.
+async function logProviderBalanceRefusal(db, builderId, refusal) {
+  await db.prepare(`
+    INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json)
+    SELECT ?, NULL, 'video_generation_provider_out_of_balance', 'video_generation_provider', 'tripo', ?
+    WHERE NOT EXISTS (
+      SELECT 1 FROM admin_action_log
+      WHERE action_type = 'video_generation_provider_out_of_balance' AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
+    )
+  `).bind(`admin-action-${crypto.randomUUID()}`, JSON.stringify({ builderId, ...refusal })).run();
 }
 
 // POST /files — uploads one view image and returns the file_token
@@ -81,6 +112,8 @@ async function tripoUploadFile(env, bytes, filename, contentType) {
   // carry an undefined file_token all the way into the multiview-to-model
   // call below instead of failing here with a clean error.
   if (!response.ok || data?.code !== 0 || !data?.data?.file_token) {
+    // A refusal the provider explained (its account, its limits) is said in our words; a bare failure keeps the old line.
+    if (data && data.code !== 0 && data.code !== undefined) throw providerRefusal(data, response.status, 'POST');
     throw new HttpError('Video-to-3D image upload failed. Try again', response.status >= 500 ? 502 : 400);
   }
   return data.data.file_token;
@@ -729,6 +762,9 @@ export async function handleVideoGenerationJobCreate(request, env, db) {
     // of what happened after (same "billed means billed" reasoning the
     // #1886/#1935 durable-logging above already applies).
     if (!billedTaskId) {
+      if (err?.providerRefusal?.kind === 'balance') {
+        await logProviderBalanceRefusal(db, sessionBuilder.builder_id, err.providerRefusal).catch(() => {});
+      }
       await db.prepare('UPDATE builders SET video_generation_credits = video_generation_credits + 1 WHERE builder_id = ?')
         .bind(sessionBuilder.builder_id).run();
     }
