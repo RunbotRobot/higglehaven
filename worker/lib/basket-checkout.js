@@ -190,38 +190,54 @@ export async function handleBasketPayWays(request, env) {
 // while it can still be completed. Stripe is asked where each stands, because our own records can be behind it:
 //   on its way (`processing`) or arrived (`succeeded`): our records are brought up to date (the waiting row, or the order
 //     itself) and the checkout is refused with `bank_payment_exists`: nothing is charged twice;
-//   waiting on the shopper (`requires_action`: a bank account being confirmed by two small deposits) and not the one being
-//     handed back: cancelled at Stripe and closed, so it can never complete beside the payment made now. If Stripe will not
-//     cancel it (it moved on in the meantime) the checkout is refused the same way;
-//   anything else (never confirmed, or a failed debit waiting for another try): left for the sweep; it cannot complete
-//     unless the shopper confirms it again, which only the sheet handed that same payment can do.
+//   already cancelled at Stripe: its order is closed;
+//   anything else, and not the one being handed back: cancelled at Stripe and closed, so it can never complete beside the
+//     payment made now. That is a bank account being confirmed by two small deposits (`requires_action`), and also a
+//     payment nobody has confirmed yet or a failed debit waiting for another try (`requires_payment_method`,
+//     `requires_confirmation`): each still has a live client secret for as long as its order is kept, and a sheet left open
+//     on another tab or device could confirm it after the new payment. Cancelling one loses nothing: nobody has paid it.
+//     If Stripe refuses the cancel, the payment has moved on since it was read, so it is read once more and judged again;
+//     a second refusal, or any failure to reach Stripe, refuses the checkout with `payment_not_started` (never "you have
+//     already paid", which would not be known to be true).
 // A payment that cannot be read is treated as one that may be on its way: the checkout is refused rather than risk two.
 // With no earlier bank order (always, while the payment switch has never been on) this is one indexed read.
+// Not covered, and not new: an earlier unpaid CARD order for the same products (kept a day) is not looked at, so a card
+// sheet left open elsewhere can still be paid beside a new payment, as it always could.
 async function settleEarlierBankPayments(env, userId, lines, keepOrderId) {
   const earlier = await pendingBankOrdersHolding(env, { userId, instanceIds: lines.map((line) => line.instanceId) });
-  for (const order of earlier) {
-    const paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(order.payment_intent_id)}`).catch((err) => {
-      console.error('basket: an earlier bank payment could not be read', order.basket_order_id, err?.message || err);
-      throw new HttpError('Could not start the payment.', 503, { code: ERROR_CODES.PAYMENT_NOT_STARTED });
-    });
-    const alreadyPaid = () => new HttpError('A bank payment for products in this cart already exists. You were not charged.', 409, { code: ERROR_CODES.BANK_PAYMENT_EXISTS });
-    if (paymentIntent.status === 'processing') {
-      await recordBankPaymentStatus(env.DB, paymentIntent, 'processing'); // lists it and takes its products out of the cart
-      throw alreadyPaid();
-    }
-    if (paymentIntent.status === 'succeeded') {
-      await finalizeBasketPaymentIntent(env, paymentIntent);
-      await recordBankPaymentStatus(env.DB, paymentIntent, 'succeeded').catch((err) => console.error('bank payment not recorded as arrived', paymentIntent.id, err));
-      throw alreadyPaid();
-    }
-    if (paymentIntent.status === 'requires_action' && order.basket_order_id !== keepOrderId) {
-      await stripeRequest(env, 'POST', `payment_intents/${encodeURIComponent(order.payment_intent_id)}/cancel`, {}, `basket-replaced:${order.basket_order_id}`).catch((err) => {
-        console.error('basket: an earlier bank payment could not be cancelled', order.basket_order_id, err?.message || err);
-        throw alreadyPaid();
-      });
-      await cancelPendingBasketOrder(env, order.basket_order_id);
-    }
+  for (const order of earlier) await settleEarlierBankPayment(env, order, order.basket_order_id === keepOrderId);
+}
+
+async function settleEarlierBankPayment(env, order, keep, readAgain = true) {
+  const notStarted = (what, err) => {
+    console.error(`basket: an earlier bank payment could not be ${what}`, order.basket_order_id, err?.message || err);
+    return new HttpError('Could not start the payment.', 503, { code: ERROR_CODES.PAYMENT_NOT_STARTED });
+  };
+  const alreadyPaid = () => new HttpError('A bank payment for products in this cart already exists. You were not charged.', 409, { code: ERROR_CODES.BANK_PAYMENT_EXISTS });
+  const intentPath = `payment_intents/${encodeURIComponent(order.payment_intent_id)}`;
+  const paymentIntent = await stripeRequest(env, 'GET', intentPath).catch((err) => { throw notStarted('read', err); });
+  if (paymentIntent.status === 'processing') {
+    await recordBankPaymentStatus(env.DB, paymentIntent, 'processing'); // lists it and takes its products out of the cart
+    throw alreadyPaid();
   }
+  if (paymentIntent.status === 'succeeded') {
+    await finalizeBasketPaymentIntent(env, paymentIntent);
+    await recordBankPaymentStatus(env.DB, paymentIntent, 'succeeded').catch((err) => console.error('bank payment not recorded as arrived', paymentIntent.id, err));
+    throw alreadyPaid();
+  }
+  if (paymentIntent.status === 'canceled') {
+    await cancelPendingBasketOrder(env, order.basket_order_id);
+    return;
+  }
+  if (keep) return;
+  try {
+    await stripeRequest(env, 'POST', `${intentPath}/cancel`, {}, `basket-replaced:${order.basket_order_id}`);
+  } catch (err) {
+    // Stripe answers a cancel it will not do with a 4xx (our HttpError 400): the payment is no longer what was read.
+    if (readAgain && err instanceof HttpError && err.status === 400) return settleEarlierBankPayment(env, order, keep, false);
+    throw notStarted('cancelled', err);
+  }
+  await cancelPendingBasketOrder(env, order.basket_order_id);
 }
 
 // POST /api/basket/checkout { shippingAddress?, expected?: { <instanceId>: <unitPriceCents> }, paymentMethod?: 'card' | 'bank' }

@@ -352,7 +352,10 @@ describe('My purchases never shows a paid order as still on its way', () => {
 // From the second read of #5345: a bank payment ends days after the shopper has left and only a webhook says how, so a
 // waiting row that has heard nothing for hours is looked up at Stripe (worker/lib/bank-payment-sweeps.js).
 describe('the sweep of bank payments left on their way (#5140)', () => {
-  const quiet = (id, ms = BANK_PAYMENT_RECHECK_AFTER_MS + 60 * 1000) => env.DB.prepare('UPDATE bank_payments SET updated_at = ? WHERE payment_intent_id = ?').bind(new Date(Date.now() - ms).toISOString(), id).run();
+  // As if the payment went on its way that long ago and nothing has been heard since (the row's last change and the time of
+  // the event that made it are both that old).
+  const quiet = (id, ms = BANK_PAYMENT_RECHECK_AFTER_MS + 60 * 1000) => env.DB.prepare('UPDATE bank_payments SET updated_at = ?, status_event_at = ? WHERE payment_intent_id = ?')
+    .bind(new Date(Date.now() - ms).toISOString(), Math.floor((Date.now() - ms) / 1000), id).run();
   const reads = (calls) => calls.filter((c) => c.method === 'GET' && c.path.startsWith('payment_intents/'));
   async function waiting(tag) {
     const instanceId = await product(tag);
@@ -419,6 +422,27 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
       await sweepWaitingBankPayments(env);
       expect(reads(calls)).toHaveLength(1);
     }, new Map([[intent.id, 'unreadable']]));
+    expect((await bankRow(intent.id)).status).toBe('processing');
+    expect(await bankNotices(buyer.builderId)).toEqual([]);
+  });
+
+  it('a retry that began after the sweep read Stripe is not lost: its "on its way" still applies after the failure', async () => {
+    const { intent } = await waiting('sweep-retry');
+    await quiet(intent.id);
+    const sweepBeganMs = Date.now();
+    await withStripe(() => sweepWaitingBankPayments(env, sweepBeganMs), new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
+    expect((await bankRow(intent.id)).status).toBe('failed');
+    // The shopper tried again in the very second the sweep began: that event is still newer than the failure the sweep wrote.
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' }, Math.floor(sweepBeganMs / 1000));
+    expect((await bankRow(intent.id)).status).toBe('processing');
+  });
+
+  it('does not close a payment that has heard something newer than the sweep, and does not count it as closed', async () => {
+    const { buyer, intent } = await waiting('sweep-newer');
+    // Quiet by the clock on the row, but the event that put it on its way is dated now (a retry a moment ago).
+    await env.DB.prepare('UPDATE bank_payments SET updated_at = ? WHERE payment_intent_id = ?').bind(new Date(Date.now() - BANK_PAYMENT_RECHECK_AFTER_MS - 60 * 1000).toISOString(), intent.id).run();
+    const counts = await withStripe(() => sweepWaitingBankPayments(env), new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
+    expect(counts).toEqual({ arrived: 0, failed: 0, waiting: 1 });
     expect((await bankRow(intent.id)).status).toBe('processing');
     expect(await bankNotices(buyer.builderId)).toEqual([]);
   });

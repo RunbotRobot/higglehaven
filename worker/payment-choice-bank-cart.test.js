@@ -53,7 +53,7 @@ function mockStripe() {
   const calls = [];
   const intents = new Map();
   const statusOf = new Map();
-  const flags = { refuseCancel: false, rateLookups: 0 };
+  const flags = { refuseCancel: false, movedOnTo: null, rateLookups: 0 };
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   env.RESEND_API_KEY = 'test-resend-key';
@@ -76,7 +76,10 @@ function mockStripe() {
       return answer({ ...intent, status: statusOf.get(intent.id) || 'requires_payment_method' });
     }
     if (method === 'POST' && path.endsWith('/cancel')) {
-      if (flags.refuseCancel) return new Response(JSON.stringify({ error: { message: 'This PaymentIntent cannot be cancelled.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      if (flags.refuseCancel) {
+        if (flags.movedOnTo) statusOf.set(path.split('/')[1], flags.movedOnTo); // why Stripe refused: it is no longer what was read
+        return new Response(JSON.stringify({ error: { message: 'This PaymentIntent cannot be cancelled.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      }
       const id = path.split('/')[1];
       statusOf.set(id, 'canceled');
       return answer({ id, status: 'canceled' });
@@ -480,28 +483,41 @@ describe('nothing in a cart is paid for twice (#5140)', () => {
     });
   });
 
-  it('refuses rather than risk two payments when the earlier bank payment cannot be read, or will not be cancelled', async () => {
+  it('refuses rather than risk two payments when the earlier bank payment cannot be read or cancelled, and never says "already paid" unless it is', async () => {
     on();
-    const { buyer } = await world('unreadable');
+    const { buyer, userId } = await world('unreadable');
     await withStripe(async (stripe) => {
       const bank = await checkout(buyer, { paymentMethod: 'bank' });
       stripe.statusOf.set(bank.body.paymentIntentId, 'requires_action');
-      stripe.flags.refuseCancel = true; // it moved on between our look and the cancel
-      const refused = await checkout(buyer, { paymentMethod: 'card' });
-      expect(refused.response.status).toBe(409);
-      expect(refused.body.code).toBe('bank_payment_exists');
+      // Stripe will not cancel it and it is still not paid: we do not know why, so nothing is started and nothing is claimed.
+      stripe.flags.refuseCancel = true;
+      const stuck = await checkout(buyer, { paymentMethod: 'card' });
+      expect(stuck.response.status).toBe(503);
+      expect(stuck.body.code).toBe('payment_not_started');
       expect((await orderRow(bank.body.basketOrderId)).status).toBe('pending');
-      const held = stripe.intents.get(bank.body.paymentIntentId);
+      // Stripe will not cancel it because it went on its way between our look and the cancel: that is "already paid".
+      stripe.flags.movedOnTo = 'processing';
+      const moved = await checkout(buyer, { paymentMethod: 'card' });
+      expect(moved.response.status).toBe(409);
+      expect(moved.body.code).toBe('bank_payment_exists');
+      expect((await bankRow(bank.body.paymentIntentId)).status).toBe('processing');
+      expect(await cartCount(userId)).toBe(0);
+      expect(stripe.created()).toHaveLength(1);
+    });
+    const next = await world('unread');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(next.buyer, { paymentMethod: 'bank' });
       stripe.intents.delete(bank.body.paymentIntentId); // Stripe cannot say where it stands
-      const unread = await checkout(buyer, { paymentMethod: 'card' });
+      const unread = await checkout(next.buyer, { paymentMethod: 'card' });
       expect(unread.response.status).toBe(503);
       expect(unread.body.code).toBe('payment_not_started');
       expect(stripe.created()).toHaveLength(1);
-      stripe.intents.set(held.id, held);
     });
   });
 
-  it('a failed bank payment waiting for another try does not stop a card payment, and is left for the sweep', async () => {
+  it('a bank payment nobody confirmed, or a failed one waiting for another try, is cancelled before a card payment is made', async () => {
+    // Its client secret stays live for as long as its order is kept, so a sheet left open on another tab or device could
+    // still confirm it after the card payment.
     on();
     const { buyer } = await world('afterfail');
     await withStripe(async (stripe) => {
@@ -509,8 +525,31 @@ describe('nothing in a cart is paid for twice (#5140)', () => {
       await age(bank.body.basketOrderId, DAY);
       const card = await checkout(buyer, { paymentMethod: 'card' });
       expect(card.response.status, JSON.stringify(card.body)).toBe(200);
-      expect(cancels(stripe)).toHaveLength(0);
+      expect(cancels(stripe).map((c) => c.path)).toEqual([`payment_intents/${bank.body.paymentIntentId}/cancel`]);
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('cancelled');
       expect(stripe.created()).toHaveLength(2);
+    });
+    const second = await world('unconfirmed');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(second.buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'requires_confirmation'); // a bank account collected, the mandate not accepted
+      const card = await checkout(second.buyer, { paymentMethod: 'card' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(cancels(stripe)).toHaveLength(1);
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('cancelled');
+    });
+  });
+
+  it('closes the order of an earlier bank payment that Stripe has already cancelled, and carries on', async () => {
+    on();
+    const { buyer } = await world('wascancelled');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'canceled');
+      const card = await checkout(buyer, { paymentMethod: 'card' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(cancels(stripe)).toHaveLength(0);
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('cancelled');
     });
   });
 

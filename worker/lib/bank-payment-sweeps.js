@@ -25,6 +25,12 @@ export async function sweepWaitingBankPayments(env, nowMs = Date.now()) {
     SELECT payment_intent_id FROM bank_payments WHERE status = 'processing' AND updated_at < ? ORDER BY updated_at LIMIT ?
   `).bind(new Date(nowMs - BANK_PAYMENT_RECHECK_AFTER_MS).toISOString(), SWEEP_BATCH).all();
   const counts = { arrived: 0, failed: 0, waiting: 0 };
+  // A failure found here is dated one second before this run began, which is before any of its reads of Stripe. A retry of
+  // the debit that starts after a read sends an "on its way" event with a later time, which therefore still applies; dated
+  // with the time of writing, the failure could be the newer of the two and the retry would be dropped (and on a tie in the
+  // same second the ending wins, hence the second taken off). The row has been quiet for hours, so this is still newer than
+  // the event that put it on its way.
+  const failedAtS = Math.floor(nowMs / 1000) - 1;
   for (const { payment_intent_id: paymentIntentId } of results) {
     try {
       const paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(paymentIntentId)}`);
@@ -37,8 +43,16 @@ export async function sweepWaitingBankPayments(env, nowMs = Date.now()) {
           .bind(new Date(nowMs).toISOString(), paymentIntentId).run();
         counts.waiting += 1;
       } else {
-        await recordBankPaymentStatus(db, paymentIntent, 'failed', Math.floor(nowMs / 1000));
-        counts.failed += 1;
+        const written = await recordBankPaymentStatus(db, paymentIntent, 'failed', failedAtS);
+        if (written?.changed) {
+          counts.failed += 1;
+        } else {
+          // Not applied: the row has heard something newer than this run (or is no longer waiting). It goes to the back of
+          // the queue like one still on its way, and is judged again when it has been quiet as long again.
+          await db.prepare(`UPDATE bank_payments SET updated_at = ? WHERE payment_intent_id = ? AND status = 'processing'`)
+            .bind(new Date(nowMs).toISOString(), paymentIntentId).run();
+          counts.waiting += 1;
+        }
       }
     } catch (error) {
       // One payment's failure never stops the rest. It stays waiting and goes to the back of the queue, so a payment that
