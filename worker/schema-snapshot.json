@@ -780,6 +780,8 @@
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "delivery_confirm_token_hash": "TEXT|0||0",
       "delivery_confirmed_at": "TEXT|0||0",
+      "destination_country": "TEXT|0||0",
+      "destination_region": "TEXT|0||0",
       "instance_id": "TEXT|1||0",
       "is_digital_good": "INTEGER|1|0|0",
       "last_dispute_event_at": "INTEGER|0||0",
@@ -1846,6 +1848,10 @@
     "trigger:protect_landlet_candidate_ring_member_geometry": {
       "tbl": "landlet_candidates",
       "sql": "CREATE TRIGGER protect_landlet_candidate_ring_member_geometry BEFORE UPDATE OF area_m2, center_x_m, center_y_m, landlet_class, landlet_type, biome, elevation_m, polygon_json, ring_id ON landlet_candidates WHEN OLD.ring_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'generated ring candidates are immutable'); END"
+    },
+    "trigger:purchases_destination_from_address": {
+      "tbl": "purchases",
+      "sql": "CREATE TRIGGER purchases_destination_from_address AFTER INSERT ON purchases WHEN NEW.shipping_address_json IS NOT NULL AND json_valid(NEW.shipping_address_json) BEGIN UPDATE purchases SET destination_country = NULLIF(trim(json_extract(NEW.shipping_address_json, '$.country')), ''), destination_region = NULLIF(trim(json_extract(NEW.shipping_address_json, '$.region')), '') WHERE purchase_id = NEW.purchase_id; END"
     },
     "trigger:purchases_tax_fixed": {
       "tbl": "purchases",

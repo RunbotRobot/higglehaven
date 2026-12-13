@@ -1522,8 +1522,12 @@ Stripe's dashboard does not mark an order and is not in it. Quarters are cut at 
 (`sales-tax-<quarter>.csv`, money in dollars, rate as a percentage, a Total row last). A bad quarter is `400`. **Full admin only**: it is
 financial, so a look-only admin is refused (`403`; pinned in `worker/admin-viewer.test.js`). Built for today's size: two grouped queries over the
 quarter's orders and one row per code; the `created_at` filter wants an index before a quarter holds hundreds of thousands of orders. Not tax
-advice: the owner's CPA confirms which date a sale belongs to before anything is filed. Not yet in the dashboard page, and sales by destination
-state is a later piece of #5117.
+advice: the owner's CPA confirms which date a sale belongs to before anything is filed. Not yet in the dashboard page. Sales by destination
+state is a later piece of #5117; its record is in place: each order keeps `destination_country` and `destination_region` (the country and the
+state or region as typed on the order's address, trimmed; never a street, name, city or ZIP), filled by a database trigger from the order's own
+address copy (migration 0279, which also fills orders already made from any address they still hold). They survive the address being cleared after
+delivery. A digital good has no address and leaves both empty. The trigger runs only when the stored address is valid JSON, so a bad address can
+never stop a paid order.
 
 ### `GET /api/auth/admin-products` (#5287)
 
