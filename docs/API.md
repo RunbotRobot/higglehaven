@@ -12882,6 +12882,12 @@ job doesn't exist, `403` if it belongs to a different builder):
 { "jobId": "job-<uuid>", "status": "processing", "modelUrl": null, "error": null }
 ```
 
+Every answer also carries `createdAt` (the job's own start time, so a seller who reloads or opens Sell on another device sees
+the right elapsed time) and, while the job is still in flight, `stage` (#5269): `"sending"` (our row exists, the provider has no
+task yet), `"waiting"` (the provider has it queued) or `"making"` (it is working), plus `progress` (a whole number 0 to 100)
+only when the provider's own task reports one, clamped, never invented. Nothing else of the provider's task object is passed on.
+A finished or failed job carries no `stage`.
+
 `status` is `"pending"` (reserved locally, not yet confirmed with Tripo —
 only possible if the create call died mid-flight), `"processing"`,
 `"complete"` (`modelUrl` populated, in the same `/uploads/models/<sha256>.glb`

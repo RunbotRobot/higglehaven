@@ -589,6 +589,11 @@
           </label>
         </div>
         <div id="upload-status" role="status" aria-live="polite"></div>
+        <!-- #5269: how long a model has been generating, and the provider's own progress when it reports one. Outside the live region so a screen reader hears the stage, not every second. -->
+        <div id="upload-generation-wait" hidden>
+          <progress id="upload-generation-bar" max="100" hidden aria-label="Model generation progress"></progress>
+          <span id="upload-generation-elapsed"></span>
+        </div>
         <div id="upload-modal-actions">
           <button id="upload-submit-btn" type="button">Add product</button>
         </div>
