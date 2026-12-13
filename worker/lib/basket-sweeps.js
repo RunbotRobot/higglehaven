@@ -14,16 +14,16 @@
 //     refund of it is a plain refund (#4614).
 import { fireNotification } from './notifications.js';
 import { finalizeBasketPaymentIntent, transferSellerShares } from './basket-checkout.js';
-import { getBasketOrder } from './basket-orders.js';
+import { getBasketOrder, BANK_ORDER_WINDOW_MS } from './basket-orders.js';
 import { recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import { stripeConfigured, stripeRequest } from '../index.js';
 
 export const BASKET_HEAL_AFTER_MS = 15 * 60 * 1000;
 export const BASKET_CANCEL_AFTER_MS = 24 * 60 * 60 * 1000;
-// #5140: a cart paid by bank whose bank account could not be verified at once waits on two small deposits, which take one
-// to two business days to arrive and which Stripe lets the shopper confirm for ten days. Cancelling it after a day would
-// cancel every such payment before it could be finished, so a bank order is left until Stripe's own window has closed.
-export const BASKET_BANK_CANCEL_AFTER_MS = 11 * 24 * 60 * 60 * 1000;
+// #5140: a cart paid by bank whose bank account could not be verified at once waits on two small deposits. Cancelling it
+// after a day would cancel every such payment before it could be finished, so a bank order is left until Stripe's own
+// window has closed (the one figure, kept with the orders).
+export const BASKET_BANK_CANCEL_AFTER_MS = BANK_ORDER_WINDOW_MS;
 const BASKET_TRANSFER_RETRY_AFTER_MS = 10 * 60 * 1000;
 const SWEEP_BATCH = 25;
 

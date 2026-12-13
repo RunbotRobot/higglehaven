@@ -10706,7 +10706,34 @@ POST /api/basket/checkout  { ..., paymentMethod?: 'card' | 'bank' }
 - The sweep of unpaid cart orders (`worker/lib/basket-sweeps.js`) leaves a bank order for eleven days where a card order is cancelled
   after one, because a bank account confirmed by two small deposits takes days and Stripe allows ten; a payment that is `processing` is
   never cancelled. A bank order the sweep finishes (a success that was never delivered) closes its waiting row and tells the buyer.
+- **Nothing in a cart is paid for twice.** Before a cart checkout makes or hands back a payment, the buyer's earlier unpaid bank orders
+  holding any of the same products (inside the eleven days) are read at Stripe, because our records can be behind it. One that is
+  `processing` or `succeeded` brings our records up to date (the waiting row and the cart, or the orders themselves) and the checkout is
+  refused with `409 { code: 'bank_payment_exists' }`. One already cancelled at Stripe has its order closed. Any other (a bank account
+  being confirmed by two small deposits, a payment nobody confirmed, a failed debit waiting for another try: each keeps a live client
+  secret while its order is kept, so a sheet left open elsewhere could still confirm it) is cancelled at Stripe and its order closed,
+  unless it is the very payment being handed back (the same lines, by bank, which is matched for the eleven days where a card order is
+  matched for fifteen minutes). If Stripe refuses the cancel the payment is read once more and judged again; a second refusal, or any
+  failure to reach Stripe, refuses the checkout with `payment_not_started` (never "already paid" unless it is). With no earlier bank
+  order this is one indexed read. Not covered, and not new: an earlier unpaid card order for the same products (kept a day) is not
+  looked at, so a card sheet left open elsewhere can still be paid beside a new payment, as it always could.
+- When a cart's bank payment succeeds, only a payment never recorded as on its way (or last recorded as failed) still has its products
+  taken out of the cart; one recorded as on its way took them out then, so a product the shopper has put back since is kept.
+- `pay-ways` prices the cart twice with one tax memo, so the state's rate is looked up once per distinct address in the request.
 - Tests: `worker/payment-choice-bank-cart.test.js`.
+
+**The sweep of bank payments left on their way (#5140; `worker/lib/bank-payment-sweeps.js`, on the ten-minute cron).** A bank payment ends
+days after the shopper has left, and only a webhook says how. A `bank_payments` row that has been `processing` with no change for six
+hours is read at Stripe, at most 25 a run, oldest first: `succeeded` makes the order through the usual finalize (one product or a cart)
+and tells the buyer; still `processing` is left and not asked about again for six hours; anything else is recorded as `failed` (a cart's
+products go back in the cart, the buyer is told they were not charged), dated one second before the run began so that a retry of the
+debit that starts after the read is still applied when its own event arrives. A payment that cannot be read stays as it was and goes to
+the back of the queue (one that Stripe never returns again would be asked about every six hours for good; Stripe does not delete
+payments, so this is noted and not handled). Every step is the webhook's own function, so a webhook arriving at the same moment changes nothing twice. Tests: in
+`worker/payment-choice-bank-waiting.test.js` and `worker/payment-choice-bank-cart.test.js`.
+
+Still open before the switch: a bank payment for ONE product that is waiting on its bank account being confirmed has no row anywhere
+(a row starts at `processing`), so buying the same product again by card in those days is not stopped. The cart is covered above.
 
 Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: sellers' capability, the sheets), the
 settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the
