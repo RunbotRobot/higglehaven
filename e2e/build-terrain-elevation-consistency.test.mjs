@@ -53,7 +53,12 @@ console.log(`wrote a real elevation_m = ${ELEVATION_M} directly to D1 for starte
 await page.evaluate(() => sessionStorage.setItem('higglehaven.startMode', 'build'));
 await page.reload();
 await page.waitForSelector('#add-item-btn', { timeout: 15000 });
-await page.waitForTimeout(500);
+// Wait for the landlet and its product to be loaded, not a fixed sleep: on a busy shard they arrived after the old 500 ms.
+await page.waitForFunction((elevationM) => {
+  const read = window.__testLandletElevationWorldZ?.();
+  return read && read.products.length > 0 && Math.abs(read.elevationGroupZ - elevationM) < 0.0001;
+}, ELEVATION_M, { timeout: 20000 }).catch(() => {});
+await page.waitForTimeout(200);
 
 const after = await page.evaluate(() => window.__testLandletElevationWorldZ());
 console.log(`after reload with a real nonzero elevation_m (elevationGroupZ should be ${ELEVATION_M}):`, after);

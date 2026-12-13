@@ -85,7 +85,9 @@ const upDisabledMidFlight = await page.isDisabled('#level-up-btn');
 const downDisabledMidFlight = await page.isDisabled('#level-down-btn');
 console.log('Up button disabled while Build request is in flight (should be true):', upDisabledMidFlight);
 console.log('Down button disabled while Build request is in flight (should be true):', downDisabledMidFlight);
-await page.waitForTimeout(800);
+// Wait for the Build to settle (the Dig button is the gate), not a fixed sleep: on a busy shard the real round trip took longer than
+// the 500 ms the test delays it by plus the old 800 ms pause.
+await page.waitForFunction(() => !document.getElementById('level-dig-btn')?.disabled, null, { timeout: 15000 }).catch(() => {});
 const digEnabledAfterBuild = !(await page.isDisabled('#level-dig-btn'));
 console.log('Dig button re-enabled after Build settles (should be true):', digEnabledAfterBuild);
 const labelAfterBuild = await levelLabel();
