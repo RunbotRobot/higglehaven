@@ -153,7 +153,11 @@ describe('the cap and the once-only age step (#5320, slice 3)', () => {
     const now = Date.now();
     for (let i = 0; i < OPERATOR_ALERTS_PER_DAY; i += 1) await env.DB.prepare('INSERT INTO operator_alert_sends (sent_at) VALUES (?)').bind(now - 1000 - i).run();
     const capped = await signUpPerson('capped');
-    expect(alertsOnly(capped.sent)).toHaveLength(0);
+    // Past the cap the person is not emailed about; one notice says the emails stopped (#5320), and only one a day.
+    expect(alertsOnly(capped.sent).map((m) => m.subject)).toEqual(['higglehaven: more people than I can email about today']);
+    expect(JSON.stringify(capped.sent)).not.toContain(capped.username);
+    const again = await signUpPerson('cappedtoo');
+    expect(alertsOnly(again.sent)).toHaveLength(0);
     await env.DB.prepare('UPDATE operator_alert_sends SET sent_at = ?').bind(now - 25 * 60 * 60 * 1000).run();
     const open = await signUpPerson('uncapped');
     expect(alertsOnly(open.sent)).toHaveLength(1);

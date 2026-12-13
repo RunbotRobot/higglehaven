@@ -7,7 +7,7 @@
 // Sent off the request path by the caller (ctx.waitUntil), and a failure here never reaches the sign-up or the sign-in.
 //
 // Built for today's size ("An admin tool is built for today's size, and says when that stops being true"): one email per event.
-// Above roughly fifty a day this becomes one digest; Resend's free plan allows 100 emails a day and 3,000 a month, which is
+// Above the cap (OPERATOR_ALERTS_PER_DAY) one notice a day points at the Users table; Resend's free plan allows 100 emails a day and 3,000 a month, which is
 // the limit that matters first. Change the sending here, in operatorAlert, when that day comes.
 import { sendEmail, appBaseUrl } from '../index.js';
 import { renderEmail } from './email-layout.js';
@@ -15,7 +15,7 @@ import { renderEmail } from './email-layout.js';
 export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival'];
 export const ARRIVAL_QUIET_MS = 30 * 60 * 1000;
 // Mail providers' free plans allow about 100 emails a day, shared with the verification emails real people wait for. Past this many in any
-// rolling 24 hours (counted per alert, so with two admin recipients that is up to twice as many emails: halve it then) the alerts stop (and the day's digest, when it is built, carries the rest); a person's own mail is never counted here.
+// rolling 24 hours (counted per alert, so with two admin recipients that is up to twice as many emails: halve it then) the alerts stop and one notice a day (below) says so; a person's own mail is never counted here.
 export const OPERATOR_ALERTS_PER_DAY = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_SENDS_MS = 7 * DAY_MS;
@@ -99,7 +99,25 @@ export async function operatorAlert(env, db, event, userId) {
       SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM operator_alert_sends WHERE sent_at >= ?3) < ?4
       ON CONFLICT (dedupe_key) DO NOTHING
     `).bind(nowMs, event === 'age_step' ? `age_step:${userId}` : null, nowMs - DAY_MS, OPERATOR_ALERTS_PER_DAY).run();
-    if (slot.meta.changes !== 1) return false;
+    if (slot.meta.changes !== 1) {
+      // Over the cap (not merely an age-step alert already sent): one notice per UTC day says the emails stopped, so silence is never read as
+      // "nobody came". It is the digest of #5320 at today's size: it points at the admin Users table, which has everyone.
+      const used = await db.prepare('SELECT COUNT(*) AS n FROM operator_alert_sends WHERE sent_at >= ?').bind(nowMs - DAY_MS).first();
+      if ((used?.n ?? 0) < OPERATOR_ALERTS_PER_DAY) return false;
+      const notice = await db.prepare('INSERT INTO operator_alert_sends (sent_at, dedupe_key) VALUES (?1, ?2) ON CONFLICT (dedupe_key) DO NOTHING')
+        .bind(nowMs, `capped:${new Date(nowMs).toISOString().slice(0, 10)}`).run();
+      if (notice.meta.changes !== 1) return false;
+      const capped = {
+        subject: 'higglehaven: more people than I can email about today',
+        ...renderEmail({
+          heading: 'More people are arriving than I can email about',
+          paragraphs: [`I have sent ${OPERATOR_ALERTS_PER_DAY} arrival emails in the last 24 hours, the most I send, so the rest are not emailed. Everyone who has come is in the Users table of the admin dashboard.`],
+          action: { label: 'Open higglehaven', url: appBaseUrl(env) },
+        }),
+      };
+      const sent = await Promise.all(to.map((address) => sendEmail(env, { to: address, ...capped })));
+      return sent.some(Boolean);
+    }
     await db.prepare('DELETE FROM operator_alert_sends WHERE sent_at < ?').bind(nowMs - KEEP_SENDS_MS).run();
     const message = messageFor(event, user, appBaseUrl(env));
     const results = await Promise.all(to.map((address) => sendEmail(env, { to: address, ...message })));
