@@ -1523,11 +1523,27 @@ Stripe's dashboard does not mark an order and is not in it. Quarters are cut at 
 financial, so a look-only admin is refused (`403`; pinned in `worker/admin-viewer.test.js`). Built for today's size: two grouped queries over the
 quarter's orders and one row per code; the `created_at` filter wants an index before a quarter holds hundreds of thousands of orders. Not tax
 advice: the owner's CPA confirms which date a sale belongs to before anything is filed. Not yet in the dashboard page. Sales by destination
-state is a later piece of #5117; its record is in place: each order keeps `destination_country` and `destination_region` (the country and the
+state has its own report (below); its record: each order keeps `destination_country` and `destination_region` (the country and the
 state or region as typed on the order's address, trimmed; never a street, name, city or ZIP), filled by a database trigger from the order's own
 address copy (migration 0279, which also fills orders already made from any address they still hold). They survive the address being cleared after
 delivery. A digital good has no address and leaves both empty. The trigger runs only when the stored address is valid JSON, so a bad address can
 never stop a paid order.
+
+### `GET /api/auth/admin-sales-by-state[?year=2026][&format=csv&window=rolling|year]` (#5117, part of #1402)
+
+Sales by destination state, for the owner to see when a state's threshold for collecting its tax is near. Two windows in one answer, each with
+`rows` and `totals`: `rolling12Months` (the last twelve months up to now) and `calendarYear` (UTC; `?year=` picks another, 2020 to 2100, else `400`).
+A row is a place with `orders`, `salesCents` (the price before any sales tax: shipping is inside the price, plus a card's charge), and
+`refundedOrders` and `refundedCents` (refunded orders are counted and also shown apart, so the owner can read gross or net as a state's rule asks).
+A free product is not a sale and is not counted. Each order is filed by its own `destination_country` and `destination_region` (migration 0279; they
+survive the address being cleared): a United States state, district or territory in any spelling (`WA`, `wa`, `Washington`, `Wash.`, `State of
+Washington`: `shared/us-states.js`) is one two-letter row; a United States address whose state matches nothing is "Unrecognised US state" with the
+distinct typed values listed in `typedValues` (a typo is shown, never guessed at); another country is its country text as typed, one row each; an
+order with no address (a digital good, or one made before destinations were recorded and already cleared) is "No destination recorded". Largest
+dollars first. `format=csv` is the same rows for one window (`window=year` for the calendar year, else the rolling twelve months). **Full admin
+only** (financial: a look-only admin is refused, pinned in `worker/admin-viewer.test.js`); nothing personal is read. Built for today's size: two
+grouped queries over the window's orders, merged in the Worker, where the groups are the distinct strings people typed. Not tax advice: whether a state
+counts gross or net, and which transactions, is that state's rule and the owner's CPA's.
 
 ### `GET /api/auth/admin-products` (#5287)
 
