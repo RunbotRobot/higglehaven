@@ -1173,7 +1173,9 @@ lándlets are shown here.
    take a moment, and a video takes a couple of minutes.
 5. The window is now called "Confirm dimensions". Set the product's real size with
    "Width (X)", "Depth (Y)" and "Height (Z)" in metres; changing one changes the
-   other two so the proportions stay the same.
+   other two so the proportions stay the same. If the model came out the wrong shape (too tall for
+   its base, say), tick "Set each side separately": each side is then typed on its own and the model
+   is stretched to fit. Unticking it brings the model's own shape back from the width.
 6. Tap "Create product".
 
 **You will see:** the window closes and the product is on your showroom shelf (and in
