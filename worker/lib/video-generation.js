@@ -549,9 +549,22 @@ export async function expireStaleVideoGenerationJobs(db) {
 // and the webhook below, so a slow/missing webhook doesn't leave a
 // builder stuck reading "processing" forever.
 async function reconcileVideoGenerationJob(env, db, job) {
-  if (!tripoConfigured(env)) return;
+  if (!tripoConfigured(env)) return null;
   const task = await tripoRequest(env, 'GET', `tasks/${encodeURIComponent(job.provider_task_id)}`);
   await applyTripoTaskResult(db, env, job.job_id, task);
+  return task;
+}
+
+// #5269 leaf 1: what a seller waiting on a job is shown, from real states only. `stage` is where the job is now:
+// 'sending' (our row exists, the provider has no task yet), 'waiting' (the provider has it queued), 'making' (it is working).
+// `progress` is the provider's own percentage when it reports one, a whole number 0 to 100, and is left out otherwise
+// (never invented). Nothing else from the provider's task object reaches the client.
+export function inFlightProgress(job, task) {
+  if (!job.provider_task_id) return { stage: 'sending' };
+  const stage = task?.status === 'queued' ? 'waiting' : 'making';
+  const raw = task?.progress;
+  const progress = typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : undefined;
+  return progress === undefined ? { stage } : { stage, progress };
 }
 
 // Accepts a few still frames extracted client-side from the seller's
@@ -732,18 +745,23 @@ export async function handleVideoGenerationJobStatus(request, env, db, jobId) {
   const job = await db.prepare('SELECT * FROM video_generation_jobs WHERE job_id = ?').bind(jobId).first();
   if (!job) throw new HttpError('Video-to-3D job not found', 404);
   assertOwner(job.builder_id, sessionBuilder.builder_id, 'This video-to-3D job belongs to a different builder.');
+  // createdAt is always sent so the elapsed time is right after a reload or on another device (#5269).
   if (job.processed_at !== null) {
-    return json({ jobId: job.job_id, status: job.status, modelUrl: job.model_url, error: job.error_message });
+    return json({ jobId: job.job_id, status: job.status, modelUrl: job.model_url, error: job.error_message, createdAt: job.created_at });
   }
   if (!job.provider_task_id) {
     // Still mid-creation, or the create call died before ever reaching
     // Tripo -- nothing to reconcile against yet.
-    return json({ jobId: job.job_id, status: job.status });
+    return json({ jobId: job.job_id, status: job.status, createdAt: job.created_at, ...inFlightProgress(job, null) });
   }
   await checkRateLimit(db, `video-generation-status:${sessionBuilder.builder_id}`, VIDEO_GENERATION_STATUS_RATE_LIMIT_MAX);
-  await reconcileVideoGenerationJob(env, db, job);
+  const task = await reconcileVideoGenerationJob(env, db, job);
   const refreshed = await db.prepare('SELECT * FROM video_generation_jobs WHERE job_id = ?').bind(jobId).first();
-  return json({ jobId: refreshed.job_id, status: refreshed.status, modelUrl: refreshed.model_url, error: refreshed.error_message });
+  const finished = refreshed.processed_at !== null;
+  return json({
+    jobId: refreshed.job_id, status: refreshed.status, modelUrl: refreshed.model_url, error: refreshed.error_message,
+    createdAt: refreshed.created_at, ...(finished ? {} : inFlightProgress(refreshed, task)),
+  });
 }
 
 // Tripo signs each webhook delivery with an HMAC-SHA256 of

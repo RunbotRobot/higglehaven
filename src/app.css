@@ -3523,6 +3523,8 @@
         font-size: var(--text-sm);
         min-height: 18px;
       }
+      #upload-generation-wait { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
+      #upload-generation-bar { flex: 1; height: 8px; accent-color: var(--brand-green); }
       #upload-status.error {
         /* #1544: #a83a27 (was #b3402c, 4.27:1 on the tinted .seller-row) keeps >= 4.5:1 AA on panel, pill and seller-row composites. */
         color: var(--danger-text);

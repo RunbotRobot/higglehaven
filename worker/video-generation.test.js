@@ -17,6 +17,7 @@ let createCallCount = 0;
 let taskCounter = 0;
 let lastMultiviewBody = null; // #4122: what the last create call asked the provider for
 let nextTaskStatus = 'success';
+let nextTaskProgress; // #5269: the provider's own percentage on an in-flight task, when set
 const FAKE_MODEL_DOWNLOAD_URL = 'https://fake-tripo-cdn.test/output/model.glb';
 // #1673: a distinct, always-failing download URL for the "Tripo reports
 // success but the output URL is already expired/unreachable" case, so
@@ -111,7 +112,7 @@ beforeAll(async () => {
       if (nextTaskStatus === 'success-no-output') {
         return new Response(JSON.stringify({ code: 0, data: { task_id: taskId, status: 'success' } }), { status: 200 });
       }
-      return new Response(JSON.stringify({ code: 0, data: { task_id: taskId, status: nextTaskStatus } }), { status: 200 });
+      return new Response(JSON.stringify({ code: 0, data: { task_id: taskId, status: nextTaskStatus, ...(nextTaskProgress === undefined ? {} : { progress: nextTaskProgress }) } }), { status: 200 });
     }
     if (url === FAKE_MODEL_DOWNLOAD_URL) {
       return new Response(minimalGlbBytes(), { status: 200 });
@@ -308,6 +309,42 @@ describe('Video-to-3D job creation (#1619)', () => {
     // re-downloading/re-storing.
     const again = await api(`/video-generation-jobs/${createdBody.jobId}`, builder.session());
     expect(again.body).toEqual(status.body);
+  });
+
+  // #5269 leaf 1: the elapsed time and stage come from real states; a percentage is passed through only when the provider sends one.
+  it('reports when the job began, which stage it is in, and the provider\'s own progress, never an invented one', async () => {
+    const builder = await signupBuilderWithCredits('video-gen-progress');
+    const created = await postJobCreate(jobCreateForm(), { headers: { cookie: `hh_session=${builder.sessionToken}` } });
+    const { jobId } = await created.json();
+    try {
+      nextTaskStatus = 'queued';
+      nextTaskProgress = undefined;
+      const queued = await api(`/video-generation-jobs/${jobId}`, builder.session());
+      expect(queued.body.status).toBe('processing');
+      expect(queued.body.stage).toBe('waiting');
+      expect('progress' in queued.body).toBe(false);
+      expect(Date.parse(queued.body.createdAt)).toBeLessThanOrEqual(Date.now());
+
+      nextTaskStatus = 'running';
+      nextTaskProgress = 42.6;
+      const running = await api(`/video-generation-jobs/${jobId}`, builder.session());
+      expect(running.body.stage).toBe('making');
+      expect(running.body.progress).toBe(43);
+      expect(running.body.createdAt).toBe(queued.body.createdAt);
+
+      nextTaskProgress = 250; // a provider value out of range is clamped, not shown as is
+      expect((await api(`/video-generation-jobs/${jobId}`, builder.session())).body.progress).toBe(100);
+
+      nextTaskStatus = 'success';
+      nextTaskProgress = undefined;
+      const done = await api(`/video-generation-jobs/${jobId}`, builder.session());
+      expect(done.body.status).toBe('complete');
+      expect('stage' in done.body).toBe(false);
+      expect(done.body.createdAt).toBe(queued.body.createdAt);
+    } finally {
+      nextTaskStatus = 'success';
+      nextTaskProgress = undefined;
+    }
   });
 
   it('records a failed job when Tripo reports a terminal failure status', async () => {

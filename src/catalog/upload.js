@@ -29,6 +29,7 @@
 import * as THREE from 'three';
 import { nextOrientation } from '../sell/orientationStep.js';
 import { standUpGuess } from './standUpGuess.js';
+import { stageText, formatElapsed, nextProgress } from './generationWait.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
@@ -312,6 +313,9 @@ const uploadVideoRecordBtn = document.getElementById('upload-video-record-btn');
 const uploadVideoChosenEl = document.getElementById('upload-video-chosen');
 const uploadRetryVideoBtn = document.getElementById('upload-retry-video-btn');
 const uploadStatusEl = document.getElementById('upload-status');
+const uploadGenWaitEl = document.getElementById('upload-generation-wait'); // #5269
+const uploadGenBarEl = document.getElementById('upload-generation-bar');
+const uploadGenElapsedEl = document.getElementById('upload-generation-elapsed');
 const uploadCancelBtn = document.getElementById('upload-cancel-btn');
 const uploadSubmitBtn = document.getElementById('upload-submit-btn');
 // #3703: the leaf's first step, asking which way to add a product.
@@ -1157,7 +1161,47 @@ const VIDEO_GEN_POLL_DEADLINE_MS = 5 * 60 * 1000;
 
 let videoGenPollTimer = null;
 
+// #5269 leaf 1: the elapsed time counts from the job's own created_at (so it is right after a reload), a second at a time, in an
+// element outside the live region; the stage text goes to the live region only when the stage changes.
+let genWaitTimer = null;
+let genWaitStartMs = null;
+let genWaitProgress = null;
+let genWaitStage = null;
+
+function showGenerationElapsed() {
+  uploadGenElapsedEl.textContent = formatElapsed(Date.now() - genWaitStartMs);
+}
+
+function stopGenerationWait() {
+  if (genWaitTimer !== null) clearInterval(genWaitTimer);
+  genWaitTimer = null;
+  genWaitStartMs = null;
+  genWaitProgress = null;
+  genWaitStage = null;
+  uploadGenWaitEl.hidden = true;
+  uploadGenBarEl.hidden = true;
+}
+
+// Called with each status the server returns while the job is in flight.
+function updateGenerationWait({ createdAt, stage, progress }) {
+  if (genWaitStartMs === null) {
+    const parsed = Date.parse(createdAt);
+    genWaitStartMs = Number.isFinite(parsed) ? parsed : Date.now();
+    uploadGenWaitEl.hidden = false;
+    showGenerationElapsed();
+    genWaitTimer = setInterval(showGenerationElapsed, 1000);
+  }
+  if (stage && stage !== genWaitStage) {
+    genWaitStage = stage;
+    setUploadStatus(stageText(stage));
+  }
+  genWaitProgress = nextProgress(genWaitProgress, progress);
+  uploadGenBarEl.hidden = genWaitProgress === null;
+  if (genWaitProgress !== null) uploadGenBarEl.value = genWaitProgress;
+}
+
 function stopVideoGenPoll() {
+  stopGenerationWait();
   if (videoGenPollTimer !== null) {
     clearTimeout(videoGenPollTimer);
     videoGenPollTimer = null;
@@ -1340,7 +1384,8 @@ async function confirmVideoViews(videoFile, myFlowToken) {
 // handleUploadFileStep run completely unmodified, the same as any
 // manually picked file.
 async function finishVideoGeneration(modelUrl) {
-  setUploadStatus('Generated! Optimizing…');
+  stopGenerationWait();
+  setUploadStatus(`${stageText('saving')} Optimizing…`);
   const response = await fetch(modelUrl);
   if (!response.ok) throw new Error('Couldn\'t download the generated model.');
   const bytes = await response.blob();
@@ -1361,18 +1406,19 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
     videoGenPollTimer = null;
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while waiting
     try {
-      const { status, modelUrl, error } = await fetchVideoGenerationJobStatus(jobId);
+      const { status, modelUrl, error, createdAt, stage, progress } = await fetchVideoGenerationJobStatus(jobId);
       if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while checking
       if (status === 'complete') {
         await finishVideoGeneration(modelUrl);
         return;
       }
       if (status === 'failed') {
+        stopGenerationWait();
         setUploadStatus(error || 'Video-to-3D generation failed — try a different video, or fall back to a manual upload.', true);
         uploadSubmitBtn.disabled = false;
         return;
       }
-      setUploadStatus('Generating your 3D model… this can take a couple of minutes.');
+      updateGenerationWait({ createdAt, stage, progress });
     } catch (err) {
       // A transient failure here shouldn't give up outright -- keep
       // polling until the deadline, the same "best-effort background
@@ -1382,6 +1428,7 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
     }
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while deciding whether to reschedule
     if (Date.now() >= deadline) {
+      stopGenerationWait();
       setUploadStatus('Still generating — this is taking longer than expected. Your free generation is safe: if it does not finish it is returned, and choosing Generate model again picks this one up where it left off. Or upload a model yourself.', true);
       uploadSubmitBtn.disabled = false;
       return;
