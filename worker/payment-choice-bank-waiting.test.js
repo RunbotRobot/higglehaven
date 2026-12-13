@@ -441,7 +441,11 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
     const { buyer, intent } = await waiting('sweep-newer');
     // Quiet by the clock on the row, but the event that put it on its way is dated now (a retry a moment ago).
     await env.DB.prepare('UPDATE bank_payments SET updated_at = ? WHERE payment_intent_id = ?').bind(new Date(Date.now() - BANK_PAYMENT_RECHECK_AFTER_MS - 60 * 1000).toISOString(), intent.id).run();
-    const counts = await withStripe(() => sweepWaitingBankPayments(env), new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
+    // The sweep dates its failure one second before its own clock, and an ending wins a tie, so on a slow runner a sweep that
+    // started a second or more after the webhook would (rightly) close the payment. Give it the event's own time as its clock
+    // so "newer than the sweep" is true by construction and the test does not depend on how fast the machine is (#5356).
+    const { status_event_at: eventAtS } = await env.DB.prepare('SELECT status_event_at FROM bank_payments WHERE payment_intent_id = ?').bind(intent.id).first();
+    const counts = await withStripe(() => sweepWaitingBankPayments(env, eventAtS * 1000), new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
     expect(counts).toEqual({ arrived: 0, failed: 0, waiting: 1 });
     expect((await bankRow(intent.id)).status).toBe('processing');
     expect(await bankNotices(buyer.builderId)).toEqual([]);
