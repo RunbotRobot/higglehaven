@@ -194,6 +194,7 @@ import { handleAddresses, handleShippingDestination, addressFromRow } from './li
 import { handleBasket, basketLineFromRow } from './lib/basket.js';
 import { handleBasketQuote } from './lib/basket-quote.js'; // #4613
 import { sweepBaskets } from './lib/basket-sweeps.js'; // #4615
+import { sweepWaitingBankPayments } from './lib/bank-payment-sweeps.js'; // #5140
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { handleBasketCheckout, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
@@ -609,6 +610,11 @@ export default {
     // a seller's share that could not be transferred is sent once they can be paid.
     ctx.waitUntil(sweepBaskets(env).catch((error) => {
       console.error('sweepBaskets failed', error);
+    }));
+    // #5140: a bank payment that has been "on its way" for hours with no word is looked up at Stripe, so a webhook that
+    // never arrived cannot leave an order unmade or a failure untold. Nothing to do while no bank payment exists.
+    ctx.waitUntil(sweepWaitingBankPayments(env).catch((error) => {
+      console.error('sweepWaitingBankPayments failed', error);
     }));
     // #5228: an unfinished payout account is re-read from Stripe, so its row follows Stripe even when a webhook never arrives.
     ctx.waitUntil(sweepStripeAccountStatus(env).catch((error) => {

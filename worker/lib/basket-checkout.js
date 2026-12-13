@@ -18,7 +18,8 @@ import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
-import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid } from './basket-orders.js';
+import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid, pendingBankOrdersHolding, cancelPendingBasketOrder, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
+import { recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, sellerTakesBankPayments, bankNotOfferedError,
@@ -67,13 +68,14 @@ async function readCartForPayment(request, env, rateLimitName = 'basket-checkout
     throw new HttpError('Your cart has a product that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
   if (!stripeConfigured(env)) throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.PAYMENTS_UNAVAILABLE });
-  return { db, user, input, buyerBuilder, basketLines };
+  // taxMemo: one rate lookup per distinct address for the whole request, however many times the cart is priced (#5140: pay-ways prices it twice).
+  return { db, user, input, buyerBuilder, basketLines, taxMemo: new Map() };
 }
 
 // Every line of the cart, snapshotted from a fresh look at it and priced for `method` ('card' or 'bank'; the method only
 // matters with the payment switch on). Returns the lines as the order records them, the address the order ships to, and
 // whether every seller in the cart can take a bank payment.
-async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines }, method = 'card') {
+async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines, taxMemo }, method = 'card') {
   // Snapshot every line from a fresh look at it (the same shared function the quote used), so the order records what is
   // charged. The address is checked for each shipped product before any card is touched.
   const lines = [];
@@ -107,7 +109,6 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines 
   // #5114: each line is taxed by its own delivery address (a digital good by the buyer's saved address, else the one ZIP they type), and the
   // cart is one charge for the sum. Null per line while SALES_TAX_ENABLED is off; a line whose tax cannot be worked out refuses the whole cart
   // before any card ("You were not charged"). Tax is never part of what the commission, the shares or a seller's Transfer are taken on.
-  const taxMemo = new Map();
   const taxes = [];
   for (const { template, address } of looked) {
     taxes.push(await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress: address, input, memo: taxMemo }));
@@ -184,6 +185,45 @@ export async function handleBasketPayWays(request, env) {
   });
 }
 
+// #5140: the buyer's earlier, still unpaid bank payments for any product in `lines`, brought to one of two ends before a new
+// payment is made. `keepOrderId` is the order the checkout is about to hand back (the same lines, by bank), which is kept
+// while it can still be completed. Stripe is asked where each stands, because our own records can be behind it:
+//   on its way (`processing`) or arrived (`succeeded`): our records are brought up to date (the waiting row, or the order
+//     itself) and the checkout is refused with `bank_payment_exists`: nothing is charged twice;
+//   waiting on the shopper (`requires_action`: a bank account being confirmed by two small deposits) and not the one being
+//     handed back: cancelled at Stripe and closed, so it can never complete beside the payment made now. If Stripe will not
+//     cancel it (it moved on in the meantime) the checkout is refused the same way;
+//   anything else (never confirmed, or a failed debit waiting for another try): left for the sweep; it cannot complete
+//     unless the shopper confirms it again, which only the sheet handed that same payment can do.
+// A payment that cannot be read is treated as one that may be on its way: the checkout is refused rather than risk two.
+// With no earlier bank order (always, while the payment switch has never been on) this is one indexed read.
+async function settleEarlierBankPayments(env, userId, lines, keepOrderId) {
+  const earlier = await pendingBankOrdersHolding(env, { userId, instanceIds: lines.map((line) => line.instanceId) });
+  for (const order of earlier) {
+    const paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(order.payment_intent_id)}`).catch((err) => {
+      console.error('basket: an earlier bank payment could not be read', order.basket_order_id, err?.message || err);
+      throw new HttpError('Could not start the payment.', 503, { code: ERROR_CODES.PAYMENT_NOT_STARTED });
+    });
+    const alreadyPaid = () => new HttpError('A bank payment for products in this cart already exists. You were not charged.', 409, { code: ERROR_CODES.BANK_PAYMENT_EXISTS });
+    if (paymentIntent.status === 'processing') {
+      await recordBankPaymentStatus(env.DB, paymentIntent, 'processing'); // lists it and takes its products out of the cart
+      throw alreadyPaid();
+    }
+    if (paymentIntent.status === 'succeeded') {
+      await finalizeBasketPaymentIntent(env, paymentIntent);
+      await recordBankPaymentStatus(env.DB, paymentIntent, 'succeeded').catch((err) => console.error('bank payment not recorded as arrived', paymentIntent.id, err));
+      throw alreadyPaid();
+    }
+    if (paymentIntent.status === 'requires_action' && order.basket_order_id !== keepOrderId) {
+      await stripeRequest(env, 'POST', `payment_intents/${encodeURIComponent(order.payment_intent_id)}/cancel`, {}, `basket-replaced:${order.basket_order_id}`).catch((err) => {
+        console.error('basket: an earlier bank payment could not be cancelled', order.basket_order_id, err?.message || err);
+        throw alreadyPaid();
+      });
+      await cancelPendingBasketOrder(env, order.basket_order_id);
+    }
+  }
+}
+
 // POST /api/basket/checkout { shippingAddress?, expected?: { <instanceId>: <unitPriceCents> }, paymentMethod?: 'card' | 'bank' }
 // #5140: `paymentMethod` is a card unless it says `bank`, which is refused (`bank_not_offered`, nothing charged) unless the
 // payment switch is on, every seller in the cart can take a bank payment and the bank total reaches a bank payment's minimum.
@@ -207,7 +247,15 @@ export async function handleBasketCheckout(request, env) {
   // #5140: which kind of payment this is and what paying by bank took off, so the sheet shows a card field or collects a bank
   // account. Sent only with the payment switch on, so the answer is what it always was while it is off.
   const paidHow = paymentChoiceEnabled(env) ? { paymentMethod: method, bankDiscountCents: lines.reduce((sum, l) => sum + (l.bankDiscountCents || 0), 0) } : {};
-  const existing = await findPendingBasketOrderForLines(env, { userId: user.user_id, lines }).catch(() => null);
+  // #5140: a bank order waiting on its bank account being confirmed can be days old, so a shopper who comes back to finish
+  // paying by bank is handed that payment for as long as it is kept; a card order is matched for minutes, as before.
+  const existing = await findPendingBasketOrderForLines(env, {
+    userId: user.user_id, lines, windowMinutes: method === 'bank' ? BANK_ORDER_WINDOW_MS / 60000 : BASKET_RETRY_WINDOW_MINUTES,
+  }).catch(() => null);
+  // #5140: nothing in this cart may be paid for twice. A bank payment the shopper started earlier for any of these products
+  // is either still being set up, in which case starting a payment now replaces it (it is cancelled at Stripe, unless it is
+  // the very payment about to be handed back), or already on its way or arrived, in which case this checkout is refused.
+  await settleEarlierBankPayments(env, user.user_id, lines, existing?.basketOrderId ?? null);
   if (existing) {
     const reusable = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(existing.paymentIntentId)}`).catch(() => null);
     if (reusable && reusable.client_secret && reusable.amount === existing.totalCents
@@ -436,9 +484,17 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent) {
   const transferError = await transferSellerShares(env, order, paymentIntent);
   const firstFinalize = await markBasketOrderPaid(env, order.basket_order_id);
   // What was bought leaves the basket; anything added since stays.
-  await db.prepare(`
-    DELETE FROM basket_lines WHERE user_id = ? AND instance_id IN (SELECT instance_id FROM basket_order_lines WHERE basket_order_id = ?)
-  `).bind(order.user_id, order.basket_order_id).run();
+  // #5140: a bank payment's products left the cart when it was recorded as on its way, days ago for all we know, so one of
+  // them that is in the cart now was put there again by the shopper and is theirs to keep. Only a payment never recorded
+  // as on its way (or recorded only as failed, which puts its products back) still has them to take out here.
+  const waiting = order.payment_method === 'bank'
+    ? await db.prepare('SELECT status FROM bank_payments WHERE payment_intent_id = ?').bind(paymentIntent.id).first()
+    : null;
+  if (!waiting || waiting.status === 'failed') {
+    await db.prepare(`
+      DELETE FROM basket_lines WHERE user_id = ? AND instance_id IN (SELECT instance_id FROM basket_order_lines WHERE basket_order_id = ?)
+    `).bind(order.user_id, order.basket_order_id).run();
+  }
   const { results } = await db.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(order.basket_order_id).all();
   // #4617: one receipt, once (only the call that made the basket paid sends it), never a reason to fail a payment.
   if (firstFinalize) {

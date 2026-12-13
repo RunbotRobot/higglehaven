@@ -58,13 +58,19 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
 // started in the last few minutes and already holding a PaymentIntent: what a double tap or a retry after a lost
 // response should be handed again instead of a second order. Returns { basketOrderId, totalCents, paymentIntentId } or null.
 export const BASKET_RETRY_WINDOW_MINUTES = 15;
-export async function findPendingBasketOrderForLines(env, { userId, lines }) {
+// #5140: how long an unpaid cart order paid by bank is kept. A bank account that could not be confirmed at once waits on two
+// small deposits, which take one to two business days to arrive and which Stripe lets the shopper confirm for ten days, so
+// the order is kept (and can be picked up again) until Stripe's own window has closed.
+export const BANK_ORDER_WINDOW_MS = 11 * 24 * 60 * 60 * 1000;
+// `windowMinutes`: how far back to look. A card order is only ever a double tap or a lost response (minutes); a bank order
+// may be waiting on its bank account being confirmed (days), so the checkout passes the longer window for a bank payment.
+export async function findPendingBasketOrderForLines(env, { userId, lines, windowMinutes = BASKET_RETRY_WINDOW_MINUTES }) {
   const { results: candidates } = await env.DB.prepare(`
     SELECT basket_order_id, total_cents, payment_intent_id FROM basket_orders
     WHERE user_id = ? AND status = 'pending' AND payment_intent_id IS NOT NULL
       AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
     ORDER BY created_at DESC LIMIT 5
-  `).bind(userId, `-${BASKET_RETRY_WINDOW_MINUTES} minutes`).all();
+  `).bind(userId, `-${windowMinutes} minutes`).all();
   for (const candidate of candidates) {
     const { results: stored } = await env.DB.prepare(
       'SELECT instance_id, quantity, total_cents, shipping_cents, tax_cents, card_charge_cents, bank_discount_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
@@ -99,4 +105,23 @@ export async function markBasketOrderPaid(env, basketOrderId) {
     WHERE basket_order_id = ? AND status = 'pending'
   `).bind(basketOrderId).run();
   return (r.meta?.changes ?? 0) > 0;
+}
+
+// #5140: this buyer's unpaid cart orders paid by bank that hold any of these products, newest first: the payments that could
+// still be completed for something a new checkout is about to charge for. At most five; an order past the bank window has
+// been or will be closed by the sweep.
+export async function pendingBankOrdersHolding(env, { userId, instanceIds, nowMs = Date.now() }) {
+  if (!instanceIds.length) return [];
+  const { results } = await env.DB.prepare(`
+    SELECT o.basket_order_id, o.payment_intent_id, o.total_cents FROM basket_orders o
+    WHERE o.user_id = ? AND o.status = 'pending' AND o.payment_method = 'bank' AND o.payment_intent_id IS NOT NULL AND o.created_at > ?
+      AND EXISTS (SELECT 1 FROM basket_order_lines l WHERE l.basket_order_id = o.basket_order_id AND l.instance_id IN (${instanceIds.map(() => '?').join(',')}))
+    ORDER BY o.created_at DESC LIMIT 5
+  `).bind(userId, new Date(nowMs - BANK_ORDER_WINDOW_MS).toISOString(), ...instanceIds).all();
+  return results;
+}
+
+// Pending -> cancelled, once (an order that has been paid in the meantime is left alone).
+export async function cancelPendingBasketOrder(env, basketOrderId) {
+  await env.DB.prepare(`UPDATE basket_orders SET status = 'cancelled' WHERE basket_order_id = ? AND status = 'pending'`).bind(basketOrderId).run();
 }

@@ -10,19 +10,21 @@ import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { recordBankPaymentStatus } from './lib/bank-payments.js';
 import { sweepPendingBasketOrders, BASKET_CANCEL_AFTER_MS, BASKET_BANK_CANCEL_AFTER_MS } from './lib/basket-sweeps.js';
+import { sweepWaitingBankPayments, BANK_PAYMENT_RECHECK_AFTER_MS } from './lib/bank-payment-sweeps.js';
 import { bankPaymentArrivedNotice, bankPaymentFailedNotice } from '../shared/payment-copy.js';
 import { cardChargeCents } from '../shared/payment-price.js';
+import { PLAYER_ERROR_COPY } from '../src/errorCopy.js';
 
 let adminSession;
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   adminSession = (await signupAdmin('pbc-admin')).session;
 });
-afterEach(() => { env.BASKET_CHECKOUT_ENABLED = undefined; delete env.PAYMENT_CHOICE_ENABLED; });
+afterEach(() => { env.BASKET_CHECKOUT_ENABLED = undefined; env.SALES_TAX_ENABLED = undefined; delete env.PAYMENT_CHOICE_ENABLED; });
 
 // Two sellers, one digital product each ($10.00 and $25.00 unless told otherwise), both in the buyer's cart. `bank` says
 // which of the two sellers' accounts can take a bank payment.
-async function world(tag, { prices = [1000, 2500], bank = [true, true] } = {}) {
+async function world(tag, { prices = [1000, 2500], bank = [true, true], physical = false } = {}) {
   const host = await signupBuilder(`pbc-host-${tag}`);
   const buyer = await signupBuilder(`pbc-buyer-${tag}`);
   const sellers = [await signupSeller(`pbc-s1-${tag}`), await signupSeller(`pbc-s2-${tag}`)];
@@ -32,7 +34,7 @@ async function world(tag, { prices = [1000, 2500], bank = [true, true] } = {}) {
   for (const [i, seller] of sellers.entries()) {
     const templateId = `pbc-t${i}-${tag}`;
     const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
-      templateId, name: `Thing ${i} ${tag}`, category: 'avatar', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: prices[i], sellerId: seller.sellerId,
+      templateId, name: `Thing ${i} ${tag}`, ...(physical ? {} : { category: 'avatar' }), color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: prices[i], sellerId: seller.sellerId,
     }) }));
     expect(made.response.status, JSON.stringify(made.body)).toBe(201);
     await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ?, bank_payments_status = ? WHERE seller_id = ?")
@@ -51,12 +53,17 @@ function mockStripe() {
   const calls = [];
   const intents = new Map();
   const statusOf = new Map();
+  const flags = { refuseCancel: false, rateLookups: 0 };
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   env.RESEND_API_KEY = 'test-resend-key';
   globalThis.fetch = async (input, init) => {
     const url = String(typeof input === 'string' ? input : input.url);
     if (url.includes('api.resend.com')) return new Response('{}', { status: 200 });
+    if (url.includes('webgis.dor.wa.gov')) { // the state's rate service
+      flags.rateLookups += 1;
+      return new Response('LocationCode=1726 Rate=0.1055 ResultCode=2', { status: 200 });
+    }
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     const method = init?.method || 'GET';
@@ -68,6 +75,12 @@ function mockStripe() {
       if (!intent) return new Response('{}', { status: 500 });
       return answer({ ...intent, status: statusOf.get(intent.id) || 'requires_payment_method' });
     }
+    if (method === 'POST' && path.endsWith('/cancel')) {
+      if (flags.refuseCancel) return new Response(JSON.stringify({ error: { message: 'This PaymentIntent cannot be cancelled.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      const id = path.split('/')[1];
+      statusOf.set(id, 'canceled');
+      return answer({ id, status: 'canceled' });
+    }
     if (path === 'payment_intents') {
       const metadata = Object.fromEntries([...form.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
       const intent = { id: `pi_pbc_${crypto.randomUUID()}`, client_secret: 'cs_pbc', amount: Number(form.get('amount')), latest_charge: 'ch_pbc', metadata };
@@ -77,7 +90,7 @@ function mockStripe() {
     return answer({ id: `obj_${calls.length}` });
   };
   return {
-    calls, intents, statusOf,
+    calls, intents, statusOf, flags,
     created: () => calls.filter((c) => c.path === 'payment_intents' && c.method === 'POST'),
     restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; env.RESEND_API_KEY = undefined; },
   };
@@ -373,6 +386,200 @@ describe('the sweep of unpaid cart orders and a bank payment (#5140)', () => {
       expect((await orderRow(bank.body.basketOrderId)).status).toBe('paid');
       expect((await bankRow(intent.id)).status).toBe('succeeded');
       expect(await bankNotices(buyer.builderId)).toEqual([bankPaymentArrivedNotice(`Thing 0 ${tag}`, 1)]);
+    });
+  });
+});
+
+// #5140, from the second read of #5345: a bank payment can sit for days (a bank account being confirmed by two small
+// deposits, or the debit itself), and nothing in a cart may be paid for twice in that time.
+describe('nothing in a cart is paid for twice (#5140)', () => {
+  const age = (orderId, ms) => env.DB.prepare('UPDATE basket_orders SET created_at = ? WHERE basket_order_id = ?').bind(new Date(Date.now() - ms).toISOString(), orderId).run();
+  const cancels = (stripe) => stripe.calls.filter((c) => c.path.endsWith('/cancel'));
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('paying by card while a bank payment waits on its bank account being confirmed cancels the bank payment first', async () => {
+    on();
+    const { buyer } = await world('replace');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'requires_action'); // the two small deposits are on their way
+      await age(bank.body.basketOrderId, 2 * DAY);
+      const card = await checkout(buyer, { paymentMethod: 'card' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body.paymentIntentId).not.toBe(bank.body.paymentIntentId);
+      expect(cancels(stripe).map((c) => c.path)).toEqual([`payment_intents/${bank.body.paymentIntentId}/cancel`]);
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('cancelled');
+      expect((await orderRow(card.body.basketOrderId)).status).toBe('pending');
+    });
+  });
+
+  it('coming back days later to finish paying by bank is handed the same payment, and nothing is cancelled', async () => {
+    on();
+    const { buyer, userId } = await world('comeback');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'requires_action');
+      await age(bank.body.basketOrderId, 3 * DAY);
+      const again = await checkout(buyer, { paymentMethod: 'bank' });
+      expect(again.response.status, JSON.stringify(again.body)).toBe(200);
+      expect(again.body.paymentIntentId).toBe(bank.body.paymentIntentId);
+      expect(cancels(stripe)).toHaveLength(0);
+      expect(stripe.created()).toHaveLength(1);
+      expect(await orderCount(userId)).toBe(1);
+    });
+  });
+
+  it('a changed cart replaces a bank payment that was waiting on its bank account, even when paying by bank again', async () => {
+    on();
+    const { buyer, userId, tag } = await world('changed');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'requires_action');
+      await env.DB.prepare('DELETE FROM basket_lines WHERE user_id = ? AND instance_id = ?').bind(userId, `pbc-i1-${tag}`).run(); // one product taken out
+      const next = await checkout(buyer, { paymentMethod: 'bank' });
+      expect(next.response.status, JSON.stringify(next.body)).toBe(200);
+      expect(next.body.paymentIntentId).not.toBe(bank.body.paymentIntentId);
+      expect(cancels(stripe)).toHaveLength(1);
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('cancelled');
+    });
+  });
+
+  it('refuses a second payment when the bank payment is already on its way, and brings the cart and My purchases up to date', async () => {
+    on();
+    const { buyer, userId } = await world('onway');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'processing'); // Stripe knows; no webhook or finalize has told us yet
+      expect(await bankRow(bank.body.paymentIntentId)).toBeNull();
+      const card = await checkout(buyer, { paymentMethod: 'card' });
+      expect(card.response.status).toBe(409);
+      expect(card.body.code).toBe('bank_payment_exists');
+      expect(stripe.created()).toHaveLength(1);
+      expect(cancels(stripe)).toHaveLength(0);
+      expect((await bankRow(bank.body.paymentIntentId)).status).toBe('processing');
+      expect(await cartCount(userId)).toBe(0);
+      expect((await mine(buyer)).bankPayments).toHaveLength(1);
+      expect(await orderCount(userId)).toBe(1);
+    });
+  });
+
+  it('refuses a second payment when the bank payment has already arrived, and makes its orders', async () => {
+    on();
+    const { buyer, userId } = await world('arrived');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'succeeded'); // the success was never delivered
+      const again = await checkout(buyer, { paymentMethod: 'bank' });
+      expect(again.response.status).toBe(409);
+      expect(again.body.code).toBe('bank_payment_exists');
+      expect(stripe.created()).toHaveLength(1);
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('paid');
+      expect(await purchaseRows(bank.body.basketOrderId)).toHaveLength(2);
+      expect((await bankRow(bank.body.paymentIntentId)).status).toBe('succeeded');
+      expect(await cartCount(userId)).toBe(0);
+    });
+  });
+
+  it('refuses rather than risk two payments when the earlier bank payment cannot be read, or will not be cancelled', async () => {
+    on();
+    const { buyer } = await world('unreadable');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'requires_action');
+      stripe.flags.refuseCancel = true; // it moved on between our look and the cancel
+      const refused = await checkout(buyer, { paymentMethod: 'card' });
+      expect(refused.response.status).toBe(409);
+      expect(refused.body.code).toBe('bank_payment_exists');
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('pending');
+      const held = stripe.intents.get(bank.body.paymentIntentId);
+      stripe.intents.delete(bank.body.paymentIntentId); // Stripe cannot say where it stands
+      const unread = await checkout(buyer, { paymentMethod: 'card' });
+      expect(unread.response.status).toBe(503);
+      expect(unread.body.code).toBe('payment_not_started');
+      expect(stripe.created()).toHaveLength(1);
+      stripe.intents.set(held.id, held);
+    });
+  });
+
+  it('a failed bank payment waiting for another try does not stop a card payment, and is left for the sweep', async () => {
+    on();
+    const { buyer } = await world('afterfail');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' }); // its status reads requires_payment_method
+      await age(bank.body.basketOrderId, DAY);
+      const card = await checkout(buyer, { paymentMethod: 'card' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(cancels(stripe)).toHaveLength(0);
+      expect(stripe.created()).toHaveLength(2);
+    });
+  });
+
+  it('has player copy for the refusal that says nothing was charged this time', () => {
+    expect(PLAYER_ERROR_COPY.bank_payment_exists).toContain('My purchases');
+    expect(PLAYER_ERROR_COPY.bank_payment_exists).toContain('You were not charged');
+  });
+});
+
+describe('when a cart\'s bank payment arrives (#5140)', () => {
+  it('keeps a product the shopper put back in the cart while the payment settled', async () => {
+    on();
+    const { buyer, userId, tag } = await world('readded');
+    await withStripe(async (stripe) => {
+      const started = await checkout(buyer, { paymentMethod: 'bank' });
+      const intent = stripe.intents.get(started.body.paymentIntentId);
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing', Math.floor(Date.now() / 1000));
+      expect(await cartCount(userId)).toBe(0);
+      await env.DB.prepare('INSERT INTO basket_lines (user_id, instance_id, quantity) VALUES (?, ?, 3)').bind(userId, `pbc-i0-${tag}`).run(); // wants more of it
+      await finalizeSucceededPaymentIntent(env, { ...intent, status: 'succeeded' });
+      expect(await purchaseRows(started.body.basketOrderId)).toHaveLength(2);
+      expect((await env.DB.prepare('SELECT instance_id, quantity FROM basket_lines WHERE user_id = ?').bind(userId).all()).results).toEqual([{ instance_id: `pbc-i0-${tag}`, quantity: 3 }]);
+    });
+  });
+
+  it('still empties the cart for a bank payment that was never recorded as on its way', async () => {
+    on();
+    const { buyer, userId } = await world('direct');
+    await withStripe(async (stripe) => {
+      const started = await checkout(buyer, { paymentMethod: 'bank' });
+      await finalizeSucceededPaymentIntent(env, { ...stripe.intents.get(started.body.paymentIntentId), status: 'succeeded' });
+      expect(await cartCount(userId)).toBe(0);
+    });
+  });
+});
+
+describe('a cart\'s bank payment whose failure was never delivered (#5140)', () => {
+  it('is closed by the sweep, which puts the products back in the cart and tells the buyer', async () => {
+    on();
+    const { buyer, userId, tag } = await world('lostfail');
+    await withStripe(async (stripe) => {
+      const started = await checkout(buyer, { paymentMethod: 'bank' });
+      const intent = stripe.intents.get(started.body.paymentIntentId);
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing', Math.floor(Date.now() / 1000) - 7 * 60 * 60);
+      expect(await cartCount(userId)).toBe(0);
+      await env.DB.prepare('UPDATE bank_payments SET updated_at = ? WHERE payment_intent_id = ?').bind(new Date(Date.now() - BANK_PAYMENT_RECHECK_AFTER_MS - 60 * 1000).toISOString(), intent.id).run();
+      // Stripe says the debit did not go through (the payment is waiting for another try); our row still says on its way.
+      expect(await sweepWaitingBankPayments(env)).toMatchObject({ failed: 1 });
+      expect((await bankRow(intent.id)).status).toBe('failed');
+      expect(await cartCount(userId)).toBe(2);
+      expect(await bankNotices(buyer.builderId)).toEqual([bankPaymentFailedNotice(`Thing 0 ${tag}`, 3368, { moreCount: 1, inCart: true })]);
+      expect((await mine(buyer)).bankPayments).toEqual([]);
+      expect(await purchaseRows(started.body.basketOrderId)).toEqual([]);
+    });
+  });
+});
+
+describe('pricing a taxed cart both ways (#5140)', () => {
+  it('asks the state for the rate once, however many lines and however many times the cart is priced', async () => {
+    on();
+    env.SALES_TAX_ENABLED = 'true';
+    const { buyer } = await world('taxonce', { physical: true });
+    await withStripe(async (stripe) => {
+      const address = { name: 'Test Buyer', line1: '1 Pike Street', line2: '', city: 'Seattle', region: 'WA', postalCode: '98101', country: 'US' };
+      const ways = await payWays(buyer, { shippingAddress: address });
+      expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
+      expect(ways.body.card.taxCents).toBeGreaterThan(0);
+      expect(ways.body.bank.taxCents).toBeGreaterThan(0);
+      expect(stripe.flags.rateLookups).toBe(1);
     });
   });
 });

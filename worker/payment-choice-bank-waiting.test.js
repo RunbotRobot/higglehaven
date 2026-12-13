@@ -6,6 +6,7 @@ import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
 import { isBankPaymentIntent, recordBankPaymentStatus } from './lib/bank-payments.js';
+import { sweepWaitingBankPayments, BANK_PAYMENT_RECHECK_AFTER_MS } from './lib/bank-payment-sweeps.js';
 import { bankPaymentWaitingLine, bankPaymentArrivedNotice, bankPaymentFailedNotice, BANK_PAYMENT_WAITING_NOTE } from '../shared/payment-copy.js';
 import { bankPaymentWaitingNameText } from '../src/account/myPurchases.js';
 
@@ -49,9 +50,9 @@ async function withStripe(fn, stored = new Map()) {
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     calls.push({ path, method: init?.method || 'GET', body: new URLSearchParams(String(init?.body || '')) });
-    const answer = (init?.method || 'GET') === 'GET' && stored.has(path.replace('payment_intents/', ''))
-      ? stored.get(path.replace('payment_intents/', ''))
-      : { id: `pi_pbw_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_pbw' };
+    const held = (init?.method || 'GET') === 'GET' ? stored.get(path.replace('payment_intents/', '')) : undefined;
+    if (held === 'unreadable') return new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } });
+    const answer = held || { id: `pi_pbw_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_pbw' };
     return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   try { return await fn(calls); } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
@@ -345,5 +346,84 @@ describe('My purchases never shows a paid order as still on its way', () => {
     const page = await mine(buyer);
     expect(page.purchases).toHaveLength(1);
     expect(page.bankPayments).toEqual([]);
+  });
+});
+
+// From the second read of #5345: a bank payment ends days after the shopper has left and only a webhook says how, so a
+// waiting row that has heard nothing for hours is looked up at Stripe (worker/lib/bank-payment-sweeps.js).
+describe('the sweep of bank payments left on their way (#5140)', () => {
+  const quiet = (id, ms = BANK_PAYMENT_RECHECK_AFTER_MS + 60 * 1000) => env.DB.prepare('UPDATE bank_payments SET updated_at = ? WHERE payment_intent_id = ?').bind(new Date(Date.now() - ms).toISOString(), id).run();
+  const reads = (calls) => calls.filter((c) => c.method === 'GET' && c.path.startsWith('payment_intents/'));
+  async function waiting(tag) {
+    const instanceId = await product(tag);
+    const buyer = await signupBuilder(`pbw-buyer-${tag}`);
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    await postStripeWebhook('payment_intent.processing', { ...intent, status: 'processing' });
+    return { buyer, intent };
+  }
+  // Earlier tests leave rows on their way; none of them is old enough to be looked at unless this block makes it so.
+
+  it('makes the order for a payment whose success was never delivered, and tells the buyer', async () => {
+    const { buyer, intent } = await waiting('sweep-ok');
+    await quiet(intent.id);
+    const counts = await withStripe(() => sweepWaitingBankPayments(env), new Map([[intent.id, { ...intent, status: 'succeeded' }]]));
+    expect(counts).toEqual({ arrived: 1, failed: 0, waiting: 0 });
+    expect(await orderCount(intent.id)).toBe(1);
+    expect((await bankRow(intent.id)).status).toBe('succeeded');
+    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentArrivedNotice('Thing sweep-ok')]);
+    expect((await mine(buyer)).bankPayments).toEqual([]);
+  });
+
+  it('closes a payment whose failure was never delivered, and tells the buyer they were not charged', async () => {
+    const { buyer, intent } = await waiting('sweep-fail');
+    await quiet(intent.id);
+    const counts = await withStripe(() => sweepWaitingBankPayments(env), new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
+    expect(counts).toEqual({ arrived: 0, failed: 1, waiting: 0 });
+    expect((await bankRow(intent.id)).status).toBe('failed');
+    expect(await orderCount(intent.id)).toBe(0);
+    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentFailedNotice('Thing sweep-fail', 941)]);
+    // The failure's own webhook arriving afterwards changes nothing and tells nobody again.
+    await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' });
+    expect(await bankNotices(buyer.builderId)).toHaveLength(1);
+  });
+
+  it('leaves a payment that is still on its way, and does not ask about it again until it has been quiet as long again', async () => {
+    const { buyer, intent } = await waiting('sweep-wait');
+    await quiet(intent.id);
+    const stored = new Map([[intent.id, { ...intent, status: 'processing' }]]);
+    await withStripe(async (calls) => {
+      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 1 });
+      expect(reads(calls)).toHaveLength(1);
+      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0 });
+      expect(reads(calls)).toHaveLength(1); // not asked again
+    }, stored);
+    expect((await bankRow(intent.id)).status).toBe('processing');
+    expect(await bankNotices(buyer.builderId)).toEqual([]);
+  });
+
+  it('does not ask Stripe about a payment that went on its way a moment ago', async () => {
+    const { intent } = await waiting('sweep-fresh');
+    await withStripe(async (calls) => {
+      await sweepWaitingBankPayments(env);
+      expect(reads(calls).filter((c) => c.path.endsWith(intent.id))).toHaveLength(0);
+    }, new Map([[intent.id, { ...intent, status: 'succeeded' }]]));
+    expect((await bankRow(intent.id)).status).toBe('processing');
+  });
+
+  it('leaves a payment it cannot read as it was, tells nobody, and puts it at the back of the queue', async () => {
+    const { buyer, intent } = await waiting('sweep-unread');
+    await quiet(intent.id);
+    await withStripe(async (calls) => {
+      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0 });
+      expect(reads(calls)).toHaveLength(1);
+      await sweepWaitingBankPayments(env);
+      expect(reads(calls)).toHaveLength(1);
+    }, new Map([[intent.id, 'unreadable']]));
+    expect((await bankRow(intent.id)).status).toBe('processing');
+    expect(await bankNotices(buyer.builderId)).toEqual([]);
+  });
+
+  it('does nothing while Stripe is not configured', async () => {
+    expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0 });
   });
 });
