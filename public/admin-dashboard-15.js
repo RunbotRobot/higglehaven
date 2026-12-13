@@ -20,6 +20,9 @@
     return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
   const dollars = (cents) => (Number.isInteger(cents) ? window.hhFormatCents(cents) : '');
+  // A rate in basis points as a percentage with two places (1055 -> 10.55%, 890 -> 8.90%); not money, so not hhFormatCents.
+  const PERCENT = new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const percent = (bps) => PERCENT.format(bps / 10000);
 
   // The current quarter and the seven before it, newest first (UTC, the same cut the report makes).
   function quarterNames(now) {
@@ -43,7 +46,7 @@
 
   function drawTax(body) {
     const rows = (body.rows || []).map((r) => [
-      r.locationCode == null ? '' : r.locationCode, (r.rateBps / 100).toFixed(2) + '%', r.orders, dollars(r.taxableSalesCents), dollars(r.taxCollectedCents),
+      r.locationCode == null ? '' : r.locationCode, percent(r.rateBps), r.orders, dollars(r.taxableSalesCents), dollars(r.taxCollectedCents),
       r.refundedOrders, dollars(r.taxRefundedCents), dollars(r.netTaxCents),
     ]);
     const t = body.totals;
