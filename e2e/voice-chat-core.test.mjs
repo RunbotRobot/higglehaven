@@ -183,7 +183,9 @@ console.log('landlet created (status should be 201):', landletCreated.status);
 // the teleported position on its own very next tick once the orbit is
 // actually stopped, same as it would any real walk, so there's no need to
 // also fight it with a direct POST /api/presence.
-await pageA.reload({ waitUntil: 'networkidle' });
+// #5371: not 'networkidle' (500 ms with no request at all, which this two-player page does not always get on a loaded runner and which
+// turned main red twice); the line after waits for body.shop-ready, the readiness this test needs.
+await pageA.reload({ waitUntil: 'domcontentloaded' });
 await pageA.waitForSelector('body.shop-ready', { timeout: 15000 });
 await pageA.waitForSelector('#shop-status:not(.visible)', { state: 'attached', timeout: 10000 });
 await pageA.evaluate(() => window.__testToggleShopFlight()); // stops the orbit (real navigation input) and starts landing
@@ -195,7 +197,7 @@ await pageB.route('**/api/auth/me', patchTrustTierToIdVerified);
 const builderB = (await fetchJson(pageB, '/api/builders/me')).body.builder;
 await installVoiceRelay(pageB, { myBuilderId: builderB.builderId, mailboxes });
 
-await pageB.reload({ waitUntil: 'networkidle' });
+await pageB.reload({ waitUntil: 'domcontentloaded' }); // #5371, as for A above
 await pageB.waitForSelector('body.shop-ready', { timeout: 15000 });
 await pageB.waitForSelector('#shop-status:not(.visible)', { state: 'attached', timeout: 10000 });
 await pageB.evaluate(() => window.__testToggleShopFlight()); // stops the orbit and starts landing, same as A above
@@ -262,7 +264,9 @@ console.log('B\'s own view of its connection to A:', bSeesA);
 // so A (listening, B one metre away) should see the anonymous speech mark over B's avatar.
 const speechCueSeen = await pageA.waitForFunction(
   (builderId) => (window.__shopOtherAvatars ?? []).find((a) => a.builderId === builderId)?.hasSpeechCue === true,
-  builderB.builderId, { timeout: 15000 },
+  // 45 s, not 15 (#5371): the mark holds 2.6 s once it appears, so polling does not miss it; on a loaded runner (a run of this file took
+  // 213 s) the remote audio simply reached the level meter later than 15 s after unmuting. Still a strict check.
+  builderB.builderId, { timeout: 45000 },
 ).then(() => true, () => false);
 console.log('A sees the speech mark over B while B speaks on voice (should be true):', speechCueSeen);
 
