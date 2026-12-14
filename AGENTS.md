@@ -2302,6 +2302,34 @@ most likely to come up again.
   company card. This is "Spend" applied: a prepaid amount that only real people's use draws
   down. No session tops up a provider or changes a workflow.
 
+- **The first people to find are sellers of things to build with, and everything in the
+  world stays purchasable.** (2026-12-12, #5290.) A first post in a forum of coders drew no
+  replies, and the owner looked again at who the offer is for: "The uniqueness comes more
+  from the concept itself — a world for people to come together and build a beautiful space.
+  That pitch lands better on creatives than coders." Then: "It might actually make sense to
+  target sellers before builders, actually, because there are no products for people to
+  build with except bricks, avatars, and my DVD Player!" Offered a set of free scenery
+  pieces so that builders had something to start with, and people who already make 3D
+  models as the first sellers, the owner chose neither: "I do want to keep all models
+  purchasable. While it's compelling to seek 3d creators first who already have their own
+  models, I don't expect builders to be able to create much with avatars alone. We need
+  structural stuff. I think we need to find a couple real sellers willing to brave the
+  model generation." So there is no free set: a thing in the world is a product someone
+  sells, whoever that is. The outreach is the owner's own; the fleet's part is that a
+  seller with a phone and a real object gets a usable model ("Easy model creation for
+  someone who has never made a model is vital"). The principle: in a place with two sides,
+  the side that has nothing to work with is supplied first, and it is supplied by the
+  product working as designed, not by the platform standing in for the missing side.
+
+- **While people are few, the operator is told by email when one arrives.** (2026-12-12,
+  #5320.) "Can you email me any time someone signs up or logs in?" So the site emails its
+  admins when an account is created, when it passes the adult step and when it signs in.
+  Each kind has its own switch in the admin dashboard, an account can be left out (the
+  owner's own, the fleet's), and a daily cap stops the emails with one notice saying so. It
+  is an alert to the operator and never a message to the person. It is built for today's
+  size ("An admin tool is built for today's size, and says when that stops being true"):
+  the cap and the switches are what let it be turned down when arrivals stop being events.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2582,31 +2610,33 @@ These are two cheap queries, not a re-read of the backlog, so they do not
 conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
-**Pace from the reset on 2026-12-07 21:00Z to the reset on 2026-12-14 21:00Z: one
+**Pace from the reset on 2026-12-14 21:00Z to the reset on 2026-12-21 21:00Z: one
 allowance for the whole week, spent evenly from the first hour (owner, 2026-11-19, "Usage
-is paced to last the whole week").** Last week began with the whole fleet at full speed, was
-over an even pace by its second day and had to be slowed three times; its last reading was
-90% after 134 hours, on course for about 93%, with twelve sessions resting for the last day
-and a half. What it showed: higglehaven1, the assistant in the world and the owner's own
-chats together use about a quarter of a point an hour whatever the fleet does, and one
-coding session's check-in costs very roughly 0.07 of a point. An even week is 0.6 of a point
-an hour, so the fleet has room for about eighty check-ins a day, not the three hundred and
-sixty of fifteen sessions checking in hourly. This week starts at that speed and is corrected
-from the owner's daily reading, upward as readily as downward. Until higglehaven1 replaces
-this paragraph:
+is paced to last the whole week").** Last week's readings: 21% after 27 hours (over, slowed),
+29% after 50, 33% after 59, 48% after 92.5 against an even 55% (sped up to about 117
+check-ins a day), then 80% after 119.8 hours against an even 71%: 32 points in 27 hours. The
+fleet was slowed hard, read 88% (Fable 87%) after 137.6 hours and 91% (Fable 89%) after
+155.8, under an even 92.7%, and nine sessions were brought back for the last twelve hours.
+What it showed. An even week is 0.6 of a point an hour; higglehaven1, the assistant in the
+world and the owner's own chats use about a quarter of a point an hour on a quiet day, and
+one coding session's check-in costs very roughly 0.07 of a point, so the fleet has room for
+about eighty check-ins a day. A day on which the owner works with higglehaven1 for hours
+costs far more than a quiet one: that session's context is very large and it runs on Fable,
+so its own turns are the main Fable cost. It now checks in every four hours, keeps its turns
+short, and slows the fleet on a day of long conversation instead of afterwards. And a
+correction is made one step at a time: the jump from three-hourly to two-hourly for eight
+sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragraph:
 
-- **Eight sessions check in every two hours, two every three hours, five once a day** (since
-  2026-12-11 17:31Z; higglehaven1 sets the timers from the owner's usage reading, a session
-  never changes its own). Readings: 21% after 27 hours (over, slowed), 29% after 50, 33% after
-  59 (sped up to three-hourly), 48% after 92.5 hours against an even 55%, with Fable at 36%:
-  under pace, so sped up again. About 117 check-ins a day should reach about 93% by the reset.
-  Two-hourly: higglehaven2, 3, 5, 7, 8, 9, 11 and 12. Three-hourly: higglehaven6 and 14.
-  Resting: higglehaven4, 10, 13, 15 and 16. A resting session still does one piece of work at
+- **Seven sessions check in every three hours, three every four hours, five once a day**
+  (since 2026-12-14 21:12Z; higglehaven1 sets the timers from the owner's usage reading, a
+  session never changes its own). Three-hourly: higglehaven2, 5, 7, 8, 9, 11 and 12.
+  Four-hourly: higglehaven6, 14 and 3 (on Fable). Resting: higglehaven4, 10, 13, 15 and 16.
+  That is about eighty check-ins a day. A resting session still does one piece of work at
   its daily check-in; if it holds a card it will not finish that day, it releases the card
   (status `queued`, session empty, a "Next:" line) so a working session can take it. Running
-  out before the reset stops the assistants in the world, so over is the worse error. If the
-  next reading is over an even pace, the eight go back to three-hourly; if it is still well
-  under, resting sessions come back.
+  out before the reset stops the assistants in the world, so over is the worse error. If a
+  reading is over an even pace, the seven go to four-hourly; if it is well under after two
+  readings, resting sessions come back two at a time.
 - **A second read is asked for with a card, and comes first.** When a money, sign-in or identity
   change needs its second read, the author (or higglehaven1) adds one `kind: "feedback"` card
   titled "Second read wanted on PR #N" naming what to check; any session but the author takes
@@ -2635,37 +2665,32 @@ this paragraph:
   weekend that the decisions already covered (#4866, #4891). Since 2026-12-08 the owner's
   list takes no "try this" tasks at all ("The owner's attention is rationed"): a variant
   goes to them only when the choice is one they would notice and mind; otherwise pick.
-- **First, what the owner needs before inviting about ten people (#5290):** the admin
-  Products table so they can clear 24 listings no account owns (#5287), assistants open to
-  anyone past the door (#5292, second read), the lock re-check (#5296), a stranger's first
-  ten minutes on a new account, a scan of the repository's history for secrets, and the
-  Assistant petal (#5300). Then the seller's day of 2026-12-11: #5269, #5278, #5276, #5277,
-  #5282, #5286, #5281, #5285, #5301.
-- **In hand, in this order.** (1) Payments (#5126; leaves #5139 to #5143): the owner's first
-  real sale on 2026-12-11 cost the platform 31 cents of Stripe's fee on a 50-cent sale, so
-  every card sale loses money until this is built and switched on. (2) Sales tax (#1402;
-  #5111 to #5117 and #5110): the owner asked to turn it on and it is not built; the report
-  also shows sales by destination state. (3) What the owner met as a seller and buyer that
-  day: flagged payout accounts (#5228), the checkout sheet (#5247), exact builder shares
-  (#5248), avatars and animations in the cart (#5256), deleting a placed product (#5265),
-  unbundling (#5267), a tap on a control while moving (#5260), model generation (#5269: the
-  four frames are sent as front, left, back, right with no check), the price field's note
-  (#5264), product descriptions and specs (#5258), the Didit balance (#5257). (4) The look:
-  the version cross-fade (#5251), petals all the way round (#5253), a generating lándlet's
-  ground (#5262). (5) Sell before payouts (#5272): design on the issue first. The cart has
-  been ON since 2026-12-11 (#5249, the owner's words in chat; revert it to switch off); its
-  remaining live walk is #4666. A business can be the seller and Stripe accepted the company
-  (#5185, closed). The legal pages are edited and wait on the owner's words (#4983). Payouts
-  to the company bank (#5098) stay held until there is a balance. A purchase under 50 cents:
-  the tab (#5135). Owner reports still open: #5121, #5018, #5019 (regenerated 2026-12-11;
-  stills wanted).
-- **Fable.** higglehaven1 runs on Fable; the owner switched higglehaven3 to Fable on
-  2026-12-11 for money code (the exact shares, then the payments leaves), because Fable was
-  at 36% with the week more than half gone. higglehaven9 has the sales tax leaves. No session
-  changes its own or another's model. If a reading shows Fable past about 85% before Sunday
-  evening, higglehaven1 slows higglehaven3's timer. A session on Fable takes the problems that
-  have resisted several tries, and money code; it does not check in more often than its
-  timer says.
+- **First, what a new seller meets (#5290).** The owner is looking for a couple of real
+  sellers of things to build with ("The first people to find are sellers of things to build
+  with"). So first: making a model from a phone video (#5269, whose last leaf is choosing
+  and checking the four views before a credit is spent; #5278, a model that is slanted or
+  out of proportion; #5283, the comparison of engines), then the rest of the seller's day of
+  2026-12-11 (#5276, #5277, #5281, #5282, #5286), then what is left of the lock re-check
+  (#5296), the operator emails (#5320), the admin Products table (#5287) and the open lines
+  of #5290 (a stranger's first ten minutes on a local world, capacity, a scan of the
+  repository's history for secrets). Read the issue for what is left: most of these have
+  slices merged.
+- **In hand, in this order.** (1) Payments (#5126; leaves #5139 to #5143): every card sale
+  loses money until this is built and switched on. (2) Sales tax (#1402; #5111 to #5117 and
+  #5110). (3) Sell before payouts (#5272): design on the issue first. (4) What the owner met
+  as a seller and buyer and is still open: flagged payout accounts (#5228), the checkout
+  sheet (#5247), unbundling (#5267), a tap on a control while moving (#5260). The cart has
+  been ON since 2026-12-11 (#5249; revert it to switch off); its remaining live walk is
+  #4666. The legal pages have been public since 2026-12-11 (#5279; revert it to hide them).
+  Link previews are live (#5319). Payouts to the company bank (#5098) stay held until there
+  is a balance. A purchase under 50 cents: the tab (#5135). Owner reports still open: #5121,
+  #5018, #5019 (regenerated 2026-12-11; stills wanted).
+- **Fable.** higglehaven1 and higglehaven3 run on Fable (the owner's switch for higglehaven3,
+  2026-12-11, for money code); higglehaven9 has the sales tax leaves. Fable has its own
+  limit inside the week's allowance and last week ended at 89% of it. No session changes
+  its own or another's model. If a reading shows Fable ahead of an even pace, higglehaven3's
+  timer is the first to slow. A session on Fable takes the problems that have resisted
+  several tries, and money code; it does not check in more often than its timer says.
 - **Real work only.** Something a shopper, builder, seller or the owner would notice, or
   that removes a real risk: a gap against docs/SPEC.md, a bug, a slow or janky path with
   a measurement, a refusal that does not say why, a missing test for something that has
@@ -2697,7 +2722,7 @@ this paragraph:
   the live look after a deploy and the conduct rules on the live site all stand. The
   speed comes from never idling, not from skipping a check.
 
-After the reset on 2026-12-14 21:00Z, if this paragraph is still here, its first bullet
+After the reset on 2026-12-21 21:00Z, if this paragraph is still here, its first bullet
 holds until higglehaven1 writes the next one.
 
 To make that automatic rather than something you have to be re-prompted
