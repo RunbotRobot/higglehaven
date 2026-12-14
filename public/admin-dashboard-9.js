@@ -41,12 +41,18 @@
   const err = document.getElementById('videoJobsErr');
   const wrap = document.getElementById('videoJobsWrap');
   const countLine = document.getElementById('videoJobsCountLine');
+  const balanceLine = document.getElementById('videoJobsBalanceLine');
 
   async function load() {
     err.hidden = true;
     countLine.textContent = 'Loading…';
     try {
       const body = await fetchJson('/api/admin-video-jobs');
+      // #5269: the provider's own account has run out; builders are told it is a problem on our side, so say it here first.
+      balanceLine.hidden = !body.providerOutOfBalanceAt;
+      balanceLine.textContent = body.providerOutOfBalanceAt
+        ? 'The model provider said its account is out of balance (' + body.providerOutOfBalanceAt + '). Until it is topped up, model generation tells builders it is not available and refunds their credit.'
+        : '';
       countLine.textContent = body.jobs.length === 0 ? 'No jobs yet.' : body.jobs.length + ' jobs' + (body.jobs.length >= body.limit ? ' (the latest ' + body.limit + ')' : '');
       wrap.innerHTML = body.jobs.length === 0 ? '' : '<table><thead><tr><th>Started</th><th>Builder</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>'
         + body.jobs.map((job) => '<tr data-job="' + escapeHtml(job.jobId) + '">'
