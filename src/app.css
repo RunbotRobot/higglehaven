@@ -1147,7 +1147,8 @@
            from the top and the left edge. It sits 48px down and 52px across when closed; the difference is how far it slides. */
         --bloom-room: calc(var(--bloom-reach) + var(--petal-half) * var(--petal-scale, 1) + 8px);
         --bloom-lift-y: max(0px, calc(var(--bloom-room) - 48px));
-        --bloom-lift-x: max(0px, calc(var(--bloom-room) - 52px));
+        /* #5366: and never so far across that the petal at the right (Build) runs off the screen: at doubled text the ring is nearly as wide as the screen. */
+        --bloom-lift-x: max(0px, min(calc(var(--bloom-room) - 52px), calc(100vw - var(--bloom-reach) - 32px)));
       }
       /* #5253: the whole-circle ring needs about 300px each way, and a phone on its side is 390 tall with the stem still to go below,
          so there the flower keeps the half ring below (the leaves under it fit); a full ring on its side is #5253's open leaf. */
