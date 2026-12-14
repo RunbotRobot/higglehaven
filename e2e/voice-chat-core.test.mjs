@@ -264,7 +264,9 @@ console.log('B\'s own view of its connection to A:', bSeesA);
 // so A (listening, B one metre away) should see the anonymous speech mark over B's avatar.
 const speechCueSeen = await pageA.waitForFunction(
   (builderId) => (window.__shopOtherAvatars ?? []).find((a) => a.builderId === builderId)?.hasSpeechCue === true,
-  builderB.builderId, { timeout: 15000 },
+  // 45 s, not 15 (#5371): the mark holds 2.6 s once it appears, so polling does not miss it; on a loaded runner (a run of this file took
+  // 213 s) the remote audio simply reached the level meter later than 15 s after unmuting. Still a strict check.
+  builderB.builderId, { timeout: 45000 },
 ).then(() => true, () => false);
 console.log('A sees the speech mark over B while B speaks on voice (should be true):', speechCueSeen);
 
