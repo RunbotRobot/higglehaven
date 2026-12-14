@@ -34,10 +34,14 @@ const inside = await page.evaluate(() => [...document.querySelectorAll('#bud-mod
 }));
 const allInside = inside.length >= 5 && inside.every((x) => x.wordIn && x.boxIn);
 console.log('on screen at 200% (should all be true):', allInside, JSON.stringify(inside));
+// #5366: and the stem's leaves (Friends, Chat, Cart, Notices ...) stay inside the screen as well.
+const leaves = await page.evaluate(() => [...document.querySelectorAll('#account-menu-panel button')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => { const r = b.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), w: window.innerWidth }; }));
+const leavesInside = leaves.length >= 3 && leaves.every((x) => x.l >= 0 && x.r <= x.w);
+console.log('leaves on screen at 200% (should be true):', leavesInside, JSON.stringify(leaves));
 const overlap = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
 let anyOverlap = false;
 for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) if (overlap(boxes[i].label, boxes[j].label)) anyOverlap = true;
 const grown = boxes.every((b) => b.petalW > 84);
 const fit = boxes.every((b) => b.labelW <= b.petalW);
 console.log({ boxes: boxes.map((b) => ({ mode: b.mode, petalW: Math.round(b.petalW), labelW: Math.round(b.labelW) })), anyOverlap, grown, fit });
-await finish(session.browser, { pass: boxes.length === 3 && grown && fit && !anyOverlap && allInside, label: '#4877: the Shop/Build/Sell petals grow with the text; each word fits and none overlap', errors: [] });
+await finish(session.browser, { pass: boxes.length === 3 && grown && fit && !anyOverlap && allInside && leavesInside, label: '#4877: the Shop/Build/Sell petals grow with the text; each word fits and none overlap', errors: [] });
