@@ -873,7 +873,7 @@
         width: var(--panel-w);
         /* #5366: the open flower slides across (--bloom-lift-x), and at doubled text the stem and its leaves, hung from the head, would run
            off the right edge: the panel moves back by exactly what would overflow, and by nothing when it fits. */
-        margin-left: min(0px, calc(100vw - 20px - var(--bloom-lift-x, 0px) - var(--panel-w)));
+        translate: min(0px, calc(100vw - 20px - var(--bloom-lift-x, 0px) - var(--panel-w))) 0;
         min-width: 0;
         align-items: flex-start;
       }
