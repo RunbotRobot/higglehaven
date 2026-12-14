@@ -33,6 +33,14 @@ const afterRemove = await page.locator('#upload-photos-list .seller-photo').coun
 await page.click('#upload-submit-btn');
 await page.waitForFunction(() => !document.getElementById('upload-modal').classList.contains('visible'), null, { timeout: 45000 });
 await page.waitForTimeout(800);
+// The photos are sent after the wizard closes, so wait for them.
+await page.waitForFunction(async (name) => {
+  const { templates } = await (await fetch('/api/catalog?limit=100')).json();
+  const t = templates.find((x) => x.name === name);
+  if (!t) return false;
+  const { photos } = await (await fetch(`/api/catalog/${t.templateId}/photos`)).json();
+  return photos.length >= 2;
+}, PRODUCT, { timeout: 15000 });
 const kept = await page.evaluate(async (name) => {
   const { templates } = await (await fetch('/api/catalog?limit=100')).json();
   const t = templates.find((x) => x.name === name);

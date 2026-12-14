@@ -1666,9 +1666,7 @@ async function handleUploadDimensionsStep() {
     // future page loads and #329's not-yet-built embedding search, so it
     // shouldn't hold up the seller actually seeing their new product.
     persistCatalogThumbnail(template);
-    // #5286: the seller's chosen photos go to the new product; a failure is said once and does not undo the product.
-    const photosFailed = await uploadPhotos.uploadTo(template.templateId);
-    if (photosFailed && myFlowToken === uploadFlowToken) showNotice({ title: 'Some photos were not saved', message: `Your product was added, but ${photosFailed === 1 ? '1 photo' : photosFailed + ' photos'} could not be saved. You can add photos in My products.` });
+    const sendPhotos = uploadPhotos.detach(); // #5286: sent once the wizard is closed, so the product never waits on them
     activeCatalog.push(template);
     buildCatalogPickerButtons();
     refreshSellerShowcase();
@@ -1678,6 +1676,10 @@ async function handleUploadDimensionsStep() {
     // flow, since Upload Model can now be reached from Shop (no landlet to
     // place onto at all) as easily as from Build.
     renderActiveSellerView();
+    // #5286: a photo that cannot be saved is said once and does not undo the product.
+    sendPhotos(template.templateId).then((failed) => {
+      if (failed) showNotice({ title: 'Some photos were not saved', message: `Your product was added, but ${failed === 1 ? '1 photo' : failed + ' photos'} could not be saved. You can add photos in My products.` });
+    });
   } catch (err) {
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded — don't report this call's own error over a newer flow's state
     console.error('Custom product creation failed:', err);

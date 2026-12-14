@@ -49,18 +49,25 @@ export function mountUploadPhotos(listEl, addBtn, fileInput) {
       items = [];
       render();
     },
-    // Sends every photo to the new product; returns how many could not be kept (the product itself is already made).
-    async uploadTo(templateId) {
-      let failed = 0;
-      for (const item of items) {
-        try {
-          await addProductPhoto(templateId, await shrinkToJpegDataUrl(item.blob));
-        } catch (err) {
-          console.warn('Could not keep a product photo:', err);
-          failed += 1;
+    // Takes the chosen photos out of the list (the wizard is about to be reset) and returns a function that sends them to the
+    // new product, resolving to how many could not be kept (the product itself is already made).
+    detach() {
+      const taken = items.map((i) => i.blob);
+      items.forEach((i) => URL.revokeObjectURL(i.url));
+      items = [];
+      render();
+      return async (templateId) => {
+        let failed = 0;
+        for (const blob of taken) {
+          try {
+            await addProductPhoto(templateId, await shrinkToJpegDataUrl(blob));
+          } catch (err) {
+            console.warn('Could not keep a product photo:', err);
+            failed += 1;
+          }
         }
-      }
-      return failed;
+        return failed;
+      };
     },
   };
 }
