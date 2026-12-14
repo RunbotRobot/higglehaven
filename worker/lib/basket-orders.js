@@ -73,11 +73,13 @@ export async function findPendingBasketOrderForLines(env, { userId, lines, windo
   `).bind(userId, `-${windowMinutes} minutes`).all();
   for (const candidate of candidates) {
     const { results: stored } = await env.DB.prepare(
-      'SELECT instance_id, quantity, total_cents, shipping_cents, tax_cents, card_charge_cents, bank_discount_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
+      'SELECT instance_id, quantity, total_cents, shipping_cents, tax_cents, tax_rate_bps, tax_location_code, card_charge_cents, bank_discount_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no',
     ).bind(candidate.basket_order_id).all();
     const same = stored.length === lines.length
       && stored.every((row, i) => row.instance_id === lines[i].instanceId && row.quantity === lines[i].quantity && row.total_cents === lines[i].totalCents
         && row.shipping_cents === (lines[i].shippingCents || 0) && row.tax_cents === (lines[i].taxCents || 0) // #5114: a changed rate is a different order
+        // #5117 (second read of the whole, higglehaven4): the same cents under another rate or location code is a different order too, or the report would keep the old code
+        && (row.tax_rate_bps ?? null) === (lines[i].taxRateBps ?? null) && (row.tax_location_code ?? null) === (lines[i].taxLocationCode ?? null)
         && (row.card_charge_cents || 0) === (lines[i].cardChargeCents || 0) // #5139: so is a cart priced on the other side of the payment switch
         && (row.bank_discount_cents || 0) === (lines[i].bankDiscountCents || 0)); // #5140: and one started the other way of paying (a card payment is never handed to a shopper who chose bank)
     if (same) return { basketOrderId: candidate.basket_order_id, totalCents: candidate.total_cents, paymentIntentId: candidate.payment_intent_id };
