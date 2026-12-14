@@ -7429,8 +7429,12 @@
       #product-card-photos[hidden] { display: none; }
       #product-card-photos-label { font: var(--text-xs)/var(--leading-normal) var(--font-sans); color: var(--pill-text); }
       #product-card-photos-list { display: flex; gap: var(--space-xs); overflow-x: auto; }
+      .item-card-photos { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--space-xs); }
+      .item-card-photos[hidden] { display: none; }
+      .item-card-photos-list { display: flex; gap: var(--space-xs); overflow-x: auto; }
       /* An image tile, not a new button look: it keeps the shared More button rule and only sets its size. */
-      #product-card-photos-list .product-card-photo { flex: 0 0 auto; width: 64px; height: 48px; padding: 0; border-radius: var(--radius-md, 8px); overflow: hidden; }
+      #product-card-photos-list .product-card-photo,
+      #item-card-photos-list .product-card-photo { flex: 0 0 auto; width: 64px; height: 48px; padding: 0; border-radius: var(--radius-md, 8px); overflow: hidden; }
       .product-card-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
       #product-photo-viewer { position: fixed; inset: 0; z-index: 26; /* over the product card and panels it can open from, under the assistant window (32) and the confirm, verify and sign-in modals (#3626) */ display: flex; align-items: center; justify-content: center; background: rgb(var(--ink-rgb) / 0.72); }
       #product-photo-viewer[hidden] { display: none; }
