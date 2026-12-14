@@ -66,6 +66,7 @@ import { selectionStops, stepIndex, announceStop, isStepKeyEvent, isDeselectKeyE
 import { isBudOpen } from '../ui/bud.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { createRotationRings } from './rotationRings.js';
 import { createCoalescingSaveQueue } from '../coalescingSaveQueue.js';
 import { landletLevelZRange } from '../../shared/level-range.js';
 import { landCapRoomM2, landCapShownRoomM2 } from '../../shared/level-cap.js';
@@ -584,21 +585,8 @@ function wireDraggingBehavior(transformControls) {
 // captured level/upright (a real RealityScan brick scan came out tilted),
 // so a builder needs to be able to correct that on any axis, not just
 // spin the product in place.
-export const rotateControls = new TransformControls(camera, renderer.domElement);
-rotateControls.setMode('rotate');
-// #4118: all three rings are on the selected item again (red and green tilt, blue turns). #3689 (slice b) had
-// hidden the red and green ones and left their angles to the card's typed fields; the owner read that as
-// something lost: "We seem to have lost the red and green rotation handles." A handle on the thing itself
-// is the way, and the typed fields stay for exact values.
-// The free-turn ball (XYZE) is not offered: its pick area is a sphere around the item, which would take a
-// press that means "drag the item" (#3689) and is not one of the three rings the owner asked for.
-rotateControls.showXYZE = false;
-// ...and neither is the outer view ring (E, a screen-roll ring a good deal wider than the three): it comes
-// back whenever all three axes are shown, and a tap on empty ground that lands near its circle would grab it
-// instead of deselecting. Taking its handle and its picker out of the gizmo leaves exactly the three rings.
-for (const group of [rotateControls._gizmo.gizmo.rotate, rotateControls._gizmo.picker.rotate]) {
-  for (const handle of [...group.children]) if (handle.name === 'E') group.remove(handle);
-}
+// #5277: built by src/build/rotationRings.js, the one definition of the three rings (a seller's product in Sell wears the same).
+export const rotateControls = createRotationRings(camera, renderer.domElement);
 scene.add(rotateControls.getHelper());
 wireDraggingBehavior(rotateControls);
 
