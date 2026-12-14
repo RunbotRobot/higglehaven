@@ -4,6 +4,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
+import { createBasketOrder, attachBasketPaymentIntent, findPendingBasketOrderForLines } from './lib/basket-orders.js';
 import { salesTaxCents } from './lib/sales-tax-amount.js';
 
 let adminSession;
@@ -194,5 +195,28 @@ describe('the cart receipt message (#5116)', () => {
     expect(basketReceiptMessage(sections, 1106, null, 106).text).toContain('Washington sales tax: $1.06.');
     for (const tax of [0, undefined, null, -1]) expect(basketReceiptMessage(sections, 1000, null, tax).text).not.toContain('sales tax');
     expect(basketReceiptMessage(sections, 1000).text).toBe(basketReceiptMessage(sections, 1000, null, 0).text);
+  });
+});
+
+describe('handing a retry the payment it already started (#5117, second read of the whole)', () => {
+  const line = (extra = {}) => ({
+    instanceId: 'i-reuse', templateId: 't-reuse', quantity: 1, unitPriceCents: 2000, totalCents: 2000, commissionCents: 40, builderShareCents: 20, platformShareCents: 20,
+    taxCents: 211, taxRateBps: 1055, taxLocationCode: 1726, ...extra,
+  });
+  it('is the same order only when each line has the same tax cents, rate and location code', async () => {
+    const userId = 'user-reuse-tax';
+    const { basketOrderId } = await createBasketOrder(env, { userId, lines: [line()] });
+    await attachBasketPaymentIntent(env, basketOrderId, 'pi_reuse_tax');
+    expect((await findPendingBasketOrderForLines(env, { userId, lines: [line()] }))?.basketOrderId).toBe(basketOrderId);
+    expect(await findPendingBasketOrderForLines(env, { userId, lines: [line({ taxCents: 212 })] })).toBeNull(); // other cents
+    expect(await findPendingBasketOrderForLines(env, { userId, lines: [line({ taxRateBps: 1000, taxCents: 211 })] })).toBeNull(); // same cents, other rate
+    expect(await findPendingBasketOrderForLines(env, { userId, lines: [line({ taxLocationCode: 1700 })] })).toBeNull(); // same cents and rate, other location code
+  });
+  it('still hands back an untaxed cart as before', async () => {
+    const userId = 'user-reuse-untaxed';
+    const untaxed = { taxCents: 0, taxRateBps: null, taxLocationCode: null };
+    const { basketOrderId } = await createBasketOrder(env, { userId, lines: [line(untaxed)] });
+    await attachBasketPaymentIntent(env, basketOrderId, 'pi_reuse_untaxed');
+    expect((await findPendingBasketOrderForLines(env, { userId, lines: [line({ ...untaxed, taxRateBps: undefined, taxLocationCode: undefined })] }))?.basketOrderId).toBe(basketOrderId);
   });
 });
