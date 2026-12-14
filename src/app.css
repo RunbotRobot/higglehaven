@@ -1617,6 +1617,8 @@
           gap: 0;
         }
         body[data-bud="on"] #bud-head-row #compass-panel { order: -1; margin-left: 114px; } /* 330px from the screen's left: clear of the Shop petal, inside a 390px screen */
+        /* #5366: the head row hangs from the panel, which slides back at doubled text (the translate on #account-menu-panel); the compass undoes that slide, so it stays at 330px beside the Shop petal and is not left half behind it. */
+        body[data-bud="on"] #bud-head-row #compass-panel { translate: max(0px, calc(var(--bloom-lift-x, 0px) + var(--panel-w, 0px) + 20px - 100vw)) 0; }
         body[data-bud="on"] #bud-head-row #account-menu-landlet-info { margin-top: 124px; } /* #5300: below the Sell petal of the six, which reaches down to about 270px */
       }
       body[data-bud="on"] #compass-panel {
