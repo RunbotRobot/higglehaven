@@ -43,6 +43,7 @@ import { promptReportReason } from '../ui/reportReasonModal.js';
 import { loadShippingDestination, doesNotShipToMe, onShippingDestinationChange } from './shippingDestination.js';
 import { loadOwnedProducts, isOwnedProduct } from './ownedProducts.js';
 import { loadUnratedOrders, hasUnratedOrder } from './unratedOrders.js';
+import { clearCardPhotos, showCardPhotos } from './productPhotos.js'; // #5286
 
 const cardEl = document.getElementById('product-card');
 const nameEl = document.getElementById('product-card-name');
@@ -161,6 +162,7 @@ function fillCard(review) {
   stateEl.textContent = '';
   for (const btn of [buyBtn, basketBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
   moreEl.hidden = true;
+  clearCardPhotos();
   moreBtn.setAttribute('aria-expanded', 'false');
   card.markDirty();
 }
@@ -329,6 +331,15 @@ moreBtn.addEventListener('click', () => {
   moreEl.hidden = !opening;
   moreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
   card.markDirty();
+  // #5286: the seller's own photos, if this product has any; fetched once per product, and the card re-measures when they arrive.
+  if (opening && openReview) {
+    const review = openReview;
+    const template = review.mesh.userData.template;
+    if (!isSceneryProduct(template)) {
+      showCardPhotos(template?.templateId, productInfoParts(template).name, () => review === openReview && !moreEl.hidden)
+        .then((shown) => { if (shown) card.markDirty(); });
+    }
+  }
 });
 // #4612: "Add to basket" says in the card's own line what happened, and a refusal stays until the card changes.
 basketBtn.addEventListener('click', async () => {

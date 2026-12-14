@@ -930,12 +930,22 @@
       </div>
       <button id="product-card-basket-btn" type="button">Add to cart</button>
       <div id="product-card-more" hidden>
+        <!-- #5286: the seller's own photos of this product, shown only when it has some. -->
+        <div id="product-card-photos" hidden>
+          <div id="product-card-photos-label">Photos from the seller</div>
+          <div id="product-card-photos-list"></div>
+        </div>
         <button id="product-card-review-btn" type="button">Rate this product</button>
         <button id="product-card-return-policy-btn" type="button">Return policy</button>
         <button id="product-card-report-btn" type="button">Report this product</button>
         <button id="product-card-report-review-btn" type="button">Report a review</button>
       </div>
       <button id="product-card-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
+    </div>
+    <!-- #5286: one of the seller's photos, large, over the world. Close is in the upper right; Escape and a tap outside close it too. -->
+    <div id="product-photo-viewer" role="dialog" aria-modal="true" aria-label="Photo from the seller" hidden>
+      <img id="product-photo-viewer-img" alt="">
+      <button id="product-photo-viewer-close" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
     </div>
     <!-- #3689 (leaf 2/6 of #3654, Build in the bud): the card of the selected
          item (or of the selection). It blooms BESIDE what is selected in Build
