@@ -479,6 +479,12 @@ function announceWorldGesture(kind) {
   window.dispatchEvent(new CustomEvent(WORLD_GESTURE_EVENT, { detail: { kind } }));
 }
 let worldGestures = null;
+// #5277: a press on a handle that stands in the world (the Sell showroom's rotation rings) is the handle's, not a walk or a look: the
+// owner of such a handle says so here, and the press never reaches the gestures below.
+let worldPointerVeto = null;
+export function setWorldPointerVeto(fn) {
+  worldPointerVeto = typeof fn === 'function' ? fn : null;
+}
 // #4105: flight is level and a thumb sliding along the right edge changes height (src/shop/flightHeight.js).
 let heightControl = null;
 function bindWorldGestures(canvas) {
@@ -523,6 +529,7 @@ function bindWorldGestures(canvas) {
   const mouseLooking = (event) => event.pointerType === 'mouse' && !automated();
   canvas.addEventListener('pointerdown', (event) => {
     if (!shopActive) return;
+    if (worldPointerVeto?.(event)) return; // #5277: the press is a handle's
     if (mouseLooking(event)) {
       if (event.button !== 0) return;
       try { canvas.setPointerCapture(event.pointerId); } catch { /* a pointer that is already gone */ }

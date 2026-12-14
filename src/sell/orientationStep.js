@@ -21,3 +21,14 @@ export function nextOrientation(metadata) {
 export function metadataWithNextOrientation(metadata) {
   return { ...(metadata || {}), orientation: nextOrientation(metadata) };
 }
+
+// #5277: three angles from the rings, each kept inside one full turn (what the server accepts, worker/lib/catalog.js), a float that is
+// only noise from the rotation maths landed on exactly 0.
+export function saveableOrientation({ rotationX, rotationY, rotationZ } = {}) {
+  const clean = (value) => {
+    if (!Number.isFinite(value)) return 0;
+    const clamped = Math.max(-FULL, Math.min(FULL, value));
+    return Math.abs(clamped) < 1e-9 ? 0 : clamped;
+  };
+  return { rotationX: clean(rotationX), rotationY: clean(rotationY), rotationZ: clean(rotationZ) };
+}

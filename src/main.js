@@ -201,7 +201,7 @@ import {
   findRootSellerShowcaseMesh,
 } from './sell/showcase.js';
 import { enterSellWorldView } from './sell/worldView.js';
-import { openSellerProductCard, closeSellerProductCard, updateSellerProductCard } from './sell/productCard.js'; // #3702
+import { openSellerProductCard, closeSellerProductCard, updateSellerProductCard, consumeSellerRingClick } from './sell/productCard.js'; // #3702
 // #2564: the mandatory first-claim flow (runClaimFlow, its own flyover-map
 // scene, and the plot pick/confirm handlers) now lives in src/claim/flow.js
 // — see that module's own comment for its dependency notes, including why
@@ -932,6 +932,7 @@ renderer.domElement.addEventListener('click', (event) => {
   // off before any of that rather than needing each of those checks below
   // to separately account for it. A hit blooms that product's card (#3702); a miss puts the card away.
   if (currentMode === 'sell') {
+    if (consumeSellerRingClick()) return; // #5277: that was a press on a rotation ring, not on the ground
     const hits = raycaster.intersectObjects(sellerShowcaseMeshes, true);
     const hitRoot = hits.length > 0 ? findRootSellerShowcaseMesh(hits[0].object) : null;
     // #3702: a tap on a product blooms its card beside it (Rename, Price, Delete, More); a tap on
