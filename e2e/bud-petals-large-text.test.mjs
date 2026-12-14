@@ -24,10 +24,20 @@ const boxes = await page.evaluate(() => [...document.querySelectorAll('#bud-mode
     petalBox: { l: petal.left, r: petal.right },
   };
 }));
+// #5366: at doubled text nothing of the flower runs off the screen: every petal's word and the right-hand (Build) petal itself stay inside the viewport.
+const inside = await page.evaluate(() => [...document.querySelectorAll('#bud-modes .mode-nav-btn, #bud-modes .ring-petal-btn')].filter((b) => getComputedStyle(b).display !== 'none').map((btn) => {
+  const label = btn.querySelector('.mode-nav-label, .ring-petal-label, span:last-child')?.getBoundingClientRect() || btn.getBoundingClientRect();
+  const box = btn.getBoundingClientRect();
+  const wordIn = label.left >= 0 && label.right <= window.innerWidth;
+  const boxIn = btn.dataset.mode !== 'build' || (box.left >= 0 && box.right <= window.innerWidth);
+  return { id: btn.dataset.mode || btn.dataset.petal, wordIn, boxIn, l: Math.round(label.left), r: Math.round(label.right), bl: Math.round(box.left), br: Math.round(box.right) };
+}));
+const allInside = inside.length >= 5 && inside.every((x) => x.wordIn && x.boxIn);
+console.log('on screen at 200% (should all be true):', allInside, JSON.stringify(inside));
 const overlap = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
 let anyOverlap = false;
 for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) if (overlap(boxes[i].label, boxes[j].label)) anyOverlap = true;
 const grown = boxes.every((b) => b.petalW > 84);
 const fit = boxes.every((b) => b.labelW <= b.petalW);
 console.log({ boxes: boxes.map((b) => ({ mode: b.mode, petalW: Math.round(b.petalW), labelW: Math.round(b.labelW) })), anyOverlap, grown, fit });
-await finish(session.browser, { pass: boxes.length === 3 && grown && fit && !anyOverlap, label: '#4877: the Shop/Build/Sell petals grow with the text; each word fits and none overlap', errors: [] });
+await finish(session.browser, { pass: boxes.length === 3 && grown && fit && !anyOverlap && allInside, label: '#4877: the Shop/Build/Sell petals grow with the text; each word fits and none overlap', errors: [] });
