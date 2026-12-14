@@ -19,3 +19,15 @@ describe('nextOrientation (#5027)', () => {
     expect(nextOrientation({ orientation: { rotationX: 'x', rotationY: null } })).toEqual({ rotationX: Math.PI / 2, rotationY: 0, rotationZ: 0 });
   });
 });
+
+import { saveableOrientation } from './orientationStep.js';
+describe('saveableOrientation (#5277)', () => {
+  it('keeps each angle inside one full turn and lands float noise on exactly 0', () => {
+    expect(saveableOrientation({ rotationX: 1e-12, rotationY: -1e-12, rotationZ: 0.5 })).toEqual({ rotationX: 0, rotationY: 0, rotationZ: 0.5 });
+    expect(saveableOrientation({ rotationX: 100, rotationY: -100, rotationZ: 3 })).toEqual({ rotationX: Math.PI * 2, rotationY: -Math.PI * 2, rotationZ: 3 });
+  });
+  it('turns anything that is not a number into 0 and accepts nothing', () => {
+    expect(saveableOrientation({ rotationX: NaN, rotationY: undefined, rotationZ: 'a' })).toEqual({ rotationX: 0, rotationY: 0, rotationZ: 0 });
+    expect(saveableOrientation()).toEqual({ rotationX: 0, rotationY: 0, rotationZ: 0 });
+  });
+});

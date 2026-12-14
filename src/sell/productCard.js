@@ -7,9 +7,12 @@
 // products use (src/sell/mode.js), so there is one copy of the wording and of the save guard.
 import * as THREE from 'three';
 import { createWorldCard } from '../ui/worldCard.js';
+import { createRotationRings } from '../build/rotationRings.js'; // #5277
+import { camera, renderer, scene } from '../world/scene.js';
+import { setWorldPointerVeto } from '../shop/flightMovement.js';
 import { sellerShowcaseMeshes, sellerShowcasePageIndex, loadSellerShowcasePage } from './showcase.js';
 import {
-  renameSellerProduct, turnSellerProduct, saveSellerPrice, saveSellerStock, deleteSellerProduct, openSellerSheetOnProduct,
+  renameSellerProduct, turnSellerProduct, saveSellerOrientation, saveSellerPrice, saveSellerStock, deleteSellerProduct, openSellerSheetOnProduct,
 } from './mode.js';
 import { formatDollarsForPriceInput, formatPriceCents } from '../main.js';
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from './payoutsToCharge.js';
@@ -44,6 +47,59 @@ const scratchSize = new THREE.Vector3();
 let openMesh = null;
 
 const template = () => openMesh?.userData?.template ?? null;
+
+// #5277: the same three rotation rings Build shows (src/build/rotationRings.js), standing on the product whose card is open. A drag turns the
+// product; letting go saves how it now stands (metadata.orientation, what a builder placing it gets) and draws the page again from that.
+// Build's own rings are a separate instance (they push undo snapshots and persist a lándlet layout, none of which applies here), so this one
+// has its own handler. It is attached only while a card is open, and a ring that is not attached has no pick area at all.
+const rings = createRotationRings(camera, renderer.domElement);
+scene.add(rings.getHelper());
+const ringRay = new THREE.Raycaster();
+const ringPointer = new THREE.Vector2();
+let ringPressAt = 0;
+// True when the press is on one of the three rings: the press is the ring's (no walk, no look), and the click that follows it is not
+// a tap on the ground (which would put the card away).
+function pressIsOnARing(event) {
+  if (openMesh === null || rings.object === undefined) return false;
+  const rect = renderer.domElement.getBoundingClientRect();
+  ringPointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+  ringRay.setFromCamera(ringPointer, camera);
+  const hit = ringRay.intersectObject(rings._gizmo.picker.rotate, true).length > 0;
+  if (hit) ringPressAt = performance.now();
+  return hit;
+}
+setWorldPointerVeto(pressIsOnARing);
+// src/main.js asks, for the click that follows a press on a ring (or the end of a ring drag), whether it is one.
+export function consumeSellerRingClick() {
+  const was = performance.now() - ringPressAt < 800;
+  ringPressAt = 0;
+  return was;
+}
+
+async function saveRingTurn() {
+  const mesh = openMesh;
+  const t = template();
+  if (!mesh || !t) return;
+  ringPressAt = performance.now();
+  setStatus('');
+  setBusy(true);
+  const out = await saveSellerOrientation(t, { rotationX: mesh.rotation.x, rotationY: mesh.rotation.y, rotationZ: mesh.rotation.z });
+  setBusy(false);
+  if (out.error || out.busy) {
+    setStatus(out.busy ? 'Another change to this product is still saving. Try again in a moment.' : out.error, true);
+    // The product goes back to how it stood: what is shown is what is saved.
+    await loadSellerShowcasePage(sellerShowcasePageIndex);
+    return;
+  }
+  await loadSellerShowcasePage(sellerShowcasePageIndex);
+}
+rings.addEventListener('dragging-changed', (event) => {
+  if (event.value) {
+    ringPressAt = performance.now();
+    return;
+  }
+  saveRingTurn();
+});
 
 function setStatus(text, isError = false) {
   statusEl.textContent = text;
@@ -94,6 +150,7 @@ export function isSellerProductCardOpen() {
 export function closeSellerProductCard() {
   if (openMesh === null && cardEl.hidden) return;
   openMesh = null;
+  rings.detach();
   setPriceEditorOpen(false);
   setStockEditorOpen(false);
   setStatus('');
@@ -106,6 +163,7 @@ export function openSellerProductCard(mesh) {
   const reopened = mesh === openMesh;
   openMesh = mesh;
   if (reopened) return;
+  rings.attach(mesh);
   fillCard();
   setPriceEditorOpen(false);
   setStockEditorOpen(false);
@@ -236,3 +294,14 @@ turnBtn.addEventListener('click', async () => {
   if (out.error) { setStatus(out.error, true); return; }
   if (out.saved) await loadSellerShowcasePage(sellerShowcasePageIndex);
 });
+
+// e2e-only: the rings are on the open product, and a stand-in for a finished ring drag (the mesh is turned, then the drag ends the way
+// TransformControls ends one), so a test can read what was saved without aiming a finger at a ring.
+window.__testSellerRingsAttached = () => rings.object !== undefined && rings.object === openMesh;
+window.__testSellerRingTurn = (x, y, z) => {
+  if (!openMesh) return false;
+  openMesh.rotation.set(x, y, z);
+  rings.dispatchEvent({ type: 'dragging-changed', value: true });
+  rings.dispatchEvent({ type: 'dragging-changed', value: false });
+  return true;
+};

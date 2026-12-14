@@ -33,7 +33,7 @@
 // catalog-thumbnail pipeline) -- stay in main.js, imported back.
 // updateSelectionUI moved to src/build/scene.js (#2559, landed after this
 // leaf's own work started) -- imported from there directly.
-import { metadataWithNextOrientation } from './orientationStep.js';
+import { nextOrientation, saveableOrientation } from './orientationStep.js';
 import { digitalNoticeText } from '../shop/digitalNotice.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -508,11 +508,17 @@ export async function renameSellerProduct(template, inlineHost) {
 // #5027 (slice 2): one quarter turn of how the product stands, saved with the same busy guard as the other saves.
 // The caller redraws the showroom (it reads the template). Returns { saved: true }, { busy: true } or { error }.
 export async function turnSellerProduct(template) {
+  return saveSellerOrientation(template, nextOrientation(template.metadata));
+}
+
+// #5277: how the product stands, three angles in radians (a quarter turn above, or the angles a seller dragged the rings to in the showroom).
+// The same save, busy guard and thumbnail invalidation either way. Returns { saved: true }, { busy: true } or { error }.
+export async function saveSellerOrientation(template, orientation) {
   if (metadataSaveBusyByTemplateId.get(template.templateId) === true) return { busy: true };
   metadataSaveBusyByTemplateId.set(template.templateId, true);
   syncMetadataSaveButtonsDisabled(template.templateId);
   try {
-    const updated = await updateCatalogTemplate(template.templateId, { metadata: metadataWithNextOrientation(template.metadata) });
+    const updated = await updateCatalogTemplate(template.templateId, { metadata: { ...(template.metadata || {}), orientation: saveableOrientation(orientation) } });
     Object.assign(template, updated);
     // #5027 (slice 3): the catalog picture stands as the product now stands, so the cached render and its embedding are
     // stale (the same invalidation as a resize, #544/#327); drawn again, stored again, and the tile redrawn once it is.
