@@ -1227,6 +1227,11 @@ export async function reorderProductPhotos(templateId, order) {
   });
 }
 
+// #5265: how many lándlets hold a copy of this product (and how many of them are the seller's own), for the delete confirmation.
+export async function fetchCatalogRemovalPreview(templateId) {
+  return requestJson(`/catalog/${encodeURIComponent(templateId)}/removal-preview`);
+}
+
 export async function deleteCatalogTemplate(templateId) {
   await requestJson(`/catalog/${encodeURIComponent(templateId)}`, { method: 'DELETE' });
 }

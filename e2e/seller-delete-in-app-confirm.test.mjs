@@ -77,7 +77,7 @@ const sellerStillOpen = (await page.locator('#seller-modal.visible').count()) ==
 // A refused delete is shown inside the modal, which stays open.
 await page.route('**/api/catalog/*', async (route) => {
   if (route.request().method() === 'DELETE') {
-    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'Template is still in use by a placed instance.' }) });
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'Too many deletes just now. Try again in a minute.' }) });
   } else {
     await route.continue();
   }
@@ -86,7 +86,7 @@ await deleteBtn.click();
 await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
 await page.click('#confirm-modal-confirm-btn');
 await page.waitForFunction(() => document.getElementById('confirm-modal-status').textContent.length > 0, null, { timeout: 10000 });
-const refusalShownInModal = (await page.textContent('#confirm-modal-status')).includes('Still placed somewhere');
+const refusalShownInModal = (await page.textContent('#confirm-modal-status')).includes('Too many deletes just now');
 const modalStayedOpen = (await page.locator('#confirm-modal.visible').count()) === 1;
 await page.unroute('**/api/catalog/*');
 

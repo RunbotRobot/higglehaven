@@ -43,7 +43,8 @@ import { currentUser, builderIdForUser, assertOwner, requireSessionBuilder, requ
 import { bytesToHex } from './crypto.js';
 import { productSizeProblem } from '../../shared/model-limits.js';
 import { shippingZonesProblem, shippingZoneCostsProblem, shippingZoneAdditionalCostsProblem, shippingUsRegionCostsProblem, shippingZonesOf, SHIPPING_ZONES } from '../../shared/shipping-zones.js';
-import { fireNotifications } from './notifications.js';
+import { fireNotification, fireNotifications } from './notifications.js';
+import { removePlacedInstancesOfTemplates } from './account-moderation.js';
 import {
   templateFromRow, sellerExists, requireSessionSeller, assertReferenceExists,
   optionalLabelValue, positiveNumber,
@@ -996,9 +997,49 @@ async function purchasedTemplateIds(db, templateIds) {
   return new Set(results.map((row) => row.template_id));
 }
 
-async function removeCatalogTemplates(db, templateIds) {
+// #5265: the tables whose rows keep naming a product after its placed copies are gone (a saved layout, a published or archived
+// version, a backup chain). A product something here points at is delisted, never deleted, so every one of them keeps naming it.
+const SNAPSHOT_REFERENCE_TABLES = ['saved_layout_instances', 'version_instances', 'placed_instance_backups', 'archived_version_instances'];
+
+async function snapshotReferencedTemplateIds(db, templateIds) {
+  const found = new Set();
+  if (templateIds.length === 0) return found;
+  const placeholders = templateIds.map(() => '?').join(', ');
+  for (const table of SNAPSHOT_REFERENCE_TABLES) {
+    const { results } = await db.prepare(`SELECT DISTINCT template_id FROM ${table} WHERE template_id IN (${placeholders})`).bind(...templateIds).all();
+    for (const row of results) found.add(row.template_id);
+  }
+  return found;
+}
+
+// #5265 (owner, 2026-12-11): "The seller should be able to delete their own product, and we have already built handling for this on
+// the builder side." A seller's delete of a product placed on other builders' lándlets takes every placed copy off (snapshotted
+// as permanent, listed under each builder's Removed products with the name kept) and delists the product; each affected builder
+// is told once. Returns who lost what, so the caller can tell them after the change has committed.
+async function takeDownPlacedCopies(db, templateIds) {
+  if (templateIds.length === 0) return new Map();
+  const { namesByBuilder } = await removePlacedInstancesOfTemplates(db, templateIds);
+  return namesByBuilder;
+}
+
+function sellerRemovalNotice(names) {
+  const unique = [...new Set(names)];
+  const shown = unique.slice(0, 3).map((name) => `"${name}"`).join(', ');
+  const more = unique.length > 3 ? ` and ${unique.length - 3} more` : '';
+  const one = names.length === 1;
+  return `${shown}${more} ${unique.length === 1 ? 'was' : 'were'} removed by ${unique.length === 1 ? 'its' : 'their'} seller, so ${one ? 'it was' : 'they were'} taken off your lándlet. `
+    + `${one ? 'It stays' : 'They stay'} listed under Removed products so you can see what used to be there. Clear ${one ? 'it' : 'them'} whenever you like to free up the spot.`;
+}
+
+async function notifyBuildersOfSellerRemoval(db, namesByBuilder) {
+  for (const [builderId, names] of namesByBuilder) await fireNotification(db, builderId, sellerRemovalNotice(names));
+}
+
+async function removeCatalogTemplates(db, templateIds, { sellerOwnedIds = new Set() } = {}) {
   if (templateIds.length === 0) return { deletedIds: [], delistedIds: [] };
   const owned = await purchasedTemplateIds(db, templateIds);
+  // #5265: for a product with a seller, whatever still points at it after its placed copies are taken off means delisting.
+  for (const id of await snapshotReferencedTemplateIds(db, templateIds.filter((x) => sellerOwnedIds.has(x)))) owned.add(id);
   const delistedIds = templateIds.filter((id) => owned.has(id));
   const deletedIds = templateIds.filter((id) => !owned.has(id));
   // #4147: read before the write (a deleted template's rows must still be found) and dropped after it: the far
@@ -1226,8 +1267,13 @@ export async function handleCatalog(request, db, route, url, models, env) {
     if (hasUnownedTemplate) {
       await checkRateLimit(db, `catalog-delete:${clientIp(request)}`, CATALOG_DELETE_RATE_LIMIT_MAX);
     }
-    await assertCatalogTemplatesDeletable(db, templateIds);
-    const { deletedIds, delistedIds } = await removeCatalogTemplates(db, templateIds);
+    // #5265: a product with a seller is always the seller's to remove (the placed copies come off); only a product nobody owns
+    // still waits for its placements to be cleared.
+    const sellerOwnedIds = new Set(existing.results.filter((row) => row.seller_id && ownerSellerIds.has(row.seller_id)).map((row) => row.template_id));
+    await assertCatalogTemplatesDeletable(db, templateIds.filter((id) => !sellerOwnedIds.has(id)));
+    const namesByBuilder = await takeDownPlacedCopies(db, [...sellerOwnedIds]);
+    const { deletedIds, delistedIds } = await removeCatalogTemplates(db, templateIds, { sellerOwnedIds });
+    await notifyBuildersOfSellerRemoval(db, namesByBuilder);
     // #792: fired after the batch commits, not inside it -- same
     // reasoning as the single-item DELETE handler's own identical call.
     // Only for products that are actually gone: a delisted one still exists.
@@ -2200,6 +2246,22 @@ export async function handleCatalog(request, db, route, url, models, env) {
     return json({ template: templateFromRow(stored) });
   }
 
+  // #5265: what deleting this product would do, for the confirmation to say first: how many lándlets hold a copy, and how many of
+  // those are the seller's own. Seller of the product only.
+  if (request.method === 'GET' && route.length === 3 && route[2] === 'removal-preview') {
+    const existing = await db.prepare('SELECT seller_id, name FROM catalog_templates WHERE template_id = ? AND delisted_at IS NULL').bind(route[1]).first();
+    if (!existing) return json({ error: 'Catalog template not found' }, 404);
+    const sessionSeller = await requireSessionSeller(request, db);
+    assertOwner(existing.seller_id, sessionSeller.seller_id, 'Not your catalog template');
+    const { results } = await db.prepare(`
+      SELECT DISTINCT placed_instances.landlet_id AS landlet_id, landlets.owner_builder_id AS owner_builder_id
+      FROM placed_instances JOIN landlets ON landlets.landlet_id = placed_instances.landlet_id
+      WHERE placed_instances.template_id = ?
+    `).bind(route[1]).all();
+    const mine = await db.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(sessionSeller.user_id).first();
+    return json({ landlets: results.length, yourLandlets: mine ? results.filter((row) => row.owner_builder_id === mine.builder_id).length : 0 });
+  }
+
   if (request.method === 'DELETE' && route.length === 2) {
     const existing = await db.prepare('SELECT seller_id, name FROM catalog_templates WHERE template_id = ? AND delisted_at IS NULL').bind(route[1]).first();
     if (!existing) return json({ error: 'Catalog template not found' }, 404);
@@ -2221,8 +2283,11 @@ export async function handleCatalog(request, db, route, url, models, env) {
       // anonymous flood (#520).
       await checkRateLimit(db, `catalog-delete:${clientIp(request)}`, CATALOG_DELETE_RATE_LIMIT_MAX);
     }
-    await assertCatalogTemplatesDeletable(db, [route[1]]);
-    const { deletedIds, delistedIds } = await removeCatalogTemplates(db, [route[1]]);
+    const sellerOwned = Boolean(existing.seller_id && await sellerExists(db, existing.seller_id));
+    if (!sellerOwned) await assertCatalogTemplatesDeletable(db, [route[1]]);
+    const namesByBuilder = sellerOwned ? await takeDownPlacedCopies(db, [route[1]]) : new Map();
+    const { deletedIds, delistedIds } = await removeCatalogTemplates(db, [route[1]], { sellerOwnedIds: sellerOwned ? new Set([route[1]]) : new Set() });
+    await notifyBuildersOfSellerRemoval(db, namesByBuilder);
     // #792: fired after the delete commits, not inside it -- same "never
     // risk rolling back a real mutation over a best-effort notification"
     // placement as every other post-batch fireNotification(s) call in

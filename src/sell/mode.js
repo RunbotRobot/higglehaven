@@ -41,6 +41,7 @@ import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { registerBudPetals, openLeaf } from '../ui/bud.js';
 import { openPayoutsLeaf } from './payoutsLeaf.js';
 import { buildProductPhotosPanel } from './productPhotos.js';
+import { deleteConfirmationMessage } from './deleteMessage.js';
 import { parseStockInput } from '../../worker/stockLimit.js';
 import { buildSaleRow } from './saleRow.js';
 import { EMPTY_COPY } from '../ui/emptyState.js';
@@ -66,7 +67,7 @@ import { attachLengthField } from '../ui/lengthField.js';
 import { rescaleModelFile } from '../modelOptimizer.js';
 import { stretchFactors } from '../catalog/sizeStretch.js'; // #5278
 import {
-  createCatalogListing, createCatalogTemplate, deleteCatalogTemplate, deleteProductReview,
+  createCatalogListing, createCatalogTemplate, deleteCatalogTemplate, fetchCatalogRemovalPreview, deleteProductReview,
   fetchProductReviews, fetchPurchases, fetchSellerFeedback,
   updateCatalogTemplate, fetchCatalogTemplate, uploadModelFile,
   fetchMySeller, renameSeller, deleteSeller, setSellerAcceptsTab,
@@ -586,9 +587,12 @@ export async function saveSellerStock(template, text) {
 // Deletes after its own in-app confirmation modal (#3249, #3278); the refusal wording (still
 // placed, still in a saved layout) is shown in that modal. Returns true when deleted.
 export async function deleteSellerProduct(template, returnFocusEl) {
+  // #5265: the counts come from the server, read before the question is asked; if they cannot be read the plain question is asked.
+  let preview = null;
+  try { preview = await fetchCatalogRemovalPreview(template.templateId); } catch { /* the plain confirmation */ }
   const deleted = await confirmDestructive({
     title: 'Delete this product?',
-    message: `Delete "${template.name}"? This can't be undone.`,
+    message: deleteConfirmationMessage(template.name, preview),
     confirmLabel: 'Delete',
     returnFocusEl,
     restoreModalEl: sellerModalEl,
@@ -597,18 +601,6 @@ export async function deleteSellerProduct(template, returnFocusEl) {
       try {
         await deleteCatalogTemplate(template.templateId);
       } catch (err) {
-        // #729: a saved-layout or landlet-version-history block (see the
-        // worker's assertCatalogTemplatesDeletable) has nothing placed to
-        // remove -- "remove those instances first" would send the seller
-        // looking for a fix that doesn't exist, so those get their own
-        // wording distinct from the generic "still in use" FK message.
-        if (err.message?.includes('referenced by a saved layout')) {
-          throw new Error("Still saved in someone's layout library — it can't be deleted until that saved layout is removed or no longer references it.");
-        } else if (err.message?.includes("referenced by a landlet's version history")) {
-          throw new Error("Used in a lándlet's past published version — it can't be deleted while that version history exists.");
-        } else if (err.message?.includes('still in use')) {
-          throw new Error('Still placed somewhere — remove those instances first, or Duplicate to edit a copy instead.');
-        }
         throw new Error(err.message || 'Couldn\'t delete.');
       }
     },
