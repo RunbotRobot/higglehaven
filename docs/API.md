@@ -3505,7 +3505,9 @@ A seller's own photos of a product, kept so a shopper can tell a flaw in a gener
 server only; the seller's step, the card and Build's catalog follow.
 
 - `GET` lists `{ photos: [{ photoId, imageUrl, position }] }` in the seller's order. Same visibility as the product itself:
-  a product the viewer cannot see answers `404`.
+  a product the viewer cannot see answers `404`: a delisted product, a suspended seller's product (until the suspension is lifted), a
+  permanently closed seller's product, and a priced product not yet on sale (the same rules as the catalog list). The files are stored under an
+  unguessable hash, so this list is the only way to find them.
 - `POST` `{ imageDataUrl }` adds one (`201`, `{ photo }`). Seller of the product only (`403` otherwise). A JPEG, PNG or WebP
   data URL whose real signature matches its type (`400`), at most 600 KB (`413`), at most 8 per product (`409`, "A product
   can have at most 8 photos. Remove one to add another."). Stored content-addressed at `photos/<sha256>.<ext>` in the models
