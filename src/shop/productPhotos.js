@@ -4,8 +4,6 @@
 // is first opened for a product and kept for the session; a product with none, or a request that fails, shows nothing.
 import { fetchProductPhotos } from '../api.js';
 
-const blockEl = document.getElementById('product-card-photos');
-const listEl = document.getElementById('product-card-photos-list');
 const viewerEl = document.getElementById('product-photo-viewer');
 const viewerImgEl = document.getElementById('product-photo-viewer-img');
 const viewerCloseEl = document.getElementById('product-photo-viewer-close');
@@ -19,31 +17,34 @@ function photosFor(templateId) {
   return cache.get(templateId);
 }
 
-export function clearCardPhotos() {
-  blockEl.hidden = true;
-  listEl.replaceChildren();
-}
-
-// Fills the block for `templateId`; `stillWanted()` says whether the card still shows that product when the answer arrives.
-export async function showCardPhotos(templateId, productName, stillWanted) {
-  if (!templateId) return false;
-  const photos = await photosFor(templateId);
-  if (!stillWanted() || photos.length === 0) return false;
-  listEl.replaceChildren(...photos.map((photo, index) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'product-card-photo';
-    button.setAttribute('aria-label', `Open photo ${index + 1} of ${photos.length} of ${productName}`);
-    const img = document.createElement('img');
-    img.src = photo.imageUrl;
-    img.alt = '';
-    img.loading = 'lazy';
-    button.appendChild(img);
-    button.addEventListener('click', () => openViewer(photo.imageUrl, `Photo ${index + 1} of ${productName}`, button));
-    return button;
-  }));
-  blockEl.hidden = false;
-  return true;
+// One block of photos for one card: Shop's product card and Build's item card each make theirs over their own elements.
+export function createCardPhotos(blockEl, listEl) {
+  function clear() {
+    blockEl.hidden = true;
+    listEl.replaceChildren();
+  }
+  // Fills the block for `templateId`; `stillWanted()` says whether the card still shows that product when the answer arrives.
+  async function show(templateId, productName, stillWanted) {
+    if (!templateId) return false;
+    const photos = await photosFor(templateId);
+    if (!stillWanted() || photos.length === 0) return false;
+    listEl.replaceChildren(...photos.map((photo, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'product-card-photo';
+      button.setAttribute('aria-label', `Open photo ${index + 1} of ${photos.length} of ${productName}`);
+      const img = document.createElement('img');
+      img.src = photo.imageUrl;
+      img.alt = '';
+      img.loading = 'lazy';
+      button.appendChild(img);
+      button.addEventListener('click', () => openViewer(photo.imageUrl, `Photo ${index + 1} of ${productName}`, button));
+      return button;
+    }));
+    blockEl.hidden = false;
+    return true;
+  }
+  return { clear, show };
 }
 
 let returnFocusEl = null;
@@ -69,3 +70,8 @@ viewerEl.addEventListener('click', (event) => { if (event.target === viewerEl) c
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && closeViewer()) event.preventDefault();
 });
+
+// Shop's product card.
+const shopPhotos = createCardPhotos(document.getElementById('product-card-photos'), document.getElementById('product-card-photos-list'));
+export const clearCardPhotos = shopPhotos.clear;
+export const showCardPhotos = shopPhotos.show;

@@ -4634,7 +4634,9 @@ export function updateSelectionUI() {
     sharedBundleNamesRequestedAt = Date.now();
     fetchSharedBundles().then(() => { if (savedBundleNames.has(unnamedBundleId)) updateSelectionUI(); }).catch(() => { sharedBundleNamesRequestedAt = 0; });
   }
-  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} products selected`), { passThrough: multiSelectMode });
+  // #5286: one placed product (not a bundle, not scenery) shows its seller's own photos behind More, as Shop's card does.
+  const photoTemplate = count === 1 ? [...selectedMeshes][0].userData.template : null;
+  showItemCard(count === 1 ? singleSelectionInfo : (wholeBundle ? (savedBundleName || 'Bundle') : `${count} products selected`), { passThrough: multiSelectMode, photoTemplate: photoTemplate?.templateId && photoTemplate.sellerId ? photoTemplate : null });
   modeControlsEl.classList.add('visible');
   const singleMesh = count === 1 ? [...selectedMeshes][0] : null;
   refreshCardNumbers(singleMesh);

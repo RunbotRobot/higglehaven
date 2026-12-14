@@ -5,11 +5,20 @@
 // Snap are buttons of the card (their handlers stay in scene.js, unchanged).
 import * as THREE from 'three';
 import { createWorldCard } from '../ui/worldCard.js';
+import { createCardPhotos } from '../shop/productPhotos.js'; // #5286
 
 const cardEl = document.getElementById('item-card');
 const nameEl = document.getElementById('item-card-name');
 const moreBtn = document.getElementById('item-card-more-btn');
 const moreEl = document.getElementById('item-card-more');
+// #5286: the seller's own photos of the one placed product the card is about, fetched when More is opened.
+const photos = createCardPhotos(document.getElementById('item-card-photos'), document.getElementById('item-card-photos-list'));
+let photoProduct = null; // { templateId, name } for a single placed product, else null
+function showPhotosIfOpen() {
+  const wanted = photoProduct;
+  if (!wanted || moreEl.hidden) return;
+  photos.show(wanted.templateId, wanted.name, () => photoProduct === wanted && !moreEl.hidden).then((shown) => { if (shown) card.markDirty(); });
+}
 const closeBtn = document.getElementById('item-card-close-btn');
 const card = createWorldCard(cardEl);
 const ABOVE_EXTRA_CLEARANCE_PX = 60; // #4410: the up arrow reaches about 165 px above the middle (tip included), the others about 135
@@ -71,6 +80,7 @@ moreBtn.addEventListener('click', () => {
   moreEl.hidden = !expand;
   moreBtn.setAttribute('aria-expanded', String(expand));
   card.markDirty();
+  if (expand) showPhotosIfOpen();
 });
 
 closeBtn.addEventListener('click', () => onClose());
@@ -79,7 +89,13 @@ closeBtn.addEventListener('click', () => onClose());
 // changes; blooms only when the card was not already showing.
 // passThrough: in multi-select the next taps add items to the selection, so the card
 // shrinks to its title and lets every tap through to the world.
-export function showItemCard(title, { passThrough = false } = {}) {
+export function showItemCard(title, { passThrough = false, photoTemplate = null } = {}) {
+  const nextPhotoProduct = photoTemplate ? { templateId: photoTemplate.templateId, name: photoTemplate.name } : null;
+  if ((photoProduct?.templateId ?? null) !== (nextPhotoProduct?.templateId ?? null)) {
+    photoProduct = nextPhotoProduct;
+    photos.clear();
+    showPhotosIfOpen();
+  }
   if (cardEl.classList.contains('pass-through') !== passThrough) {
     cardEl.classList.toggle('pass-through', passThrough);
     card.markDirty();
@@ -103,6 +119,8 @@ export function hideItemCard() {
   open = false;
   unhostBrush();
   nameEl.textContent = '';
+  photoProduct = null;
+  photos.clear();
   moreEl.hidden = true;
   moreBtn.setAttribute('aria-expanded', 'false');
   card.close();
