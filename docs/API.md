@@ -15,6 +15,15 @@ while it is still placed on a builder's lándlet or held by a snapshot, since
 delisting changes no row that anything points at (the placement stays, and the
 builder sees it as a ghost). `DELETE /api/catalog/batch` does the same per id.
 
+#5265: a seller can always delete their own product (a template whose `sellerId` is a live seller). Every placed copy is taken
+off its lándlet the way a closed seller's are (kept as a permanent Removed product with the name, listed in the builder's Removed
+products), each affected builder gets one notice per call naming the products ("... was removed by its seller, so it was taken off
+your lándlet ..."), and the template is deleted when nothing else names it or delisted when an order, an owned avatar or animation,
+a saved layout, a version, a backup or an archived version still does. The `409`s above therefore apply only to a template
+with no live seller (the admin Products tool, #5287, is how those are cleared). `GET /api/catalog/:templateId/removal-preview` (seller of the
+product only) answers `{ landlets, yourLandlets }`: how many lándlets hold a copy and how many of them are the seller's own, for the
+delete confirmation to say before it is asked.
+
 # higglehaven backend API
 
 This document describes the current dev-only Cloudflare Worker + D1 API contract.
