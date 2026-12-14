@@ -59,8 +59,21 @@ export async function handleProductPhotos(request, db, route, models, env, { req
   if (request.method === 'GET' && route.length === 3) {
     const viewer = await currentUser(request, db);
     const onSale = onSaleCondition(env, viewer?.user_id ?? null);
-    const visible = await db.prepare(`SELECT template_id FROM catalog_templates WHERE template_id = ?${onSale ? ` AND ${onSale.sql}` : ''}`)
-      .bind(templateId, ...(onSale ? onSale.bindings : [])).first();
+    // #5286: the same "not actively for sale is not visible" rule the catalog list applies ("Nothing that isn't actively for sale is
+    // visible to shoppers or builders"): a delisted product (#3279), a suspended seller's product (#2305) and a permanently closed
+    // seller's product (#3057) have no photo list either. The files themselves are content-addressed under an unguessable hash, so
+    // this list is the only way to learn where a product's photos are.
+    const visible = await db.prepare(`
+      SELECT template_id FROM catalog_templates
+      WHERE template_id = ? AND delisted_at IS NULL${onSale ? ` AND ${onSale.sql}` : ''}
+        AND NOT EXISTS (
+          SELECT 1 FROM sellers
+          JOIN account_suspensions ON account_suspensions.user_id = sellers.user_id
+            AND account_suspensions.lifted_at IS NULL AND account_suspensions.escalated_at IS NULL
+          WHERE sellers.seller_id = catalog_templates.seller_id
+        )
+        AND NOT EXISTS (SELECT 1 FROM closed_sellers WHERE closed_sellers.seller_id = catalog_templates.seller_id)
+    `).bind(templateId, ...(onSale ? onSale.bindings : [])).first();
     if (!visible) return json({ error: 'Catalog template not found' }, 404);
     const { results } = await db.prepare('SELECT * FROM product_photos WHERE template_id = ? ORDER BY position, created_at').bind(templateId).all();
     return json({ photos: results.map(photoFromRow) });

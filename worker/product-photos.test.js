@@ -104,4 +104,27 @@ describe('product photos (#5286)', () => {
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM product_photos WHERE template_id = 'pp-e'").first();
     expect(left.n).toBe(0);
   });
+
+  it('hides the photo list of a delisted product and of a suspended or closed seller, and brings it back when the suspension lifts (#5286)', async () => {
+    const seller = await signupSeller('pp-hidden');
+    await makeProduct(seller, 'pp-f');
+    await add(seller, 'pp-f', jpeg());
+    expect((await api('/catalog/pp-f/photos')).body.photos).toHaveLength(1);
+
+    const user = await env.DB.prepare('SELECT user_id FROM users WHERE email = ?').bind(seller.email).first();
+    await env.DB.prepare("INSERT INTO account_suspensions (suspension_id, user_id, admin_user_id, reason, grace_period_ends_at) VALUES ('pp-susp', ?, ?, 'test', '2999-01-01T00:00:00.000Z')").bind(user.user_id, user.user_id).run();
+    expect((await api('/catalog/pp-f/photos')).response.status).toBe(404);
+    await env.DB.prepare("UPDATE account_suspensions SET lifted_at = '2026-01-01T00:00:00.000Z' WHERE suspension_id = 'pp-susp'").run();
+    expect((await api('/catalog/pp-f/photos')).body.photos).toHaveLength(1);
+
+    await env.DB.prepare("UPDATE catalog_templates SET delisted_at = '2026-01-01T00:00:00.000Z' WHERE template_id = 'pp-f'").run();
+    expect((await api('/catalog/pp-f/photos')).response.status).toBe(404);
+    await env.DB.prepare("UPDATE catalog_templates SET delisted_at = NULL WHERE template_id = 'pp-f'").run();
+    expect((await api('/catalog/pp-f/photos')).body.photos).toHaveLength(1);
+
+    await env.DB.prepare('INSERT INTO closed_sellers (seller_id, user_id) VALUES (?, ?)').bind(seller.sellerId, user.user_id).run();
+    expect((await api('/catalog/pp-f/photos')).response.status).toBe(404);
+    await env.DB.prepare('DELETE FROM closed_sellers WHERE seller_id = ?').bind(seller.sellerId).run();
+    expect((await api('/catalog/pp-f/photos')).body.photos).toHaveLength(1);
+  });
 });
