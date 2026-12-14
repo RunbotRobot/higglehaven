@@ -22,7 +22,7 @@ export function movedOrder(ids, index, delta) {
   return next;
 }
 
-async function shrinkToJpegDataUrl(file) {
+export async function shrinkToJpegDataUrl(file) {
   const bitmap = await createImageBitmap(file);
   try {
     const { width, height } = fitWithin(bitmap.width, bitmap.height);

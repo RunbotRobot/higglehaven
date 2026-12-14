@@ -8299,3 +8299,4 @@
 #dm-modal-content { box-sizing: border-box; max-height: min(80vh, 100%); }
 #feedback-modal-content { box-sizing: border-box; max-height: min(90vh, 100%); }
 #pending-restoration-modal-content { box-sizing: border-box; max-height: min(80vh, 100%); }
+      .upload-photos-title { font-size: 0.85rem; opacity: 0.8; }
