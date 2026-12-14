@@ -50,6 +50,8 @@ import {
   uploadModelFile, createVideoGenerationJob, fetchVideoGenerationJobStatus,
   createCatalogTemplate, fetchMyBuilder, shownErrorMessage,
 } from '../api.js';
+import { showNotice } from '../ui/noticeModal.js';
+import { mountUploadPhotos } from './uploadPhotos.js';
 import {
   sellerModalEl, closeSellerModal, renderActiveSellerView,
   hasDuplicateProductName, AXIS_ARROW_COLORS,
@@ -87,6 +89,7 @@ const uploadStepFileEl = document.getElementById('upload-step-file');
 const uploadStepDimensionsEl = document.getElementById('upload-step-dimensions');
 const uploadDimensionsPreviewEl = document.getElementById('upload-dimensions-preview');
 const uploadDimensionsUnlockEl = document.getElementById('upload-dimensions-unlock'); // #5278
+const uploadPhotos = mountUploadPhotos(document.getElementById('upload-photos-list'), document.getElementById('upload-photos-add'), document.getElementById('upload-photos-input')); // #5286
 const uploadAnimationsDetectedEl = document.getElementById('upload-animations-detected');
 const uploadNoAnimationsNoteEl = document.getElementById('upload-no-animations-note');
 // #2744: how many animation clips the model in the wizard carries (null until
@@ -603,6 +606,7 @@ function resetUploadModalToFileStep(mode = 'video') {
   uploadAvatarCategoryCheckbox.checked = false;
   uploadAnimationCategoryCheckbox.checked = false;
   uploadDimensionsUnlockEl.checked = false; // #5278
+  uploadPhotos.clear(); // #5286
   syncUploadUnlockAvailability();
   disposeUploadDimensionPreview();
   uploadModalTitleEl.textContent = 'Create or upload a model'; // #4078
@@ -1468,6 +1472,7 @@ async function startVideoGeneration(videoFile, myFlowToken) {
     return;
   }
 
+  uploadPhotos.add(frames); // #5286: the four views start as the product's photos; the seller can remove any on the next step
   setUploadStatus('Starting generation…');
   const fieldNames = ['front', 'left', 'back', 'right'];
   const form = new FormData();
@@ -1661,6 +1666,9 @@ async function handleUploadDimensionsStep() {
     // future page loads and #329's not-yet-built embedding search, so it
     // shouldn't hold up the seller actually seeing their new product.
     persistCatalogThumbnail(template);
+    // #5286: the seller's chosen photos go to the new product; a failure is said once and does not undo the product.
+    const photosFailed = await uploadPhotos.uploadTo(template.templateId);
+    if (photosFailed && myFlowToken === uploadFlowToken) showNotice({ title: 'Some photos were not saved', message: `Your product was added, but ${photosFailed === 1 ? '1 photo' : photosFailed + ' photos'} could not be saved. You can add photos in My products.` });
     activeCatalog.push(template);
     buildCatalogPickerButtons();
     refreshSellerShowcase();

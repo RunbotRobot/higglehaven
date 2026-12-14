@@ -1176,6 +1176,8 @@ lándlets are shown here.
    other two so the proportions stay the same. If the model came out the wrong shape (too tall for
    its base, say), tick "Set each side separately": each side is then typed on its own and the model
    is stretched to fit. Unticking it brings the model's own shape back from the width.
+   Under the sizes, "Photos shoppers will see" holds the four views taken from a video; "Remove" drops one,
+   and "Add photos" adds your own pictures, up to eight in all. They are kept with the product.
 6. Tap "Create product".
 
 **You will see:** the window closes and the product is on your showroom shelf (and in
