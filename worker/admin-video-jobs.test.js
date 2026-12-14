@@ -120,4 +120,20 @@ describe('admin Video-to-3D jobs (#4122)', () => {
     expect((await api(`/admin-video-jobs/${noTask}/check`, { ...adminSession(), method: 'POST' })).response.status).toBe(409);
     expect((await api('/admin-video-jobs/nope/check', { ...adminSession(), method: 'POST' })).response.status).toBe(404);
   });
+
+  // #5269: the dashboard says so when the model provider's own account is out of balance.
+  it('reports the provider being out of balance only when it was logged in the last day', async () => {
+    const insert = (id, createdAt) => env.DB.prepare(`
+      INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json, created_at)
+      VALUES (?, NULL, 'video_generation_provider_out_of_balance', 'video_generation_provider', 'tripo', '{}', ?)
+    `).bind(id, createdAt).run();
+    await env.DB.prepare("DELETE FROM admin_action_log WHERE action_type = 'video_generation_provider_out_of_balance'").run();
+    expect((await api('/admin-video-jobs', adminSession())).body.providerOutOfBalanceAt).toBeNull();
+    await insert('admin-action-5269-old', new Date(Date.now() - 2 * 86400000).toISOString());
+    expect((await api('/admin-video-jobs', adminSession())).body.providerOutOfBalanceAt).toBeNull();
+    const recent = new Date(Date.now() - 3600000).toISOString();
+    await insert('admin-action-5269-new', recent);
+    expect((await api('/admin-video-jobs', adminSession())).body.providerOutOfBalanceAt).toBe(recent);
+    await env.DB.prepare("DELETE FROM admin_action_log WHERE action_type = 'video_generation_provider_out_of_balance'").run();
+  });
 });

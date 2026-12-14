@@ -30,8 +30,16 @@ export async function handleAdminVideoJobs(request, env, db, route) {
       LEFT JOIN users u ON u.user_id = b.user_id
       ORDER BY j.created_at DESC LIMIT ?
     `).bind(ADMIN_VIDEO_JOBS_LIMIT).all();
+    // #5269: the model provider's own account is out of balance. The create route writes one row a day, at most, while that holds
+    // (worker/lib/video-generation.js), so a row from the last day means it is probably still empty. The provider's own words stay in the log row.
+    const balanceRow = await db.prepare(`
+      SELECT created_at FROM admin_action_log
+      WHERE action_type = 'video_generation_provider_out_of_balance' AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
+      ORDER BY created_at DESC LIMIT 1
+    `).first();
     return json({
       limit: ADMIN_VIDEO_JOBS_LIMIT,
+      providerOutOfBalanceAt: balanceRow?.created_at ?? null,
       jobs: results.map((row) => ({
         jobId: row.job_id, status: row.status, createdAt: row.created_at, finishedAt: row.processed_at,
         username: row.username ?? null, message: row.error_message, detail: parseDetail(row.failure_detail),

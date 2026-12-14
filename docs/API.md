@@ -13023,7 +13023,9 @@ The dashboard's Video-to-3D jobs panel. The list returns the latest 50 jobs, new
 only: `reason` is one of `download_refused`, `too_big`, `not_a_glb`, `no_model_url`, `store_error`, plus the HTTP
 status, byte count, content type, the validator's message and the keys the provider's output held) and `canCheck`.
 `detail` is stored in `video_generation_jobs.failure_detail` (migration 0234) and is never part of
-`GET /api/video-generation-jobs/:jobId`.
+`GET /api/video-generation-jobs/:jobId`. The list also carries `providerOutOfBalanceAt` (#5269): the time of the
+latest `video_generation_provider_out_of_balance` admin-log row if it is less than a day old, else `null`; the panel
+shows a line when it is set. The provider's own words stay in that log row and are not returned.
 
 `POST .../check` is for a `failed` job that reached the provider. It reads the provider's task (no charge) and runs
 the same download, size and GLB checks the save step runs, writing no model; it records the finding as the job's
