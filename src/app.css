@@ -7828,6 +7828,17 @@
       #seller-product-card-stock-hint[hidden] {
         display: none;
       }
+      /* #5264: the same two lines under the card's price field as under Edit price in My products. */
+      #seller-product-card .seller-price-help,
+      #seller-product-card .seller-price-live {
+        margin: var(--space-xs) 0 0;
+        color: var(--pill-text-soft);
+        font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+      }
+      #seller-product-card .seller-price-help[hidden],
+      #seller-product-card .seller-price-live[hidden] {
+        display: none;
+      }
       #seller-product-card-status {
         margin-top: var(--space-xs);
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);

@@ -77,6 +77,8 @@ check(info.hintVisibility !== 'visible', `the first-visit hint is not drawn over
 
 // Price, inline.
 await page.click('#seller-product-card-price-btn');
+// #5264: the price field says what the number is, as Edit price in My products does.
+check((await page.locator('#seller-product-card .seller-price-help').textContent()).startsWith("The product's own price."), 'the price field on the card says it is the product\'s own price');
 await page.fill('#seller-product-card-price-input', '7.5');
 await page.click('#seller-product-card-price-save-btn');
 await page.waitForFunction(() => document.getElementById('seller-product-card-price').textContent === '$7.50', null, { timeout: 10000 });

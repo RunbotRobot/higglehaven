@@ -14,7 +14,10 @@ import { sellerShowcaseMeshes, sellerShowcasePageIndex, loadSellerShowcasePage }
 import {
   renameSellerProduct, saveSellerOrientation, saveSellerPrice, saveSellerStock, deleteSellerProduct, openSellerSheetOnProduct,
 } from './mode.js';
-import { formatDollarsForPriceInput, formatPriceCents } from '../main.js';
+import { formatDollarsForPriceInput, formatPriceCents, DIGITAL_GOOD_DISCLAIMER_TEXT } from '../main.js';
+import { digitalNoticeText } from '../shop/digitalNotice.js';
+import { buyerPaysSentenceForTyped } from '../catalog/buyerPays.js';
+import { shippingCostFieldsOn } from '../catalog/shippingCostSwitch.js';
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from './payoutsToCharge.js';
 
 const cardEl = document.getElementById('seller-product-card');
@@ -36,6 +39,33 @@ const priceInput = document.getElementById('seller-product-card-price-input');
 const priceSaveBtn = document.getElementById('seller-product-card-price-save-btn');
 // #5160: charging needs payouts; the sentence and the way to Payouts show under the price editor for a price above 0.
 const payoutsNote = attachPayoutsToChargeNote(priceInput, priceEditEl, () => card.markDirty());
+// #5264: the same two lines Edit price in My products carries, under the card's own price field (parity across sibling surfaces): what the
+// number is (the product's own price; shipping is added from the seller's shipping settings and shoppers see one total, a product that
+// ships nothing keeps only the first sentence) and, for a product that ships with an amount set, what a shopper pays at the price as typed.
+const priceHelpEl = document.createElement('p');
+priceHelpEl.className = 'seller-price-help field-hint';
+priceHelpEl.hidden = true;
+const priceLiveEl = document.createElement('p');
+priceLiveEl.className = 'seller-price-live field-hint';
+priceLiveEl.hidden = true;
+priceLiveEl.setAttribute('aria-live', 'polite');
+priceEditEl.after(priceHelpEl, priceLiveEl);
+function productShipsNothing(t) {
+  return t?.category === 'avatar' || t?.category === 'animation' || !!digitalNoticeText(t || {}, DIGITAL_GOOD_DISCLAIMER_TEXT);
+}
+function refreshPriceLines() {
+  const t = template();
+  const open = !priceEditEl.hidden;
+  priceHelpEl.hidden = !open;
+  priceHelpEl.textContent = productShipsNothing(t)
+    ? "The product's own price."
+    : "The product's own price. Shipping is added from your shipping settings, and shoppers see one total.";
+  const sentence = open && !productShipsNothing(t) && shippingCostFieldsOn() ? buyerPaysSentenceForTyped(t?.metadata, priceInput.value) : '';
+  priceLiveEl.textContent = sentence;
+  priceLiveEl.hidden = sentence === '';
+  card.markDirty();
+}
+priceInput.addEventListener('input', refreshPriceLines);
 const statusEl = document.getElementById('seller-product-card-status');
 const closeBtn = document.getElementById('seller-product-card-close-btn');
 const card = createWorldCard(cardEl);
@@ -127,7 +157,7 @@ function setPriceEditorOpen(open) {
   } else {
     payoutsNote.note.hidden = true;
   }
-  card.markDirty();
+  refreshPriceLines();
 }
 
 function setStockEditorOpen(open) {
