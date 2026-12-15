@@ -405,6 +405,14 @@ for (const testFile of testsToRun) {
   console.log(passed
     ? `PASS: ${testFile} (${elapsedMs}ms)`
     : `FAIL: ${testFile} (${elapsedMs}ms) (full output printed at the end of this run)`);
+  // A passing file's output is not printed (#2134), which also hides anything it measured on the way. A line a test prints
+  // that starts "NOTE: " is shown under its PASS line, so a green run's log can still say it (#5140: on which try Stripe's
+  // test mode made a cart seller's transfer).
+  if (passed) {
+    for (const line of log.split('\n')) {
+      if (line.startsWith('NOTE: ')) console.log(`  ${testFile} ${line}`);
+    }
+  }
   if (!passed) {
     failures.push(testFile);
     failureLogs.push({ testFile, log });

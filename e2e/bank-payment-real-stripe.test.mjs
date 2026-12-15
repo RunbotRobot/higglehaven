@@ -99,23 +99,21 @@ async function waitForStripeStatus(paymentIntentId, wanted, timeoutMs = 240000) 
   return { reached: false, status: last, seconds: Math.round((Date.now() - started) / 1000) };
 }
 
-// A cart's seller is paid by a Transfer made after the charge. Found on this file's first runs: for a bank payment Stripe takes
-// that Transfer out of the platform's AVAILABLE balance (tying it to the charge does not exempt it, as it does for a card
-// whose money is still pending), and the shared test account's available balance was too short for even one cent. Stripe's
-// documented way to put money straight into a test account's available balance is a charge with its 4000000000000077 card,
-// so this adds what is missing, and a margin for that charge's own fee. Test mode only: no real money exists here.
-async function ensureTestBalance(neededCents) {
-  const availableOf = async () => (await stripe('GET', 'balance')).body?.available?.find((b) => b.currency === 'usd')?.amount ?? 0;
-  const before = await availableOf();
-  if (before >= neededCents) return { before, added: 0 };
-  const amount = Math.min(Math.ceil((neededCents - before) / 0.95) + 5000, 50000000);
-  const common = { amount: String(amount), currency: 'usd', 'payment_method_types[0]': 'card', confirm: 'true', description: 'e2e: test-mode available balance for a cart transfer' };
+// A cart's seller is paid by a Transfer made after the charge, and Stripe's test mode sometimes refuses it at first
+// ("insufficient available funds") for a bank payment that has arrived, even with money in the test account's available
+// balance. Why is not known from here; what is known is that the product does not depend on the first try (the webhook is
+// redelivered and the cron retries every paid line without a transfer), so the cart leg below asks again the way they do.
+// Only if that never works does it add to the test account's available balance, by Stripe's documented test card for that.
+// Test mode only: no real money exists here.
+const availableBalance = async () => (await stripe('GET', 'balance')).body?.available || [];
+async function addToTestBalance(amountCents) {
+  const common = { amount: String(amountCents), currency: 'usd', 'payment_method_types[0]': 'card', confirm: 'true', description: 'e2e: test-mode available balance for a cart transfer' };
   let charge = await stripe('POST', 'payment_intents', { ...common, payment_method: 'pm_card_bypassPending' });
   if (charge.status !== 200) {
     console.log(`topping up with pm_card_bypassPending was refused (${charge.status}): ${charge.body?.error?.code || ''} ${charge.body?.error?.message || ''}`);
     charge = await stripe('POST', 'payment_intents', { ...common, 'payment_method_data[type]': 'card', 'payment_method_data[card][token]': 'tok_bypassPending' });
   }
-  return { before, added: amount, charge: charge.body?.status || `${charge.body?.error?.code || ''} ${charge.body?.error?.message || ''}`, after: await availableOf() };
+  return charge.body?.status || `${charge.body?.error?.code || ''} ${charge.body?.error?.message || ''}`;
 }
 
 // The same real sign-up and real card step as e2e/purchase-checkout-real-stripe.test.mjs (see its comments: with real Stripe
@@ -273,22 +271,39 @@ let cartPaid = false;
 if (cart.status === 200 && typeof cart.body.paymentIntentId === 'string') {
   const cartConfirmed = await confirmBankPayment(cart.body.paymentIntentId, 'pm_usBankAccount_success');
   const cartSettled = await waitForStripeStatus(cart.body.paymentIntentId, 'succeeded');
-  const toppedUp = await ensureTestBalance(BANK_TOTAL_CENTS);
-  console.log('test account balance before the cart\'s transfer:', JSON.stringify(toppedUp));
+  const balanceBefore = await availableBalance();
+  // The buyer's own call: whatever happens to the seller's transfer, the buyer is answered with their order.
   const cartArrived = await post(page, '/api/purchases/finalize', { paymentIntentId: cart.body.paymentIntentId });
   const cartAtStripe = (await stripe('GET', `payment_intents/${cart.body.paymentIntentId}`)).body;
-  const transfers = (await stripe('GET', `transfers?transfer_group=${encodeURIComponent(cart.body.basketOrderId)}&limit=10`)).body?.data || [];
+  const transfersNow = async () => (await stripe('GET', `transfers?transfer_group=${encodeURIComponent(cart.body.basketOrderId)}&limit=10`)).body?.data || [];
+  let transfers = await transfersNow();
+  let tries = 1;
+  let toppedUp = null;
+  // Asking again is what the webhook's redelivery and the cron do; each asks the same idempotent finalize.
+  while (transfers.length === 0 && tries < 7) {
+    await new Promise((r) => setTimeout(r, 10000));
+    await post(page, '/api/purchases/finalize', { paymentIntentId: cart.body.paymentIntentId });
+    tries += 1;
+    transfers = await transfersNow();
+  }
+  if (transfers.length === 0) {
+    toppedUp = await addToTestBalance(20000);
+    await new Promise((r) => setTimeout(r, 5000));
+    await post(page, '/api/purchases/finalize', { paymentIntentId: cart.body.paymentIntentId });
+    tries += 1;
+    transfers = await transfersNow();
+  }
+  console.log(`NOTE: the cart seller's transfer was ${transfers.length ? `made on try ${tries}` : `not made in ${tries} tries`}${toppedUp ? ` (after adding to the test balance: ${toppedUp})` : ''}; test account available before the first try: ${JSON.stringify(balanceBefore)}`);
   const cartAfter = (await fetchJson(page, '/api/basket')).body;
   if (transfers.length === 0) {
     // The seller was not paid. So the log can say why: how the charge and the test account's balance stand at Stripe.
     const charge = (await stripe('GET', `charges/${cartAtStripe.latest_charge}?expand[]=balance_transaction`)).body;
-    const balanceNow = (await stripe('GET', 'balance')).body;
     console.log('the cart\'s charge at Stripe:', JSON.stringify({
       status: charge?.status, paid: charge?.paid, transferGroup: charge?.transfer_group === cart.body.basketOrderId, type: charge?.payment_method_details?.type,
       balance: charge?.balance_transaction && { status: charge.balance_transaction.status, net: charge.balance_transaction.net },
-    }), '| test account available:', JSON.stringify(balanceNow?.available));
+    }), '| test account available now:', JSON.stringify(await availableBalance()));
   }
-  console.log('cart confirmed:', JSON.stringify(cartConfirmed), '| settled:', JSON.stringify(cartSettled), '| finalize (should answer one purchase):', cartArrived.status, JSON.stringify({ purchases: cartArrived.body?.purchases?.length, error: cartArrived.body?.error }),
+  console.log('cart confirmed:', JSON.stringify(cartConfirmed), '| settled:', JSON.stringify(cartSettled), '| the buyer\'s finalize (should answer one purchase, whatever the transfer did):', cartArrived.status, JSON.stringify({ purchases: cartArrived.body?.purchases?.length, error: cartArrived.body?.error }),
     '| transfers for the order:', JSON.stringify(transfers.map((t) => ({ amount: t.amount, toTheSeller: t.destination === sellerAccountId, fromTheCharge: t.source_transaction === cartAtStripe.latest_charge }))),
     '| lines left in the cart:', (cartAfter?.lines || cartAfter?.basket?.lines || []).length);
   cartPaid = cartWays.body?.bank?.offered === true && cartWays.body.bank.totalCents === BANK_TOTAL_CENTS
