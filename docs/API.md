@@ -235,9 +235,9 @@ harassment/retry-hammering of one address without needing any per-source
 global counter that a shared IP (or this app's own automated test suite,
 which never sets a real client IP) could trip on unrelated traffic. It
 does **not** stop an attacker spraying signups across many distinct
-addresses from one source on its own — that broader case is already
-substantially covered today by the private-preview access-gate passphrase
-below (these endpoints are unreachable at all without it). **#2941**
+addresses from one source on its own. While the private-preview gate below was in force that case was substantially covered by it
+(these endpoints were unreachable without the passphrase); the gate was taken off the live site on 2026-12-15 (#5401), so today the
+rate limits above and the challenge below are what stand there, and the read of what a script could make us send is on #5401. **#2941**
 (owner decision, 2026-10-31) adds Cloudflare Turnstile as a second,
 independent layer for exactly this case, invisible/backend-only rather
 than a bigger version of this rate limit — see "Bot defense (Turnstile)"
@@ -11769,6 +11769,11 @@ Seed data includes:
 
 ## Private-preview access gate
 
+**Off on the live site since 2026-12-15 (#5401).** The owner took the lock off by removing its Worker secret, so anyone can reach the sign-in
+screen; a signed-out read of the world answers 401 and nothing of the world is used before the card-or-ID step ("Nobody uses any part of
+higglehaven before the card-or-ID step"). The gate below is still in the code and comes back by setting `ACCESS_PASSPHRASE` again; this
+section describes how it works when it is set.
+
 Every request — pages, every `/api/*` route, `/uploads/*` — can optionally be
 gated behind a single shared passphrase, entirely at the top of the Worker's
 `fetch` handler in `worker/index.js`, before any of the routing described
@@ -12164,7 +12169,7 @@ briefing with those exact commands filled in.
 - Frontend code should treat backend persistence as the source of truth once the
   API is available, with any offline/local fallback kept intentionally separate.
 - Real per-user auth is already built and live — see "Authentication" and
-  "Authorization model" above. The optional private-preview gate is a
+  "Authorization model" above. The optional private-preview gate (off on the live site since 2026-12-15) is a
   separate, coarser layer in front of that: it controls who can reach the
   API at all, but every route behind it still enforces its own per-user
   identity, permissions, and ownership checks exactly as documented
