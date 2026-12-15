@@ -1,6 +1,6 @@
 // #4985: the seller's "what a buyer pays" sentence.
 import { describe, expect, it } from 'vitest';
-import { buyerPaysSentence, shippingAmountsCents } from './buyerPays.js';
+import { buyerPaysSentence, buyerPaysSentenceForTyped, shippingAmountsCents } from './buyerPays.js';
 
 describe('buyerPaysSentence', () => {
   it('says nothing for a product with no stored shipping amount', () => {
@@ -26,5 +26,20 @@ describe('buyerPaysSentence', () => {
   });
   it('ignores a zone the product does not ship to', () => {
     expect(buyerPaysSentence({ shippingZones: ['us'], shippingZoneCosts: { us: 500, eu: 1800 } }, 1000)).toBe('Buyers pay $10.00 plus $5.00 shipping.');
+  });
+});
+
+describe('buyerPaysSentenceForTyped (#5264)', () => {
+  const metadata = { shippingZoneCosts: { us: 1400 } };
+  it('says the same sentence as the saved price does, as the seller types', () => {
+    expect(buyerPaysSentenceForTyped(metadata, '$19.99')).toBe(buyerPaysSentence(metadata, 1999));
+    expect(buyerPaysSentenceForTyped(metadata, '20')).toBe(buyerPaysSentence(metadata, 2000));
+    expect(buyerPaysSentenceForTyped(metadata, ' 1,250.50 ')).toBe(buyerPaysSentence(metadata, 125050));
+  });
+  it('says nothing for text that is not an amount yet, or a fraction of a cent', () => {
+    for (const typed of ['', '  ', '$', 'abc', '12.345', '-5', '1.2.3', null, undefined]) expect(buyerPaysSentenceForTyped(metadata, typed)).toBe('');
+  });
+  it('says nothing for a product with no shipping amount', () => {
+    expect(buyerPaysSentenceForTyped({}, '10')).toBe('');
   });
 });
