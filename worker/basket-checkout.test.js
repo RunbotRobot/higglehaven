@@ -320,6 +320,27 @@ describe('paying a basket (#4614)', () => {
     } finally { stripe.restore(); }
   });
 
+  // #5140: found against Stripe's test mode. The buyer's own finalize call used to fail with the provider's sentence when a
+  // seller's Transfer could not be made, although the order was paid and recorded. The buyer gets their order; the failure
+  // stays ours (the line has no transfer yet, which is what the retry on the cron looks for).
+  it('answers the buyer with their order when a seller\'s Transfer fails, and leaves that seller to be paid later', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { buyer, sellers } = await world('stuckbuyer');
+    const stripe = mockStripe({ failTransferTo: 'acct_0_stuckbuyer' });
+    try {
+      const started = await checkout(buyer);
+      stripe.behaviour.intentStatus = 'succeeded'; // what the buyer's finalize call reads back from Stripe
+      const answered = await api('/purchases/finalize', buyer.session({ method: 'POST', body: JSON.stringify({ paymentIntentId: started.body.paymentIntentId }) }));
+      expect(answered.response.status, JSON.stringify(answered.body)).toBeLessThan(300);
+      expect(answered.body.purchases).toHaveLength(2);
+      expect(JSON.stringify(answered.body)).not.toMatch(/stripe|insufficient|acct_/i);
+      const rows = (await env.DB.prepare('SELECT seller_id, stripe_transfer_id FROM purchases WHERE basket_order_id = ?').bind(started.body.basketOrderId).all()).results;
+      expect(rows.find((r) => r.seller_id === sellers[1].sellerId).stripe_transfer_id).toBeTruthy();
+      expect(rows.find((r) => r.seller_id === sellers[0].sellerId).stripe_transfer_id).toBeNull(); // still owed, for the retry
+      expect((await env.DB.prepare('SELECT status FROM basket_orders WHERE basket_order_id = ?').bind(started.body.basketOrderId).first()).status).toBe('paid');
+    } finally { stripe.restore(); }
+  });
+
   it('refuses a payment whose amount is not the order total', async () => {
     env.BASKET_CHECKOUT_ENABLED = 'true';
     const { buyer } = await world('amount');

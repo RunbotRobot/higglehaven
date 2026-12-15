@@ -427,7 +427,8 @@ async function sendBasketReceipt(env, order, purchases) {
   await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code, purchases.reduce((sum, p) => sum + (p.tax_cents || 0), 0)) }); // #5116: the tax, itemised
 }
 
-export async function finalizeBasketPaymentIntent(env, paymentIntent) {
+// `answeringBuyer`: this is the buyer's own finalize call, not the webhook or a sweep (see the end of the function).
+export async function finalizeBasketPaymentIntent(env, paymentIntent, { answeringBuyer = false } = {}) {
   const db = env.DB;
   const found = await getBasketOrder(env, paymentIntent.metadata?.basketOrderId);
   if (!found) {
@@ -467,7 +468,13 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent) {
   }
   // #4703: the order is finished whatever happened to one seller's Transfer, and the failure is then reported so Stripe
   // redelivers the webhook (every step above is idempotent, and only a seller still without a transfer is tried again).
-  if (transferError) throw transferError;
+  // #5140: but not to the buyer. Their money has moved and their order is recorded; a seller's Transfer that could not be made
+  // is ours to make later (the webhook's own call fails and is redelivered, and retryMissingBasketTransfers tries every
+  // paid line still without one on the cron), never theirs to retry, and the reason is the provider's sentence about the
+  // platform's own account ("insufficient available funds in your Stripe account"), which a buyer must never read. Stripe's
+  // test mode showed both: a cart paid by bank is transferred out of the platform's available balance, so it can be refused
+  // while the order is perfectly good. It was already logged above, with the order and the seller.
+  if (transferError && !answeringBuyer) throw transferError;
   // deliveryConfirmUrls: one per physical line recorded by THIS call (a line recorded earlier by the webhook has its link
   // lost, as for a one-product purchase; the buyer confirms from My purchases).
   return json({ basketOrderId: order.basket_order_id, purchases: results.map(purchaseFromRow), deliveryConfirmUrls });
