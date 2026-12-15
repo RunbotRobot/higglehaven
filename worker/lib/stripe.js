@@ -30,6 +30,8 @@ import { fireNotification } from './notifications.js';
 import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
 import { isBankPaymentIntent, recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import { recordDisputeEvent, disputeRowFromEvent } from './purchase-disputes.js';
+import { handleBankReturn } from './bank-returns.js'; // #5141
+import { bankReturnSellerNotice, bankReturnBuyerNotice } from '../../shared/payment-copy.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
 import { cardNotAcceptedMessage, CARD_ALREADY_USED_MESSAGE } from './card-refusal.js';
@@ -234,7 +236,7 @@ export async function handleStripeWebhook(request, env, db) {
     return json({ received: true });
   }
   if (STRIPE_PURCHASE_REVERSAL_EVENT_TYPES.includes(event.type)) {
-    await handlePurchaseReversalWebhookEvent(db, event);
+    await handlePurchaseReversalWebhookEvent(db, event, env);
   }
   return json({ received: true });
 }
@@ -261,7 +263,7 @@ export async function handleStripeWebhook(request, env, db) {
 // amount, not us -- so the fraud triangle #651 closed for ordinary
 // refunds is still open for a real chargeback; tracked separately at
 // #1109, not a blocker for this fix.
-async function handlePurchaseReversalWebhookEvent(db, event) {
+async function handlePurchaseReversalWebhookEvent(db, event, env = null) {
   const paymentIntentId = event.data?.object?.payment_intent;
   if (!paymentIntentId) return;
   const { results: purchases } = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntentId).all();
@@ -274,13 +276,13 @@ async function handlePurchaseReversalWebhookEvent(db, event) {
       console.warn('basket: charge.refunded for a basket payment is recorded per line when this app refunds it', paymentIntentId);
       return;
     }
-    for (const purchase of purchases) await applyPurchaseReversalEvent(db, event, purchase);
+    for (const purchase of purchases) await applyPurchaseReversalEvent(db, event, purchase, env);
     return;
   }
-  await applyPurchaseReversalEvent(db, event, purchases[0]);
+  await applyPurchaseReversalEvent(db, event, purchases[0], env);
 }
 
-async function applyPurchaseReversalEvent(db, event, purchase) {
+async function applyPurchaseReversalEvent(db, event, purchase, env = null) {
 
   // #3060: Stripe does not guarantee webhook delivery order, and a failed
   // delivery is retried for days. funds_withdrawn and funds_reinstated are
@@ -349,6 +351,14 @@ async function applyPurchaseReversalEvent(db, event, purchase) {
   // leaves this NULL (its existing value, if any, from a since-resolved
   // earlier dispute cycle on this same purchase).
   const isDisputeWithdrawal = event.type === 'charge.dispute.funds_withdrawn';
+  // #5141: a bank payment returned by the buyer's bank arrives as this same event (Stripe's test mode, #5393: a dispute lost
+  // at once, the platform debited the payment and a fee, nothing taken from the seller). The seller's share is taken back at
+  // Stripe first, as far as Stripe allows, and recorded, BEFORE the order is marked below: if Stripe cannot be reached this
+  // throws, the webhook is redelivered, and nothing has been marked yet, so the redelivery does the whole thing. An order that
+  // was already refunded when the return came has nothing left to take from the seller; it is recorded all the same.
+  const bankReturn = isDisputeWithdrawal && purchase.payment_method === 'bank' && env
+    ? await handleBankReturn(env, purchase, event.data?.object)
+    : null;
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), refunded_amount_cents = ?, pre_dispute_refunded_amount_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL`,
@@ -357,9 +367,16 @@ async function applyPurchaseReversalEvent(db, event, purchase) {
 
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
   // #4651: a dispute tells the seller what it is and when evidence is due, not just that a sale was "refunded or disputed".
-  const disputeOptions = isDisputeWithdrawal
-    ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null) }
-    : {};
+  // #5141: a bank return is final at once, so the seller is not told an amount is "held back while it is decided" nor that
+  // evidence is due, and the buyer is not told a refund is on its way: each reads what happened (shared/payment-copy.js).
+  const disputeOptions = bankReturn
+    ? {
+      sellerNotice: (name) => bankReturnSellerNotice(name, bankReturn.recovered_cents),
+      buyerMessage: (name) => bankReturnBuyerNotice(name, bankReturn.returned_cents),
+    }
+    : isDisputeWithdrawal
+      ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null) }
+      : {};
   // #5139: a whole refund made in Stripe's dashboard, or a dispute, returns the whole charge to the buyer, so their notice
   // names that (the price, a card payment's card charge and any tax, less what earlier refunds sent) and not the price alone.
   // Left out for a charge that holds only the price, so that notice is worded from the same figures as before.

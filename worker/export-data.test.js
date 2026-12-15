@@ -156,6 +156,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       tax1099Forms: [],
       purchaseTabs: [],
       bankPayments: [],
+      bankReturns: [],
       tabCard: null,
     });
   });
@@ -181,6 +182,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       tax1099Forms: [],
       purchaseTabs: [],
       bankPayments: [],
+      bankReturns: [],
       tabCard: null,
     });
   });

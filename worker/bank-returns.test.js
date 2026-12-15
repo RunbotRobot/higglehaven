@@ -1,0 +1,284 @@
+// #5141 (part of #5126): a bank payment that arrived and is then returned by the buyer's bank (worker/lib/bank-returns.js,
+// migration 0283). The return reaches the app as the dispute event a card chargeback sends; Stripe's test mode (#5393) showed
+// it is lost at once, the platform is debited the payment and a fee, and Stripe takes nothing back from the seller. So the
+// seller's share is taken back here, what could not be is recorded, and both sides read what happened. The dispute objects
+// below have the shape Stripe sent in those runs. Stripe is faked at the fetch boundary. Own file (own D1).
+import { applyD1Migrations, env, SELF } from 'cloudflare:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
+import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
+import { handleBankReturn } from './lib/bank-returns.js';
+import { bankReturnBuyerNotice, bankReturnSellerNotice } from '../shared/payment-copy.js';
+
+let seller;
+let host;
+let landletId;
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  env.STRIPE_WEBHOOK_SECRET = 'test-stripe-webhook-secret';
+  const adminSession = (await signupAdmin('bkr-admin')).session;
+  seller = await signupSeller('bkr-seller');
+  host = await signupAdmin('bkr-host');
+  landletId = 'bkr-landlet';
+  expect((await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }))).response.status).toBe(201);
+  expect((await api(`/landlets/${landletId}/claim`, host.session({ method: 'POST' }))).response.status).toBe(200);
+  await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_bkr', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+    .bind(new Date().toISOString(), seller.sellerId).run();
+});
+afterEach(() => { delete env.PAYMENT_CHOICE_ENABLED; });
+afterAll(() => { env.STRIPE_WEBHOOK_SECRET = undefined; });
+
+// Stripe, faked. One transfer and one application fee stand behind every payment (a destination charge). `behaviour` says how
+// a reversal is answered: made (the default), 'refuse' (Stripe says no: the seller's balance does not cover it) or 'down'.
+// 'busy' is a rate limit: Stripe answered, but asking again will work.
+function mockStripe(behaviour = { reversal: 'made', transferCents: 941 }) {
+  const calls = [];
+  const reversals = [];
+  const originalFetch = globalThis.fetch;
+  env.STRIPE_SECRET_KEY = 'test-stripe-key';
+  const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (input, init) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    if (!url.includes('stripe.com')) return originalFetch(input, init);
+    const path = url.split('/v1/')[1];
+    const method = init?.method || 'GET';
+    const body = new URLSearchParams(String(init?.body || ''));
+    calls.push({ path, method, body, key: new Headers(init?.headers || {}).get('idempotency-key') });
+    if (method === 'GET' && path.startsWith('payment_intents/') && behaviour.intent === 'missing') return answer({ error: { message: 'No such payment_intent' } }, 404);
+    if (method === 'GET' && path.startsWith('payment_intents/')) return answer({ id: path.split('/')[1].split('?')[0], latest_charge: { id: 'py_bkr', transfer: 'tr_bkr', application_fee: 'fee_bkr' } });
+    if (method === 'GET' && /^transfers\/[^/]+\/reversals/.test(path)) return answer({ data: reversals });
+    if (method === 'GET' && path.startsWith('transfers/')) return answer({ id: path.split('/')[1], amount: behaviour.transferCents, amount_reversed: reversals.reduce((sum, r) => sum + r.amount, 0) });
+    if (method === 'POST' && /^transfers\/[^/]+\/reversals$/.test(path)) {
+      if (behaviour.reversal === 'down') return answer({}, 500);
+      if (behaviour.reversal === 'busy') return answer({ error: { message: 'Request rate limit exceeded.' } }, 429);
+      if (behaviour.reversal === 'refuse') return answer({ error: { message: 'Insufficient funds in Stripe account.' } }, 400);
+      const made = { id: `trr_${reversals.length + 1}`, amount: Number(body.get('amount')), metadata: { purchaseId: body.get('metadata[purchaseId]'), bankReturnFor: body.get('metadata[bankReturnFor]') } };
+      reversals.push(made);
+      return answer(made);
+    }
+    if (method === 'POST' && path === 'payment_intents') return answer({ id: `pi_bkr_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_bkr' });
+    return answer({ id: `obj_${calls.length}` });
+  };
+  return {
+    calls, reversals, behaviour,
+    made: (pattern) => calls.filter((c) => c.method === 'POST' && pattern.test(c.path)),
+    restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; },
+  };
+}
+const metadataOf = (sent) => Object.fromEntries([...sent.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
+
+// A $10.00 avatar bought by bank ($9.41, commission 28 cents, so the seller's share is $9.13) whose payment has arrived:
+// the order exists, as it does when a bank payment clears.
+async function arrivedOrder(tag, stripe, paymentMethod = 'bank') {
+  env.PAYMENT_CHOICE_ENABLED = 'true';
+  const templateId = `bkr-template-${tag}`;
+  const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+    templateId, name: `Thing ${tag}`, category: 'avatar', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 1000, sellerId: seller.sellerId,
+  }) }));
+  expect(made.response.status, JSON.stringify(made.body)).toBe(201);
+  const instanceId = `bkr-instance-${tag}`;
+  expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: 1, y: 0 }) }))).response.status).toBe(201);
+  const buyer = await signupBuilder(`bkr-buyer-${tag}`);
+  const started = await api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod }) }));
+  expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+  const sent = stripe.calls.find((c) => c.path === 'payment_intents' && c.method === 'POST' && c.body.get('metadata[instanceId]') === instanceId).body;
+  const paymentIntent = { id: started.body.paymentIntentId, status: 'succeeded', amount: Number(sent.get('amount')), metadata: metadataOf(sent) };
+  await finalizeSucceededPaymentIntent(env, paymentIntent);
+  const purchase = await env.DB.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntent.id).first();
+  expect(purchase.payment_method).toBe(paymentMethod);
+  return { buyer, paymentIntent, purchase };
+}
+
+let eventCount = 0;
+// The event Stripe sends for a returned bank payment, as its test mode sent it (#5393).
+async function postReturn(paymentIntentId, amountCents, created = Math.floor(Date.now() / 1000)) {
+  eventCount += 1;
+  const dispute = { id: `dp_bkr_${paymentIntentId}`, object: 'dispute', payment_intent: paymentIntentId, charge: 'py_bkr', amount: amountCents, status: 'lost', reason: 'debit_not_authorized', balance_transactions: [{ amount: -amountCents, fee: 1500, reporting_category: 'dispute' }] };
+  const rawBody = JSON.stringify({ id: `evt_bkr_${eventCount}`, type: 'charge.dispute.funds_withdrawn', created, data: { object: dispute } });
+  const ts = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`)));
+  const hex = [...sig].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return SELF.fetch('https://higglehaven.test/api/auth/stripe-webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${hex}` }, body: rawBody,
+  });
+}
+const returnRow = (purchaseId) => env.DB.prepare('SELECT * FROM bank_returns WHERE purchase_id = ?').bind(purchaseId).first();
+const purchaseRow = (purchaseId) => env.DB.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+const noticesFor = async (builderId, like) => (await env.DB.prepare('SELECT message FROM notifications WHERE builder_id = ? AND message LIKE ? ORDER BY created_at, notification_id').bind(builderId, like).all()).results.map((r) => r.message);
+const sellerBuilderId = async () => (await env.DB.prepare('SELECT b.builder_id FROM sellers s JOIN builders b ON b.user_id = s.user_id WHERE s.seller_id = ?').bind(seller.sellerId).first()).builder_id;
+
+describe('a bank payment returned after it arrived (#5141)', () => {
+  it('takes the seller\'s share back, cancels the order, records it and tells both sides what happened, on day 59 as on day 1', async () => {
+    const stripe = mockStripe();
+    try {
+      const { buyer, paymentIntent, purchase } = await arrivedOrder('whole', stripe);
+      expect(purchase).toMatchObject({ total_cents: 941, commission_cents: 28 });
+      // The order was placed 59 days ago: a consumer's bank may return a debit for up to 60 days.
+      const longAgo = new Date(Date.now() - 59 * 24 * 60 * 60 * 1000).toISOString();
+      await env.DB.prepare('UPDATE purchases SET created_at = ? WHERE purchase_id = ?').bind(longAgo, purchase.purchase_id).run();
+
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+
+      // At Stripe: the transfer is reversed for the whole price (it was the whole charge) and the commission handed back to
+      // the seller, so the seller is out exactly their share, $9.13.
+      const reversal = stripe.made(/^transfers\/tr_bkr\/reversals$/);
+      expect(reversal).toHaveLength(1);
+      expect(reversal[0].body.get('amount')).toBe('941');
+      expect(reversal[0].key).toBe(`bank-return-reversal:${purchase.purchase_id}`);
+      const feeBack = stripe.made(/^application_fees\/fee_bkr\/refunds$/);
+      expect(feeBack).toHaveLength(1);
+      expect(feeBack[0].body.get('amount')).toBe('28');
+      // No refund is sent to the buyer: the bank already took the money back.
+      expect(stripe.made(/^refunds$/)).toHaveLength(0);
+
+      const account = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first();
+      expect(await returnRow(purchase.purchase_id)).toMatchObject({
+        payment_intent_id: paymentIntent.id, user_id: account.user_id, seller_id: seller.sellerId,
+        returned_cents: 941, seller_share_cents: 913, recovered_cents: 913, recovery_state: 'recovered',
+        dispute_fee_cents: 1500, dispute_reason: 'debit_not_authorized', settled_at: null,
+      });
+      // The order no longer stands, and the avatar it gave is withdrawn (the existing reversal).
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect((await env.DB.prepare('SELECT count(*) AS n FROM owned_avatar_purchases WHERE purchase_id = ?').bind(purchase.purchase_id).first()).n).toBe(0);
+
+      // Each side reads what happened: not a refund on its way, not a dispute waiting on evidence.
+      const toBuyer = await noticesFor(buyer.builderId, 'Your bank returned%');
+      expect(toBuyer).toEqual([bankReturnBuyerNotice('Thing whole', 941)]);
+      expect(toBuyer[0]).toBe('Your bank returned your payment of $9.41 for "Thing whole", so that order is cancelled.');
+      expect(await noticesFor(buyer.builderId, '%was refunded%')).toHaveLength(0);
+      const toSeller = await noticesFor(await sellerBuilderId(), '%Thing whole%');
+      expect(toSeller).toContain(bankReturnSellerNotice('Thing whole', 913));
+      expect(toSeller.join(' ')).toContain('$9.13 was taken back from your Stripe balance');
+      expect(toSeller.join(' ')).not.toMatch(/Evidence is due|while it is decided/);
+    } finally { stripe.restore(); }
+  });
+
+  it('records what could not be taken back when Stripe refuses the reversal, and still cancels the order', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { paymentIntent, purchase } = await arrivedOrder('refused', stripe);
+      stripe.behaviour.reversal = 'refuse';
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+      expect(await returnRow(purchase.purchase_id)).toMatchObject({ seller_share_cents: 913, recovered_cents: 0, recovery_state: 'not_recovered', dispute_fee_cents: 1500 });
+      expect(stripe.made(/^application_fees\//)).toHaveLength(0); // nothing came back, so no commission is handed back
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      const toSeller = await noticesFor(await sellerBuilderId(), '%Thing refused%');
+      expect(toSeller).toContain(bankReturnSellerNotice('Thing refused', 0));
+      expect(toSeller.join(' ')).not.toContain('taken back from your Stripe balance');
+      expect(toSeller.join(' ')).not.toMatch(/Insufficient funds|Stripe account\./); // the provider's words are logged, never sent
+    } finally { stripe.restore(); }
+  });
+
+  it('marks nothing while Stripe cannot be reached, so the redelivered event does the whole thing, once', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { buyer, paymentIntent, purchase } = await arrivedOrder('down', stripe);
+      stripe.behaviour.reversal = 'down';
+      const failed = await postReturn(paymentIntent.id, 941, 1_800_000_000);
+      expect(failed.status).toBeGreaterThanOrEqual(500);
+      expect(await returnRow(purchase.purchase_id)).toBeNull();
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+      expect(await noticesFor(buyer.builderId, 'Your bank returned%')).toHaveLength(0);
+      // Stripe redelivers the same event; this time it can be reached.
+      stripe.behaviour.reversal = 'made';
+      expect((await postReturn(paymentIntent.id, 941, 1_800_000_000)).status).toBe(200);
+      expect(await returnRow(purchase.purchase_id)).toMatchObject({ recovered_cents: 913, recovery_state: 'recovered' });
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      // And once more, as redeliveries do: nothing is reversed or told twice.
+      expect((await postReturn(paymentIntent.id, 941, 1_800_000_000)).status).toBe(200);
+      expect(stripe.reversals).toHaveLength(1);
+      expect(await noticesFor(buyer.builderId, 'Your bank returned%')).toHaveLength(1);
+      expect((await env.DB.prepare('SELECT count(*) AS n FROM bank_returns WHERE payment_intent_id = ?').bind(paymentIntent.id).first()).n).toBe(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('treats a rate limit as "ask again", not as a refusal', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { paymentIntent, purchase } = await arrivedOrder('busy', stripe);
+      stripe.behaviour.reversal = 'busy';
+      expect((await postReturn(paymentIntent.id, 941, 1_800_000_100)).status).toBeGreaterThanOrEqual(400);
+      expect(await returnRow(purchase.purchase_id)).toBeNull(); // not written off as not recovered
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+      stripe.behaviour.reversal = 'made';
+      expect((await postReturn(paymentIntent.id, 941, 1_800_000_100)).status).toBe(200);
+      expect(await returnRow(purchase.purchase_id)).toMatchObject({ recovered_cents: 913, recovery_state: 'recovered' });
+    } finally { stripe.restore(); }
+  });
+
+  it('records the return as not recovered when the payment cannot be found at Stripe, so the order does not stand', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { paymentIntent, purchase } = await arrivedOrder('gone', stripe);
+      stripe.behaviour.intent = 'missing';
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+      expect(await returnRow(purchase.purchase_id)).toMatchObject({ seller_share_cents: 913, recovered_cents: 0, recovery_state: 'not_recovered' });
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+    } finally { stripe.restore(); }
+  });
+
+  it('sees a reversal that landed before the record was written, and does not make it again', async () => {
+    const stripe = mockStripe();
+    try {
+      const { purchase } = await arrivedOrder('landed', stripe);
+      // The reversal reached Stripe on an earlier delivery that died before writing anything here.
+      stripe.reversals.push({ id: 'trr_earlier', amount: 941, metadata: { purchaseId: purchase.purchase_id, bankReturnFor: purchase.purchase_id } });
+      const row = await handleBankReturn(env, purchase, { reason: 'debit_not_authorized', balance_transactions: [{ fee: 1500 }] });
+      expect(row).toMatchObject({ recovered_cents: 913, recovery_state: 'recovered' });
+      expect(stripe.made(/^transfers\/tr_bkr\/reversals$/)).toHaveLength(0);
+    } finally { stripe.restore(); }
+  });
+
+  it('takes back only what an earlier refund left standing', async () => {
+    const stripe = mockStripe();
+    try {
+      const { purchase } = await arrivedOrder('part', stripe);
+      // An earlier partial refund sent the buyer $4.00 of the $9.41 and reversed its own part of the transfer.
+      const partly = { ...purchase, refunded_amount_cents: 400 };
+      stripe.reversals.push({ id: 'trr_refund', amount: 400, metadata: { purchaseId: purchase.purchase_id } });
+      const row = await handleBankReturn(env, partly, { reason: 'debit_not_authorized', balance_transactions: [{ fee: 1500 }] });
+      // The share still standing is 913 x 541 / 941 = 525; the price part behind it is 941 x 525 / 913 = 541.
+      expect(stripe.made(/^transfers\/tr_bkr\/reversals$/)[0].body.get('amount')).toBe('541');
+      expect(stripe.made(/^application_fees\/fee_bkr\/refunds$/)[0].body.get('amount')).toBe('16'); // 28 x 541 / 941
+      expect(row).toMatchObject({ returned_cents: 541, seller_share_cents: 525, recovered_cents: 525, recovery_state: 'recovered' });
+    } finally { stripe.restore(); }
+  });
+
+  it('for a cart line reverses the seller\'s own transfer by their share, with no fee to hand back, and counts Stripe\'s fee once for the payment', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 5000 });
+    try {
+      const first = await arrivedOrder('cart1', stripe);
+      const second = await arrivedOrder('cart2', stripe);
+      // Two lines of one cart paid by one bank payment: each has the transfer that was made for its seller's share.
+      const asLine = (purchase, lineNo) => ({ ...purchase, payment_intent_id: 'pi_bkr_cart', basket_order_id: 'bko_bkr', basket_line_no: lineNo, stripe_transfer_id: 'tr_cart' });
+      const dispute = { reason: 'debit_not_authorized', balance_transactions: [{ fee: 1500 }] };
+      const rowOne = await handleBankReturn(env, asLine(first.purchase, 1), dispute);
+      const rowTwo = await handleBankReturn(env, asLine(second.purchase, 2), dispute);
+      const reversals = stripe.made(/^transfers\/tr_cart\/reversals$/);
+      expect(reversals.map((r) => r.body.get('amount'))).toEqual(['913', '913']);
+      expect(stripe.made(/^application_fees\//)).toHaveLength(0);
+      expect(stripe.calls.some((c) => c.method === 'GET' && c.path.startsWith('payment_intents/pi_bkr_cart'))).toBe(false); // the line knows its transfer
+      expect(rowOne).toMatchObject({ recovered_cents: 913, recovery_state: 'recovered', dispute_fee_cents: 1500 });
+      expect(rowTwo).toMatchObject({ recovered_cents: 913, recovery_state: 'recovered', dispute_fee_cents: 0 });
+      // A line whose seller was never sent anything has nothing to take back.
+      const third = await arrivedOrder('cart3', stripe);
+      const unpaid = await handleBankReturn(env, { ...asLine(third.purchase, 3), stripe_transfer_id: null }, dispute);
+      expect(unpaid).toMatchObject({ seller_share_cents: 0, recovered_cents: 0, recovery_state: 'nothing_to_recover' });
+    } finally { stripe.restore(); }
+  });
+
+  it('leaves a card chargeback exactly as it was: nothing reversed at the seller, no record here, the dispute notice', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 1000 });
+    try {
+      const { buyer, paymentIntent, purchase } = await arrivedOrder('card', stripe, 'card');
+      expect((await postReturn(paymentIntent.id, 1000)).status).toBe(200);
+      expect(stripe.made(/reversals$/)).toHaveLength(0);
+      expect(await returnRow(purchase.purchase_id)).toBeNull();
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect(await noticesFor(buyer.builderId, 'Your bank returned%')).toHaveLength(0);
+      expect((await noticesFor(await sellerBuilderId(), '%Thing card%')).join(' ')).toMatch(/dispute was opened/);
+    } finally { stripe.restore(); }
+  });
+});

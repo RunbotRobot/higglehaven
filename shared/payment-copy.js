@@ -92,3 +92,16 @@ export const BANK_NOT_USABLE = "That bank account can't be used for this payment
 export const BANK_WINDOW_FAILED = "We couldn't open your bank's sign-in. You were not charged. Try again in a moment.";
 export const BANK_CONFIRM_UNKNOWN = "We couldn't confirm your bank payment because the connection dropped. Check My purchases before trying again: if it isn't listed there, nothing was started.";
 export const BANK_PAYMENTS_CANT_LOAD = "Bank payments can't load right now. You were not charged. Try again in a moment.";
+
+// #5141: a bank payment that had arrived and was then returned by the buyer's bank. It is not a refund (nothing "is on its way
+// back": the bank already took it) and not a dispute to be decided (it is final at once), so each side gets words for what it is.
+export function bankReturnBuyerNotice(productName, amountCents) {
+  return `Your bank returned your payment of ${formatCents(amountCents)} for "${productName}", so that order is cancelled.`;
+}
+
+// `recoveredCents`: what was taken back from the seller's Stripe balance for it (0 when nothing could be).
+export function bankReturnSellerNotice(productName, recoveredCents) {
+  return recoveredCents > 0
+    ? `The buyer's bank returned their payment for "${productName}", so that sale is cancelled and ${formatCents(recoveredCents)} was taken back from your Stripe balance.`
+    : `The buyer's bank returned their payment for "${productName}", so that sale is cancelled and no longer counts toward your earnings.`;
+}

@@ -10810,9 +10810,34 @@ since SQLite cannot widen a CHECK in place.
 - With no bank payment of the buyer's (always, while the payment switch has never been on) a purchase or a cart checkout does two
   indexed reads for this, three when it holds an avatar or an animation.
 
-Not built yet, and the switch must not go on before they are: one bank payment made in Stripe's test mode for one product and for a cart (#5140: the sheet's bank window and Stripe's emails cannot be checked without it), the
-settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the
-same change as the switch).
+**A bank payment returned after it arrived (#5141).** A consumer's bank can take a debit back for up to 60 days. Stripe's test mode
+(`e2e/bank-payment-real-stripe.test.mjs`, a leg that runs only when asked for) showed what that is: a dispute that is `lost` at once
+(reason `debit_not_authorized`), the platform debited the payment and a $15 fee, nothing taken back from the seller, and the events
+`charge.dispute.created`, `.closed` and `.funds_withdrawn` within the same second. It reaches the app as `charge.dispute.funds_withdrawn`,
+the event a card chargeback sends, and the same reversal runs (the order is marked refunded in full, the builder's higgles are taken
+back, an avatar or animation is withdrawn). For an order with `payment_method = 'bank'` two things are different
+(`worker/lib/bank-returns.js`, table `bank_returns`, migration 0283):
+
+- **The seller's share is taken back at Stripe first.** One product (a destination charge): the transfer is reversed for the price
+  part still standing and the application fee refunded for the commission's share of it, so the seller is out exactly their share and
+  any sales tax stays where it is. A cart line: its own transfer (`purchases.stripe_transfer_id`) is reversed for the seller's share.
+  Stripe reverses a transfer only while the seller's balance covers it. A refusal is recorded as `not_recovered` (or `partly`): that
+  amount is the platform's exposure, shown to the owner and never acted on by a rule. If Stripe cannot be reached the webhook fails
+  before anything is marked, so its redelivery does the whole step; a reversal that already landed is recognised by its metadata.
+- **Each side reads what happened.** The buyer: "Your bank returned your payment of $X for "…", so that order is cancelled." The
+  seller: that the sale is cancelled and how much was taken back from their Stripe balance, or that it no longer counts toward their
+  earnings. Neither is told of a refund on its way or of evidence being due.
+
+`bank_returns` has one row per returned order: `returned_cents`, `seller_share_cents`, `recovered_cents`, `recovery_state`
+(`recovered`, `partly`, `not_recovered`, `nothing_to_recover`), `dispute_fee_cents` (Stripe's fee, on the first row of a payment
+only), `dispute_reason`, the buyer's `user_id` and `settled_at` (unused until settling is built). The buyer's data export carries
+theirs as `commerce.bankReturns`. A card chargeback is untouched by any of this.
+
+Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: the owner's view of returns
+and what was not recovered, bank payment off for a shopper with an unsettled return and settling it by card, stock held while a
+payment is on its way, early delivery of a digital product inside a cap), and the wording that says 2% (the About page, Help, the
+handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
+still not driven by any test.
 
 
 ### Pay out to the company bank (#5098)
