@@ -23,7 +23,7 @@ beforeAll(async () => {
   landletId = 'pbw-landlet';
   expect((await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }))).response.status).toBe(201);
   expect((await api(`/landlets/${landletId}/claim`, host.session({ method: 'POST' }))).response.status).toBe(200);
-  await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_pbw', stripe_onboarding_status = 'complete', stripe_updated_at = ?, bank_payments_status = 'active' WHERE seller_id = ?")
+  await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_pbw', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
     .bind(new Date().toISOString(), seller.sellerId).run();
 });
 afterEach(() => { delete env.PAYMENT_CHOICE_ENABLED; env.BASKET_CHECKOUT_ENABLED = undefined; });
