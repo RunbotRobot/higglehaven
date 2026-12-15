@@ -7,7 +7,7 @@
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
-import { resolvePurchaseTarget, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled } from './purchase-creation.js';
+import { resolvePurchaseTarget, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, paymentChoiceEnabled } from './purchase-creation.js';
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
 
@@ -208,7 +208,10 @@ export async function handleBasketQuote(request, env) {
   }
   const report = {};
   const quote = await priceBasket(env, user, results, expected, destinationCountry, destinationZip, report);
-  if (!priceForMe) return json(quote);
+  // #5140: with the payment switch on the cart says so, and the leaf then asks pay-ways before paying. Nothing is added while it is
+  // off, so the answer is what it always was and the page never asks a route that would answer 404.
+  const choice = paymentChoiceEnabled(env) ? { choosesHowToPay: true } : {};
+  if (!priceForMe) return json({ ...quote, ...choice });
   const shipped = quote.lines.some((line) => line.status === 'ok' && line.requiresShippingAddress);
-  return json({ ...quote, shippingIncluded: quote.totals.shippingCents > 0, needsDestination: (shipped && !destinationCountry) || report.cannotShipThere === true });
+  return json({ ...quote, ...choice, shippingIncluded: quote.totals.shippingCents > 0, needsDestination: (shipped && !destinationCountry) || report.cannotShipThere === true });
 }

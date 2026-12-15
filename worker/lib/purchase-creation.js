@@ -321,6 +321,9 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
   return json({
     ...(shippingIncluded ? { shippingIncluded } : {}),
     paysWithCard,
+    // #5140: with the payment switch on, a purchase that takes a payment says the sheet should ask pay-ways first. Not sent while
+    // the switch is off, so the answer is what it always was and the page never asks a route that would answer 404.
+    ...(paysWithCard && paymentChoiceEnabled(env) ? { choosesHowToPay: true } : {}),
     // #5135: said before Buy opens the payment sheet. Only for a product with no shipping to add, where the goods price is the whole charge.
     belowCardMinimum: paysWithCard && !requiresShippingAddress(template) && Number.isInteger(template.price_cents) && template.price_cents > 0 && template.price_cents < CARD_MINIMUM_CENTS,
     unitPriceCents: template.price_cents,
@@ -797,8 +800,8 @@ export function bankNotOfferedError() {
 // every payment is charged on higglehaven's own Stripe account (one product is a destination charge with no `on_behalf_of`,
 // a cart is one charge and a transfer to each seller), which makes the platform the merchant of record, and Stripe's ACH
 // capability is needed on the merchant of record's account only (its "Payment methods" note on docs.stripe.com/connect/charges).
-// A seller needs what a card sale already needs: an account that can receive the transfer. `sellers.bank_payments_status`
-// (migration 0275) was built for a per-seller rule that this replaced; nothing reads it.
+// A seller needs what a card sale already needs: an account that can receive the transfer. (The column a per-seller rule once
+// read, `sellers.bank_payments_status`, was dropped by migration 0282.)
 export function assertBankOffered(bankChargeCents) {
   if (!bankPaymentAvailable(bankChargeCents)) throw bankNotOfferedError();
 }

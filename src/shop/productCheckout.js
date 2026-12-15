@@ -35,17 +35,24 @@ import { showNotice } from '../ui/noticeModal.js';
 import { PLAYER_ERROR_COPY } from '../errorCopy.js'; // #5135
 import {
   createProductReview,
-  purchaseInstance, getPurchaseQuote, clearPurchaseIdempotencyKey, finalizePurchase,
+  purchaseInstance, getPurchaseQuote, getPurchasePayWays, clearPurchaseIdempotencyKey, finalizePurchase,
 } from '../api.js';
 import { ensureBuilderIdentity } from '../account/identity.js';
 import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser } from '../account/auth.js';
 import { buyTimeAccountRefusal } from './buyAccountRefusal.js';
 import { loadStripeJs, formatPriceCents } from '../main.js';
 import { checkoutSummaryLines } from './shippingDisplay.js';
-import { withTaxZip } from './taxZip.js'; // #5116: the one ZIP a sale with no address on file asks for
+import { withTaxZip, TAX_ZIP_CODES } from './taxZip.js'; // #5116: the one ZIP a sale with no address on file asks for
 import { askForTaxZip } from './taxZipPrompt.js';
 import { createCheckoutPayState, runPayAttempt, describePayFailure, canLeaveAfterCharge, CHARGED_CLOSED_MESSAGE, PAY_STAGES } from './checkoutPayAttempt.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
+// #5140: paying by bank. The words are in shared/payment-copy.js and the decisions in checkoutBankAttempt.js (both unit-tested).
+import {
+  cardPayLine, bankPayLine, bankSavingLine, bankAgreeLabel, bankMandateText, bankOnItsWayMessage,
+  BANK_NAME_LABEL, BANK_NAME_HELP, BANK_NAME_MISSING, BANK_CHOOSE_LABEL, BANK_OPENING_STATUS, BANK_STARTING_STATUS, PAYMENT_STARTING_STATUS,
+  BANK_ON_ITS_WAY_TITLE, BANK_NEEDS_DEPOSITS_TITLE, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENTS_CANT_LOAD,
+} from '../../shared/payment-copy.js';
+import { afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
 import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
 // #3651: the card's own buttons (Buy, Rate this product), for focus return after a notice.
@@ -59,6 +66,14 @@ const checkoutStatusEl = document.getElementById('checkout-status');
 const checkoutProgressEl = document.getElementById('checkout-progress');
 const checkoutPayBtn = document.getElementById('checkout-pay-btn');
 const checkoutCancelBtn = document.getElementById('checkout-cancel-btn');
+// #5140: the two ways to pay, and the bank step.
+const checkoutPayWaysEl = document.getElementById('checkout-pay-ways');
+const checkoutPayByCardBtn = document.getElementById('checkout-pay-by-card');
+const checkoutPayByBankBtn = document.getElementById('checkout-pay-by-bank');
+const checkoutBankEl = document.getElementById('checkout-bank');
+const checkoutBankNameEl = document.getElementById('checkout-bank-name');
+const checkoutBankChosenEl = document.getElementById('checkout-bank-chosen');
+const checkoutBankMandateEl = document.getElementById('checkout-bank-mandate');
 
 // A lightweight, dependency-free particle burst -- small flat tumbling
 // squares with an outward+upward launch velocity and simple downward
@@ -177,9 +192,44 @@ let rejectCheckoutFlow = null;
 // ignored -- otherwise a charged buyer could dismiss it and be told
 // "Checkout cancelled." for a purchase that was in fact paid for.
 let checkoutChargedAwaitingFinalize = false;
+// #5140: set from the moment a way of paying is chosen until its payment exists (or could not be made). The sheet stays open
+// and cannot be closed for that moment: a payment is being created for it, and closing would leave it to open again by itself.
+let checkoutStartingPayment = false;
+
+// #5247: the sheet's close control is the cross in its upper right. What tapping it does ("Cancel" before anything is paid,
+// "Close" once a paid order only waits to be recorded) is its accessible name; written into the button as text, the word did
+// not fit the round control and read "Cance".
+function nameCloseControl(name) {
+  checkoutCancelBtn.textContent = '×';
+  checkoutCancelBtn.setAttribute('aria-label', name);
+  checkoutCancelBtn.title = name;
+}
+
+// Which part of the sheet is drawn under the price: the two ways to pay, the card field, the bank step, or nothing yet.
+function showSheetPart(part) {
+  checkoutPayWaysEl.hidden = part !== 'ways';
+  checkoutCardElementEl.hidden = part !== 'card';
+  checkoutBankEl.hidden = part !== 'bank';
+  checkoutPayBtn.hidden = part !== 'card' && part !== 'bank';
+  document.getElementById('checkout-modal-actions').hidden = checkoutPayBtn.hidden; // no empty row under the two ways to pay
+}
+
+function showCheckoutSummary(lines) {
+  checkoutSummaryEl.replaceChildren(...lines.map((text) => { const line = document.createElement('div'); line.textContent = text; return line; }));
+}
+
+// Opens the sheet, or takes over one the choice of how to pay left open. `reject` is what closing it (Cancel, Escape) settles.
+function openCheckoutSheet(reject) {
+  rejectCheckoutFlow = reject;
+  checkoutCancelBtn.disabled = false;
+  checkoutCancelBtn.onclick = closeCheckoutModal;
+  if (checkoutModalEl.classList.contains('visible')) return;
+  checkoutModalEl.classList.add('visible');
+  openModalA11y(checkoutModalEl, closeCheckoutModal);
+}
 
 function closeCheckoutModal() {
-  if (checkoutChargedAwaitingFinalize) return;
+  if (checkoutChargedAwaitingFinalize || checkoutStartingPayment) return;
   checkoutModalEl.classList.remove('visible');
   closeModalA11y(checkoutModalEl);
   if (checkoutCardElement) {
@@ -205,34 +255,42 @@ function closeCheckoutModal() {
 // opened this) covers the whole checkout, not just the initial setup.
 // `totalCents` is what Pay charges, shipping included (#4603); `shippingCents` (0 unless the server added shipping, #4812) is the
 // part of it that is shipping, so the sheet can mark the price as including it (src/shop/shippingDisplay.js).
-function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { name, totalCents, shippingCents = 0, taxCents = 0 }) {
+// #5140: `paymentMethod: 'bank'` on the intent (the server says how the payment it made is to be paid) draws the bank step in place
+// of the card field; `bankDiscountCents` is what paying by bank took off, said under the price. A bank payment resolves with
+// `{ bankPayment: { state: 'on_its_way' | 'needs_deposits', amountCents } }`, never a purchase: the order is placed when the money arrives.
+function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents = 0 }, { name, totalCents, shippingCents = 0, taxCents = 0 }) {
   return new Promise((resolve, reject) => {
+    const payingByBank = paymentMethod === 'bank';
+    checkoutStartingPayment = false;
     const summary = checkoutSummaryLines({ name, totalCents, shippingCents, taxCents }, formatPriceCents);
-    checkoutSummaryEl.replaceChildren(...summary.map((text) => { const line = document.createElement('div'); line.textContent = text; return line; }));
+    if (payingByBank && bankDiscountCents > 0) summary.push(bankSavingLine(bankDiscountCents));
+    showCheckoutSummary(summary);
+    showSheetPart(payingByBank ? 'bank' : 'card');
     checkoutStatusEl.textContent = 'Loading payment form…';
     checkoutStatusEl.classList.remove('error');
     checkoutPayBtn.disabled = true;
-    checkoutCancelBtn.disabled = false;
     // #3116: a previous checkout may have left the retry label/lock behind.
     // #3946: Pay names the amount, since this sheet is now the one place the buyer says yes.
-    checkoutPayBtn.dataset.defaultLabel = `Pay ${formatPriceCents(totalCents)}`;
+    checkoutPayBtn.dataset.defaultLabel = payingByBank ? BANK_CHOOSE_LABEL : `Pay ${formatPriceCents(totalCents)}`;
     checkoutPayBtn.textContent = checkoutPayBtn.dataset.defaultLabel;
     checkoutChargedAwaitingFinalize = false;
-    checkoutCancelBtn.textContent = 'Cancel';
+    nameCloseControl('Cancel');
     checkoutProgressEl.hidden = true;
     const payState = createCheckoutPayState();
-    checkoutModalEl.classList.add('visible');
     // #1730: closeCheckoutModal itself now rejects (see its own comment)
     // once rejectCheckoutFlow is armed here, so Escape (wired to it via
     // openModalA11y) and the explicit Cancel button settle this promise
     // identically.
-    rejectCheckoutFlow = reject;
-    openModalA11y(checkoutModalEl, closeCheckoutModal);
-
-    checkoutCancelBtn.onclick = closeCheckoutModal;
+    openCheckoutSheet(reject);
 
     loadStripeJs().then((Stripe) => {
       const stripe = Stripe(publishableKey);
+      if (payingByBank) {
+        // A payment the shopper began on an earlier visit is handed back as it stands, so where it stands is read first; one
+        // that cannot be read starts at the beginning, like a new payment.
+        return Promise.resolve().then(() => stripe.retrievePaymentIntent(clientSecret)).then((read) => read?.paymentIntent, () => null)
+          .then((existing) => armBankSteps(stripe, { clientSecret, paymentIntentId, totalCents, startAt: bankStepToStartAt(existing) }, resolve));
+      }
       const elements = stripe.elements();
       checkoutCardElement = elements.create('card');
       checkoutCardElement.mount(checkoutCardElementEl);
@@ -289,7 +347,7 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { na
             if (canLeaveAfterCharge(payState)) {
               // #4457: after a few failed tries the buyer can leave; the order is recorded when the
               // provider confirms the charge, and the notice says so.
-              checkoutCancelBtn.textContent = 'Close';
+              nameCloseControl('Close');
               checkoutCancelBtn.disabled = false;
               checkoutCancelBtn.onclick = () => {
                 checkoutChargedAwaitingFinalize = false;
@@ -306,13 +364,204 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey }, { na
           }
         }
       };
+      return undefined;
     }).catch((err) => {
       // #4458: the card form could not be built, before any payment was taken (Stripe.js did not load, or the key is missing).
       // A fixed sentence, never the library's own text.
-      checkoutStatusEl.textContent = "Card payments can't load right now. You were not charged. Try again in a moment.";
+      checkoutStatusEl.textContent = payingByBank ? BANK_PAYMENTS_CANT_LOAD : "Card payments can't load right now. You were not charged. Try again in a moment.";
       checkoutStatusEl.classList.add('error');
     });
   });
+}
+
+// #5140: the bank step of the sheet, two taps on the one button. "Choose your bank" opens the payment provider's own window, where
+// the shopper signs in to their bank (or types the account); the bank details go from the browser to the provider and never
+// through our server. Back on the sheet the bank is named, the authorization is shown, and "Agree and pay $X" starts the debit.
+// What each answer from Stripe.js means is decided in checkoutBankAttempt.js.
+function armBankSteps(stripe, { clientSecret, paymentIntentId, totalCents, startAt = { step: 'choose' } }, resolve) {
+  const agreeLabel = bankAgreeLabel(totalCents);
+  const nameLabelEl = document.getElementById('checkout-bank-name-label');
+  const nameHelpEl = document.getElementById('checkout-bank-name-help');
+  let step = 'choose';
+  const say = (message, isError = false) => {
+    checkoutStatusEl.textContent = message;
+    checkoutStatusEl.classList.toggle('error', isError);
+  };
+  const drawChoose = (message = '') => {
+    step = 'choose';
+    nameLabelEl.hidden = false;
+    nameHelpEl.hidden = false;
+    checkoutBankNameEl.readOnly = false;
+    checkoutBankChosenEl.hidden = true;
+    checkoutBankMandateEl.hidden = true;
+    checkoutPayBtn.textContent = BANK_CHOOSE_LABEL;
+    checkoutPayBtn.disabled = false;
+    say(message, Boolean(message));
+  };
+  // `nameKnown`: the shopper typed the name on this visit (it stays, locked). Coming back to a payment whose bank was chosen
+  // on an earlier visit there is no name to show, so the field is not drawn at all.
+  const drawAgree = (chosenLine, nameKnown) => {
+    step = 'agree';
+    nameLabelEl.hidden = !nameKnown;
+    nameHelpEl.hidden = !nameKnown;
+    checkoutBankNameEl.readOnly = true;
+    checkoutBankChosenEl.textContent = chosenLine;
+    checkoutBankChosenEl.hidden = false;
+    checkoutBankMandateEl.textContent = bankMandateText(agreeLabel);
+    checkoutBankMandateEl.hidden = false;
+    checkoutPayBtn.textContent = agreeLabel;
+    checkoutPayBtn.disabled = false;
+    say('');
+  };
+  // Leaves the sheet with how the payment stands. The server is told now so My purchases lists the payment at once, but nothing
+  // depends on that call: the provider tells the server about every bank payment (and a sweep reads the ones it was not told
+  // about), so a failure there is not the buyer's to retry. With deposits still to confirm nothing has started, and there is
+  // nothing to tell.
+  const leaveWith = async (outcome) => {
+    const recorded = outcome === 'needs_deposits' ? null : await finalizePurchase(paymentIntentId).catch(() => null);
+    rejectCheckoutFlow = null;
+    closeCheckoutModal();
+    if (recorded && !recorded.processing && (recorded.purchase || recorded.purchases)) {
+      resolve(recorded); // the money had already arrived and the order is placed: the same answer a card gives
+      return;
+    }
+    resolve({ bankPayment: { state: outcome === 'needs_deposits' ? 'needs_deposits' : 'on_its_way', amountCents: totalCents } });
+  };
+  document.getElementById('checkout-bank-name-text').textContent = BANK_NAME_LABEL;
+  nameHelpEl.textContent = BANK_NAME_HELP;
+  checkoutBankNameEl.value = ''; // a required field starts empty, with its helper line beside it
+
+  checkoutPayBtn.onclick = async () => {
+    if (step === 'choose') {
+      const name = checkoutBankNameEl.value.trim();
+      if (!name) { // checked on the step that holds the field
+        say(BANK_NAME_MISSING, true);
+        checkoutBankNameEl.focus({ preventScroll: true });
+        return;
+      }
+      checkoutPayBtn.disabled = true;
+      say(BANK_OPENING_STATUS);
+      let next;
+      try {
+        next = afterBankCollected(await stripe.collectBankAccountForPayment({
+          clientSecret,
+          params: { payment_method_type: 'us_bank_account', payment_method_data: { billing_details: bankBillingDetails(name, currentAuthUser?.email) } },
+          expand: ['payment_method'],
+        }));
+      } catch {
+        next = { step: 'choose', message: bankCallFailedMessage('choose') };
+      }
+      if (next.step !== 'agree') {
+        drawChoose(next.message);
+        return;
+      }
+      drawAgree(next.chosenLine, true);
+      return;
+    }
+    // Agreeing starts the debit, so from here until Stripe answers the sheet cannot be closed (as #841 for a card).
+    checkoutPayBtn.disabled = true;
+    checkoutCancelBtn.disabled = true;
+    checkoutChargedAwaitingFinalize = true;
+    say(BANK_STARTING_STATUS);
+    let result;
+    try {
+      result = afterBankConfirmed(await stripe.confirmUsBankAccountPayment(clientSecret));
+    } catch {
+      // No answer at all: whether the payment started is not known. The same button asks again, and Stripe's answer to a second
+      // confirmation of a payment that did start says so (afterBankConfirmed reads it as on its way).
+      checkoutChargedAwaitingFinalize = false;
+      checkoutCancelBtn.disabled = false;
+      checkoutPayBtn.disabled = false;
+      say(bankCallFailedMessage('agree'), true);
+      return;
+    }
+    checkoutChargedAwaitingFinalize = false;
+    checkoutCancelBtn.disabled = false;
+    if (result.outcome === 'refused') {
+      drawChoose(result.message);
+      return;
+    }
+    await leaveWith(result.outcome);
+  };
+
+  if (startAt.step === 'done') {
+    leaveWith(startAt.outcome);
+    return;
+  }
+  if (startAt.step === 'agree') {
+    drawAgree(startAt.chosenLine, false);
+    checkoutPayBtn.focus({ preventScroll: true });
+    return;
+  }
+  drawChoose();
+  checkoutBankNameEl.focus({ preventScroll: true });
+}
+
+// #5140: the first thing on the sheet when the server offers both ways to pay: the price, then two rows. Resolves 'card' or 'bank'
+// and leaves the sheet open, saying the payment is being started, for runCheckoutFlow to take over; the caller makes the payment
+// and must call abandonCheckoutSheet() if that fails. Rejects with the same 'Checkout cancelled.' as the rest of the sheet.
+// `ways` is the server's answer to pay-ways; nothing is worked out here.
+export function chooseHowToPay({ name, ways }) {
+  return new Promise((resolve, reject) => {
+    showCheckoutSummary(checkoutSummaryLines({ name, totalCents: ways.card.totalCents, shippingCents: ways.shippingCents || 0, taxCents: ways.card.taxCents || 0 }, formatPriceCents));
+    showSheetPart('ways');
+    checkoutStatusEl.textContent = '';
+    checkoutStatusEl.classList.remove('error');
+    checkoutProgressEl.hidden = true;
+    checkoutChargedAwaitingFinalize = false;
+    checkoutStartingPayment = false;
+    nameCloseControl('Cancel');
+    checkoutPayByCardBtn.textContent = cardPayLine();
+    checkoutPayByBankBtn.textContent = bankPayLine(ways.bank.totalCents, ways.bank.savingCents);
+    const choose = (method) => {
+      checkoutPayByCardBtn.disabled = true;
+      checkoutPayByBankBtn.disabled = true;
+      checkoutCancelBtn.disabled = true;
+      checkoutStartingPayment = true;
+      rejectCheckoutFlow = null;
+      checkoutStatusEl.textContent = PAYMENT_STARTING_STATUS;
+      checkoutModalEl.focus({ preventScroll: true }); // the row just tapped is disabled now, and focus must not fall out of the sheet
+      resolve(method);
+    };
+    checkoutPayByCardBtn.disabled = false;
+    checkoutPayByBankBtn.disabled = false;
+    checkoutPayByCardBtn.onclick = () => choose('card');
+    checkoutPayByBankBtn.onclick = () => choose('bank');
+    openCheckoutSheet(reject);
+  });
+}
+
+// Closes a sheet left open by chooseHowToPay when the payment it was waiting for could not be made. Harmless when none is open.
+export function abandonCheckoutSheet() {
+  checkoutStartingPayment = false;
+  rejectCheckoutFlow = null;
+  if (checkoutModalEl.classList.contains('visible')) closeCheckoutModal();
+}
+
+// What the buyer reads once a bank payment has left the sheet: started, or waiting on two small deposits. Never "yours now".
+export function bankPaymentNotice(bankPayment) {
+  return bankPayment.state === 'needs_deposits'
+    ? { title: BANK_NEEDS_DEPOSITS_TITLE, message: BANK_NEEDS_DEPOSITS_MESSAGE }
+    : { title: BANK_ON_ITS_WAY_TITLE, message: bankOnItsWayMessage(bankPayment.amountCents) };
+}
+
+// Asks the server what paying each way costs, for the sheet's two rows. `ask(taxZip)` makes the request. Answers the ways and the
+// ZIP it took to get them (a sale with no address on file asks for one ZIP first, once, and the payment then uses it too);
+// `{ ways: null }` when no choice is to be drawn (the switch is off, bank is not offered, or the question failed: the card
+// sheet then opens as it always has); or null when the shopper cancelled the ZIP question, which stops the purchase.
+export async function askPayWays(ask, askForZip) {
+  let usedTaxZip;
+  const ways = await withTaxZip(async (taxZip) => {
+    usedTaxZip = taxZip;
+    try {
+      return await ask(taxZip);
+    } catch (err) {
+      if (TAX_ZIP_CODES.includes(err?.code)) throw err;
+      return { none: true };
+    }
+  }, askForZip);
+  if (ways === null) return null;
+  return { ways: ways?.bank?.offered ? ways : null, taxZip: usedTaxZip };
 }
 
 // #4666 slice 2: the same sheet, card form, stages and retry rules Buy uses, for a basket's one payment ("One model, not
@@ -328,6 +577,10 @@ export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0, t
 // response instead of needing real Stripe keys and a Shop-mode tap. Inert
 // unless a test calls it.
 window.__testRunCheckoutFlow = (intent, summary) => runCheckoutFlow(intent, summary);
+// #5140: the same, for the choice of how to pay and the notice a bank payment closes on.
+window.__testChooseHowToPay = (args) => chooseHowToPay(args);
+window.__testAbandonCheckoutSheet = () => abandonCheckoutSheet();
+window.__testBankPaymentNotice = (bankPayment) => bankPaymentNotice(bankPayment);
 
 // #659: read-only, no submit/confirm action -- just the close button, same
 // as every other dismissible modal in this file (see #checkout-modal's own
@@ -434,10 +687,27 @@ export async function handleShopProductBuyClick() {
     }
     // #5116: a sale with no address on file to tax it at (a digital good, nothing saved) is refused before any card with a request for one
     // ZIP; it is asked for here, once, and the same Buy goes ahead with it. Cancelling stops the purchase; nothing was charged.
+    // #5140: a purchase that takes a payment first asks what each way of paying costs; when the server offers both, the sheet
+    // opens on the choice, and the payment is made for the way chosen (a card and a bank payment charge different amounts).
+    let paymentMethod;
+    let waysTaxZip;
+    if (quote.paysWithCard && quote.choosesHowToPay) {
+      const asked = await askPayWays((taxZip) => getPurchasePayWays(instanceId, { shippingAddress, taxZip }), askForTaxZip);
+      if (!asked) return;
+      waysTaxZip = asked.taxZip;
+      if (asked.ways) paymentMethod = await chooseHowToPay({ name, ways: asked.ways });
+    }
     const result = await withTaxZip(async (taxZip) => {
       productCardBuyButton().disabled = true;
-      try { return await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress, taxZip }); } catch (err) { productCardBuyButton().disabled = false; throw err; }
+      try {
+        return await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress, taxZip: taxZip ?? waysTaxZip, paymentMethod });
+      } catch (err) {
+        abandonCheckoutSheet(); // the sheet the choice left open, if any: the payment it was waiting for was not made
+        productCardBuyButton().disabled = false;
+        throw err;
+      }
     }, askForTaxZip);
+    if (!result || !result.requiresPayment) abandonCheckoutSheet();
     if (!result) return;
     if (result.requiresPayment) {
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say (#4461)
@@ -449,6 +719,12 @@ export async function handleShopProductBuyClick() {
       // place so a retried "Buy" click reuses the same key instead of
       // risking a second real PaymentIntent for the same attempt.
       clearPurchaseIdempotencyKey(instanceId);
+      // #5140: a bank payment has started (or waits on its deposits). The order is placed when the money arrives, so there is no
+      // confetti and nothing is owned yet: one notice says what happens next, and My purchases lists it meanwhile.
+      if (finalized.bankPayment) {
+        await showNotice({ ...bankPaymentNotice(finalized.bankPayment), returnFocusEl: productCardBuyButton() });
+        return;
+      }
       // #454: the ONLY time this link is ever shown -- the server never
       // stores the raw token, only its hash, so there is no "my orders"
       // page to come back and find it later. Present for a physical

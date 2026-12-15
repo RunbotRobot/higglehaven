@@ -120,6 +120,7 @@ describe('with the payment switch off (what is live)', () => {
     const { buyer, userId } = await world('off');
     await withStripe(async (stripe) => {
       expect((await payWays(buyer)).response.status).toBe(404);
+      expect('choosesHowToPay' in (await api('/basket/quote', buyer.session())).body).toBe(false); // so the leaf never asks pay-ways while it is off
       const refused = await checkout(buyer, { paymentMethod: 'bank' });
       expect(refused.response.status).toBe(400);
       expect(refused.body.code).toBe('bank_not_offered');
@@ -152,6 +153,8 @@ describe('pricing a cart both ways (#5140)', () => {
     on();
     const { buyer, userId } = await world('ways');
     await withStripe(async (stripe) => {
+      expect((await api('/basket/quote', buyer.session())).body.choosesHowToPay).toBe(true); // the leaf asks pay-ways only when told to
+      expect((await api('/basket/quote?priceForMe=1', buyer.session())).body.choosesHowToPay).toBe(true);
       const ways = await payWays(buyer);
       expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
       expect(ways.body).toEqual({ card: { totalCents: 3500, taxCents: 0 }, bank: { offered: true, totalCents: 3368, savingCents: 132, taxCents: 0 }, shippingCents: 0 });
@@ -165,10 +168,7 @@ describe('pricing a cart both ways (#5140)', () => {
   // Stripe's, nothing is listed as on its way, the cart is untouched and a card still works.
   it('answers in our own words, with nothing charged, when Stripe refuses to create the cart\'s bank payment', async () => {
     on();
-    const { buyer, userId, sellers } = await world('refused');
-    for (const seller of sellers) {
-      expect((await env.DB.prepare('SELECT bank_payments_status FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first()).bank_payments_status).toBeNull();
-    }
+    const { buyer, userId } = await world('refused');
     await withStripe(async (stripe) => {
       expect((await payWays(buyer)).body.bank).toEqual({ offered: true, totalCents: 3368, savingCents: 132, taxCents: 0 });
       stripe.flags.refuseCreate = 'The payment method type "us_bank_account" is invalid. Please ensure the provided type is activated in your dashboard (https://dashboard.stripe.com/account/payments/settings).';

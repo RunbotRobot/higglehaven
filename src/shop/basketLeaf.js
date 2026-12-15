@@ -5,7 +5,7 @@
 // price, a plain sentence for any line that cannot be bought, each seller's shipping when above zero, and the total.
 // Slice 2 adds the Pay button: it opens the same payment sheet Buy uses for the basket's one payment.
 import { addBudPetals, openLeaf } from '../ui/bud.js';
-import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFromBasket, startBasketCheckout } from '../api.js';
+import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFromBasket, startBasketCheckout, getBasketPayWays } from '../api.js';
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
@@ -13,7 +13,7 @@ import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, 
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
-import { runBasketCheckoutFlow } from './productCheckout.js';
+import { runBasketCheckoutFlow, chooseHowToPay, abandonCheckoutSheet, askPayWays, bankPaymentNotice } from './productCheckout.js';
 import { withTaxZip } from './taxZip.js'; // #5116
 import { askForTaxZip } from './taxZipPrompt.js';
 import { showNotice } from '../ui/noticeModal.js';
@@ -111,14 +111,31 @@ function payControl(quote, repaint) {
         pay.disabled = true;
       }
       const expected = Object.fromEntries(expectedPrices(quote));
+      // #5140: first what each way of paying costs; when the server offers both, the sheet opens on the choice and the cart's one
+      // payment is made for the way chosen, exactly as for one product. No choice is drawn while the payment switch is off.
+      const asked = quote.choosesHowToPay ? await askPayWays((taxZip) => getBasketPayWays({ expected, shippingAddress, taxZip }), askForTaxZip) : { ways: null };
+      if (!asked) return;
+      const paymentMethod = asked.ways ? await chooseHowToPay({ name: 'Your cart', ways: asked.ways }) : undefined;
       // #5116: a cart with a digital line and no address on file asks for the one ZIP, then goes ahead; cancelling stops it, nothing charged.
       const intent = await withTaxZip(async (taxZip) => {
         pay.disabled = true;
-        try { return await startBasketCheckout({ expected, shippingAddress, taxZip }); } catch (err) { pay.disabled = false; throw err; }
+        try {
+          return await startBasketCheckout({ expected, shippingAddress, taxZip: taxZip ?? asked.taxZip, paymentMethod });
+        } catch (err) {
+          abandonCheckoutSheet(); // the sheet the choice left open, if any: the payment it was waiting for was not made
+          pay.disabled = false;
+          throw err;
+        }
       }, askForTaxZip);
-      if (!intent) return;
+      if (!intent) { abandonCheckoutSheet(); return; }
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
       const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0 });
+      // #5140: a bank payment has started (or waits on its deposits): nothing is owned yet. One notice says what happens next; the
+      // cart is redrawn below (the server took the products out of it when the payment started, and puts them back if it fails).
+      if (finalized.bankPayment) {
+        await showNotice({ ...bankPaymentNotice(finalized.bankPayment), returnFocusEl: pay });
+        return;
+      }
       refreshOwnedAfterPurchase();
       const links = finalized.deliveryConfirmUrls || [];
       if (links.length) {
