@@ -89,6 +89,9 @@ describe('with the payment switch off (what is live)', () => {
     const buyer = await signupBuilder('pcb-buyer-off');
     await withStripe(async (calls) => {
       expect((await payWays(instanceId, buyer)).response.status).toBe(404);
+      const quote = await api(`/instances/${instanceId}/purchase-quote`, buyer.session());
+      expect(quote.body.paysWithCard).toBe(true);
+      expect('choosesHowToPay' in quote.body).toBe(false); // so the page never asks pay-ways while it is off
       const refused = await buy(instanceId, buyer, { paymentMethod: 'bank' });
       expect(refused.response.status).toBe(400);
       expect(refused.body.code).toBe('bank_not_offered');
@@ -111,9 +114,9 @@ describe('with the payment switch on (#5140)', () => {
     const instanceId = await product('ways', 1000);
     const buyer = await signupBuilder('pcb-buyer-ways');
     await withStripe(async (calls) => {
-      // Nothing about the seller's account is asked: the payment is charged on the platform's own account (the column the
-      // per-seller rule used to read is empty here, as it is for every seller).
-      expect((await env.DB.prepare('SELECT bank_payments_status FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first()).bank_payments_status).toBeNull();
+      // Nothing about the seller's account is asked: the payment is charged on the platform's own account.
+      // The quote says the sheet should ask, only while the switch is on.
+      expect((await api(`/instances/${instanceId}/purchase-quote`, buyer.session())).body.choosesHowToPay).toBe(true);
       const before = await payWays(instanceId, buyer);
       expect(before.response.status, JSON.stringify(before.body)).toBe(200);
       expect(before.body).toEqual({ card: { totalCents: 1000, taxCents: 0 }, bank: { offered: true, totalCents: 941, savingCents: 59, taxCents: 0 }, shippingCents: 0 });

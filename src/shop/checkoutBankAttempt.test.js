@@ -1,0 +1,101 @@
+import { describe, it, expect } from 'vitest';
+import { afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
+import {
+  BANK_NONE_CHOSEN, BANK_NOT_USABLE, BANK_WINDOW_FAILED, BANK_CONFIRM_UNKNOWN, bankChosenLine, bankMandateText, bankAgreeLabel,
+  bankOnItsWayMessage, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENT_WAITING_NOTE,
+} from '../../shared/payment-copy.js';
+
+describe('after the bank window closes (#5140)', () => {
+  it('moves on to agreeing when a bank account is attached, naming the bank and its last four digits', () => {
+    const answer = { paymentIntent: { status: 'requires_confirmation', payment_method: { us_bank_account: { bank_name: 'Example Bank', last4: '6789' } } } };
+    expect(afterBankCollected(answer)).toEqual({ step: 'agree', chosenLine: 'Example Bank ending in 6789' });
+  });
+  it('still moves on when Stripe hands back only the payment method id', () => {
+    expect(afterBankCollected({ paymentIntent: { status: 'requires_confirmation', payment_method: 'pm_123' } })).toEqual({ step: 'agree', chosenLine: 'Your bank account' });
+  });
+  it('stays on choosing, saying nothing was charged, when the window was closed without a bank', () => {
+    expect(afterBankCollected({ paymentIntent: { status: 'requires_payment_method' } })).toEqual({ step: 'choose', message: BANK_NONE_CHOSEN });
+  });
+  it('never repeats the provider\'s own words when Stripe refuses the bank', () => {
+    const answer = afterBankCollected({ error: { message: 'raw provider text', code: 'whatever' } });
+    expect(answer).toEqual({ step: 'choose', message: BANK_NOT_USABLE });
+    expect(afterBankCollected(undefined)).toEqual({ step: 'choose', message: BANK_NOT_USABLE });
+    expect(afterBankCollected({ paymentIntent: { status: 'canceled' } })).toEqual({ step: 'choose', message: BANK_NOT_USABLE });
+  });
+});
+
+describe('after the shopper agrees (#5140)', () => {
+  it('is on its way when the debit has started', () => {
+    expect(afterBankConfirmed({ paymentIntent: { status: 'processing' } })).toEqual({ outcome: 'on_its_way' });
+  });
+  it('is paid when the money has already arrived', () => {
+    expect(afterBankConfirmed({ paymentIntent: { status: 'succeeded' } })).toEqual({ outcome: 'paid' });
+  });
+  it('reads a refusal to confirm twice as the answer that was lost: the payment had started', () => {
+    const again = { error: { code: 'payment_intent_unexpected_state', message: 'raw provider text', payment_intent: { status: 'processing' } } };
+    expect(afterBankConfirmed(again)).toEqual({ outcome: 'on_its_way' });
+    expect(afterBankConfirmed({ error: { payment_intent: { status: 'succeeded' } } })).toEqual({ outcome: 'paid' });
+    expect(afterBankConfirmed({ error: { payment_intent: { status: 'requires_payment_method' } } })).toEqual({ outcome: 'refused', message: BANK_NOT_USABLE });
+  });
+  it('needs deposits when the account has to be confirmed first', () => {
+    expect(afterBankConfirmed({ paymentIntent: { status: 'requires_action', next_action: { type: 'verify_with_microdeposits' } } })).toEqual({ outcome: 'needs_deposits' });
+  });
+  it('is refused, in our words, for an error or any state that started nothing', () => {
+    for (const answer of [{ error: { message: 'raw provider text' } }, { paymentIntent: { status: 'requires_payment_method' } }, { paymentIntent: { status: 'requires_action', next_action: { type: 'redirect_to_url' } } }, null]) {
+      expect(afterBankConfirmed(answer)).toEqual({ outcome: 'refused', message: BANK_NOT_USABLE });
+    }
+  });
+});
+
+describe('coming back to a bank payment begun earlier (#5140)', () => {
+  it('starts at the beginning for a new payment, or one that could not be read', () => {
+    expect(bankStepToStartAt({ status: 'requires_payment_method' })).toEqual({ step: 'choose' });
+    expect(bankStepToStartAt(undefined)).toEqual({ step: 'choose' });
+    expect(bankStepToStartAt({ status: 'canceled' })).toEqual({ step: 'choose' });
+  });
+  it('goes straight to agreeing when a bank account is already attached', () => {
+    expect(bankStepToStartAt({ status: 'requires_confirmation', payment_method: 'pm_1' })).toEqual({ step: 'agree', chosenLine: 'Your bank account' });
+  });
+  it('asks for nothing when the payment waits on its deposits, is on its way, or has arrived', () => {
+    expect(bankStepToStartAt({ status: 'requires_action', next_action: { type: 'verify_with_microdeposits' } })).toEqual({ step: 'done', outcome: 'needs_deposits' });
+    expect(bankStepToStartAt({ status: 'processing' })).toEqual({ step: 'done', outcome: 'on_its_way' });
+    expect(bankStepToStartAt({ status: 'succeeded' })).toEqual({ step: 'done', outcome: 'paid' });
+    expect(bankStepToStartAt({ status: 'requires_action', next_action: { type: 'redirect_to_url' } })).toEqual({ step: 'choose' });
+  });
+});
+
+describe('what the sheet says and sends (#5140)', () => {
+  it('says nothing was charged when the bank window could not open, and how to find out when the confirmation was lost', () => {
+    expect(bankCallFailedMessage('choose')).toBe(BANK_WINDOW_FAILED);
+    expect(BANK_WINDOW_FAILED).toContain('You were not charged');
+    expect(bankCallFailedMessage('agree')).toBe(BANK_CONFIRM_UNKNOWN);
+    expect(BANK_CONFIRM_UNKNOWN).toContain('My purchases');
+    expect(BANK_CONFIRM_UNKNOWN).not.toContain('You were not charged'); // not known, so not claimed
+  });
+  it('sends the typed name, and the email only when there is one', () => {
+    expect(bankBillingDetails('  Pat Lee ', 'pat@example.com')).toEqual({ name: 'Pat Lee', email: 'pat@example.com' });
+    expect(bankBillingDetails('Pat Lee', null)).toEqual({ name: 'Pat Lee' });
+    expect(bankBillingDetails('Pat Lee', 'not an email')).toEqual({ name: 'Pat Lee' });
+  });
+  it('names the bank with what it knows', () => {
+    expect(bankChosenLine('Example Bank', '6789')).toBe('Example Bank ending in 6789');
+    expect(bankChosenLine('', '6789')).toBe('Your bank account ending in 6789');
+    expect(bankChosenLine('Example Bank', 'abcd')).toBe('Example Bank');
+  });
+  it('shows the authorization in Stripe\'s recommended words, naming the company and the very button that agrees', () => {
+    const label = bankAgreeLabel(941);
+    expect(label).toBe('Agree and pay $9.41');
+    const text = bankMandateText(label);
+    expect(text).toContain('By clicking "Agree and pay $9.41", you authorize Runbot LLC (higglehaven) to debit the bank account specified above');
+    expect(text).toContain('until this authorization is revoked');
+    expect(text).toContain('with 30 (thirty) days notice');
+    expect(text).not.toMatch(/\[|\]/); // no placeholder left in
+  });
+  it('closes on words that do not say the product is theirs yet', () => {
+    const onItsWay = bankOnItsWayMessage(941);
+    expect(onItsWay).toContain('$9.41');
+    expect(onItsWay).toContain(BANK_PAYMENT_WAITING_NOTE);
+    expect(onItsWay).toContain('My purchases');
+    expect(BANK_NEEDS_DEPOSITS_MESSAGE).toContain('Nothing is taken from your account before then');
+  });
+});

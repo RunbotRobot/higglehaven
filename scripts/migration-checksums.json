@@ -263,5 +263,6 @@
   "0278_operator_alert_sends.sql": "96c50c14a051021705b5855bcb58a4c0a63dc8a1a15afe9613effed2be0551e8",
   "0279_purchase_destination.sql": "a49c0217c1f6decc248aae4996830cec34a59b9307e41c4943376c0fd1a334ad",
   "0280_bank_payments_started.sql": "8ec14ae51a9fbe5d6c623b1cee35f7acc0f6322bc2d6bb402c960b8733bdef56",
-  "0281_snapshot_removal_reason.sql": "c1342da9316bb916d05082f40263e6bb253086a02bf2e860057477962f72ec0e"
+  "0281_snapshot_removal_reason.sql": "c1342da9316bb916d05082f40263e6bb253086a02bf2e860057477962f72ec0e",
+  "0282_drop_seller_bank_payments_status.sql": "c9efcf6d5de67be7db4c08d69d1c37e67f29a3e2bfe9eb79066fc32bbf68b613"
 }

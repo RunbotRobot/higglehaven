@@ -30,7 +30,9 @@ await page.waitForFunction(() => !document.getElementById('checkout-pay-btn').di
 
 const cancelState = () => page.evaluate(() => ({
   disabled: document.getElementById('checkout-cancel-btn').disabled,
-  label: document.getElementById('checkout-cancel-btn').textContent.trim(),
+  // #5247: the control is the cross in the corner; what it does is its accessible name (the word used to be written into it and was clipped).
+  label: document.getElementById('checkout-cancel-btn').getAttribute('aria-label'),
+  glyph: document.getElementById('checkout-cancel-btn').textContent.trim(),
 }));
 const tries = [];
 for (let i = 0; i < 3; i++) {
@@ -49,7 +51,7 @@ const flow = await page.evaluate(() => window.__flowResult);
 console.log('flow result:', JSON.stringify(flow));
 
 const pass = tries[0].disabled && tries[1].disabled
-  && !tries[2].disabled && tries[2].label === 'Close'
+  && !tries[2].disabled && tries[2].label === 'Close' && tries.every((t) => t.glyph === '×')
   && /10 every 15 minutes/.test(status) && /about 7 minutes/.test(status) && /My purchases/.test(status)
   && flow?.ok === false && flow.chargedClosed === true && /My purchases/.test(flow.message)
   && (await page.locator('#checkout-modal.visible').count()) === 0

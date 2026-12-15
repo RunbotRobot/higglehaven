@@ -13,7 +13,12 @@ export function cardPayLine() {
 
 // bankTotalCents is what they pay by bank; discountCents is how much lower that is than the one price.
 export function bankPayLine(bankTotalCents, discountCents) {
-  return `Pay by bank: ${formatCents(bankTotalCents)}. You save ${formatCents(discountCents)}, which is what the card companies charge on this payment.`;
+  return `Pay by bank: ${formatCents(bankTotalCents)}. ${bankSavingLine(discountCents)}`;
+}
+
+// The saving by itself, for under the price once the shopper has chosen to pay by bank (#5140). One sentence, used by both.
+export function bankSavingLine(discountCents) {
+  return `You save ${formatCents(discountCents)}, which is what the card companies charge on this payment.`;
 }
 
 // The seller's line (97%, once #5126 is switched on); the three shares are told as who gets what, in equal parts.
@@ -42,3 +47,48 @@ export function bankPaymentFailedNotice(productName, amountCents, { moreCount = 
   const next = inCart ? (moreCount > 0 ? 'The products are in your cart.' : 'The product is in your cart.') : 'You can buy it again in Shop.';
   return `Your bank payment of ${formatCents(amountCents)} for ${paidFor(productName, moreCount)} did not go through, so you have not been charged and the order was not placed. ${next}`;
 }
+
+// #5140: the payment sheet when a shopper pays by bank. The bank account is collected in Stripe's own window, so the sheet asks for
+// one thing only (the name on the account), then shows the authorization and one button that agrees to it and pays.
+export const BANK_NAME_LABEL = 'Name on the bank account';
+export const BANK_NAME_HELP = 'The person or business the account belongs to.';
+export const BANK_NAME_MISSING = 'Enter the name on the bank account.';
+export const BANK_CHOOSE_LABEL = 'Choose your bank';
+export const BANK_OPENING_STATUS = 'Opening your bank…';
+export const BANK_STARTING_STATUS = 'Starting your bank payment…';
+export const PAYMENT_STARTING_STATUS = 'Starting your payment…';
+
+export function bankAgreeLabel(amountCents) {
+  return `Agree and pay ${formatCents(amountCents)}`;
+}
+
+// "Example Bank ending in 6789". Either part can be missing from what Stripe hands back; the line then says what it knows.
+export function bankChosenLine(bankName, last4) {
+  const name = typeof bankName === 'string' && bankName.trim() ? bankName.trim() : 'Your bank account';
+  return typeof last4 === 'string' && /^\d{4}$/.test(last4) ? `${name} ending in ${last4}` : name;
+}
+
+// The authorization (the ACH "mandate"), shown before the button that agrees to it. The wording is the text Stripe recommends for a
+// payment page of our own (docs.stripe.com/payments/ach-direct-debit, "Online and offline mandates"), with the company's name in it.
+// The bank account is used for this one payment and is not kept, so the paragraph about periodic debits is left out.
+export const BANK_MANDATE_BUSINESS = 'Runbot LLC';
+export function bankMandateText(agreeLabel) {
+  const b = BANK_MANDATE_BUSINESS;
+  return `By clicking "${agreeLabel}", you authorize ${b} (higglehaven) to debit the bank account specified above for any amount owed for charges arising from your use of ${b}'s services and/or purchase of products from ${b}, pursuant to ${b}'s website and terms, until this authorization is revoked. You may amend or cancel this authorization at any time by providing notice to ${b} with 30 (thirty) days notice.`;
+}
+
+// What the sheet closes on. The order is placed when the money arrives, so neither says the product is theirs yet.
+export const BANK_ON_ITS_WAY_TITLE = 'Your bank payment is on its way';
+export function bankOnItsWayMessage(amountCents) {
+  return `Your bank payment of ${formatCents(amountCents)} has started. ${BANK_PAYMENT_WAITING_NOTE} Until then it is listed in My purchases.`;
+}
+export const BANK_NEEDS_DEPOSITS_TITLE = 'One more step with your bank';
+// Read both right after agreeing and by a shopper who comes back before confirming, so it is in the present tense.
+export const BANK_NEEDS_DEPOSITS_MESSAGE = 'Your bank account has to be confirmed before it can be paid from. Two small deposits arrive in it within one to two business days, and an email brings you a link to confirm them. Your payment starts when you do. Nothing is taken from your account before then.';
+
+// What the sheet says when a step with the bank does not work. Each says whether anything was charged; none repeats the provider's text.
+export const BANK_NONE_CHOSEN = 'No bank account was chosen. You were not charged.';
+export const BANK_NOT_USABLE = "That bank account can't be used for this payment. You were not charged. Choose another, or close this and pay by card.";
+export const BANK_WINDOW_FAILED = "We couldn't open your bank's sign-in. You were not charged. Try again in a moment.";
+export const BANK_CONFIRM_UNKNOWN = "We couldn't confirm your bank payment because the connection dropped. Check My purchases before trying again: if it isn't listed there, nothing was started.";
+export const BANK_PAYMENTS_CANT_LOAD = "Bank payments can't load right now. You were not charged. Try again in a moment.";

@@ -10663,8 +10663,19 @@ POST /api/instances/:id/purchase  { ..., paymentMethod?: 'card' | 'bank' }
   the card companies charge on it. `bank.offered` is false only when the bank total is under 50 cents. The seller's account plays no
   part: the payment is charged on the platform's own Stripe account with no `on_behalf_of`, so the platform is the merchant of record
   and Stripe's ACH capability is needed there only (read from Stripe's documentation, not yet checked in test mode; if it is wrong,
-  Stripe refuses to create the payment and the buyer reads `payment_not_started`, with nothing charged). `sellers.bank_payments_status`
-  (migration 0275) was built for a per-seller rule that this replaced; nothing reads it and a later migration drops it.
+  Stripe refuses to create the payment and the buyer reads `payment_not_started`, with nothing charged). The column a per-seller rule
+  once read (`sellers.bank_payments_status`, migration 0275) was dropped by migration 0282.
+- With the switch on, `GET /api/instances/:id/purchase-quote` adds `choosesHowToPay: true` for a purchase that takes a payment, and
+  `GET /api/basket/quote` adds it for the cart; the page asks `pay-ways` only then, so with the switch off neither answer changes and
+  `pay-ways` is never asked.
+- **The sheet** (`src/shop/productCheckout.js`, one sheet for one product and the cart). When `pay-ways` says `bank.offered`, it opens on
+  the price and two rows, "Pay by card" and the bank line with its total and saving (`shared/payment-copy.js`); the payment is made for
+  the way chosen. A card is the card form, as before. A bank payment asks for the name on the account, opens Stripe's own window for
+  the bank account (`collectBankAccountForPayment`: the details never pass through the Worker; the name and the account's email go to
+  Stripe as billing details), then shows the bank, the authorization in Stripe's recommended words naming Runbot LLC, and "Agree and
+  pay $X" (`confirmUsBankAccountPayment`). On `processing` it calls finalize (which answers `202`) without depending on it and
+  closes on "Your bank payment is on its way"; when two small deposits must be confirmed first it closes on a notice saying so and
+  calls nothing. What each Stripe.js answer means is `src/shop/checkoutBankAttempt.js`.
 - `paymentMethod` on the purchase: nothing or `card` is a card payment, as before. `bank` is refused with `400 { code: 'bank_not_offered' }`
   before anything is priced or sent to Stripe unless the switch is on and `bank.offered` would be true. A bank payment is created with
   `payment_method_types[0]=us_bank_account`, Stripe's default verification (`automatic`: instant where the bank supports it, micro-deposits
@@ -10794,7 +10805,7 @@ since SQLite cannot widen a CHECK in place.
 - With no bank payment of the buyer's (always, while the payment switch has never been on) a purchase or a cart checkout does two
   indexed reads for this, three when it holds an avatar or an animation.
 
-Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: the sheets, and one bank payment made in Stripe's test mode for one product and for a cart), the
+Not built yet, and the switch must not go on before they are: one bank payment made in Stripe's test mode for one product and for a cart (#5140: the sheet's bank window and Stripe's emails cannot be checked without it), the
 settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the
 same change as the switch).
 

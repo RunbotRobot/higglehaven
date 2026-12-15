@@ -691,7 +691,19 @@
         <h2 id="checkout-modal-title">Checkout</h2>
         <div id="checkout-summary"></div>
         <p id="checkout-refund-note">Refunds return 99% of the price.</p>
+        <!-- #5140: the two ways to pay, drawn only when the server offers both; each row's words come from shared/payment-copy.js. -->
+        <div id="checkout-pay-ways" hidden>
+          <button id="checkout-pay-by-card" class="checkout-way-row" type="button"></button>
+          <button id="checkout-pay-by-bank" class="checkout-way-row" type="button"></button>
+        </div>
         <div id="checkout-card-element"></div>
+        <!-- #5140: paying by bank. The bank account itself is collected in the payment provider's own window, never here. -->
+        <div id="checkout-bank" hidden>
+          <label id="checkout-bank-name-label"><span id="checkout-bank-name-text"></span> <input id="checkout-bank-name" type="text" maxlength="100" autocomplete="name" aria-describedby="checkout-bank-name-help" /></label>
+          <p id="checkout-bank-name-help"></p>
+          <p id="checkout-bank-chosen" hidden></p>
+          <p id="checkout-bank-mandate" hidden></p>
+        </div>
         <div id="checkout-progress" aria-hidden="true" hidden><span></span></div>
         <div id="checkout-status" role="status" aria-live="polite"></div>
         <div id="checkout-modal-actions">
