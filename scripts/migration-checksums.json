@@ -261,5 +261,6 @@
   "0276_product_photos.sql": "a64a80679742f1e22a05f403ba36d6ffc3e822a5e0d7016fb0ab91bccda2f62a",
   "0277_bank_payments.sql": "9fc99941a3d7e2cb588cba66572cc43c388c6cd203657556364908a5d5af89a7",
   "0278_operator_alert_sends.sql": "96c50c14a051021705b5855bcb58a4c0a63dc8a1a15afe9613effed2be0551e8",
-  "0279_purchase_destination.sql": "a49c0217c1f6decc248aae4996830cec34a59b9307e41c4943376c0fd1a334ad"
+  "0279_purchase_destination.sql": "a49c0217c1f6decc248aae4996830cec34a59b9307e41c4943376c0fd1a334ad",
+  "0280_snapshot_removal_reason.sql": "c1342da9316bb916d05082f40263e6bb253086a02bf2e860057477962f72ec0e"
 }

@@ -9707,7 +9707,7 @@ restored.
   `{ pendingRestorations: [...] }`, newest removal first, each
   `{ snapshotId, landletId, templateId, templateName, category, imageUrl,
   position: { x, y, z }, rotation: { x, y, z }, scale, crop, label, template, removedAt,
-  removedInstanceId, sellerSuspended, permanentAt }`. `rotation`, `scale`, `crop`
+  removedInstanceId, sellerSuspended, permanentAt, productRemoved }`. `rotation`, `scale`, `crop`
   and `label` are the saved pose (#4201), so Build can draw a ghost where the
   item stood. `template` is `{ templateId, name, color, dimensions, modelUrl,
   metadata }` from the live template row (the builder's catalog hides a removed
@@ -9726,6 +9726,9 @@ restored.
   in-app notification (one per builder, naming up to three products), and
   the slot is never auto-restored — but it stays listed, with its product
   info, until the builder clears it themselves.
+  `productRemoved` (#5265) is `true` when the product itself was removed (its seller's own delete, or the admin's
+  Remove): it is kept as a permanent slot like a closed account's, but the row says the product was removed and does not
+  claim an account was closed; `false` for a suspension or a closure.
 - `DELETE /api/instances/pending-restoration/:snapshotId` — the builder
   permanently clears one slot (soft: `cleared_at` is set and the row, with
   its product-identifying info, is retained). Rate-limited per builder.
