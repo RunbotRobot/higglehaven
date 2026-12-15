@@ -38,12 +38,57 @@
     return parts.filter(Boolean).join(' · ');
   }
 
+  // #5399: the Model attempts list (GET /api/admin-video-jobs/attempts, the latest 100, newest first, from what the server already keeps).
+  // Built for today's size: no paging until 100 no longer reaches back a week. A look-only admin reads it too (usernames only).
+  const STAGES = {
+    waiting: 'Waiting', making: 'Making', failed: 'Failed', finished: 'Model made, nothing after it',
+    product_made: 'Product made', abandoned: 'Stopped after the model',
+  };
+  const attemptsErr = document.getElementById('modelAttemptsErr');
+  const attemptsCounts = document.getElementById('modelAttemptsCounts');
+  const attemptsWrap = document.getElementById('modelAttemptsWrap');
+  function duration(seconds) {
+    if (seconds == null) return '';
+    if (seconds < 90) return seconds + ' s';
+    return Math.round(seconds / 60) + ' min';
+  }
+  function countText(label, c) {
+    return label + ': ' + c.started + ' started, ' + c.finished + ' finished, ' + c.failed + ' failed, ' + c.abandoned + ' stopped, ' + c.products + ' products';
+  }
+  async function loadAttempts() {
+    attemptsErr.hidden = true;
+    attemptsCounts.textContent = 'Loading…';
+    try {
+      const body = await fetchJson('/api/admin-video-jobs/attempts');
+      attemptsCounts.textContent = countText('Last 7 days', body.counts.last7Days) + ' · ' + countText('last 30 days', body.counts.last30Days)
+        + (body.attempts.length === 0 ? ' · No attempts yet.' : '');
+      attemptsWrap.innerHTML = body.attempts.length === 0 ? '' : '<table><thead><tr><th>Started</th><th>Seller</th><th>How far</th><th>Took</th><th>Then</th><th>Product</th></tr></thead><tbody>'
+        + body.attempts.map((a) => '<tr>'
+          + '<td>' + escapeHtml(a.startedAt) + '</td>'
+          + '<td>' + escapeHtml(a.username || '') + '</td>'
+          + '<td>' + escapeHtml(STAGES[a.stage] || a.stage) + '</td>'
+          + '<td>' + escapeHtml(duration(a.seconds)) + '</td>'
+          + '<td>' + escapeHtml(a.message || '') + '</td>'
+          + '<td>' + (a.product
+            ? (a.product.imageUrl ? '<img class="attempt-still" src="' + escapeHtml(a.product.imageUrl) + '" alt="" width="40" height="40"> ' : '')
+              + escapeHtml(a.product.name) + (a.product.removed ? ' (removed)' : '')
+            : '') + '</td>'
+          + '</tr>').join('')
+        + '</tbody></table>';
+    } catch (e) {
+      attemptsErr.textContent = e.message;
+      attemptsErr.hidden = false;
+      attemptsCounts.textContent = '';
+    }
+  }
+
   const err = document.getElementById('videoJobsErr');
   const wrap = document.getElementById('videoJobsWrap');
   const countLine = document.getElementById('videoJobsCountLine');
   const balanceLine = document.getElementById('videoJobsBalanceLine');
 
   async function load() {
+    loadAttempts();
     err.hidden = true;
     countLine.textContent = 'Loading…';
     try {
