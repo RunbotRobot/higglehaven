@@ -275,7 +275,20 @@ async function runOneTest(testFile) {
   if (migratedStateReady) {
     sh(`cp -a "${MIGRATED_STATE_TEMPLATE}" .wrangler/state`);
   } else {
-    const migrationResult = execCapture('npx wrangler d1 migrations apply higglehaven-db --local');
+    // wrangler prints the whole table of migrations again after each one it applies, so its output grows with the square of
+    // their number: at 266 migrations it was 21 MB, over execCapture's 20 MB, and the capture itself failed with every migration
+    // applied ("migration apply itself failed" on every file of every shard). The output goes to a file instead, and the log
+    // keeps its end, which is where the last table and any error are.
+    const migrationLogPath = path.join(os.tmpdir(), `higglehaven-e2e-migrations-${process.pid}.log`);
+    const migrationResult = execCapture(`npx wrangler d1 migrations apply higglehaven-db --local > "${migrationLogPath}"`);
+    try {
+      const whole = readFileSync(migrationLogPath, 'utf8');
+      const KEEP = 60000;
+      log += whole.length > KEEP ? `[run-all.mjs] the last ${KEEP} characters of ${whole.length} of migration output:\n${whole.slice(-KEEP)}` : whole;
+    } catch (error) {
+      log += `\n(could not read the migration output: ${error.message})\n`;
+    }
+    rmSync(migrationLogPath, { force: true });
     log += migrationResult.output;
     if (migrationResult.failed) {
       log += `\nFAILED: ${testFile} (migration apply itself failed, before the test ever ran)\n`;
