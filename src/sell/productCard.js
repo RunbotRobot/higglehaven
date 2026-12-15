@@ -12,7 +12,7 @@ import { camera, renderer, scene } from '../world/scene.js';
 import { setWorldPointerVeto } from '../shop/flightMovement.js';
 import { sellerShowcaseMeshes, sellerShowcasePageIndex, loadSellerShowcasePage } from './showcase.js';
 import {
-  renameSellerProduct, turnSellerProduct, saveSellerOrientation, saveSellerPrice, saveSellerStock, deleteSellerProduct, openSellerSheetOnProduct,
+  renameSellerProduct, saveSellerOrientation, saveSellerPrice, saveSellerStock, deleteSellerProduct, openSellerSheetOnProduct,
 } from './mode.js';
 import { formatDollarsForPriceInput, formatPriceCents } from '../main.js';
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from './payoutsToCharge.js';
@@ -22,7 +22,6 @@ const nameEl = document.getElementById('seller-product-card-name');
 const priceEl = document.getElementById('seller-product-card-price');
 const actionsEl = document.getElementById('seller-product-card-actions');
 const renameBtn = document.getElementById('seller-product-card-rename-btn');
-const turnBtn = document.getElementById('seller-product-card-turn-btn');
 const priceBtn = document.getElementById('seller-product-card-price-btn');
 const stockEl = document.getElementById('seller-product-card-stock');
 const stockBtn = document.getElementById('seller-product-card-stock-btn');
@@ -191,7 +190,7 @@ export function updateSellerProductCard() {
 }
 
 function setBusy(busy) {
-  for (const btn of [renameBtn, turnBtn, priceBtn, stockBtn, deleteBtn, moreBtn, priceSaveBtn, stockSaveBtn]) btn.disabled = busy;
+  for (const btn of [renameBtn, priceBtn, stockBtn, deleteBtn, moreBtn, priceSaveBtn, stockSaveBtn]) btn.disabled = busy;
 }
 
 renameBtn.addEventListener('click', async () => {
@@ -281,19 +280,6 @@ document.addEventListener('higglehaven:mode', closeSellerProductCard);
 
 // e2e-only (same convention as window.__testItemCardAnchor): where the card's product is on screen.
 window.__testSellerCardAnchor = () => card.anchor();
-
-// #5027: a quarter turn of how the product stands. The showroom page is drawn again from the saved orientation (the old
-// page stays until the new one is built), so the card closes with the product it was about.
-turnBtn.addEventListener('click', async () => {
-  const t = template();
-  if (!t) return;
-  setStatus('');
-  setBusy(true);
-  const out = await turnSellerProduct(t);
-  setBusy(false);
-  if (out.error) { setStatus(out.error, true); return; }
-  if (out.saved) await loadSellerShowcasePage(sellerShowcasePageIndex);
-});
 
 // e2e-only: the rings are on the open product, and a stand-in for a finished ring drag (the mesh is turned, then the drag ends the way
 // TransformControls ends one), so a test can read what was saved without aiming a finger at a ring.

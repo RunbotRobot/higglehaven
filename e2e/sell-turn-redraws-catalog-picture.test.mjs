@@ -1,5 +1,5 @@
 // #5027 (slice 3): the catalog picture of a product stands as its seller stood it. A first picture is drawn upright; after
-// Turn on the product's card the picture is drawn again with the new orientation (a quarter turn about the left-right axis)
+// the rings turn it on the product's card the picture is drawn again with the new orientation (a quarter turn about the left-right axis)
 // and the catalog tile is redrawn from it. 390x844.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +41,8 @@ async function tapProduct() {
   return false;
 }
 check(await tapProduct(), 'tapping the product blooms its card');
-await page.click('#seller-product-card-turn-btn');
+// #5277: the rings turn the product now (no Turn button): a finished ring drag, stood in for by the test hook, is a quarter turn about the left-right axis.
+check(await page.evaluate((q) => window.__testSellerRingTurn(q, 0, 0), Math.PI / 2), 'the rings stand on the open product');
 
 // A quarter turn is saved and the picture is drawn again from it.
 await page.waitForFunction(() => {
@@ -49,6 +50,6 @@ await page.waitForFunction(() => {
   return r && Math.abs(r.rotationX - Math.PI / 2) < 1e-6;
 }, null, { timeout: 30000 }).catch(() => {});
 const second = await page.evaluate(() => window.__lastCatalogThumbnailRotation);
-check(second && Math.abs(second.rotationX - Math.PI / 2) < 1e-6, `after Turn the picture is drawn a quarter turn (${JSON.stringify(second)})`);
+check(second && Math.abs(second.rotationX - Math.PI / 2) < 1e-6, `after a ring turn the picture is drawn a quarter turn (${JSON.stringify(second)})`);
 
 await finish(browser, { pass: pass && errors.length === 0, label: '#5027: the catalog picture follows how the seller stands the product', errors });
