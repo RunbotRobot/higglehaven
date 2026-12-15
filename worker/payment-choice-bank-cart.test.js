@@ -22,9 +22,8 @@ beforeAll(async () => {
 });
 afterEach(() => { env.BASKET_CHECKOUT_ENABLED = undefined; env.SALES_TAX_ENABLED = undefined; delete env.PAYMENT_CHOICE_ENABLED; });
 
-// Two sellers, one digital product each ($10.00 and $25.00 unless told otherwise), both in the buyer's cart. `bank` says
-// which of the two sellers' accounts can take a bank payment.
-async function world(tag, { prices = [1000, 2500], bank = [true, true], physical = false } = {}) {
+// Two sellers, one digital product each ($10.00 and $25.00 unless told otherwise), both in the buyer's cart.
+async function world(tag, { prices = [1000, 2500], physical = false } = {}) {
   const host = await signupBuilder(`pbc-host-${tag}`);
   const buyer = await signupBuilder(`pbc-buyer-${tag}`);
   const sellers = [await signupSeller(`pbc-s1-${tag}`), await signupSeller(`pbc-s2-${tag}`)];
@@ -37,8 +36,8 @@ async function world(tag, { prices = [1000, 2500], bank = [true, true], physical
       templateId, name: `Thing ${i} ${tag}`, ...(physical ? {} : { category: 'avatar' }), color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: prices[i], sellerId: seller.sellerId,
     }) }));
     expect(made.response.status, JSON.stringify(made.body)).toBe(201);
-    await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ?, bank_payments_status = ? WHERE seller_id = ?")
-      .bind(`acct_${i}_${tag}`, new Date().toISOString(), bank[i] ? 'active' : null, seller.sellerId).run();
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+      .bind(`acct_${i}_${tag}`, new Date().toISOString(), seller.sellerId).run();
     const instanceId = `pbc-i${i}-${tag}`;
     expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: i, y: 0 }) }))).response.status).toBe(201);
     expect((await api('/basket', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId }) }))).response.status).toBe(201);
@@ -53,7 +52,7 @@ function mockStripe() {
   const calls = [];
   const intents = new Map();
   const statusOf = new Map();
-  const flags = { refuseCancel: false, movedOnTo: null, rateLookups: 0 };
+  const flags = { refuseCancel: false, refuseCreate: null, movedOnTo: null, rateLookups: 0 };
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   env.RESEND_API_KEY = 'test-resend-key';
@@ -85,6 +84,7 @@ function mockStripe() {
       return answer({ id, status: 'canceled' });
     }
     if (path === 'payment_intents') {
+      if (flags.refuseCreate) return new Response(JSON.stringify({ error: { message: flags.refuseCreate } }), { status: 400, headers: { 'content-type': 'application/json' } });
       const metadata = Object.fromEntries([...form.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
       const intent = { id: `pi_pbc_${crypto.randomUUID()}`, client_secret: 'cs_pbc', amount: Number(form.get('amount')), latest_charge: 'ch_pbc', metadata };
       intents.set(intent.id, intent);
@@ -160,15 +160,28 @@ describe('pricing a cart both ways (#5140)', () => {
     });
   });
 
-  it('does not offer bank unless every seller in the cart can take a bank payment', async () => {
+  // No seller's account is asked whether it can take a bank payment (the cart is one payment on the platform's own account),
+  // so if Stripe will not make one the refusal comes when the payment is created. The buyer reads our words, never
+  // Stripe's, nothing is listed as on its way, the cart is untouched and a card still works.
+  it('answers in our own words, with nothing charged, when Stripe refuses to create the cart\'s bank payment', async () => {
     on();
-    const { buyer } = await world('oneseller', { bank: [true, false] });
+    const { buyer, userId, sellers } = await world('refused');
+    for (const seller of sellers) {
+      expect((await env.DB.prepare('SELECT bank_payments_status FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first()).bank_payments_status).toBeNull();
+    }
     await withStripe(async (stripe) => {
-      expect((await payWays(buyer)).body.bank).toEqual({ offered: false, totalCents: 3368, savingCents: 132, taxCents: 0 });
+      expect((await payWays(buyer)).body.bank).toEqual({ offered: true, totalCents: 3368, savingCents: 132, taxCents: 0 });
+      stripe.flags.refuseCreate = 'The payment method type "us_bank_account" is invalid. Please ensure the provided type is activated in your dashboard (https://dashboard.stripe.com/account/payments/settings).';
       const refused = await checkout(buyer, { paymentMethod: 'bank' });
       expect(refused.response.status).toBe(400);
-      expect(refused.body.code).toBe('bank_not_offered');
-      expect(stripe.created()).toHaveLength(0);
+      expect(refused.body.code).toBe('payment_not_started');
+      expect(JSON.stringify(refused.body)).not.toMatch(/stripe|dashboard|us_bank_account/i);
+      expect((await env.DB.prepare('SELECT count(*) AS n FROM bank_payments WHERE user_id = ?').bind(userId).first()).n).toBe(0);
+      expect(await cartCount(userId)).toBe(2);
+      stripe.flags.refuseCreate = null;
+      const card = await checkout(buyer);
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body).toMatchObject({ totalCents: 3500, paymentMethod: 'card' });
     });
   });
 

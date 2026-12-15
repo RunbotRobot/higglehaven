@@ -10660,9 +10660,11 @@ POST /api/instances/:id/purchase  { ..., paymentMethod?: 'card' | 'bank' }
 
 - `pay-ways` takes the body the purchase takes and prices it by the same functions; it creates nothing. `404` while the payment switch is
   off (and for an order that is not a card payment at all). `bank.savingCents` is what paying by bank takes off the price: exactly what
-  the card companies charge on it. `bank.offered` is false when the seller's account cannot take a bank payment
-  (`sellers.bank_payments_status` is not `active`: Stripe needs its ACH capability on the seller's account as well as the platform's) or
-  the bank total is under 50 cents.
+  the card companies charge on it. `bank.offered` is false only when the bank total is under 50 cents. The seller's account plays no
+  part: the payment is charged on the platform's own Stripe account with no `on_behalf_of`, so the platform is the merchant of record
+  and Stripe's ACH capability is needed there only (read from Stripe's documentation, not yet checked in test mode; if it is wrong,
+  Stripe refuses to create the payment and the buyer reads `payment_not_started`, with nothing charged). `sellers.bank_payments_status`
+  (migration 0275) was built for a per-seller rule that this replaced; nothing reads it and a later migration drops it.
 - `paymentMethod` on the purchase: nothing or `card` is a card payment, as before. `bank` is refused with `400 { code: 'bank_not_offered' }`
   before anything is priced or sent to Stripe unless the switch is on and `bank.offered` would be true. A bank payment is created with
   `payment_method_types[0]=us_bank_account`, Stripe's default verification (`automatic`: instant where the bank supports it, micro-deposits
@@ -10719,9 +10721,8 @@ POST /api/basket/checkout  { ..., paymentMethod?: 'card' | 'bank' }
 - `pay-ways` takes the body the checkout takes, prices the cart with the checkout's own function both ways and creates nothing. `404`
   while the payment switch or cart checkout is off. It refuses a cart the checkout would refuse (a line that cannot be bought, an address
   that is missing), with the checkout's own answer. It has its own rate limit, so looking does not use up paying's.
-- `bank.offered` is false unless every seller in the cart can take a bank payment (`sellers.bank_payments_status = 'active'`) and the bank
-  total is at least 50 cents. Stripe's documentation does not say whether the sellers of a cart (one payment on the platform's account,
-  then transfers) need the capability themselves, so the rule for one product is used.
+- `bank.offered` is false only when the bank total is under 50 cents, as for one product: a cart is one payment on the platform's own
+  account and a transfer to each seller, so no seller's account needs Stripe's ACH capability.
 - `paymentMethod: 'bank'` on the checkout is refused with `400 { code: 'bank_not_offered' }`, before any order or payment is made, unless
   the switch is on and `bank.offered` would be true. The PaymentIntent is for the bank total, with `payment_method_types[0]=us_bank_account`
   and Stripe's default verification, and its metadata carries `paymentMethod: 'bank'` and `buyerUserId` beside `basketOrderId`. The order
@@ -10793,7 +10794,7 @@ since SQLite cannot widen a CHECK in place.
 - With no bank payment of the buyer's (always, while the payment switch has never been on) a purchase or a cart checkout does two
   indexed reads for this, three when it holds an avatar or an animation.
 
-Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: sellers' capability, the sheets), the
+Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: the sheets, and one bank payment made in Stripe's test mode for one product and for a cart), the
 settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the
 same change as the switch).
 

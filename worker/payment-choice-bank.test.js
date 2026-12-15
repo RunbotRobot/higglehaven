@@ -6,7 +6,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
-import { finalizeSucceededPaymentIntent, requestedPaymentMethod, sellerTakesBankPayments } from './lib/purchase-creation.js';
+import { finalizeSucceededPaymentIntent, requestedPaymentMethod, assertBankOffered } from './lib/purchase-creation.js';
 import { PLAYER_ERROR_COPY } from '../src/errorCopy.js';
 
 let seller;
@@ -24,11 +24,7 @@ beforeAll(async () => {
   await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_pcb', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
     .bind(new Date().toISOString(), seller.sellerId).run();
 });
-afterEach(async () => {
-  delete env.PAYMENT_CHOICE_ENABLED;
-  await env.DB.prepare('UPDATE sellers SET bank_payments_status = NULL WHERE seller_id = ?').bind(seller.sellerId).run();
-});
-const sellerCanTakeBank = () => env.DB.prepare("UPDATE sellers SET bank_payments_status = 'active' WHERE seller_id = ?").bind(seller.sellerId).run();
+afterEach(() => { delete env.PAYMENT_CHOICE_ENABLED; });
 
 async function product(tag, priceCents) {
   const templateId = `pcb-template-${tag}`;
@@ -50,6 +46,7 @@ async function withStripe(fn) {
     const url = String(typeof input === 'string' ? input : input.url);
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     calls.push({ path: url.split('/v1/')[1], body: new URLSearchParams(String(init?.body || '')), key: new Headers(init?.headers || {}).get('idempotency-key') });
+    if (calls.refuse) return new Response(JSON.stringify({ error: { message: calls.refuse } }), { status: 400, headers: { 'content-type': 'application/json' } });
     return new Response(JSON.stringify({ id: `pi_pcb_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_pcb' }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   try { return await fn(calls); } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
@@ -72,11 +69,13 @@ describe('the way of paying a request asks for (#5140)', () => {
     expect(off.code).toBe('bank_not_offered');
     expect(() => requestedPaymentMethod(on, { paymentMethod: 'cash' })).toThrow(/card or bank/);
   });
-  it('a seller takes bank payments only when Stripe has said their account can', () => {
-    expect(sellerTakesBankPayments({ bank_payments_status: 'active' })).toBe(true);
-    for (const seller of [null, undefined, {}, { bank_payments_status: null }, { bank_payments_status: 'pending' }, { bank_payments_status: 'inactive' }]) {
-      expect(sellerTakesBankPayments(seller)).toBe(false);
-    }
+  it('is offered by bank on the amount alone: at a bank payment\'s minimum or above, whoever the seller is', () => {
+    expect(() => assertBankOffered(50)).not.toThrow();
+    expect(() => assertBankOffered(941)).not.toThrow();
+    let under;
+    try { assertBankOffered(49); } catch (e) { under = e; }
+    expect(under?.status).toBe(400);
+    expect(under.code).toBe('bank_not_offered');
   });
   it('has player copy that says nothing was charged and names the way that works', () => {
     expect(PLAYER_ERROR_COPY.bank_not_offered).toContain('You were not charged');
@@ -88,7 +87,6 @@ describe('with the payment switch off (what is live)', () => {
   it('offers no choice, refuses a bank payment before anything is sent, and charges a card as it always did', async () => {
     const instanceId = await product('off', 1000);
     const buyer = await signupBuilder('pcb-buyer-off');
-    await sellerCanTakeBank(); // even a seller who could take one
     await withStripe(async (calls) => {
       expect((await payWays(instanceId, buyer)).response.status).toBe(404);
       const refused = await buy(instanceId, buyer, { paymentMethod: 'bank' });
@@ -113,11 +111,12 @@ describe('with the payment switch on (#5140)', () => {
     const instanceId = await product('ways', 1000);
     const buyer = await signupBuilder('pcb-buyer-ways');
     await withStripe(async (calls) => {
-      // The seller's account cannot take a bank payment yet: the bank figures are there, but it is not offered.
+      // Nothing about the seller's account is asked: the payment is charged on the platform's own account (the column the
+      // per-seller rule used to read is empty here, as it is for every seller).
+      expect((await env.DB.prepare('SELECT bank_payments_status FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first()).bank_payments_status).toBeNull();
       const before = await payWays(instanceId, buyer);
       expect(before.response.status, JSON.stringify(before.body)).toBe(200);
-      expect(before.body).toEqual({ card: { totalCents: 1000, taxCents: 0 }, bank: { offered: false, totalCents: 941, savingCents: 59, taxCents: 0 }, shippingCents: 0 });
-      await sellerCanTakeBank();
+      expect(before.body).toEqual({ card: { totalCents: 1000, taxCents: 0 }, bank: { offered: true, totalCents: 941, savingCents: 59, taxCents: 0 }, shippingCents: 0 });
       const after = await payWays(instanceId, buyer, { quantity: 2 });
       expect(after.body.card.totalCents).toBe(2000);
       expect(after.body.bank).toEqual({ offered: true, totalCents: 1912, savingCents: 88, taxCents: 0 }); // one payment: 58 + 30, not 2 x 59
@@ -127,7 +126,6 @@ describe('with the payment switch on (#5140)', () => {
 
   it('does not offer a bank payment under a bank payment\'s minimum', async () => {
     env.PAYMENT_CHOICE_ENABLED = 'true';
-    await sellerCanTakeBank();
     const instanceId = await product('small', 50); // 50 cents by card; 19 cents by bank, under the 50-cent minimum
     const buyer = await signupBuilder('pcb-buyer-small');
     await withStripe(async (calls) => {
@@ -140,22 +138,40 @@ describe('with the payment switch on (#5140)', () => {
     });
   });
 
-  it('refuses a bank payment for a seller whose account cannot take one, and a way of paying it does not know', async () => {
+  it('refuses a way of paying it does not know', async () => {
     env.PAYMENT_CHOICE_ENABLED = 'true';
     const instanceId = await product('nocap', 1000);
     const buyer = await signupBuilder('pcb-buyer-nocap');
     await withStripe(async (calls) => {
-      const refused = await buy(instanceId, buyer, { paymentMethod: 'bank' });
-      expect(refused.response.status).toBe(400);
-      expect(refused.body.code).toBe('bank_not_offered');
       expect((await buy(instanceId, buyer, { paymentMethod: 'cash' })).response.status).toBe(400);
       expect(intents(calls)).toHaveLength(0);
     });
   });
 
+  // No seller's account is asked whether it can take a bank payment, so if Stripe will not make one (bank payments not
+  // switched on for the platform, say) the refusal comes from Stripe when the payment is created. The buyer reads our
+  // words, never Stripe's, nothing is recorded as started, and a card still works.
+  it('answers in our own words, with nothing charged or recorded, when Stripe refuses to create the bank payment', async () => {
+    env.PAYMENT_CHOICE_ENABLED = 'true';
+    const instanceId = await product('refused', 1000);
+    const buyer = await signupBuilder('pcb-buyer-refused');
+    await withStripe(async (calls) => {
+      calls.refuse = 'The payment method type "us_bank_account" is invalid. Please ensure the provided type is activated in your dashboard (https://dashboard.stripe.com/account/payments/settings).';
+      const refused = await buy(instanceId, buyer, { paymentMethod: 'bank' });
+      expect(refused.response.status).toBe(400);
+      expect(refused.body.code).toBe('payment_not_started');
+      expect(JSON.stringify(refused.body)).not.toMatch(/stripe|dashboard|us_bank_account/i);
+      expect(PLAYER_ERROR_COPY.payment_not_started).toContain('You were not charged');
+      expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM bank_payments WHERE instance_id = ?').bind(instanceId).first()).n).toBe(0);
+      calls.refuse = null;
+      const card = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body).toMatchObject({ chargeCents: 1000, paymentMethod: 'card' });
+    });
+  });
+
   it('starts an ACH payment for the bank total, and the seller is sent what a card sale sends them', async () => {
     env.PAYMENT_CHOICE_ENABLED = 'true';
-    await sellerCanTakeBank();
     const instanceId = await product('bank', 1000);
     const buyer = await signupBuilder('pcb-buyer-bank');
     let metadata;

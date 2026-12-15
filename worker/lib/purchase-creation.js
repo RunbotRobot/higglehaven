@@ -215,7 +215,7 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
   // fresh install before the platform owner adds it) should still have a
   // working storefront, exactly as before this feature existed.
   let seller = template.seller_id
-    ? await db.prepare('SELECT seller_id, user_id, stripe_account_id, stripe_onboarding_status, stripe_updated_at, bank_payments_status FROM sellers WHERE seller_id = ?').bind(template.seller_id).first()
+    ? await db.prepare('SELECT seller_id, user_id, stripe_account_id, stripe_onboarding_status, stripe_updated_at FROM sellers WHERE seller_id = ?').bind(template.seller_id).first()
     : null;
   // #3237 interim guard: account-status webhooks can be missed, and a stored
   // 'complete' older than the bound is re-read from Stripe before real money
@@ -624,12 +624,12 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // #5139: with the payment switch on, a card pays the price in the world and the shares are taken on it net of the card
   // companies' charge (null, and so today's figures exactly, while the switch is off). Paying by bank is #5140's.
   // #5140: the way of paying is chosen before the payment is created, because a card and a bank payment charge different
-  // amounts. `card` unless the request says `bank`, which is refused unless the switch is on, the seller's account can take a
-  // bank payment and the bank total reaches a bank payment's minimum.
+  // amounts. `card` unless the request says `bank`, which is refused unless the switch is on and the bank total reaches a
+  // bank payment's minimum. The seller's account plays no part (see assertBankOffered).
   const method = requestedPaymentMethod(env, input);
   const payment = paymentChoiceFor(env, method);
   const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment, tax);
-  if (method === 'bank') assertBankOffered(seller, amounts.chargeCents);
+  if (method === 'bank') assertBankOffered(amounts.chargeCents);
   else assertAboveCardMinimum(amounts.chargeCents);
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
@@ -793,13 +793,14 @@ export function requestedPaymentMethod(env, input) {
 export function bankNotOfferedError() {
   return new HttpError('Paying by bank is not offered for this purchase. You were not charged.', 400, { code: ERROR_CODES.BANK_NOT_OFFERED });
 }
-// Stripe needs its ACH capability active on the seller's own account (as well as the platform's) before that seller's product
-// can be paid for by bank; `sellers.bank_payments_status` is 'active' only then (migration 0275).
-export function sellerTakesBankPayments(seller) {
-  return seller?.bank_payments_status === 'active';
-}
-export function assertBankOffered(seller, bankChargeCents) {
-  if (!sellerTakesBankPayments(seller) || !bankPaymentAvailable(bankChargeCents)) throw bankNotOfferedError();
+// Bank is offered whenever the bank total reaches a bank payment's minimum. Nothing about the seller's account decides it:
+// every payment is charged on higglehaven's own Stripe account (one product is a destination charge with no `on_behalf_of`,
+// a cart is one charge and a transfer to each seller), which makes the platform the merchant of record, and Stripe's ACH
+// capability is needed on the merchant of record's account only (its "Payment methods" note on docs.stripe.com/connect/charges).
+// A seller needs what a card sale already needs: an account that can receive the transfer. `sellers.bank_payments_status`
+// (migration 0275) was built for a per-seller rule that this replaced; nothing reads it.
+export function assertBankOffered(bankChargeCents) {
+  if (!bankPaymentAvailable(bankChargeCents)) throw bankNotOfferedError();
 }
 
 // POST /api/instances/:id/pay-ways { quantity?, shippingAddress?, taxZip? } (#5140). What this exact order costs each way, so
@@ -807,7 +808,7 @@ export function assertBankOffered(seller, bankChargeCents) {
 // functions the purchase uses, and nothing is created or charged. 404 while the payment switch is off, so the client draws
 // no choice it cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (tax included);
 // `bank.savingCents` is what paying by bank takes off the price, which is exactly what the card companies charge on it;
-// `bank.offered` is false when the seller cannot take a bank payment yet or the bank total is under a bank payment's minimum.
+// `bank.offered` is false when the bank total is under a bank payment's minimum.
 export async function handleInstancePayWays(request, env, instanceId) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
@@ -816,7 +817,7 @@ export async function handleInstancePayWays(request, env, instanceId) {
   let input = {};
   try { input = await request.json(); } catch { input = {}; }
   if (!input || typeof input !== 'object' || Array.isArray(input)) input = {};
-  const { template, seller, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
+  const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
   if (!paysWithCard) throw new HttpError('Not found', 404);
   const shippingAddress = shippingAddressForPurchase(template, input);
   const tax = await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
@@ -827,7 +828,7 @@ export async function handleInstancePayWays(request, env, instanceId) {
   return json({
     card: { totalCents: card.chargeCents, taxCents: card.taxCents },
     bank: {
-      offered: sellerTakesBankPayments(seller) && bankPaymentAvailable(bank.chargeCents),
+      offered: bankPaymentAvailable(bank.chargeCents),
       totalCents: bank.chargeCents,
       savingCents: bank.bankDiscountCents,
       taxCents: bank.taxCents,

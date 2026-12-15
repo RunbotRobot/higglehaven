@@ -22,7 +22,7 @@ import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentI
 import { settleEarlierBankPaymentsFor } from './bank-payment-guard.js'; // #5140
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
-  purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, sellerTakesBankPayments, bankNotOfferedError, finalizeSucceededPaymentIntent,
+  purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
 } from './purchase-creation.js';
 import { splitCardCharge, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
@@ -73,8 +73,7 @@ async function readCartForPayment(request, env, rateLimitName = 'basket-checkout
 }
 
 // Every line of the cart, snapshotted from a fresh look at it and priced for `method` ('card' or 'bank'; the method only
-// matters with the payment switch on). Returns the lines as the order records them, the address the order ships to, and
-// whether every seller in the cart can take a bank payment.
+// matters with the payment switch on). Returns the lines as the order records them and the address the order ships to.
 async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines, taxMemo }, method = 'card') {
   // Snapshot every line from a fresh look at it (the same shared function the quote used), so the order records what is
   // charged. The address is checked for each shipped product before any card is touched.
@@ -154,10 +153,7 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
       isAnimationCategory: template.category === 'animation',
     });
   });
-  // Stripe needs its bank capability on each seller's own account for a product sold by itself; for a cart (one payment on the
-  // platform's account, then a transfer to each seller) its documentation does not say whether the sellers need it too, so
-  // the same rule is used: every seller in the cart must have it.
-  return { lines, shippingAddress, sellersTakeBank: looked.every(({ seller }) => sellerTakesBankPayments(seller)) };
+  return { lines, shippingAddress };
 }
 
 // POST /api/basket/pay-ways { shippingAddress?, expected?, taxZip? } (#5140). What this cart costs each way, so the payment
@@ -165,7 +161,7 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
 // nothing is created or charged. 404 while the payment switch (or cart checkout) is off, so the client draws no choice it
 // cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (shipping and tax included);
 // `bank.savingCents` is what paying by bank takes off, which is exactly what the card companies charge on this payment;
-// `bank.offered` is false when a seller in the cart cannot take a bank payment yet or the bank total is under the minimum.
+// `bank.offered` is false when the bank total is under a bank payment's minimum.
 export async function handleBasketPayWays(request, env) {
   if (!paymentChoiceEnabled(env)) throw new HttpError('Not found', 404);
   const cart = await readCartForPayment(request, env, 'basket-pay-ways'); // its own allowance, so looking does not use up paying's
@@ -176,7 +172,7 @@ export async function handleBasketPayWays(request, env) {
   return json({
     card: { totalCents: sum(card.lines, 'chargeCents'), taxCents: sum(card.lines, 'taxCents') },
     bank: {
-      offered: bank.sellersTakeBank && bankPaymentAvailable(bankTotalCents),
+      offered: bankPaymentAvailable(bankTotalCents),
       totalCents: bankTotalCents,
       savingCents: sum(bank.lines, 'bankDiscountCents'),
       taxCents: sum(bank.lines, 'taxCents'),
@@ -187,15 +183,15 @@ export async function handleBasketPayWays(request, env) {
 
 // POST /api/basket/checkout { shippingAddress?, expected?: { <instanceId>: <unitPriceCents> }, paymentMethod?: 'card' | 'bank' }
 // #5140: `paymentMethod` is a card unless it says `bank`, which is refused (`bank_not_offered`, nothing charged) unless the
-// payment switch is on, every seller in the cart can take a bank payment and the bank total reaches a bank payment's minimum.
+// payment switch is on and the bank total reaches a bank payment's minimum.
 export async function handleBasketCheckout(request, env) {
   const cart = await readCartForPayment(request, env);
   const { db, user, input, buyerBuilder } = cart;
   const method = requestedPaymentMethod(env, input);
-  const { lines, shippingAddress, sellersTakeBank } = await priceCartLines(env, cart, method);
+  const { lines, shippingAddress } = await priceCartLines(env, cart, method);
   const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0); // the whole cart is one payment (the card charge and the tax included)
   if (method === 'bank') {
-    if (!sellersTakeBank || !bankPaymentAvailable(cartChargeCents)) throw bankNotOfferedError();
+    if (!bankPaymentAvailable(cartChargeCents)) throw bankNotOfferedError(); // the one rule, as for one product (assertBankOffered)
   } else {
     assertAboveCardMinimum(cartChargeCents); // #5135
   }
