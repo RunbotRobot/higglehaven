@@ -45,7 +45,10 @@ const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', 'higglehaven
 
 export async function handleAdminBootstrap(request, env, db) {
   if (!env.ADMIN_BOOTSTRAP_SECRET) throw new HttpError('Admin bootstrap is not configured', 404);
-  if (env.ADMIN_BOOTSTRAP_SECRET === DOCUMENTED_LOCAL_BOOTSTRAP_SECRET && !LOCAL_HOSTNAMES.has(new URL(request.url).hostname)) {
+  // `wrangler dev` can rewrite the request's host, so a local APP_BASE_URL (set by .dev.vars, never in production) counts too.
+  const hostnameOf = (url) => { try { return new URL(url).hostname; } catch { return ''; } };
+  const local = LOCAL_HOSTNAMES.has(hostnameOf(request.url)) || LOCAL_HOSTNAMES.has(hostnameOf(env.APP_BASE_URL || ''));
+  if (env.ADMIN_BOOTSTRAP_SECRET === DOCUMENTED_LOCAL_BOOTSTRAP_SECRET && !local) {
     throw new HttpError('Admin bootstrap is not configured', 404);
   }
   const user = await requireCurrentUser(request, db);
