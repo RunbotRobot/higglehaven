@@ -10761,8 +10761,8 @@ payments, so this is noted and not handled). Every step is the webhook's own fun
 
 **One product is not paid for twice either (#5140; migration 0280, `worker/lib/bank-payment-guard.js`).** A cart's bank payment has its
 order row from the moment it is made; one product's had nothing until `processing`. So `bank_payments` has two more states and one more
-column: `started` (a one-product bank payment, recorded when it is made; never listed in My purchases), `cancelled` (cancelled at Stripe
-by us; final, like `succeeded`), and `instance_id` (the product, NULL for a cart's payment). The table is rebuilt by the migration,
+columns: `started` (a one-product bank payment, recorded when it is made; never listed in My purchases), `cancelled` (cancelled at Stripe
+by us; final, like `succeeded`), and `instance_id` and `template_id` (the placed product and the product, NULL for a cart's payment). The table is rebuilt by the migration,
 since SQLite cannot widen a CHECK in place.
 
 - `POST /api/instances/:id/purchase`, by card or by bank, first brings each of this buyer's `started` bank payments for the same product
@@ -10773,13 +10773,22 @@ since SQLite cannot widen a CHECK in place.
   read once more; a second refusal or an unreadable payment answers `payment_not_started`.
 - A bank payment that our records already show as on its way is listed in My purchases, so buying the same thing again is the shopper's
   choice and is not refused, for one product and for a cart alike. (The cart's check as first merged refused in that case too.)
+- **Except a product a buyer owns only once** (an avatar, an animation): while this buyer has a bank payment on its way for it, a second
+  purchase is refused with `409 bank_payment_exists`, by card or by bank, alone or in a cart, and wherever that product is placed. The
+  ownership check (`already_owned`) cannot see the first payment, because nothing is owned until it arrives. It lifts by itself when
+  the payment arrives (then `already_owned` answers) or fails.
+- The check is one function for both flows (`settleEarlierBankPaymentsFor`), and each looks at the other's payments: a cart checkout
+  brings to an end an unfinished one-product bank payment for a product in the cart, and a one-product purchase an unfinished cart
+  order that holds the product (never handed back across the two; cancelled). An avatar or an animation is matched as the product,
+  anything else as the placed product.
 - If the `started` row cannot be written, the new payment is cancelled at Stripe and the purchase refused, so no bank payment exists
   that a later purchase could not find.
 - A `started` row moves on whatever is heard first (the finalize call, a webhook, the sweep). A `cancelled` row never moves.
 - The sweep also reads `started` rows, once they have been quiet for a day: arrived makes the order, on its way lists it, cancelled at
   Stripe is recorded, and one still unfinished after the eleven days a bank payment is kept is cancelled at Stripe and recorded as
   `cancelled`. Nobody is told of a cancellation: nothing was on its way. Its answer counts `{ arrived, failed, waiting, cancelled }`.
-- With no `started` row (always, while the payment switch has never been on) the purchase does one more indexed read.
+- With no bank payment of the buyer's (always, while the payment switch has never been on) a purchase or a cart checkout does two
+  indexed reads for this, three when it holds an avatar or an animation.
 
 Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: sellers' capability, the sheets), the
 settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the

@@ -18,8 +18,8 @@ import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
-import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid, pendingBankOrdersHolding, cancelPendingBasketOrder, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
-import { settleEarlierBankPayment } from './bank-payment-guard.js'; // #5140
+import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
+import { settleEarlierBankPaymentsFor } from './bank-payment-guard.js'; // #5140
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, sellerTakesBankPayments, bankNotOfferedError, finalizeSucceededPaymentIntent,
@@ -185,23 +185,6 @@ export async function handleBasketPayWays(request, env) {
   });
 }
 
-// #5140: the buyer's earlier, still unpaid bank payments for any product in `lines`, each brought to an end before a new
-// payment is made (the rules, shared with one product's purchase, are in worker/lib/bank-payment-guard.js). `keepOrderId`
-// is the order the checkout is about to hand back (the same lines, by bank), which is kept while it can still be completed.
-// With no earlier bank order (always, while the payment switch has never been on) this is one indexed read.
-async function settleEarlierBankPayments(env, userId, lines, keepOrderId) {
-  const earlier = await pendingBankOrdersHolding(env, { userId, instanceIds: lines.map((line) => line.instanceId) });
-  for (const order of earlier) {
-    await settleEarlierBankPayment(env, {
-      paymentIntentId: order.payment_intent_id,
-      label: order.basket_order_id,
-      keep: () => order.basket_order_id === keepOrderId,
-      finalize: (paymentIntent) => finalizeSucceededPaymentIntent(env, paymentIntent), // makes the cart's orders and closes its waiting row
-      onCancelled: () => cancelPendingBasketOrder(env, order.basket_order_id),
-    });
-  }
-}
-
 // POST /api/basket/checkout { shippingAddress?, expected?: { <instanceId>: <unitPriceCents> }, paymentMethod?: 'card' | 'bank' }
 // #5140: `paymentMethod` is a card unless it says `bank`, which is refused (`bank_not_offered`, nothing charged) unless the
 // payment switch is on, every seller in the cart can take a bank payment and the bank total reaches a bank payment's minimum.
@@ -233,7 +216,15 @@ export async function handleBasketCheckout(request, env) {
   // #5140: nothing in this cart may be paid for twice. A bank payment the shopper started earlier for any of these products
   // is either still being set up, in which case starting a payment now replaces it (it is cancelled at Stripe, unless it is
   // the very payment about to be handed back), or already on its way or arrived, in which case this checkout is refused.
-  await settleEarlierBankPayments(env, user.user_id, lines, existing?.basketOrderId ?? null);
+  // The rules are shared with one product's purchase (worker/lib/bank-payment-guard.js), and cover that purchase's
+  // unfinished bank payments for these same products too; an avatar or an animation is matched as the product, wherever it
+  // was placed, because a buyer owns it only once.
+  await settleEarlierBankPaymentsFor(env, {
+    userId: user.user_id,
+    things: lines.map((line) => ({ instanceId: line.instanceId, templateId: line.templateId, ownedOnce: line.isAvatarCategory || line.isAnimationCategory })),
+    keepOrderId: existing?.basketOrderId ?? null,
+    finalize: (paymentIntent) => finalizeSucceededPaymentIntent(env, paymentIntent), // makes the orders and closes the waiting row
+  });
   if (existing) {
     const reusable = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(existing.paymentIntentId)}`).catch(() => null);
     if (reusable && reusable.client_secret && reusable.amount === existing.totalCents

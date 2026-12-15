@@ -19,18 +19,61 @@
 // Not covered, and not new: an earlier unpaid CARD payment for the same thing is not looked at, so a card sheet left open
 // elsewhere can still be paid beside a new payment, as it always could.
 import { HttpError, ERROR_CODES } from './http.js';
-import { recordBankPaymentStatus } from './bank-payments.js';
+import { recordBankPaymentStatus, startedBankPaymentsFor, bankPaymentOnItsWayFor, markBankPaymentCancelled } from './bank-payments.js';
+import { pendingBankOrdersHolding, cancelPendingBasketOrder } from './basket-orders.js';
 import { stripeRequest } from '../index.js';
 
-// `finalize(paymentIntent)` makes the order for a payment that has arrived (the callers pass the one finalize every payment
-// goes through; it is a parameter only so this file does not import the checkout that imports it).
-// Returns the PaymentIntent to hand back, or null.
-export async function settleEarlierBankPayment(env, { paymentIntentId, label, keep = () => false, finalize, onCancelled = async () => {} }, readAgain = true) {
+const alreadyPaid = () => new HttpError('A bank payment for this already exists. You were not charged.', 409, { code: ERROR_CODES.BANK_PAYMENT_EXISTS });
+
+// The whole check, for a cart's checkout and for one product's purchase alike, so that neither can pay beside an unfinished
+// bank payment the other made. `things` is what is about to be paid for: [{ instanceId, templateId, ownedOnce }], where
+// `ownedOnce` is a product a buyer owns only once wherever it was placed (an avatar, an animation).
+//   1. A product owned only once that this buyer already has a bank payment on its way for is refused. A second payment
+//      would buy nothing, and the ownership check cannot see the first until it arrives. (For anything else a payment
+//      recorded as on its way is listed in My purchases, and buying another is the shopper's choice.)
+//   2. Each of this buyer's one-product bank payments made and never heard of again, for any of the placed products (or,
+//      owned once, for the product), is brought to an end. `keepStarted(row, paymentIntent)` says whether it is the very
+//      payment this checkout wants; the first kept is returned to be handed back.
+//   3. Each of this buyer's unpaid cart orders paid by bank that holds any of them is brought to an end the same way;
+//      `keepOrderId` is the cart order about to be handed back.
+// Returns the one-product PaymentIntent to hand back, or null. With no bank payment of this buyer's (always, while the
+// payment switch has never been on) it is two indexed reads, three for a product owned only once.
+export async function settleEarlierBankPaymentsFor(env, { userId, things, keepStarted = () => false, keepOrderId = null, finalize }) {
+  if (!userId || !things.length) return null;
+  const instanceIds = things.map((thing) => thing.instanceId);
+  const ownedOnceTemplateIds = [...new Set(things.filter((thing) => thing.ownedOnce && thing.templateId).map((thing) => thing.templateId))];
+  if (await bankPaymentOnItsWayFor(env.DB, userId, ownedOnceTemplateIds)) throw alreadyPaid();
+  let handedBack = null;
+  for (const row of await startedBankPaymentsFor(env.DB, userId, { instanceIds, ownedOnceTemplateIds })) {
+    const kept = await settleEarlierBankPayment(env, {
+      paymentIntentId: row.payment_intent_id,
+      label: row.payment_intent_id,
+      keep: (paymentIntent) => !handedBack && keepStarted(row, paymentIntent),
+      finalize,
+      onCancelled: () => markBankPaymentCancelled(env.DB, row.payment_intent_id),
+    });
+    if (kept) handedBack = kept;
+  }
+  for (const order of await pendingBankOrdersHolding(env, { userId, instanceIds, ownedOnceTemplateIds })) {
+    await settleEarlierBankPayment(env, {
+      paymentIntentId: order.payment_intent_id,
+      label: order.basket_order_id,
+      keep: () => order.basket_order_id === keepOrderId,
+      finalize,
+      onCancelled: () => cancelPendingBasketOrder(env, order.basket_order_id),
+    });
+  }
+  return handedBack;
+}
+
+// One earlier payment, by the rules at the top of this file. `finalize(paymentIntent)` makes the order for a payment that
+// has arrived (the callers pass the one finalize every payment goes through; it is a parameter only so this file does not
+// import the checkout that imports it). Returns the PaymentIntent to hand back, or null.
+async function settleEarlierBankPayment(env, { paymentIntentId, label, keep = () => false, finalize, onCancelled = async () => {} }, readAgain = true) {
   const notStarted = (what, err) => {
     console.error(`an earlier bank payment could not be ${what}`, label, err?.message || err);
     return new HttpError('Could not start the payment.', 503, { code: ERROR_CODES.PAYMENT_NOT_STARTED });
   };
-  const alreadyPaid = () => new HttpError('A bank payment for this already exists. You were not charged.', 409, { code: ERROR_CODES.BANK_PAYMENT_EXISTS });
   const intentPath = `payment_intents/${encodeURIComponent(paymentIntentId)}`;
   const paymentIntent = await stripeRequest(env, 'GET', intentPath).catch((err) => { throw notStarted('read', err); });
   if (paymentIntent.status === 'processing') {

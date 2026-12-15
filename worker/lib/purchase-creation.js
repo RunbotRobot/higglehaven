@@ -55,8 +55,8 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
-import { isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment, startedBankPaymentsFor, markBankPaymentCancelled } from './bank-payments.js'; // #5140
-import { settleEarlierBankPayment } from './bank-payment-guard.js'; // #5140
+import { isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
+import { settleEarlierBankPaymentsFor } from './bank-payment-guard.js'; // #5140
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -680,19 +680,16 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     // payment switch on, so the answer is what it always was while it is off.
     ...(payment ? { paymentMethod: amounts.paymentMethod, bankDiscountCents: amounts.bankDiscountCents } : {}),
   });
-  let handedBack = null;
-  for (const earlier of await startedBankPaymentsFor(env.DB, buyerUserId, instance.instance_id)) {
-    const kept = await settleEarlierBankPayment(env, {
-      paymentIntentId: earlier.payment_intent_id,
-      label: earlier.payment_intent_id,
-      keep: (paymentIntent) => !handedBack && method === 'bank' && !!paymentIntent.client_secret
-        && paymentIntent.amount === amounts.chargeCents && earlier.quantity === amounts.quantity
-        && (paymentIntent.metadata?.shippingAddress ?? '') === shippingJson,
-      finalize: (paymentIntent) => finalizeSucceededPaymentIntent(env, paymentIntent),
-      onCancelled: () => markBankPaymentCancelled(env.DB, earlier.payment_intent_id),
-    });
-    if (kept) handedBack = kept;
-  }
+  // An avatar or an animation is matched as the product, wherever it was placed, because a buyer owns it only once; and
+  // the cart's unfinished bank payments for this product are brought to an end too.
+  const handedBack = await settleEarlierBankPaymentsFor(env, {
+    userId: buyerUserId,
+    things: [{ instanceId: instance.instance_id, templateId: template.template_id, ownedOnce: isAvatarCategory || isAnimationCategory }],
+    keepStarted: (earlier, paymentIntent) => method === 'bank' && !!paymentIntent.client_secret
+      && earlier.instance_id === instance.instance_id && earlier.quantity === amounts.quantity
+      && paymentIntent.amount === amounts.chargeCents && (paymentIntent.metadata?.shippingAddress ?? '') === shippingJson,
+    finalize: (paymentIntent) => finalizeSucceededPaymentIntent(env, paymentIntent),
+  });
   if (handedBack) return answer(handedBack);
   const baseKey = purchaseIdempotencyKey(instance.instance_id, buyerBuilderId, input.idempotencyKey);
   const idempotencyKey = baseKey && method === 'bank' ? `${baseKey}:bank` : baseKey;
@@ -767,7 +764,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     try {
       await recordStartedBankPayment(env.DB, {
         paymentIntentId: paymentIntent.id, userId: buyerUserId, builderId: buyerBuilderId, instanceId: instance.instance_id,
-        productName: template.name, quantity: amounts.quantity, amountCents: amounts.chargeCents,
+        templateId: template.template_id, productName: template.name, quantity: amounts.quantity, amountCents: amounts.chargeCents,
       });
     } catch (err) {
       console.error('bank payment not recorded as started', paymentIntent.id, err);

@@ -7,8 +7,10 @@
 --
 -- Two new states: `started` (made, not yet on its way: never listed in My purchases) and `cancelled` (cancelled at Stripe
 -- because another payment for the same product replaced it, or because nobody finished it in the eleven days it is kept;
--- final, like `succeeded`). And `instance_id`, the product a one-product payment is for (NULL for a cart's payment), which
--- is what the purchase looks its earlier payments up by.
+-- final, like `succeeded`). And `instance_id` and `template_id`, the placed product and the product a one-product payment
+-- is for (NULL for a cart's payment, whose order lines hold them), which is what a purchase looks its earlier payments up
+-- by: the placed product for something that can be bought again, the product itself for an avatar or an animation, which
+-- a buyer owns once wherever it was placed.
 --
 -- SQLite cannot widen a CHECK in place, so the table is rebuilt: a new table, every row copied, the old one dropped, the
 -- new one renamed. Nothing references bank_payments (no foreign key points at it), and it has no rows on the live site
@@ -19,6 +21,7 @@ CREATE TABLE bank_payments_rebuilt (
   buyer_builder_id TEXT,
   basket_order_id TEXT,
   instance_id TEXT,
+  template_id TEXT,
   product_name TEXT NOT NULL,
   product_count INTEGER NOT NULL DEFAULT 1 CHECK (product_count >= 1),
   quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),

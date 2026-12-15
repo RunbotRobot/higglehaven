@@ -4,7 +4,7 @@
 // switch off, are as they were. Stripe is faked at the fetch boundary; webhooks are signed like Stripe's. Own file (own D1).
 import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
+import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { isBankPaymentIntent, recordBankPaymentStatus } from './lib/bank-payments.js';
 import { sweepWaitingBankPayments, BANK_PAYMENT_RECHECK_AFTER_MS } from './lib/bank-payment-sweeps.js';
 import { bankPaymentWaitingLine, bankPaymentArrivedNotice, bankPaymentFailedNotice, BANK_PAYMENT_WAITING_NOTE } from '../shared/payment-copy.js';
@@ -26,13 +26,14 @@ beforeAll(async () => {
   await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_pbw', stripe_onboarding_status = 'complete', stripe_updated_at = ?, bank_payments_status = 'active' WHERE seller_id = ?")
     .bind(new Date().toISOString(), seller.sellerId).run();
 });
-afterEach(() => { delete env.PAYMENT_CHOICE_ENABLED; });
+afterEach(() => { delete env.PAYMENT_CHOICE_ENABLED; env.BASKET_CHECKOUT_ENABLED = undefined; });
 afterAll(() => { env.STRIPE_WEBHOOK_SECRET = undefined; });
 
-async function product(tag, priceCents = 1000) {
+// An avatar (owned once, nothing to ship) unless `physical`, which is a thing that is shipped and can be bought again.
+async function product(tag, priceCents = 1000, { physical = false } = {}) {
   const templateId = `pbw-template-${tag}`;
   const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
-    templateId, name: `Thing ${tag}`, category: 'avatar', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents, sellerId: seller.sellerId,
+    templateId, name: `Thing ${tag}`, ...(physical ? {} : { category: 'avatar' }), color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents, sellerId: seller.sellerId,
   }) }));
   expect(made.response.status, JSON.stringify(made.body)).toBe(201);
   const instanceId = `pbw-instance-${tag}`;
@@ -537,21 +538,102 @@ describe('one product is not paid for twice because a bank payment was left unfi
   });
 
   it('refuses once when the bank payment is already on its way and we had not heard, then lets the shopper buy another on purpose', async () => {
-    const instanceId = await product('onway');
+    // A thing that is shipped can be bought again: once the first payment is listed in My purchases, a second is a choice.
+    const instanceId = await product('onway', 1000, { physical: true });
     const buyer = await signupBuilder('pbw-buyer-onway');
-    const bank = await startPayment(instanceId, buyer, 'bank');
+    const address = { shippingAddress: TEST_SHIPPING_ADDRESS };
+    const bank = await startPayment(instanceId, buyer, 'bank', address);
     await withStripe(async (calls) => {
-      const refused = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      const refused = await buy(instanceId, buyer, { paymentMethod: 'card', ...address });
       expect(refused.response.status).toBe(409);
       expect(refused.body.code).toBe('bank_payment_exists');
       expect(created(calls)).toHaveLength(0);
       expect(cancels(calls)).toEqual([]);
       expect((await fullRow(bank.id)).status).toBe('processing');
       expect((await mine(buyer)).bankPayments).toHaveLength(1); // now the shopper can see it
-      const another = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      const another = await buy(instanceId, buyer, { paymentMethod: 'card', ...address });
       expect(another.response.status, JSON.stringify(another.body)).toBe(200);
       expect(created(calls)).toHaveLength(1);
     }, unfinished(bank, 'processing'));
+  });
+
+  it('keeps refusing an avatar while its bank payment is on its way: a buyer owns it only once, and does not own it yet', async () => {
+    const instanceId = await product('ownedonce');
+    const buyer = await signupBuilder('pbw-buyer-ownedonce');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    await postStripeWebhook('payment_intent.processing', { ...bank, status: 'processing' }); // recorded, listed in My purchases
+    // The same avatar placed somewhere else is the same avatar.
+    const elsewhere = 'pbw-instance-ownedonce-2';
+    expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId: elsewhere, landletId, templateId: 'pbw-template-ownedonce', x: 3, y: 0 }) }))).response.status).toBe(201);
+    await withStripe(async (calls) => {
+      for (const where of [instanceId, elsewhere]) {
+        for (const paymentMethod of ['card', 'bank']) {
+          const refused = await buy(where, buyer, { paymentMethod });
+          expect(refused.response.status, `${where} ${paymentMethod}`).toBe(409);
+          expect(refused.body.code).toBe('bank_payment_exists');
+        }
+      }
+      expect(created(calls)).toHaveLength(0);
+      expect(calls.filter((c) => c.method === 'GET')).toHaveLength(0); // our own record is enough to refuse
+    });
+    // Someone else can still buy it.
+    const stranger = await signupBuilder('pbw-stranger-ownedonce');
+    await withStripe(async () => {
+      expect((await buy(instanceId, stranger, { paymentMethod: 'card' })).response.status).toBe(200);
+    });
+    // And when the payment does not go through, the buyer can buy it after all.
+    await postStripeWebhook('payment_intent.payment_failed', { ...bank, status: 'requires_payment_method' }, Math.floor(Date.now() / 1000) + 60);
+    await withStripe(async () => {
+      expect((await buy(instanceId, buyer, { paymentMethod: 'card' })).response.status).toBe(200);
+    });
+  });
+
+  it('an unfinished bank payment for an avatar is found from wherever else that avatar is placed', async () => {
+    const instanceId = await product('twoplaces');
+    const buyer = await signupBuilder('pbw-buyer-twoplaces');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    const elsewhere = 'pbw-instance-twoplaces-2';
+    expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId: elsewhere, landletId, templateId: 'pbw-template-twoplaces', x: 4, y: 0 }) }))).response.status).toBe(201);
+    await withStripe(async (calls) => {
+      // By bank again, but at the other place: a different payment, so the unfinished one is cancelled, not handed back.
+      const second = await buy(elsewhere, buyer, { paymentMethod: 'bank' });
+      expect(second.response.status, JSON.stringify(second.body)).toBe(200);
+      expect(second.body.paymentIntentId).not.toBe(bank.id);
+      expect(cancels(calls)).toEqual([bank.id]);
+    }, unfinished(bank));
+    expect((await fullRow(bank.id)).status).toBe('cancelled');
+  });
+
+  it('a cart is covered too: it cancels an unfinished one-product bank payment for a product in it, and is refused for an avatar on its way', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const inCart = (buyer, instanceId) => api('/basket', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId }) }));
+    const checkout = (buyer, body = {}) => api('/basket/checkout', buyer.session({ method: 'POST', body: JSON.stringify(body) }));
+    // An unfinished one-product bank payment, then the same product paid for through the cart by card.
+    const first = await product('cart-unfinished');
+    const buyer = await signupBuilder('pbw-buyer-cart-unfinished');
+    const bank = await startPayment(first, buyer, 'bank');
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    expect((await inCart(buyer, first)).response.status).toBe(201);
+    await withStripe(async (calls) => {
+      const paid = await checkout(buyer, { paymentMethod: 'card' });
+      expect(paid.response.status, JSON.stringify(paid.body)).toBe(200);
+      expect(cancels(calls)).toEqual([bank.id]);
+    }, unfinished(bank));
+    expect((await fullRow(bank.id)).status).toBe('cancelled');
+    // An avatar whose one-product bank payment is on its way cannot be bought again through the cart.
+    const second = await product('cart-onway');
+    const other = await signupBuilder('pbw-buyer-cart-onway');
+    const going = await startPayment(second, other, 'bank');
+    await postStripeWebhook('payment_intent.processing', { ...going, status: 'processing' });
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    env.PAYMENT_CHOICE_ENABLED = 'true';
+    expect((await inCart(other, second)).response.status).toBe(201);
+    await withStripe(async (calls) => {
+      const refused = await checkout(other, { paymentMethod: 'card' });
+      expect(refused.response.status).toBe(409);
+      expect(refused.body.code).toBe('bank_payment_exists');
+      expect(created(calls)).toHaveLength(0);
+    });
   });
 
   it('refuses when the bank payment has already arrived, and makes its order', async () => {
