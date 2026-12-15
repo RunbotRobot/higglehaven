@@ -255,6 +255,22 @@ if (cart.status === 200 && typeof cart.body.paymentIntentId === 'string') {
   const cartAtStripe = (await stripe('GET', `payment_intents/${cart.body.paymentIntentId}`)).body;
   const transfers = (await stripe('GET', `transfers?transfer_group=${encodeURIComponent(cart.body.basketOrderId)}&limit=10`)).body?.data || [];
   const cartAfter = (await fetchJson(page, '/api/basket')).body;
+  if (transfers.length === 0) {
+    // The seller was not paid. So the log can say why: how the charge stands at Stripe, and whether Stripe itself will make a
+    // one-cent test transfer out of that charge, and one out of the balance.
+    const charge = (await stripe('GET', `charges/${cartAtStripe.latest_charge}?expand[]=balance_transaction`)).body;
+    console.log('the cart\'s charge at Stripe:', JSON.stringify({
+      latestCharge: `${typeof cartAtStripe.latest_charge} ${String(cartAtStripe.latest_charge).slice(0, 3)}`, status: charge?.status, paid: charge?.paid, captured: charge?.captured,
+      transferGroup: charge?.transfer_group === cart.body.basketOrderId, type: charge?.payment_method_details?.type,
+      balance: charge?.balance_transaction && { status: charge.balance_transaction.status, availableInSeconds: charge.balance_transaction.available_on - Math.floor(Date.now() / 1000), net: charge.balance_transaction.net },
+    }));
+    const fromCharge = await stripe('POST', 'transfers', { amount: '1', currency: 'usd', destination: sellerAccountId, source_transaction: cartAtStripe.latest_charge, 'metadata[probe]': 'bank-payment-real-stripe e2e' });
+    console.log('a one-cent transfer out of that charge:', fromCharge.status, fromCharge.body?.id ? 'made' : `${fromCharge.body?.error?.code || ''} ${fromCharge.body?.error?.message || ''}`);
+    const fromBalance = await stripe('POST', 'transfers', { amount: '1', currency: 'usd', destination: sellerAccountId, 'metadata[probe]': 'bank-payment-real-stripe e2e' });
+    console.log('a one-cent transfer out of the balance:', fromBalance.status, fromBalance.body?.id ? 'made' : `${fromBalance.body?.error?.code || ''} ${fromBalance.body?.error?.message || ''}`);
+    const again = await post(page, '/api/purchases/finalize', { paymentIntentId: cart.body.paymentIntentId });
+    console.log('finalize asked again:', again.status, JSON.stringify({ purchases: again.body?.purchases?.length, error: again.body?.error, code: again.body?.code }));
+  }
   console.log('cart confirmed:', JSON.stringify(cartConfirmed), '| settled:', JSON.stringify(cartSettled), '| finalize (should answer one purchase):', cartArrived.status, JSON.stringify({ purchases: cartArrived.body?.purchases?.length, error: cartArrived.body?.error }),
     '| transfers for the order:', JSON.stringify(transfers.map((t) => ({ amount: t.amount, toTheSeller: t.destination === sellerAccountId, fromTheCharge: t.source_transaction === cartAtStripe.latest_charge }))),
     '| lines left in the cart:', (cartAfter?.lines || cartAfter?.basket?.lines || []).length);
