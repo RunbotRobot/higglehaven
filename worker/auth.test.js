@@ -154,6 +154,25 @@ describe('Authentication', () => {
     expect(again.body.user.isAdmin).toBe(true);
   });
 
+  it('admin-bootstrap refuses the documented local fixture secret on a host that is not local', async () => {
+    const account = await signupBuilder('bootstrap-host-tester');
+    const original = env.ADMIN_BOOTSTRAP_SECRET;
+    env.ADMIN_BOOTSTRAP_SECRET = 'local-dev-admin-secret';
+    try {
+      const base = account.session({ method: 'POST', body: JSON.stringify({ secret: 'local-dev-admin-secret' }) });
+      const init = { ...base, headers: { 'content-type': 'application/json', ...base.headers } };
+      const remote = await SELF.fetch('https://example.com/api/auth/admin-bootstrap', init);
+      expect(remote.status).toBe(404);
+      const me = await api('/auth/me', account.session());
+      expect(me.body.user.isAdmin).toBe(false);
+      // The same request on a local host still works (the e2e suite and seed scripts rely on it).
+      const local = await SELF.fetch('http://127.0.0.1:8787/api/auth/admin-bootstrap', init);
+      expect(local.status).toBe(200);
+    } finally {
+      env.ADMIN_BOOTSTRAP_SECRET = original;
+    }
+  });
+
   // #1074: admin-bootstrap is the OTHER of the two routes that grant admin
   // privilege (see grant-admin's own #814 test below) -- #814's audit-trail
   // effort never actually covered this one, leaving it the one privilege-

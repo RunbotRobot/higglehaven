@@ -38,8 +38,19 @@ import { utcDayText } from '../../shared/date-text.js';
 // admin privilege, not just account access.
 const ADMIN_BOOTSTRAP_RATE_LIMIT_MAX = 10;
 
+// The value the repository's tests, e2e suite and seed scripts use for ADMIN_BOOTSTRAP_SECRET. It is public, so it is
+// never accepted as the secret anywhere but a machine's own local server (hardening, part of #5290).
+const DOCUMENTED_LOCAL_BOOTSTRAP_SECRET = 'local-dev-admin-secret';
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', 'higglehaven.test']);
+
 export async function handleAdminBootstrap(request, env, db) {
   if (!env.ADMIN_BOOTSTRAP_SECRET) throw new HttpError('Admin bootstrap is not configured', 404);
+  // `wrangler dev` can rewrite the request's host, so a local APP_BASE_URL (set by .dev.vars, never in production) counts too.
+  const hostnameOf = (url) => { try { return new URL(url).hostname; } catch { return ''; } };
+  const local = LOCAL_HOSTNAMES.has(hostnameOf(request.url)) || LOCAL_HOSTNAMES.has(hostnameOf(env.APP_BASE_URL || ''));
+  if (env.ADMIN_BOOTSTRAP_SECRET === DOCUMENTED_LOCAL_BOOTSTRAP_SECRET && !local) {
+    throw new HttpError('Admin bootstrap is not configured', 404);
+  }
   const user = await requireCurrentUser(request, db);
   // #3429: a fleet account is never an admin (migrations/0211 also enforces it).
   if (user.is_fleet === 1) throw new HttpError('A fleet account cannot become an admin', 403);
