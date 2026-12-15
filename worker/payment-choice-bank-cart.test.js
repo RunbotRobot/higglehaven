@@ -6,7 +6,7 @@
 // the fetch boundary. Own file (own D1).
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
+import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { recordBankPaymentStatus } from './lib/bank-payments.js';
 import { sweepPendingBasketOrders, BASKET_CANCEL_AFTER_MS, BASKET_BANK_CANCEL_AFTER_MS } from './lib/basket-sweeps.js';
@@ -463,6 +463,43 @@ describe('nothing in a cart is paid for twice (#5140)', () => {
       expect(await cartCount(userId)).toBe(0);
       expect((await mine(buyer)).bankPayments).toHaveLength(1);
       expect(await orderCount(userId)).toBe(1);
+      // These are avatars, which a buyer owns only once: putting one back in the cart and paying again stays refused while
+      // the first payment is on its way.
+      await env.DB.prepare('INSERT INTO basket_lines (user_id, instance_id, quantity) VALUES (?, ?, 1)').bind(userId, 'pbc-i0-onway').run();
+      const again = await checkout(buyer, { paymentMethod: 'card' });
+      expect(again.response.status).toBe(409);
+      expect(again.body.code).toBe('bank_payment_exists');
+      expect(stripe.created()).toHaveLength(1);
+    });
+  });
+
+  it('a thing that is shipped can be bought again on purpose once its bank payment is listed as on its way', async () => {
+    on();
+    const { buyer, userId, tag } = await world('again', { physical: true });
+    const address = { shippingAddress: TEST_SHIPPING_ADDRESS };
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank', ...address });
+      expect(bank.response.status, JSON.stringify(bank.body)).toBe(200);
+      stripe.statusOf.set(bank.body.paymentIntentId, 'processing');
+      expect((await checkout(buyer, { paymentMethod: 'card', ...address })).response.status).toBe(409); // news to us: refused once
+      expect(await cartCount(userId)).toBe(0);
+      await env.DB.prepare('INSERT INTO basket_lines (user_id, instance_id, quantity) VALUES (?, ?, 1)').bind(userId, `pbc-i0-${tag}`).run();
+      const another = await checkout(buyer, { paymentMethod: 'card', ...address });
+      expect(another.response.status, JSON.stringify(another.body)).toBe(200);
+      expect(stripe.created()).toHaveLength(2);
+    });
+  });
+
+  it('buying one of a cart\'s products by itself cancels the cart\'s unfinished bank payment first', async () => {
+    on();
+    const { buyer, tag } = await world('single');
+    await withStripe(async (stripe) => {
+      const bank = await checkout(buyer, { paymentMethod: 'bank' });
+      stripe.statusOf.set(bank.body.paymentIntentId, 'requires_action');
+      const one = await api(`/instances/pbc-i0-${tag}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod: 'card' }) }));
+      expect(one.response.status, JSON.stringify(one.body)).toBe(200);
+      expect(cancels(stripe).map((c) => c.path)).toEqual([`payment_intents/${bank.body.paymentIntentId}/cancel`]);
+      expect((await orderRow(bank.body.basketOrderId)).status).toBe('cancelled');
     });
   });
 

@@ -47,8 +47,9 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   below_card_minimum: `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. You were not charged.`,
   // #5140: asked to pay by bank where that is not offered (the seller cannot take it yet, or the amount is under a bank payment's minimum).
   bank_not_offered: 'Paying by bank is not offered for this purchase. You were not charged. You can pay by card.',
-  // #5140: a bank payment already covers products in this cart (it takes days to arrive), so a second payment is refused before any card or bank is touched.
-  bank_payment_exists: 'You have already paid for products in this cart by bank, and that payment is on its way. Check My purchases before paying again. You were not charged for this attempt.',
+  // #5140: a bank payment the shopper started earlier already covers this (one product, or products in the cart) and is on its way or has
+  // just arrived, so a second payment is refused before any card or bank is touched. One sentence for both, so it names neither.
+  bank_payment_exists: 'You have already paid for this by bank. That payment is on its way or has arrived, so check My purchases before paying again. You were not charged for this attempt.',
   // #5113: sales tax is worked out before any card is touched; each says nothing was charged.
   tax_zip_needed: `${TAX_ZIP_REQUEST_MESSAGE} You were not charged.`,
   tax_zip_invalid: `${TAX_ZIP_INVALID_MESSAGE} You were not charged.`,

@@ -9,22 +9,26 @@
 //   anything else (the debit did not go through, or the payment was cancelled): the row is closed as failed, a cart's
 //     products go back in the cart, and the buyer is told they were not charged.
 // Every step is idempotent, so a webhook arriving at the same moment, or a rerun, changes nothing twice.
-import { recordBankPaymentStatus } from './bank-payments.js';
+import { recordBankPaymentStatus, markBankPaymentCancelled } from './bank-payments.js';
+import { BANK_ORDER_WINDOW_MS } from './basket-orders.js';
 import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
 import { stripeConfigured, stripeRequest } from '../index.js';
 
 // How long a waiting row is left before Stripe is asked. A bank payment normally takes days and its webhooks normally
 // arrive, so this is a backstop and not a poll.
 export const BANK_PAYMENT_RECHECK_AFTER_MS = 6 * 60 * 60 * 1000;
+// #5140 (migration 0280): a `started` row is a one-product bank payment that was made and never heard of again. Most are a
+// sheet somebody closed, so they are asked about less often: once they have been quiet for a day.
+export const BANK_PAYMENT_STARTED_RECHECK_AFTER_MS = 24 * 60 * 60 * 1000;
 const SWEEP_BATCH = 25;
 
 export async function sweepWaitingBankPayments(env, nowMs = Date.now()) {
-  if (!stripeConfigured(env)) return { arrived: 0, failed: 0, waiting: 0 };
+  if (!stripeConfigured(env)) return { arrived: 0, failed: 0, waiting: 0, cancelled: 0 };
   const db = env.DB;
   const { results } = await db.prepare(`
     SELECT payment_intent_id FROM bank_payments WHERE status = 'processing' AND updated_at < ? ORDER BY updated_at LIMIT ?
   `).bind(new Date(nowMs - BANK_PAYMENT_RECHECK_AFTER_MS).toISOString(), SWEEP_BATCH).all();
-  const counts = { arrived: 0, failed: 0, waiting: 0 };
+  const counts = { arrived: 0, failed: 0, waiting: 0, cancelled: 0 };
   // A failure found here is dated one second before this run began, which is before any of its reads of Stripe. A retry of
   // the debit that starts after a read sends an "on its way" event with a later time, which therefore still applies; dated
   // with the time of writing, the failure could be the newer of the two and the retry would be dropped (and on a tie in the
@@ -62,5 +66,47 @@ export async function sweepWaitingBankPayments(env, nowMs = Date.now()) {
         .bind(new Date(nowMs).toISOString(), paymentIntentId).run().catch(() => {});
     }
   }
+  await sweepStartedBankPayments(env, nowMs, counts);
   return counts;
+}
+
+// The `started` rows: one-product bank payments made and never heard of again. Read at Stripe once quiet for a day:
+//   succeeded or on its way (every event about it was lost): the order is made, or it is listed as on its way;
+//   cancelled at Stripe: recorded as cancelled;
+//   still unfinished and older than the eleven days a bank payment is kept (Stripe's own window for confirming a bank
+//     account has closed): cancelled at Stripe and recorded as cancelled, so its client secret is dead;
+//   still unfinished and younger: left, and asked about again after another quiet day.
+// Nobody is told about a cancellation: nothing was on its way and nothing was paid.
+async function sweepStartedBankPayments(env, nowMs, counts) {
+  const db = env.DB;
+  const { results } = await db.prepare(`
+    SELECT payment_intent_id, created_at FROM bank_payments WHERE status = 'started' AND updated_at < ? ORDER BY updated_at LIMIT ?
+  `).bind(new Date(nowMs - BANK_PAYMENT_STARTED_RECHECK_AFTER_MS).toISOString(), SWEEP_BATCH).all();
+  const touch = (paymentIntentId) => db.prepare(`UPDATE bank_payments SET updated_at = ? WHERE payment_intent_id = ? AND status = 'started'`)
+    .bind(new Date(nowMs).toISOString(), paymentIntentId).run();
+  for (const { payment_intent_id: paymentIntentId, created_at: createdAt } of results) {
+    try {
+      const intentPath = `payment_intents/${encodeURIComponent(paymentIntentId)}`;
+      const paymentIntent = await stripeRequest(env, 'GET', intentPath);
+      if (paymentIntent.status === 'succeeded') {
+        await finalizeSucceededPaymentIntent(env, paymentIntent);
+        counts.arrived += 1;
+      } else if (paymentIntent.status === 'processing') {
+        await recordBankPaymentStatus(db, paymentIntent, 'processing'); // dated 0: any event that does arrive still applies
+        counts.waiting += 1;
+      } else if (paymentIntent.status === 'canceled') {
+        await markBankPaymentCancelled(db, paymentIntentId);
+        counts.cancelled += 1;
+      } else if (Date.parse(createdAt) < nowMs - BANK_ORDER_WINDOW_MS) {
+        await stripeRequest(env, 'POST', `${intentPath}/cancel`, {}, `unfinished:${paymentIntentId}`);
+        await markBankPaymentCancelled(db, paymentIntentId);
+        counts.cancelled += 1;
+      } else {
+        await touch(paymentIntentId);
+      }
+    } catch (error) {
+      console.error('sweepStartedBankPayments: left as it was', paymentIntentId, error?.message || error);
+      await touch(paymentIntentId).catch(() => {});
+    }
+  }
 }

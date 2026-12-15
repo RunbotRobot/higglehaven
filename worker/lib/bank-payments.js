@@ -38,8 +38,11 @@ async function buyerOf(db, meta) {
 // tie and `processing` may not replace `failed` (a retried debit is always a later second). `eventAtS` is the Stripe
 // event's `created` (seconds); 0 is for a caller with no event (the buyer's own finalize call), which can therefore create
 // a row but never overrule what a webhook wrote.
-const forwardOnly = (incoming) => `bank_payments.status != ${incoming}.status AND bank_payments.status != 'succeeded'
-  AND (${incoming}.status = 'succeeded' OR ${incoming}.status_event_at > bank_payments.status_event_at
+// Two states stand outside that ordering (migration 0280). `started` is a payment made and not yet on its way: nothing has
+// been heard about it, so whatever is heard first applies. `cancelled` is a payment this server cancelled at Stripe, which
+// can go nowhere after that: it is final, like `succeeded`.
+const forwardOnly = (incoming) => `bank_payments.status != ${incoming}.status AND bank_payments.status NOT IN ('succeeded', 'cancelled')
+  AND (${incoming}.status = 'succeeded' OR bank_payments.status = 'started' OR ${incoming}.status_event_at > bank_payments.status_event_at
     OR (${incoming}.status = 'failed' AND ${incoming}.status_event_at = bank_payments.status_event_at))`;
 
 // What a new row says the payment is for. One product: the product named in the payment. A cart: its order's first line and
@@ -52,13 +55,13 @@ async function describePayment(db, paymentIntent) {
     if (!order || order.payment_intent_id !== paymentIntent.id) return null;
     const first = await db.prepare('SELECT product_name FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no LIMIT 1').bind(meta.basketOrderId).first();
     const { n } = await db.prepare('SELECT count(*) AS n FROM basket_order_lines WHERE basket_order_id = ?').bind(meta.basketOrderId).first();
-    return { userId: order.user_id, builderId: order.buyer_builder_id || null, basketOrderId: meta.basketOrderId, productName: first?.product_name || UNNAMED_PRODUCT, productCount: Math.max(1, n), quantity: 1, amountCents };
+    return { userId: order.user_id, builderId: order.buyer_builder_id || null, basketOrderId: meta.basketOrderId, instanceId: null, templateId: null, productName: first?.product_name || UNNAMED_PRODUCT, productCount: Math.max(1, n), quantity: 1, amountCents };
   }
   const buyer = await buyerOf(db, meta);
   if (!buyer) return null;
   const template = await db.prepare('SELECT name FROM catalog_templates WHERE template_id = ?').bind(meta.templateId).first();
   const quantity = /^\d+$/.test(meta.quantity || '') && Number(meta.quantity) >= 1 ? Number(meta.quantity) : 1;
-  return { userId: buyer.userId, builderId: buyer.builderId, basketOrderId: null, productName: template?.name || UNNAMED_PRODUCT, productCount: 1, quantity, amountCents };
+  return { userId: buyer.userId, builderId: buyer.builderId, basketOrderId: null, instanceId: meta.instanceId, templateId: meta.templateId, productName: template?.name || UNNAMED_PRODUCT, productCount: 1, quantity, amountCents };
 }
 
 // Records where a bank payment stands and, when this call is the one that ended it, tells the buyer. Returns null for a
@@ -85,11 +88,11 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
     }
     told = { user_id: described.userId, buyer_builder_id: described.builderId, basket_order_id: described.basketOrderId, product_name: described.productName, product_count: described.productCount, amount_cents: described.amountCents };
     written = await db.prepare(`
-      INSERT INTO bank_payments (payment_intent_id, user_id, buyer_builder_id, basket_order_id, product_name, product_count, quantity, amount_cents, status, status_event_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO bank_payments (payment_intent_id, user_id, buyer_builder_id, basket_order_id, instance_id, template_id, product_name, product_count, quantity, amount_cents, status, status_event_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(payment_intent_id) DO UPDATE SET status = excluded.status, status_event_at = excluded.status_event_at, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE ${forwardOnly('excluded')}
-    `).bind(paymentIntent.id, described.userId, described.builderId, described.basketOrderId, described.productName, described.productCount, described.quantity, described.amountCents, status, at).run();
+    `).bind(paymentIntent.id, described.userId, described.builderId, described.basketOrderId, described.instanceId, described.templateId, described.productName, described.productCount, described.quantity, described.amountCents, status, at).run();
   }
   const changed = (written.meta?.changes ?? 0) > 0;
   const previousStatus = previous?.status ?? null;
@@ -118,6 +121,60 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
       .catch((err) => console.error('bank payment notice failed', paymentIntent.id, err));
   }
   return { changed, previousStatus };
+}
+
+// #5140 (migration 0280): a bank payment for ONE product, recorded the moment it is made and before anything is known of it,
+// so that a later purchase of the same product can find it (worker/lib/bank-payment-guard.js). A cart's payment has its
+// order row for that and gets no `started` row. Written from what the checkout itself knows, never from Stripe's answer.
+// A payment already recorded (the same payment handed back by Stripe for a retried request) is left as it is.
+export async function recordStartedBankPayment(db, { paymentIntentId, userId, builderId = null, instanceId, templateId = null, productName, quantity, amountCents }) {
+  if (!paymentIntentId || !userId || !instanceId) return;
+  await db.prepare(`
+    INSERT OR IGNORE INTO bank_payments (payment_intent_id, user_id, buyer_builder_id, instance_id, template_id, product_name, quantity, amount_cents, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'started')
+  `).bind(paymentIntentId, userId, builderId, instanceId, templateId, productName || UNNAMED_PRODUCT, Number.isInteger(quantity) && quantity >= 1 ? quantity : 1, Number.isInteger(amountCents) && amountCents >= 0 ? amountCents : 0).run();
+}
+
+const marks = (values) => values.map(() => '?').join(',');
+
+// This buyer's one-product bank payments that were made and never heard of again, for any of these placed products
+// (`instanceIds`) or, for a product a buyer owns only once wherever it was placed, for the product itself
+// (`ownedOnceTemplateIds`), newest first: the ones that could still be completed beside a payment made now. At most five;
+// older ones are the sweep's.
+export async function startedBankPaymentsFor(db, userId, { instanceIds = [], ownedOnceTemplateIds = [] } = {}) {
+  if (!userId || (!instanceIds.length && !ownedOnceTemplateIds.length)) return [];
+  const matches = [
+    ...(instanceIds.length ? [`instance_id IN (${marks(instanceIds)})`] : []),
+    ...(ownedOnceTemplateIds.length ? [`template_id IN (${marks(ownedOnceTemplateIds)})`] : []),
+  ].join(' OR ');
+  const { results } = await db.prepare(`
+    SELECT payment_intent_id, instance_id, quantity, amount_cents FROM bank_payments
+    WHERE user_id = ? AND status = 'started' AND (${matches}) ORDER BY created_at DESC LIMIT 5
+  `).bind(userId, ...instanceIds, ...ownedOnceTemplateIds).all();
+  return results;
+}
+
+// Whether this buyer has a bank payment recorded as on its way that pays for any of these products: a one-product
+// payment for the product, or a cart's payment with a line for it. For a product that can be bought again this is the
+// shopper's own business (it is listed in My purchases); for one a buyer owns only once it means a second payment would
+// buy nothing, and the ownership check cannot see it yet because nothing is owned until the payment arrives.
+export async function bankPaymentOnItsWayFor(db, userId, templateIds) {
+  if (!userId || !templateIds.length) return false;
+  const row = await db.prepare(`
+    SELECT 1 AS found FROM bank_payments b
+    WHERE b.user_id = ? AND b.status = 'processing' AND (
+      b.template_id IN (${marks(templateIds)})
+      OR EXISTS (SELECT 1 FROM basket_order_lines l WHERE l.basket_order_id = b.basket_order_id AND l.template_id IN (${marks(templateIds)}))
+    ) LIMIT 1
+  `).bind(userId, ...templateIds, ...templateIds).first();
+  return !!row;
+}
+
+// started -> cancelled, once, after Stripe has cancelled the payment (or says it already is). Tells nobody: nothing was on
+// its way and nothing was paid. A row that has moved on in the meantime is left alone.
+export async function markBankPaymentCancelled(db, paymentIntentId) {
+  await db.prepare(`UPDATE bank_payments SET status = 'cancelled', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE payment_intent_id = ? AND status = 'started'`)
+    .bind(paymentIntentId).run();
 }
 
 // The statement that lists an account's bank payments still on their way, for My purchases (newest first). One that already
