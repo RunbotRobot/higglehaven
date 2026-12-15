@@ -1,0 +1,281 @@
+// #5140: paying by bank against Stripe's TEST mode, for one product and for a cart.
+//
+// Everything about paying by bank was built from Stripe's documentation with Stripe faked at the fetch boundary. Three
+// things could only be settled by Stripe itself, and this file asks it:
+//   1. Does Stripe make and take an ACH payment that is charged on the platform and sent on to a seller whose own account
+//      has no ACH capability? (#5388 removed the rule that the seller's account needs one, on a reading of the documents.)
+//   2. Does our finalize answer "on its way" while the bank payment settles, list it in My purchases, and place the order
+//      when the money arrives, with the seller sent the charge less the platform's share?
+//   3. The same for a cart: one charge on the platform, then a transfer to the seller.
+//
+// What it does not drive: the payment sheet's own bank window (Stripe's Financial Connections) and the emails Stripe
+// sends. The sheet is covered with Stripe.js stubbed in e2e/checkout-pay-by-bank.test.mjs. Here the payment is made through
+// the app's real routes from the buyer's signed-in page, and confirmed at Stripe with its documented test bank accounts,
+// which is the step the bank window performs for a person.
+//
+// It runs only with the test-mode keys (e2e/run-all.mjs's REAL_STRIPE_TEST_FILES gate), and only on its own server with
+// PAYMENT_CHOICE_ENABLED on (PAYMENT_CHOICE_TEST_FILES there): the live Worker's switch is not touched. Skips, not fails,
+// when the keys are not set, like the other real-Stripe files. Self-contained, by this suite's convention.
+import { launchPage, emailForLabel, goToMode } from './helpers.mjs';
+
+const SECRET_KEY = process.env.E2E_STRIPE_SECRET_KEY;
+if (!SECRET_KEY || !process.env.E2E_STRIPE_PUBLISHABLE_KEY) {
+  console.log('SKIP: bank-payment-real-stripe.test.mjs (E2E_STRIPE_SECRET_KEY/E2E_STRIPE_PUBLISHABLE_KEY not set)');
+  process.exit(0);
+}
+// This file calls Stripe itself, so it refuses anything but a test-mode key. No payment here can touch a real bank account.
+if (!/^(sk|rk)_test_/.test(SECRET_KEY)) {
+  console.log('FAIL: bank-payment-real-stripe.test.mjs was given a key that is not a Stripe test-mode key; it will not use it');
+  process.exit(1);
+}
+
+const SELLER_LABEL = 'Bank Payment Real Stripe Seller';
+const BUYER_LABEL = 'Bank Payment Real Stripe Buyer';
+const PRICE_CENTS = 1999;
+// $19.99 in the world. The card companies' charge on it is round(2.9% x 1999) + 30 = 58 + 30 = 88, so by bank it is $19.11.
+const BANK_TOTAL_CENTS = 1911;
+const SAVING_CENTS = 88;
+const SHIPPING_ADDRESS = { name: 'E2E Buyer', line1: '1 Test Street', city: 'Portland', region: 'OR', postalCode: '97201', country: 'US' };
+
+async function fetchJson(page, pathAndQuery, options) {
+  return page.evaluate(async ([p, opts]) => {
+    const res = await fetch(p, opts);
+    return { status: res.status, body: await res.json().catch(() => null) };
+  }, [pathAndQuery, options]);
+}
+const post = (page, pathAndQuery, body) => fetchJson(page, pathAndQuery, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+// Stripe's own API, test mode, for the two things the app has no route for: confirming a payment with a test bank account
+// (a person does this in Stripe's bank window) and reading what Stripe then holds. The key is never printed.
+async function stripe(method, path, params) {
+  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${SECRET_KEY}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: params ? new URLSearchParams(params) : undefined,
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+const MANDATE = {
+  'mandate_data[customer_acceptance][type]': 'online',
+  'mandate_data[customer_acceptance][online][ip_address]': '127.0.0.1',
+  'mandate_data[customer_acceptance][online][user_agent]': 'higglehaven-e2e',
+};
+// Confirms a bank payment the way a shopper's agreement does. `token` is one of Stripe's documented test bank payment
+// methods. If Stripe does not know the token, the same is done with its documented test account numbers, which have to be
+// confirmed with two test deposits first (32 and 45), exactly the path a typed-in account takes.
+async function confirmBankPayment(paymentIntentId, token) {
+  const direct = await stripe('POST', `payment_intents/${paymentIntentId}/confirm`, { payment_method: token, ...MANDATE });
+  if (direct.status === 200) return { status: direct.body.status, how: token };
+  console.log(`confirming with ${token} was refused (${direct.status}): ${direct.body?.error?.code || ''} ${direct.body?.error?.message || ''}`);
+  const typed = await stripe('POST', `payment_intents/${paymentIntentId}/confirm`, {
+    'payment_method_data[type]': 'us_bank_account',
+    'payment_method_data[us_bank_account][routing_number]': '110000000',
+    'payment_method_data[us_bank_account][account_number]': '000123456789',
+    'payment_method_data[us_bank_account][account_holder_type]': 'individual',
+    'payment_method_data[billing_details][name]': 'E2E Buyer',
+    ...MANDATE,
+  });
+  if (typed.status !== 200) throw new Error(`Stripe refused to confirm the bank payment: ${typed.body?.error?.code || ''} ${typed.body?.error?.message || ''}`);
+  if (typed.body.status === 'requires_action') {
+    const verified = await stripe('POST', `payment_intents/${paymentIntentId}/verify_microdeposits`, new URLSearchParams([['amounts[]', '32'], ['amounts[]', '45']]));
+    if (verified.status !== 200) throw new Error(`Stripe refused the test deposits: ${verified.body?.error?.code || ''} ${verified.body?.error?.message || ''}`);
+    return { status: verified.body.status, how: 'typed account, test deposits' };
+  }
+  return { status: typed.body.status, how: 'typed account' };
+}
+// Waits for Stripe to settle a test bank payment. Test mode settles in seconds to a couple of minutes, never days.
+async function waitForStripeStatus(paymentIntentId, wanted, timeoutMs = 240000) {
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < timeoutMs) {
+    last = (await stripe('GET', `payment_intents/${paymentIntentId}`)).body?.status;
+    if (last === wanted) return { reached: true, status: last, seconds: Math.round((Date.now() - started) / 1000) };
+    if (last === 'requires_payment_method' || last === 'canceled') break; // it failed; waiting longer cannot help
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  return { reached: false, status: last, seconds: Math.round((Date.now() - started) / 1000) };
+}
+
+// The same real sign-up and real card step as e2e/purchase-checkout-real-stripe.test.mjs (see its comments: with real Stripe
+// configured the adult step is a real Stripe card Element, and one test card verifies one account only).
+async function signUpAndVerifyWithRealCard(page, label, cardNumber) {
+  if ((await page.locator('#auth-modal.visible').count()) === 0) {
+    await goToMode(page, 'shop');
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+  }
+  await page.waitForSelector('#auth-modal.visible', { timeout: 15000 });
+  await page.click('.auth-tab-btn[data-auth-view="signup"]');
+  await page.fill('#auth-signup-username', label);
+  await page.fill('#auth-signup-email', emailForLabel(label));
+  await page.fill('#auth-signup-password', 'e2e-test-password-123');
+  await page.check('#auth-signup-age-attest');
+  const [signupResponse] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/api/auth/signup'), { timeout: 300000 }),
+    page.click('#auth-signup-form button[type="submit"]'),
+  ]);
+  if (!signupResponse.ok()) throw new Error(`signup failed with HTTP ${signupResponse.status()}`);
+  await page.waitForSelector('#auth-modal:not(.visible)', { state: 'attached', timeout: 10000 });
+  await page.waitForSelector('#verify-modal.visible', { timeout: 15000 });
+  await page.waitForSelector('#verify-card-step:not([hidden])', { timeout: 30000 });
+  await page.waitForFunction(() => !document.getElementById('verify-continue-btn').disabled, null, { timeout: 30000 });
+  const stripeFrame = page.frameLocator('iframe[name^="__privateStripeFrame"]').first();
+  await stripeFrame.locator('[name="cardnumber"]').fill(cardNumber);
+  await stripeFrame.locator('[name="exp-date"]').fill('12/34');
+  await stripeFrame.locator('[name="cvc"]').fill('123');
+  await stripeFrame.locator('[name="postal"]').fill('42424');
+  await page.click('#verify-continue-btn');
+  await page.waitForSelector('#verify-modal:not(.visible)', { state: 'attached', timeout: 60000 });
+}
+
+// --- The seller: a verified account, a lándlet, a priced product placed on it, and a real Stripe Connect TEST account made
+// through the app's own onboarding route with Stripe's documented instant-verification values (not a real person's). ---
+const { browser: sellerBrowser, page: sellerPage, errors: sellerErrors } = await launchPage({ promptAnswer: SELLER_LABEL });
+await signUpAndVerifyWithRealCard(sellerPage, SELLER_LABEL, '4242424242424242');
+
+const { builder } = (await fetchJson(sellerPage, '/api/builders/me')).body;
+const { seller } = (await fetchJson(sellerPage, '/api/sellers/me')).body;
+const greenbelt = (await fetchJson(sellerPage, '/api/landlets?status=greenbelt&limit=20')).body.landlets;
+let landlet = null;
+for (const candidate of greenbelt) {
+  const claimed = await post(sellerPage, `/api/landlets/${candidate.landletId}/claim`, {});
+  if (claimed.status === 200) { landlet = claimed.body.landlet || candidate; break; }
+  console.log('could not claim', candidate.landletId, claimed.status, JSON.stringify(claimed.body));
+}
+if (!landlet) throw new Error('no lándlet could be claimed for the seller');
+
+const templateId = 'bank-real-stripe-product';
+const made = await post(sellerPage, '/api/catalog', {
+  templateId, name: 'Bank Real Stripe Product', color: '#557755', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: PRICE_CENTS, sellerId: seller.sellerId,
+});
+console.log('priced product made (should be 201):', made.status, made.status === 201 ? '' : JSON.stringify(made.body));
+const instanceId = 'bank-real-stripe-instance';
+const placed = await post(sellerPage, '/api/instances', { instanceId, landletId: landlet.landletId, templateId, x: 0, y: 0 });
+console.log('product placed on the seller\'s lándlet (should be 201):', placed.status, placed.status === 201 ? '' : JSON.stringify(placed.body));
+
+const stripeAccountInput = {
+  individual: {
+    firstName: 'Test', lastName: 'Seller', dobDay: 1, dobMonth: 1, dobYear: 1902, ssnLast4: '0000', idNumber: '000000000', phone: '+14155550100',
+    addressLine1: 'address_full_match', addressCity: 'San Francisco', addressState: 'CA', addressPostalCode: '94105', addressCountry: 'US',
+  },
+  externalAccount: { currency: 'usd', routingNumber: '110000000', accountNumber: '000123456789' },
+};
+let stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
+for (let attempt = 0; attempt < 10 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
+  await sellerPage.waitForTimeout(2000);
+  stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
+  console.log(`seller's Stripe account status, poll ${attempt + 1}:`, stripeAccountResult.body?.status, stripeAccountResult.body?.requirementsCurrentlyDue);
+}
+const sellerAccountComplete = stripeAccountResult.body?.status === 'complete';
+console.log('seller\'s Stripe test account is complete (should be true):', sellerAccountComplete);
+await sellerBrowser.close();
+
+// --- The buyer: a verified account. Everything below is asked of the app's real routes from this signed-in page. ---
+const { browser, page, errors } = await launchPage({ promptAnswer: BUYER_LABEL });
+await signUpAndVerifyWithRealCard(page, BUYER_LABEL, '5555555555554444');
+
+await fetchJson(page, '/api/builders/me'); // the buyer's builder profile, as the app makes it before a first purchase
+
+// The quote says the sheet should offer the choice, and pay-ways prices both ways.
+const quote = await fetchJson(page, `/api/instances/${instanceId}/purchase-quote`);
+const ways = await post(page, `/api/instances/${instanceId}/pay-ways`, { shippingAddress: SHIPPING_ADDRESS });
+console.log('quote:', quote.status, JSON.stringify({ paysWithCard: quote.body?.paysWithCard, choosesHowToPay: quote.body?.choosesHowToPay }), '| pay-ways:', ways.status, JSON.stringify(ways.body));
+const offered = quote.body?.paysWithCard === true && quote.body?.choosesHowToPay === true
+  && ways.status === 200 && ways.body.card.totalCents === PRICE_CENTS
+  && ways.body.bank.offered === true && ways.body.bank.totalCents === BANK_TOTAL_CENTS && ways.body.bank.savingCents === SAVING_CENTS;
+
+// 1. One product, a bank payment that stays on its way. Making it is the first question: Stripe accepts an ACH payment
+// charged on the platform with the seller's account as its destination.
+const first = await post(page, `/api/instances/${instanceId}/purchase`, { expectedUnitPriceCents: PRICE_CENTS, shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'bank', idempotencyKey: 'bank-real-1' });
+console.log('bank payment made for one product (should be 200):', first.status, JSON.stringify({ requiresPayment: first.body?.requiresPayment, chargeCents: first.body?.chargeCents, paymentMethod: first.body?.paymentMethod, bankDiscountCents: first.body?.bankDiscountCents, error: first.body?.error, code: first.body?.code }));
+const firstMade = first.status === 200 && first.body.requiresPayment === true && first.body.chargeCents === BANK_TOTAL_CENTS
+  && first.body.paymentMethod === 'bank' && first.body.bankDiscountCents === SAVING_CENTS && typeof first.body.paymentIntentId === 'string';
+if (!firstMade) {
+  console.log('page errors:', [...errors, ...sellerErrors]);
+  console.log('FAIL: Stripe test mode: a bank payment could not be made for one product, so nothing further can be checked');
+  await browser.close();
+  process.exit(1);
+}
+const firstAtStripe = (await stripe('GET', `payment_intents/${first.body.paymentIntentId}`)).body;
+// The seller's account as Stripe has it: only which capabilities it holds (nothing about the person is read or printed).
+const sellerAccountId = firstAtStripe.transfer_data?.destination;
+const sellerCapabilities = (await stripe('GET', `accounts/${sellerAccountId}`)).body?.capabilities || {};
+console.log('the payment at Stripe:', JSON.stringify({ amount: firstAtStripe.amount, types: firstAtStripe.payment_method_types, fee: firstAtStripe.application_fee_amount, destinationIsAnAccount: /^acct_/.test(sellerAccountId || ''), onBehalfOf: firstAtStripe.on_behalf_of }));
+console.log('the seller\'s account capabilities at Stripe:', JSON.stringify(sellerCapabilities));
+const sellerHasNoAchCapability = sellerCapabilities.us_bank_account_ach_payments !== 'active';
+const shapedRight = firstAtStripe.amount === BANK_TOTAL_CENTS && firstAtStripe.payment_method_types?.length === 1 && firstAtStripe.payment_method_types[0] === 'us_bank_account'
+  && /^acct_/.test(sellerAccountId || '') && !firstAtStripe.on_behalf_of && firstAtStripe.application_fee_amount > 0;
+
+const firstConfirmed = await confirmBankPayment(first.body.paymentIntentId, 'pm_usBankAccount_processing');
+console.log('confirmed (should be processing):', JSON.stringify(firstConfirmed));
+const waiting = await post(page, '/api/purchases/finalize', { paymentIntentId: first.body.paymentIntentId });
+const mineWhileWaiting = (await fetchJson(page, '/api/purchases/mine')).body;
+console.log('finalize while it settles (should be 202, processing):', waiting.status, JSON.stringify(waiting.body), '| My purchases:', JSON.stringify({ orders: mineWhileWaiting?.purchases?.length, bankPayments: mineWhileWaiting?.bankPayments }));
+const onItsWay = firstConfirmed.status === 'processing'
+  && waiting.status === 202 && waiting.body?.processing === true && waiting.body?.bankPayment?.amountCents === BANK_TOTAL_CENTS
+  && mineWhileWaiting.purchases.length === 0
+  && mineWhileWaiting.bankPayments.length === 1 && mineWhileWaiting.bankPayments[0].amountCents === BANK_TOTAL_CENTS;
+
+// 2. One product, a bank payment that arrives. The order is placed only then, records how it was paid, and Stripe has sent
+// the seller the charge less the platform's share.
+const second = await post(page, `/api/instances/${instanceId}/purchase`, { expectedUnitPriceCents: PRICE_CENTS, shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'bank', idempotencyKey: 'bank-real-2' });
+console.log('second bank payment made (should be 200, a different payment):', second.status, second.body?.paymentIntentId !== first.body.paymentIntentId, second.status === 200 ? '' : JSON.stringify(second.body));
+const secondConfirmed = await confirmBankPayment(second.body.paymentIntentId, 'pm_usBankAccount_success');
+const secondSettled = await waitForStripeStatus(second.body.paymentIntentId, 'succeeded');
+console.log('confirmed:', JSON.stringify(secondConfirmed), '| settled at Stripe:', JSON.stringify(secondSettled));
+const arrived = await post(page, '/api/purchases/finalize', { paymentIntentId: second.body.paymentIntentId });
+const paidAtStripe = (await stripe('GET', `payment_intents/${second.body.paymentIntentId}?expand[]=latest_charge.transfer`)).body;
+const transfer = paidAtStripe.latest_charge?.transfer;
+const mineAfter = (await fetchJson(page, '/api/purchases/mine')).body;
+const order = mineAfter?.purchases?.find((p) => p.totalCents === BANK_TOTAL_CENTS);
+console.log('finalize once it arrived (should answer a purchase):', arrived.status, JSON.stringify({ purchaseId: arrived.body?.purchase?.purchaseId, error: arrived.body?.error }),
+  '| the order:', JSON.stringify(order && { totalCents: order.totalCents, paymentMethod: order.paymentMethod, bankDiscountCents: order.bankDiscountCents }),
+  '| the seller\'s transfer:', JSON.stringify(transfer && { amount: transfer.amount, toTheSeller: transfer.destination === sellerAccountId }), '| the platform\'s share:', paidAtStripe.application_fee_amount, '| commission in the payment\'s own record:', paidAtStripe.metadata?.commissionCents);
+const orderPlaced = second.status === 200 && second.body.paymentIntentId !== first.body.paymentIntentId
+  && secondSettled.reached
+  && [200, 201].includes(arrived.status) && Boolean(arrived.body?.purchase?.purchaseId)
+  && order?.paymentMethod === 'bank' && order.bankDiscountCents === SAVING_CENTS
+  // A destination charge sends the seller the whole charge and takes the platform's share back out of it (Stripe's
+  // application fee), so the seller keeps the charge less that share. By bank the share is the commission and nothing else.
+  && transfer?.destination === sellerAccountId && transfer.amount === paidAtStripe.amount
+  && paidAtStripe.application_fee_amount === Number(paidAtStripe.metadata?.commissionCents) && paidAtStripe.application_fee_amount > 0
+  // The first payment is still on its way, and still listed.
+  && mineAfter.bankPayments.length === 1;
+
+// 3. A cart, paid by bank: one charge on the platform, and after it arrives a transfer to the seller for their line.
+const added = await post(page, '/api/basket', { instanceId });
+const cartWays = await post(page, '/api/basket/pay-ways', { shippingAddress: SHIPPING_ADDRESS });
+const cart = await post(page, '/api/basket/checkout', { expected: { [instanceId]: PRICE_CENTS }, shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'bank' });
+console.log('cart: added', added.status, '| pay-ways', cartWays.status, JSON.stringify(cartWays.body?.bank), '| checkout (should be 200):', cart.status,
+  JSON.stringify({ totalCents: cart.body?.totalCents, paymentMethod: cart.body?.paymentMethod, bankDiscountCents: cart.body?.bankDiscountCents, error: cart.body?.error, code: cart.body?.code }));
+let cartPaid = false;
+if (cart.status === 200 && typeof cart.body.paymentIntentId === 'string') {
+  const cartConfirmed = await confirmBankPayment(cart.body.paymentIntentId, 'pm_usBankAccount_success');
+  const cartSettled = await waitForStripeStatus(cart.body.paymentIntentId, 'succeeded');
+  const cartArrived = await post(page, '/api/purchases/finalize', { paymentIntentId: cart.body.paymentIntentId });
+  const cartAtStripe = (await stripe('GET', `payment_intents/${cart.body.paymentIntentId}`)).body;
+  const transfers = (await stripe('GET', `transfers?transfer_group=${encodeURIComponent(cart.body.basketOrderId)}&limit=10`)).body?.data || [];
+  const cartAfter = (await fetchJson(page, '/api/basket')).body;
+  console.log('cart confirmed:', JSON.stringify(cartConfirmed), '| settled:', JSON.stringify(cartSettled), '| finalize (should answer one purchase):', cartArrived.status, JSON.stringify({ purchases: cartArrived.body?.purchases?.length, error: cartArrived.body?.error }),
+    '| transfers for the order:', JSON.stringify(transfers.map((t) => ({ amount: t.amount, toTheSeller: t.destination === sellerAccountId, fromTheCharge: t.source_transaction === cartAtStripe.latest_charge }))),
+    '| lines left in the cart:', (cartAfter?.lines || cartAfter?.basket?.lines || []).length);
+  cartPaid = cartWays.body?.bank?.offered === true && cartWays.body.bank.totalCents === BANK_TOTAL_CENTS
+    && cart.body.totalCents === BANK_TOTAL_CENTS && cart.body.paymentMethod === 'bank'
+    && cartAtStripe.amount === BANK_TOTAL_CENTS && cartAtStripe.payment_method_types?.[0] === 'us_bank_account' && !cartAtStripe.transfer_data && !cartAtStripe.on_behalf_of
+    && cartSettled.reached
+    && [200, 201].includes(cartArrived.status) && cartArrived.body?.purchases?.length === 1
+    && transfers.length === 1 && transfers[0].destination === sellerAccountId && transfers[0].amount > 0 && transfers[0].amount < BANK_TOTAL_CENTS
+    && transfers[0].source_transaction === cartAtStripe.latest_charge;
+}
+
+// Until the card step is cleared the adult gate answers the world's background reads with a 403; that is the gate working.
+for (const list of [errors, sellerErrors]) {
+  list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
+}
+console.log('seller complete / offered / made and shaped right / seller has no ACH capability / on its way / order placed / cart paid:',
+  sellerAccountComplete, offered, shapedRight, sellerHasNoAchCapability, onItsWay, orderPlaced, cartPaid);
+const pass = sellerAccountComplete && offered && shapedRight && sellerHasNoAchCapability && onItsWay && orderPlaced && cartPaid && errors.length === 0 && sellerErrors.length === 0;
+await browser.close();
+console.log('page errors:', errors.length || sellerErrors.length ? [...errors, ...sellerErrors] : 'none');
+const LABEL = 'Stripe test mode: a bank payment for one product and for a cart is made, waits, arrives and pays the seller, with no ACH capability on the seller\'s account';
+console.log(pass ? `PASS: ${LABEL}` : `FAIL: ${LABEL}`);
+process.exit(pass ? 0 : 1);

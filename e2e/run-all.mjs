@@ -55,7 +55,7 @@ const PORT = process.env.E2E_PORT || '8787';
 // #2861: purchase-checkout-real-stripe.test.mjs added alongside
 // verify-card-real-stripe.test.mjs -- the other real-Stripe-Elements call
 // site #2859 asked for coverage of, see that file's own header comment.
-const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs']);
+const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs', 'bank-payment-real-stripe.test.mjs']);
 function realStripeWranglerVars(testFile) {
   if (!REAL_STRIPE_TEST_FILES.has(testFile)) return [];
   const { E2E_STRIPE_SECRET_KEY, E2E_STRIPE_PUBLISHABLE_KEY } = process.env;
@@ -64,6 +64,13 @@ function realStripeWranglerVars(testFile) {
     '--var', `STRIPE_SECRET_KEY:${E2E_STRIPE_SECRET_KEY}`,
     '--var', `STRIPE_PUBLISHABLE_KEY:${E2E_STRIPE_PUBLISHABLE_KEY}`,
   ];
+}
+// #5140: paying by bank is built behind PAYMENT_CHOICE_ENABLED, which is off on the live Worker until the owner's yes. The one
+// file that proves it against Stripe's test mode gets the switch on its own throwaway server only (and only together with the
+// test-mode keys above, which it skips without). Nothing here touches the live Worker's variable.
+const PAYMENT_CHOICE_TEST_FILES = new Set(['bank-payment-real-stripe.test.mjs']);
+function paymentChoiceWranglerVars(testFile) {
+  return PAYMENT_CHOICE_TEST_FILES.has(testFile) ? ['--var', 'PAYMENT_CHOICE_ENABLED:true'] : [];
 }
 // #3430: the one file that drives scripts/live-site.mjs through the real fleet
 // login (#3429) needs the fleet key set on its own wrangler dev; every other
@@ -304,7 +311,7 @@ async function runOneTest(testFile) {
   }
 
   const wranglerLogFilesBefore = listWranglerLogFiles();
-  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...shippingWranglerVars()], {
+  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...paymentChoiceWranglerVars(testFile), ...shippingWranglerVars()], {
     cwd: repoRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,

@@ -68,6 +68,7 @@
   "avatar-picker-settings.test.mjs": 51262,
   "axis-preview-close-race-leak.test.mjs": 35686,
   "backup-chain.test.mjs": 32872,
+  "bank-payment-real-stripe.test.mjs": 300000,
   "blocks-friends-list.test.mjs": 36287,
   "bud-a11y.test.mjs": 36429,
   "bud-head-row-clears-undo-row.test.mjs": 15564,
