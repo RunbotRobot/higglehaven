@@ -19,6 +19,7 @@
 // It runs only with the test-mode keys (e2e/run-all.mjs's REAL_STRIPE_TEST_FILES gate), and only on its own server with
 // PAYMENT_CHOICE_ENABLED on (PAYMENT_CHOICE_TEST_FILES there): the live Worker's switch is not touched. Skips, not fails,
 // when the keys are not set, like the other real-Stripe files. Self-contained, by this suite's convention.
+import { createHmac } from 'node:crypto';
 import { launchPage, emailForLabel, goToMode } from './helpers.mjs';
 
 const SECRET_KEY = process.env.E2E_STRIPE_SECRET_KEY;
@@ -57,6 +58,20 @@ async function stripe(method, path, params) {
     body: params ? new URLSearchParams(params) : undefined,
   });
   return { status: res.status, body: await res.json().catch(() => null) };
+}
+// #5141: Stripe cannot deliver a webhook to a server on this machine, so the real events it made are read from its API and
+// handed to the app's own webhook route, signed the way Stripe signs them with the throwaway secret e2e/run-all.mjs gives this
+// file's server. What the app then does is its real handler acting on Stripe's real event.
+const LOCAL_WEBHOOK_SECRET = 'whsec_e2e_local_not_a_secret';
+const LOCAL_BASE = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
+async function deliverToLocalWebhook(event) {
+  const payload = JSON.stringify(event);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', LOCAL_WEBHOOK_SECRET).update(`${timestamp}.${payload}`).digest('hex');
+  const res = await fetch(`${LOCAL_BASE}/api/auth/stripe-webhook`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${timestamp},v1=${signature}` }, body: payload,
+  });
+  return res.status;
 }
 const MANDATE = {
   'mandate_data[customer_acceptance][type]': 'online',
@@ -323,13 +338,58 @@ if (cart.status === 200 && typeof cart.body.paymentIntentId === 'string') {
     && transfers[0].source_transaction === cartAtStripe.latest_charge;
 }
 
+// 4. (#5141) A bank payment that arrives and is then returned by the buyer's bank. Stripe's test mode makes one with its
+// documented test bank account for that. This leg asks Stripe what a return looks like (which events, what it does to the
+// seller's transfer and to the platform) and hands the app the real events, so the design of #5141 rests on what Stripe does.
+const returned = await post(page, `/api/instances/${instanceId}/purchase`, { expectedUnitPriceCents: PRICE_CENTS, shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'bank', idempotencyKey: 'bank-real-returned' });
+let returnHandled = false;
+if (returned.status === 200 && typeof returned.body.paymentIntentId === 'string') {
+  const returnedId = returned.body.paymentIntentId;
+  const returnedConfirmed = await confirmBankPayment(returnedId, 'pm_usBankAccount_dispute');
+  const returnedSettled = await waitForStripeStatus(returnedId, 'succeeded');
+  const placed = await post(page, '/api/purchases/finalize', { paymentIntentId: returnedId });
+  const purchaseId = placed.body?.purchase?.purchaseId;
+  // The dispute, and the events Stripe made about it, appear a little after the payment succeeds.
+  const DISPUTE_EVENTS = ['charge.dispute.created', 'charge.dispute.funds_withdrawn', 'charge.dispute.updated', 'charge.dispute.closed', 'charge.dispute.funds_reinstated'];
+  let dispute = null;
+  let events = [];
+  for (let attempt = 0; attempt < 24; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 5000));
+    dispute = (await stripe('GET', `disputes?payment_intent=${returnedId}&limit=1`)).body?.data?.[0] || null;
+    if (!dispute) continue;
+    const list = (await stripe('GET', `events?limit=100&${DISPUTE_EVENTS.map((t) => `types[]=${t}`).join('&')}`)).body?.data || [];
+    events = list.filter((e) => e.data?.object?.payment_intent === returnedId).sort((a, b) => a.created - b.created);
+    // A bank return is final at once, so wait for the event that closes it (or for the money to be reported withdrawn).
+    if (events.some((e) => e.type === 'charge.dispute.closed' || e.type === 'charge.dispute.funds_withdrawn') && attempt >= 1) break;
+  }
+  const afterReturn = (await stripe('GET', `payment_intents/${returnedId}?expand[]=latest_charge.transfer&expand[]=latest_charge.application_fee`)).body;
+  const sellerTransfer = afterReturn.latest_charge?.transfer;
+  const appFee = afterReturn.latest_charge?.application_fee;
+  const eventTypes = events.map((e) => e.type);
+  console.log(`NOTE: a returned bank payment at Stripe: dispute ${dispute ? `${dispute.status}, reason ${dispute.reason}, amount ${dispute.amount}, platform balance moves ${JSON.stringify((dispute.balance_transactions || []).map((b) => ({ amount: b.amount, fee: b.fee, type: b.reporting_category || b.type })))}` : 'none found'}; events in order: ${JSON.stringify(eventTypes)}; the seller's transfer: ${JSON.stringify(sellerTransfer && { amount: sellerTransfer.amount, reversedByStripe: sellerTransfer.reversed, amountReversed: sellerTransfer.amount_reversed })}; the platform's fee: ${JSON.stringify(appFee && { amount: appFee.amount, refunded: appFee.amount_refunded })}; the charge: ${JSON.stringify({ disputed: afterReturn.latest_charge?.disputed, refunded: afterReturn.latest_charge?.refunded })}`);
+  const deliveries = [];
+  for (const event of events) deliveries.push(`${event.type}:${await deliverToLocalWebhook(event)}`);
+  const mineAfterReturn = (await fetchJson(page, '/api/purchases/mine')).body;
+  const returnedOrder = mineAfterReturn?.purchases?.find((p) => p.purchaseId === purchaseId);
+  const sawWithdrawal = eventTypes.includes('charge.dispute.funds_withdrawn');
+  console.log(`NOTE: the app, given those events: webhook answered ${JSON.stringify(deliveries)}; the order is ${returnedOrder?.refundedAt ? `marked refunded (${returnedOrder.refundedAmountCents})` : 'NOT marked refunded'}${sawWithdrawal ? '' : ' (Stripe sent no funds_withdrawn for this return)'}`);
+  console.log('returned payment:', JSON.stringify({ confirmed: returnedConfirmed, settled: returnedSettled, placed: placed.status, purchaseId, dispute: dispute && { status: dispute.status, reason: dispute.reason }, eventTypes, deliveries, refundedAt: returnedOrder?.refundedAt }));
+  // What must hold whatever Stripe turns out to send: the payment arrived and made an order, Stripe did open a dispute for
+  // it, the app accepted every real event, and if Stripe reported the money withdrawn the order no longer stands as paid.
+  returnHandled = returnedSettled.reached && Boolean(purchaseId) && Boolean(dispute)
+    && deliveries.length > 0 && deliveries.every((d) => d.endsWith(':200'))
+    && (!sawWithdrawal || Boolean(returnedOrder?.refundedAt));
+} else {
+  console.log('the payment to be returned could not be made:', returned.status, JSON.stringify(returned.body));
+}
+
 // Until the card step is cleared the adult gate answers the world's background reads with a 403; that is the gate working.
 for (const list of [errors, sellerErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 }
-console.log('seller complete / offered / made and shaped right / seller has no ACH capability / on its way / order placed / cart paid:',
-  sellerAccountComplete, offered, shapedRight, sellerHasNoAchCapability, onItsWay, orderPlaced, cartPaid);
-const pass = sellerAccountComplete && offered && shapedRight && sellerHasNoAchCapability && onItsWay && orderPlaced && cartPaid && errors.length === 0 && sellerErrors.length === 0;
+console.log('seller complete / offered / made and shaped right / seller has no ACH capability / on its way / order placed / cart paid / return handled:',
+  sellerAccountComplete, offered, shapedRight, sellerHasNoAchCapability, onItsWay, orderPlaced, cartPaid, returnHandled);
+const pass = sellerAccountComplete && offered && shapedRight && sellerHasNoAchCapability && onItsWay && orderPlaced && cartPaid && returnHandled && errors.length === 0 && sellerErrors.length === 0;
 await browser.close();
 console.log('page errors:', errors.length || sellerErrors.length ? [...errors, ...sellerErrors] : 'none');
 const LABEL = 'Stripe test mode: a bank payment for one product and for a cart is made, waits, arrives and pays the seller, with no ACH capability on the seller\'s account';
