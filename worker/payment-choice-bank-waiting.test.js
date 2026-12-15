@@ -50,6 +50,16 @@ async function withStripe(fn, stored = new Map()) {
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     calls.push({ path, method: init?.method || 'GET', body: new URLSearchParams(String(init?.body || '')) });
+    if ((init?.method || 'GET') === 'POST' && path.endsWith('/cancel')) {
+      const id = path.split('/')[1];
+      const refusal = stored.get(`${id}:cancel`); // 'refuse', or a status the payment moved on to (which is why it is refused)
+      if (refusal) {
+        if (refusal !== 'refuse') stored.set(id, { ...stored.get(id), status: refusal });
+        return new Response(JSON.stringify({ error: { message: 'This PaymentIntent cannot be cancelled.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      }
+      if (stored.has(id)) stored.set(id, { ...stored.get(id), status: 'canceled' });
+      return new Response(JSON.stringify({ id, status: 'canceled' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     const held = (init?.method || 'GET') === 'GET' ? stored.get(path.replace('payment_intents/', '')) : undefined;
     if (held === 'unreadable') return new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } });
     const answer = held || { id: `pi_pbw_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_pbw' };
@@ -60,13 +70,13 @@ async function withStripe(fn, stored = new Map()) {
 const metadataOf = (sent) => Object.fromEntries([...sent.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
 
 // Starts a payment for the product the way the Buy sheet does and answers the PaymentIntent as Stripe would hold it.
-async function startPayment(instanceId, buyer, paymentMethod) {
+async function startPayment(instanceId, buyer, paymentMethod, body = {}) {
   env.PAYMENT_CHOICE_ENABLED = 'true';
   return withStripe(async (calls) => {
-    const started = await api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod }) }));
+    const started = await api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod, ...body }) }));
     expect(started.response.status, JSON.stringify(started.body)).toBe(200);
     const sent = calls.find((c) => c.path === 'payment_intents').body;
-    return { id: started.body.paymentIntentId, amount: Number(sent.get('amount')), metadata: metadataOf(sent) };
+    return { id: started.body.paymentIntentId, client_secret: 'cs_pbw', amount: Number(sent.get('amount')), metadata: metadataOf(sent) };
   });
 }
 
@@ -370,7 +380,7 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
     const { buyer, intent } = await waiting('sweep-ok');
     await quiet(intent.id);
     const counts = await withStripe(() => sweepWaitingBankPayments(env), new Map([[intent.id, { ...intent, status: 'succeeded' }]]));
-    expect(counts).toEqual({ arrived: 1, failed: 0, waiting: 0 });
+    expect(counts).toEqual({ arrived: 1, failed: 0, waiting: 0, cancelled: 0 });
     expect(await orderCount(intent.id)).toBe(1);
     expect((await bankRow(intent.id)).status).toBe('succeeded');
     expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentArrivedNotice('Thing sweep-ok')]);
@@ -381,7 +391,7 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
     const { buyer, intent } = await waiting('sweep-fail');
     await quiet(intent.id);
     const counts = await withStripe(() => sweepWaitingBankPayments(env), new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
-    expect(counts).toEqual({ arrived: 0, failed: 1, waiting: 0 });
+    expect(counts).toEqual({ arrived: 0, failed: 1, waiting: 0, cancelled: 0 });
     expect((await bankRow(intent.id)).status).toBe('failed');
     expect(await orderCount(intent.id)).toBe(0);
     expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentFailedNotice('Thing sweep-fail', 941)]);
@@ -395,9 +405,9 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
     await quiet(intent.id);
     const stored = new Map([[intent.id, { ...intent, status: 'processing' }]]);
     await withStripe(async (calls) => {
-      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 1 });
+      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 1, cancelled: 0 });
       expect(reads(calls)).toHaveLength(1);
-      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0 });
+      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0, cancelled: 0 });
       expect(reads(calls)).toHaveLength(1); // not asked again
     }, stored);
     expect((await bankRow(intent.id)).status).toBe('processing');
@@ -417,7 +427,7 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
     const { buyer, intent } = await waiting('sweep-unread');
     await quiet(intent.id);
     await withStripe(async (calls) => {
-      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0 });
+      expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0, cancelled: 0 });
       expect(reads(calls)).toHaveLength(1);
       await sweepWaitingBankPayments(env);
       expect(reads(calls)).toHaveLength(1);
@@ -446,12 +456,219 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
     // so "newer than the sweep" is true by construction and the test does not depend on how fast the machine is (#5356).
     const { status_event_at: eventAtS } = await env.DB.prepare('SELECT status_event_at FROM bank_payments WHERE payment_intent_id = ?').bind(intent.id).first();
     const counts = await withStripe(() => sweepWaitingBankPayments(env, eventAtS * 1000), new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
-    expect(counts).toEqual({ arrived: 0, failed: 0, waiting: 1 });
+    expect(counts).toEqual({ arrived: 0, failed: 0, waiting: 1, cancelled: 0 });
     expect((await bankRow(intent.id)).status).toBe('processing');
     expect(await bankNotices(buyer.builderId)).toEqual([]);
   });
 
   it('does nothing while Stripe is not configured', async () => {
-    expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0 });
+    expect(await sweepWaitingBankPayments(env)).toEqual({ arrived: 0, failed: 0, waiting: 0, cancelled: 0 });
+  });
+});
+
+// The design on #5140 (2026-12-15): a bank payment for one product is recorded the moment it is made, so buying the same
+// product again finds it before a second payment exists (worker/lib/bank-payment-guard.js, shared with the cart).
+describe('one product is not paid for twice because a bank payment was left unfinished (#5140)', () => {
+  const buy = (instanceId, buyer, body) => api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify(body) }));
+  const created = (calls) => calls.filter((c) => c.path === 'payment_intents' && c.method === 'POST');
+  const cancels = (calls) => calls.filter((c) => c.method === 'POST' && c.path.endsWith('/cancel')).map((c) => c.path.split('/')[1]);
+  const fullRow = (id) => env.DB.prepare('SELECT instance_id, quantity, amount_cents, status FROM bank_payments WHERE payment_intent_id = ?').bind(id).first();
+  const unfinished = (intent, status = 'requires_action') => new Map([[intent.id, { ...intent, status }]]);
+
+  it('records a bank payment as started when it is made: not listed in My purchases, and nothing for a card', async () => {
+    const instanceId = await product('started');
+    const buyer = await signupBuilder('pbw-buyer-started');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    expect(await fullRow(bank.id)).toEqual({ instance_id: instanceId, quantity: 1, amount_cents: 941, status: 'started' });
+    expect((await mine(buyer)).bankPayments).toEqual([]);
+    expect((await api('/auth/export-data', buyer.session())).body.commerce.bankPayments).toMatchObject([{ status: 'started', amountCents: 941 }]);
+    const other = await signupBuilder('pbw-buyer-started-card');
+    const card = await startPayment(instanceId, other, 'card');
+    expect(await fullRow(card.id)).toBeNull();
+  });
+
+  it('paying by card while a bank payment for the same product is unfinished cancels the bank payment first, and tells nobody', async () => {
+    const instanceId = await product('replace');
+    const buyer = await signupBuilder('pbw-buyer-replace');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    await withStripe(async (calls) => {
+      const card = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body.paymentIntentId).not.toBe(bank.id);
+      expect(cancels(calls)).toEqual([bank.id]);
+      expect(created(calls)).toHaveLength(1);
+    }, unfinished(bank));
+    expect((await fullRow(bank.id)).status).toBe('cancelled');
+    expect(await bankNotices(buyer.builderId)).toEqual([]);
+    // Cancelled is final: an event for it that turns up later changes nothing.
+    await postStripeWebhook('payment_intent.processing', { ...bank, status: 'processing' });
+    await postStripeWebhook('payment_intent.payment_failed', { ...bank, status: 'requires_payment_method' });
+    expect((await fullRow(bank.id)).status).toBe('cancelled');
+    expect(await bankNotices(buyer.builderId)).toEqual([]);
+  });
+
+  it('coming back to finish the same bank payment is handed that payment: nothing is cancelled and nothing new is made', async () => {
+    const instanceId = await product('comeback');
+    const buyer = await signupBuilder('pbw-buyer-comeback');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    await withStripe(async (calls) => {
+      const again = await buy(instanceId, buyer, { paymentMethod: 'bank' });
+      expect(again.response.status, JSON.stringify(again.body)).toBe(200);
+      expect(again.body).toMatchObject({ requiresPayment: true, paymentIntentId: bank.id, clientSecret: 'cs_pbw', chargeCents: 941, paymentMethod: 'bank', bankDiscountCents: 59 });
+      expect(cancels(calls)).toEqual([]);
+      expect(created(calls)).toHaveLength(0);
+    }, unfinished(bank));
+    expect((await fullRow(bank.id)).status).toBe('started');
+  });
+
+  it('a different quantity is a different payment: the unfinished one is cancelled and a new one started', async () => {
+    const instanceId = await product('quantity');
+    const buyer = await signupBuilder('pbw-buyer-quantity');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    let second;
+    await withStripe(async (calls) => {
+      second = await buy(instanceId, buyer, { paymentMethod: 'bank', quantity: 2 });
+      expect(second.response.status, JSON.stringify(second.body)).toBe(200);
+      expect(second.body.paymentIntentId).not.toBe(bank.id);
+      expect(cancels(calls)).toEqual([bank.id]);
+    }, unfinished(bank, 'requires_payment_method'));
+    expect((await fullRow(bank.id)).status).toBe('cancelled');
+    expect(await fullRow(second.body.paymentIntentId)).toMatchObject({ instance_id: instanceId, quantity: 2, status: 'started' });
+  });
+
+  it('refuses once when the bank payment is already on its way and we had not heard, then lets the shopper buy another on purpose', async () => {
+    const instanceId = await product('onway');
+    const buyer = await signupBuilder('pbw-buyer-onway');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    await withStripe(async (calls) => {
+      const refused = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(refused.response.status).toBe(409);
+      expect(refused.body.code).toBe('bank_payment_exists');
+      expect(created(calls)).toHaveLength(0);
+      expect(cancels(calls)).toEqual([]);
+      expect((await fullRow(bank.id)).status).toBe('processing');
+      expect((await mine(buyer)).bankPayments).toHaveLength(1); // now the shopper can see it
+      const another = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(another.response.status, JSON.stringify(another.body)).toBe(200);
+      expect(created(calls)).toHaveLength(1);
+    }, unfinished(bank, 'processing'));
+  });
+
+  it('refuses when the bank payment has already arrived, and makes its order', async () => {
+    const instanceId = await product('paid');
+    const buyer = await signupBuilder('pbw-buyer-paid');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    await withStripe(async (calls) => {
+      const refused = await buy(instanceId, buyer, { paymentMethod: 'bank' });
+      expect(refused.response.status).toBe(409);
+      expect(refused.body.code).toBe('bank_payment_exists');
+      expect(created(calls)).toHaveLength(0);
+    }, unfinished(bank, 'succeeded'));
+    expect(await orderCount(bank.id)).toBe(1);
+    expect((await fullRow(bank.id)).status).toBe('succeeded');
+  });
+
+  it('refuses rather than risk two payments when the earlier one cannot be read or cancelled, and says "already paid" only when it is', async () => {
+    const instanceId = await product('stuck');
+    const buyer = await signupBuilder('pbw-buyer-stuck');
+    const bank = await startPayment(instanceId, buyer, 'bank');
+    await withStripe(async (calls) => {
+      const unread = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(unread.response.status).toBe(503);
+      expect(unread.body.code).toBe('payment_not_started');
+      expect(created(calls)).toHaveLength(0);
+    }, new Map([[bank.id, 'unreadable']]));
+    await withStripe(async (calls) => {
+      const stuck = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(stuck.response.status).toBe(503);
+      expect(stuck.body.code).toBe('payment_not_started');
+      expect(created(calls)).toHaveLength(0);
+    }, new Map([[bank.id, { ...bank, status: 'requires_action' }], [`${bank.id}:cancel`, 'refuse']]));
+    expect((await fullRow(bank.id)).status).toBe('started');
+    await withStripe(async (calls) => {
+      const moved = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(moved.response.status).toBe(409);
+      expect(moved.body.code).toBe('bank_payment_exists');
+      expect(created(calls)).toHaveLength(0);
+    }, new Map([[bank.id, { ...bank, status: 'requires_action' }], [`${bank.id}:cancel`, 'processing']]));
+    expect((await fullRow(bank.id)).status).toBe('processing');
+  });
+
+  it('looks only at this buyer\'s payments for this product', async () => {
+    const instanceId = await product('mine-only');
+    const elsewhere = await product('mine-other');
+    const buyer = await signupBuilder('pbw-buyer-mine-only');
+    const stranger = await signupBuilder('pbw-stranger-mine-only');
+    const theirs = await startPayment(instanceId, stranger, 'bank');
+    const mineElsewhere = await startPayment(elsewhere, buyer, 'bank');
+    await withStripe(async (calls) => {
+      const card = await buy(instanceId, buyer, { paymentMethod: 'card' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(calls.filter((c) => c.method === 'GET')).toHaveLength(0); // nothing of anyone's was read
+      expect(cancels(calls)).toEqual([]);
+    }, new Map([[theirs.id, { ...theirs, status: 'requires_action' }], [mineElsewhere.id, { ...mineElsewhere, status: 'requires_action' }]]));
+    expect((await fullRow(theirs.id)).status).toBe('started');
+    expect((await fullRow(mineElsewhere.id)).status).toBe('started');
+  });
+});
+
+describe('the sweep and a bank payment nobody finished (#5140)', () => {
+  const age = (id, { quietMs, madeMs }) => env.DB.prepare('UPDATE bank_payments SET updated_at = ?, created_at = ? WHERE payment_intent_id = ?')
+    .bind(new Date(Date.now() - quietMs).toISOString(), new Date(Date.now() - madeMs).toISOString(), id).run();
+  const DAY = 24 * 60 * 60 * 1000;
+  const status = async (id) => (await env.DB.prepare('SELECT status FROM bank_payments WHERE payment_intent_id = ?').bind(id).first()).status;
+  async function unfinishedPayment(tag) {
+    const instanceId = await product(tag);
+    const buyer = await signupBuilder(`pbw-buyer-${tag}`);
+    return { buyer, intent: await startPayment(instanceId, buyer, 'bank') };
+  }
+
+  it('leaves one that is days old and can still be finished, and asks about it once a day', async () => {
+    const { intent } = await unfinishedPayment('unf-young');
+    await age(intent.id, { quietMs: DAY + 60 * 1000, madeMs: 3 * DAY });
+    await withStripe(async (calls) => {
+      expect(await sweepWaitingBankPayments(env)).toMatchObject({ cancelled: 0, arrived: 0 });
+      await sweepWaitingBankPayments(env);
+      expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith(intent.id))).toHaveLength(1);
+      expect(calls.filter((c) => c.path.endsWith('/cancel'))).toHaveLength(0);
+    }, new Map([[intent.id, { ...intent, status: 'requires_action' }]]));
+    expect(await status(intent.id)).toBe('started');
+  });
+
+  it('cancels one that is older than a bank payment is kept, at Stripe and here, and tells nobody', async () => {
+    const { buyer, intent } = await unfinishedPayment('unf-old');
+    await age(intent.id, { quietMs: DAY + 60 * 1000, madeMs: 12 * DAY });
+    await withStripe(async (calls) => {
+      expect(await sweepWaitingBankPayments(env)).toMatchObject({ cancelled: 1 });
+      expect(calls.filter((c) => c.path.endsWith('/cancel')).map((c) => c.path.split('/')[1])).toEqual([intent.id]);
+    }, new Map([[intent.id, { ...intent, status: 'requires_payment_method' }]]));
+    expect(await status(intent.id)).toBe('cancelled');
+    expect(await bankNotices(buyer.builderId)).toEqual([]);
+  });
+
+  it('finds a payment whose every event was lost: one that arrived gets its order, one on its way is listed', async () => {
+    const paid = await unfinishedPayment('unf-paid');
+    const going = await unfinishedPayment('unf-going');
+    await age(paid.intent.id, { quietMs: DAY + 60 * 1000, madeMs: 2 * DAY });
+    await age(going.intent.id, { quietMs: DAY + 60 * 1000, madeMs: 2 * DAY });
+    await withStripe(() => sweepWaitingBankPayments(env), new Map([
+      [paid.intent.id, { ...paid.intent, status: 'succeeded' }], [going.intent.id, { ...going.intent, status: 'processing' }],
+    ]));
+    expect(await status(paid.intent.id)).toBe('succeeded');
+    expect(await orderCount(paid.intent.id)).toBe(1);
+    expect(await status(going.intent.id)).toBe('processing');
+    expect((await mine(going.buyer)).bankPayments).toHaveLength(1);
+    // The failure of the one on its way, arriving later with its own (older) time, still applies.
+    await postStripeWebhook('payment_intent.payment_failed', { ...going.intent, status: 'requires_payment_method' }, Math.floor(Date.now() / 1000) - 3600);
+    expect(await status(going.intent.id)).toBe('failed');
+  });
+
+  it('does not ask about one made a moment ago', async () => {
+    const { intent } = await unfinishedPayment('unf-fresh');
+    await withStripe(async (calls) => {
+      await sweepWaitingBankPayments(env);
+      expect(calls.filter((c) => c.path.endsWith(intent.id))).toHaveLength(0);
+    }, new Map([[intent.id, { ...intent, status: 'succeeded' }]]));
+    expect(await status(intent.id)).toBe('started');
   });
 });

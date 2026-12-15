@@ -10735,8 +10735,8 @@ POST /api/basket/checkout  { ..., paymentMethod?: 'card' | 'bank' }
   never cancelled. A bank order the sweep finishes (a success that was never delivered) closes its waiting row and tells the buyer.
 - **Nothing in a cart is paid for twice.** Before a cart checkout makes or hands back a payment, the buyer's earlier unpaid bank orders
   holding any of the same products (inside the eleven days) are read at Stripe, because our records can be behind it. One that is
-  `processing` or `succeeded` brings our records up to date (the waiting row and the cart, or the orders themselves) and the checkout is
-  refused with `409 { code: 'bank_payment_exists' }`. One already cancelled at Stripe has its order closed. Any other (a bank account
+  `processing` and news to our records, or `succeeded`, brings them up to date (the waiting row and the cart, or the orders themselves)
+  and the checkout is refused with `409 { code: 'bank_payment_exists' }`; one already recorded as on its way refuses nothing. One already cancelled at Stripe has its order closed. Any other (a bank account
   being confirmed by two small deposits, a payment nobody confirmed, a failed debit waiting for another try: each keeps a live client
   secret while its order is kept, so a sheet left open elsewhere could still confirm it) is cancelled at Stripe and its order closed,
   unless it is the very payment being handed back (the same lines, by bank, which is matched for the eleven days where a card order is
@@ -10759,8 +10759,27 @@ the back of the queue (one that Stripe never returns again would be asked about 
 payments, so this is noted and not handled). Every step is the webhook's own function, so a webhook arriving at the same moment changes nothing twice. Tests: in
 `worker/payment-choice-bank-waiting.test.js` and `worker/payment-choice-bank-cart.test.js`.
 
-Still open before the switch: a bank payment for ONE product that is waiting on its bank account being confirmed has no row anywhere
-(a row starts at `processing`), so buying the same product again by card in those days is not stopped. The cart is covered above.
+**One product is not paid for twice either (#5140; migration 0280, `worker/lib/bank-payment-guard.js`).** A cart's bank payment has its
+order row from the moment it is made; one product's had nothing until `processing`. So `bank_payments` has two more states and one more
+column: `started` (a one-product bank payment, recorded when it is made; never listed in My purchases), `cancelled` (cancelled at Stripe
+by us; final, like `succeeded`), and `instance_id` (the product, NULL for a cart's payment). The table is rebuilt by the migration,
+since SQLite cannot widen a CHECK in place.
+
+- `POST /api/instances/:id/purchase`, by card or by bank, first brings each of this buyer's `started` bank payments for the same product
+  to an end, by the rules the cart uses (one function, `settleEarlierBankPayment`): on its way at Stripe and news to our records, it is
+  recorded and the purchase refused with `409 bank_payment_exists`; arrived, its order is made and the purchase refused; still to be
+  finished, it is handed back if this purchase is the same one (by bank, the same quantity, amount and address: the answer carries that
+  payment's `clientSecret` and `paymentIntentId`) and cancelled at Stripe otherwise, its row becoming `cancelled`. A refused cancel is
+  read once more; a second refusal or an unreadable payment answers `payment_not_started`.
+- A bank payment that our records already show as on its way is listed in My purchases, so buying the same thing again is the shopper's
+  choice and is not refused, for one product and for a cart alike. (The cart's check as first merged refused in that case too.)
+- If the `started` row cannot be written, the new payment is cancelled at Stripe and the purchase refused, so no bank payment exists
+  that a later purchase could not find.
+- A `started` row moves on whatever is heard first (the finalize call, a webhook, the sweep). A `cancelled` row never moves.
+- The sweep also reads `started` rows, once they have been quiet for a day: arrived makes the order, on its way lists it, cancelled at
+  Stripe is recorded, and one still unfinished after the eleven days a bank payment is kept is cancelled at Stripe and recorded as
+  `cancelled`. Nobody is told of a cancellation: nothing was on its way. Its answer counts `{ arrived, failed, waiting, cancelled }`.
+- With no `started` row (always, while the payment switch has never been on) the purchase does one more indexed read.
 
 Not built yet, and the switch must not go on before they are: the rest of paying by bank (#5140: sellers' capability, the sheets), the
 settling rules (#5141), and the wording that says 2% (the About page, Help, the handbook, the seller's "you receive" line: #5142, in the

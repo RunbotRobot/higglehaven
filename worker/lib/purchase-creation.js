@@ -55,7 +55,8 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
-import { isBankPaymentIntent, recordBankPaymentStatus } from './bank-payments.js'; // #5140
+import { isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment, startedBankPaymentsFor, markBankPaymentCancelled } from './bank-payments.js'; // #5140
+import { settleEarlierBankPayment } from './bank-payment-guard.js'; // #5140
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -659,6 +660,40 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // retry sends Stripe identical parameters.
   // #5140: a bank payment is a different payment from a card one for the same product (another amount, another kind), so it
   // has its own key: a shopper who starts by card and then chooses bank must not be handed the card payment back.
+  // #5140: nothing is paid for twice because a bank payment was left unfinished. This buyer's earlier bank payments for this
+  // same product that were made and never heard of again are each brought to an end first (the rules, shared with the cart,
+  // are in worker/lib/bank-payment-guard.js): one on its way or arrived refuses this purchase; one that can still be
+  // finished is handed back if this purchase is the same one (by bank, the same quantity, amount and address), so a shopper
+  // who comes back days later to confirm their bank account finishes the payment they started, and is cancelled otherwise.
+  // With no such payment (always, while the payment switch has never been on) this is one indexed read.
+  const shippingJson = shippingAddress ? JSON.stringify(shippingAddress) : '';
+  const answer = (paymentIntent) => json({
+    requiresPayment: true,
+    clientSecret: paymentIntent.client_secret,
+    paymentIntentId: paymentIntent.id,
+    publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+    // #4812: what this payment charges and how much of it is shipping, so the sheet shows the real amount.
+    chargeCents: amounts.chargeCents,
+    shippingCents: amounts.shippingCents,
+    taxCents: amounts.taxCents, // #5113 (0 while the switch is off)
+    // #5140: which kind of payment this is, so the sheet shows a card field or collects a bank account. Sent only with the
+    // payment switch on, so the answer is what it always was while it is off.
+    ...(payment ? { paymentMethod: amounts.paymentMethod, bankDiscountCents: amounts.bankDiscountCents } : {}),
+  });
+  let handedBack = null;
+  for (const earlier of await startedBankPaymentsFor(env.DB, buyerUserId, instance.instance_id)) {
+    const kept = await settleEarlierBankPayment(env, {
+      paymentIntentId: earlier.payment_intent_id,
+      label: earlier.payment_intent_id,
+      keep: (paymentIntent) => !handedBack && method === 'bank' && !!paymentIntent.client_secret
+        && paymentIntent.amount === amounts.chargeCents && earlier.quantity === amounts.quantity
+        && (paymentIntent.metadata?.shippingAddress ?? '') === shippingJson,
+      finalize: (paymentIntent) => finalizeSucceededPaymentIntent(env, paymentIntent),
+      onCancelled: () => markBankPaymentCancelled(env.DB, earlier.payment_intent_id),
+    });
+    if (kept) handedBack = kept;
+  }
+  if (handedBack) return answer(handedBack);
   const baseKey = purchaseIdempotencyKey(instance.instance_id, buyerBuilderId, input.idempotencyKey);
   const idempotencyKey = baseKey && method === 'bank' ? `${baseKey}:bank` : baseKey;
   const orderCode = idempotencyKey ? await orderCodeFor(idempotencyKey) : await randomOrderCode();
@@ -703,7 +738,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       isAnimationCategory: String(isAnimationCategory),
       // #4599: the address this order was bought for, locked in here like every other snapshot (about 360 characters at
       // the field caps, under Stripe's 500 per value).
-      shippingAddress: shippingAddress ? JSON.stringify(shippingAddress) : '',
+      shippingAddress: shippingJson,
       // #5139: how this payment was priced, locked in like every other amount. Sent only with the payment switch on, so a
       // payment made with it off carries exactly the metadata it always did.
       ...(payment ? {
@@ -725,23 +760,27 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       throw err;
     });
 
+  // #5140: a bank payment is recorded the moment it is made, so a later purchase of the same product can find it. If this
+  // write fails the payment still exists at Stripe with nothing here to find it by, so it is cancelled and the purchase
+  // refused rather than left where a second payment could be made beside it.
+  if (method === 'bank') {
+    try {
+      await recordStartedBankPayment(env.DB, {
+        paymentIntentId: paymentIntent.id, userId: buyerUserId, builderId: buyerBuilderId, instanceId: instance.instance_id,
+        productName: template.name, quantity: amounts.quantity, amountCents: amounts.chargeCents,
+      });
+    } catch (err) {
+      console.error('bank payment not recorded as started', paymentIntent.id, err);
+      await stripeRequest(env, 'POST', `payment_intents/${encodeURIComponent(paymentIntent.id)}/cancel`, {}, `unrecorded:${paymentIntent.id}`)
+        .catch((cancelErr) => console.error('and could not be cancelled', paymentIntent.id, cancelErr?.message || cancelErr));
+      throw new HttpError('Could not start the payment.', 503, { code: ERROR_CODES.PAYMENT_NOT_STARTED });
+    }
+  }
   // publishableKey is safe to hand to the browser by design (it's how
   // Stripe.js identifies which Stripe account to talk to) — the frontend
   // needs it to mount a card Element and confirm this PaymentIntent
   // itself; nothing about it can authorize a charge on its own.
-  return json({
-    requiresPayment: true,
-    clientSecret: paymentIntent.client_secret,
-    paymentIntentId: paymentIntent.id,
-    publishableKey: env.STRIPE_PUBLISHABLE_KEY,
-    // #4812: what this payment charges and how much of it is shipping, so the sheet shows the real amount.
-    chargeCents: amounts.chargeCents,
-    shippingCents: amounts.shippingCents,
-    taxCents: amounts.taxCents, // #5113 (0 while the switch is off)
-    // #5140: which kind of payment this is, so the sheet shows a card field or collects a bank account. Sent only with the
-    // payment switch on, so the answer is what it always was while it is off.
-    ...(payment ? { paymentMethod: amounts.paymentMethod, bankDiscountCents: amounts.bankDiscountCents } : {}),
-  });
+  return answer(paymentIntent);
 }
 
 // #5140: the way of paying a purchase request asks for. Nothing, or `card`, is a card. `bank` is honoured only while the

@@ -463,6 +463,11 @@ describe('nothing in a cart is paid for twice (#5140)', () => {
       expect(await cartCount(userId)).toBe(0);
       expect((await mine(buyer)).bankPayments).toHaveLength(1);
       expect(await orderCount(userId)).toBe(1);
+      // Now that it is listed, putting one of the products back in the cart and paying for it is the shopper's own choice.
+      await env.DB.prepare('INSERT INTO basket_lines (user_id, instance_id, quantity) VALUES (?, ?, 1)').bind(userId, 'pbc-i0-onway').run();
+      const another = await checkout(buyer, { paymentMethod: 'card' });
+      expect(another.response.status, JSON.stringify(another.body)).toBe(200);
+      expect(stripe.created()).toHaveLength(2);
     });
   });
 
