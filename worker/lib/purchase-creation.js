@@ -932,7 +932,9 @@ export async function handlePurchaseFinalize(request, env) {
       { code: paymentIntent.status === 'processing' ? ERROR_CODES.PAYMENT_PROCESSING : ERROR_CODES.PAYMENT_INCOMPLETE },
     );
   }
-  return finalizeSucceededPaymentIntent(env, paymentIntent);
+  // The buyer is waiting on this answer: their order is theirs to see once it is recorded, whatever happened to a seller's
+  // Transfer afterwards (see finalizeBasketPaymentIntent).
+  return finalizeSucceededPaymentIntent(env, paymentIntent, { answeringBuyer: true });
 }
 
 // #782: the one finalize core shared by the client's POST
@@ -946,13 +948,13 @@ export async function handlePurchaseFinalize(request, env) {
 // commission effect. Per the owner's decision on #782, whichever arrives
 // first wins and the other is a no-op; an unavailable item takes the same
 // #472 orphan-row path as a client finalize (no new refund policy).
-export async function finalizeSucceededPaymentIntent(env, paymentIntent) {
+export async function finalizeSucceededPaymentIntent(env, paymentIntent, { answeringBuyer = false } = {}) {
   const db = env.DB;
   const paymentIntentId = paymentIntent.id;
   // #4614: a basket is one charge for many purchases; it has its own finalize (worker/lib/basket-checkout.js), which is
   // idempotent per line, so a redelivery or a second caller simply completes what is missing.
   const response = paymentIntent.metadata?.basketOrderId
-    ? await finalizeBasketPaymentIntent(env, paymentIntent)
+    ? await finalizeBasketPaymentIntent(env, paymentIntent, { answeringBuyer })
     : await finalizeOneProductPaymentIntent(env, paymentIntent);
   // #5140: the order exists now, so a bank payment that was on its way is marked as arrived and its buyer told (once: only
   // the call that moves the row tells them). My purchases leaves out a waiting row whose order exists, so a failure here

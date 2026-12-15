@@ -6600,7 +6600,12 @@ Finalize is the existing `POST /api/purchases/finalize` and the `payment_intent.
 purchase (`purchases.basket_order_id`, `basket_line_no`), once per line however often it runs, then makes one Stripe
 Transfer per seller for the price minus the commission (`purchases.stripe_transfer_id`), then marks the order `paid`
 and removes the bought items from the basket. A basket line is not payout-eligible until its Transfer exists. A failure
-throws so the webhook is redelivered. The call that marks the order `paid` (once, however often finalize runs) also sends
+throws so the webhook is redelivered, except in the buyer's own `POST /api/purchases/finalize`: once the order is recorded
+the buyer is answered with it whatever happened to a seller's Transfer, which stays ours to make (the webhook's
+redelivery, and `retryMissingBasketTransfers` on the cron), and the provider's reason is logged, never sent (#5140). For a
+cart paid by bank the Transfer comes out of the platform's available Stripe balance (found in Stripe's test mode: tying it
+to the charge does not exempt it, as it does for a card whose money is still pending), so it can be refused while the
+order is good. The call that marks the order `paid` (once, however often finalize runs) also sends
 the buyer one receipt email, a part per seller and the total, best effort: a mail failure never fails the payment (#4617).
 `GET /api/purchases/mine` carries `basketOrderId` on each line of a basket order (null otherwise), so My purchases shows
 the lines as one order.
