@@ -415,11 +415,13 @@ async function snapshotAndRemoveSellerInstances(db, sellerId, { permanent, templ
     statements.push(db.prepare(`
       INSERT INTO suspended_seller_instance_snapshots
         (snapshot_id, seller_id, builder_id, landlet_id, template_id, instance_json,
-         template_name, template_category, template_image_url, permanent_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${permanent ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'})
+         template_name, template_category, template_image_url, permanent_at, removal_reason)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${permanent ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'}, ?)
     `).bind(
       `sss-${crypto.randomUUID()}`, seller.seller_id ?? retainedSellerId ?? '', builderId, instance.landlet_id, instance.template_id,
       JSON.stringify(placedRow), templateName, templateCategory, templateImageUrl,
+      // #5265: a removal of the product itself (its seller's delete, the admin's Remove) is told apart from a closed account.
+      byTemplate ? 'product_removed' : null,
     ));
     statements.push(db.prepare('DELETE FROM placed_instances WHERE instance_id = ?').bind(instance.instance_id));
     removedByBuilder.set(builderId, (removedByBuilder.get(builderId) || 0) + 1);

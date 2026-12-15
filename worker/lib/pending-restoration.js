@@ -90,6 +90,8 @@ export function pendingRestorationFromRow(row) {
     // #2988: the seller's suspension escalated into a permanent account
     // closure -- restoration is no longer coming. ISO timestamp, or null.
     permanentAt: row.permanent_at ?? null,
+    // #5265: the product itself was removed (its seller's delete, or the admin's Remove); it is not coming back, and an account is not closed.
+    productRemoved: row.removal_reason === 'product_removed',
   };
 }
 
@@ -100,7 +102,7 @@ export async function handlePendingRestoration(request, db, route) {
   if (request.method === 'GET' && route.length === 2) {
     const { results } = await db.prepare(`
       SELECT s.snapshot_id, s.landlet_id, s.template_id, s.instance_json, s.removed_at,
-             s.template_name, s.template_category, s.template_image_url, s.permanent_at,
+             s.template_name, s.template_category, s.template_image_url, s.permanent_at, s.removal_reason,
              t.name AS live_template_name, t.category AS live_template_category, t.image_url AS live_template_image_url,
              t.color AS live_template_color, t.width_m AS live_template_width_m, t.depth_m AS live_template_depth_m,
              t.height_m AS live_template_height_m, t.model_url AS live_template_model_url, t.metadata_json AS live_template_metadata_json,

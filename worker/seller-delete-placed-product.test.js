@@ -60,6 +60,8 @@ describe('a seller deleting a product that is placed (#5265)', () => {
     const doors = listed.body.pendingRestorations.filter((slot) => slot.templateName === 'Door');
     expect(doors).toHaveLength(2);
     expect(doors.every((slot) => slot.permanentAt && slot.landletId === 'sd-land-a' && slot.position)).toBe(true);
+    // #5265: the row says the product was removed (its seller's account is fine), not that the account was closed.
+    expect(doors.every((slot) => slot.productRemoved === true)).toBe(true);
     expect((await api('/instances/pending-restoration', seller.session())).body.pendingRestorations.filter((slot) => slot.templateName === 'Door')).toHaveLength(0);
     for (const host of [hostA, hostB]) {
       const messages = (await notices(host)).filter((n) => n.message.includes('"Door"'));

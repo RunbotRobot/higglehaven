@@ -32,14 +32,17 @@ function formatMeters(value) {
   return typeof value === 'number' ? value.toFixed(1) : '?';
 }
 
-function describeSlot(slot) {
+export function describeSlot(slot) {
   const name = slot.templateName || 'A product that is no longer listed';
   const where = `at ${formatMeters(slot.position.x)}, ${formatMeters(slot.position.y)} m`;
   // #2988: a permanently closed seller's items are never coming back, but
   // stay listed (with their name/image kept) so the builder still knows
   // what used to be here and can find a replacement.
   let status;
-  if (slot.permanentAt) status = 'Its seller\'s account has been permanently closed, so it will not come back. Clear it whenever you like to free up the spot.';
+  // #5265: the product itself was removed (its seller deleted it, or the owner of the site removed a listing nobody owns): not an
+  // account closure, and not coming back.
+  if (slot.productRemoved) status = 'This product was removed, so it will not come back. Clear it whenever you like to free up the spot.';
+  else if (slot.permanentAt) status = 'Its seller\'s account has been permanently closed, so it will not come back. Clear it whenever you like to free up the spot.';
   else if (slot.sellerSuspended) status = 'Removed while its seller is suspended. It returns automatically if the suspension is lifted.';
   // #3094: this is every other restore-skip (its level was removed while it
   // was pending, #3047; its template was deleted; the land changed hands).

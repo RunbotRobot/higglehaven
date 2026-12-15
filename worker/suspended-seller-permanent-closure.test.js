@@ -121,6 +121,7 @@ describe('Permanent closure of a suspended seller (#2988)', () => {
       sellerSuspended: false,
     });
     expect(after[0].permanentAt).toBeTruthy();
+    expect(after[0].productRemoved).toBe(false); // #5265: a closed account is not a removed product
 
     // Nothing was restored onto the land.
     const instances = await api('/instances?landletId=spc-close-landlet', builder.session());
