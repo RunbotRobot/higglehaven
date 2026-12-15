@@ -1,7 +1,7 @@
 // #4122: the admin dashboard's Video-to-3D jobs panel: the list, and "Check the saved result" on a failed job.
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { api, signupBuilder, signupAdmin } from './test-helpers.js';
+import { api, signupBuilder, signupAdmin, signupSeller } from './test-helpers.js';
 
 const originalFetch = globalThis.fetch;
 let taskResponse;
@@ -135,5 +135,46 @@ describe('admin Video-to-3D jobs (#4122)', () => {
     await insert('admin-action-5269-new', recent);
     expect((await api('/admin-video-jobs', adminSession())).body.providerOutOfBalanceAt).toBe(recent);
     await env.DB.prepare("DELETE FROM admin_action_log WHERE action_type = 'video_generation_provider_out_of_balance'").run();
+  });
+});
+
+describe('admin Model attempts (#5397)', () => {
+  it('refuses a signed-out caller and a signed-in non-admin', async () => {
+    expect((await api('/admin-video-jobs/attempts')).response.status).toBe(401);
+    expect((await api('/admin-video-jobs/attempts', builder.session())).response.status).toBe(403);
+  });
+
+  it('says how far each attempt got, which product followed a finished one, and counts them, with no email in the answer', async () => {
+    const seller = await signupSeller('attempts-seller');
+    const builderId = seller.builder?.builderId ?? (await api('/builders/me', seller.session())).body.builder.builderId;
+    const hour = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    const job = (id, status, startedH, finishedH, message = null) => env.DB.prepare(`
+      INSERT INTO video_generation_jobs (job_id, builder_id, status, error_message, created_at, processed_at) VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(id, builderId, status, message, hour(startedH), finishedH == null ? null : hour(finishedH)).run();
+    await job('att-failed', 'failed', 100, 99.9, 'The video could not be turned into a model.');
+    await job('att-abandoned', 'complete', 80, 79.9);
+    await job('att-product', 'complete', 60, 59.9);
+    await job('att-making', 'processing', 0.2, null);
+    await env.DB.prepare(`
+      INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id, image_url, created_at)
+      VALUES ('att-t1', 'Made from a video', '#aaaaaa', 1, 1, 1, 0, ?, '/uploads/thumbnails/x.png', ?)
+    `).bind(seller.sellerId, hour(59)).run();
+
+    const list = await api('/admin-video-jobs/attempts', adminSession());
+    expect(list.response.status).toBe(200);
+    const byId = Object.fromEntries(list.body.attempts.map((a) => [a.jobId, a]));
+    expect(byId['att-failed']).toMatchObject({ stage: 'failed', username: 'attempts-seller', message: 'The video could not be turned into a model.' });
+    expect(byId['att-abandoned'].stage).toBe('abandoned');
+    expect(byId['att-product']).toMatchObject({ stage: 'product_made', product: { templateId: 'att-t1', name: 'Made from a video', imageUrl: '/uploads/thumbnails/x.png', removed: false } });
+    expect(byId['att-making'].stage).toBe('making');
+    expect(byId['att-product'].seconds).toBe(Math.round(0.1 * 3600));
+    expect(list.body.counts.last7Days.started).toBeGreaterThanOrEqual(1);
+    // The counts cover every job in the table (the earlier tests made some), so this person's three attempts are a floor.
+    const c = list.body.counts.last30Days;
+    expect(c.failed).toBeGreaterThanOrEqual(1);
+    expect(c.abandoned).toBeGreaterThanOrEqual(1);
+    expect(c.products).toBeGreaterThanOrEqual(1);
+    expect(c.finished).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(list.body)).not.toMatch(/@example\.com/);
   });
 });
