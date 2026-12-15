@@ -3202,7 +3202,11 @@ export async function stripeRequest(env, method, path, params, idempotencyKey, s
   // uncaught 500 instead of this function's own intended 502/400.
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new HttpError(data?.error?.message || 'Stripe request failed', response.status >= 500 ? 502 : 400);
+    const error = new HttpError(data?.error?.message || 'Stripe request failed', response.status >= 500 ? 502 : 400);
+    // #5141: the status Stripe itself answered, for the few callers that must tell "Stripe said no" (a 400, 402 or 404, which
+    // asking again will not change) from "ask again later" (a 429 or a 5xx); both arrive here as a 400 or a 502 otherwise.
+    error.providerStatus = response.status;
+    throw error;
   }
   return data;
 }
@@ -4307,6 +4311,20 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     updatedAt: row.updated_at,
   }));
 
+  // #5141: bank payments of theirs that arrived and were then returned by their bank, keyed on the account. The order each
+  // belonged to is in purchasesAsBuyer (refunded); this says it was a return, how much the bank took, and whether it was settled.
+  const bankReturns = (await db.prepare(`
+    SELECT r.returned_cents, r.dispute_reason, r.settled_at, r.created_at, p.product_name
+    FROM bank_returns r LEFT JOIN purchases p ON p.purchase_id = r.purchase_id
+    WHERE r.user_id = ? ORDER BY r.created_at DESC
+  `).bind(userId).all()).results.map((row) => ({
+    productName: row.product_name,
+    returnedCents: row.returned_cents,
+    reason: row.dispute_reason,
+    returnedAt: row.created_at,
+    settledAt: row.settled_at,
+  }));
+
   // #5135: the card the person has agreed may be charged for a tab (Stripe holds the card; only its brand and last four are ours), null when none was ever saved.
   const tabCardRow = await db.prepare('SELECT card_brand, card_last4, agreed_at, confirmed_at FROM tab_cards WHERE user_id = ?').bind(userId).first();
   const tabCard = tabCardRow
@@ -4356,6 +4374,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       tax1099Forms: tax1099FormsExport,
       purchaseTabs,
       bankPayments,
+      bankReturns,
       tabCard,
     };
   }
@@ -4496,6 +4515,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     tax1099Forms: tax1099FormsExport,
     purchaseTabs,
     bankPayments,
+    bankReturns,
     tabCard,
   };
 }

@@ -669,7 +669,9 @@ export function sellerDisputeNotice(purchase, evidenceDueBy) {
 // buyer did not ask for.
 // #4422: `sellerKeepsEarnings` is the platform-covered refund of a counterfeit order whose seller was already paid: the
 // seller's earnings stay as paid, so they are not told they were reduced.
-export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null, cardChargeKeptCents = 0 } = {}) {
+// #5141: `buyerMessage` replaces the buyer's refund notice with a sentence of its own, for a reversal that is not a refund
+// (a bank payment returned by the buyer's bank: nothing is "on its way back").
+export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null, cardChargeKeptCents = 0, buyerMessage = null } = {}) {
   // builder_id can be null (migrations/0062 — SET NULL on the host
   // builder's account deletion, not CASCADE, so this purchase's own record
   // survives). Nothing to claw a balance back from in that case, and
@@ -760,7 +762,13 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
   // #1304: tell the buyer what came back (the full total minus any earlier
   // partial refund they were already notified about).
   // `buyerRefundCents`: what really goes back when it is not the order's total (this app's own refund sends 99%, #651).
-  await notifyBuyerOfRefund(db, purchase,
+  if (buyerMessage) {
+    try {
+      if (purchase.buyer_builder_id) await fireNotification(db, purchase.buyer_builder_id, buyerMessage(templateName || 'Your purchase'), null, 'purchases');
+    } catch (err) {
+      console.error('buyer notice failed', purchase.purchase_id, err);
+    }
+  } else await notifyBuyerOfRefund(db, purchase,
     buyerRefundCents ?? purchase.total_cents - (purchase.refunded_amount_cents || 0),
     // #4982: when part of the line's shipping stays because the items they kept still need it, say so in one sentence.
     // #5139: and when the order was paid by card with the card companies' charge on top, that the charge does not come back
