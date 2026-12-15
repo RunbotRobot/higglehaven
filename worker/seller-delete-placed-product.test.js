@@ -53,6 +53,14 @@ describe('a seller deleting a product that is placed (#5265)', () => {
     const snaps = await env.DB.prepare("SELECT template_name, permanent_at FROM suspended_seller_instance_snapshots WHERE template_id = 'sd-door'").all();
     expect(snaps.results).toHaveLength(3);
     expect(snaps.results.every((s) => s.template_name === 'Door' && s.permanent_at)).toBe(true);
+    // The builder sees what used to stand there: the Removed products list names it, permanent, with its pose, and a builder
+    // who placed nothing of it sees nothing (the ghost mechanism the delisted and out-of-stock cases already use).
+    const listed = await api('/instances/pending-restoration', hostA.session());
+    expect(listed.response.status).toBe(200);
+    const doors = listed.body.pendingRestorations.filter((slot) => slot.templateName === 'Door');
+    expect(doors).toHaveLength(2);
+    expect(doors.every((slot) => slot.permanentAt && slot.landletId === 'sd-land-a' && slot.position)).toBe(true);
+    expect((await api('/instances/pending-restoration', seller.session())).body.pendingRestorations.filter((slot) => slot.templateName === 'Door')).toHaveLength(0);
     for (const host of [hostA, hostB]) {
       const messages = (await notices(host)).filter((n) => n.message.includes('"Door"'));
       expect(messages).toHaveLength(1);
