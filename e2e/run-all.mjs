@@ -70,9 +70,9 @@ function realStripeWranglerVars(testFile) {
 // test-mode keys above, which it skips without). Nothing here touches the live Worker's variable.
 const PAYMENT_CHOICE_TEST_FILES = new Set(['bank-payment-real-stripe.test.mjs']);
 function paymentChoiceWranglerVars(testFile) {
-  // #5141: the same file hands the local server the real events Stripe made for a returned bank payment. Stripe cannot reach a
-  // server on this machine, so the file reads them from Stripe and delivers them itself, signed with this throwaway secret
-  // (a fixed test value, never a real signing secret; the file carries the same one).
+  // #5141: the same file can hand the local server the real events Stripe made for a returned bank payment (a leg it runs only
+  // when asked to, see the file). Stripe cannot reach a server on this machine, so the file reads them from Stripe and delivers
+  // them itself, signed with this throwaway secret (a fixed test value, never a real signing secret; the file carries the same one).
   return PAYMENT_CHOICE_TEST_FILES.has(testFile) ? ['--var', 'PAYMENT_CHOICE_ENABLED:true', '--var', 'STRIPE_WEBHOOK_SECRET:whsec_e2e_local_not_a_secret'] : [];
 }
 // #3430: the one file that drives scripts/live-site.mjs through the real fleet
