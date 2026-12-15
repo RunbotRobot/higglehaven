@@ -31,6 +31,7 @@ describe('the read routes a look-only admin may open (#4175)', () => {
       '/auth/admin-landlet-search?q=a',
       `/auth/admin-delete-account-preview?userId=${id}`,
       '/admin-video-jobs',
+      '/admin-video-jobs/attempts', // #5397
     ];
     for (const path of paths) {
       const asViewer = await api(path, viewer.session());

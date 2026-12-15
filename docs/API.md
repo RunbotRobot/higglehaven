@@ -13090,6 +13090,17 @@ the same download, size and GLB checks the save step runs, writing no model; it 
 status and the builder's credit are not changed. Refused with 403 for a non-admin, 404 for an unknown job and 409
 for a job that did not fail or never reached the provider.
 
+`GET /api/admin-video-jobs/attempts` (#5397, admin or look-only admin): "Model attempts", the latest 100 attempts
+newest first, read from what the server already keeps, with no migration. Each is `{ jobId, username, startedAt,
+finishedAt, stage, seconds, message, product }`. `stage` is `waiting` (the job is queued), `making`, `failed`
+(`message` is the sentence the seller was told; the provider's own words stay in the admin log), `finished` (a model
+exists and nothing has followed yet), `product_made` or `abandoned` (finished more than a day ago and no product
+followed). `product` (`{ templateId, name, priceCents, imageUrl, createdAt, removed }`) is the first product the same
+seller created after the job finished and before their next attempt, the closest thing the server keeps to "what happened
+next", with its own picture as the small still; `null` when none. `counts` is `{ last7Days, last30Days }`, each
+`{ started, finished, failed, abandoned, products }`. Usernames only: no email, no video, no pixels. The steps only
+the browser knows (a view changed, sizes typed, the rings used) are a later leaf (#5398), and the dashboard view is #5399.
+
 
 ### Frontend wiring (#1620)
 
