@@ -109,17 +109,23 @@ export async function markBasketOrderPaid(env, basketOrderId) {
   return (r.meta?.changes ?? 0) > 0;
 }
 
-// #5140: this buyer's unpaid cart orders paid by bank that hold any of these products, newest first: the payments that could
-// still be completed for something a new checkout is about to charge for. At most five; an order past the bank window has
-// been or will be closed by the sweep.
-export async function pendingBankOrdersHolding(env, { userId, instanceIds, nowMs = Date.now() }) {
-  if (!instanceIds.length) return [];
+// #5140: this buyer's unpaid cart orders paid by bank that hold any of these placed products (`instanceIds`) or, for a product
+// a buyer owns only once wherever it was placed, the product itself (`ownedOnceTemplateIds`), newest first: the payments that
+// could still be completed for something a new checkout is about to charge for. At most five; an order past the bank window
+// has been or will be closed by the sweep.
+export async function pendingBankOrdersHolding(env, { userId, instanceIds = [], ownedOnceTemplateIds = [], nowMs = Date.now() }) {
+  if (!instanceIds.length && !ownedOnceTemplateIds.length) return [];
+  const marks = (values) => values.map(() => '?').join(',');
+  const matches = [
+    ...(instanceIds.length ? [`l.instance_id IN (${marks(instanceIds)})`] : []),
+    ...(ownedOnceTemplateIds.length ? [`l.template_id IN (${marks(ownedOnceTemplateIds)})`] : []),
+  ].join(' OR ');
   const { results } = await env.DB.prepare(`
     SELECT o.basket_order_id, o.payment_intent_id, o.total_cents FROM basket_orders o
     WHERE o.user_id = ? AND o.status = 'pending' AND o.payment_method = 'bank' AND o.payment_intent_id IS NOT NULL AND o.created_at > ?
-      AND EXISTS (SELECT 1 FROM basket_order_lines l WHERE l.basket_order_id = o.basket_order_id AND l.instance_id IN (${instanceIds.map(() => '?').join(',')}))
+      AND EXISTS (SELECT 1 FROM basket_order_lines l WHERE l.basket_order_id = o.basket_order_id AND (${matches}))
     ORDER BY o.created_at DESC LIMIT 5
-  `).bind(userId, new Date(nowMs - BANK_ORDER_WINDOW_MS).toISOString(), ...instanceIds).all();
+  `).bind(userId, new Date(nowMs - BANK_ORDER_WINDOW_MS).toISOString(), ...instanceIds, ...ownedOnceTemplateIds).all();
   return results;
 }
 
