@@ -243,8 +243,16 @@ const secondConfirmed = await confirmBankPayment(second.body.paymentIntentId, 'p
 const secondSettled = await waitForStripeStatus(second.body.paymentIntentId, 'succeeded');
 console.log('confirmed:', JSON.stringify(secondConfirmed), '| settled at Stripe:', JSON.stringify(secondSettled));
 const arrived = await post(page, '/api/purchases/finalize', { paymentIntentId: second.body.paymentIntentId });
-const paidAtStripe = (await stripe('GET', `payment_intents/${second.body.paymentIntentId}?expand[]=latest_charge.transfer`)).body;
-const transfer = paidAtStripe.latest_charge?.transfer;
+// Stripe makes a destination charge's transfer itself, and for a bank payment it can appear a moment after the payment reads
+// succeeded (one run in three found none yet), so it is read until it is there.
+let paidAtStripe = null;
+let transfer = null;
+for (let attempt = 0; attempt < 12 && !transfer; attempt++) {
+  if (attempt > 0) await new Promise((r) => setTimeout(r, 5000));
+  paidAtStripe = (await stripe('GET', `payment_intents/${second.body.paymentIntentId}?expand[]=latest_charge.transfer`)).body;
+  transfer = paidAtStripe.latest_charge?.transfer || null;
+  if (transfer) console.log(`NOTE: the one-product seller's transfer was at Stripe on read ${attempt + 1}`);
+}
 const mineAfter = (await fetchJson(page, '/api/purchases/mine')).body;
 const order = mineAfter?.purchases?.find((p) => p.totalCents === BANK_TOTAL_CENTS);
 console.log('finalize once it arrived (should answer a purchase):', arrived.status, JSON.stringify({ purchaseId: arrived.body?.purchase?.purchaseId, error: arrived.body?.error }),
