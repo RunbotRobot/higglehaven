@@ -98,7 +98,7 @@ import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js
 import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
-import { buyerPaysSentence } from '../catalog/buyerPays.js';
+import { buyerPaysSentence, buyerPaysSentenceForTyped } from '../catalog/buyerPays.js';
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
@@ -1390,6 +1390,19 @@ function renderSellerList() {
       ? "The product's own price."
       : "The product's own price. Shipping is added from your shipping settings, and shoppers see one total.";
     pricePanel.appendChild(priceHelp);
+    // #5264: what a shopper would pay at the price as typed, drawn only for a product that ships with an amount set and while the
+    // shipping-cost switch is on (the same sentence the product's row shows once saved). It follows the field, saved or not.
+    const priceLive = document.createElement('p');
+    priceLive.className = 'seller-price-live field-hint';
+    priceLive.hidden = true;
+    priceLive.setAttribute('aria-live', 'polite');
+    pricePanel.appendChild(priceLive);
+    const refreshPriceLive = () => {
+      const sentence = !digitalNow && shippingCostFieldsOn() ? buyerPaysSentenceForTyped(template.metadata, priceInput.value) : '';
+      priceLive.textContent = sentence;
+      priceLive.hidden = sentence === '';
+    };
+    priceInput.addEventListener('input', refreshPriceLive);
 
     // N50: reformat to "$123.45" once the seller leaves the field — see
     // parsePriceInputDollars/formatDollarsForPriceInput above.
@@ -1404,6 +1417,7 @@ function renderSellerList() {
 
     function fillPriceInput() {
       priceInput.value = template.priceCents == null ? '' : formatDollarsForPriceInput(template.priceCents / 100);
+      refreshPriceLive();
     }
     fillPriceInput();
 

@@ -37,3 +37,11 @@ export function buyerPaysSentence(metadata, priceCents) {
   if (lowest === highest) return `Buyers pay ${dollars(priceCents)} plus ${dollars(lowest)} shipping.`;
   return `Buyers pay ${dollars(priceCents)} plus shipping, ${dollars(lowest)} to ${dollars(highest)} depending on where it goes.`;
 }
+
+// #5264: the same sentence while the seller is still typing the price in Edit price. `typed` is the field's text; nothing is said until
+// it reads as an amount (a blank, a stray character or a fraction of a cent says nothing rather than a wrong figure).
+export function buyerPaysSentenceForTyped(metadata, typed) {
+  const cleaned = String(typed ?? '').trim().replace(/[$,]/g, '');
+  if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return '';
+  return buyerPaysSentence(metadata, Math.round(Number(cleaned) * 100));
+}
