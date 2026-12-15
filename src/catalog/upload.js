@@ -170,7 +170,18 @@ uploadAnimationCategoryCheckbox.addEventListener('change', () => {
   refreshNoAnimationsNote(); // clearing the avatar box above fires no change event of its own
 });
 
+// #5264: say what the number is, as Edit price does. Shipping is added from the seller's shipping settings and shoppers see one total
+// ("Shipping is inside the price"); a digital good, an avatar or an animation ships nothing, so the second sentence is left out for it.
+const uploadPriceHintEl = document.getElementById('upload-price-hint');
+function refreshUploadPriceHint() {
+  const ships = !uploadDigitalGoodCheckbox.checked && !uploadAvatarCategoryCheckbox.checked && !uploadAnimationCategoryCheckbox.checked;
+  uploadPriceHintEl.textContent = `The product's own price.${ships ? ' Shipping is added from your shipping settings, and shoppers see one total.' : ''} Enter 0 for a free product.`;
+}
+uploadAvatarCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
+uploadAnimationCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
+
 uploadDigitalGoodCheckbox.addEventListener('change', () => {
+  refreshUploadPriceHint();
   uploadDigitalGoodDisclaimerLabel.hidden = !uploadDigitalGoodCheckbox.checked;
   uploadShippingDetailsEl.hidden = uploadDigitalGoodCheckbox.checked; // #4601: a digital good has no shipping
 });
@@ -605,6 +616,7 @@ function resetUploadModalToFileStep(mode = 'video') {
   uploadModelSource = 'file';
   uploadAvatarCategoryCheckbox.checked = false;
   uploadAnimationCategoryCheckbox.checked = false;
+  refreshUploadPriceHint();
   uploadDimensionsUnlockEl.checked = false; // #5278
   uploadPhotos.clear(); // #5286
   syncUploadUnlockAvailability();
@@ -634,6 +646,7 @@ function openUploadModal() {
   forgetPayoutsToChargeAnswer();
   void uploadPayoutsNote.refresh();
   uploadDigitalGoodCheckbox.checked = false;
+  refreshUploadPriceHint();
   uploadDigitalGoodDisclaimerLabel.hidden = true;
   uploadDigitalGoodDisclaimerSelect.value = ''; // #4732: no pre-chosen answer; the choice is made on this step
   resetUploadShipping();
