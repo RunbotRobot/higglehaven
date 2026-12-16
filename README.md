@@ -81,9 +81,9 @@ why none of them are a real secret).
 
 ## Deployment
 
-Deployed to Cloudflare Workers behind a shared-passphrase access gate (dev
-preview only, not a real accounts system — see `docs/API.md`'s
-"Private-preview access gate" section) at `higglehaven.com`. `wrangler.jsonc`
+Deployed to Cloudflare Workers at `higglehaven.com`. An optional shared-passphrase access gate
+(`ACCESS_PASSPHRASE`; see `docs/API.md`'s "Private-preview access gate" section) is in the code and is off on the live site since
+2026-12-15; real accounts and the card-or-ID step are what let a person in. `wrangler.jsonc`
 configures both the static asset build (`dist/`) and the Worker
 (`worker/index.js`) backing the API, D1 database, and R2 model storage.
 
