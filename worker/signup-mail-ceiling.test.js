@@ -16,7 +16,7 @@ const signup = (n) => api('/auth/signup', {
 });
 
 describe('sign-up mail ceiling (#5401)', () => {
-  it('still creates the account past the ceiling, sends no more sign-up mail, and a resend from inside still sends', async () => {
+  it('still creates the account past the ceiling, sends no more verification mail, and resend is counted too', async () => {
     const originalFetch = globalThis.fetch;
     let sent = 0;
     env.RESEND_API_KEY = 'test-resend-api-key';
@@ -35,9 +35,10 @@ describe('sign-up mail ceiling (#5401)', () => {
       expect(sent).toBe(0);
       const cookie = over.response.headers.get('set-cookie').split(';')[0];
       const resend = await api('/auth/resend-verification', { method: 'POST', headers: { cookie } });
+      // The ceiling counts every route that mails a typed address, so resend cannot walk round it.
       expect(resend.response.status).toBe(200);
-      expect(resend.body.verificationEmailSent).toBe(true);
-      expect(sent).toBe(1);
+      expect(resend.body.verificationEmailSent).toBe(false);
+      expect(sent).toBe(0);
       // A day later the ceiling has lifted.
       await env.DB.prepare('UPDATE signup_mail_sends SET sent_at = ?').bind(Date.now() - 25 * 60 * 60 * 1000).run();
       const later = await signup(2);

@@ -163,9 +163,9 @@ function clearSessionCookieHeader(url) {
   return sessionCookieHeader(url, '', 0);
 }
 
-// #5401: the mail provider's free plan allows 100 emails a day for everything. Sign-up verification mail may use this many of them in any
-// rolling 24 hours (operator alerts have their own 30, #5407), so a script typing addresses into sign-up cannot use up the day and stop
-// password resets and signed-in resends. Over it the account is still created and the person resends from inside ("verification and
+// #5401: the mail provider's free plan allows 100 emails a day for everything. Verification mail to an address a person typed (sign-up,
+// resend, change of email) may use this many of them in any rolling 24 hours (operator alerts have their own 30, #5407; password reset
+// goes to an existing account's own address and has no ceiling), so a script typing addresses cannot use up the day and stop resets. Over it the account is still created and the person resends from inside ("verification and
 // anti-abuse checks fail open": if the ledger itself fails, the email is sent).
 export const SIGNUP_MAIL_PER_DAY = 40;
 const SIGNUP_MAIL_KEEP_MS = 3 * 24 * 60 * 60 * 1000;
@@ -188,14 +188,14 @@ async function claimSignupMailSlot(db) {
   }
 }
 
-async function issueEmailVerification(env, db, userId, email, { signup = false } = {}) {
+async function issueEmailVerification(env, db, userId, email) {
   const token = generateToken();
   const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS).toISOString();
   await db.prepare('INSERT INTO email_verification_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .bind(tokenHash, userId, expiresAt).run();
   const verifyUrl = `${appBaseUrl(env)}/?verifyEmail=${token}`;
-  const emailSent = (!signup || !env.RESEND_API_KEY || await claimSignupMailSlot(db))
+  const emailSent = (!env.RESEND_API_KEY || await claimSignupMailSlot(db))
     && await sendEmail(env, { to: email, ...verifyEmailMessage(verifyUrl) });
   // #811: devVerifyUrl must reflect whether Resend is *configured*, not
   // whether the send happened to succeed -- same reasoning as
@@ -262,7 +262,7 @@ export async function handleSignup(request, env, db, url, ctx) {
   await db.prepare('INSERT INTO builders (builder_id, label, user_id) VALUES (?, ?, ?)')
     .bind(`builder-${crypto.randomUUID()}`, username, userId).run();
 
-  const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, userId, email, { signup: true });
+  const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, userId, email);
   const sessionToken = await createSession(db, userId);
   const row = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(userId).first();
   // #5320: the operator is told a real person arrived, off the request path; a failure never reaches the sign-up.

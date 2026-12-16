@@ -453,10 +453,11 @@ email verification:
 
 `verificationEmailSent` is `false` (with a `devVerifyUrl` field added
 instead) whenever the dev-mode fallback above kicks in. It is also `false`
-(the account is still created) once sign-up verification mail has used its
-ceiling of 40 in any rolling 24 hours (#5401: the mail provider's free plan
-allows 100 a day for everything, and the rest is kept for password resets and
-signed-in resends, which have no such ceiling). The person resends from inside.
+(the account is still created) once verification mail to a typed address
+(sign-up, resend, change of email) has used its ceiling of 40 in any rolling 24
+hours (#5401: the mail provider's free plan allows 100 a day for everything, and
+the rest is kept for password resets, which have no such ceiling). Resend
+answers the same `false` and the person tries again later.
 
 ### `POST /api/auth/age-attest`
 
