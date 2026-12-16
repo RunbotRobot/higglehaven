@@ -1532,17 +1532,28 @@ The owner's view of bank payments returned by the buyer's bank (`bank_returns`),
 dashboard's Disputes panel. **Full admin only** (it is orders and money; `403` for a look-only admin, pinned in
 `worker/admin-viewer.test.js`). `{ "returns": [{ "purchaseId", "productName", "sellerName", "inCart", "returnedCents",
 "sellerShareCents", "recoveredCents", "notRecoveredCents", "recoveryState", "disputeFeeCents", "reason", "returnedAt",
-"settledAt", "fundsCameBack" }], "totals": { "count", "returnedCents", "sellerShareCents", "recoveredCents",
+"settledAt", "buyerUsername", "bankOff", "fundsCameBack" }], "totals": { "count", "returnedCents", "sellerShareCents", "recoveredCents",
 "notRecoveredCents", "disputeFeeCents" }, "unrecorded": [{ "purchaseId", "productName", "sellerName", "amountCents",
 "disputeId", "disputeOpenedAt" }], "limit": 200 }`. Returns with something not taken back from the seller come first, then
 newest first; `totals` are over every row, not only those shown. `notRecoveredCents` is higglehaven's loss on that order
-(the seller's share less what was taken back), and `disputeFeeCents` is Stripe's fee, counted once per payment. No buyer is
-named. `unrecorded` is a bank-paid order whose payment has a dispute on record but which is neither cancelled nor in
+(the seller's share less what was taken back), and `disputeFeeCents` is Stripe's fee, counted once per payment. The buyer is
+named by `buyerUsername` and nothing else (null once the account is deleted), and `bankOff` says that this return still holds
+paying by bank off for that account; `settledAt` is when the owner turned it back on. `unrecorded` is a bank-paid order whose payment has a dispute on record but which is neither cancelled nor in
 `bank_returns`: its webhook has not got through yet (Stripe replays a saved failure for about a day), so the order still
 stands and the seller still has the money. `fundsCameBack` is true when Stripe later said the disputed money was returned
 (`charge.dispute.funds_reinstated`); Stripe treats a returned bank debit as final, so it should never be, and when it is
 **nothing is restored by a rule** (the seller's share was already taken back, so the order must not count as a sale again):
 the row says so for a person to put right. Built for today's size: the newest 200. A plain GET, no writes.
+
+### `POST /api/auth/admin-bank-returns-allow-bank` (#5141)
+
+`{ "purchaseId" }` -> `{ "turnedOn", "returnsSettled" }`. The owner's tap ("Turn back on" on a row of the list above, confirmed in
+the page's own dialog) that turns paying by bank back on for the buyer of that returned order: every return of that account whose
+`settled_at` is null gets it set, in one batch with one `admin_action_log` row (`admin_allow_bank_again`, target the user, with the
+order and the count), and the buyer gets one notice, "Paying by bank is back on for your account." **Full admin only** (`403` for a
+look-only admin and everyone else). It collects nothing and changes no order: the payment stays returned and the order cancelled.
+A second press finds nothing to change: `{ "turnedOn": false, "returnsSettled": 0 }`, no log row, no notice. `400` without a
+`purchaseId`, `404` for an order with no return on record, `409` when the account no longer exists.
 
 ### `GET /api/auth/admin-sales-tax-report?quarter=2026Q4[&format=csv]` (#5117, part of #1402)
 
@@ -10865,13 +10876,22 @@ evidence is ever sent for an order paid by bank, and a `charge.dispute.funds_rei
 offered the bank: both `pay-ways` answers say `bank.offered: false` with `bank.notOfferedReason: "returned_payment"` (sent only for
 this reason), and a purchase or cart checkout that asks for `paymentMethod: "bank"` is refused before any payment or order is made
 with `400` `bank_off_after_return`: "Paying by bank is off for your account because your bank returned an earlier payment. You were
-not charged. You can pay by card." A card works as before, and nobody else is affected. The page draws no choice for such an account
-and the card sheet carries the first sentence under the price. A return is a confirmed event and each one costs higglehaven Stripe's
-fee, so this is a hard stop and not a signal ("Anti-abuse signals never degrade a legitimate user's visible experience" is about
-suspicion). Nothing sets `settled_at` yet: settling by card is the next slice, and until it exists the sentence does not say how the
-bank comes back.
+not charged. You can pay by card. If your bank made a mistake, tell an assistant and it can be turned back on." A card works as
+before, and nobody else is affected. The page draws no choice for such an account and the card sheet carries the reason and the last
+sentence under the price. A return is a confirmed event and each one costs higglehaven Stripe's fee, so this is a hard stop and not
+a signal ("Anti-abuse signals never degrade a legitimate user's visible experience" is about suspicion).
 
-Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: settling a returned payment by card, which turns the bank back on, stock held while a
+**What lifts it: the owner's tap, and nothing else (decided on #5141, 2026-12-16).** There is no settle-by-card flow: a return after
+the payment arrived is almost always the buyer's own dispute, so it would be a new way to charge a card for a case expected close to
+never (it is filed as its own issue, #5421, not started). `POST /api/auth/admin-bank-returns-allow-bank` (below, with the list) sets
+`settled_at` on every return of that account that still holds the bank off. The person whose bank got it wrong tells an assistant,
+who passes it on as a card; an assistant never changes an account. `GET /api/purchases/mine` carries `bankReturn: { bankOff }` on an
+order cancelled by a bank return (absent on every other order): My purchases shows it as "Cancelled: your bank returned the payment"
+(never "Refunded": nothing came back from us), and while `bankOff` is true the row says the bank is off, why, and what lifts it. The
+assistants' handbook has no entry for any of this yet: it describes what is live, and its bank entries arrive with the wording
+change that goes with the switch (#5142).
+
+Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: stock held while a
 payment is on its way, early delivery of a digital product inside a cap), and the wording that says 2% (the About page, Help, the
 handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
 still not driven by any test.

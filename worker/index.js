@@ -97,7 +97,7 @@ import { handleAdminSalesByState } from './lib/admin-sales-by-state.js'; // #511
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
-import { handleAdminBankReturns } from './lib/bank-returns.js';
+import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/bank-returns.js';
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminOperatorAlerts, handleAdminSetOperatorAlerts } from './lib/operator-alert-settings.js'; // #5320
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
@@ -3452,6 +3452,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #5141: the admin dashboard's list of bank payments returned by the buyer's bank, and what was not recovered (full admin only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-bank-returns') {
     return handleAdminBankReturns(request, db);
+  }
+  // #5141: the owner's tap that turns paying by bank back on for the buyer of a returned payment (full admin only, logged).
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-bank-returns-allow-bank') {
+    return handleAdminBankReturnsAllowBank(request, db);
   }
   // #4175: which dashboard the caller has (admin or look-only), asked by the page when it opens.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-role') {

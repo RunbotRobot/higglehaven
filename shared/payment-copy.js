@@ -99,11 +99,20 @@ export function bankReturnBuyerNotice(productName, amountCents) {
   return `Your bank returned your payment of ${formatCents(amountCents)} for "${productName}", so that order is cancelled.`;
 }
 
-// #5141: paying by bank is off for an account whose bank returned an earlier payment that has not been settled. Said on the
-// card sheet (the choice of how to pay is not drawn for them), and by the server if a bank payment is asked for anyway. It does
-// not say how to settle: that is not built yet, and the sentence gains it in the change that builds it.
-export const BANK_OFF_AFTER_RETURN_NOTE = 'Paying by bank is off for your account because your bank returned an earlier payment.';
-export const BANK_OFF_AFTER_RETURN_REFUSAL = `${BANK_OFF_AFTER_RETURN_NOTE} You were not charged. You can pay by card.`;
+// #5141: paying by bank is off for an account whose bank returned an earlier payment, until the owner turns it back on
+// (the admin dashboard's bank returns list; there is no settle-by-card flow, decided on #5141, 2026-12-16). Each sentence says
+// why and what lifts it ("A message that limits or refuses an action states the limit and when it lifts"): a person whose bank
+// got it wrong tells an assistant, who passes it on; nothing here promises that it will be turned back on, only that it can be.
+// Said on the card sheet (the choice of how to pay is not drawn for them), on the cancelled order in My purchases, and by the
+// server if a bank payment is asked for anyway.
+export const BANK_OFF_AFTER_RETURN_REASON = 'Paying by bank is off for your account because your bank returned an earlier payment.';
+export const BANK_OFF_AFTER_RETURN_LIFT = 'If your bank made a mistake, tell an assistant and it can be turned back on.';
+export const BANK_OFF_AFTER_RETURN_NOTE = `${BANK_OFF_AFTER_RETURN_REASON} ${BANK_OFF_AFTER_RETURN_LIFT}`;
+export const BANK_OFF_AFTER_RETURN_REFUSAL = `${BANK_OFF_AFTER_RETURN_REASON} You were not charged. You can pay by card. ${BANK_OFF_AFTER_RETURN_LIFT}`;
+// The cancelled order's own status in My purchases (it is not "Refunded": nothing came back to them from us), and the one
+// notice a person gets when the owner turns the bank back on.
+export const BANK_RETURNED_ORDER_STATUS = 'Cancelled: your bank returned the payment';
+export const BANK_BACK_ON_NOTICE = 'Paying by bank is back on for your account.';
 
 // `recoveredCents`: what was taken back from the seller's Stripe balance for it (0 when nothing could be).
 export function bankReturnSellerNotice(productName, recoveredCents) {

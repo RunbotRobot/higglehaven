@@ -132,6 +132,7 @@ async function handleMyPurchases(request, env, url) {
              WHERE su_s.seller_id = p.seller_id AND su.lifted_at IS NULL AND su.escalated_at IS NULL
            ) AS seller_suspended,
            f.rating AS feedback_rating, f.text AS feedback_text,
+           (SELECT CASE WHEN br.settled_at IS NULL THEN 0 ELSE 1 END FROM bank_returns br WHERE br.purchase_id = p.purchase_id) AS bank_return_settled,
            pr.review_id AS product_review_id, pr.rating AS product_review_rating, pr.text AS product_review_text
     FROM purchases p
     LEFT JOIN catalog_templates t ON t.template_id = p.template_id
@@ -188,6 +189,9 @@ async function handleMyPurchases(request, env, url) {
         trackingNumber: row.tracking_number,
         refundedAt: row.refunded_at,
         refundedAmountCents: row.refunded_amount_cents,
+        // #5141: this order was cancelled because the buyer's bank returned its payment (a row in bank_returns); `bankOff` while
+        // that return still holds paying by bank off for their account. Absent for every other order.
+        ...(row.bank_return_settled === null || row.bank_return_settled === undefined ? {} : { bankReturn: { bankOff: !row.bank_return_settled } }),
         // Same rules handleSellerFeedbackCreate / handlePurchaseDispute apply:
         // a seller on record, not refunded, no feedback yet / not already
         // refunded or paid out.

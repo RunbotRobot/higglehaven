@@ -320,8 +320,11 @@ describe('the owner\'s view of returned bank payments (#5141)', () => {
       expect(lost.sellerName).toBeTruthy();
       // What higglehaven lost comes before what it got back.
       expect(returns.indexOf(lost)).toBeLessThan(returns.indexOf(whole));
-      // No buyer is named.
+      // The buyer is named by username only: no builder id, no email.
+      expect(lost.buyerUsername).toBeTruthy();
+      expect(lost.bankOff).toBe(true);
       expect(JSON.stringify(returns)).not.toContain(kept.buyer.builderId);
+      expect(JSON.stringify(returns)).not.toMatch(/@/);
 
       // In the disputes list a bank return is marked as one, so the page does not count it as open or wait for evidence.
       const disputes = (await api('/auth/admin-purchase-disputes', host.session())).body.disputes;
@@ -424,7 +427,7 @@ describe('paying by bank after a returned payment (#5141)', () => {
       const refused = await buy(next, buyer, 'bank');
       expect(refused.response.status).toBe(400);
       expect(refused.body.code).toBe('bank_off_after_return');
-      expect(refused.body.error).toBe('Paying by bank is off for your account because your bank returned an earlier payment. You were not charged. You can pay by card.');
+      expect(refused.body.error).toBe('Paying by bank is off for your account because your bank returned an earlier payment. You were not charged. You can pay by card. If your bank made a mistake, tell an assistant and it can be turned back on.');
       expect(stripe.made(/^payment_intents$/)).toHaveLength(made); // nothing was started at Stripe
 
       // A card still works for them.
@@ -438,7 +441,10 @@ describe('paying by bank after a returned payment (#5141)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('comes back once the return is marked settled', async () => {
+  const allowBank = (who, body) => api('/auth/admin-bank-returns-allow-bank', (who ? who.session : (init) => init)({ method: 'POST', body: JSON.stringify(body) }));
+  const adminLog = async (userId) => (await env.DB.prepare("SELECT admin_user_id, target_type, detail_json FROM admin_action_log WHERE action_type = 'admin_allow_bank_again' AND target_id = ?").bind(userId).all()).results;
+
+  it('comes back when the owner turns it back on: every return of that account at once, logged, the buyer told, nothing else changed', async () => {
     const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
     try {
       const { buyer, paymentIntent, purchase } = await arrivedOrder('settled', stripe);
@@ -446,11 +452,74 @@ describe('paying by bank after a returned payment (#5141)', () => {
       expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
       env.PAYMENT_CHOICE_ENABLED = 'true';
       expect((await payWays(next, buyer)).body.bank.offered).toBe(false);
-      // Settling is not built yet (the next slice writes this column); the rule reads only the column.
-      await env.DB.prepare('UPDATE bank_returns SET settled_at = ? WHERE purchase_id = ?').bind(new Date().toISOString(), purchase.purchase_id).run();
+      const { user_id: userId } = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first();
+      // A second return of the same account (as a second returned order would leave).
+      const now = new Date().toISOString();
+      await env.DB.prepare(`INSERT INTO bank_returns (purchase_id, payment_intent_id, user_id, returned_cents, seller_share_cents, recovery_state, created_at, updated_at)
+        VALUES ('purchase-bkr-second', 'pi_bkr_second', ?, 500, 480, 'not_recovered', ?, ?)`).bind(userId, now, now).run();
+
+      // The owner's list names the buyer and says the bank is off for them.
+      const listed = (await api('/auth/admin-bank-returns', host.session())).body.returns.find((r) => r.purchaseId === purchase.purchase_id);
+      expect(listed).toMatchObject({ bankOff: true, settledAt: null });
+      expect(listed.buyerUsername).toBeTruthy();
+
+      // Only a full admin may: signed out, the buyer themselves, a bad body, an unknown order.
+      expect((await allowBank(null, { purchaseId: purchase.purchase_id })).response.status).toBe(401);
+      expect((await allowBank(buyer, { purchaseId: purchase.purchase_id })).response.status).toBe(403);
+      expect((await allowBank(host, {})).response.status).toBe(400);
+      expect((await allowBank(host, { purchaseId: 'purchase-nobody' })).response.status).toBe(404);
+      expect((await payWays(next, buyer)).body.bank.offered).toBe(false);
+      expect(await adminLog(userId)).toEqual([]);
+
+      const turned = await allowBank(host, { purchaseId: purchase.purchase_id });
+      expect(turned.response.status, JSON.stringify(turned.body)).toBe(200);
+      expect(turned.body).toEqual({ turnedOn: true, returnsSettled: 2 });
+      const log = await adminLog(userId);
+      expect(log).toHaveLength(1);
+      expect(log[0].target_type).toBe('user');
+      expect(JSON.parse(log[0].detail_json)).toEqual({ purchaseId: purchase.purchase_id, returnsSettled: 2 });
+      expect(await noticesFor(buyer.builderId, 'Paying by bank is back on%')).toEqual(['Paying by bank is back on for your account.']);
+
+      // Offered again and a bank purchase starts; the returned order stays cancelled and its money figures are untouched.
       expect((await payWays(next, buyer)).body.bank).toMatchObject({ offered: true });
       const byBank = await buy(next, buyer, 'bank');
       expect(byBank.response.status, JSON.stringify(byBank.body)).toBe(200);
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect(await returnRow(purchase.purchase_id)).toMatchObject({ returned_cents: 941, recovered_cents: 913, recovery_state: 'recovered' });
+      expect((await returnRow(purchase.purchase_id)).settled_at).toBeTruthy();
+      const after = (await api('/auth/admin-bank-returns', host.session())).body.returns.find((r) => r.purchaseId === purchase.purchase_id);
+      expect(after.bankOff).toBe(false);
+      expect(after.settledAt).toBeTruthy();
+
+      // A second press changes nothing, logs nothing and tells nobody again.
+      expect((await allowBank(host, { purchaseId: purchase.purchase_id })).body).toEqual({ turnedOn: false, returnsSettled: 0 });
+      expect(await adminLog(userId)).toHaveLength(1);
+      expect(await noticesFor(buyer.builderId, 'Paying by bank is back on%')).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('refuses for an account that no longer exists, in words', async () => {
+    const now = new Date().toISOString();
+    await env.DB.prepare(`INSERT INTO bank_returns (purchase_id, payment_intent_id, user_id, returned_cents, seller_share_cents, recovery_state, created_at, updated_at)
+      VALUES ('purchase-bkr-gone', 'pi_bkr_gone', NULL, 500, 480, 'recovered', ?, ?)`).bind(now, now).run();
+    const refused = await allowBank(host, { purchaseId: 'purchase-bkr-gone' });
+    expect(refused.response.status).toBe(409);
+    expect(refused.body.error).toBe('The account that made this payment no longer exists, so there is nothing to turn back on.');
+    const listed = (await api('/auth/admin-bank-returns', host.session())).body.returns.find((r) => r.purchaseId === 'purchase-bkr-gone');
+    expect(listed).toMatchObject({ buyerUsername: null, bankOff: false });
+  });
+
+  it('shows the cancelled order in My purchases as returned by the bank, with the bank-off flag only while it holds', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { buyer, paymentIntent, purchase } = await arrivedOrder('mine', stripe);
+      const mine = async () => (await api('/purchases/mine', buyer.session())).body.purchases.find((p) => p.purchaseId === purchase.purchase_id);
+      expect('bankReturn' in (await mine())).toBe(false); // an ordinary order carries nothing
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+      expect(await mine()).toMatchObject({ bankReturn: { bankOff: true } });
+      expect((await mine()).refundedAt).toBeTruthy();
+      expect((await allowBank(host, { purchaseId: purchase.purchase_id })).response.status).toBe(200);
+      expect(await mine()).toMatchObject({ bankReturn: { bankOff: false } });
     } finally { stripe.restore(); }
   });
 });

@@ -30,6 +30,12 @@ await page.route('**/api/purchases/mine*', async (route) => {
   const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   if (mode === 'basket') return json({ purchases: basketPage, nextCursor: null });
   if (mode === 'empty') return json({ purchases: [], nextCursor: null });
+  // #5141: one order whose payment the buyer's bank returned and which still holds paying by bank off, one where the owner has
+  // turned the bank back on.
+  if (mode === 'returned') return json({ purchases: [
+    purchase('bank-off', { refundedAt: '2026-03-03T00:00:00.000Z', bankReturn: { bankOff: true } }),
+    purchase('bank-on', { refundedAt: '2026-02-03T00:00:00.000Z', createdAt: '2026-02-01T00:00:00.000Z', bankReturn: { bankOff: false } }),
+  ], nextCursor: null });
   if (mode === 'late') {
     await new Promise((resolve) => { releaseLate = resolve; });
     return json({ purchases: [purchase('late-one')], nextCursor: null });
@@ -105,6 +111,25 @@ check((await page.locator('#my-purchases-list .my-purchase-basket').count()) ===
 check((await page.locator('#my-purchases-list .my-purchase-basket .my-purchase-row').count()) === 2, 'both lines are inside it');
 check((await page.locator('#my-purchases-list .my-purchase-basket-head').innerText()) === 'One order · 2 products · $35.00', 'the heading counts and adds up');
 check((await page.locator('#my-purchases-list > .my-purchase-row').count()) === 1, 'the ordinary purchase stays outside it');
+await page.click('#my-purchases-close-btn');
+
+// #5141: an order cancelled because the bank returned its payment says so (not "Refunded"); while that holds paying by bank
+// off for the account the row says so, why, and what lifts it, in view inside the panel at phone width.
+mode = 'returned';
+await open();
+await page.waitForSelector('#my-purchases-list .my-purchase-row[data-purchase-id="bank-off"]', { timeout: 5000 });
+const offRow = await page.locator('#my-purchases-list .my-purchase-row[data-purchase-id="bank-off"]').innerText();
+const onRow = await page.locator('#my-purchases-list .my-purchase-row[data-purchase-id="bank-on"]').innerText();
+const BANK_OFF = 'Paying by bank is off for your account because your bank returned an earlier payment. If your bank made a mistake, tell an assistant and it can be turned back on.';
+check(offRow.includes('Cancelled: your bank returned the payment') && !offRow.includes('Refunded') && offRow.includes(BANK_OFF), `bank-off row: ${offRow}`);
+check(onRow.includes('Cancelled: your bank returned the payment') && !onRow.includes('Paying by bank is off'), `bank-on row: ${onRow}`);
+const noteFits = await page.evaluate(() => {
+  const note = document.querySelector('#my-purchases-list .my-purchase-bank-off').getBoundingClientRect();
+  const panel = document.getElementById('my-purchases-modal-content').getBoundingClientRect();
+  return note.width > 0 && note.left >= panel.left && note.right <= panel.right && document.documentElement.scrollWidth <= window.innerWidth;
+});
+check(noteFits, 'the bank-off note sits inside the panel with no sideways scroll');
+if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SHOT_DIR}/my-purchases-bank-returned.png` });
 await page.click('#my-purchases-close-btn');
 
 await finish(browser, { pass: pass && errors.length === 0, label: 'my-purchases-panel', errors });

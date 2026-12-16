@@ -118,15 +118,51 @@
     if (!rows.length) { returnsWrap.innerHTML = ''; return; }
     returnsWrap.innerHTML = '<table><thead><tr><th>Returned</th><th>Product</th><th>Seller</th><th>Taken by the bank</th>'
       + '<th>Seller\'s share</th><th>Taken back</th><th>Not taken back</th><th>Stripe fee</th><th>Outcome</th><th>Reason</th>'
-      + '<th>Purchase id</th></tr></thead><tbody>'
+      + '<th>Buyer</th><th>Paying by bank</th><th>Purchase id</th></tr></thead><tbody>'
       + rows.map((r) => '<tr data-return-purchase="' + escapeHtml(r.purchaseId) + '"><td>' + escapeHtml(when(r.returnedAt)) + '</td><td>'
         + escapeHtml(r.productName || '') + '</td><td>' + escapeHtml(r.sellerName || '') + '</td><td>' + escapeHtml(dollars(r.returnedCents))
         + '</td><td>' + escapeHtml(dollars(r.sellerShareCents)) + '</td><td>' + escapeHtml(dollars(r.recoveredCents)) + '</td><td>'
         + escapeHtml(dollars(r.notRecoveredCents)) + '</td><td>' + escapeHtml(dollars(r.disputeFeeCents)) + '</td><td>'
         + escapeHtml((RECOVERY_WORDS[r.recoveryState] || r.recoveryState)
           + (r.fundsCameBack ? '. Stripe says the money came back: nothing was restored, look at this order by hand' : ''))
-        + '</td><td>' + escapeHtml(r.reason || '') + '</td><td>' + escapeHtml(r.purchaseId) + '</td></tr>').join('')
+        + '</td><td>' + escapeHtml(r.reason || '') + '</td><td>' + escapeHtml(r.buyerUsername || 'Account deleted') + '</td><td>'
+        + (r.bankOff
+          ? 'Off <button class="secondary" type="button" data-allow-bank="' + escapeHtml(r.purchaseId) + '">Turn back on</button>'
+          : escapeHtml(r.settledAt ? 'On again since ' + when(r.settledAt) : ''))
+        + '</td><td>' + escapeHtml(r.purchaseId) + '</td></tr>').join('')
       + '</tbody></table>';
+    returnsWrap.querySelectorAll('button[data-allow-bank]').forEach((button) => {
+      const row = rows.find((r) => r.purchaseId === button.dataset.allowBank);
+      button.addEventListener('click', () => allowBankAgain(row, button));
+    });
+  }
+
+  // The owner's tap that turns paying by bank back on for one buyer (POST /api/auth/admin-bank-returns-allow-bank). Confirmed
+  // in the page's own dialog, which names the person and says what it does and does not do; a refusal is shown, never silent.
+  async function allowBankAgain(row, button) {
+    const confirmed = await window.adminConfirm({
+      title: 'Turn paying by bank back on for ' + row.buyerUsername + '?',
+      message: 'Their bank returned a payment of ' + dollars(row.returnedCents) + ' for "' + (row.productName || 'a product')
+        + '". After this they are offered paying by bank again, and they are told so. It does not collect the returned payment, and the order stays cancelled.',
+      confirmLabel: 'Turn back on',
+    });
+    if (!confirmed) return;
+    button.disabled = true;
+    returnsErr.hidden = true;
+    try {
+      const response = await fetch('/api/auth/admin-bank-returns-allow-bank', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ purchaseId: row.purchaseId }),
+      });
+      let body = null;
+      try { body = await response.json(); } catch (_) { body = null; }
+      if (!response.ok) throw new Error((body && body.error) || ('Request failed (' + response.status + ')'));
+    } catch (error) {
+      returnsErr.hidden = false;
+      returnsErr.textContent = error.message;
+      button.disabled = false;
+      return;
+    }
+    loadReturns();
   }
 
   refreshBtn.addEventListener('click', load);
