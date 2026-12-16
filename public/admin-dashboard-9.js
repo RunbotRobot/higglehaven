@@ -44,6 +44,11 @@
     waiting: 'Waiting', making: 'Making', failed: 'Failed', finished: 'Model made, nothing after it',
     product_made: 'Product made', abandoned: 'Stopped after the model',
   };
+  // #5398: the steps only the browser knew, in the order they happened (a step is noted once per attempt).
+  const STEP_LABELS = {
+    video_chosen: 'Video chosen', views_shown: 'Saw the four views', view_changed: 'Changed a view', sent: 'Sent', sizes_reached: 'Reached sizes',
+    size_typed: 'Typed a size', sides_set_apart: 'Each side apart', turned_with_rings: 'Turned with the rings', left_before_sending: 'Left before sending',
+  };
   const attemptsErr = document.getElementById('modelAttemptsErr');
   const attemptsCounts = document.getElementById('modelAttemptsCounts');
   const attemptsWrap = document.getElementById('modelAttemptsWrap');
@@ -62,13 +67,14 @@
       const body = await fetchJson('/api/admin-video-jobs/attempts');
       attemptsCounts.textContent = countText('Last 7 days', body.counts.last7Days) + ' · ' + countText('last 30 days', body.counts.last30Days)
         + (body.attempts.length === 0 ? ' · No attempts yet.' : '');
-      attemptsWrap.innerHTML = body.attempts.length === 0 ? '' : '<table><thead><tr><th>Started</th><th>Seller</th><th>How far</th><th>Took</th><th>Then</th><th>Product</th></tr></thead><tbody>'
+      attemptsWrap.innerHTML = body.attempts.length === 0 ? '' : '<table><thead><tr><th>Started</th><th>Seller</th><th>How far</th><th>Took</th><th>Then</th><th>Steps</th><th>Product</th></tr></thead><tbody>'
         + body.attempts.map((a) => '<tr>'
           + '<td>' + escapeHtml(a.startedAt) + '</td>'
           + '<td>' + escapeHtml(a.username || '') + '</td>'
           + '<td>' + escapeHtml(STAGES[a.stage] || a.stage) + '</td>'
           + '<td>' + escapeHtml(duration(a.seconds)) + '</td>'
           + '<td>' + escapeHtml(a.message || '') + '</td>'
+          + '<td>' + escapeHtml((a.steps || []).map((x) => STEP_LABELS[x.step] || x.step).join(' → ')) + '</td>'
           + '<td>' + (a.product
             ? (a.product.imageUrl ? '<img class="attempt-still" src="' + escapeHtml(a.product.imageUrl) + '" alt="" width="40" height="40"> ' : '')
               + escapeHtml(a.product.name) + (a.product.removed ? ' (removed)' : '')
