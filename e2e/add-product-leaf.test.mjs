@@ -61,15 +61,17 @@ await page.waitForSelector('#upload-step-file:not([hidden])', { timeout: 5000 })
 // #4078: the first answer reads Create before upload, and making a model from a video is the way offered first.
 check((await page.textContent('#upload-modal-title')).trim() === 'Create or upload a model', 'the steps are titled Create or upload a model');
 check(await page.locator('#upload-video-section').isVisible() && !(await page.locator('#upload-file-field-row').isVisible()), 'the video way is the first one shown, the file picker is not');
+// #5414: making a model from a video needs only the video, so that is what is asked for first; the name, price and shipping are asked for
+// when the product is made. A model file the seller picks is asked for them on this step.
 await page.click('#upload-submit-btn');
-check((await status()) === 'Name is required.', `an empty name is refused on the first step (${await status()})`);
+check(/^(Record|Choose) a video first\.$/.test(await status()), `a missing video is refused on the first step, not the name (${await status()})`);
+await page.click('#upload-mode-file-btn');
+await page.click('#upload-submit-btn');
+check((await status()) === 'Name is required.', `with a file to pick, an empty name is refused on the first step (${await status()})`);
 await page.fill('#upload-name', 'Leaf Crate');
 await page.click('#upload-submit-btn');
 check((await status()).startsWith('Enter a price'), `an empty price is refused on the first step (${await status()})`);
 await page.fill('#upload-price', '3');
-await page.click('#upload-submit-btn');
-check(/^(Record|Choose) a video first\.$/.test(await status()), `a missing video is refused on the first step (${await status()})`);
-await page.click('#upload-mode-file-btn');
 await page.click('#upload-submit-btn');
 check((await status()).startsWith('Choose a .glb'), `a missing file is refused on the first step (${await status()})`);
 const s = await stepsShown();
