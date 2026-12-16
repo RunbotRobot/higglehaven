@@ -1130,6 +1130,17 @@ export async function createVideoGenerationJob(framesForm) {
   return response.json(); // { jobId, status }
 }
 
+// #5398: one named step of a model attempt, noted for the owner so they can see where first sellers get stuck. Never in the way of the
+// flow: it returns nothing, and a refusal, a rate limit or a lost connection is ignored (the sibling server route is
+// worker/lib/video-attempt-events.js; the step names are its list).
+export function postVideoAttemptStep(attemptKey, step, jobId) {
+  apiFetch(`${API_BASE}/video-attempt-events`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(jobId ? { attemptKey, step, jobId } : { attemptKey, step }),
+  }).catch(() => {});
+}
+
 // Polled by the frontend while a video-to-3D job is in flight (the
 // backend itself reconciles against the provider directly here, the same
 // "not just reporting a possibly-stale local row" shape
