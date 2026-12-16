@@ -270,7 +270,7 @@ const cardOk = cardSheet.button === 'Pay $19.99' && cardSheet.cardFieldShown && 
 
 // 7. #5141: for an account whose bank returned an earlier payment the choice is not drawn, and the card sheet says why in one
 // line under the price (the line the page gets from payWaysForSheet, unit-tested, when pay-ways says `returned_payment`).
-const BANK_OFF = 'Paying by bank is off for your account because your bank returned an earlier payment.';
+const BANK_OFF = 'Paying by bank is off for your account because your bank returned an earlier payment. If your bank made a mistake, tell an assistant and it can be turned back on.';
 await page.evaluate((note) => {
   window.__flow = null;
   window.__testRunCheckoutFlow({ clientSecret: 'cs_card2', paymentIntentId: 'pi_card2', publishableKey: 'pk_test' }, { name: 'Card Widget', totalCents: 1999, note })

@@ -112,7 +112,7 @@ describe('what the pay-ways answer means for the sheet (#5141)', () => {
   });
   it('draws no choice and says why when the bank is off after a returned payment', () => {
     const off = { card: { totalCents: 1000 }, bank: { offered: false, notOfferedReason: 'returned_payment', totalCents: 941 } };
-    expect(payWaysForSheet(off)).toEqual({ ways: null, bankOffNote: 'Paying by bank is off for your account because your bank returned an earlier payment.' });
+    expect(payWaysForSheet(off)).toEqual({ ways: null, bankOffNote: 'Paying by bank is off for your account because your bank returned an earlier payment. If your bank made a mistake, tell an assistant and it can be turned back on.' });
   });
   it('never says it while the bank is offered, whatever else the answer carries', () => {
     expect(payWaysForSheet({ ...both, bank: { ...both.bank, notOfferedReason: 'returned_payment' } }).bankOffNote).toBeUndefined();

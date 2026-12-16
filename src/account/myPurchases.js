@@ -13,7 +13,7 @@ import { formatCents as money } from '../../shared/money.js'; // #4681
 import { dateText } from '../dateText.js';
 import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
 import { isTestPurchase, TEST_PURCHASE_NOTE } from './testPurchase.js'; // #5120
-import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE } from '../../shared/payment-copy.js'; // #5140
+import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE, BANK_RETURNED_ORDER_STATUS, BANK_OFF_AFTER_RETURN_NOTE } from '../../shared/payment-copy.js'; // #5140, #5141
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
@@ -60,6 +60,8 @@ export function shippingAddressLine(address) {
 }
 
 export function purchaseStatusText(purchase) {
+  // #5141: cancelled because their bank took the payment back. Not "Refunded": nothing came back to them from us.
+  if (purchase.bankReturn) return BANK_RETURNED_ORDER_STATUS;
   if (purchase.refundedAt) return 'Refunded';
   if (isDigitalPurchase(purchase)) return 'Digital: ready';
   if (purchase.shippedAt) return 'Shipped';
@@ -158,6 +160,13 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     gone.className = 'my-purchase-meta my-purchase-ship-to';
     gone.textContent = addressRemovedText(purchase.addressClearedAt);
     row.appendChild(gone);
+  }
+  // #5141: while that return holds paying by bank off for the account, the order says so, why, and what lifts it.
+  if (purchase.bankReturn?.bankOff) {
+    const bankOff = document.createElement('div');
+    bankOff.className = 'my-purchase-note my-purchase-bank-off';
+    bankOff.textContent = BANK_OFF_AFTER_RETURN_NOTE;
+    row.appendChild(bankOff);
   }
   // #5120: an order made on the no-card path (an admin buying from a seller without finished payouts) says so.
   if (isTestPurchase(purchase)) {

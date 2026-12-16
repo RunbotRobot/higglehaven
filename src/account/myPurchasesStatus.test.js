@@ -15,4 +15,9 @@ describe('purchaseStatusText', () => {
     expect(purchaseStatusText({ refundedAt: '2026-11-01T00:00:00Z' })).toBe('Refunded');
     expect(purchaseStatusText({ isDigitalGood: true })).toBe('Digital: ready');
   });
+  // #5141: an order cancelled because the buyer's bank took the payment back is not "Refunded" (nothing came back from us).
+  it('says the bank returned the payment, whether or not the bank is still off for the account', () => {
+    expect(purchaseStatusText({ refundedAt: '2026-12-01T00:00:00Z', bankReturn: { bankOff: true } })).toBe('Cancelled: your bank returned the payment');
+    expect(purchaseStatusText({ refundedAt: '2026-12-01T00:00:00Z', bankReturn: { bankOff: false }, isDigitalGood: true })).toBe('Cancelled: your bank returned the payment');
+  });
 });

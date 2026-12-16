@@ -21,6 +21,10 @@ import { HttpError, json } from './http.js';
 import { requireAdmin } from './auth.js';
 import { stripeRequest } from '../index.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
+import { readJson } from './validation.js';
+import { adminActionLogStatement } from './admin-log.js';
+import { fireNotification } from './notifications.js';
+import { BANK_BACK_ON_NOTICE } from '../../shared/payment-copy.js';
 
 // A refusal: Stripe answered, and its answer is one that asking again will not change (the seller's balance does not cover a
 // reversal, a transfer that does not exist). A rate limit, a conflict with a concurrent request, an auth failure or a 5xx is
@@ -134,8 +138,8 @@ export async function handleBankReturn(env, purchase, dispute) {
 }
 
 // The owner's view of returned bank payments (admin dashboard, Disputes panel). Full admin only: it is orders and money, closed
-// to a look-only admin like the disputes list and the sales tax report (worker/admin-viewer.test.js). No buyer is named: the
-// owner reads the order, the seller and the money. What it answers:
+// to a look-only admin like the disputes list and the sales tax report (worker/admin-viewer.test.js). The buyer is named by
+// username and nothing else, because the owner acts on a row for a person (Turn back on, below). What it answers:
 //   returns     each returned order, those with something not recovered first, then newest first
 //   totals      over every row, not only those shown: what the banks took, what was taken back from sellers, what was not
 //               (the platform's loss, #4422), and Stripe's fees
@@ -151,10 +155,10 @@ export const ADMIN_BANK_RETURNS_LIMIT = 200;
 export async function handleAdminBankReturns(request, db) {
   await requireAdmin(request, db);
   const { results } = await db.prepare(`
-    SELECT r.*, p.product_name, p.seller_name, p.basket_order_id,
+    SELECT r.*, p.product_name, p.seller_name, p.basket_order_id, u.username AS buyer_username,
       EXISTS (SELECT 1 FROM purchase_disputes d JOIN purchases p2 ON p2.purchase_id = d.purchase_id
                WHERE p2.payment_intent_id = r.payment_intent_id AND d.outcome = 'won') AS funds_came_back
-    FROM bank_returns r LEFT JOIN purchases p ON p.purchase_id = r.purchase_id
+    FROM bank_returns r LEFT JOIN purchases p ON p.purchase_id = r.purchase_id LEFT JOIN users u ON u.user_id = r.user_id
     ORDER BY (r.recovery_state IN ('not_recovered', 'partly')) DESC, r.created_at DESC, r.purchase_id ASC
     LIMIT ?
   `).bind(ADMIN_BANK_RETURNS_LIMIT).all();
@@ -192,6 +196,10 @@ export async function handleAdminBankReturns(request, db) {
       reason: row.dispute_reason ?? null,
       returnedAt: row.created_at,
       settledAt: row.settled_at ?? null,
+      // Paying by bank is off for this buyer's account because of this row (worker/lib/bank-payment-guard.js) until the owner
+      // turns it back on. False for an account that no longer exists: there is nothing to turn back on.
+      buyerUsername: row.buyer_username ?? null,
+      bankOff: !!row.buyer_username && !row.settled_at,
       fundsCameBack: !!row.funds_came_back,
     })),
     totals: {
@@ -212,4 +220,31 @@ export async function handleAdminBankReturns(request, db) {
     })),
     limit: ADMIN_BANK_RETURNS_LIMIT,
   });
+}
+
+// POST /api/auth/admin-bank-returns-allow-bank { purchaseId } (#5141). The owner's tap that turns paying by bank back on for
+// the buyer of that returned order: every return of theirs that still holds the bank off is marked settled (`settled_at`), in
+// one batch with one admin-log row, and they are told once. Full admin only. It collects nothing and changes no order: the
+// returned payment stays returned and the order stays cancelled. There is no settle-by-card flow (decided on #5141,
+// 2026-12-16: a return after clearing is almost always the buyer's own dispute, so the flow would be a new way to charge a
+// card for a case expected close to never); this tap is the way back for the person whose bank got it wrong, who tells an
+// assistant, who passes it on as a card. Safe to press twice: the second finds nothing to change and logs nothing.
+export async function handleAdminBankReturnsAllowBank(request, db) {
+  const admin = await requireAdmin(request, db);
+  const body = await readJson(request);
+  const purchaseId = typeof body?.purchaseId === 'string' ? body.purchaseId : '';
+  if (!purchaseId) throw new HttpError('Choose the returned payment.', 400);
+  const row = await bankReturnFor(db, purchaseId);
+  if (!row) throw new HttpError('That returned payment is not on record.', 404);
+  if (!row.user_id) throw new HttpError('The account that made this payment no longer exists, so there is nothing to turn back on.', 409);
+  const open = await db.prepare('SELECT COUNT(*) AS n FROM bank_returns WHERE user_id = ? AND settled_at IS NULL').bind(row.user_id).first();
+  if (!open.n) return json({ turnedOn: false, returnsSettled: 0 });
+  const nowIso = new Date().toISOString();
+  const [updated] = await db.batch([
+    db.prepare('UPDATE bank_returns SET settled_at = ?, updated_at = ? WHERE user_id = ? AND settled_at IS NULL').bind(nowIso, nowIso, row.user_id),
+    adminActionLogStatement(db, admin.user_id, 'admin_allow_bank_again', 'user', row.user_id, { purchaseId, returnsSettled: open.n }),
+  ]);
+  const buyer = await db.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(row.user_id).first();
+  if (buyer?.builder_id) await fireNotification(db, buyer.builder_id, BANK_BACK_ON_NOTICE, null, 'purchases');
+  return json({ turnedOn: true, returnsSettled: updated.meta.changes });
 }

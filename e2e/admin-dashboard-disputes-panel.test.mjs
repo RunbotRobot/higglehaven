@@ -5,6 +5,8 @@
 // #5141: under them, the same panel lists bank payments returned by the buyer's bank: what the bank took, what was and was
 // not taken back from the seller, Stripe's fee, with totals, and a warning for a return that has not been handled yet. A
 // bank return in the disputes list is not counted as open and needs no evidence. (Server: worker/bank-returns.test.js.)
+// A row whose buyer has paying by bank off carries "Turn back on": it asks in the page's own dialog, naming the person, sends
+// the one request only on yes, and reloads; a refusal is shown on the page.
 import { chromium } from 'playwright';
 import { ensureAdminSession, finish } from './helpers.mjs';
 
@@ -34,6 +36,18 @@ await page.route('**/api/auth/admin-purchase-disputes', async (route) => {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ disputes, totalCount: disputes.length, limit: 200 }) });
 });
 
+const allowCalls = [];
+let allowRefuses = false;
+let turnedBackOn = false;
+await page.route('**/api/auth/admin-bank-returns-allow-bank', async (route) => {
+  allowCalls.push(route.request().postDataJSON());
+  if (allowRefuses) {
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'The account that made this payment no longer exists, so there is nothing to turn back on.' }) });
+    return;
+  }
+  turnedBackOn = true;
+  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ turnedOn: true, returnsSettled: 1 }) });
+});
 await page.route('**/api/auth/admin-bank-returns', async (route) => {
   if (answer.kind === 'fail') {
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The bank returns could not be read.' }) });
@@ -41,8 +55,8 @@ await page.route('**/api/auth/admin-bank-returns', async (route) => {
   }
   const none = answer.kind === 'none';
   const returns = none ? [] : [
-    { purchaseId: 'purchase-ddd', productName: 'Kept <i>Chair</i>', sellerName: 'Chair Co', inCart: false, returnedCents: 941, sellerShareCents: 913, recoveredCents: 0, notRecoveredCents: 913, recoveryState: 'not_recovered', disputeFeeCents: 1500, reason: 'debit_not_authorized', returnedAt: '2026-12-02T00:00:00Z', settledAt: null, fundsCameBack: false },
-    { purchaseId: 'purchase-ccc', productName: 'Bank Lamp', sellerName: 'Lamp Co', inCart: false, returnedCents: 941, sellerShareCents: 913, recoveredCents: 913, notRecoveredCents: 0, recoveryState: 'recovered', disputeFeeCents: 1500, reason: 'debit_not_authorized', returnedAt: '2026-12-01T00:00:00Z', settledAt: null, fundsCameBack: true },
+    { purchaseId: 'purchase-ddd', productName: 'Kept <i>Chair</i>', sellerName: 'Chair Co', inCart: false, returnedCents: 941, sellerShareCents: 913, recoveredCents: 0, notRecoveredCents: 913, recoveryState: 'not_recovered', disputeFeeCents: 1500, reason: 'debit_not_authorized', returnedAt: '2026-12-02T00:00:00Z', settledAt: turnedBackOn ? '2026-12-05T00:00:00Z' : null, buyerUsername: 'ChairBuyer', bankOff: !turnedBackOn, fundsCameBack: false },
+    { purchaseId: 'purchase-ccc', productName: 'Bank Lamp', sellerName: 'Lamp Co', inCart: false, returnedCents: 941, sellerShareCents: 913, recoveredCents: 913, notRecoveredCents: 0, recoveryState: 'recovered', disputeFeeCents: 1500, reason: 'debit_not_authorized', returnedAt: '2026-12-01T00:00:00Z', settledAt: null, buyerUsername: null, bankOff: false, fundsCameBack: true },
   ];
   const totals = none
     ? { count: 0, returnedCents: 0, sellerShareCents: 0, recoveredCents: 0, notRecoveredCents: 0, disputeFeeCents: 0 }
@@ -74,6 +88,34 @@ console.log('bank row in disputes:', bankRowInDisputes, '; returns status:', ret
 const shotDir = process.env.E2E_SHOT_DIR;
 if (shotDir) await page.screenshot({ path: `${shotDir}/admin-bank-returns.png`, fullPage: true });
 
+// Turn back on: Cancel sends nothing; a refusal is shown; yes sends the one request and the row reads "On again since".
+const turnOn = '#bankReturnsTableWrap button[data-allow-bank="purchase-ddd"]';
+const deletedRow = backRow; // the buyer of purchase-ccc no longer has an account: no button, "Account deleted"
+const buttonsBefore = await page.locator('#bankReturnsTableWrap button[data-allow-bank]').count();
+await page.click(turnOn);
+await page.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 5000 });
+const dialogText = (await page.locator('dialog.admin-confirm-dialog[open]').innerText()).replace(/\s+/g, ' ');
+if (shotDir) await page.screenshot({ path: `${shotDir}/admin-bank-returns-confirm.png` });
+await page.click('dialog.admin-confirm-dialog[open] button:has-text("Cancel")');
+await page.waitForSelector('dialog.admin-confirm-dialog', { state: 'detached', timeout: 5000 });
+const callsAfterCancel = allowCalls.length;
+allowRefuses = true;
+await page.click(turnOn);
+await page.click('dialog.admin-confirm-dialog[open] button:has-text("Turn back on")');
+await page.waitForFunction(() => !document.getElementById('bankReturnsErrLine').hidden, null, { timeout: 8000 });
+const refusalShown = await page.textContent('#bankReturnsErrLine');
+allowRefuses = false;
+await page.click(turnOn);
+await page.click('dialog.admin-confirm-dialog[open] button:has-text("Turn back on")');
+await page.waitForFunction(() => /On again since/.test(document.querySelector('#bankReturnsTableWrap tr[data-return-purchase="purchase-ddd"]')?.textContent || ''), null, { timeout: 8000 });
+const buttonsAfter = await page.locator('#bankReturnsTableWrap button[data-allow-bank]').count();
+console.log('turn back on: buttons before', buttonsBefore, '; dialog:', dialogText, '; calls after cancel:', callsAfterCancel, '; refusal:', refusalShown,
+  '; calls:', JSON.stringify(allowCalls), '; buttons after:', buttonsAfter);
+const turnOnPass = buttonsBefore === 1 && /Account deleted/.test(deletedRow) && /ChairBuyer/.test(lossRow) && /Off/.test(lossRow)
+  && /Turn paying by bank back on for ChairBuyer\?/.test(dialogText) && /\$9\.41/.test(dialogText) && /does not collect the returned payment/.test(dialogText)
+  && callsAfterCancel === 0 && refusalShown === 'The account that made this payment no longer exists, so there is nothing to turn back on.'
+  && allowCalls.length === 2 && allowCalls.every((call) => call.purchaseId === 'purchase-ddd') && buttonsAfter === 0;
+
 answer = { kind: 'none' };
 await page.click('#disputesRefreshBtn');
 await page.waitForFunction(() => document.getElementById('bankReturnsStatusLine').textContent === 'No bank payment has been returned.', null, { timeout: 8000 });
@@ -97,7 +139,7 @@ const returnsPass = /returned by the bank/.test(bankRowInDisputes) && /Not neede
   && returnsInjected === 0 && returnsEmptied === 0 && returnsFailure === 'The bank returns could not be read.';
 console.log('returns after none (should be 0):', returnsEmptied, '; returns failure line:', returnsFailure);
 
-const pass = returnsPass && /^1 open · 3 shown/.test(status) && rows === 3 && /Garden <b>Gnome<\/b>/.test(first) && /Gnome Works/.test(first)
+const pass = returnsPass && turnOnPass && /^1 open · 3 shown/.test(status) && rows === 3 && /Garden <b>Gnome<\/b>/.test(first) && /Gnome Works/.test(first)
   && /product_not_received/.test(first) && /\$24\.00/.test(first) && /Not sent: Stripe did not answer/.test(first) && /purchase-aaa/.test(first)
   && injected === 0 && emptied === 0 && failure === 'The disputes could not be read.' && errors.length === 0;
 await finish(browser, { pass, label: '#4651: the admin Disputes panel lists disputes, says when there are none and when it failed', errors });

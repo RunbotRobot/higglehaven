@@ -183,6 +183,7 @@ describe('everything that changes something refuses a look-only admin (#4175)', 
       ['POST', '/auth/suspend-account', { email: target.email }],
       ['POST', '/auth/unsuspend-account', { email: target.email }],
       ['POST', '/admin-video-jobs/anything/check', {}],
+      ['POST', '/auth/admin-bank-returns-allow-bank', { purchaseId: 'anything' }], // #5141: turns paying by bank back on for a buyer
       ['POST', '/product-flags/anything/refund-buyers', { expectedCount: 0, expectedRefundCents: 0 }], // #4376, #4751: sends money
       ['POST', '/suspensions/anything/refund-open-orders', { expectedCount: 0, expectedRefundCents: 0 }], // #4823: sends money
     ];
