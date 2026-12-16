@@ -266,5 +266,6 @@
   "0281_snapshot_removal_reason.sql": "c1342da9316bb916d05082f40263e6bb253086a02bf2e860057477962f72ec0e",
   "0282_drop_seller_bank_payments_status.sql": "c9efcf6d5de67be7db4c08d69d1c37e67f29a3e2bfe9eb79066fc32bbf68b613",
   "0283_bank_returns.sql": "36ec16635fcb2b47976f9a5399635cf80979f898876849a94d8d3a82ad997c73",
-  "0284_video_attempt_events.sql": "12f9f79d67eedaa8c17801797f50a23647762357fe590bd9d0d89d09cc5aa333"
+  "0284_video_attempt_events.sql": "12f9f79d67eedaa8c17801797f50a23647762357fe590bd9d0d89d09cc5aa333",
+  "0285_signup_mail_sends.sql": "21b822f2157933de5e239f4155c33208da5135b125d2add26c898742f010f7fc"
 }

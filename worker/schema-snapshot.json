@@ -949,6 +949,10 @@
       "text": "TEXT|1||0",
       "user_id": "TEXT|0||0"
     },
+    "signup_mail_sends": {
+      "id": "INTEGER|0||1",
+      "sent_at": "INTEGER|1||0"
+    },
     "sold_out_markers": {
       "dismissed_at": "TEXT|0||0",
       "landlet_id": "TEXT|1||0",
@@ -1781,6 +1785,10 @@
     "index:idx_sign_posts_user_id": {
       "tbl": "sign_posts",
       "sql": "CREATE INDEX idx_sign_posts_user_id ON sign_posts(user_id)"
+    },
+    "index:idx_signup_mail_sends_sent_at": {
+      "tbl": "signup_mail_sends",
+      "sql": "CREATE INDEX idx_signup_mail_sends_sent_at ON signup_mail_sends (sent_at)"
     },
     "index:idx_sold_out_markers_landlet_id": {
       "tbl": "sold_out_markers",

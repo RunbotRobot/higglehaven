@@ -163,6 +163,31 @@ function clearSessionCookieHeader(url) {
   return sessionCookieHeader(url, '', 0);
 }
 
+// #5401: the mail provider's free plan allows 100 emails a day for everything. Verification mail to an address a person typed (sign-up,
+// resend, change of email) may use this many of them in any rolling 24 hours (operator alerts have their own 30, #5407; password reset
+// goes to an existing account's own address and has no ceiling), so a script typing addresses cannot use up the day and stop resets. Over it the account is still created and the person resends from inside ("verification and
+// anti-abuse checks fail open": if the ledger itself fails, the email is sent).
+export const SIGNUP_MAIL_PER_DAY = 40;
+const SIGNUP_MAIL_KEEP_MS = 3 * 24 * 60 * 60 * 1000;
+
+async function claimSignupMailSlot(db) {
+  try {
+    const now = Date.now();
+    const slot = await db.prepare(`
+      INSERT INTO signup_mail_sends (sent_at)
+      SELECT ?1 WHERE (SELECT COUNT(*) FROM signup_mail_sends WHERE sent_at >= ?2) < ?3
+    `).bind(now, now - 24 * 60 * 60 * 1000, SIGNUP_MAIL_PER_DAY).run();
+    if (slot.meta.changes === 1) {
+      await db.prepare('DELETE FROM signup_mail_sends WHERE sent_at < ?').bind(now - SIGNUP_MAIL_KEEP_MS).run();
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.error('claimSignupMailSlot failed', error);
+    return true;
+  }
+}
+
 async function issueEmailVerification(env, db, userId, email) {
   const token = generateToken();
   const tokenHash = await sha256Hex(token);
@@ -170,7 +195,8 @@ async function issueEmailVerification(env, db, userId, email) {
   await db.prepare('INSERT INTO email_verification_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .bind(tokenHash, userId, expiresAt).run();
   const verifyUrl = `${appBaseUrl(env)}/?verifyEmail=${token}`;
-  const emailSent = await sendEmail(env, { to: email, ...verifyEmailMessage(verifyUrl) });
+  const emailSent = (!env.RESEND_API_KEY || await claimSignupMailSlot(db))
+    && await sendEmail(env, { to: email, ...verifyEmailMessage(verifyUrl) });
   // #811: devVerifyUrl must reflect whether Resend is *configured*, not
   // whether the send happened to succeed -- same reasoning as
   // handleRequestPasswordReset's own env.RESEND_API_KEY gate below.
