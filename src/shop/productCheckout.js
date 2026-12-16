@@ -52,7 +52,7 @@ import {
   BANK_NAME_LABEL, BANK_NAME_HELP, BANK_NAME_MISSING, BANK_CHOOSE_LABEL, BANK_OPENING_STATUS, BANK_STARTING_STATUS, PAYMENT_STARTING_STATUS,
   BANK_ON_ITS_WAY_TITLE, BANK_NEEDS_DEPOSITS_TITLE, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENTS_CANT_LOAD,
 } from '../../shared/payment-copy.js';
-import { afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
+import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
 import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
 // #3651: the card's own buttons (Buy, Rate this product), for focus return after a notice.
@@ -258,12 +258,13 @@ function closeCheckoutModal() {
 // #5140: `paymentMethod: 'bank'` on the intent (the server says how the payment it made is to be paid) draws the bank step in place
 // of the card field; `bankDiscountCents` is what paying by bank took off, said under the price. A bank payment resolves with
 // `{ bankPayment: { state: 'on_its_way' | 'needs_deposits', amountCents } }`, never a purchase: the order is placed when the money arrives.
-function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents = 0 }, { name, totalCents, shippingCents = 0, taxCents = 0 }) {
+function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents = 0 }, { name, totalCents, shippingCents = 0, taxCents = 0, note }) {
   return new Promise((resolve, reject) => {
     const payingByBank = paymentMethod === 'bank';
     checkoutStartingPayment = false;
     const summary = checkoutSummaryLines({ name, totalCents, shippingCents, taxCents }, formatPriceCents);
     if (payingByBank && bankDiscountCents > 0) summary.push(bankSavingLine(bankDiscountCents));
+    if (!payingByBank && note) summary.push(note); // #5141: why the bank is not offered (a returned payment), under the price
     showCheckoutSummary(summary);
     showSheetPart(payingByBank ? 'bank' : 'card');
     checkoutStatusEl.textContent = 'Loading payment form…';
@@ -549,6 +550,7 @@ export function bankPaymentNotice(bankPayment) {
 // ZIP it took to get them (a sale with no address on file asks for one ZIP first, once, and the payment then uses it too);
 // `{ ways: null }` when no choice is to be drawn (the switch is off, bank is not offered, or the question failed: the card
 // sheet then opens as it always has); or null when the shopper cancelled the ZIP question, which stops the purchase.
+// `bankOffNote` is the line the card sheet carries when the bank is off for this account after a returned payment (#5141).
 export async function askPayWays(ask, askForZip) {
   let usedTaxZip;
   const ways = await withTaxZip(async (taxZip) => {
@@ -561,14 +563,15 @@ export async function askPayWays(ask, askForZip) {
     }
   }, askForZip);
   if (ways === null) return null;
-  return { ways: ways?.bank?.offered ? ways : null, taxZip: usedTaxZip };
+  // #5141: an account whose bank returned an earlier payment is not offered the bank; the card sheet says why, in one line.
+  return { ...payWaysForSheet(ways), taxZip: usedTaxZip };
 }
 
 // #4666 slice 2: the same sheet, card form, stages and retry rules Buy uses, for a basket's one payment ("One model, not
 // a hybrid"). Resolves with finalizePurchase's answer (purchases and one delivery link per physical line); rejects when
 // the person cancels, with the same 'Checkout cancelled.' message Buy's flow uses.
-export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0, taxCents = 0 }) {
-  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents, taxCents }); // #5116: the cart's tax is its own line too
+export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0, taxCents = 0, note }) {
+  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents, taxCents, note }); // #5116: the cart's tax is its own line too
 }
 
 // #3116: e2e-only hook (same window.__test* convention as the other hooks in
@@ -691,10 +694,12 @@ export async function handleShopProductBuyClick() {
     // opens on the choice, and the payment is made for the way chosen (a card and a bank payment charge different amounts).
     let paymentMethod;
     let waysTaxZip;
+    let bankOffNote;
     if (quote.paysWithCard && quote.choosesHowToPay) {
       const asked = await askPayWays((taxZip) => getPurchasePayWays(instanceId, { shippingAddress, taxZip }), askForTaxZip);
       if (!asked) return;
       waysTaxZip = asked.taxZip;
+      bankOffNote = asked.bankOffNote;
       if (asked.ways) paymentMethod = await chooseHowToPay({ name, ways: asked.ways });
     }
     const result = await withTaxZip(async (taxZip) => {
@@ -712,7 +717,7 @@ export async function handleShopProductBuyClick() {
     if (result.requiresPayment) {
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say (#4461)
       // #4812: what Pay charges is the server's own figure (goods plus any shipping), never the card's price alone.
-      const finalized = await runCheckoutFlow(result, { name, totalCents: Number.isInteger(result.chargeCents) ? result.chargeCents : priceCents, shippingCents: result.shippingCents || 0, taxCents: result.taxCents || 0 }); // #5116: the tax the server added, shown as its own line
+      const finalized = await runCheckoutFlow(result, { name, totalCents: Number.isInteger(result.chargeCents) ? result.chargeCents : priceCents, shippingCents: result.shippingCents || 0, taxCents: result.taxCents || 0, note: bankOffNote }); // #5116: the tax the server added, shown as its own line
       // #473: only clear the persisted idempotency key (see purchaseInstance
       // in src/api.js) once the purchase has genuinely finalized -- a
       // network failure anywhere before this point should leave it in

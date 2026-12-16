@@ -5,8 +5,20 @@
 // to their bank or types the account by hand; `confirmUsBankAccountPayment` records their agreement and starts the debit. Each
 // answers { paymentIntent } or { error }. What the sheet does next depends only on that answer, and is decided here.
 import {
-  BANK_NONE_CHOSEN, BANK_NOT_USABLE, BANK_WINDOW_FAILED, BANK_CONFIRM_UNKNOWN, bankChosenLine,
+  BANK_NONE_CHOSEN, BANK_NOT_USABLE, BANK_WINDOW_FAILED, BANK_CONFIRM_UNKNOWN, BANK_OFF_AFTER_RETURN_NOTE, bankChosenLine,
 } from '../../shared/payment-copy.js';
+
+// #5141: what the pay-ways answer means for the sheet. `ways` is the answer to draw the two rows from, or null when no choice
+// is drawn (the bank is not offered, or the question failed and the card sheet opens as it always has). `bankOffNote` is the
+// one line the card sheet carries when the bank is off for this account because their bank returned an earlier payment; it is
+// not sent for the ordinary reason (a total under a bank payment's minimum), which needs no sentence.
+export function payWaysForSheet(answer) {
+  const offered = !!answer?.bank?.offered;
+  return {
+    ways: offered ? answer : null,
+    bankOffNote: !offered && answer?.bank?.notOfferedReason === 'returned_payment' ? BANK_OFF_AFTER_RETURN_NOTE : undefined,
+  };
+}
 
 // After Stripe's window closes.
 //   { step: 'agree', chosenLine }   a bank account is attached: show it with the authorization and the button that agrees.

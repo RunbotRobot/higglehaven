@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
+import { afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails, payWaysForSheet } from './checkoutBankAttempt.js';
 import {
   BANK_NONE_CHOSEN, BANK_NOT_USABLE, BANK_WINDOW_FAILED, BANK_CONFIRM_UNKNOWN, bankChosenLine, bankMandateText, bankAgreeLabel,
   bankOnItsWayMessage, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENT_WAITING_NOTE,
@@ -97,5 +97,24 @@ describe('what the sheet says and sends (#5140)', () => {
     expect(onItsWay).toContain(BANK_PAYMENT_WAITING_NOTE);
     expect(onItsWay).toContain('My purchases');
     expect(BANK_NEEDS_DEPOSITS_MESSAGE).toContain('Nothing is taken from your account before then');
+  });
+});
+
+describe('what the pay-ways answer means for the sheet (#5141)', () => {
+  const both = { card: { totalCents: 1000 }, bank: { offered: true, totalCents: 941, savingCents: 59 } };
+  it('draws the two rows when the bank is offered', () => {
+    expect(payWaysForSheet(both)).toEqual({ ways: both, bankOffNote: undefined });
+  });
+  it('draws no choice and says nothing when the total is under a bank payment\'s minimum, or the question failed', () => {
+    expect(payWaysForSheet({ card: { totalCents: 40 }, bank: { offered: false, totalCents: 37 } })).toEqual({ ways: null, bankOffNote: undefined });
+    expect(payWaysForSheet({ none: true })).toEqual({ ways: null, bankOffNote: undefined });
+    expect(payWaysForSheet(undefined)).toEqual({ ways: null, bankOffNote: undefined });
+  });
+  it('draws no choice and says why when the bank is off after a returned payment', () => {
+    const off = { card: { totalCents: 1000 }, bank: { offered: false, notOfferedReason: 'returned_payment', totalCents: 941 } };
+    expect(payWaysForSheet(off)).toEqual({ ways: null, bankOffNote: 'Paying by bank is off for your account because your bank returned an earlier payment.' });
+  });
+  it('never says it while the bank is offered, whatever else the answer carries', () => {
+    expect(payWaysForSheet({ ...both, bank: { ...both.bank, notOfferedReason: 'returned_payment' } }).bankOffNote).toBeUndefined();
   });
 });

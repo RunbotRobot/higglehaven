@@ -265,7 +265,34 @@ const cardSheet = {
 };
 console.log('the card sheet:', JSON.stringify(cardSheet));
 await page.click('#checkout-cancel-btn');
-const cardOk = cardSheet.button === 'Pay $19.99' && cardSheet.cardFieldShown && !cardSheet.waysShown && !cardSheet.bankStepShown && !/You save/.test(cardSheet.summary);
+const cardOk = cardSheet.button === 'Pay $19.99' && cardSheet.cardFieldShown && !cardSheet.waysShown && !cardSheet.bankStepShown && !/You save/.test(cardSheet.summary)
+  && !/Paying by bank is off/.test(cardSheet.summary);
+
+// 7. #5141: for an account whose bank returned an earlier payment the choice is not drawn, and the card sheet says why in one
+// line under the price (the line the page gets from payWaysForSheet, unit-tested, when pay-ways says `returned_payment`).
+const BANK_OFF = 'Paying by bank is off for your account because your bank returned an earlier payment.';
+await page.evaluate((note) => {
+  window.__flow = null;
+  window.__testRunCheckoutFlow({ clientSecret: 'cs_card2', paymentIntentId: 'pi_card2', publishableKey: 'pk_test' }, { name: 'Card Widget', totalCents: 1999, note })
+    .then((result) => { window.__flow = { ok: true, result }; }, (err) => { window.__flow = { ok: false, message: err.message }; });
+}, BANK_OFF);
+await payEnabled();
+const bankOffSheet = {
+  button: await text('#checkout-pay-btn'),
+  cardFieldShown: await visible('#checkout-card-element'),
+  waysShown: await visible('#checkout-pay-ways'),
+  summary: await text('#checkout-summary'),
+  noteInView: await page.evaluate((note) => {
+    const line = [...document.querySelectorAll('#checkout-summary div')].find((el) => el.textContent === note);
+    if (!line) return false;
+    const box = line.getBoundingClientRect();
+    return box.width > 0 && box.top >= 0 && box.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth;
+  }, BANK_OFF),
+};
+console.log('the card sheet with the bank off:', JSON.stringify(bankOffSheet));
+if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SHOT_DIR}/card-sheet-bank-off.png` });
+await page.click('#checkout-cancel-btn');
+const bankOffOk = bankOffSheet.button === 'Pay $19.99' && bankOffSheet.cardFieldShown && !bankOffSheet.waysShown && bankOffSheet.summary.includes(BANK_OFF) && bankOffSheet.noteInView;
 
 const pass = choiceOk
   && escaped?.error === 'Checkout cancelled.' && closedAfterEscape
@@ -281,6 +308,7 @@ const pass = choiceOk
   && cameBackWaitingOk && cameBackChosenOk
   && cancelled?.ok === false && cancelled.message === 'Checkout cancelled.'
   && cardOk
+  && bankOffOk
   // The one 503 is the stubbed finalize failure itself: the browser logs it.
   && errors.every((e) => /status of 503/.test(e));
 await finish(browser, {

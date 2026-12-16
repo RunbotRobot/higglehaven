@@ -22,6 +22,28 @@ import { HttpError, ERROR_CODES } from './http.js';
 import { recordBankPaymentStatus, startedBankPaymentsFor, bankPaymentOnItsWayFor, markBankPaymentCancelled } from './bank-payments.js';
 import { pendingBankOrdersHolding, cancelPendingBasketOrder } from './basket-orders.js';
 import { stripeRequest } from '../index.js';
+import { BANK_OFF_AFTER_RETURN_REFUSAL } from '../../shared/payment-copy.js';
+
+// #5141: paying by bank is off for an account whose bank returned an earlier payment (a row in `bank_returns`, written by
+// worker/lib/bank-returns.js) until that return is settled. A return is a confirmed event, not a suspicion, and each one
+// costs higglehaven Stripe's fee, so this is a hard stop; a card still works. One indexed read (idx_bank_returns_user), and
+// never a row while the payment switch has never been on.
+export async function hasUnsettledBankReturn(db, userId) {
+  if (!userId) return false;
+  return !!(await db.prepare('SELECT 1 FROM bank_returns WHERE user_id = ? AND settled_at IS NULL LIMIT 1').bind(userId).first());
+}
+// Refuses a bank payment for such an account, before any payment is made. The words say why and that a card works.
+export async function assertNoUnsettledBankReturn(db, userId) {
+  if (await hasUnsettledBankReturn(db, userId)) {
+    throw new HttpError(BANK_OFF_AFTER_RETURN_REFUSAL, 400, { code: ERROR_CODES.BANK_OFF_AFTER_RETURN });
+  }
+}
+// What the pay-ways answers say about the bank row: offered only above a bank payment's minimum and with no unsettled
+// return; `notOfferedReason` is sent only for the return, so the sheet can say why the choice is not drawn.
+export async function bankOfferFor(db, userId, aboveMinimum) {
+  const returned = await hasUnsettledBankReturn(db, userId);
+  return { offered: aboveMinimum && !returned, ...(returned ? { notOfferedReason: 'returned_payment' } : {}) };
+}
 
 const alreadyPaid = () => new HttpError('A bank payment for this already exists. You were not charged.', 409, { code: ERROR_CODES.BANK_PAYMENT_EXISTS });
 

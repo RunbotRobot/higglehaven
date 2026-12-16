@@ -11,6 +11,7 @@
 import { CARD_MINIMUM_CENTS } from '../shared/card-minimum.js';
 import { formatCents } from '../shared/money.js';
 import { TAX_ZIP_REQUEST_MESSAGE, TAX_ZIP_INVALID_MESSAGE } from '../shared/sales-tax-zip.js';
+import { BANK_OFF_AFTER_RETURN_REFUSAL } from '../shared/payment-copy.js';
 
 export const PLAYER_ERROR_COPY = Object.freeze({
   internal_error: 'Something went wrong on our end. Try again in a moment.',
@@ -47,6 +48,8 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   below_card_minimum: `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. You were not charged.`,
   // #5140: asked to pay by bank where that is not offered (the seller cannot take it yet, or the amount is under a bank payment's minimum).
   bank_not_offered: 'Paying by bank is not offered for this purchase. You were not charged. You can pay by card.',
+  // #5141: asked to pay by bank on an account whose bank returned an earlier payment that is not settled yet.
+  bank_off_after_return: BANK_OFF_AFTER_RETURN_REFUSAL,
   // #5140: a bank payment the shopper started earlier already covers this (one product, or products in the cart) and is on its way or has
   // just arrived, so a second payment is refused before any card or bank is touched. One sentence for both, so it names neither.
   bank_payment_exists: 'You have already paid for this by bank. That payment is on its way or has arrived, so check My purchases before paying again. You were not charged for this attempt.',

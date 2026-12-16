@@ -185,6 +185,33 @@ describe('pricing a cart both ways (#5140)', () => {
     });
   });
 
+  // #5141: an account whose bank returned an earlier payment (a row in bank_returns, not yet settled) is not offered the
+  // bank for a cart either, and a cart checkout that asks for it is refused before any payment or order is made.
+  it('does not offer bank for a cart after a returned payment that is not settled, says why, and a card still works', async () => {
+    on();
+    const { buyer, userId } = await world('returned');
+    await withStripe(async (stripe) => {
+      expect((await payWays(buyer)).body.bank.offered).toBe(true);
+      const now = new Date().toISOString();
+      await env.DB.prepare(`INSERT INTO bank_returns (purchase_id, payment_intent_id, user_id, returned_cents, seller_share_cents, recovery_state, created_at, updated_at)
+        VALUES ('purchase-pbc-returned', 'pi_pbc_returned', ?, 941, 913, 'recovered', ?, ?)`).bind(userId, now, now).run();
+      expect((await payWays(buyer)).body.bank).toEqual({ offered: false, notOfferedReason: 'returned_payment', totalCents: 3368, savingCents: 132, taxCents: 0 });
+      const refused = await checkout(buyer, { paymentMethod: 'bank' });
+      expect(refused.response.status).toBe(400);
+      expect(refused.body.code).toBe('bank_off_after_return');
+      expect(refused.body.error).toContain('your bank returned an earlier payment');
+      expect(stripe.created()).toHaveLength(0);
+      expect(await orderCount(userId)).toBe(0);
+      expect(await cartCount(userId)).toBe(2);
+      const card = await checkout(buyer);
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body).toMatchObject({ totalCents: 3500, paymentMethod: 'card' });
+      // Settled: offered again.
+      await env.DB.prepare("UPDATE bank_returns SET settled_at = ? WHERE purchase_id = 'purchase-pbc-returned'").bind(now).run();
+      expect((await payWays(buyer)).body.bank.offered).toBe(true);
+    });
+  });
+
   it('does not offer bank for a cart whose bank total is under a bank payment\'s minimum', async () => {
     on();
     // 30 + 30 cents: 60 by card (above the card minimum); the charge on it is 2 + 30, so by bank it is 28 cents.

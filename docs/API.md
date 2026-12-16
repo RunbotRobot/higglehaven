@@ -10685,7 +10685,8 @@ POST /api/instances/:id/purchase  { ..., paymentMethod?: 'card' | 'bank' }
 
 - `pay-ways` takes the body the purchase takes and prices it by the same functions; it creates nothing. `404` while the payment switch is
   off (and for an order that is not a card payment at all). `bank.savingCents` is what paying by bank takes off the price: exactly what
-  the card companies charge on it. `bank.offered` is false only when the bank total is under 50 cents. The seller's account plays no
+  the card companies charge on it. `bank.offered` is false when the bank total is under 50 cents, and (#5141) for an account whose
+  bank returned an earlier payment that is not settled (see "Bank payment off after a returned payment" below). The seller's account plays no
   part: the payment is charged on the platform's own Stripe account with no `on_behalf_of`, so the platform is the merchant of record
   and Stripe's ACH capability is needed there only (read from Stripe's documentation, not yet checked in test mode; if it is wrong,
   Stripe refuses to create the payment and the buyer reads `payment_not_started`, with nothing charged). The column a per-seller rule
@@ -10757,7 +10758,7 @@ POST /api/basket/checkout  { ..., paymentMethod?: 'card' | 'bank' }
 - `pay-ways` takes the body the checkout takes, prices the cart with the checkout's own function both ways and creates nothing. `404`
   while the payment switch or cart checkout is off. It refuses a cart the checkout would refuse (a line that cannot be bought, an address
   that is missing), with the checkout's own answer. It has its own rate limit, so looking does not use up paying's.
-- `bank.offered` is false only when the bank total is under 50 cents, as for one product: a cart is one payment on the platform's own
+- `bank.offered` is false when the bank total is under 50 cents or after a returned payment that is not settled, as for one product: a cart is one payment on the platform's own
   account and a transfer to each seller, so no seller's account needs Stripe's ACH capability.
 - `paymentMethod: 'bank'` on the checkout is refused with `400 { code: 'bank_not_offered' }`, before any order or payment is made, unless
   the switch is on and `bank.offered` would be true. The PaymentIntent is for the bank total, with `payment_method_types[0]=us_bank_account`
@@ -10855,7 +10856,17 @@ theirs as `commerce.bankReturns`. A card chargeback is untouched by any of this.
 recovered and any return not yet handled, in the admin dashboard's Disputes panel (`GET /api/auth/admin-bank-returns`). No dispute
 evidence is ever sent for an order paid by bank, and a `charge.dispute.funds_reinstated` for one restores nothing (see that route).
 
-Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: bank payment off for a shopper with an unsettled return and settling it by card, stock held while a
+**Bank payment off after a returned payment (#5141).** An account with a row in `bank_returns` whose `settled_at` is null is not
+offered the bank: both `pay-ways` answers say `bank.offered: false` with `bank.notOfferedReason: "returned_payment"` (sent only for
+this reason), and a purchase or cart checkout that asks for `paymentMethod: "bank"` is refused before any payment or order is made
+with `400` `bank_off_after_return`: "Paying by bank is off for your account because your bank returned an earlier payment. You were
+not charged. You can pay by card." A card works as before, and nobody else is affected. The page draws no choice for such an account
+and the card sheet carries the first sentence under the price. A return is a confirmed event and each one costs higglehaven Stripe's
+fee, so this is a hard stop and not a signal ("Anti-abuse signals never degrade a legitimate user's visible experience" is about
+suspicion). Nothing sets `settled_at` yet: settling by card is the next slice, and until it exists the sentence does not say how the
+bank comes back.
+
+Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: settling a returned payment by card, which turns the bank back on, stock held while a
 payment is on its way, early delivery of a digital product inside a cap), and the wording that says 2% (the About page, Help, the
 handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
 still not driven by any test.
