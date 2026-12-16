@@ -59,11 +59,13 @@ const info = await page.evaluate(() => ({
   isError: document.getElementById('upload-video-views-note').classList.contains('error'),
   disabled: document.getElementById('upload-video-views-use').disabled,
   marked: document.querySelectorAll('.upload-video-view-alike').length,
+  photosNoteHidden: document.getElementById('upload-photos-from-video-note').hidden, // #5415: said only once the views were added as photos
 }));
 console.log(JSON.stringify(info));
 check(/All four views look alike\. If you went all the way round, carry on/.test(info.note), `the sentence names the case and says to carry on (${info.note})`);
 check(!info.isError, 'it is a warning, not an error');
 check(info.disabled === false, 'Make my model stays available');
+check(info.photosNoteHidden === true, 'the photos line waits until the views have been added as photos');
 check(info.marked === 4, `the views that look alike are marked (${info.marked})`);
 
 await finish(browser, { pass: pass && errors.length === 0, label: '#5413: views that look alike warn and never block', errors });
