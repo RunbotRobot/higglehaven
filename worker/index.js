@@ -100,6 +100,7 @@ import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminOperatorAlerts, handleAdminSetOperatorAlerts } from './lib/operator-alert-settings.js'; // #5320
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
+import { handleVideoAttemptEvent } from './lib/video-attempt-events.js'; // #5398
 import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
 import { handleLegalPage, handleLegalConfig, withLegalFooter } from './lib/legal-pages.js';
@@ -989,6 +990,10 @@ async function handleApi(request, env, url, ctx) {
   }
   if (request.method === 'GET' && route[0] === 'video-generation-jobs' && route.length === 2) {
     return handleVideoGenerationJobStatus(request, env, env.DB, route[1]);
+  }
+  // #5398: the steps of a model attempt that only the browser knows (named steps, no free text), for the admin attempts list.
+  if (route[0] === 'video-attempt-events' && route.length === 1) {
+    return handleVideoAttemptEvent(request, env, env.DB);
   }
 
   // #4198: a read-only list of the items standing off their own lándlet's outline (admin only).

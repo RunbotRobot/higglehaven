@@ -10,6 +10,7 @@ import { requireAdminOrViewer } from './auth.js';
 import { checkRateLimit } from './rate-limit.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { checkVideoGenerationJobResult } from './video-generation.js';
+import { stepsForJobs } from './video-attempt-events.js'; // #5398
 
 const ADMIN_VIDEO_JOBS_LIMIT = 50;
 const ADMIN_VIDEO_JOB_CHECK_RATE_LIMIT_MAX = 10;
@@ -99,6 +100,7 @@ export async function handleAdminVideoJobs(request, env, db, route) {
       `).bind(...productIds).all();
       for (const row of rows) products.set(row.template_id, row);
     }
+    const steps = await stepsForJobs(db, results.map((row) => row.job_id)); // #5398: what only the browser knew
     const now = Date.now();
     const attempts = results.map((row) => {
       const found = row.product_id ? products.get(row.product_id) : null;
@@ -114,6 +116,7 @@ export async function handleAdminVideoJobs(request, env, db, route) {
         seconds: Number.isFinite(startedMs) && Number.isFinite(finishedMs) ? Math.max(0, Math.round((finishedMs - startedMs) / 1000)) : null,
         message: row.status === 'failed' ? row.error_message : null, // our sentence; the provider's own words stay in the admin log
         product,
+        steps: steps.get(row.job_id) ?? [],
       };
     });
     return json({ limit: ADMIN_MODEL_ATTEMPTS_LIMIT, counts: attemptCounts(attempts, now), attempts });
