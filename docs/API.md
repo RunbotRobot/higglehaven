@@ -13160,6 +13160,11 @@ of the job just started, which ties the attempt's steps to the attempts list. A 
 attempt (a repeat is accepted and ignored), an attempt key another person made is not added to, no free text, video or
 pixels are accepted, 120 per person per window (`429`), and rows older than 90 days are deleted as events arrive
 (`video_attempt_events`, migration 0284). Other methods are `404`.
+The page sends these from the Add a product window (`src/catalog/videoAttemptSteps.js`, #5398): `video_chosen` when a video is picked
+(that starts the attempt and its key), `views_shown`, `view_changed` (a slider moved), `sent` (with the job id), `sizes_reached`,
+`size_typed`, `sides_set_apart` (Set each side separately ticked), `turned_with_rings` (the wizard's turn button: the list has one name
+for turning by hand), and `left_before_sending` when the window closes, or another video or a file is chosen, before a job was sent.
+Each is sent once per attempt, never waits on the response and ignores any failure. The public Privacy page names this record.
 
 
 ### Frontend wiring (#1620)

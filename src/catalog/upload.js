@@ -70,6 +70,7 @@ import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCos
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { VIDEO_VIEWS, defaultViewTimes, timeAtFraction, viewsProblem } from './videoViews.js'; // #5269 leaf 5
+import { beginVideoAttempt, endVideoAttempt, noteVideoStep } from './videoAttemptSteps.js'; // #5398
 import { stretchFactors } from './sizeStretch.js'; // #5278
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
 
@@ -352,7 +353,7 @@ for (const axis of ['x', 'y', 'z']) {
     input: uploadDimensionInputEls[axis],
     unitEl: uploadDimensionInputEls[axis].nextElementSibling,
     label: { x: 'Width', y: 'Depth', z: 'Height' }[axis],
-    onInput: () => onUploadDimensionEdited(axis),
+    onInput: () => { noteVideoStep('size_typed'); onUploadDimensionEdited(axis); }, // #5398: the seller typed a size
   });
 }
 
@@ -506,6 +507,8 @@ uploadVideoRecordBtn.addEventListener('click', () => uploadVideoInput.click());
 uploadVideoInput.addEventListener('change', () => {
   refreshUploadVideoRecordLabel();
   if (cancelVideoViews) cancelVideoViews(); // #5269: the four views were of the old video
+  endVideoAttempt(); // #5398: another video is a new attempt (the old one, if it never sent, was left)
+  if (uploadVideoInput.files[0]) beginVideoAttempt();
 });
 
 // Switches step 'file' between its two mutually-exclusive input methods.
@@ -532,6 +535,7 @@ async function refreshVideoGenerationAvailability() {
 }
 function setUploadFileMode(mode) {
   if (mode === 'video' && !videoGenerationAvailable) mode = 'file';
+  if (mode !== 'video') endVideoAttempt(); // #5398: choosing a file instead leaves the video attempt
   uploadFileMode = mode;
   uploadVideoOffNoteEl.hidden = videoGenerationAvailable || mode !== 'file';
   uploadFileFieldRowEl.hidden = mode !== 'file';
@@ -680,6 +684,7 @@ addProductSellTooBtn.addEventListener('click', () => {
 });
 
 function closeUploadModal() {
+  endVideoAttempt(); // #5398: a window closed before the job was sent is a step of its own
   uploadModalEl.classList.remove('visible');
   resetUploadModalToFileStep();
   closeModalA11y(uploadModalEl);
@@ -740,6 +745,7 @@ function syncUploadUnlockAvailability() {
 uploadAvatarCategoryCheckbox.addEventListener('change', syncUploadUnlockAvailability);
 uploadAnimationCategoryCheckbox.addEventListener('change', syncUploadUnlockAvailability);
 uploadDimensionsUnlockEl.addEventListener('change', () => {
+  if (uploadDimensionsUnlockEl.checked) noteVideoStep('sides_set_apart'); // #5398
   if (!uploadDimensionsUnlockEl.checked && uploadOriginalDimensions) onUploadDimensionEdited('x');
   else updateUploadDimensionLabels();
 });
@@ -969,6 +975,7 @@ uploadAnimationCategoryCheckbox.addEventListener('change', applyStandUpGuess);
 // #5027: a quarter turn about the left-right axis each tap (four come back to upright), shown on the preview at once.
 uploadTurnBtn.addEventListener('click', () => {
   if (!uploadDimensionPreview) return;
+  noteVideoStep('turned_with_rings'); // #5398: the wizard's turn (the fixed step list has one name for turning a product by hand)
   uploadOrientationByHand = true; // the seller has taken over: a later guess leaves it alone
   uploadOrientationGuessed = false;
   uploadOrientation = nextOrientation({ orientation: uploadOrientation });
@@ -1159,6 +1166,7 @@ async function handleUploadFileStep() {
     // measured, rather than after (see showUploadDimensionPreview).
     await showUploadDimensionPreview(modelUrl, () => {
       uploadStep = 'dimensions';
+      noteVideoStep('sizes_reached'); // #5398
       uploadModalTitleEl.textContent = 'Confirm dimensions';
       uploadStepFileEl.hidden = true;
       uploadStepDimensionsEl.hidden = false;
@@ -1347,6 +1355,7 @@ async function confirmVideoViews(videoFile, myFlowToken) {
     });
     panel.append(heading, intro, grid, note, useBtn, backBtn);
     uploadVideoChosenEl.insertAdjacentElement('afterend', panel);
+    noteVideoStep('views_shown'); // #5398
 
     const drawSlot = async (slot) => {
       slot.seconds = timeAtFraction(Number(slot.slider.value) / 1000, duration);
@@ -1375,7 +1384,7 @@ async function confirmVideoViews(videoFile, myFlowToken) {
     };
     setUploadStatus('');
     for (const slot of slots) {
-      slot.slider.addEventListener('input', () => { refresh(slot); });
+      slot.slider.addEventListener('input', () => { noteVideoStep('view_changed'); refresh(slot); }); // #5398
     }
     for (const slot of slots) await refresh(slot);
 
@@ -1491,6 +1500,7 @@ async function startVideoGeneration(videoFile, myFlowToken) {
   const form = new FormData();
   frames.forEach((blob, i) => form.append(fieldNames[i], blob, `frame-${i}.jpg`));
   const { jobId } = await createVideoGenerationJob(form);
+  noteVideoStep('sent', jobId); // #5398: ties this attempt's steps to the job in the admin attempts list
   if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while starting the job
 
   setUploadStatus('Generating your 3D model… this can take a couple of minutes.');
