@@ -674,11 +674,18 @@ export async function handleVerifyEmail(request, db) {
   return json({ verified: true });
 }
 
+// #5401: password-reset requests one connection may make in a rate-limit window, whatever the address.
+export const PASSWORD_RESET_CONNECTION_RATE_LIMIT_MAX = 20;
+
 export async function handleRequestPasswordReset(request, env, db, ctx) {
   const input = await readJson(request);
   const email = normalizeEmail(input.email);
 
   await checkRateLimit(db, `password-reset:${clientIp(request)}:${email}`, 5);
+  // #5401: the limit above is per connection AND address, so one connection could still ask for a reset for any
+  // number of different registered addresses (each writes a token row). This counts the connection alone, the same
+  // shape and size as sign-up's connection limit, so a household never meets it.
+  await checkRateLimit(db, `password-reset-connection:${clientIp(request)}`, PASSWORD_RESET_CONNECTION_RATE_LIMIT_MAX);
 
   const row = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
 
