@@ -88,6 +88,18 @@ const uploadModalEl = document.getElementById('upload-modal');
 const uploadModalTitleEl = document.getElementById('upload-modal-title');
 const uploadStepFileEl = document.getElementById('upload-step-file');
 const uploadStepDimensionsEl = document.getElementById('upload-step-dimensions');
+// #5414: the name, price, digital-good and shipping fields. They sit on the first step; when a model made from a video is showing and one of
+// them is missing, they are shown again at the top of the size step (and put back when the wizard resets), so the refusal is where the field is.
+const uploadProductDetailsEl = document.getElementById('upload-product-details');
+const uploadProductDetailsHome = { parent: uploadProductDetailsEl.parentNode, next: uploadProductDetailsEl.nextSibling };
+function putProductDetailsHome() {
+  if (uploadProductDetailsEl.parentNode !== uploadProductDetailsHome.parent) {
+    uploadProductDetailsHome.parent.insertBefore(uploadProductDetailsEl, uploadProductDetailsHome.next);
+  }
+}
+function showProductDetailsOnSizeStep() {
+  if (uploadProductDetailsEl.parentNode !== uploadStepDimensionsEl) uploadStepDimensionsEl.insertBefore(uploadProductDetailsEl, uploadStepDimensionsEl.firstChild);
+}
 const uploadDimensionsPreviewEl = document.getElementById('upload-dimensions-preview');
 const uploadDimensionsUnlockEl = document.getElementById('upload-dimensions-unlock'); // #5278
 const uploadPhotos = mountUploadPhotos(document.getElementById('upload-photos-list'), document.getElementById('upload-photos-add'), document.getElementById('upload-photos-input')); // #5286
@@ -628,6 +640,7 @@ function resetUploadModalToFileStep(mode = 'video') {
   uploadModalTitleEl.textContent = 'Create or upload a model'; // #4078
   uploadStepChooseEl.hidden = true;
   uploadModalActionsEl.hidden = false;
+  putProductDetailsHome(); // #5414
   uploadStepFileEl.hidden = false;
   uploadStepDimensionsEl.hidden = true;
   setUploadFileMode(mode);
@@ -1043,17 +1056,23 @@ function validateUploadPrice() {
   return Math.round(dollars * 100);
 }
 
-async function handleUploadFileStep() {
+async function handleUploadFileStep(options) {
+  // #5414: a model made from a video arrives here without the product's own details having been asked for (making the model needs only the
+  // video); they are asked for when the product is made (handleUploadDimensionsStep). A file the seller picks is asked for them here, as before.
+  const fromVideo = options?.fromVideo === true;
+  if (!fromVideo) uploadModelSource = 'file';
   const name = uploadNameInput.value.trim();
-  if (!name) {
-    setUploadStatus('Name is required.', true);
-    return;
-  }
-  if (validateUploadPrice() === null) return;
-  const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
-  if (shippingProblem) {
-    setUploadStatus(shippingProblem, true);
-    return;
+  if (!fromVideo) {
+    if (!name) {
+      setUploadStatus('Name is required.', true);
+      return;
+    }
+    if (validateUploadPrice() === null) return;
+    const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
+    if (shippingProblem) {
+      setUploadStatus(shippingProblem, true);
+      return;
+    }
   }
   const file = uploadFileInput.files[0];
   if (!file) {
@@ -1066,7 +1085,7 @@ async function handleUploadFileStep() {
     setUploadStatus('Only .glb and .fbx files can be uploaded. Choose one of those.', true);
     return;
   }
-  if (!(await confirmDuplicateProductName(name))) return;
+  if (!fromVideo && !(await confirmDuplicateProductName(name))) return;
 
   const myFlowToken = ++uploadFlowToken;
   uploadSubmitBtn.disabled = true;
@@ -1457,7 +1476,7 @@ async function finishVideoGeneration(modelUrl) {
   // Read by handleUploadFileStep once it reaches step 'dimensions', to
   // decide whether uploadRetryVideoBtn should show (#1622).
   uploadModelSource = 'video';
-  await handleUploadFileStep();
+  await handleUploadFileStep({ fromVideo: true });
 }
 
 function pollVideoGenerationJob(jobId, myFlowToken) {
@@ -1527,23 +1546,13 @@ async function startVideoGeneration(videoFile, myFlowToken) {
 }
 
 async function handleUploadVideoStep() {
-  const name = uploadNameInput.value.trim();
-  if (!name) {
-    setUploadStatus('Name is required.', true);
-    return;
-  }
-  if (validateUploadPrice() === null) return;
-  const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
-  if (shippingProblem) {
-    setUploadStatus(shippingProblem, true);
-    return;
-  }
+  // #5414: making a model needs only the video. The name, price, shipping and the rest are asked for when the product is made
+  // (handleUploadDimensionsStep), on the step that holds them, so a seller can see whether the model works before filling them in.
   const videoFile = uploadVideoInput.files[0];
   if (!videoFile) {
     setUploadStatus(uploadDeviceHasCamera ? 'Record a video first.' : 'Choose a video first.', true);
     return;
   }
-  if (!(await confirmDuplicateProductName(name))) return;
 
   const myFlowToken = ++uploadFlowToken;
   uploadSubmitBtn.disabled = true;
@@ -1580,8 +1589,27 @@ export function dimensionsChanged(a, b) {
   });
 }
 
+// #5414: for a model made from a video the product's own details were not asked for before the model was made, so they are checked here, when
+// the product is made, with the fields shown on this step and the first missing one focused. (A model file asks at the file step.)
+async function videoProductDetailsProblem() {
+  const name = uploadNameInput.value.trim();
+  const show = (message, focusEl) => {
+    showProductDetailsOnSizeStep();
+    setUploadStatus(message, true);
+    focusEl?.focus();
+    return true;
+  };
+  if (!name) return show('Name is required.', uploadNameInput);
+  if (validateUploadPrice() === null) { showProductDetailsOnSizeStep(); return true; }
+  const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
+  if (shippingProblem) { showProductDetailsOnSizeStep(); setUploadStatus(shippingProblem, true); return true; }
+  if (!(await confirmDuplicateProductName(name))) return true;
+  return false;
+}
+
 async function handleUploadDimensionsStep() {
   const name = uploadNameInput.value.trim();
+  if (uploadModelSource === 'video' && await videoProductDetailsProblem()) return;
   const dimensions = currentUploadDimensionsMeters();
   if (!Object.values(dimensions).every((value) => Number.isFinite(value) && value > 0)) {
     setUploadStatus('Enter a positive size for each dimension.', true);

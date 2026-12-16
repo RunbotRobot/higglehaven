@@ -486,6 +486,9 @@
           <button id="add-product-sell-too-btn" type="button" class="add-product-choice">Sell one that is already here</button>
         </div>
         <div id="upload-step-file" hidden>
+          <!-- #5414: name, price, digital-good and shipping: where the seller first types them, and where they are shown again on the size step
+               when the product is made and one of them is missing (src/catalog/upload.js, showProductDetailsOnSizeStep). -->
+          <div id="upload-product-details">
           <label>
             Name
             <input id="upload-name" type="text" placeholder="e.g. Brick" maxlength="100" />
@@ -516,6 +519,7 @@
             <p class="field-hint">Tick each place you ship to, and untick any you do not.</p>
             <div id="upload-shipping-zones"></div>
           </details>
+          </div>
           <!-- #4078: making a model from a video comes first (most sellers have no model of their
                product yet); uploading a file they already have is the quieter second way. The
                two are one at a time: setUploadFileMode in src/catalog/upload.js. -->
