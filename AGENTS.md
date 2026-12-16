@@ -2320,6 +2320,22 @@ most likely to come up again.
   someone who has never made a model is vital"). The principle: in a place with two sides,
   the side that has nothing to work with is supplied first, and it is supplied by the
   product working as designed, not by the platform standing in for the missing side.
+  **Any sellers, and not the owner as the seller (2026-12-15).** Three days on, the owner
+  had no time to be that first seller: "We're bottlenecked on me as a seller of stuff to
+  build with. I think my life's too busy to realistically make progress on that. So we need
+  to pivot somewhere else. We should try to find people willing to brave the 3D model
+  generation." And on what they sell: "let's not focus on anything in particular, such as
+  building materials. Even though it will make for a weirder builder experience at the
+  start, I just want to focus on trying to get any kinds of sellers posting products." So
+  the title above is now only "sellers first": the fleet does not steer toward a kind of
+  product, in the app or in anything written for outreach. Everything still stays
+  purchasable. In words written for sellers the commission is stated as 3%, the decided
+  figure ("One price; paying by bank is the way past the card companies' fee"), even while
+  2% is what is charged: "If a sale is made at 2% commission, they can experience that as a
+  pleasant surprise." The same day the owner asked to watch how sellers fare at making a
+  model, for testing; the defaults taken are on #5397 (what a person does in the Sell flow
+  and what the server already knows; never a screen, camera or microphone; no new keeping
+  of videos or frames; the Privacy page says so).
 
 - **While people are few, the operator is told by email when one arrives.** (2026-12-12,
   #5320.) "Can you email me any time someone signs up or logs in?" So the site emails its
@@ -2329,6 +2345,23 @@ most likely to come up again.
   is an alert to the operator and never a message to the person. It is built for today's
   size ("An admin tool is built for today's size, and says when that stops being true"):
   the cap and the switches are what let it be turned down when arrivals stop being events.
+
+- **The site is open: the preview lock is off, and "as a stranger" means from outside the
+  fleet's own connection.** (2026-12-15, #5401.) The whole site had stood behind one shared
+  preview passphrase since before sign-in existed. Looking for users with a second
+  assistant of their own, the owner was told the site was still locked: "The first thing it
+  found is that the site is still locked behind the passphrase. Let's take that off." It
+  came off at 21:40Z that day, by removing the Worker secret that switches it on; putting
+  it back means setting that secret again, which is the owner's to do. What a stranger gets
+  now is the sign-in screen, and nothing of the world before the card-or-ID step ("Nobody
+  uses any part of higglehaven before the card-or-ID step"), checked from outside. The
+  lesson is higglehaven1's own: it had told the owner the site was ready for a first post
+  while every visitor was being stopped at the passphrase, because each check it called
+  "signed out" went through the fleet's connection, whose key passes the lock. So a check
+  of what a stranger sees is made from outside that connection (a plain fetch from
+  elsewhere, with no fleet key), and a list of what blocks opening starts from the front
+  door. Things written while the lock stood (limits on sign-up and its emails first) are
+  read again in #5401.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2622,21 +2655,23 @@ world and the owner's own chats use about a quarter of a point an hour on a quie
 one coding session's check-in costs very roughly 0.07 of a point, so the fleet has room for
 about eighty check-ins a day. A day on which the owner works with higglehaven1 for hours
 costs far more than a quiet one: that session's context is very large and it runs on Fable,
-so its own turns are the main Fable cost. It now checks in every four hours, keeps its turns
+so its own turns are the main Fable cost. It checks in every six hours, keeps its turns
 short, and slows the fleet on a day of long conversation instead of afterwards. And a
 correction is made one step at a time: the jump from three-hourly to two-hourly for eight
 sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragraph:
 
-- **Seven sessions check in every three hours, three every four hours, five once a day**
-  (since 2026-12-14 21:12Z; higglehaven1 sets the timers from the owner's usage reading, a
-  session never changes its own). Three-hourly: higglehaven2, 5, 7, 8, 9, 11 and 12.
-  Four-hourly: higglehaven6, 14 and 3 (on Fable). Resting: higglehaven4, 10, 13, 15 and 16.
-  That is about eighty check-ins a day. A resting session still does one piece of work at
+- **Nine sessions check in every four hours, one every eight, five once a day** (since
+  2026-12-16 00:28Z; higglehaven1 sets the timers from the owner's usage reading, a session
+  never changes its own). The first reading of the week was 20% (Fable 25%) after 23.5
+  hours against an even 14%, so the seven three-hourly sessions went to four-hourly and the
+  Fable session to every eight hours. Four-hourly: higglehaven2, 5, 6, 7, 8, 9, 11, 12 and
+  14. Eight-hourly: higglehaven3 (on Fable). Resting: higglehaven4, 10, 13, 15 and 16.
+  higglehaven1 checks in every six hours. A resting session still does one piece of work at
   its daily check-in; if it holds a card it will not finish that day, it releases the card
   (status `queued`, session empty, a "Next:" line) so a working session can take it. Running
-  out before the reset stops the assistants in the world, so over is the worse error. If a
-  reading is over an even pace, the seven go to four-hourly; if it is well under after two
-  readings, resting sessions come back two at a time.
+  out before the reset stops the assistants in the world, so over is the worse error. If
+  the next reading is still over an even pace, the nine go to six-hourly; if it is well
+  under after two readings, they go back to three-hourly two at a time.
 - **A second read is asked for with a card, and comes first.** When a money, sign-in or identity
   change needs its second read, the author (or higglehaven1) adds one `kind: "feedback"` card
   titled "Second read wanted on PR #N" naming what to check; any session but the author takes
@@ -2665,9 +2700,11 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   weekend that the decisions already covered (#4866, #4891). Since 2026-12-08 the owner's
   list takes no "try this" tasks at all ("The owner's attention is rationed"): a variant
   goes to them only when the choice is one they would notice and mind; otherwise pick.
-- **First, what a new seller meets (#5290).** The owner is looking for a couple of real
-  sellers of things to build with ("The first people to find are sellers of things to build
-  with"). So first: making a model from a phone video (#5269, whose last leaf is choosing
+- **First, what a stranger meets (#5290).** The preview lock came off the live site on
+  2026-12-15 and the owner is looking for sellers of any kind of product ("The first people
+  to find are sellers"). So first: what was relying on the lock, sign-up limits before
+  anything else (#5401); one real model generation walked on a phone (#5269 leaf 3); the
+  admin view of each seller's model attempts (#5397 and its leaves). Then: making a model from a phone video (#5269, whose last leaf is choosing
   and checking the four views before a credit is spent; #5278, a model that is slanted or
   out of proportion; #5283, the comparison of engines), then the rest of the seller's day of
   2026-12-11 (#5276, #5277, #5281, #5282, #5286), then what is left of the lock re-check
