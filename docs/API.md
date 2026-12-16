@@ -13123,8 +13123,17 @@ exists and nothing has followed yet), `product_made` or `abandoned` (finished mo
 followed). `product` (`{ templateId, name, priceCents, imageUrl, createdAt, removed }`) is the first product the same
 seller created after the job finished and before their next attempt, the closest thing the server keeps to "what happened
 next", with its own picture as the small still; `null` when none. `counts` is `{ last7Days, last30Days }`, each
-`{ started, finished, failed, abandoned, products }`. Usernames only: no email, no video, no pixels. The steps only
-the browser knows (a view changed, sizes typed, the rings used) are a later leaf (#5398), and the dashboard view is #5399.
+`{ started, finished, failed, abandoned, products }`. Usernames only: no email, no video, no pixels. Each attempt also carries `steps`
+(`[{ step, at }]`, in order; `[]` when the page noted none): the steps only the browser knows, see below. The dashboard view is #5399.
+
+`POST /api/video-attempt-events` (#5398, any signed-in person, `202`): the page notes one named step of a model attempt,
+`{ attemptKey, step, jobId? }`. `attemptKey` is made by the page when the seller picks a video (8 to 64 characters of
+`a-z`, `0-9`, `-`); `step` is one of `video_chosen`, `views_shown`, `view_changed`, `sent`, `sizes_reached`, `size_typed`,
+`sides_set_apart`, `turned_with_rings`, `left_before_sending` (anything else is `400`); the `sent` step carries the `jobId`
+of the job just started, which ties the attempt's steps to the attempts list. A step is noted the first time it happens in an
+attempt (a repeat is accepted and ignored), an attempt key another person made is not added to, no free text, video or
+pixels are accepted, 120 per person per window (`429`), and rows older than 90 days are deleted as events arrive
+(`video_attempt_events`, migration 0284). Other methods are `404`.
 
 
 ### Frontend wiring (#1620)

@@ -1107,6 +1107,14 @@
       "y_m": "REAL|1||0",
       "z_m": "REAL|1||0"
     },
+    "video_attempt_events": {
+      "attempt_key": "TEXT|1||0",
+      "created_at": "TEXT|1||0",
+      "event_id": "INTEGER|0||1",
+      "job_id": "TEXT|0||0",
+      "step": "TEXT|1||0",
+      "user_id": "TEXT|1||0"
+    },
     "video_generation_jobs": {
       "builder_id": "TEXT|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1825,6 +1833,14 @@
     "index:idx_users_username_skeleton": {
       "tbl": "users",
       "sql": "CREATE INDEX idx_users_username_skeleton ON users (username_skeleton)"
+    },
+    "index:idx_video_attempt_events_created": {
+      "tbl": "video_attempt_events",
+      "sql": "CREATE INDEX idx_video_attempt_events_created ON video_attempt_events (created_at)"
+    },
+    "index:idx_video_attempt_events_job": {
+      "tbl": "video_attempt_events",
+      "sql": "CREATE INDEX idx_video_attempt_events_job ON video_attempt_events (job_id)"
     },
     "index:idx_video_generation_jobs_builder_id": {
       "tbl": "video_generation_jobs",
