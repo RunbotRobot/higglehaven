@@ -26,7 +26,8 @@ export function timeAtFraction(fraction, durationSeconds) {
   return Math.min(f * durationSeconds, Math.max(0, durationSeconds - 0.05));
 }
 
-// Mean absolute difference between two equal-length greyscale thumbnails (0..255 each).
+// Mean absolute difference between two equal-length thumbnails (0..255 per value). The thumbnails are colour (red, green, blue for each
+// pixel, #5413): sides that differ in colour but not in brightness, which a greyscale copy cannot tell apart, still differ here.
 export function meanAbsDiff(a, b) {
   const n = Math.min(a.length, b.length);
   if (n === 0) return 0;
@@ -35,34 +36,49 @@ export function meanAbsDiff(a, b) {
   return sum / n;
 }
 
-// Below this mean difference (out of 255) two views are the same picture: the camera did not move between them.
+// Below this mean difference (out of 255) two views read as the same picture. A plain, evenly coloured product can really look the same
+// from two sides, so this only ever warns (viewsWarning): it never stops the seller going on.
 export const SAME_VIEW_DIFF = 3;
+// The side of the small copy taken of each view: big enough that a label, a seam or a handle moves the figure.
+export const VIEW_THUMB_SIDE = 32;
 
-// Which pairs of views are the same picture. Returns the labels of the views that look like an earlier one, so the message can name them.
-export function repeatedViews(thumbs) {
-  const repeated = [];
+// Which views look like an earlier one, as [earlier, later] index pairs (each later view once, against the first earlier one it matches).
+export function similarViewPairs(thumbs) {
+  const pairs = [];
   for (let j = 1; j < thumbs.length; j++) {
     for (let i = 0; i < j; i++) {
       if (meanAbsDiff(thumbs[i], thumbs[j]) < SAME_VIEW_DIFF) {
-        repeated.push(VIDEO_VIEWS[j]?.label ?? String(j));
+        pairs.push([i, j]);
         break;
       }
     }
   }
-  return repeated;
+  return pairs;
 }
 
-// The sentence for a problem found before anything is sent; null when the four views are fine.
-export function viewsProblem({ durationSeconds, thumbs }) {
+// Which pairs of views are the same picture. Returns the labels of the views that look like an earlier one.
+export function repeatedViews(thumbs) {
+  return similarViewPairs(thumbs).map(([, j]) => VIDEO_VIEWS[j]?.label ?? String(j));
+}
+
+// The one thing that still stops the seller: a video too short to hold four different views of a walk round a product. null when fine.
+export function viewsProblem({ durationSeconds }) {
   if (!Number.isFinite(durationSeconds) || durationSeconds < MIN_VIDEO_SECONDS) {
     return 'This video is too short to hold four different views. Record one steady lap all the way round the product.';
   }
-  const repeated = repeatedViews(thumbs);
-  if (repeated.length === 3) {
-    return 'All four views look the same, so the camera did not move. Record one steady lap all the way round the product.';
-  }
-  if (repeated.length > 0) {
-    return `The ${repeated.join(' and ')} view${repeated.length > 1 ? 's look' : ' looks'} the same as another. Drag the sliders until each view shows a different side.`;
-  }
   return null;
+}
+
+// A warning, never a block (#5413): which views look alike, and what to do in the seller's terms. `views` are the indices to mark on
+// screen. null when all four look different.
+export function viewsWarning({ thumbs }) {
+  const pairs = similarViewPairs(thumbs);
+  if (pairs.length === 0) return null;
+  const name = (k) => VIDEO_VIEWS[k]?.label ?? String(k);
+  const views = [...new Set(pairs.flat())];
+  if (pairs.length === 3) {
+    return { views, text: 'All four views look alike. If you went all the way round, carry on. If the camera did not move, record one steady lap round the product.' };
+  }
+  const which = pairs.map(([i, j]) => `${name(i)} and ${name(j)}`).join(', and ');
+  return { views, text: `The ${which} views look alike. If they really are different sides, carry on. If not, move a slider to a moment where a different side faces the camera.` };
 }

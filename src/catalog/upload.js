@@ -69,7 +69,7 @@ import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCos
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
-import { VIDEO_VIEWS, defaultViewTimes, timeAtFraction, viewsProblem } from './videoViews.js'; // #5269 leaf 5
+import { VIDEO_VIEWS, VIEW_THUMB_SIDE, defaultViewTimes, timeAtFraction, viewsProblem, viewsWarning } from './videoViews.js'; // #5269 leaf 5
 import { beginVideoAttempt, endVideoAttempt, noteVideoStep } from './videoAttemptSteps.js'; // #5398
 import { stretchFactors } from './sizeStretch.js'; // #5278
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
@@ -1298,9 +1298,9 @@ async function confirmVideoViews(videoFile, myFlowToken) {
     const height = video.videoHeight || 240;
     const THUMB_W = 120;
     const thumbH = Math.max(1, Math.round((THUMB_W * height) / width));
-    const grey = document.createElement('canvas'); // a 16 x 16 greyscale copy of each view, to tell whether two views are the same picture
-    grey.width = 16;
-    grey.height = 16;
+    const grey = document.createElement('canvas'); // a small colour copy of each view, to tell whether two views look alike (#5413: colour, 32 x 32)
+    grey.width = VIEW_THUMB_SIDE;
+    grey.height = VIEW_THUMB_SIDE;
     const greyCtx = grey.getContext('2d', { willReadFrequently: true });
 
     panel = document.createElement('div');
@@ -1351,7 +1351,7 @@ async function confirmVideoViews(videoFile, myFlowToken) {
       slider.setAttribute('aria-label', `${view.label} view: the moment in your video`);
       figure.append(canvas, caption, slider);
       grid.appendChild(figure);
-      return { canvas, slider, thumb: null, seconds: defaults[i] };
+      return { figure, canvas, slider, thumb: null, seconds: defaults[i] };
     });
     panel.append(heading, intro, grid, note, useBtn, backBtn);
     uploadVideoChosenEl.insertAdjacentElement('afterend', panel);
@@ -1362,9 +1362,11 @@ async function confirmVideoViews(videoFile, myFlowToken) {
       await seekVideo(video, slot.seconds);
       slot.canvas.getContext('2d').drawImage(video, 0, 0, THUMB_W, thumbH);
       try {
-        greyCtx.drawImage(video, 0, 0, 16, 16);
-        const data = greyCtx.getImageData(0, 0, 16, 16).data;
-        slot.thumb = Array.from({ length: 256 }, (_, k) => (data[k * 4] + data[k * 4 + 1] + data[k * 4 + 2]) / 3);
+        greyCtx.drawImage(video, 0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE);
+        const data = greyCtx.getImageData(0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE).data;
+        const values = [];
+        for (let k = 0; k < VIEW_THUMB_SIDE * VIEW_THUMB_SIDE; k++) values.push(data[k * 4], data[k * 4 + 1], data[k * 4 + 2]); // red, green, blue
+        slot.thumb = values;
       } catch {
         slot.thumb = null; // a browser that will not read pixels back: no sameness check, the seller still sees the views
       }
@@ -1375,9 +1377,13 @@ async function confirmVideoViews(videoFile, myFlowToken) {
         if (!panel) return;
         if (slot) await drawSlot(slot);
         const thumbs = slots.map((s) => s.thumb).filter(Boolean);
-        const problem = viewsProblem({ durationSeconds: duration, thumbs: thumbs.length === slots.length ? thumbs : [] });
-        note.textContent = problem || '';
+        // #5413: only a video too short for four views stops the seller; views that look alike are a warning they can carry on past
+        // (a plain, evenly coloured product really can look the same from two sides), with the views that look alike marked.
+        const problem = viewsProblem({ durationSeconds: duration });
+        const warning = !problem && thumbs.length === slots.length ? viewsWarning({ thumbs }) : null;
+        note.textContent = problem || warning?.text || '';
         note.classList.toggle('error', Boolean(problem));
+        slots.forEach((s, k) => s.figure.classList.toggle('upload-video-view-alike', Boolean(warning?.views.includes(k))));
         useBtn.disabled = Boolean(problem);
       }).catch((err) => { console.warn('Could not draw a view:', err); });
       return chain;
