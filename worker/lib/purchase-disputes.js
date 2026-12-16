@@ -94,9 +94,9 @@ export const ADMIN_DISPUTES_LIMIT = 200;
 export async function handleAdminPurchaseDisputes(request, db) {
   await requireAdmin(request, db);
   const { results } = await db.prepare(`
-    SELECT d.*, p.product_name, p.seller_name, p.shipped_at, p.tracking_number, p.is_digital_good
+    SELECT d.*, p.product_name, p.seller_name, p.shipped_at, p.tracking_number, p.is_digital_good, p.payment_method
     FROM purchase_disputes d LEFT JOIN purchases p ON p.purchase_id = d.purchase_id
-    ORDER BY (d.outcome = 'open') DESC, d.evidence_due_by IS NULL, d.evidence_due_by ASC, d.opened_at DESC
+    ORDER BY (d.outcome = 'open' AND COALESCE(p.payment_method, 'card') != 'bank') DESC, d.evidence_due_by IS NULL, d.evidence_due_by ASC, d.opened_at DESC
     LIMIT ?
   `).bind(ADMIN_DISPUTES_LIMIT).all();
   const total = await db.prepare('SELECT COUNT(*) AS count FROM purchase_disputes').first();
@@ -111,6 +111,9 @@ export async function handleAdminPurchaseDisputes(request, db) {
       shipped: !!row.shipped_at,
       hasTracking: !!row.tracking_number,
       isDigitalGood: !!row.is_digital_good,
+      // #5141: a bank payment returned by the buyer's bank. It is final at once (nothing to answer, no evidence), so it is
+      // not among the open ones that come first; its money is in the bank returns list (GET /api/auth/admin-bank-returns).
+      paidByBank: row.payment_method === 'bank',
     })),
     totalCount: total.count,
     limit: ADMIN_DISPUTES_LIMIT,

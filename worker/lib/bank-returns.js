@@ -17,7 +17,8 @@
 // Safe to run again: a row that is already written is returned as it is, each Stripe call has its own idempotency key, and
 // the reversal carries the order's id so a rerun can see it landed. A failure to reach Stripe throws, so the webhook is
 // redelivered and nothing has been marked; a refusal by Stripe is an answer, and is recorded.
-import { HttpError } from './http.js';
+import { HttpError, json } from './http.js';
+import { requireAdmin } from './auth.js';
 import { stripeRequest } from '../index.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 
@@ -130,4 +131,85 @@ export async function handleBankReturn(env, purchase, dispute) {
     purchase.purchase_id,
   ).run();
   return bankReturnFor(db, purchase.purchase_id);
+}
+
+// The owner's view of returned bank payments (admin dashboard, Disputes panel). Full admin only: it is orders and money, closed
+// to a look-only admin like the disputes list and the sales tax report (worker/admin-viewer.test.js). No buyer is named: the
+// owner reads the order, the seller and the money. What it answers:
+//   returns     each returned order, those with something not recovered first, then newest first
+//   totals      over every row, not only those shown: what the banks took, what was taken back from sellers, what was not
+//               (the platform's loss, #4422), and Stripe's fees
+//   unrecorded  a bank-paid order whose payment has a dispute on record and which has neither been cancelled nor recorded
+//               here: its webhook has not got through yet (Stripe replays a saved failure for a day), so the buyer still
+//               has the order and the seller the money. Shown so that it is seen before a person asks.
+// `fundsCameBack`: Stripe said the disputed money was returned to the platform. Stripe treats a returned bank debit as final,
+// so this should never be true; nothing is done by a rule if it is (worker/lib/stripe.js), and the row says so for a person.
+// Built for today's size, as the owner's tools are: the newest 200 rows and three small queries; past a few thousand
+// returns this needs paging (and the business has a larger problem).
+export const ADMIN_BANK_RETURNS_LIMIT = 200;
+
+export async function handleAdminBankReturns(request, db) {
+  await requireAdmin(request, db);
+  const { results } = await db.prepare(`
+    SELECT r.*, p.product_name, p.seller_name, p.basket_order_id,
+      EXISTS (SELECT 1 FROM purchase_disputes d JOIN purchases p2 ON p2.purchase_id = d.purchase_id
+               WHERE p2.payment_intent_id = r.payment_intent_id AND d.outcome = 'won') AS funds_came_back
+    FROM bank_returns r LEFT JOIN purchases p ON p.purchase_id = r.purchase_id
+    ORDER BY (r.recovery_state IN ('not_recovered', 'partly')) DESC, r.created_at DESC, r.purchase_id ASC
+    LIMIT ?
+  `).bind(ADMIN_BANK_RETURNS_LIMIT).all();
+  const totals = await db.prepare(`
+    SELECT COUNT(*) AS count,
+      COALESCE(SUM(returned_cents), 0) AS returned_cents,
+      COALESCE(SUM(seller_share_cents), 0) AS seller_share_cents,
+      COALESCE(SUM(recovered_cents), 0) AS recovered_cents,
+      COALESCE(SUM(MAX(seller_share_cents - recovered_cents, 0)), 0) AS not_recovered_cents,
+      COALESCE(SUM(dispute_fee_cents), 0) AS dispute_fee_cents
+    FROM bank_returns
+  `).first();
+  const { results: unrecorded } = await db.prepare(`
+    SELECT p.purchase_id, p.product_name, p.seller_name, p.total_cents, p.tax_cents, d.dispute_id, d.opened_at
+    FROM purchase_disputes d
+    JOIN purchases p0 ON p0.purchase_id = d.purchase_id
+    JOIN purchases p ON p.payment_intent_id = p0.payment_intent_id
+    WHERE d.outcome = 'open' AND p.payment_method = 'bank' AND p.refunded_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM bank_returns r WHERE r.purchase_id = p.purchase_id)
+    ORDER BY d.opened_at DESC, p.purchase_id ASC
+    LIMIT 50
+  `).all();
+  return json({
+    returns: results.map((row) => ({
+      purchaseId: row.purchase_id,
+      productName: row.product_name ?? null,
+      sellerName: row.seller_name ?? null,
+      inCart: !!row.basket_order_id,
+      returnedCents: row.returned_cents,
+      sellerShareCents: row.seller_share_cents,
+      recoveredCents: row.recovered_cents,
+      notRecoveredCents: Math.max(0, row.seller_share_cents - row.recovered_cents),
+      recoveryState: row.recovery_state,
+      disputeFeeCents: row.dispute_fee_cents,
+      reason: row.dispute_reason ?? null,
+      returnedAt: row.created_at,
+      settledAt: row.settled_at ?? null,
+      fundsCameBack: !!row.funds_came_back,
+    })),
+    totals: {
+      count: totals.count,
+      returnedCents: totals.returned_cents,
+      sellerShareCents: totals.seller_share_cents,
+      recoveredCents: totals.recovered_cents,
+      notRecoveredCents: totals.not_recovered_cents,
+      disputeFeeCents: totals.dispute_fee_cents,
+    },
+    unrecorded: unrecorded.map((row) => ({
+      purchaseId: row.purchase_id,
+      productName: row.product_name ?? null,
+      sellerName: row.seller_name ?? null,
+      amountCents: row.total_cents + (row.tax_cents || 0),
+      disputeId: row.dispute_id,
+      disputeOpenedAt: row.opened_at,
+    })),
+    limit: ADMIN_BANK_RETURNS_LIMIT,
+  });
 }

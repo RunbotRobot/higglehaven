@@ -22,6 +22,7 @@
     return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : '';
   }
   function evidenceText(d) {
+    if (d.paidByBank) return 'Not needed';
     if (d.evidenceSent) return 'Sent';
     if (d.evidenceError) return /^sending /.test(d.evidenceError) ? 'Being sent' : 'Not sent: ' + d.evidenceError;
     if (d.outcome === 'won') return 'Not needed';
@@ -48,7 +49,8 @@
     }
     if (mine !== token) return;
     const disputes = body.disputes || [];
-    const open = disputes.filter((d) => d.outcome === 'open').length;
+    // #5141: a bank payment returned by the buyer's bank is final at once, so it is not one of the open ones.
+    const open = disputes.filter((d) => d.outcome === 'open' && !d.paidByBank).length;
     statusLine.textContent = disputes.length
       ? open + ' open · ' + disputes.length + ' shown' + (body.totalCount > disputes.length ? ' of ' + body.totalCount : '')
       : 'No disputes.';
@@ -57,14 +59,80 @@
       + '<th>Outcome</th><th>Evidence</th><th>Purchase id</th></tr></thead><tbody>'
       + disputes.map((d) => '<tr data-dispute-id="' + escapeHtml(d.disputeId) + '"><td>' + escapeHtml(when(d.evidenceDueBy)) + '</td><td>'
         + escapeHtml(d.productName || '') + '</td><td>' + escapeHtml(d.sellerName || '') + '</td><td>' + escapeHtml(d.reason || '')
-        + '</td><td>' + escapeHtml(dollars(d.amountCents)) + '</td><td>' + escapeHtml(d.outcome) + '</td><td>'
+        + '</td><td>' + escapeHtml(dollars(d.amountCents)) + '</td><td>' + escapeHtml(d.paidByBank && d.outcome === 'open' ? 'returned by the bank' : d.outcome) + '</td><td>'
         + escapeHtml(evidenceText(d)) + '</td><td>' + escapeHtml(d.purchaseId) + '</td></tr>').join('')
       + '</tbody></table>';
   }
 
+  // #5141: bank payments returned by the buyer's bank (GET /api/auth/admin-bank-returns), under the disputes in the same
+  // panel and read with them. What was not taken back from a seller comes first: that is higglehaven's loss.
+  const returnsStatus = document.getElementById('bankReturnsStatusLine');
+  const returnsErr = document.getElementById('bankReturnsErrLine');
+  const returnsWrap = document.getElementById('bankReturnsTableWrap');
+  const unrecordedWrap = document.getElementById('bankReturnsUnrecordedWrap');
+  const RECOVERY_WORDS = {
+    recovered: 'Taken back from the seller',
+    partly: 'Partly taken back',
+    not_recovered: 'Not taken back',
+    nothing_to_recover: 'Nothing to take back',
+  };
+  let returnsToken = 0;
+  async function loadReturns() {
+    if (!returnsStatus || !returnsWrap) return;
+    const mine = ++returnsToken;
+    returnsErr.hidden = true;
+    returnsStatus.textContent = 'Loading…';
+    let body;
+    try {
+      const response = await fetch('/api/auth/admin-bank-returns');
+      try { body = await response.json(); } catch (_) { body = null; }
+      if (!response.ok) throw new Error((body && body.error) || ('Request failed (' + response.status + ')'));
+    } catch (error) {
+      if (mine !== returnsToken) return;
+      returnsErr.hidden = false;
+      returnsErr.textContent = error.message;
+      returnsStatus.textContent = 'Failed to load.';
+      returnsWrap.innerHTML = '';
+      unrecordedWrap.innerHTML = '';
+      return;
+    }
+    if (mine !== returnsToken) return;
+    const rows = body.returns || [];
+    const waiting = body.unrecorded || [];
+    const totals = body.totals || {};
+    returnsStatus.textContent = totals.count
+      ? totals.count + ' returned · ' + dollars(totals.returnedCents) + ' taken by banks · ' + dollars(totals.recoveredCents)
+        + ' taken back from sellers · ' + dollars(totals.notRecoveredCents) + ' not taken back · ' + dollars(totals.disputeFeeCents)
+        + ' in Stripe fees' + (totals.count > rows.length ? ' · ' + rows.length + ' shown' : '')
+      : 'No bank payment has been returned.';
+    unrecordedWrap.innerHTML = waiting.length
+      ? '<p class="err">' + waiting.length + (waiting.length === 1 ? ' order has' : ' orders have')
+        + ' a returned bank payment that has not been handled yet: the order still stands and the seller still has the money.'
+        + ' Stripe keeps sending the notice for days; if one is still here after a day, look at it in Stripe.</p>'
+        + '<table><thead><tr><th>Dispute opened</th><th>Product</th><th>Seller</th><th>Amount</th><th>Purchase id</th></tr></thead><tbody>'
+        + waiting.map((w) => '<tr data-unrecorded-purchase="' + escapeHtml(w.purchaseId) + '"><td>' + escapeHtml(when(w.disputeOpenedAt))
+          + '</td><td>' + escapeHtml(w.productName || '') + '</td><td>' + escapeHtml(w.sellerName || '') + '</td><td>'
+          + escapeHtml(dollars(w.amountCents)) + '</td><td>' + escapeHtml(w.purchaseId) + '</td></tr>').join('')
+        + '</tbody></table>'
+      : '';
+    if (!rows.length) { returnsWrap.innerHTML = ''; return; }
+    returnsWrap.innerHTML = '<table><thead><tr><th>Returned</th><th>Product</th><th>Seller</th><th>Taken by the bank</th>'
+      + '<th>Seller\'s share</th><th>Taken back</th><th>Not taken back</th><th>Stripe fee</th><th>Outcome</th><th>Reason</th>'
+      + '<th>Purchase id</th></tr></thead><tbody>'
+      + rows.map((r) => '<tr data-return-purchase="' + escapeHtml(r.purchaseId) + '"><td>' + escapeHtml(when(r.returnedAt)) + '</td><td>'
+        + escapeHtml(r.productName || '') + '</td><td>' + escapeHtml(r.sellerName || '') + '</td><td>' + escapeHtml(dollars(r.returnedCents))
+        + '</td><td>' + escapeHtml(dollars(r.sellerShareCents)) + '</td><td>' + escapeHtml(dollars(r.recoveredCents)) + '</td><td>'
+        + escapeHtml(dollars(r.notRecoveredCents)) + '</td><td>' + escapeHtml(dollars(r.disputeFeeCents)) + '</td><td>'
+        + escapeHtml((RECOVERY_WORDS[r.recoveryState] || r.recoveryState)
+          + (r.fundsCameBack ? '. Stripe says the money came back: nothing was restored, look at this order by hand' : ''))
+        + '</td><td>' + escapeHtml(r.reason || '') + '</td><td>' + escapeHtml(r.purchaseId) + '</td></tr>').join('')
+      + '</tbody></table>';
+  }
+
   refreshBtn.addEventListener('click', load);
+  refreshBtn.addEventListener('click', loadReturns);
   // Read when the panel is first opened (admin-dashboard-1.js), not when the page opens; a look-only admin's dashboard
   // drops this entry and shows the plain note instead (admin-dashboard-10.js).
   window.__adminDashboardPanels = window.__adminDashboardPanels || {};
-  window.__adminDashboardPanels.disputes = load;
+  window.__adminDashboardPanels.disputes = () => { loadReturns(); return load(); };
 })();

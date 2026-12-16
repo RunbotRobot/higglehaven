@@ -266,6 +266,15 @@
       <button class="secondary" id="disputesRefreshBtn">Refresh</button>
     </div>
     <div id="disputesTableWrap"></div>
+    <h2>Bank payments returned</h2>
+    <p class="sub">Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/5141" target="_blank" rel="noopener">#5141</a>.
+      A bank payment that arrived and was then taken back by the buyer's bank. The order is cancelled, and the seller's share is
+      taken back from their Stripe balance where Stripe allows it. What could not be taken back is higglehaven's loss, with
+      Stripe's fee; nothing more is done by a rule.</p>
+    <p class="sub" id="bankReturnsStatusLine">Loading…</p>
+    <p class="err" id="bankReturnsErrLine" hidden></p>
+    <div id="bankReturnsUnrecordedWrap"></div>
+    <div id="bankReturnsTableWrap"></div>
   </section>
   <section class="panel" id="panel-payouts">
     <p class="sub">Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/5098" target="_blank" rel="noopener">#5098</a></p>
