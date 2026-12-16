@@ -1170,7 +1170,9 @@ lándlets are shown here.
    (a region left empty uses the United States amount). If those boxes are not there, there is no shipping amount to fill in. Either
    way a buyer never sees a separate shipping line: the price they see already includes it.
 4. Tap "Generate model" for a video, or "Add product" for a file. The app shows a preview; this can
-   take a moment, and a video takes a couple of minutes.
+   take a moment, and a video takes a couple of minutes. A model made from a video needs only the video:
+   the name, the price and the shipping can be left until the end, and if one is missing when they tap
+   "Create product" the window shows those boxes again on that step and says which one to fill in.
 5. The window is now called "Confirm dimensions". Set the product's real size with
    "Width (X)", "Depth (Y)" and "Height (Z)" in metres; changing one changes the
    other two so the proportions stay the same. If the model came out the wrong shape (too tall for
