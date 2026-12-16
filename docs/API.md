@@ -1025,7 +1025,7 @@ this is a resource-exhaustion guard, not a brute-force one.
 Always `200 { "requested": true }`, regardless of whether that email has
 an account — this is the classic account-enumeration vector, so unlike
 signup it stays deliberately generic. `429` after 5 attempts against the
-same email within 15 minutes (see "Rate limiting" above) — the one place
+same email within 15 minutes, and after 20 requests from one connection for any addresses (#5401; see "Rate limiting" above) — the one place
 this endpoint's response isn't generic, but only in the sense that an
 attacker learns "this specific address has been requested 5 times
 recently," not whether it has an account. A real account gets a reset email
