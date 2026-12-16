@@ -3501,7 +3501,7 @@
         gap: 8px !important;
       }
       /* #4601: where a physical product ships. A native disclosure, closed it is one line. */
-      #upload-shipping-details > summary {
+      #upload-kind-details > summary, #upload-shipping-details > summary {
         min-height: 44px;
         display: flex;
         align-items: center;

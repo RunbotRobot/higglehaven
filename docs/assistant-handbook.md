@@ -1181,6 +1181,8 @@ lándlets are shown here.
    is stretched to fit. Unticking it brings the model's own shape back from the width.
    Under the sizes, "Photos shoppers will see" holds the four views taken from a video; "Remove" drops one,
    and "Add photos" adds your own pictures, up to eight in all. They are kept with the product.
+   Further down, "An avatar or an animation?" is closed to start with. Tapping it shows the two tick boxes for listing the model as an
+   equippable avatar or as an animation; for a model that carries its own motion it opens by itself. A plain product leaves it closed.
 6. Tap "Create product".
 
 **You will see:** the window closes and the product is on your showroom shelf (and in
