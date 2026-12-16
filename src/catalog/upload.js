@@ -102,6 +102,7 @@ function showProductDetailsOnSizeStep() {
 }
 const uploadDimensionsPreviewEl = document.getElementById('upload-dimensions-preview');
 const uploadDimensionsUnlockEl = document.getElementById('upload-dimensions-unlock'); // #5278
+const uploadPhotosFromVideoNoteEl = document.getElementById('upload-photos-from-video-note'); // #5415
 const uploadPhotos = mountUploadPhotos(document.getElementById('upload-photos-list'), document.getElementById('upload-photos-add'), document.getElementById('upload-photos-input')); // #5286
 const uploadAnimationsDetectedEl = document.getElementById('upload-animations-detected');
 const uploadNoAnimationsNoteEl = document.getElementById('upload-no-animations-note');
@@ -635,6 +636,7 @@ function resetUploadModalToFileStep(mode = 'video') {
   refreshUploadPriceHint();
   uploadDimensionsUnlockEl.checked = false; // #5278
   uploadPhotos.clear(); // #5286
+  uploadPhotosFromVideoNoteEl.hidden = true; // #5415
   syncUploadUnlockAvailability();
   disposeUploadDimensionPreview();
   uploadModalTitleEl.textContent = 'Create or upload a model'; // #4078
@@ -1531,6 +1533,7 @@ async function startVideoGeneration(videoFile, myFlowToken) {
   }
 
   uploadPhotos.add(frames); // #5286: the four views start as the product's photos; the seller can remove any on the next step
+  uploadPhotosFromVideoNoteEl.hidden = false; // #5415 item 3: one plain line says so on the next step
   setUploadStatus('Starting generation…');
   const fieldNames = ['front', 'left', 'back', 'right'];
   const form = new FormData();
