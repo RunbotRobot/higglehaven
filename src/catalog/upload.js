@@ -1212,6 +1212,15 @@ let genWaitStartMs = null;
 let genWaitProgress = null;
 let genWaitStage = null;
 
+// #5415: the progress is what the seller is looking at while a model is made, so it is brought into view (the form stayed scrolled
+// where Make my model was, and the stage words and the time were below the phone's screen for about 90 seconds).
+function bringGenerationIntoView(el) {
+  try {
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    el.scrollIntoView?.({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  } catch { /* scrolling is a convenience */ }
+}
+
 function showGenerationElapsed() {
   uploadGenElapsedEl.textContent = formatElapsed(Date.now() - genWaitStartMs);
 }
@@ -1233,6 +1242,7 @@ function updateGenerationWait({ createdAt, stage, progress }) {
     genWaitStartMs = Number.isFinite(parsed) ? parsed : Date.now();
     uploadGenWaitEl.hidden = false;
     showGenerationElapsed();
+    bringGenerationIntoView(uploadGenWaitEl);
     genWaitTimer = setInterval(showGenerationElapsed, 1000);
   }
   if (stage && stage !== genWaitStage) {
@@ -1465,6 +1475,7 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
       }
       if (status === 'failed') {
         stopGenerationWait();
+        refreshUploadVideoCredits(); // #5415: a failure is returned the credit; the line says so
         setUploadStatus(error || 'Video-to-3D generation failed — try a different video, or fall back to a manual upload.', true);
         uploadSubmitBtn.disabled = false;
         return;
@@ -1510,6 +1521,8 @@ async function startVideoGeneration(videoFile, myFlowToken) {
   if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while starting the job
 
   setUploadStatus('Generating your 3D model… this can take a couple of minutes.');
+  bringGenerationIntoView(uploadStatusEl);
+  refreshUploadVideoCredits(); // #5415: the credit is spent now; the line says so
   pollVideoGenerationJob(jobId, myFlowToken);
 }
 
