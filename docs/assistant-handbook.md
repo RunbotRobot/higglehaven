@@ -1156,8 +1156,9 @@ lándlets are shown here.
    model from a video". Tap "Record" (it reads "Choose a video" on a computer with no camera) and
    film the product, walking one steady lap all the way around it, starting facing its front. After you
    choose "Generate model" four pictures appear, labelled Front, Left, Back and Right, each with a slider
-   to pick a better moment in your video; "Make my model from these views" is what starts it, and
-   "Choose another video" goes back. If you already have a model file,
+   to pick a better moment in your video. If two pictures look alike, a line under them names which
+   (a plain, one-colour product often does) and you can carry on if they really are different
+   sides; "Make my model from these views" is what starts it, and "Choose another video" goes back. If you already have a model file,
    tap "Upload a model file I already have" under it, and choose the .glb or .fbx file with
    "Choose File" (up to 20MB). Tick "This is a digital good" only for things like an avatar or an
    art file that is delivered, not placed.
