@@ -8,7 +8,7 @@
 //
 // Built for today's size ("An admin tool is built for today's size, and says when that stops being true"): one email per event.
 // Above the cap (OPERATOR_ALERTS_PER_DAY) one notice a day points at the Users table; Resend's free plan allows 100 emails a day and 3,000 a month, which is
-// the limit that matters first. Change the sending here, in operatorAlert, when that day comes.
+// the limit that matters first (see the cap below). Change the sending here, in operatorAlert, when that day comes.
 import { sendEmail, appBaseUrl } from '../index.js';
 import { renderEmail } from './email-layout.js';
 
@@ -16,7 +16,10 @@ export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival'];
 export const ARRIVAL_QUIET_MS = 30 * 60 * 1000;
 // Mail providers' free plans allow about 100 emails a day, shared with the verification emails real people wait for. Past this many in any
 // rolling 24 hours (counted per alert, so with two admin recipients that is up to twice as many emails: halve it then) the alerts stop and one notice a day (below) says so; a person's own mail is never counted here.
-export const OPERATOR_ALERTS_PER_DAY = 60;
+// #5401 (item 5): 30, not 60. The lock came off the live site, so a script can now create accounts (20 per connection per 15 minutes) and each one is an alert:
+// at 60 a spray could take most of the day's 100 and leave real people's verification and reset emails to fill what was left. At 30, and with the alerts
+// stopping (and one notice saying so) the moment it is reached, the operator learns of a spray early and 70 a day stay for people.
+export const OPERATOR_ALERTS_PER_DAY = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_SENDS_MS = 7 * DAY_MS;
 
