@@ -19,7 +19,7 @@ import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
-import { settleEarlierBankPaymentsFor } from './bank-payment-guard.js'; // #5140
+import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
@@ -161,7 +161,8 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
 // nothing is created or charged. 404 while the payment switch (or cart checkout) is off, so the client draws no choice it
 // cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (shipping and tax included);
 // `bank.savingCents` is what paying by bank takes off, which is exactly what the card companies charge on this payment;
-// `bank.offered` is false when the bank total is under a bank payment's minimum.
+// `bank.offered` is false when the bank total is under a bank payment's minimum, and (#5141) after a returned payment that is
+// not settled, with `bank.notOfferedReason: 'returned_payment'`.
 export async function handleBasketPayWays(request, env) {
   if (!paymentChoiceEnabled(env)) throw new HttpError('Not found', 404);
   const cart = await readCartForPayment(request, env, 'basket-pay-ways'); // its own allowance, so looking does not use up paying's
@@ -172,7 +173,7 @@ export async function handleBasketPayWays(request, env) {
   return json({
     card: { totalCents: sum(card.lines, 'chargeCents'), taxCents: sum(card.lines, 'taxCents') },
     bank: {
-      offered: bankPaymentAvailable(bankTotalCents),
+      ...(await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents))), // #5141: as for one product
       totalCents: bankTotalCents,
       savingCents: sum(bank.lines, 'bankDiscountCents'),
       taxCents: sum(bank.lines, 'taxCents'),
@@ -192,6 +193,7 @@ export async function handleBasketCheckout(request, env) {
   const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0); // the whole cart is one payment (the card charge and the tax included)
   if (method === 'bank') {
     if (!bankPaymentAvailable(cartChargeCents)) throw bankNotOfferedError(); // the one rule, as for one product (assertBankOffered)
+    await assertNoUnsettledBankReturn(db, user.user_id); // #5141: off for an account whose bank returned an earlier payment
   } else {
     assertAboveCardMinimum(cartChargeCents); // #5135
   }

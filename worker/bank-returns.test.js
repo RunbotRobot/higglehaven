@@ -386,3 +386,71 @@ describe('the owner\'s view of returned bank payments (#5141)', () => {
     } finally { stripe.restore(); }
   });
 });
+
+// Slice 3 of #5141: an account whose bank returned a payment is not offered the bank again until that return is settled.
+describe('paying by bank after a returned payment (#5141)', () => {
+  const payWays = (instanceId, who) => api(`/instances/${instanceId}/pay-ways`, who.session({ method: 'POST', body: '{}' }));
+  const buy = (instanceId, who, paymentMethod) => api(`/instances/${instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ paymentMethod }) }));
+  // A second product on the lándlet for the same buyer to try to pay for.
+  async function anotherProduct(tag) {
+    const templateId = `bkr-next-${tag}`;
+    expect((await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+      templateId, name: `Next ${tag}`, category: 'avatar', color: '#654321', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 1000, sellerId: seller.sellerId,
+    }) }))).response.status).toBe(201);
+    const instanceId = `bkr-next-instance-${tag}`;
+    expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: 2, y: 0 }) }))).response.status).toBe(201);
+    return instanceId;
+  }
+
+  it('is not offered and is refused before any payment is made, while a card still works and other people are untouched', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { buyer, paymentIntent } = await arrivedOrder('off', stripe);
+      const next = await anotherProduct('off');
+      env.PAYMENT_CHOICE_ENABLED = 'true';
+      // Before the return: offered, like anyone.
+      expect((await payWays(next, buyer)).body.bank).toMatchObject({ offered: true });
+      expect('notOfferedReason' in (await payWays(next, buyer)).body.bank).toBe(false);
+
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+      env.PAYMENT_CHOICE_ENABLED = 'true'; // (afterEach clears it; the webhook does not)
+
+      const ways = await payWays(next, buyer);
+      expect(ways.response.status).toBe(200);
+      expect(ways.body.bank).toMatchObject({ offered: false, notOfferedReason: 'returned_payment', totalCents: 941 });
+      expect(ways.body.card.totalCents).toBe(1000);
+
+      const made = stripe.made(/^payment_intents$/).length;
+      const refused = await buy(next, buyer, 'bank');
+      expect(refused.response.status).toBe(400);
+      expect(refused.body.code).toBe('bank_off_after_return');
+      expect(refused.body.error).toBe('Paying by bank is off for your account because your bank returned an earlier payment. You were not charged. You can pay by card.');
+      expect(stripe.made(/^payment_intents$/)).toHaveLength(made); // nothing was started at Stripe
+
+      // A card still works for them.
+      const byCard = await buy(next, buyer, 'card');
+      expect(byCard.response.status, JSON.stringify(byCard.body)).toBe(200);
+      expect(byCard.body.requiresPayment).toBe(true);
+
+      // Someone else is offered the bank as before.
+      const other = await signupBuilder('bkr-other-off');
+      expect((await payWays(next, other)).body.bank).toMatchObject({ offered: true });
+    } finally { stripe.restore(); }
+  });
+
+  it('comes back once the return is marked settled', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { buyer, paymentIntent, purchase } = await arrivedOrder('settled', stripe);
+      const next = await anotherProduct('settled');
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+      env.PAYMENT_CHOICE_ENABLED = 'true';
+      expect((await payWays(next, buyer)).body.bank.offered).toBe(false);
+      // Settling is not built yet (the next slice writes this column); the rule reads only the column.
+      await env.DB.prepare('UPDATE bank_returns SET settled_at = ? WHERE purchase_id = ?').bind(new Date().toISOString(), purchase.purchase_id).run();
+      expect((await payWays(next, buyer)).body.bank).toMatchObject({ offered: true });
+      const byBank = await buy(next, buyer, 'bank');
+      expect(byBank.response.status, JSON.stringify(byBank.body)).toBe(200);
+    } finally { stripe.restore(); }
+  });
+});

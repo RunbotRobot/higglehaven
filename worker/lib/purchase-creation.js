@@ -56,7 +56,7 @@ import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
 import { isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
-import { settleEarlierBankPaymentsFor } from './bank-payment-guard.js'; // #5140
+import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -632,8 +632,10 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   const method = requestedPaymentMethod(env, input);
   const payment = paymentChoiceFor(env, method);
   const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment, tax);
-  if (method === 'bank') assertBankOffered(amounts.chargeCents);
-  else assertAboveCardMinimum(amounts.chargeCents);
+  if (method === 'bank') {
+    assertBankOffered(amounts.chargeCents);
+    await assertNoUnsettledBankReturn(env.DB, buyerUserId); // #5141: off for an account whose bank returned an earlier payment
+  } else assertAboveCardMinimum(amounts.chargeCents);
   // #454: locked in at checkout time, same reasoning as every other amount
   // here — a digital good pays out instantly with no hold, so
   // handlePurchaseFinalize (and the orphaned-purchase fallback, which has
@@ -811,7 +813,8 @@ export function assertBankOffered(bankChargeCents) {
 // functions the purchase uses, and nothing is created or charged. 404 while the payment switch is off, so the client draws
 // no choice it cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (tax included);
 // `bank.savingCents` is what paying by bank takes off the price, which is exactly what the card companies charge on it;
-// `bank.offered` is false when the bank total is under a bank payment's minimum.
+// `bank.offered` is false when the bank total is under a bank payment's minimum, and (#5141) for an account whose bank returned
+// an earlier payment that is not settled: then `bank.notOfferedReason` is `returned_payment`, so the sheet can say why.
 export async function handleInstancePayWays(request, env, instanceId) {
   const db = env.DB;
   const user = await requireVerifiedSession(request, db);
@@ -831,7 +834,7 @@ export async function handleInstancePayWays(request, env, instanceId) {
   return json({
     card: { totalCents: card.chargeCents, taxCents: card.taxCents },
     bank: {
-      offered: bankPaymentAvailable(bank.chargeCents),
+      ...(await bankOfferFor(db, user.user_id, bankPaymentAvailable(bank.chargeCents))), // #5141: `offered`, and why not after a returned payment
       totalCents: bank.chargeCents,
       savingCents: bank.bankDiscountCents,
       taxCents: bank.taxCents,

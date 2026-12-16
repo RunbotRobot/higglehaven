@@ -99,6 +99,12 @@ export function bankReturnBuyerNotice(productName, amountCents) {
   return `Your bank returned your payment of ${formatCents(amountCents)} for "${productName}", so that order is cancelled.`;
 }
 
+// #5141: paying by bank is off for an account whose bank returned an earlier payment that has not been settled. Said on the
+// card sheet (the choice of how to pay is not drawn for them), and by the server if a bank payment is asked for anyway. It does
+// not say how to settle: that is not built yet, and the sentence gains it in the change that builds it.
+export const BANK_OFF_AFTER_RETURN_NOTE = 'Paying by bank is off for your account because your bank returned an earlier payment.';
+export const BANK_OFF_AFTER_RETURN_REFUSAL = `${BANK_OFF_AFTER_RETURN_NOTE} You were not charged. You can pay by card.`;
+
 // `recoveredCents`: what was taken back from the seller's Stripe balance for it (0 when nothing could be).
 export function bankReturnSellerNotice(productName, recoveredCents) {
   return recoveredCents > 0

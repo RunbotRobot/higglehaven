@@ -129,7 +129,7 @@ function payControl(quote, repaint) {
       }, askForTaxZip);
       if (!intent) { abandonCheckoutSheet(); return; }
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
-      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0 });
+      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0, note: asked.bankOffNote });
       // #5140: a bank payment has started (or waits on its deposits): nothing is owned yet. One notice says what happens next; the
       // cart is redrawn below (the server took the products out of it when the payment started, and puts them back if it fails).
       if (finalized.bankPayment) {
