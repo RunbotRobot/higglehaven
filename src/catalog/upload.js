@@ -105,6 +105,7 @@ const uploadDimensionsUnlockEl = document.getElementById('upload-dimensions-unlo
 const uploadPhotosFromVideoNoteEl = document.getElementById('upload-photos-from-video-note'); // #5415
 const uploadPhotos = mountUploadPhotos(document.getElementById('upload-photos-list'), document.getElementById('upload-photos-add'), document.getElementById('upload-photos-input')); // #5286
 const uploadAnimationsDetectedEl = document.getElementById('upload-animations-detected');
+const uploadKindDetailsEl = document.getElementById('upload-kind-details'); // #5415
 const uploadNoAnimationsNoteEl = document.getElementById('upload-no-animations-note');
 // #2744: how many animation clips the model in the wizard carries (null until
 // known), so the "no animations" note below can react to the avatar checkbox.
@@ -451,6 +452,7 @@ function formatBytes(bytes) {
 function disposeUploadDimensionPreview() {
   uploadDimensionsPreviewEl.innerHTML = '';
   uploadAnimationsDetectedEl.hidden = true;
+  uploadKindDetailsEl.open = false; // #5415
   uploadModelClipCount = null;
   uploadClipNames = [];
   uploadClipPicks = [];
@@ -904,6 +906,7 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
     // avatarClipNames.js so it is unit-tested without three.js.
     uploadAnimationsDetectedEl.textContent = describeAvatarClips(animations.map((clip) => clip.name));
     uploadAnimationsDetectedEl.hidden = false;
+    uploadKindDetailsEl.open = true; // #5415: a model that carries motion is asked about it; a plain one is not
   }).catch(() => {});
 
   const box = new THREE.Box3().setFromObject(previewObject);

@@ -448,6 +448,12 @@ export function budAware(page) {
       async (toggle) => { await toggle.click(); },
       { noWaitAfter: true },
     ).catch(() => {});
+    // #5415: the avatar and animation choices wait behind "An avatar or an animation?" for a plain product.
+    page.addLocatorHandler(
+      page.locator('#upload-kind-details:not([open]) > summary:visible').first(),
+      async (summary) => { await summary.click(); },
+      { noWaitAfter: true },
+    ).catch(() => {});
     // #3652: the General tab keeps its tax and account fields in a closed disclosure.
     page.addLocatorHandler(
       page.locator('.settings-account-fold:not([open]) > summary:visible').first(),

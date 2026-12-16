@@ -562,6 +562,11 @@
           <button id="upload-retry-video-btn" type="button" class="auth-link-btn" hidden>
             Not quite right? Make a model from a different video
           </button>
+          <div id="upload-conversion-notice" hidden></div>
+          <!-- #5415: a plain product is not asked whether it is an avatar or an animation until the seller asks; a model that carries motion
+               clips opens this by itself (src/catalog/upload.js). -->
+          <details id="upload-kind-details">
+            <summary id="upload-kind-summary">An avatar or an animation?</summary>
           <div id="upload-animations-detected" hidden></div>
           <label id="upload-avatar-category-label">
             <input id="upload-avatar-category-checkbox" type="checkbox" />
@@ -574,11 +579,11 @@
             <div id="upload-clip-roles-title">Which motion is this clip?</div>
             <div id="upload-clip-roles-list"></div>
           </div>
-          <div id="upload-conversion-notice" hidden></div>
           <label id="upload-animation-category-label">
             <input id="upload-animation-category-checkbox" type="checkbox" />
             List as a standalone animation (buyers can apply it to whichever avatar they have equipped)
           </label>
+          </details>
           <label class="upload-dimension-field" data-axis="x">
             <span>Width (X)</span>
             <input class="upload-dimension-input" data-axis="x" type="number" step="0.01" min="0.01" /><span class="upload-dimension-unit">m</span>
