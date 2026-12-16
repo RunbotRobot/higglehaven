@@ -1517,7 +1517,27 @@ dashboard answers it itself with "Not shown to a look-only account."). `{ "dispu
 "evidenceError", "openedAt", "shipped", "hasTracking", "isDigitalGood" }], "totalCount", "limit": 200 }`. Open
 disputes come first and the soonest due date first, then the rest newest first. Built for today's size: the newest 200,
 with `totalCount` saying when there are more; past that it needs paging. `evidenceError` is shown here and never to the
-seller. A plain GET, no writes.
+seller. A plain GET, no writes. Each row also carries `paidByBank` (#5141): a bank payment returned by the buyer's bank is
+recorded as a dispute too, but it is lost at once, so it does not sort with the open ones, the page shows it as "returned by
+the bank" with no evidence needed, and the evidence cron never sends anything for it.
+
+### `GET /api/auth/admin-bank-returns` (#5141)
+
+The owner's view of bank payments returned by the buyer's bank (`bank_returns`), shown under the disputes in the admin
+dashboard's Disputes panel. **Full admin only** (it is orders and money; `403` for a look-only admin, pinned in
+`worker/admin-viewer.test.js`). `{ "returns": [{ "purchaseId", "productName", "sellerName", "inCart", "returnedCents",
+"sellerShareCents", "recoveredCents", "notRecoveredCents", "recoveryState", "disputeFeeCents", "reason", "returnedAt",
+"settledAt", "fundsCameBack" }], "totals": { "count", "returnedCents", "sellerShareCents", "recoveredCents",
+"notRecoveredCents", "disputeFeeCents" }, "unrecorded": [{ "purchaseId", "productName", "sellerName", "amountCents",
+"disputeId", "disputeOpenedAt" }], "limit": 200 }`. Returns with something not taken back from the seller come first, then
+newest first; `totals` are over every row, not only those shown. `notRecoveredCents` is higglehaven's loss on that order
+(the seller's share less what was taken back), and `disputeFeeCents` is Stripe's fee, counted once per payment. No buyer is
+named. `unrecorded` is a bank-paid order whose payment has a dispute on record but which is neither cancelled nor in
+`bank_returns`: its webhook has not got through yet (Stripe replays a saved failure for about a day), so the order still
+stands and the seller still has the money. `fundsCameBack` is true when Stripe later said the disputed money was returned
+(`charge.dispute.funds_reinstated`); Stripe treats a returned bank debit as final, so it should never be, and when it is
+**nothing is restored by a rule** (the seller's share was already taken back, so the order must not count as a sale again):
+the row says so for a person to put right. Built for today's size: the newest 200. A plain GET, no writes.
 
 ### `GET /api/auth/admin-sales-tax-report?quarter=2026Q4[&format=csv]` (#5117, part of #1402)
 
@@ -10831,10 +10851,11 @@ back, an avatar or animation is withdrawn). For an order with `payment_method = 
 `bank_returns` has one row per returned order: `returned_cents`, `seller_share_cents`, `recovered_cents`, `recovery_state`
 (`recovered`, `partly`, `not_recovered`, `nothing_to_recover`), `dispute_fee_cents` (Stripe's fee, on the first row of a payment
 only), `dispute_reason`, the buyer's `user_id` and `settled_at` (unused until settling is built). The buyer's data export carries
-theirs as `commerce.bankReturns`. A card chargeback is untouched by any of this.
+theirs as `commerce.bankReturns`. A card chargeback is untouched by any of this. The owner reads them, with what was not
+recovered and any return not yet handled, in the admin dashboard's Disputes panel (`GET /api/auth/admin-bank-returns`). No dispute
+evidence is ever sent for an order paid by bank, and a `charge.dispute.funds_reinstated` for one restores nothing (see that route).
 
-Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: the owner's view of returns
-and what was not recovered, bank payment off for a shopper with an unsettled return and settling it by card, stock held while a
+Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: bank payment off for a shopper with an unsettled return and settling it by card, stock held while a
 payment is on its way, early delivery of a digital product inside a cap), and the wording that says 2% (the About page, Help, the
 handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
 still not driven by any test.

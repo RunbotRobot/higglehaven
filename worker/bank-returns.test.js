@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { handleBankReturn } from './lib/bank-returns.js';
+import { submitDueDisputeEvidence } from './lib/dispute-evidence.js';
 import { bankReturnBuyerNotice, bankReturnSellerNotice } from '../shared/payment-copy.js';
 
 let seller;
@@ -92,10 +93,10 @@ async function arrivedOrder(tag, stripe, paymentMethod = 'bank') {
 
 let eventCount = 0;
 // The event Stripe sends for a returned bank payment, as its test mode sent it (#5393).
-async function postReturn(paymentIntentId, amountCents, created = Math.floor(Date.now() / 1000)) {
+async function postReturn(paymentIntentId, amountCents, created = Math.floor(Date.now() / 1000), type = 'charge.dispute.funds_withdrawn') {
   eventCount += 1;
   const dispute = { id: `dp_bkr_${paymentIntentId}`, object: 'dispute', payment_intent: paymentIntentId, charge: 'py_bkr', amount: amountCents, status: 'lost', reason: 'debit_not_authorized', balance_transactions: [{ amount: -amountCents, fee: 1500, reporting_category: 'dispute' }] };
-  const rawBody = JSON.stringify({ id: `evt_bkr_${eventCount}`, type: 'charge.dispute.funds_withdrawn', created, data: { object: dispute } });
+  const rawBody = JSON.stringify({ id: `evt_bkr_${eventCount}`, type, created, data: { object: dispute } });
   const ts = Math.floor(Date.now() / 1000);
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`)));
@@ -279,6 +280,109 @@ describe('a bank payment returned after it arrived (#5141)', () => {
       expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
       expect(await noticesFor(buyer.builderId, 'Your bank returned%')).toHaveLength(0);
       expect((await noticesFor(await sellerBuilderId(), '%Thing card%')).join(' ')).toMatch(/dispute was opened/);
+    } finally { stripe.restore(); }
+  });
+});
+
+// The owner's view (admin dashboard, Disputes panel). Other tests in this file leave rows behind, so totals are read as a
+// difference.
+describe('the owner\'s view of returned bank payments (#5141)', () => {
+  const view = async () => {
+    const listed = await api('/auth/admin-bank-returns', host.session());
+    expect(listed.response.status).toBe(200);
+    return listed.body;
+  };
+
+  it('lists each return with what was and was not taken back, the losses first, and totals over all of them; full admin only', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const before = (await view()).totals;
+      const taken = await arrivedOrder('view-taken', stripe);
+      expect((await postReturn(taken.paymentIntent.id, 941)).status).toBe(200);
+      stripe.behaviour.reversal = 'refuse';
+      const kept = await arrivedOrder('view-kept', stripe);
+      expect((await postReturn(kept.paymentIntent.id, 941)).status).toBe(200);
+
+      const { returns, totals, unrecorded, limit } = await view();
+      expect(limit).toBe(200);
+      expect(unrecorded).toEqual([]);
+      expect(totals).toEqual({
+        count: before.count + 2, returnedCents: before.returnedCents + 1882, sellerShareCents: before.sellerShareCents + 1826,
+        recoveredCents: before.recoveredCents + 913, notRecoveredCents: before.notRecoveredCents + 913, disputeFeeCents: before.disputeFeeCents + 3000,
+      });
+      const lost = returns.find((r) => r.purchaseId === kept.purchase.purchase_id);
+      const whole = returns.find((r) => r.purchaseId === taken.purchase.purchase_id);
+      expect(lost).toMatchObject({
+        productName: 'Thing view-kept', inCart: false, returnedCents: 941, sellerShareCents: 913, recoveredCents: 0, notRecoveredCents: 913,
+        recoveryState: 'not_recovered', disputeFeeCents: 1500, reason: 'debit_not_authorized', settledAt: null, fundsCameBack: false,
+      });
+      expect(whole).toMatchObject({ productName: 'Thing view-taken', recoveredCents: 913, notRecoveredCents: 0, recoveryState: 'recovered' });
+      expect(lost.sellerName).toBeTruthy();
+      // What higglehaven lost comes before what it got back.
+      expect(returns.indexOf(lost)).toBeLessThan(returns.indexOf(whole));
+      // No buyer is named.
+      expect(JSON.stringify(returns)).not.toContain(kept.buyer.builderId);
+
+      // In the disputes list a bank return is marked as one, so the page does not count it as open or wait for evidence.
+      const disputes = (await api('/auth/admin-purchase-disputes', host.session())).body.disputes;
+      expect(disputes.find((d) => d.purchaseId === kept.purchase.purchase_id)).toMatchObject({ paidByBank: true });
+
+      expect((await api('/auth/admin-bank-returns')).response.status).toBe(401);
+      expect((await api('/auth/admin-bank-returns', kept.buyer.session())).response.status).toBe(403);
+    } finally { stripe.restore(); }
+  });
+
+  it('shows a return whose notice has not got through yet (the order stands, the seller has the money) until it has', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { paymentIntent, purchase } = await arrivedOrder('view-waiting', stripe);
+      stripe.behaviour.reversal = 'down';
+      expect((await postReturn(paymentIntent.id, 941, 1_800_000_500)).status).toBeGreaterThanOrEqual(500);
+      const waiting = (await view()).unrecorded;
+      expect(waiting).toEqual([expect.objectContaining({ purchaseId: purchase.purchase_id, productName: 'Thing view-waiting', amountCents: 941, disputeId: `dp_bkr_${paymentIntent.id}` })]);
+      expect((await view()).returns.some((r) => r.purchaseId === purchase.purchase_id)).toBe(false);
+
+      stripe.behaviour.reversal = 'made';
+      expect((await postReturn(paymentIntent.id, 941, 1_800_000_500)).status).toBe(200);
+      const after = await view();
+      expect(after.unrecorded).toEqual([]);
+      expect(after.returns.some((r) => r.purchaseId === purchase.purchase_id)).toBe(true);
+    } finally { stripe.restore(); }
+  });
+
+  it('restores nothing if Stripe ever says a returned bank payment\'s money came back, and says so on the row', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { paymentIntent, purchase } = await arrivedOrder('view-back', stripe);
+      expect((await postReturn(paymentIntent.id, 941, 1_800_001_000)).status).toBe(200);
+      const hostBefore = await env.DB.prepare('SELECT higgles_balance_cents FROM builders WHERE builder_id = ?').bind(host.builderId).first();
+      const posts = stripe.made(/./).length;
+
+      expect((await postReturn(paymentIntent.id, 941, 1_800_001_100, 'charge.dispute.funds_reinstated')).status).toBe(200);
+
+      // The order stays cancelled (the seller's share was taken back, so it must not count as a sale again), the builder's
+      // higgles are not credited back, and nothing is sent to Stripe.
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect(await env.DB.prepare('SELECT higgles_balance_cents FROM builders WHERE builder_id = ?').bind(host.builderId).first()).toEqual(hostBefore);
+      expect(stripe.made(/./)).toHaveLength(posts);
+      expect(await returnRow(purchase.purchase_id)).toMatchObject({ recovered_cents: 913, recovery_state: 'recovered' });
+      expect((await view()).returns.find((r) => r.purchaseId === purchase.purchase_id)).toMatchObject({ fundsCameBack: true });
+    } finally { stripe.restore(); }
+  });
+
+  it('sends no dispute evidence for a returned bank payment (it is lost at once; Stripe takes none)', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { paymentIntent } = await arrivedOrder('view-evidence', stripe);
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+      const disputeId = `dp_bkr_${paymentIntent.id}`;
+      // As if Stripe had given the lost dispute a due date still ahead.
+      await env.DB.prepare('UPDATE purchase_disputes SET evidence_due_by = ? WHERE dispute_id = ?').bind(new Date(Date.now() + 86_400_000).toISOString(), disputeId).run();
+      const asked = [];
+      await submitDueDisputeEvidence(env, env.DB, { stripeRequest: async (_env, method, path) => { asked.push(`${method} ${path}`); return {}; } });
+      expect(asked.filter((line) => line.includes(disputeId))).toEqual([]);
+      expect(await env.DB.prepare('SELECT evidence_submitted_at, evidence_error FROM purchase_disputes WHERE dispute_id = ?').bind(disputeId).first())
+        .toEqual({ evidence_submitted_at: null, evidence_error: null });
     } finally { stripe.restore(); }
   });
 });

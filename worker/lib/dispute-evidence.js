@@ -51,6 +51,8 @@ const BATCH = 10;
 // repeat is harmless.
 const LEASE_MS = 5 * 60 * 1000;
 
+// #5141: a bank payment returned by the buyer's bank is recorded as a dispute too, but it is lost at once and Stripe takes
+// no evidence for it, so an order paid by bank is never sent here (it would be refused on every run until the due date).
 // One cron pass. For each open dispute with no evidence sent and a due date still ahead: claim it (so two runs never
 // send twice), send the evidence with submit true, and record the outcome. A failed send releases the claim and is
 // recorded in evidence_error for the next run; a dispute past its due date is marked so and left alone.
@@ -59,6 +61,7 @@ export async function submitDueDisputeEvidence(env, db, { stripeRequest, nowMs =
     `SELECT d.dispute_id, d.evidence_due_by, d.evidence_error AS dispute_evidence_error, p.*
        FROM purchase_disputes d JOIN purchases p ON p.purchase_id = d.purchase_id
       WHERE d.outcome = 'open' AND d.evidence_submitted_at IS NULL AND d.evidence_due_by IS NOT NULL
+        AND COALESCE(p.payment_method, 'card') != 'bank'
         AND (d.evidence_error IS NULL OR (d.evidence_error NOT LIKE 'due date passed%'
              AND (d.evidence_error NOT LIKE 'sending %' OR substr(d.evidence_error, 9) < ?)))
       LIMIT ?`,

@@ -319,6 +319,15 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null) {
   // own comment for what it does and, just as importantly, what it
   // deliberately does not attempt.
   if (event.type === 'charge.dispute.funds_reinstated') {
+    // #5141: Stripe treats a returned bank debit as lost for good, so this should never arrive for an order paid by bank. If it
+    // ever does, restoring the order by a rule would be wrong: the seller's share was taken back from them when the payment
+    // was returned (worker/lib/bank-returns.js), so the order would count as a sale they were never paid for. Nothing is
+    // restored; the dispute's own record (just above) now reads 'won', which is what the owner's view of bank returns shows
+    // as "Stripe says the money came back", for a person to put right.
+    if (purchase.payment_method === 'bank') {
+      console.error('bank return: Stripe reinstated the funds of a returned bank payment; nothing was restored, a person must look', purchase.purchase_id);
+      return;
+    }
     await handleDisputeFundsReinstatedWebhookEvent(db, purchase);
     return;
   }
