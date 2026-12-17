@@ -200,6 +200,33 @@ describe('a bank payment that arrives for a seller stopped while it was on its w
     } finally { stripe.restore(); }
   });
 
+  // The refund has been sent but the reversal after it fails part way (forced here by a trigger on the table it deletes
+  // from). Nothing retries that, so it must be somewhere the owner reads.
+  it('writes a row in the admin log when the money went back but the reversal after it did not finish', async () => {
+    const stripe = mockStripe();
+    await env.DB.prepare("CREATE TRIGGER bss_force_failure BEFORE DELETE ON owned_avatar_purchases BEGIN SELECT RAISE(ABORT, 'forced failure'); END").run();
+    try {
+      const w = await world('unfinished');
+      const intent = await startPayment(w, stripe, 'bank');
+      await onItsWay(intent);
+      await suspend(w);
+      await arrived(intent); // still answers 200: the order is recorded and the money has gone back
+      const row = await order(intent.id);
+      expect(row.refunded_at).toBeTruthy(); // marked, so it can never be refunded twice
+      expect(stripe.refunds()).toHaveLength(1);
+      const logged = await env.DB.prepare("SELECT admin_user_id, target_type, target_id, detail_json FROM admin_action_log WHERE action_type = 'bank_seller_stopped_reversal_unfinished'").all();
+      expect(logged.results).toHaveLength(1);
+      expect(logged.results[0]).toMatchObject({ admin_user_id: null, target_type: 'purchase', target_id: row.purchase_id });
+      expect(JSON.parse(logged.results[0].detail_json)).toMatchObject({ refundedCents: 941, sellerId: w.seller.sellerId });
+      await arrived(intent); // a redelivery sends no second refund and writes no second row
+      expect(stripe.refunds()).toHaveLength(1);
+      expect((await env.DB.prepare("SELECT count(*) AS n FROM admin_action_log WHERE action_type = 'bank_seller_stopped_reversal_unfinished'").first()).n).toBe(1);
+    } finally {
+      await env.DB.prepare('DROP TRIGGER IF EXISTS bss_force_failure').run();
+      stripe.restore();
+    }
+  });
+
   it('leaves a card payment as it was: the order stands even if its seller was stopped in the seconds it took', async () => {
     const stripe = mockStripe();
     try {
