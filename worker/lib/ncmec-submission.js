@@ -196,9 +196,14 @@ export async function handleNcmecSubmit(request, env, reportId) {
       await record();
     } catch (secondError) {
       console.error('ncmec submission not recorded', JSON.stringify({ reportId: id, ncmecReportId, finished }), secondError?.name);
+      // #5426: the words follow what is known. Finished: NCMEC has it. Possibly finished (no answer to finish, retract failed): do not
+      // send again until checked, and the slot stays. Neither: not sent, and the retry the words invite is not blocked by the slot.
+      if (!finished && !maybeSent) await db.prepare('DELETE FROM rate_limit_events WHERE bucket_key = ?').bind(rateBucket).run().catch(() => {});
       throw new HttpError(finished
         ? `NCMEC has the report (NCMEC report id ${ncmecReportId}) but it could not be recorded here. Do not send it again; tell the owner.`
-        : 'The report has NOT been sent to NCMEC, and the attempt could not be recorded. You can send it again.', 500);
+        : maybeSent
+          ? 'The report may HAVE been sent to NCMEC, and the attempt could not be recorded here. Do not send it again until you have checked with NCMEC; tell the owner.'
+          : 'The report has NOT been sent to NCMEC, and the attempt could not be recorded. You can send it again.', 500);
     }
   }
   if (!finished && !maybeSent) {

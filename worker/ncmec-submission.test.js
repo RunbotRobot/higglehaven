@@ -190,6 +190,42 @@ describe('sending a recorded report to NCMEC (#5425)', () => {
     try { expect((await submit(admin, reportId)).response.status).toBe(201); } finally { good.restore(); }
   });
 
+  describe('when the attempt itself cannot be recorded (#5426)', () => {
+    // A row that will not insert: the attempt table refuses it, the way a full or failing database would.
+    const breakInserts = () => env.DB.exec("CREATE TRIGGER test_break_ncmec_insert BEFORE INSERT ON ncmec_submissions BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    const fixInserts = () => env.DB.exec('DROP TRIGGER IF EXISTS test_break_ncmec_insert');
+
+    it('a report that may have been sent says so even then, and keeps the slot', async () => {
+      const { admin, reportId } = await reportedWithFile('norecmaybe');
+      setUp();
+      const net = fakeNcmec({ drop: '/finish', retractFails: true });
+      await breakInserts();
+      try {
+        const refused = await submit(admin, reportId);
+        expect(refused.response.status).toBe(500);
+        expect(refused.body.error).toMatch(/may HAVE been sent/);
+        expect(refused.body.error).toMatch(/Do not send it again until you have checked/);
+        expect(refused.body.error).not.toMatch(/NOT been sent|You can send it again/);
+        expect((await submit(admin, reportId)).response.status).toBe(429); // the slot is kept
+      } finally { net.restore(); await fixInserts(); }
+    });
+
+    it('a report that was not sent says it can be sent again, and the slot does not block that', async () => {
+      const { admin, reportId } = await reportedWithFile('norecnot');
+      setUp();
+      const net = fakeNcmec({ fail: '/fileinfo' });
+      await breakInserts();
+      try {
+        const refused = await submit(admin, reportId);
+        expect(refused.response.status).toBe(500);
+        expect(refused.body.error).toMatch(/NOT been sent/);
+        expect(refused.body.error).toMatch(/You can send it again/);
+      } finally { net.restore(); await fixInserts(); }
+      const good = fakeNcmec();
+      try { expect((await submit(admin, reportId)).response.status).toBe(201); } finally { good.restore(); }
+    });
+  });
+
   it('refuses before opening any report when a preserved file is too big or gone (#5426)', async () => {
     const { admin, reportId, key } = await reportedWithFile('toobig');
     setUp();
