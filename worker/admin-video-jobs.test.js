@@ -177,4 +177,34 @@ describe('admin Model attempts (#5397)', () => {
     expect(c.finished).toBeGreaterThanOrEqual(2);
     expect(JSON.stringify(list.body)).not.toMatch(/@example\.com/);
   });
+  it('leaves the picture out for a product that is flagged, hidden by a flag, removed or in a recorded report (#5428)', async () => {
+    const seller = await signupSeller('attempts-withheld');
+    const builderId = seller.builder?.builderId ?? (await api('/builders/me', seller.session())).body.builder.builderId;
+    const hour = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    const cases = [
+      ['wh-plain', 40, null],
+      ['wh-flagged', 30, "INSERT INTO product_flags (flag_id, template_id, flagger_builder_id, status) VALUES ('wh-f1', 'wh-flagged', 'someone', 'pending')"],
+      ['wh-rejected', 20, "INSERT INTO product_flags (flag_id, template_id, flagger_builder_id, status) VALUES ('wh-f2', 'wh-rejected', 'someone', 'rejected')"],
+      ['wh-hidden', 10, "UPDATE catalog_templates SET flagged_hidden_at = '2026-01-01T00:00:00Z' WHERE template_id = 'wh-hidden'"],
+      ['wh-removed', 5, "UPDATE catalog_templates SET delisted_at = '2026-01-01T00:00:00Z' WHERE template_id = 'wh-removed'"],
+      ['wh-reported', 2, "INSERT INTO ncmec_reports (report_id, decision_type, decision_id, reported_user_id, content_refs_json, reported_by_admin_id) VALUES ('wh-r', 'content_removal', 'wh-d', 'u', '[{\"sourceTable\":\"catalog_templates\",\"sourceId\":\"wh-reported\"}]', 'a')"],
+    ];
+    for (const [id, h, extra] of cases) {
+      await env.DB.prepare(`INSERT INTO video_generation_jobs (job_id, builder_id, status, created_at, processed_at) VALUES (?, ?, 'complete', ?, ?)`)
+        .bind(`job-${id}`, builderId, hour(h + 1), hour(h + 0.9)).run();
+      await env.DB.prepare(`
+        INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id, image_url, created_at)
+        VALUES (?, ?, '#aaaaaa', 1, 1, 1, 0, ?, '/uploads/thumbnails/x.png', ?)
+      `).bind(id, id, seller.sellerId, hour(h + 0.5)).run();
+      if (extra) await env.DB.prepare(extra).run();
+    }
+    const list = await api('/admin-video-jobs/attempts', adminSession());
+    const byId = Object.fromEntries(list.body.attempts.map((a) => [a.jobId, a]));
+    expect(byId['job-wh-plain'].product.imageUrl).toBe('/uploads/thumbnails/x.png');
+    expect(byId['job-wh-rejected'].product.imageUrl).toBe('/uploads/thumbnails/x.png'); // a flag that was turned down is not under review
+    for (const id of ['wh-flagged', 'wh-hidden', 'wh-removed', 'wh-reported']) {
+      expect(byId[`job-${id}`].product.imageUrl).toBeNull();
+      expect(byId[`job-${id}`].product.name).toBe(id); // the name stays; only the picture is withheld
+    }
+  });
 });

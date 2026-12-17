@@ -95,17 +95,33 @@ export async function handleAdminVideoJobs(request, env, db, route) {
     const products = new Map();
     if (productIds.length > 0) {
       const { results: rows } = await db.prepare(`
-        SELECT template_id, name, price_cents, image_url, created_at, delisted_at FROM catalog_templates
+        SELECT template_id, name, price_cents, image_url, created_at, delisted_at, flagged_hidden_at FROM catalog_templates
         WHERE template_id IN (${productIds.map(() => '?').join(', ')})
       `).bind(...productIds).all();
       for (const row of rows) products.set(row.template_id, row);
+    }
+    // #5428: this table is the one admin surface that draws a seller's picture inline, so the picture is left out (the server never
+    // sends its address) for a product with an open or approved flag, one hidden by a flag, a removed one, or one named in a recorded
+    // NCMEC report: a person reading attempts must never be shown material that is under review (#3042).
+    const withheld = new Set();
+    if (productIds.length > 0) {
+      const marks = productIds.map(() => '?').join(', ');
+      const { results: flagged } = await db.prepare(
+        `SELECT DISTINCT template_id FROM product_flags WHERE template_id IN (${marks}) AND status IN ('pending', 'approved')`,
+      ).bind(...productIds).all();
+      for (const row of flagged) withheld.add(row.template_id);
+      // Every recorded report is read: that table holds a handful of rows today; look the ids up per product instead once it holds thousands.
+      const { results: reports } = await db.prepare('SELECT content_refs_json FROM ncmec_reports').all();
+      const reported = reports.map((row) => row.content_refs_json).join('\n');
+      for (const id of productIds) if (reported.includes(id)) withheld.add(id);
     }
     const steps = await stepsForJobs(db, results.map((row) => row.job_id)); // #5398: what only the browser knew
     const now = Date.now();
     const attempts = results.map((row) => {
       const found = row.product_id ? products.get(row.product_id) : null;
       const product = found ? {
-        templateId: found.template_id, name: found.name, priceCents: found.price_cents, imageUrl: found.image_url ?? null,
+        templateId: found.template_id, name: found.name, priceCents: found.price_cents,
+        imageUrl: found.delisted_at || found.flagged_hidden_at || withheld.has(found.template_id) ? null : (found.image_url ?? null),
         createdAt: found.created_at, removed: Boolean(found.delisted_at),
       } : null;
       const startedMs = Date.parse(row.created_at);
