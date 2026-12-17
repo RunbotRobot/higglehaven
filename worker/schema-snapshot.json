@@ -613,6 +613,7 @@
       "ncmec_report_id": "TEXT|0||0",
       "report_id": "TEXT|1||0",
       "request_id": "TEXT|0||0",
+      "retract_result": "TEXT|0||0",
       "state": "TEXT|1||0",
       "submission_id": "TEXT|0||1",
       "submitted_by_admin_id": "TEXT|1||0"
