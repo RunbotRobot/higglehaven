@@ -10905,8 +10905,23 @@ its place, or the copy is removed with a marker) still happens when the order is
 yet fail, and its own order needs the placed copy. A payment that has only been started (the sheet is open, or the bank account
 is waiting on its two deposits) holds nothing: no debit has been asked for.
 
-Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: the check at clearing that
-one product's seller can still be paid, early delivery of a digital product inside a cap), and the wording that says 2% (the About page, Help, the
+**A seller stopped while one product's bank payment was on its way (#5141, `worker/lib/bank-seller-stopped.js`).** A card payment
+is over in seconds and its seller is checked when it starts, so finalize does not look again. A bank payment is on its way for up
+to four business days, and when it arrives Stripe has already sent the seller the money (a destination charge transfers by itself).
+So right after the order is first written (it is the record that the payment arrived), if the seller is suspended, closed or gone,
+the whole charge is refunded to the buyer with `reverse_transfer` and `refund_application_fee` (a full refund is the one case
+where Stripe's proportional reversal moves exactly the right amounts, sales tax included): the seller is out exactly what they
+were sent and the platform keeps nothing. The order is marked refunded and the usual reversal runs (the builder's share taken
+back, a digital product taken out of what the buyer owns). The buyer reads "Your payment for "…" was refunded: $X is on its way
+back to your original payment method. It was refunded because the seller could not complete the sale." and is not told the
+payment "arrived and your order is placed"; the stopped seller is not told an order is waiting to ship. This is the rule a cart
+line already has (#4616). It runs once, when the order is first written, never on a later delivery of the same event, so a sale
+that completed is never refunded because its seller was stopped afterwards. If Stripe will not make the refund, the mark is taken
+back, the order stands as it would have without this rule, and the failure is logged for a person. One product paid by card is
+unchanged.
+
+Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: early delivery of a digital
+product inside a cap, an expiry for a stock hold whose payment never ends), and the wording that says 2% (the About page, Help, the
 handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
 still not driven by any test.
 

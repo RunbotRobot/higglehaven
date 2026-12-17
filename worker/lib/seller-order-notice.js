@@ -15,8 +15,9 @@ import { isUserSuspended } from './account-moderation.js';
 // affects the purchase.
 // #4993: a basket line whose seller was suspended or closed between the payment and finalize is refunded whole, not paid
 // (transferSellerShares), so a "ready to ship" notice for it would be wrong and would show a stopped seller a live order
-// ("Nothing that isn't actively for sale is visible"). `skipIfSellerStopped` is set for a basket line only: the single-product
-// finalize deliberately still pays that seller, so its notice stays.
+// ("Nothing that isn't actively for sale is visible"). `skipIfSellerStopped` is set for a basket line, and (#5141) for one
+// product paid by bank, which is refunded the same way when it arrives (worker/lib/bank-seller-stopped.js). One product paid
+// by card still pays that seller (the window is seconds), so its notice stays.
 export async function notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId, skipIfSellerStopped = false }) {
   try {
     if (!sellerId || !purchaseId) return;

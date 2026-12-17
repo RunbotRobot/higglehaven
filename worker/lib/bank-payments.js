@@ -67,7 +67,7 @@ async function describePayment(db, paymentIntent) {
 // Records where a bank payment stands and, when this call is the one that ended it, tells the buyer. Returns null for a
 // payment that is not one of ours by bank (or whose buyer cannot be found), else { changed, previousStatus }. Safe to call
 // again with the same event: the second call changes nothing and tells nobody.
-export async function recordBankPaymentStatus(db, paymentIntent, status, eventAtS = 0) {
+export async function recordBankPaymentStatus(db, paymentIntent, status, eventAtS = 0, { quiet = false } = {}) {
   if (!isBankPaymentIntent(paymentIntent) || !BANK_PAYMENT_STATUSES.includes(status)) return null;
   const at = Number.isInteger(eventAtS) && eventAtS > 0 ? eventAtS : 0;
   const previous = await db.prepare('SELECT status, user_id, buyer_builder_id, basket_order_id, product_name, product_count, amount_cents FROM bank_payments WHERE payment_intent_id = ?')
@@ -123,7 +123,9 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
   // No silent loss: whichever call ends a bank payment tells the buyer how it ended, whatever the row said before (it may
   // never have been seen on its way: that delivery can be the one that was lost). The price is that a payment that fails
   // while the buyer is still on the sheet says so twice, there and here. `changed` keeps it to once per ending.
-  if (changed && told.buyer_builder_id && status !== 'processing') {
+  // `quiet` (#5141): the caller has already told the buyer how an arrived payment ended (it was refunded at once because its
+  // seller was stopped), so "arrived and your order is placed" is not said. A failure is always said.
+  if (changed && told.buyer_builder_id && status !== 'processing' && !(quiet && status === 'succeeded')) {
     const more = (told.product_count ?? 1) - 1;
     const message = status === 'failed'
       ? bankPaymentFailedNotice(told.product_name, told.amount_cents, { moreCount: more, inCart: !!told.basket_order_id })
