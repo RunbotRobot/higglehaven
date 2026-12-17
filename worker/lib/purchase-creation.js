@@ -57,6 +57,7 @@ import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
+import { refundBankOrderIfSellerStopped } from './bank-seller-stopped.js'; // #5141
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -963,7 +964,11 @@ export async function finalizeSucceededPaymentIntent(env, paymentIntent, { answe
   // the call that moves the row tells them). My purchases leaves out a waiting row whose order exists, so a failure here
   // cannot show a paid order as still waiting; it is logged and the order stands.
   if (isBankPaymentIntent(paymentIntent)) {
-    await recordBankPaymentStatus(db, paymentIntent, 'succeeded')
+    // #5141: one product whose order was refunded the moment it was written (its seller was stopped while the payment was on
+    // its way) has had its buyer told exactly that; "arrived and your order is placed" would then be untrue.
+    const refundedOnArrival = !paymentIntent.metadata?.basketOrderId
+      && !!(await db.prepare('SELECT 1 AS found FROM purchases WHERE payment_intent_id = ? AND refunded_at IS NOT NULL').bind(paymentIntentId).first().catch(() => null));
+    await recordBankPaymentStatus(db, paymentIntent, 'succeeded', 0, { quiet: refundedOnArrival })
       .catch((err) => console.error('bank payment not recorded as arrived', paymentIntentId, err));
   }
   return response;
@@ -981,6 +986,13 @@ async function finalizeOneProductPaymentIntent(env, paymentIntent) {
   try {
     const written = await writeFinalizedPurchase(env, paymentIntent);
     await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntentId, e)); // #5187
+    // #5141: a bank payment was on its way for days; if its seller was stopped in that time the sale is not completed and the
+    // buyer is refunded whole (worker/lib/bank-seller-stopped.js). Only here, right after the order is first written, never
+    // on a later delivery. A refund Stripe will not make leaves the order standing, as it stood before this existed.
+    if (isBankPaymentIntent(paymentIntent)) {
+      await refundBankOrderIfSellerStopped(env, paymentIntentId)
+        .catch((e) => console.error('bank payment arrived for a stopped seller and could not be refunded; a person must look', paymentIntentId, e));
+    }
     return written;
   } catch (error) {
     // Lost the race to a concurrent finalize/webhook: its row is the answer.
@@ -1358,7 +1370,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
       `A sale went through just as its listing was being changed (${formatCents(totalCents + wholeCentsOrZero(amounts?.cardChargeCents))} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
-  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket || amounts?.paymentMethod === 'bank' }); // #5141: one product paid by bank is refunded for a stopped seller too
 
   let row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
   // #5187: the code the payment carried goes on the row before the receipt names it (finalize stamps again, harmlessly).
@@ -1659,7 +1671,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
       `"${template.name}" sold (${quantity}x, ${formatCents(totalCents + wholeCentsOrZero(amounts?.cardChargeCents))} total) — you earned ${formatCentsExact(exactUnits, SHARE_UNITS_PER_CENT)} in higgles.${escrowNote}`, null, 'orders'); // #4498
   }
   // #4980: the seller's own notice that a physical order is waiting to ship (not for a digital good).
-  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket });
+  if (!isDigitalGood) await notifySellerOfNewOrder(db, { purchaseId, sellerId: template.seller_id, quantity, hostBuilderId: builderId, skipIfSellerStopped: !!basket || amounts?.paymentMethod === 'bank' }); // #5141: one product paid by bank is refunded for a stopped seller too
   // #2019: soft self-dealing signal, never blocks or affects this purchase
   // itself -- a side effect after the real write already committed, same
   // "fired after the batch, not inside it" placement as the notification
