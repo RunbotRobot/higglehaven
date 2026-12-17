@@ -21,6 +21,7 @@ import { readJson, stringValue, queryLimit } from './validation.js';
 import { requireAdmin } from './auth.js';
 import { checkRateLimit } from './rate-limit.js';
 import { buildNcmecEvidence, discardEvidenceObjects, handleNcmecEvidenceGet } from './ncmec-evidence.js';
+import { handleNcmecSubmissionGet, handleNcmecSubmit, submissionSummaries } from './ncmec-submission.js';
 
 // Same bucket shape and ceiling as the sibling admin mutations in
 // account-moderation.js (ADMIN_GRANT_RATE_LIMIT_MAX), keyed by the acting
@@ -172,7 +173,9 @@ async function handleList(request, db, url) {
     : await db.prepare(
       'SELECT * FROM ncmec_reports WHERE reported_user_id = ? ORDER BY created_at DESC, report_id DESC LIMIT ?',
     ).bind(stringValue(reportedUserId, 'reportedUserId'), limit).all();
-  return json({ reports: results.map(reportFromRow) });
+  // #5425: whether each report has been sent to NCMEC, and the last failure if it was not (no content, no file names).
+  const summaries = await submissionSummaries(db, results.map((r) => r.report_id));
+  return json({ reports: results.map((row) => ({ ...reportFromRow(row), submission: summaries.get(row.report_id) })) });
 }
 
 // Insert and read only: there is deliberately no PATCH/PUT/DELETE route,
@@ -186,5 +189,8 @@ export async function handleNcmecReports(request, env, route, url) {
   if (route.length === 3 && route[2] === 'evidence' && request.method === 'GET') {
     return handleNcmecEvidenceGet(request, env, route[1]);
   }
+  // #5425: the confirmation's counts, and the one confirmed send to NCMEC.
+  if (route.length === 3 && route[2] === 'submission' && request.method === 'GET') return handleNcmecSubmissionGet(request, env, route[1]);
+  if (route.length === 3 && route[2] === 'submit' && request.method === 'POST') return handleNcmecSubmit(request, env, route[1]);
   return json({ error: 'Not found' }, 404);
 }

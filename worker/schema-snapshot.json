@@ -605,6 +605,18 @@
       "reported_by_admin_id": "TEXT|1||0",
       "reported_user_id": "TEXT|1||0"
     },
+    "ncmec_submissions": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "error": "TEXT|0||0",
+      "failed_step": "TEXT|0||0",
+      "files_json": "TEXT|1|'[]'|0",
+      "ncmec_report_id": "TEXT|0||0",
+      "report_id": "TEXT|1||0",
+      "request_id": "TEXT|0||0",
+      "state": "TEXT|1||0",
+      "submission_id": "TEXT|0||1",
+      "submitted_by_admin_id": "TEXT|1||0"
+    },
     "nearby_chat_messages": {
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "landlet_id": "TEXT|1||0",
@@ -1585,6 +1597,14 @@
       "tbl": "ncmec_reports",
       "sql": "CREATE INDEX idx_ncmec_reports_reported_user ON ncmec_reports (reported_user_id, created_at DESC)"
     },
+    "index:idx_ncmec_submissions_one_finished": {
+      "tbl": "ncmec_submissions",
+      "sql": "CREATE UNIQUE INDEX idx_ncmec_submissions_one_finished ON ncmec_submissions (report_id) WHERE state = 'finished'"
+    },
+    "index:idx_ncmec_submissions_report": {
+      "tbl": "ncmec_submissions",
+      "sql": "CREATE INDEX idx_ncmec_submissions_report ON ncmec_submissions (report_id, created_at DESC)"
+    },
     "index:idx_nearby_chat_messages_landlet": {
       "tbl": "nearby_chat_messages",
       "sql": "CREATE INDEX idx_nearby_chat_messages_landlet ON nearby_chat_messages(landlet_id, created_at, message_id)"
@@ -1900,6 +1920,14 @@
     "trigger:ncmec_reports_no_update": {
       "tbl": "ncmec_reports",
       "sql": "CREATE TRIGGER ncmec_reports_no_update BEFORE UPDATE ON ncmec_reports BEGIN SELECT RAISE(ABORT, 'ncmec_reports rows are immutable'); END"
+    },
+    "trigger:ncmec_submissions_no_delete": {
+      "tbl": "ncmec_submissions",
+      "sql": "CREATE TRIGGER ncmec_submissions_no_delete BEFORE DELETE ON ncmec_submissions BEGIN SELECT RAISE(ABORT, 'ncmec_submissions rows are immutable'); END"
+    },
+    "trigger:ncmec_submissions_no_update": {
+      "tbl": "ncmec_submissions",
+      "sql": "CREATE TRIGGER ncmec_submissions_no_update BEFORE UPDATE ON ncmec_submissions BEGIN SELECT RAISE(ABORT, 'ncmec_submissions rows are immutable'); END"
     },
     "trigger:protect_landlet_candidate_ring_member_delete": {
       "tbl": "landlet_candidates",
