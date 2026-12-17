@@ -21,6 +21,9 @@ import {
 export const NCMEC_INCIDENT_TYPE = 'Child Pornography (possession, manufacture, and distribution)';
 // One attempt per report per rate-limit window: a second tap, or two admins at once, cannot open two reports at NCMEC.
 const SUBMIT_RATE_LIMIT_MAX = 1;
+// #5426 note 2: a file is read whole into memory to be sent (multipart needs a Blob), so one larger than this is refused before
+// any report is opened rather than failing half way. The Worker's memory is 128 MB; this leaves room for the form around it.
+export const NCMEC_MAX_FILE_BYTES = 40 * 1024 * 1024;
 
 export function ncmecSubmissionEnabled(env) {
   return env.NCMEC_SUBMISSION_ENABLED === 'true';
@@ -103,12 +106,23 @@ export async function handleNcmecSubmit(request, env, reportId) {
   if (input?.confirm !== true) throw new HttpError('This sends the report to NCMEC. Confirm it to go on.', 400);
   const { report, plan, attempts } = await loadReport(db, id);
   if (attempts.some((a) => a.state === 'finished')) throw new HttpError('That report has already been sent to NCMEC.', 409);
-  await checkRateLimit(db, `ncmec-submit:${id}`, SUBMIT_RATE_LIMIT_MAX);
+  // #5426 note 2: look at every preserved file before opening a report at NCMEC, so a file that is missing or too big refuses
+  // the whole thing with nothing opened, instead of failing half way.
+  for (const key of plan.keys) {
+    const head = await env.MODELS.head(key);
+    if (!head) throw new HttpError('A preserved file could not be read from storage. Nothing was sent.', 409);
+    if (head.size > NCMEC_MAX_FILE_BYTES) {
+      throw new HttpError(`A preserved file is larger than ${NCMEC_MAX_FILE_BYTES / (1024 * 1024)} MB, which is the most that can be sent from here. Nothing was sent.`, 409);
+    }
+  }
+  const rateBucket = `ncmec-submit:${id}`;
+  await checkRateLimit(db, rateBucket, SUBMIT_RATE_LIMIT_MAX);
 
   const files = [];
   let ncmecReportId = null;
   let finished = false;
   let failure = null;
+  let retractResult = null;
   const step = async (name, run) => {
     try { return await run(); } catch (error) {
       failure = { step: name, error: error instanceof NcmecError ? error.message : 'Something went wrong on our side', requestId: error?.requestId ?? null };
@@ -137,25 +151,46 @@ export async function handleNcmecSubmit(request, env, reportId) {
   } catch (error) {
     if (!failure) failure = { step: 'open', error: 'Something went wrong on our side', requestId: null };
     console.error('ncmec submit failed', failure.step, error?.name);
-    if (ncmecReportId) await ncmecRetract(env, ncmecReportId).catch(() => {});
+    // #5426 note 3: whether the retract worked is recorded, because "you can send again" is true either way but an unretracted
+    // report is still open at NCMEC until it expires on its own.
+    if (ncmecReportId) retractResult = await ncmecRetract(env, ncmecReportId).then(() => 'retracted', () => 'failed');
   }
   files.forEach((f, i) => { f.index = i; });
   const submissionId = `ncmec-submission-${crypto.randomUUID()}`;
-  await db.batch([
+  const record = () => db.batch([
     db.prepare(`
       INSERT INTO ncmec_submissions
-        (submission_id, report_id, state, ncmec_report_id, files_json, failed_step, error, request_id, submitted_by_admin_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (submission_id, report_id, state, ncmec_report_id, files_json, failed_step, error, request_id, submitted_by_admin_id, retract_result)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
       submissionId, id, finished ? 'finished' : 'failed', finished ? ncmecReportId : null, JSON.stringify(files),
-      finished ? null : failure.step, finished ? null : failure.error, failure?.requestId ?? null, admin.user_id,
+      finished ? null : failure.step, finished ? null : failure.error, failure?.requestId ?? null, admin.user_id, retractResult,
     ),
     adminActionLogStatement(db, admin.user_id, finished ? 'ncmec_report_submit' : 'ncmec_report_submit_failed', 'ncmec_report', id, {
       submissionId, files: plan.files, ...(finished ? {} : { failedStep: failure.step }),
     }),
   ]);
+  // #5426 note 1: if NCMEC finished the report and the row insert then fails, try once more and, failing that, log NCMEC's own
+  // report id (an id, no content) before throwing, so a sent report is never sent again for want of a record of it.
+  try {
+    await record();
+  } catch (firstError) {
+    try {
+      await record();
+    } catch (secondError) {
+      console.error('ncmec submission not recorded', JSON.stringify({ reportId: id, ncmecReportId, finished }), secondError?.name);
+      throw new HttpError(finished
+        ? `NCMEC has the report (NCMEC report id ${ncmecReportId}) but it could not be recorded here. Do not send it again; tell the owner.`
+        : 'The report has NOT been sent to NCMEC, and the attempt could not be recorded. You can send it again.', 500);
+    }
+  }
   if (!finished) {
-    throw new HttpError(`The report has NOT been sent to NCMEC: ${failure.error}. Everything is still preserved and you can send it again.`, 502, { code: 'ncmec_not_sent' });
+    // #5426 note 5: a failed attempt does not use up the report's one slot in the window, so the retry it invites is not blocked.
+    await db.prepare('DELETE FROM rate_limit_events WHERE bucket_key = ?').bind(rateBucket).run().catch(() => {});
+  }
+  if (!finished) {
+    const open = retractResult === 'failed' ? ' The half-opened report could not be cancelled; NCMEC deletes an unfinished one on its own within a day.' : '';
+    throw new HttpError(`The report has NOT been sent to NCMEC: ${failure.error}. Everything is still preserved and you can send it again.${open}`, 502, { code: 'ncmec_not_sent' });
   }
   return json({ submission: { submissionId, state: 'finished', files: plan.files } }, 201);
 }
