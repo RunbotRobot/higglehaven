@@ -14736,6 +14736,19 @@ purged).
 The Accounts panel has a "Report to NCMEC" form over the create endpoint
 and a recent-reports table over the list endpoint.
 
+### The submission client (#5424, leaf A of #3042)
+
+`worker/lib/ncmec-client.js` speaks NCMEC's reporting API server to server
+(`/status`, `/submit`, `/upload`, `/fileinfo`, `/finish`, `/retract`). Nothing
+calls it yet. Worker secrets (entered by the owner, never by a session):
+`NCMEC_API_USERNAME` and `NCMEC_API_PASSWORD`; `NCMEC_API_MODE` is the variable
+that picks the service: only the exact value `production` uses the live
+address, anything else is NCMEC's test service. It takes bytes the Worker
+already holds and has no preview, link or download; `fileViewedByEsp` is always
+sent `false`. Response code 0 is success; any other code, an HTTP failure or an
+unreachable service throws `NcmecError` (502) carrying the code and the
+`Request-ID` header for NCMEC support, and never NCMEC's own text.
+
 ## Admin action log (#996, sub-issue-in-spirit of #813/#814)
 
 `admin_action_log` (migration `0087_admin_action_log.sql`) records every
