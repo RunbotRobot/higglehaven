@@ -14713,6 +14713,7 @@ and hands the bytes to NCMEC, and no route, preview or link exists for them.
   fails the message says NCMEC deletes an unfinished report within a day), and the attempt gives its rate-limit slot back so
   the retry is not refused. The row insert after NCMEC finished is tried twice, then NCMEC's report id is logged and the
   admin is told not to send again. A report with no preserved file may still be sent, and the confirmation says so.
+- If the last step (finish) gets no answer from NCMEC and the retract does not succeed, the report may have been finished there: the answer is `502` with `code: "ncmec_maybe_sent"` ("The report may HAVE been sent to NCMEC ... Do not send it again until you have checked"), the attempt row's `error` says so, the report's slot in the rate-limit window is kept, and `GET .../submission` carries `maybeSent: true` so the confirmation warns before another send (#5426).
 - Not built yet: a run against NCMEC's test service (leaf D #5427). The report XML carries only what NCMEC lists as required (incident type and time, the reporter's email); voluntary
   details about the account wait for the schema to be read with credentials.
 
