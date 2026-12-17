@@ -22,6 +22,7 @@
 import { stripeRequest } from '../index.js';
 import { isUserSuspended } from './account-moderation.js';
 import { clawBackPurchaseCommission } from './purchase-lifecycle.js';
+import { adminActionLogStatement } from './admin-log.js';
 
 // Never the word suspended, and no reason beyond what the buyer needs (#4823).
 export const SELLER_STOPPED_BUYER_REASON = 'It was refunded because the seller could not complete the sale.';
@@ -56,6 +57,17 @@ export async function refundBankOrderIfSellerStopped(env, paymentIntentId) {
     await db.prepare('UPDATE purchases SET refunded_at = NULL, refunded_amount_cents = 0 WHERE purchase_id = ?').bind(purchase.purchase_id).run();
     throw err;
   }
-  await clawBackPurchaseCommission(db, purchase, purchase.product_name || 'A product', { buyerRefundCents: wholeCents, buyerReason: SELLER_STOPPED_BUYER_REASON });
+  try {
+    await clawBackPurchaseCommission(db, purchase, purchase.product_name || 'A product', { buyerRefundCents: wholeCents, buyerReason: SELLER_STOPPED_BUYER_REASON });
+  } catch (err) {
+    // The money has gone back and the order is marked refunded (so it can never be refunded twice), but the rest of the
+    // reversal did not finish: the builder may still hold their share, the buyer may still own a digital product, and
+    // neither may have been told. Nothing retries it (a later delivery finds the order and stops), so it is written where the
+    // owner reads, not only in a log line (second read of #5431). A row no admin made, like the cron's own.
+    console.error('bank payment refunded for a stopped seller, but the reversal after it did not finish; a person must look', purchase.purchase_id, err);
+    await adminActionLogStatement(db, null, 'bank_seller_stopped_reversal_unfinished', 'purchase', purchase.purchase_id, {
+      refundedCents: wholeCents, sellerId: purchase.seller_id, error: String(err?.message || err).slice(0, 200),
+    }).run().catch((logErr) => console.error('could not log an unfinished reversal', purchase.purchase_id, logErr));
+  }
   return true;
 }

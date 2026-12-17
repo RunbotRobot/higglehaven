@@ -498,6 +498,21 @@ describe('paying by bank after a returned payment (#5141)', () => {
     } finally { stripe.restore(); }
   });
 
+  it('logs once and tells the buyer once when the owner\'s tap lands twice at the same moment', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941 });
+    try {
+      const { buyer, paymentIntent, purchase } = await arrivedOrder('twice', stripe);
+      expect((await postReturn(paymentIntent.id, 941)).status).toBe(200);
+      const { user_id: userId } = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first();
+      const answers = await Promise.all([allowBank(host, { purchaseId: purchase.purchase_id }), allowBank(host, { purchaseId: purchase.purchase_id })]);
+      expect(answers.map((a) => a.response.status)).toEqual([200, 200]);
+      expect(answers.map((a) => a.body.turnedOn).sort()).toEqual([false, true]);
+      expect(await adminLog(userId)).toHaveLength(1);
+      expect(await noticesFor(buyer.builderId, 'Paying by bank is back on%')).toHaveLength(1);
+      expect((await returnRow(purchase.purchase_id)).settled_at).toBeTruthy();
+    } finally { stripe.restore(); }
+  });
+
   it('refuses for an account that no longer exists, in words', async () => {
     const now = new Date().toISOString();
     await env.DB.prepare(`INSERT INTO bank_returns (purchase_id, payment_intent_id, user_id, returned_cents, seller_share_cents, recovery_state, created_at, updated_at)

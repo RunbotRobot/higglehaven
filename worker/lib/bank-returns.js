@@ -22,7 +22,6 @@ import { requireAdmin } from './auth.js';
 import { stripeRequest } from '../index.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 import { readJson } from './validation.js';
-import { adminActionLogStatement } from './admin-log.js';
 import { fireNotification } from './notifications.js';
 import { BANK_BACK_ON_NOTICE } from '../../shared/payment-copy.js';
 
@@ -240,11 +239,20 @@ export async function handleAdminBankReturnsAllowBank(request, db) {
   const open = await db.prepare('SELECT COUNT(*) AS n FROM bank_returns WHERE user_id = ? AND settled_at IS NULL').bind(row.user_id).first();
   if (!open.n) return json({ turnedOn: false, returnsSettled: 0 });
   const nowIso = new Date().toISOString();
-  const [updated] = await db.batch([
+  // Two taps at the same moment both pass the count above. So the log row is written only while a return is still open (it
+  // runs first, inside the same batch as the update that closes them), and the tap that finds nothing left to change tells
+  // nobody: one press, one log row, one notice (second read of #5422).
+  const [, updated] = await db.batch([
+    db.prepare(`
+      INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json)
+      SELECT ?, ?, 'admin_allow_bank_again', 'user', ?, ?
+      WHERE EXISTS (SELECT 1 FROM bank_returns WHERE user_id = ? AND settled_at IS NULL)
+    `).bind(`admin-action-${crypto.randomUUID()}`, admin.user_id, row.user_id, JSON.stringify({ purchaseId, returnsSettled: open.n }), row.user_id),
     db.prepare('UPDATE bank_returns SET settled_at = ?, updated_at = ? WHERE user_id = ? AND settled_at IS NULL').bind(nowIso, nowIso, row.user_id),
-    adminActionLogStatement(db, admin.user_id, 'admin_allow_bank_again', 'user', row.user_id, { purchaseId, returnsSettled: open.n }),
   ]);
+  const returnsSettled = updated.meta.changes;
+  if (!returnsSettled) return json({ turnedOn: false, returnsSettled: 0 });
   const buyer = await db.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(row.user_id).first();
   if (buyer?.builder_id) await fireNotification(db, buyer.builder_id, BANK_BACK_ON_NOTICE, null, 'purchases');
-  return json({ turnedOn: true, returnsSettled: updated.meta.changes });
+  return json({ turnedOn: true, returnsSettled });
 }

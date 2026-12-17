@@ -1552,7 +1552,8 @@ the page's own dialog) that turns paying by bank back on for the buyer of that r
 `settled_at` is null gets it set, in one batch with one `admin_action_log` row (`admin_allow_bank_again`, target the user, with the
 order and the count), and the buyer gets one notice, "Paying by bank is back on for your account." **Full admin only** (`403` for a
 look-only admin and everyone else). It collects nothing and changes no order: the payment stays returned and the order cancelled.
-A second press finds nothing to change: `{ "turnedOn": false, "returnsSettled": 0 }`, no log row, no notice. `400` without a
+A second press finds nothing to change: `{ "turnedOn": false, "returnsSettled": 0 }`, no log row, no notice; the same holds for
+two presses at the same moment (the log row is written only while a return is still open, inside the batch that closes them). `400` without a
 `purchaseId`, `404` for an order with no return on record, `409` when the account no longer exists.
 
 ### `GET /api/auth/admin-sales-tax-report?quarter=2026Q4[&format=csv]` (#5117, part of #1402)
@@ -10917,8 +10918,10 @@ back to your original payment method. It was refunded because the seller could n
 payment "arrived and your order is placed"; the stopped seller is not told an order is waiting to ship. This is the rule a cart
 line already has (#4616). It runs once, when the order is first written, never on a later delivery of the same event, so a sale
 that completed is never refunded because its seller was stopped afterwards. If Stripe will not make the refund, the mark is taken
-back, the order stands as it would have without this rule, and the failure is logged for a person. One product paid by card is
-unchanged.
+back, the order stands as it would have without this rule, and the failure is logged for a person. If the refund is made but
+the reversal after it does not finish (the builder's share or a digital product not taken back), the order stays marked refunded
+and one `admin_action_log` row says so (`bank_seller_stopped_reversal_unfinished`, no admin, target the purchase), because
+nothing retries it. One product paid by card is unchanged.
 
 Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: early delivery of a digital
 product inside a cap, an expiry for a stock hold whose payment never ends), and the wording that says 2% (the About page, Help, the
