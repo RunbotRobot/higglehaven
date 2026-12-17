@@ -14688,6 +14688,29 @@ report also writes one `admin_action_log` entry (`ncmec_report_create`,
 `targetType: "user"`, `targetId` the reported account, `detail` the
 `reportId`/`decisionType`/`decisionId`); a refused duplicate logs nothing.
 
+### Sending a report to NCMEC (#5425, leaf B of #3042)
+
+Off until the owner switches it on (`NCMEC_SUBMISSION_ENABLED=true`, with `NCMEC_API_USERNAME`, `NCMEC_API_PASSWORD`,
+`NCMEC_REPORTER_EMAIL` and `NCMEC_API_MODE=production` entered by the owner as Worker secrets; any other mode is NCMEC's test
+service). Nothing is ever sent automatically and nobody views the material: the Worker reads each preserved object from storage
+and hands the bytes to NCMEC, and no route, preview or link exists for them.
+
+- `GET /api/ncmec-reports/:id/submission` (admin): what the confirmation names, counts and ids only:
+  `{ submission: { reportId, reportedUserId, files, notRetained, switchedOn, configured, service, finished, attempts[] } }`.
+- `POST /api/ncmec-reports/:id/submit` `{ "confirm": true }` (admin): opens the report at NCMEC, uploads each preserved file,
+  sends its details with `fileViewedByEsp: false`, finishes. `201 { submission: { submissionId, state: "finished", files } }`.
+  `409` when it is not switched on, the details are not set up, or the report was already sent; `400` without `confirm: true`;
+  `429` for a second attempt on the same report within the rate-limit window. A failure answers `502` with `code:
+  "ncmec_not_sent"` and a message beginning "The report has NOT been sent to NCMEC", retracts what was opened and loses nothing:
+  the content stays preserved and the report can be sent again.
+- Every attempt is one insert-only `ncmec_submissions` row (`migrations/0287_ncmec_submissions.sql`: state, NCMEC's report
+  id, per-file results without any name or key, failed step, error words, `Request-ID`), at most one `finished` row per report,
+  and one `admin_action_log` row (`ncmec_report_submit` or `ncmec_report_submit_failed`). `GET /api/ncmec-reports` carries
+  each report's `submission: { finished, attempts, lastFailure }`.
+- Not built yet: resuming inside NCMEC's 24 hour / 1 hour window (leaf C #5426) and a run against NCMEC's test service (leaf
+  D #5427). The report XML carries only what NCMEC lists as required (incident type and time, the reporter's email); voluntary
+  details about the account wait for the schema to be read with credentials.
+
 ### `GET /api/ncmec-reports`
 
 Newest first. Optional `limit` (1 to 100, default 50) and `reportedUserId`

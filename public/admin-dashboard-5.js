@@ -105,7 +105,7 @@
       }
       ncmecWrap.innerHTML = `
         <table>
-          <thead><tr><th>Recorded</th><th>Decision</th><th>Reported account</th><th>Content</th><th>Note</th></tr></thead>
+          <thead><tr><th>Recorded</th><th>Decision</th><th>Reported account</th><th>Content</th><th>Note</th><th>NCMEC</th></tr></thead>
           <tbody>${reports.map((r) => `
             <tr>
               <td>${escapeHtml(window.hhDateTime(r.createdAt) || '—')}</td>
@@ -113,10 +113,46 @@
               <td>${escapeHtml(r.reportedUserId)}</td>
               <td>${r.contentRefs.length ? r.contentRefs.map((c) => escapeHtml(c.sourceTable + ':' + c.sourceId)).join('<br>') : '—'}</td>
               <td>${escapeHtml(r.note || '')}</td>
+              <td>${ncmecSendCell(r)}</td>
             </tr>
           `).join('')}</tbody>
         </table>
       `;
+      ncmecWrap.querySelectorAll('.send-ncmec-btn').forEach((btn) => {
+        btn.addEventListener('click', () => sendNcmecReport(btn.dataset.reportId));
+      });
+    }
+
+    // #5425: the one confirmed send of a recorded report to NCMEC. Identifiers and counts only; no content is drawn here.
+    function ncmecSendCell(r) {
+      const s = r.submission || {};
+      if (s.finished) return 'Sent to NCMEC';
+      const failed = s.lastFailure
+        ? `<br><small>NOT sent: ${escapeHtml(s.lastFailure.error || 'it failed')}</small>` : '';
+      return `<button class="secondary send-ncmec-btn" type="button" data-report-id="${escapeHtml(r.reportId)}">Send to NCMEC</button>${failed}`;
+    }
+
+    async function sendNcmecReport(reportId) {
+      clearMsg(ncmecListErr);
+      try {
+        const { submission } = await fetchJson(`/api/ncmec-reports/${encodeURIComponent(reportId)}/submission`);
+        if (!submission.switchedOn) throw new Error('Sending reports to NCMEC is not switched on.');
+        if (!submission.configured) throw new Error('NCMEC details are not set up yet.');
+        const confirmed = await window.adminConfirm({
+          title: 'Send this report to NCMEC?',
+          message: `This sends the report for account ${submission.reportedUserId} to the ${submission.service}: ${submission.files} preserved file(s)`
+            + `${submission.notRetained ? ` and ${submission.notRetained} item(s) with no file kept` : ''}, sent straight from storage. `
+            + 'Nobody opens the files. It cannot be cancelled once NCMEC has it.',
+          confirmLabel: 'Send report',
+        });
+        if (!confirmed) return;
+        await fetchJson(`/api/ncmec-reports/${encodeURIComponent(reportId)}/submit`, {
+          method: 'POST', body: JSON.stringify({ confirm: true }),
+        });
+      } catch (error) {
+        showErr(ncmecListErr, error.message);
+      }
+      await loadNcmecReports();
     }
 
     async function loadNcmecReports() {
