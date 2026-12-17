@@ -15,7 +15,7 @@ const ok = (extra = '') => `<reportResponse><responseCode>0</responseCode>${extr
 const NCMEC = /cybertip\.org\/ispws/;
 
 // A faked NCMEC. `fail` names a path that answers an error code.
-function fakeNcmec({ fail = null } = {}) {
+function fakeNcmec({ fail = null, drop = null, retractFails = false } = {}) {
   const calls = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -23,6 +23,8 @@ function fakeNcmec({ fail = null } = {}) {
     if (!NCMEC.test(url)) return originalFetch(input, init);
     const path = new URL(url).pathname.replace('/ispws', '');
     calls.push({ path, init });
+    if (path === drop) throw new TypeError('connection lost'); // processed or not, the answer never arrives
+    if (path === '/retract' && retractFails) return new Response('<reportResponse><responseCode>5102</responseCode></reportResponse>', { status: 200 });
     if (path === fail) return new Response('<reportResponse><responseCode>4200</responseCode></reportResponse>', { status: 200, headers: { 'Request-ID': 'req-bad' } });
     const bodies = {
       '/submit': ok('<reportId>900</reportId>'),
@@ -153,6 +155,39 @@ describe('sending a recorded report to NCMEC (#5425)', () => {
       const row = await env.DB.prepare('SELECT retract_result FROM ncmec_submissions WHERE report_id = ?').bind(reportId).first();
       expect(row.retract_result).toBe('failed');
     } finally { globalThis.fetch = original; net.restore(); }
+  });
+
+  it('when finish gets no answer and the retract fails, says it may have been sent, keeps the slot and warns the next confirmation (#5426)', async () => {
+    const { admin, reportId } = await reportedWithFile('maybe');
+    setUp();
+    const net = fakeNcmec({ drop: '/finish', retractFails: true });
+    try {
+      const refused = await submit(admin, reportId);
+      expect(refused.response.status).toBe(502);
+      expect(refused.body.code).toBe('ncmec_maybe_sent');
+      expect(refused.body.error).toMatch(/may HAVE been sent/);
+      expect(refused.body.error).not.toMatch(/NOT been sent/);
+      const row = await env.DB.prepare('SELECT state, error FROM ncmec_submissions WHERE report_id = ?').bind(reportId).first();
+      expect(row.error).toMatch(/may have been sent/);
+      // The slot is kept: an immediate second tap is refused rather than filing another report.
+      expect((await submit(admin, reportId)).response.status).toBe(429);
+      const view = await api(`/ncmec-reports/${reportId}/submission`, admin.session());
+      expect(view.body.submission.maybeSent).toBe(true);
+    } finally { net.restore(); }
+  });
+
+  it('when finish gets no answer but the retract works, the report was not sent and the ordinary retry stands (#5426)', async () => {
+    const { admin, reportId } = await reportedWithFile('notsent');
+    setUp();
+    const net = fakeNcmec({ drop: '/finish' });
+    try {
+      const refused = await submit(admin, reportId);
+      expect(refused.response.status).toBe(502);
+      expect(refused.body.code).toBe('ncmec_not_sent');
+      expect(refused.body.error).toMatch(/NOT been sent/);
+    } finally { net.restore(); }
+    const good = fakeNcmec();
+    try { expect((await submit(admin, reportId)).response.status).toBe(201); } finally { good.restore(); }
   });
 
   it('refuses before opening any report when a preserved file is too big or gone (#5426)', async () => {

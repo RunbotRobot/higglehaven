@@ -128,7 +128,7 @@
       const s = r.submission || {};
       if (s.finished) return 'Sent to NCMEC';
       const failed = s.lastFailure
-        ? `<br><small>NOT sent: ${escapeHtml(s.lastFailure.error || 'it failed')}</small>` : '';
+        ? `<br><small>${/may have been sent/i.test(s.lastFailure.error || '') ? '' : 'NOT sent: '}${escapeHtml(s.lastFailure.error || 'it failed')}</small>` : '';
       return `<button class="secondary send-ncmec-btn" type="button" data-report-id="${escapeHtml(r.reportId)}">Send to NCMEC</button>${failed}`;
     }
 
@@ -140,7 +140,7 @@
         if (!submission.configured) throw new Error('NCMEC details are not set up yet.');
         const confirmed = await window.adminConfirm({
           title: 'Send this report to NCMEC?',
-          message: `This sends the report for account ${submission.reportedUserId} to the ${submission.service}: ${submission.files} preserved file(s)`
+          message: `${submission.maybeSent ? 'An earlier attempt may already have reached NCMEC; check with NCMEC before sending again. ' : ''}This sends the report for account ${submission.reportedUserId} to the ${submission.service}: ${submission.files} preserved file(s)`
             + `${submission.notRetained ? ` and ${submission.notRetained} item(s) with no file kept` : ''}, sent straight from storage. `
             + (submission.files === 0 ? ' No file is kept for this report, so only the incident details go, and nothing can be added afterwards.' : '')
             + ' Nobody opens the files. It cannot be cancelled once NCMEC has it.',

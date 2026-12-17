@@ -25,6 +25,11 @@ const SUBMIT_RATE_LIMIT_MAX = 1;
 // any report is opened rather than failing half way. The Worker's memory is 128 MB; this leaves room for the form around it.
 export const NCMEC_MAX_FILE_BYTES = 40 * 1024 * 1024;
 
+// #5426: the words of a failed attempt whose last step, finish, got no answer from NCMEC and could not be undone: the report may
+// have been finished there. The dashboard and the confirmation read it by this text.
+export const MAY_HAVE_BEEN_SENT = 'It may have been sent: NCMEC did not answer the last step, so check with NCMEC before sending it again';
+export const MAY_HAVE_BEEN_SENT_PATTERN = /may have been sent/i;
+
 export function ncmecSubmissionEnabled(env) {
   return env.NCMEC_SUBMISSION_ENABLED === 'true';
 }
@@ -88,6 +93,7 @@ export async function handleNcmecSubmissionGet(request, env, reportId) {
       configured: ncmecConfigured(env) && !!env.NCMEC_REPORTER_EMAIL,
       service: env.NCMEC_API_MODE === 'production' ? 'NCMEC CyberTipline' : 'NCMEC test service',
       finished: attempts.some((a) => a.state === 'finished'),
+      maybeSent: attempts.some((a) => a.state === 'failed' && MAY_HAVE_BEEN_SENT_PATTERN.test(a.error || '')),
       attempts: attempts.map((a) => ({ state: a.state, failedStep: a.failed_step, error: a.error, requestId: a.request_id, createdAt: a.created_at })),
     },
   });
@@ -123,9 +129,14 @@ export async function handleNcmecSubmit(request, env, reportId) {
   let finished = false;
   let failure = null;
   let retractResult = null;
+  let maybeSent = false;
   const step = async (name, run) => {
     try { return await run(); } catch (error) {
-      failure = { step: name, error: error instanceof NcmecError ? error.message : 'Something went wrong on our side', requestId: error?.requestId ?? null };
+      failure = {
+        step: name, error: error instanceof NcmecError ? error.message : 'Something went wrong on our side', requestId: error?.requestId ?? null,
+        // No answer with an NCMEC code (a timeout, a dropped connection): for the last step it may still have been processed.
+        unanswered: !(error instanceof NcmecError) || error.ncmecCode == null,
+      };
       throw error;
     }
   };
@@ -154,6 +165,12 @@ export async function handleNcmecSubmit(request, env, reportId) {
     // #5426 note 3: whether the retract worked is recorded, because "you can send again" is true either way but an unretracted
     // report is still open at NCMEC until it expires on its own.
     if (ncmecReportId) retractResult = await ncmecRetract(env, ncmecReportId).then(() => 'retracted', () => 'failed');
+    // #5426: finish unanswered and the retract did not succeed (it fails for a report NCMEC already finished): the report may be
+    // at NCMEC, so say so, and keep the slot so the retry the old words invited is not one tap away.
+    if (failure.step === 'finish' && failure.unanswered && retractResult !== 'retracted') {
+      maybeSent = true;
+      failure.error = MAY_HAVE_BEEN_SENT;
+    }
   }
   files.forEach((f, i) => { f.index = i; });
   const submissionId = `ncmec-submission-${crypto.randomUUID()}`;
@@ -184,9 +201,12 @@ export async function handleNcmecSubmit(request, env, reportId) {
         : 'The report has NOT been sent to NCMEC, and the attempt could not be recorded. You can send it again.', 500);
     }
   }
-  if (!finished) {
+  if (!finished && !maybeSent) {
     // #5426 note 5: a failed attempt does not use up the report's one slot in the window, so the retry it invites is not blocked.
     await db.prepare('DELETE FROM rate_limit_events WHERE bucket_key = ?').bind(rateBucket).run().catch(() => {});
+  }
+  if (maybeSent) {
+    throw new HttpError(`The report may HAVE been sent to NCMEC: ${failure.error}. Do not send it again until you have checked.`, 502, { code: 'ncmec_maybe_sent' });
   }
   if (!finished) {
     const open = retractResult === 'failed' ? ' The half-opened report could not be cancelled; NCMEC deletes an unfinished one on its own within a day.' : '';
