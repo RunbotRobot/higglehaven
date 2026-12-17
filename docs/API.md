@@ -10891,8 +10891,22 @@ order cancelled by a bank return (absent on every other order): My purchases sho
 assistants' handbook has no entry for any of this yet: it describes what is live, and its bank entries arrive with the wording
 change that goes with the switch (#5142).
 
-Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: stock held while a
-payment is on its way, early delivery of a digital product inside a cap), and the wording that says 2% (the About page, Help, the
+**Stock while a bank payment is on its way (#5141, migration 0286).** A card payment is over in seconds, so stock is taken when its
+order is recorded. A bank payment is on its way for up to four business days, so the quantity it pays for leaves
+`catalog_templates.stock_quantity` when the payment is first recorded as `processing` and is written to `bank_stock_holds` (one row
+per payment and product: `quantity` is what was actually taken, less than what is paid for when less was left). Stock therefore
+keeps meaning "what can still be sold": everyone else is refused the held unit as `sold_out`. When the payment arrives, each order's
+own batch consumes the hold and takes from stock only what the hold did not cover (floored at zero, as an oversold card payment
+is), and whatever no order consumed is given back (a cart line that could not be bought by then). When it fails, all of it goes
+back. Every step is one batch keyed on the payment and the product, so a redelivered or late event changes nothing; a stale
+`processing` after a `failed` holds nothing; the same payment tried again holds again. A product with no stock count gets no row,
+and one made unlimited while held gets nothing back. What a sale that sells a product out does to its placed copies (a backup takes
+its place, or the copy is removed with a marker) still happens when the order is recorded and never at the hold: the payment may
+yet fail, and its own order needs the placed copy. A payment that has only been started (the sheet is open, or the bank account
+is waiting on its two deposits) holds nothing: no debit has been asked for.
+
+Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: the check at clearing that
+one product's seller can still be paid, early delivery of a digital product inside a cap), and the wording that says 2% (the About page, Help, the
 handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
 still not driven by any test.
 

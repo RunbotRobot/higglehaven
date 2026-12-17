@@ -55,7 +55,7 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
-import { isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
+import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 
 // #1978: workerd requires every named export of the main Worker entry
@@ -1618,10 +1618,10 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     statements.push(...ownedAnimationStatements(db, buyerBuilderId, template.template_id, purchaseId));
   }
   if (stockInBatch) {
-    statements.push(
-      db.prepare('UPDATE catalog_templates SET stock_quantity = MAX(stock_quantity - ?, 0) WHERE template_id = ?')
-        .bind(quantity, template.template_id),
-    );
+    // #5141: a bank payment took its quantity out of stock when it was first on its way (worker/lib/bank-payments.js), so
+    // the order consumes that hold and takes from stock only what the hold did not cover. With no hold (every card payment)
+    // this is the plain "take `quantity`, floored at zero" it always was.
+    statements.push(...consumeStockStatements(db, { paymentIntentId, templateId: template.template_id, quantity }));
   }
   const batchResults = await db.batch(statements);
   if (stockInBatch) {
@@ -1705,6 +1705,10 @@ async function flagSelfDealingIfMatched(db, purchaseId, buyerBuilderId, sellerId
 }
 
 
+// #5141: this runs when an order is recorded and stock is at zero afterwards, never when a bank payment merely holds the last
+// unit while it is on its way: it removes placed copies (or swaps in a backup), which must not happen for a payment that may
+// still fail and whose own order needs the placed copy. A held last unit is refused to everyone else as sold out; when the
+// payment arrives its order finds stock at zero and this runs then, exactly as for a card.
 async function sweepSoldOutTemplateInstances(env, db, template) {
   const { results: affectedInstances } = await db.prepare(`
     SELECT pi.instance_id AS instanceId, pi.landlet_id AS landletId, pi.x_m AS xM, pi.y_m AS yM, pi.z_m AS zM,

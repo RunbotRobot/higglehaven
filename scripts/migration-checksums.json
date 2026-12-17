@@ -267,5 +267,6 @@
   "0282_drop_seller_bank_payments_status.sql": "c9efcf6d5de67be7db4c08d69d1c37e67f29a3e2bfe9eb79066fc32bbf68b613",
   "0283_bank_returns.sql": "36ec16635fcb2b47976f9a5399635cf80979f898876849a94d8d3a82ad997c73",
   "0284_video_attempt_events.sql": "12f9f79d67eedaa8c17801797f50a23647762357fe590bd9d0d89d09cc5aa333",
-  "0285_signup_mail_sends.sql": "21b822f2157933de5e239f4155c33208da5135b125d2add26c898742f010f7fc"
+  "0285_signup_mail_sends.sql": "21b822f2157933de5e239f4155c33208da5135b125d2add26c898742f010f7fc",
+  "0286_bank_stock_holds.sql": "bf58aeb3eab101add7fab30fb6d5ae2bd46a89d820d9de5a7d34671c48c0f091"
 }

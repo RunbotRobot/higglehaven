@@ -96,6 +96,17 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
   }
   const changed = (written.meta?.changes ?? 0) > 0;
   const previousStatus = previous?.status ?? null;
+  // #5141: the stock this payment pays for follows where the payment stands. On its way: held (so nobody else is sold the
+  // unit in the days it takes). Failed: given back. Arrived: whatever its orders did not consume is given back (they are
+  // written before this is called; were they not, giving it back first and taking it again with the order comes to the
+  // same). Each step keeps its own record and may be repeated, so it also runs for a delivery that changed nothing here but
+  // repeats where the payment already stands: a hold that failed the first time is then made by the redelivery. A stale
+  // event (an old `processing` after a `failed`, anything after `succeeded`) is neither, and touches nothing.
+  const standsAt = changed ? status : previousStatus;
+  if (standsAt === status) {
+    if (status === 'processing') await holdStockForBankPayment(db, paymentIntent);
+    else await releaseStockHolds(db, paymentIntent.id);
+  }
   // A cart's products would otherwise sit in the cart for the days its payment settles, where they could be paid for a second
   // time. So they leave the cart when its payment is first on its way (as they do when a card payment succeeds), and a
   // payment that then fails puts back exactly what it took (never over a line the shopper has added again since; the cap
@@ -136,6 +147,77 @@ export async function recordStartedBankPayment(db, { paymentIntentId, userId, bu
 }
 
 const marks = (values) => values.map(() => '?').join(',');
+
+// #5141 (migration 0286): stock held while a bank payment is on its way.
+//
+// What the payment pays for, as [{ templateId, quantity }] with one entry per product: one product from the payment's own
+// metadata, a cart from its order's lines (two placed copies of one product are one entry).
+async function productsPaidFor(db, paymentIntent) {
+  const meta = paymentIntent.metadata;
+  if (meta.basketOrderId) {
+    const { results } = await db.prepare(
+      'SELECT template_id AS templateId, SUM(quantity) AS quantity FROM basket_order_lines WHERE basket_order_id = ? AND template_id IS NOT NULL GROUP BY template_id',
+    ).bind(meta.basketOrderId).all();
+    return results.filter((row) => row.quantity > 0);
+  }
+  const quantity = /^\d+$/.test(meta.quantity || '') && Number(meta.quantity) >= 1 ? Number(meta.quantity) : 1;
+  return meta.templateId ? [{ templateId: meta.templateId, quantity }] : [];
+}
+
+// Takes the paid quantity of each product with a stock count out of stock and records it, once per payment and product
+// however often it is called. Each product is one batch: the row is written with what can be taken (the lesser of what is
+// paid for and what is left), the stock is reduced by exactly that, and the row is marked applied. A second call finds the row
+// and changes nothing. A product with no stock count (unlimited) gets no row. Nothing else happens when this takes a
+// product to zero: it is refused to everyone else as sold out, and what a sale that sells a product out does to its placed
+// copies waits for the order (worker/lib/purchase-creation.js), because this payment may still fail.
+export async function holdStockForBankPayment(db, paymentIntent) {
+  for (const { templateId, quantity } of await productsPaidFor(db, paymentIntent)) {
+    await db.batch([
+      db.prepare(`
+        INSERT INTO bank_stock_holds (payment_intent_id, template_id, quantity)
+        SELECT ?, template_id, MIN(?, stock_quantity) FROM catalog_templates WHERE template_id = ? AND stock_quantity IS NOT NULL
+        ON CONFLICT (payment_intent_id, template_id) DO NOTHING
+      `).bind(paymentIntent.id, quantity, templateId),
+      db.prepare(`
+        UPDATE catalog_templates
+        SET stock_quantity = stock_quantity - (SELECT quantity FROM bank_stock_holds WHERE payment_intent_id = ? AND template_id = ? AND applied = 0)
+        WHERE template_id = ? AND stock_quantity IS NOT NULL
+          AND EXISTS (SELECT 1 FROM bank_stock_holds WHERE payment_intent_id = ? AND template_id = ? AND applied = 0)
+      `).bind(paymentIntent.id, templateId, templateId, paymentIntent.id, templateId),
+      db.prepare('UPDATE bank_stock_holds SET applied = 1 WHERE payment_intent_id = ? AND template_id = ? AND applied = 0')
+        .bind(paymentIntent.id, templateId),
+    ]);
+  }
+}
+
+// Gives back whatever this payment still holds and forgets it: all of it when the payment failed, and what no order consumed
+// when it arrived (a cart line that could not be bought by then). One batch, so a second call finds nothing. A product that
+// has become unlimited since, or is gone, gets nothing back.
+export async function releaseStockHolds(db, paymentIntentId) {
+  await db.batch([
+    db.prepare(`
+      UPDATE catalog_templates
+      SET stock_quantity = stock_quantity + (SELECT quantity FROM bank_stock_holds h WHERE h.payment_intent_id = ? AND h.template_id = catalog_templates.template_id AND h.applied = 1)
+      WHERE stock_quantity IS NOT NULL
+        AND template_id IN (SELECT template_id FROM bank_stock_holds WHERE payment_intent_id = ? AND applied = 1 AND quantity > 0)
+    `).bind(paymentIntentId, paymentIntentId),
+    db.prepare('DELETE FROM bank_stock_holds WHERE payment_intent_id = ?').bind(paymentIntentId),
+  ]);
+}
+
+// The two statements an order's own batch runs in place of a plain "take `quantity` out of stock" (writePurchaseRow): what
+// this payment already holds for the product is consumed first and only the rest is taken from stock, floored at zero as
+// before. For a payment with no hold (every card payment) the first statement is exactly the plain one and the second
+// changes nothing.
+export function consumeStockStatements(db, { paymentIntentId, templateId, quantity }) {
+  const held = '(SELECT quantity FROM bank_stock_holds WHERE payment_intent_id = ? AND template_id = ? AND applied = 1)';
+  return [
+    db.prepare(`UPDATE catalog_templates SET stock_quantity = MAX(stock_quantity - MAX(? - COALESCE(${held}, 0), 0), 0) WHERE template_id = ?`)
+      .bind(quantity, paymentIntentId ?? '', templateId, templateId),
+    db.prepare('UPDATE bank_stock_holds SET quantity = MAX(quantity - ?, 0) WHERE payment_intent_id = ? AND template_id = ? AND applied = 1')
+      .bind(quantity, paymentIntentId ?? '', templateId),
+  ];
+}
 
 // This buyer's one-product bank payments that were made and never heard of again, for any of these placed products
 // (`instanceIds`) or, for a product a buyer owns only once wherever it was placed, for the product itself
