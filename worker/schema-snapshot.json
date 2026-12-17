@@ -183,6 +183,13 @@
       "updated_at": "TEXT|1||0",
       "user_id": "TEXT|0||0"
     },
+    "bank_stock_holds": {
+      "applied": "INTEGER|1|0|0",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "payment_intent_id": "TEXT|1||1",
+      "quantity": "INTEGER|1||0",
+      "template_id": "TEXT|1||2"
+    },
     "basket_lines": {
       "added_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "instance_id": "TEXT|1||2",

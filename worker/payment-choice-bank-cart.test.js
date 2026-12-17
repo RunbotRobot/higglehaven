@@ -43,7 +43,7 @@ async function world(tag, { prices = [1000, 2500], physical = false } = {}) {
     expect((await api('/basket', buyer.session({ method: 'POST', body: JSON.stringify({ instanceId }) }))).response.status).toBe(201);
   }
   const account = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first();
-  return { buyer, userId: account.user_id, sellers, tag };
+  return { buyer, userId: account.user_id, sellers, tag, host, landletId };
 }
 
 // Stripe faked. A created payment is remembered with everything sent in its metadata; reading one answers it with the
@@ -182,6 +182,59 @@ describe('pricing a cart both ways (#5140)', () => {
       const card = await checkout(buyer);
       expect(card.response.status, JSON.stringify(card.body)).toBe(200);
       expect(card.body).toMatchObject({ totalCents: 3500, paymentMethod: 'card' });
+    });
+  });
+
+  // #5141: stock held while the cart's one payment is on its way (migration 0286). Two placed copies of one product are held
+  // together and each line's order consumes its own part; the other product has no stock count and is untouched.
+  const stockOf = async (templateId) => (await env.DB.prepare('SELECT stock_quantity FROM catalog_templates WHERE template_id = ?').bind(templateId).first()).stock_quantity;
+  const holdRows = async (paymentIntentId) => (await env.DB.prepare('SELECT template_id, quantity, applied FROM bank_stock_holds WHERE payment_intent_id = ? ORDER BY template_id').bind(paymentIntentId).all()).results;
+  async function cartWithTwoCopies(tag, stock) {
+    const made = await world(tag);
+    const templateId = `pbc-t0-${tag}`;
+    await env.DB.prepare('UPDATE catalog_templates SET stock_quantity = ? WHERE template_id = ?').bind(stock, templateId).run();
+    const second = `pbc-i0b-${tag}`;
+    expect((await api('/instances', made.host.session({ method: 'POST', body: JSON.stringify({ instanceId: second, landletId: made.landletId, templateId, x: 5, y: 0 }) }))).response.status).toBe(201);
+    expect((await api('/basket', made.buyer.session({ method: 'POST', body: JSON.stringify({ instanceId: second }) }))).response.status).toBe(201);
+    return { ...made, templateId };
+  }
+
+  it('holds the stock of a cart paid by bank while it is on its way, and its orders take it once', async () => {
+    on();
+    const { buyer, templateId } = await cartWithTwoCopies('held', 5);
+    await withStripe(async (stripe) => {
+      const started = await checkout(buyer, { paymentMethod: 'bank', shippingAddress: TEST_SHIPPING_ADDRESS });
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      const intent = stripe.intents.get(started.body.paymentIntentId);
+      expect(await stockOf(templateId)).toBe(5);
+      const t0 = Math.floor(Date.now() / 1000);
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing', t0);
+      expect(await stockOf(templateId)).toBe(3);
+      expect(await holdRows(intent.id)).toEqual([{ template_id: templateId, quantity: 2, applied: 1 }]); // nothing for the product with no stock count
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing', t0); // a redelivery
+      expect(await stockOf(templateId)).toBe(3);
+
+      const done = await finalizeSucceededPaymentIntent(env, { ...intent, status: 'succeeded' });
+      expect(done.status).toBe(200);
+      expect(await purchaseRows(started.body.basketOrderId)).toHaveLength(3);
+      expect(await stockOf(templateId)).toBe(3); // two units, taken once
+      expect(await holdRows(intent.id)).toEqual([]);
+    });
+  });
+
+  it('gives a cart\'s held stock back when its bank payment fails', async () => {
+    on();
+    const { buyer, templateId } = await cartWithTwoCopies('held-fails', 2);
+    await withStripe(async (stripe) => {
+      const started = await checkout(buyer, { paymentMethod: 'bank', shippingAddress: TEST_SHIPPING_ADDRESS });
+      const intent = stripe.intents.get(started.body.paymentIntentId);
+      const t0 = Math.floor(Date.now() / 1000);
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing', t0);
+      expect(await stockOf(templateId)).toBe(0);
+      await recordBankPaymentStatus(env.DB, { ...intent, status: 'requires_payment_method' }, 'failed', t0 + 100);
+      expect(await stockOf(templateId)).toBe(2);
+      expect(await holdRows(intent.id)).toEqual([]);
+      expect(await purchaseRows(started.body.basketOrderId)).toEqual([]);
     });
   });
 
