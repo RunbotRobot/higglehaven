@@ -14707,8 +14707,13 @@ and hands the bytes to NCMEC, and no route, preview or link exists for them.
   id, per-file results without any name or key, failed step, error words, `Request-ID`), at most one `finished` row per report,
   and one `admin_action_log` row (`ncmec_report_submit` or `ncmec_report_submit_failed`). `GET /api/ncmec-reports` carries
   each report's `submission: { finished, attempts, lastFailure }`.
-- Not built yet: resuming inside NCMEC's 24 hour / 1 hour window (leaf C #5426) and a run against NCMEC's test service (leaf
-  D #5427). The report XML carries only what NCMEC lists as required (incident type and time, the reporter's email); voluntary
+- Leaf C (#5426): every preserved file is checked before a report is opened (`409` "Nothing was sent" when one is gone or
+  larger than `NCMEC_MAX_FILE_BYTES`, 40 MB, since a file is read whole to be sent). A failed attempt starts again rather than
+  resuming: the half-opened report is retracted, the result is kept in `retract_result` (`migrations/0288`; when the retract
+  fails the message says NCMEC deletes an unfinished report within a day), and the attempt gives its rate-limit slot back so
+  the retry is not refused. The row insert after NCMEC finished is tried twice, then NCMEC's report id is logged and the
+  admin is told not to send again. A report with no preserved file may still be sent, and the confirmation says so.
+- Not built yet: a run against NCMEC's test service (leaf D #5427). The report XML carries only what NCMEC lists as required (incident type and time, the reporter's email); voluntary
   details about the account wait for the schema to be read with credentials.
 
 ### `GET /api/ncmec-reports`

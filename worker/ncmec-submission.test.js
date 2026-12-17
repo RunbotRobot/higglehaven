@@ -5,6 +5,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupBuilder, signupAdmin } from './test-helpers.js';
+import { NCMEC_MAX_FILE_BYTES } from './lib/ncmec-submission.js';
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -117,11 +118,59 @@ describe('sending a recorded report to NCMEC (#5425)', () => {
       expect(refused.body.error).toContain('malformed file');
       expect(net.calls.map((c) => c.path)).toEqual(['/submit', '/upload', '/retract']);
       const row = await env.DB.prepare('SELECT * FROM ncmec_submissions WHERE report_id = ?').bind(reportId).first();
-      expect(row).toMatchObject({ state: 'failed', failed_step: 'upload', request_id: 'req-bad', ncmec_report_id: null });
+      expect(row).toMatchObject({ state: 'failed', failed_step: 'upload', request_id: 'req-bad', ncmec_report_id: null, retract_result: 'retracted' });
       expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM ncmec_evidence WHERE report_id = ?').bind(reportId).first('n'))).toBe(1);
       const view = await api(`/ncmec-reports/${reportId}/submission`, admin.session());
       expect(view.body.submission).toMatchObject({ finished: false });
       expect(view.body.submission.attempts[0]).toMatchObject({ state: 'failed', failedStep: 'upload' });
+    } finally { net.restore(); }
+  });
+
+  it('a failed attempt does not use up the report\'s slot, so the retry it invites is not refused (#5426)', async () => {
+    const { admin, reportId } = await reportedWithFile('retry');
+    setUp();
+    const bad = fakeNcmec({ fail: '/upload' });
+    try { expect((await submit(admin, reportId)).response.status).toBe(502); } finally { bad.restore(); }
+    const good = fakeNcmec();
+    try { expect((await submit(admin, reportId)).response.status).toBe(201); } finally { good.restore(); }
+  });
+
+  it('records that a retract failed and says the half-opened report expires by itself (#5426)', async () => {
+    const { admin, reportId } = await reportedWithFile('noretract');
+    setUp();
+    const original = globalThis.fetch;
+    const net = fakeNcmec({ fail: '/upload' });
+    const wrapped = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.endsWith('/retract')) return new Response('<reportResponse><responseCode>5101</responseCode></reportResponse>', { status: 200 });
+      return wrapped(input, init);
+    };
+    try {
+      const refused = await submit(admin, reportId);
+      expect(refused.response.status).toBe(502);
+      expect(refused.body.error).toMatch(/could not be cancelled/);
+      const row = await env.DB.prepare('SELECT retract_result FROM ncmec_submissions WHERE report_id = ?').bind(reportId).first();
+      expect(row.retract_result).toBe('failed');
+    } finally { globalThis.fetch = original; net.restore(); }
+  });
+
+  it('refuses before opening any report when a preserved file is too big or gone (#5426)', async () => {
+    const { admin, reportId, key } = await reportedWithFile('toobig');
+    setUp();
+    const net = fakeNcmec();
+    try {
+      const evidence = await env.DB.prepare('SELECT content_json FROM ncmec_evidence WHERE report_id = ?').bind(reportId).first();
+      const evidenceKey = JSON.parse(evidence.content_json)[0].r2Keys[0].evidenceKey;
+      await env.MODELS.put(evidenceKey, new Uint8Array(NCMEC_MAX_FILE_BYTES + 1));
+      const big = await submit(admin, reportId);
+      expect(big.response.status).toBe(409);
+      expect(big.body.error).toMatch(/Nothing was sent/);
+      await env.MODELS.delete(evidenceKey);
+      const gone = await submit(admin, reportId);
+      expect(gone.response.status).toBe(409);
+      expect(net.calls).toEqual([]);
+      expect(key).toBeTruthy();
     } finally { net.restore(); }
   });
 

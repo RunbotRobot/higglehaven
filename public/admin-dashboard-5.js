@@ -142,7 +142,8 @@
           title: 'Send this report to NCMEC?',
           message: `This sends the report for account ${submission.reportedUserId} to the ${submission.service}: ${submission.files} preserved file(s)`
             + `${submission.notRetained ? ` and ${submission.notRetained} item(s) with no file kept` : ''}, sent straight from storage. `
-            + 'Nobody opens the files. It cannot be cancelled once NCMEC has it.',
+            + (submission.files === 0 ? ' No file is kept for this report, so only the incident details go, and nothing can be added afterwards.' : '')
+            + ' Nobody opens the files. It cannot be cancelled once NCMEC has it.',
           confirmLabel: 'Send report',
         });
         if (!confirmed) return;
