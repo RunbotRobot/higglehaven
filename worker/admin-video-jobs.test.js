@@ -198,8 +198,21 @@ describe('admin Model attempts (#5397)', () => {
       `).bind(id, id, seller.sellerId, hour(h + 0.5)).run();
       if (extra) await env.DB.prepare(extra).run();
     }
+    // A suspension report with no content refs names only the account: its other products are withheld too.
+    const other = await signupSeller('attempts-reported-account');
+    const otherBuilderId = other.builder?.builderId ?? (await api('/builders/me', other.session())).body.builder.builderId;
+    const otherUser = await env.DB.prepare('SELECT user_id FROM sellers WHERE seller_id = ?').bind(other.sellerId).first();
+    await env.DB.prepare(`INSERT INTO video_generation_jobs (job_id, builder_id, status, created_at, processed_at) VALUES ('job-wh-account', ?, 'complete', ?, ?)`)
+      .bind(otherBuilderId, hour(3.1), hour(3)).run();
+    await env.DB.prepare(`
+      INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id, image_url, created_at)
+      VALUES ('wh-account', 'wh-account', '#aaaaaa', 1, 1, 1, 0, ?, '/uploads/thumbnails/x.png', ?)
+    `).bind(other.sellerId, hour(2.9)).run();
+    await env.DB.prepare(`INSERT INTO ncmec_reports (report_id, decision_type, decision_id, reported_user_id, content_refs_json, reported_by_admin_id) VALUES ('wh-r2', 'account_suspension', 'wh-d2', ?, '[]', 'a')`)
+      .bind(otherUser.user_id).run();
     const list = await api('/admin-video-jobs/attempts', adminSession());
     const byId = Object.fromEntries(list.body.attempts.map((a) => [a.jobId, a]));
+    expect(byId['job-wh-account'].product.imageUrl).toBeNull();
     expect(byId['job-wh-plain'].product.imageUrl).toBe('/uploads/thumbnails/x.png');
     expect(byId['job-wh-rejected'].product.imageUrl).toBe('/uploads/thumbnails/x.png'); // a flag that was turned down is not under review
     for (const id of ['wh-flagged', 'wh-hidden', 'wh-removed', 'wh-reported']) {

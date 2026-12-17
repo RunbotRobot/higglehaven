@@ -95,7 +95,7 @@ export async function handleAdminVideoJobs(request, env, db, route) {
     const products = new Map();
     if (productIds.length > 0) {
       const { results: rows } = await db.prepare(`
-        SELECT template_id, name, price_cents, image_url, created_at, delisted_at, flagged_hidden_at FROM catalog_templates
+        SELECT template_id, name, price_cents, image_url, created_at, delisted_at, flagged_hidden_at, seller_id FROM catalog_templates
         WHERE template_id IN (${productIds.map(() => '?').join(', ')})
       `).bind(...productIds).all();
       for (const row of rows) products.set(row.template_id, row);
@@ -111,9 +111,19 @@ export async function handleAdminVideoJobs(request, env, db, route) {
       ).bind(...productIds).all();
       for (const row of flagged) withheld.add(row.template_id);
       // Every recorded report is read: that table holds a handful of rows today; look the ids up per product instead once it holds thousands.
-      const { results: reports } = await db.prepare('SELECT content_refs_json FROM ncmec_reports').all();
+      const { results: reports } = await db.prepare('SELECT content_refs_json, reported_user_id FROM ncmec_reports').all();
       const reported = reports.map((row) => row.content_refs_json).join('\n');
       for (const id of productIds) if (reported.includes(id)) withheld.add(id);
+      // A report that names the account (a suspension may carry no content refs) withholds every product that account sells.
+      const reportedUsers = new Set(reports.map((row) => row.reported_user_id));
+      const sellerIds = [...new Set([...products.values()].map((row) => row.seller_id).filter(Boolean))];
+      if (reportedUsers.size > 0 && sellerIds.length > 0) {
+        const { results: sellerRows } = await db.prepare(
+          `SELECT seller_id, user_id FROM sellers WHERE seller_id IN (${sellerIds.map(() => '?').join(', ')})`,
+        ).bind(...sellerIds).all();
+        const reportedSellers = new Set(sellerRows.filter((row) => reportedUsers.has(row.user_id)).map((row) => row.seller_id));
+        for (const row of products.values()) if (reportedSellers.has(row.seller_id)) withheld.add(row.template_id);
+      }
     }
     const steps = await stepsForJobs(db, results.map((row) => row.job_id)); // #5398: what only the browser knew
     const now = Date.now();
