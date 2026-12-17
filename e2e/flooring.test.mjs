@@ -39,7 +39,13 @@ await page.waitForTimeout(300);
 const flooringToggleBefore = await row().locator('button', { hasText: 'Flooring' }).textContent();
 console.log('flooring toggle label before (should be plain "Flooring"):', flooringToggleBefore);
 await row().locator('button', { hasText: 'Flooring' }).click();
-await page.waitForTimeout(500);
+// Wait for the tick itself, not a fixed sleep: under CI load the save round trip outlasts 500 ms (red main, #5435).
+await page.waitForFunction(
+  (name) => [...document.querySelectorAll('.seller-row')].some((r) => r.textContent.includes(name)
+    && [...r.querySelectorAll('button')].some((b) => b.textContent.includes('Flooring') && b.textContent.includes('✓'))),
+  PRODUCT_NAME,
+  { timeout: 15000 },
+).catch(() => {});
 const flooringToggleAfter = await row().locator('button', { hasText: 'Flooring' }).textContent();
 console.log('flooring toggle label after (should include a checkmark):', flooringToggleAfter);
 
