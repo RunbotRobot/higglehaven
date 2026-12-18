@@ -34,7 +34,11 @@
 // that get a fade. A placement beside the avatar swaps at once (`instant`), so does everything for a
 // person who prefers reduced motion, and so does a batch whose arrival dissolve (#3407) is still
 // running (`isArriving`), because both swap the materials under the batch's root.
-// A placement that changes again while it fades leaves its cohort (the others keep fading).
+// A placement that changes again while it fades leaves its cohort (the others keep fading). When what it now wants
+// is the version it was leaving (walk in, then back out inside the fade, #5251), its new fade does not start from
+// nothing: it starts at the share of the leaving version that was not yet covered, so the share of each version on
+// screen carries on from where it was instead of stepping. (The two fades use different dither pixels for the
+// same share, so the picture is the same density, not the same pixels, for that one frame.)
 // Known limits: a placement that joins a cohort after the first fifth of its fade starts a cohort of
 // its own, so no placement joins part-dissolved, but within a cohort the first and last to join are
 // up to a fifth of a fade apart; the dissolve covers the colour pass only, so shadows of both versions
@@ -57,6 +61,8 @@ export const BATCH_CROSSFADE_MAX_TRIANGLES = 1_200_000;
 // A placement joins a running cohort while it is still this early in its fade, so the late ones do
 // not appear part way through the dissolve; after that they start a cohort of their own (or swap).
 const JOIN_UNTIL_LEVEL = 0.2;
+// ...and only a cohort that began at about the same level (a fade turned round starts part way, #5251).
+const JOIN_LEVEL_TOLERANCE = 0.08;
 // #4113: a placement the caps cannot take yet WAITS (keeps its old version, books untouched) for the running
 // fades to give room, when the caller says it can retry (`canWait`). The owner's 829-brick wall: past the
 // triangle ceiling about 90% of the bricks swapped in one frame, a hard-edged wedge across the wall. A wait
@@ -181,6 +187,9 @@ export function createBatchCrossfades({
     handle.userData.batchWaitEpoch = undefined;
   }
 
+  // How far a cohort's incoming version has dissolved in: where it started plus the time since.
+  const cohortLevel = (cohort, nowMs) => cohort.startLevel + (nowMs - cohort.startMs) / durationMs;
+
   // A cap says no fade for this placement now. With `canWait`, and when room will come back (a fade is
   // running and ends, or the frame's one start is spent) and it has not waited long, it WAITS; otherwise it
   // swaps at once, exactly as before #4113.
@@ -276,7 +285,7 @@ export function createBatchCrossfades({
     if (!members.length) settle(cohort); // nothing left in it to fade
   }
 
-  function startCohort(batch, fromTier, toTier, nowMs) {
+  function startCohort(batch, fromTier, toTier, nowMs, startLevel = 0) {
     const root = batch.root;
     if (!root) return null;
     const needed = fromTier.meshes.length + toTier.meshes.length;
@@ -292,7 +301,7 @@ export function createBatchCrossfades({
     const incomingRoot = new THREE.Group();
     for (const mesh of incoming) incomingRoot.add(mesh);
     const dissolve = createDissolve(incomingRoot);
-    dissolve.setLevel(0);
+    dissolve.setLevel(startLevel);
     for (const mesh of outgoing) root.add(mesh);
     root.add(incomingRoot);
     // A tap on a placement that is fading resolves through these (main.js's tap targets): the set's own
@@ -301,7 +310,7 @@ export function createBatchCrossfades({
     for (const mesh of [...outgoing, ...incoming]) batch.fadeMeshes.add(mesh);
     const cohort = {
       batch, fromTier, toTier, members: handles, outgoing, incoming, incomingRoot, dissolve, capacity,
-      startMs: nowMs, triangles: 0,
+      startMs: nowMs, startLevel, triangles: 0,
       perPlacementTriangles: placementTriangles(fromTier, toTier),
     };
     cohorts.add(cohort);
@@ -355,9 +364,14 @@ export function createBatchCrossfades({
       // A placement that is still fading and changes again leaves its cohort; the others keep fading
       // (rare: the tiers have hysteresis).
       const open = handle.userData.batchFade;
+      const nowMs = clock();
+      // #5251: turned round half way. The version it was leaving is the one wanted again, so the new fade
+      // starts at the part of that version not yet covered (never more than 0.9: a fade that is nearly done
+      // simply finishes quickly).
+      const turnedRound = open && open.fromTier.name === toName && open.toTier.name === fromName;
+      const startLevel = turnedRound ? Math.min(0.9, Math.max(0, 1 - cohortLevel(open, nowMs))) : 0;
       if (open) detach(open, handle);
 
-      const nowMs = clock();
       const fromTier = batch.tiers[fromName];
       const toTier = batch.tiers[toName];
       if (instant || !batch.root || isArriving(batch) || prefersReduced(nowMs)) {
@@ -369,6 +383,7 @@ export function createBatchCrossfades({
       let cohort = null;
       for (const candidate of cohorts) {
         if (candidate.batch === batch && candidate.fromTier === fromTier && candidate.toTier === toTier
+          && Math.abs(candidate.startLevel - startLevel) < JOIN_LEVEL_TOLERANCE
           && (nowMs - candidate.startMs) / durationMs < JOIN_UNTIL_LEVEL && candidate.members.length < candidate.capacity) {
           cohort = candidate;
           break;
@@ -382,7 +397,7 @@ export function createBatchCrossfades({
       if (trianglesInFlight + perPlacement > maxTriangles) return overCap(batch, handle, toName, nowMs, canWait, couldFit);
       if (!cohort) {
         if (cohorts.size >= maxCohorts) return overCap(batch, handle, toName, nowMs, canWait, couldFit);
-        cohort = startCohort(batch, fromTier, toTier, nowMs);
+        cohort = startCohort(batch, fromTier, toTier, nowMs, startLevel);
         if (!cohort) return overCap(batch, handle, toName, nowMs, canWait, couldFit);
       }
       clearWait(handle);
@@ -434,7 +449,7 @@ export function createBatchCrossfades({
       const nowMs = clock();
       // A Set can be deleted from while it is iterated, so no copy is made.
       for (const cohort of cohorts) {
-        const level = (nowMs - cohort.startMs) / durationMs;
+        const level = cohortLevel(cohort, nowMs);
         // A batch whose root left the scene has nothing left to fade.
         if (level >= 1 || !cohort.batch.root?.parent) settle(cohort);
         else cohort.dissolve.setLevel(level);
