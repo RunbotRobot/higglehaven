@@ -62,7 +62,7 @@ import {
 } from '../world/models.js';
 import { ensureSellerIdentity } from '../account/identity.js';
 import { refreshNotificationsBadge } from '../account/menu.js';
-import { formatLength, formatSize, fromDisplayLength, toDisplayLength, unitSuffix } from '../settings.js';
+import { formatSize, fromDisplayLength, toDisplayLength, unitSuffix } from '../settings.js';
 import { attachLengthField } from '../ui/lengthField.js';
 import { rescaleModelFile } from '../modelOptimizer.js';
 import { stretchFactors } from '../catalog/sizeStretch.js'; // #5278
@@ -1724,7 +1724,7 @@ function renderSellerList() {
           return;
         }
         if (minM >= maxLength) {
-          rowStatus.textContent = `${AXIS_ROW_LABELS[axis]} minimum must be less than this product's own ${formatLength(maxLength)} size.`;
+          rowStatus.textContent = `${AXIS_ROW_LABELS[axis]} minimum must be less than this product's own ${formatSize(maxLength)} size.`;
           rowStatus.classList.add('error');
           return;
         }

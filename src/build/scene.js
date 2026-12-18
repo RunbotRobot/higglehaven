@@ -99,7 +99,7 @@ import { isNavigationKeyEvent, keyboardAxes, keyboardRise } from '../shop/keyboa
 import { stepBuildCamera } from './keyboardCamera.js';
 import { buildEditKeyAction } from './keyboardEdit.js';
 import { buildItemKeyAction, itemKeyAnnouncement, isItemKey, ITEM_KEY_MIN_GAP_MS } from './keyboardItem.js';
-import { toDisplayLength, fromDisplayLength, formatLength, formatArea, getUnits } from '../settings.js';
+import { toDisplayLength, fromDisplayLength, formatLength, formatSize, formatArea, getUnits } from '../settings.js';
 import { saveInstances } from '../layoutStorage.js';
 import { rotateMembersRigidly, bundlePivot, reseatInBounds } from './bundleRotation.js';
 import { anglesFromQuaternion, formatRotationReadout, quaternionFromAngles, referenceOrientation, snapAxisComponent, snapDeltaToAbsolute } from './rotationReadout.js';
@@ -1254,8 +1254,8 @@ function queueTrimEdit(task) {
 // number the seller chose, so nothing on screen shows it; a field that quietly rewrote 0.30 to 0.50 was left unexplained.
 function noteTrimLimit(requestedLength, minLength, maxLength) {
   const tolerance = 1e-6;
-  if (requestedLength < minLength - tolerance) showSelectionActionStatus(`That's as short as this can be cut: ${formatLength(minLength)}.`);
-  else if (requestedLength > maxLength + tolerance) showSelectionActionStatus(`That's its full length: ${formatLength(maxLength)}.`);
+  if (requestedLength < minLength - tolerance) showSelectionActionStatus(`That's as short as this can be cut: ${formatSize(minLength)}.`);
+  else if (requestedLength > maxLength + tolerance) showSelectionActionStatus(`That's its full length: ${formatSize(maxLength)}.`);
 }
 
 // Converts the gizmo's live (still-unclamped, still just a raw multiplier
