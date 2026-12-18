@@ -346,7 +346,16 @@ if (cart.status === 200 && typeof cart.body.paymentIntentId === 'string') {
 // What the first four runs of the return found (2026-12-15, before the app handled a return): the dispute is `lost` at
 // once, reason `debit_not_authorized`, the platform is debited the payment plus a 1500 fee; `charge.dispute.created`,
 // `.closed` and `.funds_withdrawn` are all sent within the same second in no fixed order; Stripe takes nothing back from the
-// seller. What this walk adds is in docs/API.md ("A bank payment returned after it arrived").
+// seller.
+// What the walk found (one dry run and one full run, 2026-12-18; the figures are in docs/API.md, "What Stripe's test mode
+// did when these were walked"):
+//   - the app, handed the real events, reverses the seller's whole transfer and refunds them the platform's share, so the
+//     seller is out exactly their share; the owner's row reads `recovered`; a second delivery moves nothing;
+//   - a seller stopped while a payment is on its way: the whole charge refunded, the transfer reversed, the fee refunded;
+//   - a reversal the seller's balance does not cover is NOT refused: Stripe answered 200 and the seller's test balance
+//     went below zero (the platform bears these accounts' losses, and `debit_negative_balances` is false);
+//   - the shared test balance stood at $167 available against -$147 pending before the full run and $317 against -$148
+//     after it, so the top-up more than paid for the return.
 const WALK = process.env.E2E_BANK_RETURN_LEG === '1' ? 'full' : process.env.E2E_BANK_RETURN_LEG === 'dry' ? 'dry' : null;
 const WALK_MARKER = path.join(tmpdir(), 'hh-bank-return-walk-ran');
 const note = (text) => console.log(`NOTE: ${text}`);

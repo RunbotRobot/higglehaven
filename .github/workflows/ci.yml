@@ -178,8 +178,6 @@ jobs:
     env:
       E2E_STRIPE_SECRET_KEY: ${{ secrets.E2E_STRIPE_SECRET_KEY }}
       E2E_STRIPE_PUBLISHABLE_KEY: ${{ secrets.E2E_STRIPE_PUBLISHABLE_KEY }}
-      # TEMPORARY, this branch only, for one run (#5141): the walk in e2e/bank-payment-real-stripe.test.mjs. NOT to be merged.
-      E2E_BANK_RETURN_LEG: '1'
     strategy:
       # One shard failing shouldn't cancel the others still in flight —
       # fail-fast would hide exactly the information a growing suite most

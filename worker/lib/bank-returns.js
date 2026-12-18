@@ -5,9 +5,13 @@
 // in our records. This takes the seller's share back at Stripe, so that a returned payment costs the platform the fee and
 // nothing more, and records what happened for each order in `bank_returns` (migration 0283).
 //
-// What cannot be taken back (Stripe reverses a transfer only while the seller's balance covers it) is recorded as not
-// recovered. That amount is the platform's exposure: it is shown to the owner and nothing further is done by a rule
-// (owner decision, #4422, "where the platform itself would pay").
+// What Stripe refuses to give back is recorded as not recovered. That amount is the platform's exposure: it is shown to the
+// owner and nothing further is done by a rule (owner decision, #4422, "where the platform itself would pay").
+// The walk of 2026-12-18 (e2e/bank-payment-real-stripe.test.mjs) showed when that is: not when the seller's balance is short.
+// Our sellers' accounts have the platform bearing their losses (`controller.losses.payments: application`), and for those
+// Stripe's test mode reverses a transfer the balance does not cover and leaves the seller's balance below zero. So a
+// reversal nearly always lands, the row says `recovered`, and what the platform is then exposed to is that seller's
+// negative Stripe balance, which their later sales make up (their bank is not debited: `debit_negative_balances` is false).
 //
 // One product was a destination charge: Stripe sent the seller the whole charge and took the platform's share back out of
 // it as an application fee. So the transfer is reversed for the price part still standing and the fee refunded for the
@@ -25,8 +29,8 @@ import { readJson } from './validation.js';
 import { fireNotification } from './notifications.js';
 import { BANK_BACK_ON_NOTICE } from '../../shared/payment-copy.js';
 
-// A refusal: Stripe answered, and its answer is one that asking again will not change (the seller's balance does not cover a
-// reversal, a transfer that does not exist). A rate limit, a conflict with a concurrent request, an auth failure or a 5xx is
+// A refusal: Stripe answered, and its answer is one that asking again will not change (a transfer that does not exist or
+// has nothing left to reverse; a seller's short balance is not one, see above). A rate limit, a conflict with a concurrent request, an auth failure or a 5xx is
 // not: those throw, the webhook fails, and Stripe's redelivery asks again.
 const isRefusal = (err) => err instanceof HttpError && [400, 402, 404].includes(err.providerStatus);
 
