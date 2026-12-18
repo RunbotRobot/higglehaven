@@ -190,7 +190,8 @@ describe('pricing a cart both ways (#5140)', () => {
   const stockOf = async (templateId) => (await env.DB.prepare('SELECT stock_quantity FROM catalog_templates WHERE template_id = ?').bind(templateId).first()).stock_quantity;
   const holdRows = async (paymentIntentId) => (await env.DB.prepare('SELECT template_id, quantity, applied FROM bank_stock_holds WHERE payment_intent_id = ? ORDER BY template_id').bind(paymentIntentId).all()).results;
   async function cartWithTwoCopies(tag, stock) {
-    const made = await world(tag);
+    // #5256: an avatar is bought once (one line, quantity one), so two placed copies of one product are physical goods here.
+    const made = await world(tag, { physical: true });
     const templateId = `pbc-t0-${tag}`;
     await env.DB.prepare('UPDATE catalog_templates SET stock_quantity = ? WHERE template_id = ?').bind(stock, templateId).run();
     const second = `pbc-i0b-${tag}`;
