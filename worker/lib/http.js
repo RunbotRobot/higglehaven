@@ -38,6 +38,7 @@ export const ERROR_CODES = Object.freeze({
   SERVICE_UNAVAILABLE: 'service_unavailable',
   UPSTREAM_FAILED: 'upstream_failed',
   VERIFICATION_UNAVAILABLE: 'verification_unavailable',
+  VERIFICATION_PROVIDER_BALANCE: 'verification_provider_balance', // #5257: the ID-check provider refused because its balance is used up
   STALE_REFERENCE: 'stale_reference',
   SELLER_SUSPENDED: 'seller_suspended',
   OUT_OF_LEVEL_RANGE: 'out_of_level_range', // #3372

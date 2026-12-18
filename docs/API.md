@@ -651,7 +651,12 @@ session for the requesting builder, returning
 `{ "sessionId": "...", "url": "https://verify.didit.me/..." }` — the
 frontend opens `url` for the builder to complete verification there.
 `400` if the account is already `"id_verified"`. `503` if Didit isn't
-configured on this deployment (`DIDIT_API_KEY` unset). Two concurrent
+configured on this deployment (`DIDIT_API_KEY` unset). `503` with
+`code: "verification_provider_balance"` when Didit refuses because its
+balance is used up (#5257: a `402`, or Didit's own words about credit or
+balance; the reservation is released, the person is told ID verification is
+unavailable and offered the card route, and one `didit_balance_refused`
+admin-log row is written at most once a day). Two concurrent
 requests from the same builder (a double-click, two open tabs) can never
 both reach Didit's own real, billed session-create call (#1039) — an
 atomic reservation (`idx_didit_verification_sessions_one_pending_per_user`,

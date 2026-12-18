@@ -76,6 +76,8 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   account_not_found: 'This account is no longer available. Log out and sign in again.',
   // #4477: the ID-check provider refused or failed a request; its own wording is logged, never shown.
   verification_unavailable: "We couldn't reach the ID check just now. Try again in a moment.",
+  // #5257: trying again cannot work, so it does not say to; nothing is wrong with the person's account.
+  verification_provider_balance: "ID verification isn't available right now, and nothing is wrong with your account. You can verify with a card instead.",
   payments_unavailable: "We can't confirm your payment right now. If your card was charged, the order will appear in My purchases. Check there before paying again.",
 });
 
