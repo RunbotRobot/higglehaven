@@ -169,4 +169,9 @@ for (let i = 0; i < items.length; i += 100) {
   const { instances } = await api('/instances/batch', builder.cookie, { method: 'POST', body: JSON.stringify({ instances: items.slice(i, i + 100) }) });
   placed += instances.length;
 }
+// Shop draws a lándlet's PUBLISHED version, not the draft the placements above went into, so without this the wall is in Build
+// and nowhere in Shop (three sessions walked a seeded lándlet and saw only grass and sky, #5251). One version, made active.
+const { version } = (await api(`/landlets/${landletId}/versions`, builder.cookie, { method: 'POST', body: JSON.stringify({}) }));
+await api(`/landlets/${landletId}/versions/${version.versionId}/activate`, builder.cookie, { method: 'POST' });
+
 console.log(JSON.stringify({ email: builder.email, password: PASSWORD, username: builder.username, landletId, templateId: brick.templateId, brickTriangles: triangles, tiers: withTiers, bricks: BRICKS, placed, extraProducts: EXTRA_PRODUCTS }));
