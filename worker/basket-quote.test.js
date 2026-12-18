@@ -236,3 +236,40 @@ describe('splitting the rule across a seller\'s lines (#4951)', () => {
     expect(basketShippingShares(lines)).toEqual([500, 800, 100]);
   });
 });
+
+// #5256: an avatar or an animation is bought once. The cart refuses a second one at add time; the quote (which the checkout
+// reads) also refuses a row that predates that rule, so it can never be paid for twice.
+describe('an avatar or an animation in the quote (#5256)', () => {
+  async function digital(id) {
+    await env.DB.prepare(`
+      INSERT INTO catalog_templates (template_id, name, category, subcategory, color, width_m, depth_m, height_m, price_cents)
+      VALUES (?, ?, 'avatar', 'misc', '#aaaaaa', 1, 1, 1, 50)
+    `).bind(`tpl-${id}`, `Product ${id}`).run();
+    for (const n of [1, 2]) {
+      await env.DB.prepare("INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m) VALUES (?, 'bq-lot', ?, ?, 1)")
+        .bind(`inst-${id}-${n}`, `tpl-${id}`, n).run();
+    }
+    return [`inst-${id}-1`, `inst-${id}-2`];
+  }
+
+  it('prices one avatar at quantity one, and does not pay a row of quantity 3 or two lines of the same product', async () => {
+    const person = await signupBuilder('bq-digital');
+    await grantAdminTo(person);
+    const [first, second] = await digital('bq-dg');
+    const userId = (await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(person.builderId).first()).user_id;
+    expect((await add(person, first)).response.status).toBe(201);
+    const one = await quote(person);
+    expect(one.body.lines.map((l) => [l.status, l.quantity])).toEqual([['ok', 1]]);
+    expect(one.body.payable).toBe(true);
+    // Rows the cart no longer lets in, as an older cart could hold them.
+    await env.DB.prepare('UPDATE basket_lines SET quantity = 3 WHERE user_id = ? AND instance_id = ?').bind(userId, first).run();
+    const many = await quote(person);
+    expect(many.body.payable).toBe(false);
+    expect(many.body.lines[0].message).toMatch(/bought once/i);
+    await env.DB.prepare('UPDATE basket_lines SET quantity = 1 WHERE user_id = ? AND instance_id = ?').bind(userId, first).run();
+    await env.DB.prepare('INSERT INTO basket_lines (user_id, instance_id, quantity) VALUES (?, ?, 1)').bind(userId, second).run();
+    const twice = await quote(person);
+    expect(twice.body.payable).toBe(false);
+    expect(twice.body.lines.map((l) => l.status).sort()).toEqual(['cannot_buy', 'ok']);
+  });
+});

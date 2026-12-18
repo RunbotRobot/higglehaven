@@ -178,3 +178,48 @@ describe('GET /api/shipping-config (#4603)', () => {
     }
   });
 });
+
+// #5256: an avatar or an animation goes in the cart, one of each.
+describe('digital goods in the cart (#5256)', () => {
+  async function digital(id, category) {
+    await env.DB.prepare(`
+      INSERT INTO catalog_templates (template_id, name, category, subcategory, color, width_m, depth_m, height_m, price_cents)
+      VALUES (?, ?, ?, 'misc', '#aaaaaa', 1, 1, 1, 50)
+    `).bind(`tpl-${id}`, `Product ${id}`, category).run();
+    for (const n of [1, 2]) {
+      await env.DB.prepare(`INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m) VALUES (?, 'basket-lot', ?, ?, 1)`)
+        .bind(`inst-${id}-${n}`, `tpl-${id}`, n).run();
+    }
+    return { templateId: `tpl-${id}`, first: `inst-${id}-1`, second: `inst-${id}-2` };
+  }
+
+  it('adds one avatar and one animation; a second add, a second placement of it or a quantity above one is refused', async () => {
+    const person = await signupBuilder('basket-digital');
+    const avatar = await digital('dg-avatar', 'avatar');
+    const animation = await digital('dg-anim', 'animation');
+    expect((await add(person, avatar.first)).response.status).toBe(201);
+    expect((await add(person, animation.first)).body.line.quantity).toBe(1);
+    // The same product again (here or on another lándlet's copy of it) is not a second line and not a bigger quantity.
+    const again = await add(person, avatar.first);
+    expect(again.response.status).toBe(201);
+    expect(again.body.line.quantity).toBe(1);
+    const copy = await add(person, avatar.second);
+    expect(copy.response.status).toBe(409);
+    expect(copy.body.error).toMatch(/already in your cart/i);
+    expect((await add(person, animation.second, 2)).response.status).toBe(400);
+    const set = await api(`/basket/${avatar.first}`, person.session({ method: 'PATCH', body: JSON.stringify({ quantity: 2 }) }));
+    expect(set.response.status).toBe(400);
+    expect(set.body.error).toMatch(/bought once/i);
+    expect((await api(`/basket/${avatar.first}`, person.session({ method: 'PATCH', body: JSON.stringify({ quantity: 1 }) }))).response.status).toBe(200);
+    expect((await api('/basket', person.session())).body.lines).toHaveLength(2);
+  });
+
+  it('refuses one the buyer already owns, as Buy does', async () => {
+    const person = await signupBuilder('basket-digital-owned');
+    const avatar = await digital('dg-owned', 'avatar');
+    await env.DB.prepare('INSERT INTO owned_avatars (builder_id, template_id, purchase_id) VALUES (?, ?, NULL)').bind(person.builderId, avatar.templateId).run();
+    const refused = await add(person, avatar.first);
+    expect(refused.response.status).toBe(409);
+    expect(refused.body.code).toBe('already_owned');
+  });
+});

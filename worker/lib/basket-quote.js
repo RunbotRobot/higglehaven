@@ -10,6 +10,7 @@ import { requireVerifiedSession } from './auth.js';
 import { resolvePurchaseTarget, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, paymentChoiceEnabled } from './purchase-creation.js';
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
+import { isOnceOnlyCategory, DIGITAL_ONCE_MESSAGE } from './basket.js'; // #5256
 
 const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 
@@ -106,10 +107,15 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   // (#4951), then each line is priced with its share, so the lines add up to the seller's one amount and the commission
   // is on the full amount charged, shipping included, exactly as the checkout takes it.
   const resolved = [];
+  const onceSeen = new Set(); // #5256: an avatar or an animation is bought once: one line, quantity one
   for (const line of lines) {
     const base = { instanceId: line.instance_id, quantity: line.quantity };
     try {
       const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, line.instance_id);
+      if (isOnceOnlyCategory(template.category)) {
+        if (line.quantity > 1 || onceSeen.has(template.template_id)) throw new HttpError(DIGITAL_ONCE_MESSAGE, 409);
+        onceSeen.add(template.template_id);
+      }
       const expected = expectedUnitPriceCents.get(line.instance_id);
       const changed = Number.isInteger(expected) && expected !== template.price_cents;
       resolved.push({ base, template, paysWithCard, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });

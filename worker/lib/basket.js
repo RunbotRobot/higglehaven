@@ -1,7 +1,7 @@
 // #4611 (Basket 1/7, part of #4604, under #4394): the lines of a person's basket, kept on the account. Every route is
 // behind a current session and filters on its own user_id. This piece only stores lines; pricing them (#4613) and
 // paying them (#4614) come later, and the price is never stored on a line.
-import { json, HttpError } from './http.js';
+import { json, HttpError, ERROR_CODES } from './http.js';
 import { readJson } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireCurrentUser } from './auth.js';
@@ -50,10 +50,10 @@ function quantityOf(value, { required }) {
 
 // Only what makes a line pointless to keep: the item is gone, or its product cannot be bought at all. Whether it can
 // be bought right now (stock, seller, price changed) is the quote's job, so the basket may hold a line that later
-// reads "sold out".
+// reads "sold out". Returns what the digital-good rules below need.
 async function assertForSale(db, instanceId) {
   const row = await db.prepare(`
-    SELECT ct.price_cents, ct.is_test_model, ct.delisted_at, ct.flagged_hidden_at
+    SELECT ct.template_id, ct.category, ct.price_cents, ct.is_test_model, ct.delisted_at, ct.flagged_hidden_at
     FROM placed_instances pi JOIN catalog_templates ct ON ct.template_id = pi.template_id
     WHERE pi.instance_id = ?
   `).bind(instanceId).first();
@@ -61,6 +61,32 @@ async function assertForSale(db, instanceId) {
   if (row.price_cents == null || row.is_test_model || row.delisted_at || row.flagged_hidden_at) {
     throw new HttpError('This product is not for sale', 400);
   }
+  return row;
+}
+
+// #5256: an avatar or an animation goes in the cart, one of each. It stays with its buyer for good, so a quantity above one
+// is refused, a second line for the same product (wherever it was placed) is refused, and one the buyer already owns is
+// refused here as the direct Buy refuses it (purchase-creation.js, #4462). The checkout re-judges the same rules
+// (basket-quote.js), so a row that predates this check still cannot be paid for twice.
+export const DIGITAL_ONCE_MESSAGE = 'An avatar or an animation is bought once, so there is one of it in your cart.';
+export function isOnceOnlyCategory(category) {
+  return category === 'avatar' || category === 'animation';
+}
+async function assertDigitalCanJoinCart(db, user, template, instanceId, quantity) {
+  if (quantity > 1) throw new HttpError(DIGITAL_ONCE_MESSAGE, 400, { field: 'quantity', limit: 1 });
+  await assertDigitalNotOwned(db, user, template);
+  const other = await db.prepare(`
+    SELECT 1 AS found FROM basket_lines b JOIN placed_instances pi ON pi.instance_id = b.instance_id
+    WHERE b.user_id = ? AND pi.template_id = ? AND b.instance_id != ?
+  `).bind(user.user_id, template.template_id, instanceId).first();
+  if (other) throw new HttpError('This is already in your cart.', 409, { code: 'already_in_cart' });
+}
+export async function assertDigitalNotOwned(db, user, template) {
+  const table = template.category === 'avatar' ? 'owned_avatars' : 'owned_animations';
+  const owned = await db.prepare(
+    `SELECT 1 AS owned FROM ${table} WHERE template_id = ? AND builder_id = (SELECT builder_id FROM builders WHERE user_id = ?)`,
+  ).bind(template.template_id, user.user_id).first();
+  if (owned) throw new HttpError('You already own this product', 409, { code: ERROR_CODES.ALREADY_OWNED });
 }
 
 // GET/POST /api/basket, PATCH/DELETE /api/basket/:instanceId.
@@ -76,7 +102,9 @@ export async function handleBasket(request, db, route) {
     const input = await readJson(request);
     if (typeof input?.instanceId !== 'string' || !input.instanceId) throw new HttpError('A product is required', 400, { field: 'instanceId' });
     const quantity = quantityOf(input.quantity, { required: false });
-    await assertForSale(db, input.instanceId);
+    const template = await assertForSale(db, input.instanceId);
+    const once = isOnceOnlyCategory(template.category);
+    if (once) await assertDigitalCanJoinCart(db, user, template, input.instanceId, quantity);
     // One statement decides both "a new line, under the cap" and "this item is already a line, so add to it", so
     // two requests at once cannot both slip under the cap or lose an increment.
     const result = await db.prepare(`
@@ -87,7 +115,7 @@ export async function handleBasket(request, db, route) {
       ON CONFLICT (user_id, instance_id) DO UPDATE SET
         quantity = MIN(basket_lines.quantity + excluded.quantity, ?5),
         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    `).bind(user.user_id, input.instanceId, quantity, MAX_BASKET_LINES, PURCHASE_MAX_QUANTITY).run();
+    `).bind(user.user_id, input.instanceId, quantity, MAX_BASKET_LINES, once ? 1 : PURCHASE_MAX_QUANTITY).run();
     if (result.meta.changes === 0) {
       throw new HttpError(`A cart holds up to ${MAX_BASKET_LINES} different products. Remove one to add another.`, 409, { limit: MAX_BASKET_LINES });
     }
@@ -101,6 +129,12 @@ export async function handleBasket(request, db, route) {
       await checkRateLimit(db, `basket-mutate:${user.user_id}`, BASKET_MUTATE_RATE_LIMIT_MAX);
       const input = await readJson(request);
       const quantity = quantityOf(input?.quantity, { required: true });
+      if (quantity > 1) {
+        const template = await db.prepare(`
+          SELECT ct.category FROM placed_instances pi JOIN catalog_templates ct ON ct.template_id = pi.template_id WHERE pi.instance_id = ?
+        `).bind(instanceId).first();
+        if (template && isOnceOnlyCategory(template.category)) throw new HttpError(DIGITAL_ONCE_MESSAGE, 400, { field: 'quantity', limit: 1 });
+      }
       const result = await db.prepare(`
         UPDATE basket_lines SET quantity = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE user_id = ? AND instance_id = ?
