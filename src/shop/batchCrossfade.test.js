@@ -229,6 +229,67 @@ describe('a batched placement changes version through a dissolve (#4062)', () =>
     for (const handle of handles) expectRealMatrix(batch, handle);
   });
 
+  it('a placement turned round half way fades back from the level it had reached, not from nothing (#5251)', () => {
+    const { batch, handles } = makeBatch(4);
+    const { fades, state } = makeFades();
+    fades.move(batch, handles[0], BATCH_TIER_MID);
+    state.now += BATCH_CROSSFADE_MS * 0.5;
+    fades.update();
+    expect(state.dissolves[0].level).toBeCloseTo(0.5, 5); // half way in
+    // Back out: the full version is wanted again. Its fade starts at the part of it not yet covered.
+    fades.move(batch, handles[0], BATCH_TIER_FULL);
+    expect(handles[0].userData.batchTier).toBe(BATCH_TIER_FULL);
+    expect(state.dissolves).toHaveLength(2);
+    expect(state.dissolves[1].level).toBeCloseTo(0.5, 5); // 1 - 0.5: it does not drop to 0 and step
+    // It runs the rest of the way in half the time, and then everything is given back.
+    state.now += BATCH_CROSSFADE_MS * 0.25;
+    fades.update();
+    expect(state.dissolves[1].level).toBeCloseTo(0.75, 5);
+    state.now += BATCH_CROSSFADE_MS * 0.25;
+    fades.update();
+    expect(fades.inFlightCount).toBe(0);
+    for (const handle of handles) expectRealMatrix(batch, handle);
+    expect(batchTierCounts(batch)).toEqual({ full: 4, mid: 0, far: 0 });
+  });
+
+  it('turned round a second time, it starts from the level it has reached then, and never above 0.9', () => {
+    const { batch, handles } = makeBatch(3);
+    const { fades, state } = makeFades();
+    fades.move(batch, handles[0], BATCH_TIER_MID);
+    state.now += BATCH_CROSSFADE_MS * 0.1;
+    fades.update();
+    fades.move(batch, handles[0], BATCH_TIER_FULL); // level 0.1 -> starts at 0.9
+    expect(state.dissolves[1].level).toBeCloseTo(0.9, 5);
+    state.now += BATCH_CROSSFADE_MS * 0.4; // 0.9 + 0.4 would be past the end: settled
+    fades.update();
+    expect(fades.inFlightCount).toBe(0);
+    fades.move(batch, handles[0], BATCH_TIER_MID);
+    state.now += BATCH_CROSSFADE_MS * 0.6;
+    fades.update();
+    fades.move(batch, handles[0], BATCH_TIER_FULL); // 0.6 -> starts at 0.4
+    expect(state.dissolves.at(-1).level).toBeCloseTo(0.4, 5);
+    fades.finishAll();
+    for (const handle of handles) expectRealMatrix(batch, handle);
+  });
+
+  it('placements turned round together share one cohort, and a fresh change does not join it', () => {
+    const { batch, handles } = makeBatch(4);
+    const { fades, state } = makeFades();
+    for (const i of [0, 1]) fades.move(batch, handles[i], BATCH_TIER_MID);
+    state.now += BATCH_CROSSFADE_MS * 0.5;
+    fades.update();
+    for (const i of [0, 1]) fades.move(batch, handles[i], BATCH_TIER_FULL);
+    expect(handles[0].userData.batchFade).toBe(handles[1].userData.batchFade);
+    // A placement making the same change as the first fades for the first time: it starts from nothing, in a cohort of its own
+    // (on a later frame: one cohort is started a frame).
+    fades.update();
+    fades.move(batch, handles[2], BATCH_TIER_MID);
+    expect(handles[2].userData.batchFade).not.toBe(handles[0].userData.batchFade);
+    expect(state.dissolves.at(-1).level).toBeCloseTo(0, 5);
+    fades.finishAll();
+    for (const handle of handles) expectRealMatrix(batch, handle);
+  });
+
   it('settles a cohort whose last placement leaves it', () => {
     const { batch, handles } = makeBatch(3);
     const { fades, state } = makeFades();
