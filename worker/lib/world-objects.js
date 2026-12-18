@@ -286,20 +286,24 @@ export async function handleInstances(request, env, route, url) {
     if (results.length === 0) throw new HttpError('Group not found', 404);
     await requireOwnedLandlets(db, results.map((row) => row.landlet_id), sessionBuilder.builder_id);
     const instanceIds = results.map((row) => row.instance_id);
-    const landletIdByInstanceId = new Map(results.map((row) => [row.instance_id, row.landlet_id]));
-    // #929 idiom, same as every other write in this file — requireOwnedLandlets
-    // above is a point-in-time check.
-    const batchResults = await db.batch(instanceIds.map((instanceId) => db.prepare(`
+    // #5267: one UPDATE per landlet the group stands on (nearly always one), not one per member: an 829-member bundle was 829
+    // statements in one batch. RETURNING names the members that really changed, so a member regrouped or moved under the
+    // request is still reported as rejected, one by one, exactly as before. #929 idiom, same as every other write in this
+    // file -- requireOwnedLandlets above is a point-in-time check, so the ownership test rides in each UPDATE.
+    const landletIds = [...new Set(results.map((row) => row.landlet_id))];
+    const batchResults = await db.batch(landletIds.map((landletId) => db.prepare(`
       -- #3327: dissolving the group dissolves its link too (a link without a
       -- group would leave loose items that a template edit could still rewrite).
       UPDATE placed_instances SET group_id = NULL, bundle_id = NULL
-      WHERE instance_id = ? AND group_id = ?
+      WHERE group_id = ? AND landlet_id = ?
         AND EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ? AND owner_builder_id IS ?)
-    `).bind(instanceId, groupId, landletIdByInstanceId.get(instanceId), sessionBuilder.builder_id)));
+      RETURNING instance_id
+    `).bind(groupId, landletId, landletId, sessionBuilder.builder_id)));
+    const changedIds = new Set(batchResults.flatMap((result) => (result.results ?? []).map((row) => row.instance_id)));
     // #1772/#1773 idiom: dissolving is independent per member (unlike Group
     // above, a member left behind mid-dissolve is just "still grouped," not
     // a broken state), so only a total failure is a clean, retryable 409.
-    const rejectedInstanceIds = instanceIds.filter((_, i) => batchResults[i].meta.changes === 0);
+    const rejectedInstanceIds = instanceIds.filter((instanceId) => !changedIds.has(instanceId));
     if (rejectedInstanceIds.length === instanceIds.length) {
       throw new HttpError('Lándlet changed concurrently — refetch and retry', 409, { code: ERROR_CODES.CHANGED_CONCURRENTLY });
     }
