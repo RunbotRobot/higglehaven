@@ -27,6 +27,15 @@ export async function owedToBuildersCents(db) {
   return Math.max((Number(balances?.cents) || 0) + carriedCents, 0) + Math.max(Number(pending?.cents) || 0, 0);
 }
 
+// #5272: a sale whose seller had not finished payout set-up is charged to the platform with nothing sent on, so the seller's
+// share sits in the same Stripe balance and is owed to them. Rows in state 'held' are exactly that money; 'transferred' and 'voided'
+// ones are not in the balance any more. Counted whether or not HELD_SALES_ENABLED is on (the table is empty while it is off), so the
+// figure can never be forgotten when the switch is turned on.
+export async function heldSharesCents(db) {
+  const row = await db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM held_seller_shares WHERE state = 'held'").first();
+  return Math.max(Number(row?.cents) || 0, 0);
+}
+
 export async function cushionCents(db, now = new Date()) {
   const since = new Date(now.getTime() - PAYOUT_CUSHION_WINDOW_DAYS * 86400000).toISOString();
   const row = await db.prepare('SELECT COALESCE(SUM(commission_cents), 0) AS cents FROM purchases WHERE created_at >= ?').bind(since).first();
@@ -34,13 +43,14 @@ export async function cushionCents(db, now = new Date()) {
 }
 
 // Pure: availableCents is Stripe's available USD balance, or null/undefined when the balance call failed or was not USD.
-export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion }) {
+export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion, heldCents = 0 }) {
   if (!Number.isFinite(availableCents) || availableCents == null) return { known: false, safeCents: 0 };
-  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - Math.max(cushion, 0), 0);
-  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, cushionCents: cushion };
+  const held = Math.max(Number(heldCents) || 0, 0);
+  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - held - Math.max(cushion, 0), 0);
+  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, heldCents: held, cushionCents: cushion };
 }
 
 export async function computeSafePayout(db, availableCents, now = new Date()) {
-  const [owed, cushion] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now)]);
-  return safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion });
+  const [owed, cushion, held] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db)]);
+  return safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held });
 }

@@ -52,6 +52,7 @@ async function loadOverview(env) {
     known: safe.known,
     availableCents: safe.known ? safe.availableCents : null,
     owedToBuildersCents: safe.known ? safe.owedCents : null,
+    heldForSellersCents: safe.known ? safe.heldCents : null, // #5272: sellers' shares held until their payout set-up is complete
     cushionCents: safe.known ? safe.cushionCents : null,
     safeCents: safe.safeCents,
     // Stripe pays the balance out on its own when this is anything but "manual"; the panel says so, because an owner payout on top of
@@ -94,6 +95,7 @@ export async function handlePlatformPayouts(request, env) {
     amountCents: expectedCents,
     availableCents: overview.availableCents,
     owedToBuildersCents: overview.owedToBuildersCents,
+    heldForSellersCents: overview.heldForSellersCents,
     cushionCents: overview.cushionCents,
     bankLast4: overview.bankLast4,
     status: payout?.status ?? null,
@@ -152,6 +154,7 @@ export async function runAutomaticPayout(env, now = new Date()) {
       amountCents: amount,
       availableCents: overview.availableCents,
       owedToBuildersCents: overview.owedToBuildersCents,
+      heldForSellersCents: overview.heldForSellersCents,
       cushionCents: overview.cushionCents,
       bankLast4: overview.bankLast4,
       status: payout?.status ?? null,
