@@ -124,6 +124,7 @@
     const wrap = document.getElementById('usersTableWrap');
     const countLine = document.getElementById('usersCountLine');
     const capLine = document.getElementById('usersCapLine');
+    const idBalanceLine = document.getElementById('usersIdBalanceLine');
     const searchInput = document.getElementById('usersSearchInput');
     const columnsBtn = document.getElementById('usersColumnsBtn');
     const chooser = document.getElementById('usersColumnChooser');
@@ -456,6 +457,11 @@
         columns = body.columns || [];
         users = body.users || [];
         total = body.total || users.length;
+        // #5257: the ID-check provider's own account is out of balance; people are told ID checks are unavailable and offered the card route.
+        idBalanceLine.hidden = !body.idCheckOutOfBalanceAt;
+        idBalanceLine.textContent = body.idCheckOutOfBalanceAt
+          ? 'The ID-check provider refused to start a check because its balance is used up (' + body.idCheckOutOfBalanceAt + '). Until it is topped up in the provider\'s dashboard, people are told ID verification is unavailable and can verify with a card.'
+          : '';
         if (body.truncated) {
           capLine.textContent = 'Showing the first ' + users.length + ' of ' + total + ' users (the most recent). The table needs paging now; file that before it matters.';
           capLine.hidden = false;

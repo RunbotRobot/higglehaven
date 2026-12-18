@@ -1657,6 +1657,7 @@ money fields are cents. Never returned, in any form: `password_hash`, the tax id
 no), session tokens (only `sessionsOpen`), anything from a KYC form. `lastSeenAt` is the latest of builder
 activity, avatar presence and latest sign-in. `suspended` is an active, not lifted or escalated suspension.
 `truncated` is true when `total` exceeds the rows returned, and the page then says so on one line.
+`idCheckOutOfBalanceAt` (#5257) is when the ID-check provider last refused to start a check because its balance is used up, when that was in the last day, else `null`; the page shows one line above the table while it is set.
 `admin-user-search` below stays for API callers; the dashboard no longer uses it (the table's search covers
 what it did, and a row's name opens the same detail).
 

@@ -78,3 +78,19 @@ describe('GET /auth/admin-users (#4060)', () => {
     expect(rowA.suspended).toBe(false);
   });
 });
+
+describe('the ID-check provider balance line (#5257)', () => {
+  it('is null until the provider refused for balance in the last day, then carries when', async () => {
+    await env.DB.prepare("DELETE FROM admin_action_log WHERE action_type = 'didit_balance_refused'").run();
+    expect((await api('/auth/admin-users', adminSession())).body.idCheckOutOfBalanceAt).toBeNull();
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare(`INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json, created_at)
+      VALUES (?, NULL, 'didit_balance_refused', 'user', 'u', '{}', ?)`).bind(`admin-action-${crypto.randomUUID()}`, old).run();
+    expect((await api('/auth/admin-users', adminSession())).body.idCheckOutOfBalanceAt).toBeNull();
+    const recent = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    await env.DB.prepare(`INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json, created_at)
+      VALUES (?, NULL, 'didit_balance_refused', 'user', 'u', '{}', ?)`).bind(`admin-action-${crypto.randomUUID()}`, recent).run();
+    expect((await api('/auth/admin-users', adminSession())).body.idCheckOutOfBalanceAt).toBe(recent);
+    await env.DB.prepare("DELETE FROM admin_action_log WHERE action_type = 'didit_balance_refused'").run();
+  });
+});
