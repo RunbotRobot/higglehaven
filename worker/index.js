@@ -197,7 +197,7 @@ import { handleAddresses, handleShippingDestination, addressFromRow } from './li
 import { handleBasket, basketLineFromRow } from './lib/basket.js';
 import { handleBasketQuote } from './lib/basket-quote.js'; // #4613
 import { sweepBaskets } from './lib/basket-sweeps.js'; // #4615
-import { sweepWaitingBankPayments } from './lib/bank-payment-sweeps.js'; // #5140
+import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-payment-sweeps.js'; // #5140, #5141
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { handleBasketCheckout, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
@@ -618,6 +618,11 @@ export default {
     // never arrived cannot leave an order unmade or a failure untold. Nothing to do while no bank payment exists.
     ctx.waitUntil(sweepWaitingBankPayments(env).catch((error) => {
       console.error('sweepWaitingBankPayments failed', error);
+    }));
+    // #5141: a stock hold or early use that outlived its bank payment is ended, and a hold whose payment never ends is
+    // given back after two weeks. Three indexed reads of empty tables while no bank payment exists.
+    ctx.waitUntil(sweepBankPaymentLeftovers(env).catch((error) => {
+      console.error('sweepBankPaymentLeftovers failed', error);
     }));
     // #5228: an unfinished payout account is re-read from Stripe, so its row follows Stripe even when a webhook never arrives.
     ctx.waitUntil(sweepStripeAccountStatus(env).catch((error) => {

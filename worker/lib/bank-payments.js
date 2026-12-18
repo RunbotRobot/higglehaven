@@ -215,16 +215,40 @@ export async function holdStockForBankPayment(db, paymentIntent) {
 // Gives back whatever this payment still holds and forgets it: all of it when the payment failed, and what no order consumed
 // when it arrived (a cart line that could not be bought by then). One batch, so a second call finds nothing. A product that
 // has become unlimited since, or is gone, gets nothing back.
-export async function releaseStockHolds(db, paymentIntentId) {
+// `onlyIfEnded` is for the sweep, which acts on what it read a moment ago: both statements then also require that the
+// payment's own record still says it has ended, so a payment tried again in that moment keeps the hold it has just made.
+export async function releaseStockHolds(db, paymentIntentId, { onlyIfEnded = false } = {}) {
+  const ended = onlyIfEnded
+    ? " AND EXISTS (SELECT 1 FROM bank_payments b WHERE b.payment_intent_id = ? AND b.status IN ('succeeded', 'failed', 'cancelled'))"
+    : '';
+  const also = onlyIfEnded ? [paymentIntentId] : [];
   await db.batch([
     db.prepare(`
       UPDATE catalog_templates
       SET stock_quantity = stock_quantity + (SELECT quantity FROM bank_stock_holds h WHERE h.payment_intent_id = ? AND h.template_id = catalog_templates.template_id AND h.applied = 1)
       WHERE stock_quantity IS NOT NULL
-        AND template_id IN (SELECT template_id FROM bank_stock_holds WHERE payment_intent_id = ? AND applied = 1 AND quantity > 0)
-    `).bind(paymentIntentId, paymentIntentId),
-    db.prepare('DELETE FROM bank_stock_holds WHERE payment_intent_id = ?').bind(paymentIntentId),
+        AND template_id IN (SELECT template_id FROM bank_stock_holds WHERE payment_intent_id = ? AND applied = 1 AND quantity > 0)${ended}
+    `).bind(paymentIntentId, paymentIntentId, ...also),
+    db.prepare(`DELETE FROM bank_stock_holds WHERE payment_intent_id = ?${ended}`).bind(paymentIntentId, ...also),
   ]);
+}
+
+// A hold whose payment has not ended long after any bank payment does (the sweep, worker/lib/bank-payment-sweeps.js): what
+// it holds goes back on sale and the row is KEPT with nothing in it. Kept, so that the payment being read as on its way
+// again does not take the stock a second time; with nothing in it, an order that does arrive takes its quantity from stock
+// like a card payment's (floored at zero), and the row goes when the payment ends. Returns how many units went back.
+export async function expireStockHolds(db, paymentIntentId, madeBeforeIso) {
+  const old = 'payment_intent_id = ? AND applied = 1 AND quantity > 0 AND created_at < ?';
+  const [given] = await db.batch([
+    db.prepare(`SELECT COALESCE(SUM(quantity), 0) AS units FROM bank_stock_holds WHERE ${old}`).bind(paymentIntentId, madeBeforeIso),
+    db.prepare(`
+      UPDATE catalog_templates
+      SET stock_quantity = stock_quantity + (SELECT quantity FROM bank_stock_holds h WHERE h.template_id = catalog_templates.template_id AND h.${old})
+      WHERE stock_quantity IS NOT NULL AND template_id IN (SELECT template_id FROM bank_stock_holds WHERE ${old})
+    `).bind(paymentIntentId, madeBeforeIso, paymentIntentId, madeBeforeIso),
+    db.prepare(`UPDATE bank_stock_holds SET quantity = 0 WHERE ${old}`).bind(paymentIntentId, madeBeforeIso),
+  ]);
+  return given.results?.[0]?.units ?? 0;
 }
 
 // The two statements an order's own batch runs in place of a plain "take `quantity` out of stock" (writePurchaseRow): what

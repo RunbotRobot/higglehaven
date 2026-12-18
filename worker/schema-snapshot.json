@@ -1309,6 +1309,10 @@
       "tbl": "avatar_presence",
       "sql": "CREATE INDEX idx_avatar_presence_landlet_id ON avatar_presence(landlet_id, updated_at)"
     },
+    "index:idx_bank_early_grants_open": {
+      "tbl": "bank_early_grants",
+      "sql": "CREATE INDEX idx_bank_early_grants_open ON bank_early_grants(payment_intent_id) WHERE ended_at IS NULL"
+    },
     "index:idx_bank_early_grants_user": {
       "tbl": "bank_early_grants",
       "sql": "CREATE INDEX idx_bank_early_grants_user ON bank_early_grants(user_id, ended_at)"

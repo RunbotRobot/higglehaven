@@ -9,7 +9,9 @@
 //   anything else (the debit did not go through, or the payment was cancelled): the row is closed as failed, a cart's
 //     products go back in the cart, and the buyer is told they were not charged.
 // Every step is idempotent, so a webhook arriving at the same moment, or a rerun, changes nothing twice.
-import { recordBankPaymentStatus, markBankPaymentCancelled } from './bank-payments.js';
+import { recordBankPaymentStatus, markBankPaymentCancelled, releaseStockHolds, expireStockHolds } from './bank-payments.js';
+import { endEarlyUse } from './bank-early-use.js';
+import { adminActionLogStatement } from './admin-log.js';
 import { BANK_ORDER_WINDOW_MS } from './basket-orders.js';
 import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
 import { stripeConfigured, stripeRequest } from '../index.js';
@@ -21,6 +23,9 @@ export const BANK_PAYMENT_RECHECK_AFTER_MS = 6 * 60 * 60 * 1000;
 // sheet somebody closed, so they are asked about less often: once they have been quiet for a day.
 export const BANK_PAYMENT_STARTED_RECHECK_AFTER_MS = 24 * 60 * 60 * 1000;
 const SWEEP_BATCH = 25;
+// #5141: how long a stock hold is kept for a payment that has not ended. A bank debit ends within four business days; two
+// weeks is past any run of holidays, so a hold this old is a payment that cannot be read, not one still on its way.
+export const BANK_STOCK_HOLD_EXPIRES_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 
 export async function sweepWaitingBankPayments(env, nowMs = Date.now()) {
   if (!stripeConfigured(env)) return { arrived: 0, failed: 0, waiting: 0, cancelled: 0 };
@@ -109,4 +114,60 @@ async function sweepStartedBankPayments(env, nowMs, counts) {
       await touch(paymentIntentId).catch(() => {});
     }
   }
+}
+
+// #5141: what a bank payment left behind. Each ending of a payment gives back its stock hold and closes its early use
+// (worker/lib/bank-payments.js), but the caller of an arrival logs a step that throws and carries on, and a payment that
+// can never be read never ends at all. So, on the same cron and with no call to Stripe:
+//   a payment that has ended and still has a hold, or an open early grant: the ending's own two steps are run again (they
+//     keep their own records, so this gives nothing back twice and takes nothing an order backs);
+//   a hold older than two weeks whose payment has not ended (or has no record left): what it holds goes back on sale and
+//     one admin-log row says so. The payment itself is left as it is: if it does arrive, its order takes its quantity from
+//     stock as a card payment's would. Early use is NOT expired this way: the payment has not failed, and taking a product
+//     from someone whose money may yet arrive is the worse mistake.
+export async function sweepBankPaymentLeftovers(env, nowMs = Date.now()) {
+  const db = env.DB;
+  const counts = { holdsReleased: 0, grantsEnded: 0, holdsExpired: 0 };
+  const ended = "b.status IN ('succeeded', 'failed', 'cancelled')";
+  const heldByEnded = await db.prepare(`
+    SELECT DISTINCT h.payment_intent_id FROM bank_stock_holds h JOIN bank_payments b ON b.payment_intent_id = h.payment_intent_id WHERE ${ended} LIMIT ?
+  `).bind(SWEEP_BATCH).all();
+  for (const { payment_intent_id: paymentIntentId } of heldByEnded.results) {
+    try {
+      await releaseStockHolds(db, paymentIntentId, { onlyIfEnded: true });
+      counts.holdsReleased += 1;
+    } catch (error) {
+      console.error('sweepBankPaymentLeftovers: hold left', paymentIntentId, error?.message || error);
+    }
+  }
+  const openForEnded = await db.prepare(`
+    SELECT DISTINCT g.payment_intent_id FROM bank_early_grants g JOIN bank_payments b ON b.payment_intent_id = g.payment_intent_id
+    WHERE g.ended_at IS NULL AND g.applied = 1 AND ${ended} LIMIT ?
+  `).bind(SWEEP_BATCH).all();
+  for (const { payment_intent_id: paymentIntentId } of openForEnded.results) {
+    try {
+      await endEarlyUse(db, paymentIntentId);
+      counts.grantsEnded += 1;
+    } catch (error) {
+      console.error('sweepBankPaymentLeftovers: early use left open', paymentIntentId, error?.message || error);
+    }
+  }
+  const madeBefore = new Date(nowMs - BANK_STOCK_HOLD_EXPIRES_AFTER_MS).toISOString();
+  const stale = await db.prepare(`
+    SELECT DISTINCT payment_intent_id FROM bank_stock_holds WHERE applied = 1 AND quantity > 0 AND created_at < ? LIMIT ?
+  `).bind(madeBefore, SWEEP_BATCH).all();
+  for (const { payment_intent_id: paymentIntentId } of stale.results) {
+    try {
+      const units = await expireStockHolds(db, paymentIntentId, madeBefore);
+      if (units > 0) {
+        counts.holdsExpired += 1;
+        // For a person: a bank payment has been unreadable for two weeks. Not fatal to the sweep if it cannot be written.
+        await adminActionLogStatement(db, null, 'bank_stock_hold_expired', 'payment', paymentIntentId, { unitsBackOnSale: units }).run()
+          .catch((error) => console.error('sweepBankPaymentLeftovers: expiry not logged', paymentIntentId, error?.message || error));
+      }
+    } catch (error) {
+      console.error('sweepBankPaymentLeftovers: hold not expired', paymentIntentId, error?.message || error);
+    }
+  }
+  return counts;
 }
