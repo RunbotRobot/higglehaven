@@ -265,8 +265,8 @@ export function productCardState({ template, inRange, owned = false, hasUnratedO
   if (!reach) {
     return { canBuy: false, canReview: false, canReturnPolicy: false, stateText: 'Walk closer to buy this.' };
   }
-  // #4612: an avatar or an animation stays with its buyer, so it is never gathered in a basket by the dozen.
-  // #4664: and only while a basket can be paid for (src/shop/basketConfig.js).
-  const canAddToBasket = basketEnabled && template.category !== 'avatar' && template.category !== 'animation';
+  // #4612 / #5256: an avatar or an animation goes in the cart too, one of each (the server keeps the quantity at one and refuses a
+  // second add, in words the card shows). #4664: and only while a basket can be paid for (src/shop/basketConfig.js).
+  const canAddToBasket = basketEnabled;
   return { canBuy: true, canAddToBasket, canReview: canRate, canReturnPolicy: true, stateText: '' };
 }

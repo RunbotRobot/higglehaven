@@ -6532,10 +6532,16 @@ not on a lándlet any more; `400` when its product has no price, is a test model
 review; `400 { error, field: "quantity" }` for a quantity that is not a whole number from 1 to 1000. Whether the item
 can be bought right now (stock, seller, price changed) is not checked here: the quote says so per line.
 
+**An avatar or an animation (#5256)** goes in the cart too, one of each: the quantity is always 1 (`400 { field: "quantity", limit: 1 }`
+for more), adding it again changes nothing, a second copy of the same product placed elsewhere answers
+`409 { code: "already_in_cart", error: "This is already in your cart." }`, and one the buyer already owns answers
+`409 { code: "already_owned" }` as Buy does. The quote also marks a line of quantity above one, or a second line of the same product (rows
+an older cart could hold), `cannot_buy` with the same sentence, so the checkout (which prices through the quote) never charges for one twice.
+
 ### `PATCH /api/basket/:instanceId`
 
 Body: `{ "quantity" }`, the new quantity. `200 { "line": {...} }`; `404` when that item is not in the caller's basket
-(another person's line answers exactly like one that does not exist).
+(another person's line answers exactly like one that does not exist); `400` for a quantity above 1 on an avatar or an animation (#5256).
 
 ### `DELETE /api/basket/:instanceId`
 

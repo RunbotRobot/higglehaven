@@ -234,12 +234,16 @@ describe('productCardState (#3651)', () => {
     });
   });
 
-  it('offers Add to basket wherever Buy is, except for an avatar or an animation (#4612)', () => {
+  it('offers Add to cart wherever Buy is, an avatar or an animation included (#4612, #5256)', () => {
     expect(productCardState({ template: { ...priced, category: 'building' }, inRange: true, basketEnabled: true }).canAddToBasket).toBe(true);
     for (const category of ['avatar', 'animation']) {
       const state = productCardState({ template: { ...priced, category }, inRange: true, basketEnabled: true });
       expect(state.canBuy).toBe(true);
-      expect(state.canAddToBasket).toBe(false);
+      expect(state.canAddToBasket).toBe(true);
+      // Not when the shopper already owns it: the card says so and offers neither.
+      const owned = productCardState({ template: { ...priced, category }, inRange: true, owned: true, basketEnabled: true });
+      expect(owned.canBuy).toBe(false);
+      expect(owned.canAddToBasket).toBeFalsy();
     }
     // #4664: not drawn while a basket cannot be paid for yet.
     expect(productCardState({ template: { ...priced, category: 'building' }, inRange: true }).canAddToBasket).toBe(false);

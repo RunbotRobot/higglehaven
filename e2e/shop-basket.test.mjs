@@ -1,7 +1,7 @@
 // #4612 (Basket 2/7, part of #4604): a shopper gathers things in a basket. Seeds a claimed lándlet with a plain
 // crate and an avatar, then, in Shop mode at phone width with real taps on the products:
 //   - the crate's card offers "Add to basket" and tapping it says so in the card's own line;
-//   - the avatar's card offers Buy but no "Add to basket" (it stays with its buyer);
+//   - the avatar's card offers Buy and "Add to basket" too (#5256: one of each; the server keeps the quantity at one);
 //   - the Basket leaf of the Shop stem lists the crate under its seller, "+" and "−" change the quantity, and
 //     Remove empties it to the one sentence an empty basket shows.
 import fs from 'node:fs/promises';
@@ -125,12 +125,12 @@ const openCardOf = async (point, name) => {
   await page.waitForTimeout(1500);
 };
 
-// The avatar offers Buy but not a basket.
+// The avatar offers Buy and the basket too (#5256).
 await openCardOf(avatarPoint, 'Basket Avatar');
 const avatarCard = await card();
 console.log('avatar card:', JSON.stringify(avatarCard));
 check(avatarCard.buyShown, 'the avatar still offers Buy');
-check(!avatarCard.basketShown, 'an avatar offers no Add to basket');
+check(avatarCard.basketShown, 'an avatar offers Add to basket too (#5256)');
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => document.getElementById('product-card').hidden, null, { timeout: 5000 });
 
@@ -191,4 +191,4 @@ check(/bud-leaf-close/.test(focusAfterEmpty), `focus goes to the leaf's close co
 const emptied = await leaf();
 check(emptied.text.startsWith('Your cart is empty.'), `an empty basket says so (${emptied.text})`);
 
-await finish(browser, { pass: pass && errors.length === 0, label: '#4612: add to basket from a card, read and change it in the Basket leaf, and an avatar offers no basket', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#4612: add to basket from a card, read and change it in the Basket leaf, and an avatar offers it too (#5256)', errors });
