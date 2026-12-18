@@ -282,7 +282,7 @@ function isStaleVideoGenerationReservation(row) {
 // CDN, a D1 or R2 error, storage momentarily full) must not strand a good
 // result. Only a failure that retrying cannot fix throws
 // TripoStoreFatalError (an expired/denied output URL, an oversized or
-// malformed file); anything else propagates as-is and applyTripoTaskResult
+// malformed file); anything else propagates as-is and applyTaskResult
 // treats it as retryable.
 class TripoStoreFatalError extends Error {
   // #4122: `detail` says which of the fatal cases this was, for the admin only.
@@ -377,6 +377,51 @@ const TRIPO_FAILURE_MESSAGES = {
 // Statuses whose credit is NOT returned (see the comment above).
 const TRIPO_CREDIT_KEPT_STATUSES = new Set(['banned']);
 
+// #5283 leaf 3: the call to the generator sits behind one interface, so a second engine is a new object here and not a
+// rewrite of the job code below. An engine is
+//   { name, configured(env),
+//     uploadView(env, bytes, filename, contentType) -> a token for one view image,
+//     startTask(env, { views: [{ front: token }, ...] }) -> { taskId },
+//     getTask(env, taskId) -> the engine's own task object (a read, no charge),
+//     readTask(task) -> { state: 'queued' | 'running' | 'success' | 'failed', progress?, modelUrl?, outputKeys,
+//                         failure?: { message, refundCredit } } }
+// Everything above readTask is the engine's own business (its wire format, its statuses, its refusal words, which are
+// already mapped to ours by providerRefusal); everything that decides what a seller reads, whether a credit comes back
+// and when a job ends stays below, once, for every engine. The webhook is the one engine-specific route (each provider
+// signs its own), so a second engine registers its own beside handleVideoGenerationWebhook.
+const tripoEngine = {
+  name: 'tripo',
+  configured: (env) => tripoConfigured(env),
+  uploadView: (env, bytes, filename, contentType) => tripoUploadFile(env, bytes, filename, contentType),
+  async startTask(env, { views }) {
+    const task = await tripoRequest(env, 'POST', 'generation/multiview-to-model', {
+      inputs: views,
+      model: TRIPO_MODEL_VERSION,
+      face_limit: TRIPO_FACE_LIMIT,
+      texture_quality: TRIPO_TEXTURE_QUALITY,
+    });
+    return { taskId: task?.task_id ?? null };
+  },
+  getTask: (env, taskId) => tripoRequest(env, 'GET', `tasks/${encodeURIComponent(taskId)}`),
+  readTask(task) {
+    const status = task?.status;
+    const raw = task?.progress;
+    const progress = typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : undefined;
+    const common = { progress, modelUrl: task?.output?.model_url ?? null, outputKeys: Object.keys(task?.output ?? {}) };
+    if (status === 'success') return { state: 'success', ...common };
+    if (TRIPO_TERMINAL_FAILURE_STATUSES.has(status)) {
+      return { state: 'failed', ...common, failure: { message: TRIPO_FAILURE_MESSAGES[status], refundCredit: !TRIPO_CREDIT_KEPT_STATUSES.has(status) } };
+    }
+    return { state: status === 'queued' ? 'queued' : 'running', ...common };
+  },
+};
+
+// The engine in use. Only one exists today; a later one is chosen here (by a variable the owner sets, never by a
+// request), and an engine that is not configured answers like an unconfigured one: a plain 503 and no outbound call.
+export function videoEngine() {
+  return tripoEngine;
+}
+
 const VIDEO_GENERATION_CREDIT_RETURNED_NOTICE = 'Your 3D model generation didn\'t finish, so your credit has been returned. You can start a new generation.';
 
 // #2970: the single place a video_generation_job moves to 'failed'. The
@@ -388,7 +433,7 @@ const VIDEO_GENERATION_CREDIT_RETURNED_NOTICE = 'Your 3D model generation didn\'
 // arrival sees `processed_at` already set, so its refund matches no row and
 // its status update changes none -- a job can never refund twice, and a
 // refunded job can never be completed afterwards (a late success hits the
-// same `processed_at IS NULL` guard in applyTripoTaskResult). The
+// same `processed_at IS NULL` guard in applyTaskResult). The
 // notification is sent only by the caller whose status update actually
 // changed the row.
 async function failVideoGenerationJob(db, jobId, message, { refundCredit, failureDetail = null }) {
@@ -448,19 +493,21 @@ const TRIPO_STORE_MAX_ATTEMPTS = 5;
 // #4122: ask the provider again about a job's task for a fresh output URL. Never throws: a failed ask means no new URL.
 async function refreshedModelUrl(db, env, jobId) {
   try {
-    if (!tripoConfigured(env)) return null;
+    const engine = videoEngine();
+    if (!engine.configured(env)) return null;
     const job = await db.prepare('SELECT provider_task_id FROM video_generation_jobs WHERE job_id = ?').bind(jobId).first();
     if (!job?.provider_task_id) return null;
-    const fresh = await tripoRequest(env, 'GET', `tasks/${encodeURIComponent(job.provider_task_id)}`);
-    if (fresh?.status !== 'success' || !fresh?.output?.model_url) return null;
-    return { url: fresh.output.model_url, outputKeys: Object.keys(fresh.output) };
+    const fresh = engine.readTask(await engine.getTask(env, job.provider_task_id));
+    if (fresh.state !== 'success' || !fresh.modelUrl) return null;
+    return { url: fresh.modelUrl, outputKeys: fresh.outputKeys };
   } catch {
     return null;
   }
 }
 
-async function applyTripoTaskResult(db, env, jobId, task) {
-  if (task.status === 'success') {
+async function applyTaskResult(db, env, jobId, rawTask) {
+  const task = videoEngine().readTask(rawTask);
+  if (task.state === 'success') {
     // #2226: sibling case to the #1673 catch below -- Tripo can also report
     // success with the output/model_url missing entirely (not just an
     // output URL that fails to download). Without marking the job failed
@@ -468,10 +515,10 @@ async function applyTripoTaskResult(db, env, jobId, task) {
     // cron sweep's own generic "timed out" message, since the thrown error
     // below was never caught by either caller (the webhook handler, or the
     // status-poll path).
-    if (!task?.output?.model_url) {
+    if (!task.modelUrl) {
       await failVideoGenerationJob(db, jobId,
         'We couldn\'t retrieve the finished model. Your credit has been returned. Start a new generation.',
-        { refundCredit: true, failureDetail: { reason: 'no_model_url', outputKeys: Object.keys(task?.output ?? {}) } });
+        { refundCredit: true, failureDetail: { reason: 'no_model_url', outputKeys: task.outputKeys } });
       return;
     }
     // Fetching/storing happens before the atomic claim below (unlike
@@ -492,14 +539,14 @@ async function applyTripoTaskResult(db, env, jobId, task) {
     let stored;
     try {
       try {
-        stored = await storeTripoModelOutput(env, task.output.model_url, Object.keys(task.output));
+        stored = await storeTripoModelOutput(env, task.modelUrl, task.outputKeys);
       } catch (firstErr) {
         // #4122: the provider's output URL is short-lived. A refused download
         // (4xx) asks the provider once more, which costs nothing, for a fresh
         // URL before giving up; only a different URL is worth another try.
         if (!(firstErr instanceof TripoStoreFatalError) || firstErr.detail?.reason !== 'download_refused') throw firstErr;
         const refreshed = await refreshedModelUrl(db, env, jobId);
-        if (!refreshed || refreshed.url === task.output.model_url) throw firstErr;
+        if (!refreshed || refreshed.url === task.modelUrl) throw firstErr;
         stored = await storeTripoModelOutput(env, refreshed.url, refreshed.outputKeys);
       }
     } catch (err) {
@@ -512,7 +559,7 @@ async function applyTripoTaskResult(db, env, jobId, task) {
       // #4122: keep the real reason on the job and in the log; the person reads the plain sentence below.
       const failureDetail = err instanceof TripoStoreFatalError
         ? { ...err.detail, message: err.message }
-        : { reason: 'store_error', message: err instanceof Error ? err.message : String(err), outputKeys: Object.keys(task.output) };
+        : { reason: 'store_error', message: err instanceof Error ? err.message : String(err), outputKeys: task.outputKeys };
       console.error('video-to-3D: provider succeeded but the model could not be stored', jobId, JSON.stringify(failureDetail));
       if (!(err instanceof TripoStoreFatalError)) {
         const attempt = await db.prepare(`
@@ -537,9 +584,8 @@ async function applyTripoTaskResult(db, env, jobId, task) {
     `).bind(stored.modelUrl, jobId).run();
     return;
   }
-  if (TRIPO_TERMINAL_FAILURE_STATUSES.has(task.status)) {
-    await failVideoGenerationJob(db, jobId, TRIPO_FAILURE_MESSAGES[task.status],
-      { refundCredit: !TRIPO_CREDIT_KEPT_STATUSES.has(task.status) });
+  if (task.state === 'failed') {
+    await failVideoGenerationJob(db, jobId, task.failure.message, { refundCredit: task.failure.refundCredit });
   }
 }
 
@@ -582,9 +628,10 @@ export async function expireStaleVideoGenerationJobs(db) {
 // and the webhook below, so a slow/missing webhook doesn't leave a
 // builder stuck reading "processing" forever.
 async function reconcileVideoGenerationJob(env, db, job) {
-  if (!tripoConfigured(env)) return null;
-  const task = await tripoRequest(env, 'GET', `tasks/${encodeURIComponent(job.provider_task_id)}`);
-  await applyTripoTaskResult(db, env, job.job_id, task);
+  const engine = videoEngine();
+  if (!engine.configured(env)) return null;
+  const task = await engine.getTask(env, job.provider_task_id);
+  await applyTaskResult(db, env, job.job_id, task);
   return task;
 }
 
@@ -594,9 +641,9 @@ async function reconcileVideoGenerationJob(env, db, job) {
 // (never invented). Nothing else from the provider's task object reaches the client.
 export function inFlightProgress(job, task) {
   if (!job.provider_task_id) return { stage: 'sending' };
-  const stage = task?.status === 'queued' ? 'waiting' : 'making';
-  const raw = task?.progress;
-  const progress = typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : undefined;
+  const read = videoEngine().readTask(task);
+  const stage = read.state === 'queued' ? 'waiting' : 'making';
+  const progress = read.progress;
   return progress === undefined ? { stage } : { stage, progress };
 }
 
@@ -648,7 +695,8 @@ export async function handleVideoGenerationJobCreate(request, env, db) {
     }
   }
 
-  if (!tripoConfigured(env)) {
+  const engine = videoEngine();
+  if (!engine.configured(env)) {
     throw new HttpError('Video-to-3D generation is not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
   }
   // #1783: a repeat call while a job is already in flight is the common
@@ -717,22 +765,17 @@ export async function handleVideoGenerationJobCreate(request, env, db) {
     const inputs = [];
     for (const [view, file] of views) {
       const bytes = await file.arrayBuffer();
-      const fileToken = await tripoUploadFile(env, bytes, file.name || `${view}.png`, file.type);
+      const fileToken = await engine.uploadView(env, bytes, file.name || `${view}.png`, file.type);
       inputs.push({ [view]: fileToken });
     }
-    const task = await tripoRequest(env, 'POST', 'generation/multiview-to-model', {
-      inputs,
-      model: TRIPO_MODEL_VERSION,
-      face_limit: TRIPO_FACE_LIMIT,
-      texture_quality: TRIPO_TEXTURE_QUALITY,
-    });
-    if (!task?.task_id) {
+    const task = await engine.startTask(env, { views: inputs });
+    if (!task?.taskId) {
       throw new HttpError('Video-to-3D job creation failed. Try again', 502, { code: ERROR_CODES.UPSTREAM_FAILED });
     }
-    billedTaskId = task.task_id;
+    billedTaskId = task.taskId;
     await db.prepare(`
       UPDATE video_generation_jobs SET provider_task_id = ?, status = 'processing' WHERE job_id = ?
-    `).bind(task.task_id, reservationId).run();
+    `).bind(task.taskId, reservationId).run();
     return json({ jobId: reservationId, status: 'processing' }, 201);
   } catch (err) {
     // #1886 (piece 1 -- making the failure loud, not the still-open retry/
@@ -844,7 +887,7 @@ export async function handleVideoGenerationWebhook(request, env, db) {
   if (!taskId || !status) return json({ received: true });
   const job = await db.prepare('SELECT * FROM video_generation_jobs WHERE provider_task_id = ?').bind(taskId).first();
   if (!job || job.processed_at !== null) return json({ received: true });
-  await applyTripoTaskResult(db, env, job.job_id, payload.data);
+  await applyTaskResult(db, env, job.job_id, payload.data);
   return json({ received: true });
 }
 
@@ -853,16 +896,18 @@ export async function handleVideoGenerationWebhook(request, env, db) {
 // status and credit are left exactly as they are; only what the check found is recorded on the job (failure_detail),
 // so the owner and the fleet can see why a finished model was not kept. Returns what it found.
 export async function checkVideoGenerationJobResult(env, db, job) {
-  if (!tripoConfigured(env)) throw new HttpError('Video-to-3D is not configured', 503);
+  const engine = videoEngine();
+  if (!engine.configured(env)) throw new HttpError('Video-to-3D is not configured', 503);
   if (!job.provider_task_id) throw new HttpError('This job never reached the provider, so there is nothing to check', 409);
-  const task = await tripoRequest(env, 'GET', `tasks/${encodeURIComponent(job.provider_task_id)}`);
-  const outputKeys = Object.keys(task?.output ?? {});
+  const task = await engine.getTask(env, job.provider_task_id);
+  const read = engine.readTask(task);
+  const outputKeys = read.outputKeys;
   const found = { checkedAt: new Date().toISOString(), taskStatus: task?.status ?? null, outputKeys };
-  if (task?.status !== 'success' || !task?.output?.model_url) {
-    found.reason = task?.status === 'success' ? 'no_model_url' : 'task_not_successful';
+  if (read.state !== 'success' || !read.modelUrl) {
+    found.reason = read.state === 'success' ? 'no_model_url' : 'task_not_successful';
   } else {
     try {
-      const stored = await storeTripoModelOutput(env, task.output.model_url, outputKeys, { dryRun: true });
+      const stored = await storeTripoModelOutput(env, read.modelUrl, outputKeys, { dryRun: true });
       found.reason = 'would_save_now';
       found.bytes = stored.sizeBytes;
       found.contentType = stored.contentType;
