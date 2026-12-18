@@ -10847,7 +10847,8 @@ since SQLite cannot widen a CHECK in place.
 - **Except a product a buyer owns only once** (an avatar, an animation): while this buyer has a bank payment on its way for it, a second
   purchase is refused with `409 bank_payment_exists`, by card or by bank, alone or in a cart, and wherever that product is placed. The
   ownership check (`already_owned`) cannot see the first payment, because nothing is owned until it arrives. It lifts by itself when
-  the payment arrives (then `already_owned` answers) or fails.
+  the payment arrives (then `already_owned` answers) or fails. (#5141: when the product was handed over early, see "An avatar or
+  animation while its bank payment is on its way" below, it is owned from the start and `already_owned` answers at once.)
 - The check is one function for both flows (`settleEarlierBankPaymentsFor`), and each looks at the other's payments: a cart checkout
   brings to an end an unfinished one-product bank payment for a product in the cart, and a one-product purchase an unfinished cart
   order that holds the product (never handed back across the two; cancelled). An avatar or an animation is matched as the product,
@@ -10950,9 +10951,12 @@ anyone's earnings and nothing can be rated until the payment arrives, exactly as
   ends "What you could use while it was on its way has left what you own." The same happens when a payment arrives but no
   order stands behind the product (refunded at once because its seller was stopped).
 - **The cap:** the open grants of one account add up to at most $25 until a bank payment of theirs has cleared, and $100 after
-  (`EARLY_USE_CAP_BEFORE_FIRST_CLEARED_CENTS`, `EARLY_USE_CAP_CENTS`). A payment that would go over is not early at all, a cart
-  all or none: its products arrive with the payment, and nothing is refused. That is the most the platform can be out per
-  account if early use is abused, on top of Stripe's fee for a failed debit.
+  (`EARLY_USE_CAP_BEFORE_FIRST_CLEARED_CENTS`, `EARLY_USE_CAP_CENTS`). "Cleared" is a bank payment that arrived and has an
+  order still standing: one refunded at once because its seller was stopped, or refunded or returned since, does not count.
+  A payment that would go over is not early at all, a cart all or none: its products arrive with the payment, and nothing
+  is refused. The sum is tested inside the grant's own write (one batch for the whole payment), so two payments recorded at
+  the same moment cannot both pass. That is the most the platform can be out per account if early use is abused, on top of
+  Stripe's fee for a failed debit.
 - **Not after a failure:** an account whose most recent bank payment to end did not go through gets no early use, until one
   of theirs arrives. A failed debit costs the platform a fee whether or not anything was handed over, so early use must not be
   a reason to start one.
@@ -10969,10 +10973,37 @@ payment does not go through, it leaves what you own." While it is theirs, buying
 cart, the line's own `already_owned`); an avatar over the cap is still refused as `bank_payment_exists`. The buyer's data
 export carries theirs as `commerce.bankEarlyUse` (`productName`, `kind`, `amountCents`, `startedAt`, `endedAt`).
 
-Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: an expiry for a stock
-hold whose payment never ends), and the wording that says 2% (the About page, Help, the
-handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
-still not driven by any test.
+**What a bank payment leaves behind (#5141, `sweepBankPaymentLeftovers` in `worker/lib/bank-payment-sweeps.js`, on the
+ten-minute cron, no call to Stripe).** Each ending of a payment gives back its stock hold and closes its early use, but an
+arrival's caller logs a step that throws and carries on, and a payment that cannot be read never ends. So:
+
+- A payment that has ended (`succeeded`, `failed`, `cancelled`) and still has a hold, or an open early grant, has the
+  ending's own two steps run again. They keep their own records, so nothing is given back twice and nothing an order backs
+  is taken. The give-back also tests, inside its own batch, that the payment's record still says it has ended, so a payment
+  tried again in that moment keeps the hold it has just made.
+- A hold older than two weeks (`BANK_STOCK_HOLD_EXPIRES_AFTER_MS`) whose payment has not ended, or has no record left, is
+  expired: what it holds goes back on sale, the row is kept with a quantity of 0 (so the payment being read as on its way
+  again takes no stock a second time), and one `admin_action_log` row says so (`bank_stock_hold_expired`, no admin, target
+  the payment, `unitsBackOnSale`). If the payment does arrive, its order takes its quantity from stock as a card payment's
+  would, floored at zero, and the row goes then.
+- Early use is not expired this way. The payment has not failed, and taking a product from someone whose money may yet
+  arrive is the worse mistake; it ends when the payment does.
+
+**The states of a bank payment, in one table (#5140, #5141).** `bank_payments.status`; every arrow is the forward-only rule
+in `recordBankPaymentStatus` (an older event never replaces a newer one, `succeeded` and `cancelled` are final).
+
+| State | What it means | The buyer | Stock | Seller and builder | What moves it on |
+| --- | --- | --- | --- | --- | --- |
+| `started` | One product's payment exists at Stripe; no debit has been asked for (the sheet is open, or the bank account waits on its two deposits). A cart's payment has no `started` row: its pending order is its record. | Nothing listed, nothing owned. Buying the same product again first hands this payment back (the same purchase, by bank) or cancels it, so there are never two. | Nothing held. | Nothing. | Whatever is heard first: `processing`, `succeeded`, or `cancelled` (at Stripe, by a later purchase of the same product, or by the sweep after eleven days). |
+| `processing` | The debit is on its way, for up to four business days. | Listed in My purchases as on its way. No order. An avatar or animation in it may be theirs to use already (`usableNow`), inside the cap. A cart's products have left the cart. An avatar or animation in it cannot be bought again meanwhile; anything else can, by the shopper's choice. | The quantity paid for is held out of stock; expired after two weeks if the payment never ends. | Nothing: no order, no transfer, no earnings. | `succeeded`, or `failed`. Re-read at Stripe by the sweep when quiet for six hours. |
+| `succeeded` | The money arrived. Final. | The order (or the cart's orders) is written first, then the buyer is told. Early use is now backed by the order. If the seller of one product was stopped meanwhile, the order is refunded whole at once and the buyer told that instead. | The order consumes the hold; what no order consumed goes back. | The seller is paid and the builder credited when the order is written, as for a card sale. | Nothing. A return by the buyer's bank within 60 days is a separate record (`bank_returns`): the order is cancelled, the seller's share taken back at Stripe, and the bank turned off for that account until the owner turns it back on. |
+| `failed` | The debit did not go through. | Told once that they were not charged. Early use leaves what they own. A cart's products go back in the cart. No early use for this account until a bank payment of theirs arrives. | Given back. | Nothing. | `processing` again if the same payment is tried with another bank account (a later event); then it can still arrive. It is not handed over early a second time. |
+| `cancelled` | A `started` payment this server cancelled at Stripe. Final. | Told nothing: nothing was on its way and nothing was paid. | Nothing was held. | Nothing. | Nothing. |
+
+Not built yet, and the switch must not go on before it is: the wording that says 2% (the About page, Help, the handbook, the
+seller's "you receive" line: #5142, in the same change as the switch). Not yet walked against Stripe's test mode (before
+#5143): the transfer reversal on a returned payment, the figures of the stopped-seller refund, and a reversal the seller's
+balance cannot cover. Stripe's own bank window and its emails are still not driven by any test.
 
 
 ### Pay out to the company bank (#5098)
