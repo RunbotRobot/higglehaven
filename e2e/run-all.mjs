@@ -124,6 +124,9 @@ function sh(cmd) {
 // chooseIdentity) while still bounding a genuine hang to a single-digit
 // number of minutes instead of CI's own multi-hour job ceiling.
 const TEST_FILE_TIMEOUT_MS = 10 * 60 * 1000;
+// #5141: the one file whose walk of a returned bank payment waits on Stripe several times over gets thirty minutes, and only
+// while that walk is asked for (E2E_BANK_RETURN_LEG, set on a branch for one run: see the file).
+const fileTimeoutMs = (testFile) => (testFile === 'bank-payment-real-stripe.test.mjs' && process.env.E2E_BANK_RETURN_LEG ? 30 * 60 * 1000 : TEST_FILE_TIMEOUT_MS);
 
 function execCapture(cmd, timeoutMs) {
   try {
@@ -340,7 +343,7 @@ async function runOneTest(testFile) {
   let passed = false;
   try {
     await waitForServer();
-    const testResult = execCapture(`node ${JSON.stringify(path.join(__dirname, testFile))}`, TEST_FILE_TIMEOUT_MS);
+    const testResult = execCapture(`node ${JSON.stringify(path.join(__dirname, testFile))}`, fileTimeoutMs(testFile));
     log += testResult.output;
     passed = !testResult.failed;
     if (!passed) log += `\nFAILED: ${testFile}\n`;

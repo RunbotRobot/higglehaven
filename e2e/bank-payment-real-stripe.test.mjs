@@ -20,7 +20,10 @@
 // PAYMENT_CHOICE_ENABLED on (PAYMENT_CHOICE_TEST_FILES there): the live Worker's switch is not touched. Skips, not fails,
 // when the keys are not set, like the other real-Stripe files. Self-contained, by this suite's convention.
 import { createHmac } from 'node:crypto';
-import { launchPage, emailForLabel, goToMode } from './helpers.mjs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { launchPage, emailForLabel, goToMode, ensureAdminSession } from './helpers.mjs';
 
 const SECRET_KEY = process.env.E2E_STRIPE_SECRET_KEY;
 if (!SECRET_KEY || !process.env.E2E_STRIPE_PUBLISHABLE_KEY) {
@@ -51,10 +54,11 @@ const post = (page, pathAndQuery, body) => fetchJson(page, pathAndQuery, { metho
 
 // Stripe's own API, test mode, for the two things the app has no route for: confirming a payment with a test bank account
 // (a person does this in Stripe's bank window) and reading what Stripe then holds. The key is never printed.
-async function stripe(method, path, params) {
-  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+// `account` asks as one of the platform's own connected TEST accounts (the seller this file made), for its balance only.
+async function stripe(method, pathAndQuery, params, account) {
+  const res = await fetch(`https://api.stripe.com/v1/${pathAndQuery}`, {
     method,
-    headers: { authorization: `Bearer ${SECRET_KEY}`, 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { authorization: `Bearer ${SECRET_KEY}`, 'content-type': 'application/x-www-form-urlencoded', ...(account ? { 'stripe-account': account } : {}) },
     body: params ? new URLSearchParams(params) : undefined,
   });
   return { status: res.status, body: await res.json().catch(() => null) };
@@ -325,73 +329,220 @@ if (cart.status === 200 && typeof cart.body.paymentIntentId === 'string') {
       && transfers[0].source_transaction === cartAtStripe.latest_charge));
 }
 
-// 4. (#5141) A bank payment that arrives and is then returned by the buyer's bank. Stripe's test mode makes one with its
-// documented test bank account for that. This leg asks Stripe what a return looks like (which events, what it does to the
-// seller's transfer and to the platform) and hands the app the real events, so the design of #5141 rests on what Stripe does.
+// 4. (#5141) The walk: what Stripe itself does with a bank payment that is returned, and with one whose seller is stopped
+// while it is on its way. Everything in #5141 that touches Stripe was built with Stripe faked; this asks Stripe.
 //
-// It does NOT run on an ordinary CI run. Every run of it leaves a lost dispute on the shared Stripe test account, which debits
-// that account the payment and Stripe's $15 fee ($34.11) for good, and a test account driven negative breaks the other
-// real-Stripe files for every session. It ran four times on 2026-12-15 and Stripe answered the same each time:
-//   - the dispute is `lost` at once, reason `debit_not_authorized`, and the platform is debited the payment plus a 1500 fee;
-//   - `charge.dispute.created`, `charge.dispute.closed` and `charge.dispute.funds_withdrawn` are all sent, within the same
-//     second and in no fixed order;
-//   - Stripe takes nothing back from the seller: the destination charge's transfer stays whole (`reversed: false`) and the
-//     platform's application fee is not refunded;
-//   - the app's webhook, given the real events, answers 200 to each and marks the order refunded in full.
-// To ask Stripe again (after a change to how a return is handled, say), set E2E_BANK_RETURN_LEG=1 in the e2e job's env on a
-// branch for one run, read the NOTE lines, and take it out again before merging.
-const RUN_RETURN_LEG = process.env.E2E_BANK_RETURN_LEG === '1';
-const returned = RUN_RETURN_LEG
-  ? await post(page, `/api/instances/${instanceId}/purchase`, { expectedUnitPriceCents: PRICE_CENTS, shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'bank', idempotencyKey: 'bank-real-returned' })
-  : { status: 0, body: null };
-let returnHandled = !RUN_RETURN_LEG;
-if (RUN_RETURN_LEG && returned.status === 200 && typeof returned.body.paymentIntentId === 'string') {
-  const returnedId = returned.body.paymentIntentId;
-  const returnedConfirmed = await confirmBankPayment(returnedId, 'pm_usBankAccount_dispute');
-  const returnedSettled = await waitForStripeStatus(returnedId, 'succeeded');
-  const placed = await post(page, '/api/purchases/finalize', { paymentIntentId: returnedId });
-  const purchaseId = placed.body?.purchase?.purchaseId;
-  // The dispute, and the events Stripe made about it, appear a little after the payment succeeds.
-  const DISPUTE_EVENTS = ['charge.dispute.created', 'charge.dispute.funds_withdrawn', 'charge.dispute.updated', 'charge.dispute.closed', 'charge.dispute.funds_reinstated'];
-  let dispute = null;
-  let events = [];
-  for (let attempt = 0; attempt < 24; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 5000));
-    dispute = (await stripe('GET', `disputes?payment_intent=${returnedId}&limit=1`)).body?.data?.[0] || null;
-    if (!dispute) continue;
-    const list = (await stripe('GET', `events?limit=100&${DISPUTE_EVENTS.map((t) => `types[]=${t}`).join('&')}`)).body?.data || [];
-    events = list.filter((e) => e.data?.object?.payment_intent === returnedId).sort((a, b) => a.created - b.created);
-    // A bank return is final at once, so wait for the event that closes it (or for the money to be reported withdrawn).
-    if (events.some((e) => e.type === 'charge.dispute.closed' || e.type === 'charge.dispute.funds_withdrawn') && attempt >= 1) break;
+// It does NOT run on an ordinary CI run. A returned bank payment leaves a lost dispute on the shared Stripe test account,
+// which debits that account the payment and Stripe's $15 fee ($34.11) for good, and a test account driven negative breaks
+// the other real-Stripe files for every session. So:
+//   - it runs only when E2E_BANK_RETURN_LEG is set in the e2e-tests job's env on a branch, for one run (never in the
+//     stability job, which runs a changed file three times), and is taken out again before merging;
+//   - `dry` walks everything except the return itself (no dispute, nothing lost), to find mistakes in the walk first;
+//     `1` makes the one return, after topping the test balance up with a test card by more than the return takes;
+//   - it runs at most once per job (a marker file), so the shard's retry of a failed file cannot make a second return;
+//   - it cannot fail the file: what it finds is printed as NOTE lines (shown under the PASS line) and read by a person.
+// e2e/run-all.mjs gives this file thirty minutes instead of ten while the variable is set.
+//
+// What the first four runs of the return found (2026-12-15, before the app handled a return): the dispute is `lost` at
+// once, reason `debit_not_authorized`, the platform is debited the payment plus a 1500 fee; `charge.dispute.created`,
+// `.closed` and `.funds_withdrawn` are all sent within the same second in no fixed order; Stripe takes nothing back from the
+// seller.
+// What the walk found (one dry run and one full run, 2026-12-18; the figures are in docs/API.md, "What Stripe's test mode
+// did when these were walked"):
+//   - the app, handed the real events, reverses the seller's whole transfer and refunds them the platform's share, so the
+//     seller is out exactly their share; the owner's row reads `recovered`; a second delivery moves nothing;
+//   - a seller stopped while a payment is on its way: the whole charge refunded, the transfer reversed, the fee refunded;
+//   - a reversal the seller's balance does not cover is NOT refused: Stripe answered 200 and the seller's test balance
+//     went below zero (the platform bears these accounts' losses, and `debit_negative_balances` is false);
+//   - the shared test balance stood at $167 available against -$147 pending before the full run and $317 against -$148
+//     after it, so the top-up more than paid for the return.
+const WALK = process.env.E2E_BANK_RETURN_LEG === '1' ? 'full' : process.env.E2E_BANK_RETURN_LEG === 'dry' ? 'dry' : null;
+const WALK_MARKER = path.join(tmpdir(), 'hh-bank-return-walk-ran');
+const note = (text) => console.log(`NOTE: ${text}`);
+// One step of the walk. A step that throws says so and the walk goes on: what was found so far is worth more than a stop.
+async function step(name, fn) {
+  try { return await fn(); } catch (error) { note(`walk: "${name}" threw: ${error?.message || error}`); return null; }
+}
+async function runWalk(mode) {
+  const full = mode === 'full';
+  const errorsBefore = errors.length;
+  const usd = (list) => (list || []).filter((b) => b.currency === 'usd').reduce((sum, b) => sum + b.amount, 0);
+  // Totals only: nothing about the person behind a test account is read or printed.
+  const balanceOf = async (account) => {
+    const { body } = await stripe('GET', 'balance', undefined, account);
+    return { available: usd(body?.available), pending: usd(body?.pending) };
+  };
+  // The money side of one payment as Stripe holds it: the charge, the seller's transfer and the platform's share.
+  const stripeSide = async (paymentIntentId) => {
+    const held = (await stripe('GET', `payment_intents/${paymentIntentId}?expand[]=latest_charge.transfer&expand[]=latest_charge.application_fee`)).body;
+    const sent = held?.latest_charge?.transfer;
+    const fee = held?.latest_charge?.application_fee;
+    return {
+      charge: held?.amount, chargeRefunded: held?.latest_charge?.amount_refunded,
+      transfer: sent?.amount, transferReversed: sent?.amount_reversed, fee: fee?.amount, feeRefunded: fee?.amount_refunded,
+    };
+  };
+  const buy = (idempotencyKey) => post(page, `/api/instances/${instanceId}/purchase`, { expectedUnitPriceCents: PRICE_CENTS, shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'bank', idempotencyKey });
+  // The buyer's newest notices, as they read them.
+  const notices = async (count = 2) => ((await fetchJson(page, '/api/notifications')).body?.notifications || []).slice(0, count).map((n) => n.message);
+  const bankOffer = async () => {
+    const answer = await post(page, `/api/instances/${instanceId}/pay-ways`, { shippingAddress: SHIPPING_ADDRESS });
+    return answer.body?.bank ? { offered: answer.body.bank.offered, notOfferedReason: answer.body.bank.notOfferedReason } : { status: answer.status };
+  };
+
+  // The shared test balance, and a top-up so this walk leaves it no poorer: a test card whose funds are available at once.
+  await step('the platform balance and its top-up', async () => {
+    const before = await balanceOf();
+    const topUp = await stripe('POST', 'payment_intents', {
+      amount: full ? '15000' : '500', currency: 'usd', payment_method: 'pm_card_bypassPending', confirm: 'true', 'payment_method_types[]': 'card',
+      description: 'higglehaven e2e: test-mode top-up for the returned bank payment walk',
+    });
+    note(`walk (${mode}): the platform's test balance ${JSON.stringify(before)}; a test card top-up of ${full ? '$150' : '$5'} answered ${topUp.status} ${topUp.body?.status || topUp.body?.error?.message || ''}; after it ${JSON.stringify(await balanceOf())}`);
+  });
+
+  // How the seller's test account stands with Stripe on what decides a reversal: who bears a balance that goes below
+  // zero, and whether Stripe then debits the seller's bank. Settings only; nothing about the person.
+  await step('the seller account\'s settings', async () => {
+    const account = (await stripe('GET', `accounts/${sellerAccountId}`)).body;
+    note(`walk: the seller's test account: type ${account?.type}; controller ${JSON.stringify(account?.controller && { losses: account.controller.losses, fees: account.controller.fees, requirementCollection: account.controller.requirement_collection, dashboard: account.controller.stripe_dashboard })}; debit_negative_balances ${account?.settings?.payouts?.debit_negative_balances}; payout schedule ${JSON.stringify(account?.settings?.payouts?.schedule)}`);
+  });
+
+  // The owner's side (an admin of this throwaway server): the returned payment's row, "Turn back on", and stopping a seller.
+  const adminCookie = await step('an admin session', () => ensureAdminSession());
+  const admin = async (method, pathAndQuery, body) => {
+    const res = await fetch(`${LOCAL_BASE}/api${pathAndQuery}`, {
+      method, headers: { cookie: adminCookie, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const returnRow = async (purchaseId) => {
+    if (!adminCookie) return { noAdmin: true };
+    const list = await admin('GET', '/auth/admin-bank-returns');
+    if (list.status !== 200) return { status: list.status };
+    const row = (list.body?.returns || []).find((r) => r.purchaseId === purchaseId);
+    return row
+      ? { recoveryState: row.recoveryState, returnedCents: row.returnedCents, sellerShareCents: row.sellerShareCents, recoveredCents: row.recoveredCents, notRecoveredCents: row.notRecoveredCents, disputeFeeCents: row.disputeFeeCents, reason: row.reason, bankOff: row.bankOff }
+      : { noRow: true, rows: (list.body?.returns || []).length, unrecorded: (list.body?.unrecorded || []).length };
+  };
+  note(`walk: admin session ${adminCookie ? 'made' : 'NOT made'}; the owner's list of returned bank payments answers ${adminCookie ? (await step('the list', () => admin('GET', '/auth/admin-bank-returns')))?.status : 'n/a'}`);
+
+  // A. A bank payment that arrives and (in the full walk) is returned by the buyer's bank.
+  async function walkReturn(token) {
+    const made = await buy(`bank-real-returned-${mode}`);
+    if (made.status !== 200 || typeof made.body?.paymentIntentId !== 'string') {
+      note(`return: the payment could not be made: ${made.status} ${JSON.stringify(made.body)}`);
+      return null;
+    }
+    const id = made.body.paymentIntentId;
+    const confirmed = await confirmBankPayment(id, token);
+    const settled = await waitForStripeStatus(id, 'succeeded');
+    const placedOrder = await post(page, '/api/purchases/finalize', { paymentIntentId: id });
+    const purchaseId = placedOrder.body?.purchase?.purchaseId;
+    note(`return: paid with ${confirmed.how}; ${JSON.stringify(settled)}; the order: ${placedOrder.status} ${purchaseId ? 'placed' : JSON.stringify(placedOrder.body)}`);
+    if (!settled.reached || !purchaseId) return null;
+    // The dispute, and the events Stripe made about it, appear a little after the payment succeeds.
+    const DISPUTE_EVENTS = ['charge.dispute.created', 'charge.dispute.funds_withdrawn', 'charge.dispute.updated', 'charge.dispute.closed', 'charge.dispute.funds_reinstated'];
+    let dispute = null;
+    let events = [];
+    for (let attempt = 0; attempt < (full ? 24 : 2); attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 5000));
+      dispute = (await stripe('GET', `disputes?payment_intent=${id}&limit=1`)).body?.data?.[0] || null;
+      if (!dispute) continue;
+      const list = (await stripe('GET', `events?limit=100&${DISPUTE_EVENTS.map((t) => `types[]=${t}`).join('&')}`)).body?.data || [];
+      events = list.filter((e) => e.data?.object?.payment_intent === id).sort((a, b) => a.created - b.created);
+      // A bank return is final at once, so wait for the event that closes it (or for the money to be reported withdrawn).
+      if (events.some((e) => e.type === 'charge.dispute.closed' || e.type === 'charge.dispute.funds_withdrawn') && attempt >= 1) break;
+    }
+    const before = await stripeSide(id);
+    let sellerBefore = await balanceOf(sellerAccountId);
+    note(`return, at Stripe before the app hears of it: dispute ${dispute ? `${dispute.status}, reason ${dispute.reason}, amount ${dispute.amount}, balance moves ${JSON.stringify((dispute.balance_transactions || []).map((b) => ({ amount: b.amount, fee: b.fee, type: b.reporting_category || b.type })))}` : 'none'}; events ${JSON.stringify(events.map((e) => e.type))}; the payment ${JSON.stringify(before)}; the seller's test balance ${JSON.stringify(sellerBefore)}`);
+    if (events.length === 0) return { id, purchaseId, state: null };
+    // The reversal needs the seller's balance to cover it. If what arrived by bank is not yet available to the seller, the
+    // seller's test balance is made up from the platform's first (and said so), so that the reversal itself is what is
+    // walked here; what Stripe answers when the balance does NOT cover it is asked on its own, below.
+    if (sellerBefore.available < (before.transfer ?? BANK_TOTAL_CENTS)) {
+      const funded = await stripe('POST', 'transfers', { amount: '2500', currency: 'usd', destination: sellerAccountId, description: 'higglehaven e2e: the seller\'s test balance made up before a reversal is walked' });
+      sellerBefore = await balanceOf(sellerAccountId);
+      note(`return: the seller's available balance did not cover the reversal, so $25 was sent to it first: ${funded.status} ${funded.body?.error?.message || ''}; now ${JSON.stringify(sellerBefore)}`);
+    }
+    const deliveries = [];
+    for (const event of events) deliveries.push(`${event.type}:${await deliverToLocalWebhook(event)}`);
+    const after = await stripeSide(id);
+    const mineAfterReturn = (await fetchJson(page, '/api/purchases/mine')).body;
+    const order = mineAfterReturn?.purchases?.find((p) => p.purchaseId === purchaseId);
+    const row = await returnRow(purchaseId);
+    note(`return, after the app was handed Stripe's events: webhook ${JSON.stringify(deliveries)}; the payment at Stripe ${JSON.stringify(after)}; the seller's test balance ${JSON.stringify(await balanceOf(sellerAccountId))}; the owner's row ${JSON.stringify(row)}; the order ${JSON.stringify(order && { refunded: Boolean(order.refundedAt), refundedAmountCents: order.refundedAmountCents, bankReturn: order.bankReturn })}; paying by bank is now ${JSON.stringify(await bankOffer())}; the buyer's newest notices ${JSON.stringify(await notices())}`);
+    // The same events a second time, as Stripe's redelivery would: nothing may move twice.
+    const again = [];
+    for (const event of events) again.push(`${event.type}:${await deliverToLocalWebhook(event)}`);
+    const afterAgain = await stripeSide(id);
+    note(`return, the same events delivered a second time: webhook ${JSON.stringify(again)}; reversed ${afterAgain.transferReversed} (was ${after.transferReversed}); fee refunded ${afterAgain.feeRefunded} (was ${after.feeRefunded}); the owner's row ${JSON.stringify(await returnRow(purchaseId))}`);
+    return { id, purchaseId, state: row?.recoveryState || null };
   }
-  const afterReturn = (await stripe('GET', `payment_intents/${returnedId}?expand[]=latest_charge.transfer&expand[]=latest_charge.application_fee`)).body;
-  const sellerTransfer = afterReturn.latest_charge?.transfer;
-  const appFee = afterReturn.latest_charge?.application_fee;
-  const eventTypes = events.map((e) => e.type);
-  console.log(`NOTE: a returned bank payment at Stripe: dispute ${dispute ? `${dispute.status}, reason ${dispute.reason}, amount ${dispute.amount}, platform balance moves ${JSON.stringify((dispute.balance_transactions || []).map((b) => ({ amount: b.amount, fee: b.fee, type: b.reporting_category || b.type })))}` : 'none found'}; events in order: ${JSON.stringify(eventTypes)}; the seller's transfer: ${JSON.stringify(sellerTransfer && { amount: sellerTransfer.amount, reversedByStripe: sellerTransfer.reversed, amountReversed: sellerTransfer.amount_reversed })}; the platform's fee: ${JSON.stringify(appFee && { amount: appFee.amount, refunded: appFee.amount_refunded })}; the charge: ${JSON.stringify({ disputed: afterReturn.latest_charge?.disputed, refunded: afterReturn.latest_charge?.refunded })}`);
-  const deliveries = [];
-  for (const event of events) deliveries.push(`${event.type}:${await deliverToLocalWebhook(event)}`);
-  const mineAfterReturn = (await fetchJson(page, '/api/purchases/mine')).body;
-  const returnedOrder = mineAfterReturn?.purchases?.find((p) => p.purchaseId === purchaseId);
-  const sawWithdrawal = eventTypes.includes('charge.dispute.funds_withdrawn');
-  console.log(`NOTE: the app, given those events: webhook answered ${JSON.stringify(deliveries)}; the order is ${returnedOrder?.refundedAt ? `marked refunded (${returnedOrder.refundedAmountCents})` : 'NOT marked refunded'}${sawWithdrawal ? '' : ' (Stripe sent no funds_withdrawn for this return)'}`);
-  console.log('returned payment:', JSON.stringify({ confirmed: returnedConfirmed, settled: returnedSettled, placed: placed.status, purchaseId, dispute: dispute && { status: dispute.status, reason: dispute.reason }, eventTypes, deliveries, refundedAt: returnedOrder?.refundedAt }));
-  // What must hold whatever Stripe turns out to send: the payment arrived and made an order, Stripe did open a dispute for
-  // it, the app accepted every real event, and if Stripe reported the money withdrawn the order no longer stands as paid.
-  returnHandled = returnedSettled.reached && Boolean(purchaseId) && Boolean(dispute)
-    && deliveries.length > 0 && deliveries.every((d) => d.endsWith(':200'))
-    && (!sawWithdrawal || Boolean(returnedOrder?.refundedAt));
-} else if (RUN_RETURN_LEG) {
-  console.log('the payment to be returned could not be made:', returned.status, JSON.stringify(returned.body));
+  const returned = await step('the returned payment', () => walkReturn(full ? 'pm_usBankAccount_dispute' : 'pm_usBankAccount_success'));
+
+  // The owner's "Turn back on", so that the buyer can pay by bank for the next part.
+  if (full && returned?.purchaseId && adminCookie) {
+    await step('turning the bank back on', async () => {
+      const allowed = await admin('POST', '/auth/admin-bank-returns-allow-bank', { purchaseId: returned.purchaseId });
+      note(`the owner's "Turn back on": ${allowed.status} ${JSON.stringify(allowed.body)}; paying by bank is now ${JSON.stringify(await bankOffer())}`);
+    });
+  }
+
+  // B. A seller stopped while one product's bank payment is on its way: when it arrives the whole charge is refunded.
+  await step('the stopped seller', async () => {
+    if (!adminCookie) { note('stopped seller: not walked, there is no admin session to stop the seller with'); return; }
+    const made = await buy(`bank-real-stopped-${mode}`);
+    if (made.status !== 200 || typeof made.body?.paymentIntentId !== 'string') {
+      note(`stopped seller: the payment could not be made: ${made.status} ${JSON.stringify(made.body)}`);
+      return;
+    }
+    const id = made.body.paymentIntentId;
+    const confirmed = await confirmBankPayment(id, 'pm_usBankAccount_success');
+    const whileWaiting = await post(page, '/api/purchases/finalize', { paymentIntentId: id });
+    const stopped = await admin('POST', '/auth/suspend-account', { email: emailForLabel(SELLER_LABEL), reason: 'e2e: the seller is stopped while a bank payment is on its way' });
+    const settled = await waitForStripeStatus(id, 'succeeded');
+    const onArrival = await post(page, '/api/purchases/finalize', { paymentIntentId: id });
+    await new Promise((r) => setTimeout(r, 3000));
+    const side = await stripeSide(id);
+    const refunds = ((await stripe('GET', `refunds?payment_intent=${id}&limit=5`)).body?.data || []).map((r) => ({ amount: r.amount, status: r.status }));
+    const mineAfterStop = (await fetchJson(page, '/api/purchases/mine')).body;
+    const purchaseId = onArrival.body?.purchase?.purchaseId;
+    const order = mineAfterStop?.purchases?.find((p) => p.purchaseId === purchaseId) || mineAfterStop?.purchases?.[0];
+    note(`stopped seller: confirmed ${JSON.stringify(confirmed)}; finalize while on its way ${whileWaiting.status} (202 means the seller was stopped in time); the seller stopped: ${stopped.status}; ${JSON.stringify(settled)}; finalize on arrival ${onArrival.status} ${JSON.stringify({ purchaseId, error: onArrival.body?.error })}; the payment at Stripe ${JSON.stringify(side)}; refunds ${JSON.stringify(refunds)}; the order ${JSON.stringify(order && { purchaseId: order.purchaseId, totalCents: order.totalCents, refunded: Boolean(order.refundedAt), refundedAmountCents: order.refundedAmountCents })}; still on its way in My purchases: ${mineAfterStop?.bankPayments?.length} (leg 1's payment never ends, so 1 is right); the buyer's newest notices ${JSON.stringify(await notices())}`);
+  });
+
+  // C. What Stripe answers to a reversal the seller's balance cannot cover. Asked of Stripe directly, on the transfer of leg
+  // 2's arrived payment: the seller's available test balance is paid out first, then the whole transfer is asked back.
+  // The app counts a 400, 402 or 404 from Stripe as "refused" (worker/lib/bank-returns.js) and records the amount as not
+  // recovered; anything else fails the webhook so that Stripe sends the event again.
+  await step('a reversal the seller cannot cover', async () => {
+    if (!transfer?.id) { note('uncoverable reversal: not asked, leg 2 left no transfer to ask it of'); return; }
+    const before = await balanceOf(sellerAccountId);
+    const payout = before.available > 0 ? await stripe('POST', 'payouts', { amount: String(before.available), currency: 'usd' }, sellerAccountId) : null;
+    const drained = await balanceOf(sellerAccountId);
+    const asked = await stripe('POST', `transfers/${transfer.id}/reversals`, { amount: String(transfer.amount) });
+    note(`uncoverable reversal: the seller's test balance ${JSON.stringify(before)}; paid out: ${payout ? `${payout.status} ${payout.body?.status || payout.body?.error?.message || ''}` : 'nothing to pay out'}; then ${JSON.stringify(drained)}; asking the whole transfer (${transfer.amount}) back answered ${asked.status} ${asked.body?.error ? `${asked.body.error.type} / ${asked.body.error.code || 'no code'} / ${asked.body.error.message}` : `a reversal of ${asked.body?.amount}`}; the seller's balance after ${JSON.stringify(await balanceOf(sellerAccountId))}`);
+  });
+
+  await step('the balance at the end', async () => note(`walk: the platform's test balance at the end ${JSON.stringify(await balanceOf())}`));
+  // The walk's own page noise (a stopped seller's product leaving the world, say) is reported and not counted against the file.
+  if (errors.length > errorsBefore) note(`walk: page errors during it, not counted: ${JSON.stringify(errors.splice(errorsBefore))}`);
+}
+if (WALK && existsSync(WALK_MARKER)) {
+  note('walk: already run once in this job (this is the retry of the file); not run again');
+} else if (WALK) {
+  writeFileSync(WALK_MARKER, new Date().toISOString());
+  await runWalk(WALK);
 }
 
 // Until the card step is cleared the adult gate answers the world's background reads with a 403; that is the gate working.
 for (const list of [errors, sellerErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 }
-console.log('seller complete / offered / made and shaped right / seller has no ACH capability / on its way / order placed / cart paid / return handled:',
-  sellerAccountComplete, offered, shapedRight, sellerHasNoAchCapability, onItsWay, orderPlaced, cartPaid, returnHandled);
-const pass = sellerAccountComplete && offered && shapedRight && sellerHasNoAchCapability && onItsWay && orderPlaced && cartPaid && returnHandled && errors.length === 0 && sellerErrors.length === 0;
+console.log('seller complete / offered / made and shaped right / seller has no ACH capability / on its way / order placed / cart paid:',
+  sellerAccountComplete, offered, shapedRight, sellerHasNoAchCapability, onItsWay, orderPlaced, cartPaid);
+const pass = sellerAccountComplete && offered && shapedRight && sellerHasNoAchCapability && onItsWay && orderPlaced && cartPaid && errors.length === 0 && sellerErrors.length === 0;
 await browser.close();
 console.log('page errors:', errors.length || sellerErrors.length ? [...errors, ...sellerErrors] : 'none');
 const LABEL = 'Stripe test mode: a bank payment for one product and for a cart is made, waits, arrives and pays the seller, with no ACH capability on the seller\'s account';

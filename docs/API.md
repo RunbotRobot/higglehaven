@@ -10873,8 +10873,9 @@ back, an avatar or animation is withdrawn). For an order with `payment_method = 
 - **The seller's share is taken back at Stripe first.** One product (a destination charge): the transfer is reversed for the price
   part still standing and the application fee refunded for the commission's share of it, so the seller is out exactly their share and
   any sales tax stays where it is. A cart line: its own transfer (`purchases.stripe_transfer_id`) is reversed for the seller's share.
-  Stripe reverses a transfer only while the seller's balance covers it. A refusal is recorded as `not_recovered` (or `partly`): that
-  amount is the platform's exposure, shown to the owner and never acted on by a rule. If Stripe cannot be reached the webhook fails
+  A refusal by Stripe is recorded as `not_recovered` (or `partly`): that amount is the platform's exposure, shown to the owner and
+  never acted on by a rule. A seller's short balance is not such a refusal (see the walk below): the reversal lands and the seller's
+  Stripe balance goes below zero. If Stripe cannot be reached the webhook fails
   before anything is marked, so its redelivery does the whole step; a reversal that already landed is recognised by its metadata.
 - **Each side reads what happened.** The buyer: "Your bank returned your payment of $X for "…", so that order is cancelled." The
   seller: that the sale is cancelled and how much was taken back from their Stripe balance, or that it no longer counts toward their
@@ -11000,10 +11001,34 @@ in `recordBankPaymentStatus` (an older event never replaces a newer one, `succee
 | `failed` | The debit did not go through. | Told once that they were not charged. Early use leaves what they own. A cart's products go back in the cart. No early use for this account until a bank payment of theirs arrives. | Given back. | Nothing. | `processing` again if the same payment is tried with another bank account (a later event); then it can still arrive. It is not handed over early a second time. |
 | `cancelled` | A `started` payment this server cancelled at Stripe. Final. | Told nothing: nothing was on its way and nothing was paid. | Nothing was held. | Nothing. | Nothing. |
 
-Not built yet, and the switch must not go on before it is: the wording that says 2% (the About page, Help, the handbook, the
-seller's "you receive" line: #5142, in the same change as the switch). Not yet walked against Stripe's test mode (before
-#5143): the transfer reversal on a returned payment, the figures of the stopped-seller refund, and a reversal the seller's
-balance cannot cover. Stripe's own bank window and its emails are still not driven by any test.
+**What Stripe's test mode did when these were walked (#5141, 2026-12-18).** `e2e/bank-payment-real-stripe.test.mjs` has a
+walk that runs only when `E2E_BANK_RETURN_LEG` is set on a branch for one run (`dry` for everything but the return, `1` for
+one return; each return takes $34.11 from the shared test balance for good, so it tops the balance up first, runs at most
+once per job and cannot fail the file). One full run, for a $19.99 product paid by bank ($19.11, commission 57):
+
+- **A returned payment.** Stripe: the dispute is `lost` at once, reason `debit_not_authorized`, the platform debited 1911 and
+  a 1500 fee, with `charge.dispute.closed`, `.funds_withdrawn` and `.created` all made. The app, handed those events: 200 to
+  each; the seller's transfer reversed in full (1911) and the platform's share refunded to them (57), so the seller's balance
+  fell by exactly their share (1854); the owner's row `recovered`, 1854 of 1854, fee 1500; the order refunded 1911 with
+  `bankReturn.bankOff`; paying by bank no longer offered (`returned_payment`); the buyer's notice "Your bank returned your
+  payment of $19.11 for "…", so that order is cancelled." The same events delivered again: 200 to each and nothing moved.
+  The owner's "Turn back on" then answered `{ turnedOn: true, returnsSettled: 1 }` and the bank was offered again.
+- **A seller stopped while a payment was on its way.** Finalize answered 202 while it was on its way; when it arrived the
+  order was written and refunded whole: charge refunded 1911, transfer reversed 1911, application fee refunded 57, the
+  refund itself `pending` at Stripe (a bank refund takes days). The buyer's notice named the refund and "the seller could
+  not complete the sale".
+- **A reversal the seller's balance does not cover is not refused.** With the seller's balance paid out to zero, asking a
+  whole transfer back answered 200 and left the seller's balance at -1911. The seller's account is one whose losses the
+  platform bears (`controller.losses.payments: application`, fees and requirements the platform's too), with
+  `debit_negative_balances` false and payouts daily after two days. So in practice a return that comes after the seller
+  has been paid out (which is most of them: a bank has 60 days) still reads `recovered`, and what stands behind it is the
+  seller's negative Stripe balance, made up by their later sales and by nothing else. The owner's list does not show
+  that balance yet (#5454).
+
+Test mode is not live mode: these are what the test mode did on that day, with instant settlement. Not built yet, and the
+switch must not go on before it is: the wording that says 2% (the About page, Help, the handbook, the seller's "you
+receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are still not driven by
+any test.
 
 
 ### Pay out to the company bank (#5098)
