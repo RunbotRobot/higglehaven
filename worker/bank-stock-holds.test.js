@@ -7,6 +7,7 @@ import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { recordBankPaymentStatus } from './lib/bank-payments.js';
+import { sweepBankPaymentLeftovers, BANK_STOCK_HOLD_EXPIRES_AFTER_MS } from './lib/bank-payment-sweeps.js';
 
 let seller;
 let host;
@@ -236,5 +237,92 @@ describe('stock while a bank payment is on its way (#5141)', () => {
     expect(await stockOf(templateId)).toBe(2);
     expect(await holds(bank.id)).toEqual([]);
     expect(await holds(card.id)).toEqual([]);
+  });
+});
+
+describe('a hold that outlives its payment (#5141, the sweep)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const expiryRows = async (paymentIntentId) => (await env.DB.prepare(
+    "SELECT admin_user_id, target_type, detail_json FROM admin_action_log WHERE action_type = 'bank_stock_hold_expired' AND target_id = ?",
+  ).bind(paymentIntentId).all()).results;
+
+  it('leaves alone a hold whose payment is still on its way and is not old', async () => {
+    const { instanceId, templateId } = await product('sweep-fresh', 2);
+    const buyer = await signupBuilder('bsh-buyer-sweep-fresh');
+    const intent = await startPayment(instanceId, buyer, 'bank');
+    await onItsWay(intent);
+    await sweepBankPaymentLeftovers(env);
+    expect(await stockOf(templateId)).toBe(1);
+    expect(await holds(intent.id)).toEqual([{ template_id: templateId, quantity: 1, applied: 1 }]);
+    // Thirteen days on it is still held; a bank payment that slow is unheard of, but it is not yet given up on.
+    await sweepBankPaymentLeftovers(env, Date.now() + BANK_STOCK_HOLD_EXPIRES_AFTER_MS - DAY);
+    expect(await stockOf(templateId)).toBe(1);
+  });
+
+  it('gives back a hold whose payment never ends after two weeks, once, with a line for the owner; the payment is not held for again', async () => {
+    const { instanceId, templateId } = await product('sweep-stuck', 3);
+    const buyer = await signupBuilder('bsh-buyer-sweep-stuck');
+    const intent = await startPayment(instanceId, buyer, 'bank', 2);
+    await onItsWay(intent);
+    expect(await stockOf(templateId)).toBe(1);
+
+    const later = Date.now() + BANK_STOCK_HOLD_EXPIRES_AFTER_MS + DAY;
+    const counts = await sweepBankPaymentLeftovers(env, later);
+    expect(counts.holdsExpired).toBeGreaterThanOrEqual(1);
+    expect(await stockOf(templateId)).toBe(3); // back on sale
+    expect(await holds(intent.id)).toEqual([{ template_id: templateId, quantity: 0, applied: 1 }]); // kept, with nothing in it
+    expect(await expiryRows(intent.id)).toEqual([{ admin_user_id: null, target_type: 'payment', detail_json: JSON.stringify({ unitsBackOnSale: 2 }) }]);
+
+    // Again: nothing more comes back and nothing more is written.
+    await sweepBankPaymentLeftovers(env, later + DAY);
+    expect(await stockOf(templateId)).toBe(3);
+    expect(await expiryRows(intent.id)).toHaveLength(1);
+    // The payment read as on its way once more (a redelivery, the buyer's own finalize call) takes no stock a second time.
+    await recordBankPaymentStatus(env.DB, { ...intent, status: 'processing' }, 'processing');
+    expect(await stockOf(templateId)).toBe(3);
+
+    // If it does arrive after all, its order takes its quantity from stock, as a card payment's would, and the row goes.
+    await arrived(intent);
+    expect(await orders(intent.id)).toEqual([{ quantity: 2 }]);
+    expect(await stockOf(templateId)).toBe(1);
+    expect(await holds(intent.id)).toEqual([]);
+  });
+
+  it('gives back an old hold whose payment has no record left', async () => {
+    const { templateId } = await product('sweep-orphan', 5);
+    const old = new Date(Date.now() - BANK_STOCK_HOLD_EXPIRES_AFTER_MS - DAY).toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO bank_stock_holds (payment_intent_id, template_id, quantity, applied, created_at) VALUES ('pi_bsh_orphan', ?, 2, 1, ?)").bind(templateId, old),
+      env.DB.prepare('UPDATE catalog_templates SET stock_quantity = 3 WHERE template_id = ?').bind(templateId),
+    ]);
+    await sweepBankPaymentLeftovers(env);
+    expect(await stockOf(templateId)).toBe(5);
+    expect(await expiryRows('pi_bsh_orphan')).toHaveLength(1);
+  });
+
+  it('finishes the ending of a payment whose hold was left behind, and never touches one that is on its way again', async () => {
+    // A failed payment whose give-back never ran (the step threw): the row is still there.
+    const left = await product('sweep-left', 2);
+    const buyer = await signupBuilder('bsh-buyer-sweep-left');
+    const intent = await startPayment(left.instanceId, buyer, 'bank');
+    await onItsWay(intent);
+    await env.DB.prepare("UPDATE bank_payments SET status = 'failed' WHERE payment_intent_id = ?").bind(intent.id).run(); // ended, steps not run
+    expect(await stockOf(left.templateId)).toBe(1);
+    const counts = await sweepBankPaymentLeftovers(env);
+    expect(counts.holdsReleased).toBeGreaterThanOrEqual(1);
+    expect(await stockOf(left.templateId)).toBe(2);
+    expect(await holds(intent.id)).toEqual([]);
+    await sweepBankPaymentLeftovers(env); // again: nothing twice
+    expect(await stockOf(left.templateId)).toBe(2);
+
+    // The guard inside the give-back: asked to release for a payment that is on its way, it does nothing.
+    const going = await product('sweep-going', 2);
+    const other = await signupBuilder('bsh-buyer-sweep-going');
+    const live = await startPayment(going.instanceId, other, 'bank');
+    await onItsWay(live);
+    const { releaseStockHolds } = await import('./lib/bank-payments.js');
+    await releaseStockHolds(env.DB, live.id, { onlyIfEnded: true });
+    expect(await stockOf(going.templateId)).toBe(1);
+    expect(await holds(live.id)).toHaveLength(1);
   });
 });

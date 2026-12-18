@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { grantEarlyUse, endEarlyUse, EARLY_USE_CAP_BEFORE_FIRST_CLEARED_CENTS, EARLY_USE_CAP_CENTS } from './lib/bank-early-use.js';
 import { recordBankPaymentStatus } from './lib/bank-payments.js';
+import { sweepBankPaymentLeftovers } from './lib/bank-payment-sweeps.js';
 import {
   bankOnItsWayMessage, bankPaymentArrivedNotice, bankPaymentFailedNotice, BANK_EARLY_USE_NOTE, BANK_FAILED_EARLY_USE_ENDED, BANK_PAYMENT_WAITING_NOTE,
 } from '../shared/payment-copy.js';
@@ -313,6 +314,70 @@ describe('how much is handed over early (#5141)', () => {
     const intent = await startPayment(item, buyer, 'bank');
     await onItsWay(intent);
     expect(await ownedAvatars(buyer)).toEqual([item.templateId]);
+  });
+});
+
+describe('the cap under pressure (#5141)', () => {
+  it('two payments recorded at the same moment cannot both pass it', async () => {
+    const buyer = await signupBuilder('beu-buyer-race');
+    const one = await startPayment(await product('race-1', 2000), buyer, 'bank'); // $19.12 each: either alone is inside $25
+    const two = await startPayment(await product('race-2', 2000), buyer, 'bank');
+    const { user_id: userId } = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first();
+    const who = { userId, builderId: buyer.builderId };
+    await Promise.all([grantEarlyUse(env.DB, one, who), grantEarlyUse(env.DB, two, who)]);
+    expect(await ownedAvatars(buyer)).toHaveLength(1);
+    const open = await env.DB.prepare('SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM bank_early_grants WHERE user_id = ? AND ended_at IS NULL').bind(userId).first();
+    expect(open.cents).toBe(1912);
+  });
+
+  it('a bank payment that arrived and was refunded has not cleared: the cap stays at $25', async () => {
+    const buyer = await signupBuilder('beu-buyer-refunded');
+    const first = await startPayment(await product('refunded-1'), buyer, 'bank');
+    await onItsWay(first);
+    await arrived(first);
+    await env.DB.prepare("UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE payment_intent_id = ?").bind(first.id).run();
+    const big = await product('refunded-2', 5000); // $48.25 by bank: inside $100, over $25
+    const waits = await startPayment(big, buyer, 'bank');
+    await onItsWay(waits);
+    expect(await ownedAvatars(buyer)).not.toContain(big.templateId);
+    // A small one is still early: they have not failed a payment, they have only not cleared one.
+    const small = await product('refunded-3');
+    const early = await startPayment(small, buyer, 'bank');
+    await onItsWay(early);
+    expect(await ownedAvatars(buyer)).toContain(small.templateId);
+  });
+});
+
+describe('early use that outlives its payment (#5141, the sweep)', () => {
+  it('closes a grant left open after the payment arrived, keeps the product, and gives the cap its room back', async () => {
+    const item = await product('sweep-open');
+    const buyer = await signupBuilder('beu-buyer-sweep-open');
+    const intent = await startPayment(item, buyer, 'bank');
+    await onItsWay(intent);
+    await arrived(intent);
+    await env.DB.prepare('UPDATE bank_early_grants SET ended_at = NULL WHERE payment_intent_id = ?').bind(intent.id).run(); // as if closing it had thrown
+    const counts = await sweepBankPaymentLeftovers(env);
+    expect(counts.grantsEnded).toBeGreaterThanOrEqual(1);
+    expect((await grants(intent.id))[0].ended_at).toBeTruthy();
+    expect(await ownedAvatars(buyer)).toEqual([item.templateId]); // the order backs it
+  });
+
+  it('takes back what a failed payment left behind, and leaves a payment still on its way alone however old', async () => {
+    const item = await product('sweep-failed');
+    const buyer = await signupBuilder('beu-buyer-sweep-failed');
+    const intent = await startPayment(item, buyer, 'bank');
+    await onItsWay(intent);
+    await env.DB.prepare("UPDATE bank_payments SET status = 'failed' WHERE payment_intent_id = ?").bind(intent.id).run(); // ended, steps not run
+    await sweepBankPaymentLeftovers(env);
+    expect(await ownedAvatars(buyer)).toEqual([]);
+
+    const kept = await product('sweep-waiting');
+    const other = await signupBuilder('beu-buyer-sweep-waiting');
+    const going = await startPayment(kept, other, 'bank');
+    await onItsWay(going);
+    await sweepBankPaymentLeftovers(env, Date.now() + 60 * 24 * 60 * 60 * 1000); // two months on
+    expect(await ownedAvatars(other)).toEqual([kept.templateId]); // early use is not expired: the payment has not failed
+    expect((await grants(going.id))[0].ended_at).toBeNull();
   });
 });
 
