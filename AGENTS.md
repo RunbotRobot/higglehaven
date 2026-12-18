@@ -2363,6 +2363,21 @@ most likely to come up again.
   door. Things written while the lock stood (limits on sign-up and its emails first) are
   read again in #5401.
 
+- **Material that must be reported is sent by the system and seen by nobody.** (2026-12-17,
+  #3042.) Registration with NCMEC was done and reporting by hand through its site worked, so
+  higglehaven1 told the owner the API could wait. The owner corrected that: it is a
+  requirement on the owner as the operator that they never view such material, so a report
+  goes from our storage to NCMEC through its API, and no admin surface shows, links or serves
+  a reported file. It was built the same day (leaves #5424 to #5428) behind
+  `NCMEC_SUBMISSION_ENABLED`, which is off; the credentials are Worker secrets the owner
+  enters, and no session sees or asks for them. The principle: where a duty can be met either
+  by a person handling something or by the system doing it, and the handling is itself the
+  harm, the system does it, and the person's part is a confirmation that names counts and ids
+  only. Do not propose a manual fallback. Still the owner's to settle: how the one-year
+  preservation the law requires sits beside deletion after a report; until they say otherwise
+  "A legal preservation duty overrides a keep-nothing rule only for the items the duty
+  attaches to" stands as built.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2700,6 +2715,21 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   weekend that the decisions already covered (#4866, #4891). Since 2026-12-08 the owner's
   list takes no "try this" tasks at all ("The owner's attention is rationed"): a variant
   goes to them only when the choice is one they would notice and mind; otherwise pick.
+- **The queue is not empty (2026-12-18).** On 2026-12-17 eight sessions stood down for seven
+  hours reporting no free cards, while the free-card query under "Nothing new is not nothing
+  to do" returned forty cards whose issues are open. A card whose note says only a live look
+  is left is finished for a coding session: skip it and read the next one, do not stop at it.
+  Before standing down, run that query in full and open the issue of each card until one has
+  work left. Unbuilt on that date, with no design and no pull request: an avatar or an
+  animation in the cart (#5256), the design for selling before payouts (#5272), the blend
+  between model versions (#5251, one slice merged), what a person sees when the ID provider
+  is out of credit (#5257), the research leaf of the engine comparison (#5283). With slices
+  left: sales tax (#1402 and its leaves, #5317), the checkout sheet (#5247), the tab (#5135),
+  feet and inches (#5276), a slanted model (#5278), the lock re-check (#5296), what relied on
+  the preview lock (#5401). The NCMEC submission (#3042) is built and switched off; its last
+  leaf (#5427) waits on the owner entering test credentials. When higglehaven1 wants one
+  piece picked up it adds a `kind: "feedback"` card titled "Dispatch from higglehaven1: ...";
+  one session takes it the way a second-read card is taken, and marks it done.
 - **First, what a stranger meets (#5290).** The preview lock came off the live site on
   2026-12-15 and the owner is looking for sellers of any kind of product ("The first people
   to find are sellers"). So first: what was relying on the lock, sign-up limits before
