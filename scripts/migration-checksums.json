@@ -271,5 +271,6 @@
   "0286_bank_stock_holds.sql": "bf58aeb3eab101add7fab30fb6d5ae2bd46a89d820d9de5a7d34671c48c0f091",
   "0287_ncmec_submissions.sql": "4cf7b7540cf64f85331d597e26a6b03fa2c6925fcb7b39cf3adff101416a29d4",
   "0288_ncmec_submission_retract.sql": "56e76080966e11045917cf768ca7b2e56a3c7b2d29060f86bba5cba6e0adf2de",
-  "0289_bank_early_grants.sql": "fc606f74e184b420fad30e5d852644339f46a0c79b71ccd96b0f3223ce93529d"
+  "0289_bank_early_grants.sql": "fc606f74e184b420fad30e5d852644339f46a0c79b71ccd96b0f3223ce93529d",
+  "0290_held_seller_shares.sql": "a334d9d0ac7dfc9bbdcd20c284fbbbc573e6b57ac8f8b1526566259f4c9ecd7a"
 }
