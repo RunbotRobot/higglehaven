@@ -489,6 +489,7 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
   (walk closer, out of stock, or not for sale). It is also not there, and the menu has no "Cart", while paying for a
   cart is not open yet: say so, and offer "Buy" on the product's card instead.
 - "A cart holds up to 20 different products. Remove one to add another." means the cart is full.
+- An avatar or an animation can go in the cart too, one of each: the cart keeps it at one, and tapping "Add to cart" on one that is already there says "This is already in your cart." One the person already owns shows "You already own this." on its card and has no "Add to cart" or "Buy".
 - Paying for a whole cart at once is not available yet. To buy something now, open its card and tap "Buy".
   Do not promise a date for it.
 
