@@ -152,6 +152,17 @@
       "y": "REAL|1||0",
       "z": "REAL|1||0"
     },
+    "bank_early_grants": {
+      "amount_cents": "INTEGER|1||0",
+      "applied": "INTEGER|1|0|0",
+      "builder_id": "TEXT|1||0",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "ended_at": "TEXT|0||0",
+      "kind": "TEXT|1||0",
+      "payment_intent_id": "TEXT|1||1",
+      "template_id": "TEXT|1||2",
+      "user_id": "TEXT|1||0"
+    },
     "bank_payments": {
       "amount_cents": "INTEGER|1||0",
       "basket_order_id": "TEXT|0||0",
@@ -1297,6 +1308,10 @@
     "index:idx_avatar_presence_landlet_id": {
       "tbl": "avatar_presence",
       "sql": "CREATE INDEX idx_avatar_presence_landlet_id ON avatar_presence(landlet_id, updated_at)"
+    },
+    "index:idx_bank_early_grants_user": {
+      "tbl": "bank_early_grants",
+      "sql": "CREATE INDEX idx_bank_early_grants_user ON bank_early_grants(user_id, ended_at)"
     },
     "index:idx_bank_payments_product": {
       "tbl": "bank_payments",

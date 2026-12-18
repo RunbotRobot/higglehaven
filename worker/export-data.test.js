@@ -157,6 +157,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       purchaseTabs: [],
       bankPayments: [],
       bankReturns: [],
+      bankEarlyUse: [],
       tabCard: null,
     });
   });
@@ -183,6 +184,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       purchaseTabs: [],
       bankPayments: [],
       bankReturns: [],
+      bankEarlyUse: [],
       tabCard: null,
     });
   });

@@ -400,7 +400,7 @@ describe('paying a cart by bank (#5140)', () => {
       stripe.statusOf.set(started.body.paymentIntentId, 'processing');
       const answer = await api('/purchases/finalize', { method: 'POST', body: JSON.stringify({ paymentIntentId: started.body.paymentIntentId }) });
       expect(answer.response.status, JSON.stringify(answer.body)).toBe(202);
-      expect(answer.body).toEqual({ processing: true, bankPayment: { amountCents: 3368 } });
+      expect(answer.body).toEqual({ processing: true, bankPayment: { amountCents: 3368, usableNow: false } }); // #5141: over what is handed over early
       expect(await bankRow(started.body.paymentIntentId)).toMatchObject({ basket_order_id: started.body.basketOrderId, product_count: 2, status: 'processing' });
       expect(await purchaseRows(started.body.basketOrderId)).toEqual([]);
     });

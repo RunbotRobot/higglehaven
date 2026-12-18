@@ -426,7 +426,8 @@ function armBankSteps(stripe, { clientSecret, paymentIntentId, totalCents, start
       resolve(recorded); // the money had already arrived and the order is placed: the same answer a card gives
       return;
     }
-    resolve({ bankPayment: { state: outcome === 'needs_deposits' ? 'needs_deposits' : 'on_its_way', amountCents: totalCents } });
+    // #5141: the server says when an avatar or animation in the payment is already the buyer's to use.
+    resolve({ bankPayment: { state: outcome === 'needs_deposits' ? 'needs_deposits' : 'on_its_way', amountCents: totalCents, usableNow: !!recorded?.bankPayment?.usableNow } });
   };
   document.getElementById('checkout-bank-name-text').textContent = BANK_NAME_LABEL;
   nameHelpEl.textContent = BANK_NAME_HELP;
@@ -543,7 +544,7 @@ export function abandonCheckoutSheet() {
 export function bankPaymentNotice(bankPayment) {
   return bankPayment.state === 'needs_deposits'
     ? { title: BANK_NEEDS_DEPOSITS_TITLE, message: BANK_NEEDS_DEPOSITS_MESSAGE }
-    : { title: BANK_ON_ITS_WAY_TITLE, message: bankOnItsWayMessage(bankPayment.amountCents) };
+    : { title: BANK_ON_ITS_WAY_TITLE, message: bankOnItsWayMessage(bankPayment.amountCents, { usableNow: !!bankPayment.usableNow }) };
 }
 
 // Asks the server what paying each way costs, for the sheet's two rows. `ask(taxZip)` makes the request. Answers the ways and the

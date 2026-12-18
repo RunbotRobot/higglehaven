@@ -58,6 +58,7 @@ import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../sha
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import { refundBankOrderIfSellerStopped } from './bank-seller-stopped.js'; // #5141
+import { hasOpenEarlyUse } from './bank-early-use.js'; // #5141
 
 // #1978: workerd requires every named export of the main Worker entry
 // module (worker/index.js) to be a function/class binding, not a plain
@@ -925,7 +926,9 @@ export async function handlePurchaseFinalize(request, env) {
   if (paymentIntent.status === 'processing' && isBankPaymentIntent(paymentIntent)) {
     await recordBankPaymentStatus(db, paymentIntent, 'processing')
       .catch((err) => console.error('bank payment not recorded as on its way', paymentIntentId, err));
-    return json({ processing: true, bankPayment: { amountCents: paymentIntent.amount } }, 202);
+    // #5141: `usableNow` when an avatar or animation in it is already the buyer's to use, so the sheet can say so.
+    const usableNow = await hasOpenEarlyUse(db, paymentIntentId).catch(() => false);
+    return json({ processing: true, bankPayment: { amountCents: paymentIntent.amount, usableNow } }, 202);
   }
   if (paymentIntent.status !== 'succeeded') {
     // #4289: a buyer reads the player copy (src/errorCopy.js), which says whether the card was charged; the Stripe

@@ -7,8 +7,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { isBankPaymentIntent, recordBankPaymentStatus } from './lib/bank-payments.js';
 import { sweepWaitingBankPayments, BANK_PAYMENT_RECHECK_AFTER_MS } from './lib/bank-payment-sweeps.js';
-import { bankPaymentWaitingLine, bankPaymentArrivedNotice, bankPaymentFailedNotice, BANK_PAYMENT_WAITING_NOTE } from '../shared/payment-copy.js';
-import { bankPaymentWaitingNameText } from '../src/account/myPurchases.js';
+import { bankPaymentWaitingLine, bankPaymentArrivedNotice, bankPaymentFailedNotice, BANK_PAYMENT_WAITING_NOTE, BANK_FAILED_EARLY_USE_ENDED } from '../shared/payment-copy.js';
+import { bankPaymentWaitingNameText, bankPaymentWaitingNoteText } from '../src/account/myPurchases.js';
 
 let seller;
 let host;
@@ -115,6 +115,9 @@ describe('the words for a bank payment on its way (#5140)', () => {
     expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 3, productCount: 1 })).toBe('Blue Chair · Qty 3');
     expect(bankPaymentWaitingNameText({ productName: 'Blue Chair', quantity: 1, productCount: 3 })).toBe('Blue Chair and 2 more');
     expect(bankPaymentWaitingNameText({ productName: 'Blue Chair' })).toBe('Blue Chair');
+    // #5141: the row's second line, with and without something that can be used already.
+    expect(bankPaymentWaitingNoteText({ productName: 'Blue Chair' })).toBe(BANK_PAYMENT_WAITING_NOTE);
+    expect(bankPaymentWaitingNoteText({ productName: 'Moss Walker', usableNow: true })).toBe(`${BANK_PAYMENT_WAITING_NOTE} You can use it now. If the payment does not go through, it leaves what you own.`);
   });
   for (const text of [BANK_PAYMENT_WAITING_NOTE, bankPaymentArrivedNotice('x'), bankPaymentArrivedNotice('x', 2), bankPaymentFailedNotice('x', 100), bankPaymentFailedNotice('x', 100, { moreCount: 2, inCart: true })]) {
     it(`uses no internal word: ${text.slice(0, 40)} ... ${text.slice(-30)}`, () => {
@@ -159,7 +162,7 @@ describe('a bank payment that arrives (#5140)', () => {
     const waiting = await mine(buyer);
     expect(waiting.purchases).toEqual([]);
     expect(waiting.bankPayments).toHaveLength(1);
-    expect(Object.keys(waiting.bankPayments[0]).sort()).toEqual(['amountCents', 'productCount', 'productName', 'quantity', 'startedAt']); // no payment id
+    expect(Object.keys(waiting.bankPayments[0]).sort()).toEqual(['amountCents', 'productCount', 'productName', 'quantity', 'startedAt', 'usableNow']); // no payment id
     expect(waiting.bankPayments[0]).toMatchObject({ productName: 'Thing arrives', productCount: 1, quantity: 1, amountCents: 941 });
     expect(await orderCount(intent.id)).toBe(0); // nothing delivered, nobody paid
     expect((await mine(other)).bankPayments).toEqual([]); // only its own account sees it
@@ -218,7 +221,9 @@ describe('a bank payment that does not go through (#5140)', () => {
     expect(after.bankPayments).toEqual([]);
     expect(after.purchases).toEqual([]);
     expect(await orderCount(intent.id)).toBe(0);
-    expect(await bankNotices(buyer.builderId)).toEqual([{ message: bankPaymentFailedNotice('Thing fails', 941), kind: 'purchases' }]);
+    // #5141: the avatar was theirs to use while the payment was on its way (worker/bank-early-use.test.js), so the notice says it has gone.
+    const failedNotice = `${bankPaymentFailedNotice('Thing fails', 941)} ${BANK_FAILED_EARLY_USE_ENDED}`;
+    expect(await bankNotices(buyer.builderId)).toEqual([{ message: failedNotice, kind: 'purchases' }]);
 
     await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' }, t0 + 100); // a redelivery
     expect(await bankNotices(buyer.builderId)).toHaveLength(1);
@@ -232,7 +237,7 @@ describe('a bank payment that does not go through (#5140)', () => {
     expect((await mine(buyer)).bankPayments).toHaveLength(1);
     await postStripeWebhook('payment_intent.succeeded', { ...intent, status: 'succeeded' }, t0 + 300);
     expect(await orderCount(intent.id)).toBe(1);
-    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentFailedNotice('Thing fails', 941), bankPaymentArrivedNotice('Thing fails')]);
+    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([failedNotice, bankPaymentArrivedNotice('Thing fails')]);
   });
 
   it('a failure that arrives before the payment was ever recorded as on its way still tells the buyer, and blocks a late "on its way"', async () => {
@@ -303,7 +308,7 @@ describe('the buyer\'s own finalize call while a bank payment is on its way (#51
     await withStripe(async () => {
       const answer = await finalize(intent.id);
       expect(answer.response.status, JSON.stringify(answer.body)).toBe(202);
-      expect(answer.body).toEqual({ processing: true, bankPayment: { amountCents: 941 } });
+      expect(answer.body).toEqual({ processing: true, bankPayment: { amountCents: 941, usableNow: true } }); // #5141: an avatar, usable while it is on its way
       expect((await finalize(intent.id)).response.status).toBe(202); // asked again: the same answer, still one row
     }, stored);
     expect((await mine(buyer)).bankPayments).toHaveLength(1);
@@ -395,7 +400,7 @@ describe('the sweep of bank payments left on their way (#5140)', () => {
     expect(counts).toEqual({ arrived: 0, failed: 1, waiting: 0, cancelled: 0 });
     expect((await bankRow(intent.id)).status).toBe('failed');
     expect(await orderCount(intent.id)).toBe(0);
-    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([bankPaymentFailedNotice('Thing sweep-fail', 941)]);
+    expect((await bankNotices(buyer.builderId)).map((n) => n.message)).toEqual([`${bankPaymentFailedNotice('Thing sweep-fail', 941)} ${BANK_FAILED_EARLY_USE_ENDED}`]);
     // The failure's own webhook arriving afterwards changes nothing and tells nobody again.
     await postStripeWebhook('payment_intent.payment_failed', { ...intent, status: 'requires_payment_method' });
     expect(await bankNotices(buyer.builderId)).toHaveLength(1);
@@ -557,8 +562,10 @@ describe('one product is not paid for twice because a bank payment was left unfi
     }, unfinished(bank, 'processing'));
   });
 
+  // #5141: an avatar is the buyer's to use while a small bank payment is on its way, and then the refusal is the plain "you
+  // already own this". This one is priced over what is handed over early, so it is not theirs yet and the bank payment refuses.
   it('keeps refusing an avatar while its bank payment is on its way: a buyer owns it only once, and does not own it yet', async () => {
-    const instanceId = await product('ownedonce');
+    const instanceId = await product('ownedonce', 3000);
     const buyer = await signupBuilder('pbw-buyer-ownedonce');
     const bank = await startPayment(instanceId, buyer, 'bank');
     await postStripeWebhook('payment_intent.processing', { ...bank, status: 'processing' }); // recorded, listed in My purchases
@@ -621,7 +628,7 @@ describe('one product is not paid for twice because a bank payment was left unfi
     }, unfinished(bank));
     expect((await fullRow(bank.id)).status).toBe('cancelled');
     // An avatar whose one-product bank payment is on its way cannot be bought again through the cart.
-    const second = await product('cart-onway');
+    const second = await product('cart-onway', 3000); // over what is handed over early (#5141), so not theirs yet
     const other = await signupBuilder('pbw-buyer-cart-onway');
     const going = await startPayment(second, other, 'bank');
     await postStripeWebhook('payment_intent.processing', { ...going, status: 'processing' });

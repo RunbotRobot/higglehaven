@@ -19,8 +19,9 @@ await page.route('**/api/purchases/finalize', async (route) => {
     await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'upstream exploded: raw provider text' }) });
     return;
   }
-  // What the server answers for a bank payment that has started: no purchase yet.
-  await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ processing: true, bankPayment: { amountCents: 941 } }) });
+  // What the server answers for a bank payment that has started: no purchase yet. `usableNow` (#5141): an avatar or animation
+  // in it is already the buyer's to use.
+  await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ processing: true, bankPayment: { amountCents: 941, usableNow: true } }) });
 });
 
 // Stripe.js, stubbed. Each bank call takes its answer from a queue the test fills, and records what it was sent.
@@ -174,11 +175,17 @@ const onItsWay = await flow();
 const closedAfterPaying = !(await sheetOpen());
 const finalizeAfterPaying = finalizeCalls;
 const onItsWayNotice = await page.evaluate(() => window.__testBankPaymentNotice({ state: 'on_its_way', amountCents: 941 }));
+// #5141: what the server said about early use reaches the closing notice, and only then.
+const usableNotice = await page.evaluate((bankPayment) => window.__testBankPaymentNotice(bankPayment), onItsWay?.result?.bankPayment || {});
+const EARLY_USE = 'You can use it now. If the payment does not go through, it leaves what you own.';
+console.log('usable now:', onItsWay?.result?.bankPayment?.usableNow, '| its notice:', JSON.stringify(usableNotice));
 console.log('on its way:', JSON.stringify(onItsWay), '| sheet closed:', closedAfterPaying, '| finalize calls (should be 1):', finalizeAfterPaying, '| notice:', JSON.stringify(onItsWayNotice));
 const onItsWayOk = onItsWay?.ok === true && onItsWay.result?.bankPayment?.state === 'on_its_way' && onItsWay.result.bankPayment.amountCents === 941
   && !onItsWay.result.purchase && closedAfterPaying && finalizeAfterPaying === 1
   && onItsWayNotice.title === 'Your bank payment is on its way'
-  && /\$9\.41/.test(onItsWayNotice.message) && /up to four business days/.test(onItsWayNotice.message) && /My purchases/.test(onItsWayNotice.message);
+  && /\$9\.41/.test(onItsWayNotice.message) && /up to four business days/.test(onItsWayNotice.message) && /My purchases/.test(onItsWayNotice.message)
+  && !onItsWayNotice.message.includes(EARLY_USE)
+  && onItsWay.result.bankPayment.usableNow === true && usableNotice.message === `${onItsWayNotice.message} ${EARLY_USE}`;
 
 // 3. The server cannot be told: the payment has still started, and the buyer is not kept on the sheet to retry.
 finalizeFails = true;
@@ -191,7 +198,7 @@ await page.waitForFunction(() => /Agree and pay/.test(document.getElementById('c
 await page.click('#checkout-pay-btn');
 await page.waitForFunction(() => window.__flow !== null, null, { timeout: 10000 });
 const untold = await flow();
-const untoldOk = untold?.ok === true && untold.result?.bankPayment?.state === 'on_its_way' && !(await sheetOpen());
+const untoldOk = untold?.ok === true && untold.result?.bankPayment?.state === 'on_its_way' && untold.result.bankPayment.usableNow === false && !(await sheetOpen());
 console.log('with finalize failing (should still be on its way, sheet closed):', JSON.stringify(untold));
 finalizeFails = false;
 

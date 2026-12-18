@@ -78,10 +78,15 @@ export function bankMandateText(agreeLabel) {
 }
 
 // What the sheet closes on. The order is placed when the money arrives, so neither says the product is theirs yet.
+// #5141: `usableNow` is an avatar or animation the buyer may use while the payment is on its way; the sentence says so and
+// what happens to it if the payment does not go through. The same sentence stands on the waiting row in My purchases.
 export const BANK_ON_ITS_WAY_TITLE = 'Your bank payment is on its way';
-export function bankOnItsWayMessage(amountCents) {
-  return `Your bank payment of ${formatCents(amountCents)} has started. ${BANK_PAYMENT_WAITING_NOTE} Until then it is listed in My purchases.`;
+export const BANK_EARLY_USE_NOTE = 'You can use it now. If the payment does not go through, it leaves what you own.';
+export function bankOnItsWayMessage(amountCents, { usableNow = false } = {}) {
+  return `Your bank payment of ${formatCents(amountCents)} has started. ${BANK_PAYMENT_WAITING_NOTE} Until then it is listed in My purchases.${usableNow ? ` ${BANK_EARLY_USE_NOTE}` : ''}`;
 }
+// Added to the failure notice when the failure took that early use back.
+export const BANK_FAILED_EARLY_USE_ENDED = 'What you could use while it was on its way has left what you own.';
 export const BANK_NEEDS_DEPOSITS_TITLE = 'One more step with your bank';
 // Read both right after agreeing and by a shopper who comes back before confirming, so it is in the present tense.
 export const BANK_NEEDS_DEPOSITS_MESSAGE = 'Your bank account has to be confirmed before it can be paid from. Two small deposits arrive in it within one to two business days, and an email brings you a link to confirm them. Your payment starts when you do. Nothing is taken from your account before then.';
