@@ -374,6 +374,8 @@ async function runWalk(mode) {
     };
   };
   const buy = (idempotencyKey) => post(page, `/api/instances/${instanceId}/purchase`, { expectedUnitPriceCents: PRICE_CENTS, shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'bank', idempotencyKey });
+  // The buyer's newest notices, as they read them.
+  const notices = async (count = 2) => ((await fetchJson(page, '/api/notifications')).body?.notifications || []).slice(0, count).map((n) => n.message);
   const bankOffer = async () => {
     const answer = await post(page, `/api/instances/${instanceId}/pay-ways`, { shippingAddress: SHIPPING_ADDRESS });
     return answer.body?.bank ? { offered: answer.body.bank.offered, notOfferedReason: answer.body.bank.notOfferedReason } : { status: answer.status };
@@ -387,6 +389,13 @@ async function runWalk(mode) {
       description: 'higglehaven e2e: test-mode top-up for the returned bank payment walk',
     });
     note(`walk (${mode}): the platform's test balance ${JSON.stringify(before)}; a test card top-up of ${full ? '$150' : '$5'} answered ${topUp.status} ${topUp.body?.status || topUp.body?.error?.message || ''}; after it ${JSON.stringify(await balanceOf())}`);
+  });
+
+  // How the seller's test account stands with Stripe on what decides a reversal: who bears a balance that goes below
+  // zero, and whether Stripe then debits the seller's bank. Settings only; nothing about the person.
+  await step('the seller account\'s settings', async () => {
+    const account = (await stripe('GET', `accounts/${sellerAccountId}`)).body;
+    note(`walk: the seller's test account: type ${account?.type}; controller ${JSON.stringify(account?.controller && { losses: account.controller.losses, fees: account.controller.fees, requirementCollection: account.controller.requirement_collection, dashboard: account.controller.stripe_dashboard })}; debit_negative_balances ${account?.settings?.payouts?.debit_negative_balances}; payout schedule ${JSON.stringify(account?.settings?.payouts?.schedule)}`);
   });
 
   // The owner's side (an admin of this throwaway server): the returned payment's row, "Turn back on", and stopping a seller.
@@ -453,7 +462,7 @@ async function runWalk(mode) {
     const mineAfterReturn = (await fetchJson(page, '/api/purchases/mine')).body;
     const order = mineAfterReturn?.purchases?.find((p) => p.purchaseId === purchaseId);
     const row = await returnRow(purchaseId);
-    note(`return, after the app was handed Stripe's events: webhook ${JSON.stringify(deliveries)}; the payment at Stripe ${JSON.stringify(after)}; the seller's test balance ${JSON.stringify(await balanceOf(sellerAccountId))}; the owner's row ${JSON.stringify(row)}; the order ${JSON.stringify(order && { refunded: Boolean(order.refundedAt), refundedAmountCents: order.refundedAmountCents, bankReturn: order.bankReturn })}; paying by bank is now ${JSON.stringify(await bankOffer())}`);
+    note(`return, after the app was handed Stripe's events: webhook ${JSON.stringify(deliveries)}; the payment at Stripe ${JSON.stringify(after)}; the seller's test balance ${JSON.stringify(await balanceOf(sellerAccountId))}; the owner's row ${JSON.stringify(row)}; the order ${JSON.stringify(order && { refunded: Boolean(order.refundedAt), refundedAmountCents: order.refundedAmountCents, bankReturn: order.bankReturn })}; paying by bank is now ${JSON.stringify(await bankOffer())}; the buyer's newest notices ${JSON.stringify(await notices())}`);
     // The same events a second time, as Stripe's redelivery would: nothing may move twice.
     const again = [];
     for (const event of events) again.push(`${event.type}:${await deliverToLocalWebhook(event)}`);
@@ -464,7 +473,7 @@ async function runWalk(mode) {
   const returned = await step('the returned payment', () => walkReturn(full ? 'pm_usBankAccount_dispute' : 'pm_usBankAccount_success'));
 
   // The owner's "Turn back on", so that the buyer can pay by bank for the next part.
-  if (returned?.state && adminCookie) {
+  if (full && returned?.purchaseId && adminCookie) {
     await step('turning the bank back on', async () => {
       const allowed = await admin('POST', '/auth/admin-bank-returns-allow-bank', { purchaseId: returned.purchaseId });
       note(`the owner's "Turn back on": ${allowed.status} ${JSON.stringify(allowed.body)}; paying by bank is now ${JSON.stringify(await bankOffer())}`);
@@ -491,7 +500,7 @@ async function runWalk(mode) {
     const mineAfterStop = (await fetchJson(page, '/api/purchases/mine')).body;
     const purchaseId = onArrival.body?.purchase?.purchaseId;
     const order = mineAfterStop?.purchases?.find((p) => p.purchaseId === purchaseId) || mineAfterStop?.purchases?.[0];
-    note(`stopped seller: confirmed ${JSON.stringify(confirmed)}; finalize while on its way ${whileWaiting.status} (202 means the seller was stopped in time); the seller stopped: ${stopped.status}; ${JSON.stringify(settled)}; finalize on arrival ${onArrival.status} ${JSON.stringify({ purchaseId, error: onArrival.body?.error })}; the payment at Stripe ${JSON.stringify(side)}; refunds ${JSON.stringify(refunds)}; the order ${JSON.stringify(order && { purchaseId: order.purchaseId, totalCents: order.totalCents, refunded: Boolean(order.refundedAt), refundedAmountCents: order.refundedAmountCents })}; still on its way in My purchases: ${mineAfterStop?.bankPayments?.length}`);
+    note(`stopped seller: confirmed ${JSON.stringify(confirmed)}; finalize while on its way ${whileWaiting.status} (202 means the seller was stopped in time); the seller stopped: ${stopped.status}; ${JSON.stringify(settled)}; finalize on arrival ${onArrival.status} ${JSON.stringify({ purchaseId, error: onArrival.body?.error })}; the payment at Stripe ${JSON.stringify(side)}; refunds ${JSON.stringify(refunds)}; the order ${JSON.stringify(order && { purchaseId: order.purchaseId, totalCents: order.totalCents, refunded: Boolean(order.refundedAt), refundedAmountCents: order.refundedAmountCents })}; still on its way in My purchases: ${mineAfterStop?.bankPayments?.length} (leg 1's payment never ends, so 1 is right); the buyer's newest notices ${JSON.stringify(await notices())}`);
   });
 
   // C. What Stripe answers to a reversal the seller's balance cannot cover. Asked of Stripe directly, on the transfer of leg
