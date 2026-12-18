@@ -570,17 +570,17 @@ export function setInstanceLodState(object, tier, crossfades) {
   // as its roughest version at 60 to 75 px, where the owner saw a white, faceted toilet.
   if (shown === TIER_MID && !tiers.mid) shown = TIER_FULL;
   const tierOf = (child) => (child === tiers.mid ? TIER_MID : child === tiers.far ? TIER_FAR : TIER_FULL);
-  // A swap during a fade settles the fade first, so one item never shows three versions.
-  crossfades?.finish(object);
   const previous = object.userData.lodShown;
-  const incoming = [];
-  const outgoing = [];
-  for (const child of object.children) {
-    if (tierOf(child) === shown) incoming.push(child);
-    else if (child.visible) outgoing.push(child);
+  const incoming = object.children.filter((child) => tierOf(child) === shown);
+  // #5251: a fade turned round half way (the version being left is the one wanted again) runs back from the level it
+  // reached instead of snapping to whole and starting over.
+  let fading = previous !== undefined && previous !== shown && !!crossfades?.retarget?.(object, incoming);
+  if (!fading) {
+    // A swap during a fade settles the fade first, so one item never shows three versions.
+    crossfades?.finish(object);
+    const outgoing = object.children.filter((child) => tierOf(child) !== shown && child.visible);
+    fading = previous !== undefined && previous !== shown && !!crossfades?.start(object, outgoing, incoming);
   }
-  const fading = previous !== undefined && previous !== shown
-    && !!crossfades?.start(object, outgoing, incoming);
   for (const child of object.children) {
     const visible = tierOf(child) === shown;
     if (!fading) child.visible = visible;

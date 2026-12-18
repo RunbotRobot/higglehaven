@@ -107,4 +107,72 @@ describe('tier crossfade', () => {
     expect(fades.inFlightCount).toBe(0);
     expect(state.dissolves[1].restored).toBe(true);
   });
+  // #5251: walking in and back out inside one fade must not step what is on screen.
+  it('a fade turned round half way runs back from the level it reached, never jumping', () => {
+    const { fades, state } = makeFades();
+    const { object, full, mid } = makeItem();
+    setInstanceLodState(object, 'full', fades);
+    setInstanceLodState(object, 'mid', fades);
+    state.now += TIER_CROSSFADE_MS * 0.6;
+    fades.update();
+    expect(state.dissolves[0].level).toBeCloseTo(0.6);
+    // Back to full: no new dissolve, no settle; the mid version's share starts to fall from 0.6.
+    setInstanceLodState(object, 'full', fades);
+    expect(state.dissolves.length).toBe(1);
+    expect(fades.inFlightCount).toBe(1);
+    expect(state.dissolves[0].restored).toBe(false);
+    expect(full.visible).toBe(true);
+    expect(mid.visible).toBe(true);
+    state.now += TIER_CROSSFADE_MS * 0.2;
+    fades.update();
+    expect(state.dissolves[0].level).toBeCloseTo(0.4);
+    // Mid is the one that goes when it reaches nothing; full never stopped drawing.
+    state.now += TIER_CROSSFADE_MS * 0.5;
+    fades.update();
+    expect(full.visible).toBe(true);
+    expect(mid.visible).toBe(false);
+    expect(state.dissolves[0].restored).toBe(true);
+    expect(fades.inFlightCount).toBe(0);
+    expect(object.userData.lodShown).toBe('full');
+  });
+
+  it('turns round again and finishes on the version it was first heading for', () => {
+    const { fades, state } = makeFades();
+    const { object, full, mid } = makeItem();
+    setInstanceLodState(object, 'full', fades);
+    setInstanceLodState(object, 'mid', fades);
+    state.now += TIER_CROSSFADE_MS * 0.5;
+    fades.update();
+    setInstanceLodState(object, 'full', fades); // back
+    state.now += TIER_CROSSFADE_MS * 0.25;
+    fades.update();
+    expect(state.dissolves[0].level).toBeCloseTo(0.25);
+    setInstanceLodState(object, 'mid', fades); // and in again
+    state.now += TIER_CROSSFADE_MS * 0.25;
+    fades.update();
+    expect(state.dissolves[0].level).toBeCloseTo(0.5);
+    expect(state.dissolves.length).toBe(1);
+    state.now += TIER_CROSSFADE_MS;
+    fades.update();
+    expect(mid.visible).toBe(true);
+    expect(full.visible).toBe(false);
+    expect(state.dissolves[0].restored).toBe(true);
+  });
+
+  it('keeps who takes taps right through a turn round, and settles instead when asked for a third version', () => {
+    const { fades, state } = makeFades();
+    const { object, full, mid, far } = makeItem();
+    setInstanceLodState(object, 'full', fades);
+    setInstanceLodState(object, 'mid', fades);
+    state.now += TIER_CROSSFADE_MS * 0.3;
+    fades.update();
+    setInstanceLodState(object, 'full', fades);
+    expect(Object.prototype.hasOwnProperty.call(full, 'raycast')).toBe(false); // full takes taps again
+    expect(mid.raycast()).toBe(false);
+    setInstanceLodState(object, 'far', fades); // neither version the fade was between: the old rule
+    expect(state.dissolves[0].restored).toBe(true);
+    expect(mid.visible).toBe(false); // the turned-round fade settled on full, so mid is gone
+    expect(full.visible).toBe(true); // and full is what far now dissolves in over
+    expect(far.visible).toBe(true);
+  });
 });
