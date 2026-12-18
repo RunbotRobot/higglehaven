@@ -15,6 +15,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { icosphereGlb, boxGlb } from './icosphere-glb.mjs';
+import { shippingZonesOf } from '../shared/shipping-zones.js';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; };
@@ -59,10 +60,11 @@ async function makeAccount(label) {
   return { email, username: `${label}-${stamp}`, cookie };
 }
 
-async function uploadModel(fileName, bytes) {
+// #5150: the world's routes (this one included) refuse a request with no signed-in session, so the upload carries the builder's.
+async function uploadModel(fileName, bytes, cookie = builder.cookie) {
   const form = new FormData();
   form.set('file', new Blob([bytes], { type: 'model/gltf-binary' }), fileName);
-  const response = await fetch(`${BASE_URL}/api/models`, { method: 'POST', body: form });
+  const response = await fetch(`${BASE_URL}/api/models`, { method: 'POST', body: form, headers: { cookie } });
   const body = await response.json();
   if (!response.ok) throw new Error(`upload ${fileName} -> ${response.status}: ${body.error}`);
   return body.modelUrl;
@@ -132,9 +134,11 @@ const withTiers = !args.includes('--no-tiers');
 const MID_LEVEL = Number(flag('--mid-level', 3));
 const brickMidUrl = withTiers ? await uploadModel('seed-brick-mid.glb', (BOX_SHAPE ? boxGlb(10, 0.5) : icosphereGlb(MID_LEVEL, 0.25)).glb) : null;
 const brickFarUrl = withTiers ? await uploadModel('seed-brick-far.glb', (BOX_SHAPE ? boxGlb(1, 0.5) : icosphereGlb(1, 0.25)).glb) : null;
+// #5281: a priced physical product states what shipping costs to every zone (an explicit 0 included), so these say 0.
+const shippingStated = () => ({ shippingZoneCosts: Object.fromEntries(shippingZonesOf({}).map((zone) => [zone, 0])) });
 const mkTemplate = async (name, category, modelUrl, dimensions, priceCents, tiers = {}) => (await api('/catalog', builder.cookie, {
   method: 'POST',
-  body: JSON.stringify({ name, category, color: '#d98a3a', dimensions, priceCents, sellerId: seller.sellerId, modelUrl, metadata: {}, ...tiers }),
+  body: JSON.stringify({ name, category, color: '#d98a3a', dimensions, priceCents, sellerId: seller.sellerId, modelUrl, metadata: priceCents > 0 ? shippingStated() : {}, ...tiers }),
 })).template;
 const brick = await mkTemplate('Brick - Orange', 'building-materials', brickModelUrl, { width: 0.5, depth: 0.5, height: 0.5 }, 120, { modelMidUrl: brickMidUrl, modelFarUrl: brickFarUrl });
 
