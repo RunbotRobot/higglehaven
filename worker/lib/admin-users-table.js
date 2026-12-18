@@ -12,6 +12,7 @@ import { json } from './http.js';
 import { requireAdminOrViewer } from './auth.js';
 import { emailFor, isViewer } from './admin-viewer-mask.js';
 import { isAssistantUsername } from './fleet-agents.js';
+import { DIDIT_BALANCE_REFUSED_ACTION } from './didit.js';
 
 export const ADMIN_USERS_LIMIT = 1000;
 
@@ -164,7 +165,14 @@ export async function handleAdminUsers(request, db) {
   const num = (map, key, field = 'n') => (key == null ? 0 : (map.get(key)?.[field] ?? 0));
   const latest = (...values) => values.filter(Boolean).sort().pop() ?? null;
 
+  // #5257: the ID-check provider refused to start a check because its balance is used up. The start route writes one row a day, at most,
+  // while that holds (worker/lib/didit.js), so a row from the last day means it is probably still empty.
+  const balanceRow = await db.prepare(
+    "SELECT created_at FROM admin_action_log WHERE action_type = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day') ORDER BY created_at DESC LIMIT 1",
+  ).bind(DIDIT_BALANCE_REFUSED_ACTION).first().catch(() => null);
+
   return json({
+    idCheckOutOfBalanceAt: balanceRow?.created_at ?? null,
     columns: ADMIN_USER_COLUMNS,
     limit: ADMIN_USERS_LIMIT,
     total,
