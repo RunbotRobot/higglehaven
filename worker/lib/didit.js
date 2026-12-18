@@ -33,6 +33,11 @@ function diditConfigured(env) {
 // Didit's Verification Session API (https://docs.didit.me/) — a plain
 // bearer-style API-key header and a JSON body, simpler than Stripe's
 // Basic-auth-with-empty-password + form-encoded shape (worker/lib/stripe.js).
+export function diditRefusedForBalance(status, message) {
+  if (status === 402) return true;
+  return typeof message === 'string' && /insufficient|balance|credit|top.?up/i.test(message);
+}
+
 async function diditRequest(env, method, path, body) {
   const response = await fetch(`https://verification.didit.me/${path}`, {
     method,
@@ -49,6 +54,12 @@ async function diditRequest(env, method, path, body) {
     // #4477: the vendor's own sentence (data.message) is logged, never sent on: it reaches the person through
     // every `err.message || ...` fallback in the UI. A code makes src/api.js show player copy (src/errorCopy.js).
     console.warn('didit-request-failed', JSON.stringify({ status: response.status, message: data?.message ?? null }));
+    // #5257: a used-up balance can never be cured by trying again, so it gets its own code and sentence. Didit's exact answer for
+    // an empty balance has not been observed (the sandbox keeps working at zero), so this matches a 402 or its own words about
+    // credit or balance; anything else stays the general "unavailable" below.
+    if (diditRefusedForBalance(response.status, data?.message)) {
+      throw new HttpError('Didit refused for balance', 503, { code: ERROR_CODES.VERIFICATION_PROVIDER_BALANCE });
+    }
     throw new HttpError('Didit request failed', response.status >= 500 ? 502 : 400, { code: ERROR_CODES.VERIFICATION_UNAVAILABLE });
   }
   return data;
@@ -238,8 +249,22 @@ export async function handleDiditVerificationSession(request, env, db) {
     // release the reservation so it doesn't permanently block this user
     // from ever starting verification again.
     await db.prepare('DELETE FROM didit_verification_sessions WHERE session_id = ?').bind(reservationId).run();
+    if (err?.code === ERROR_CODES.VERIFICATION_PROVIDER_BALANCE) await noteDiditBalanceRefusal(db, user.user_id);
     throw err;
   }
+}
+
+// #5257: the owner's tools hear of it without opening Didit. One admin-log row a day at most, however many people try.
+export const DIDIT_BALANCE_REFUSED_ACTION = 'didit_balance_refused';
+async function noteDiditBalanceRefusal(db, userId) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const recent = await db.prepare(
+    "SELECT 1 AS found FROM admin_action_log WHERE action_type = ? AND created_at >= ? LIMIT 1",
+  ).bind(DIDIT_BALANCE_REFUSED_ACTION, since).first().catch(() => null);
+  if (recent) return;
+  await adminActionLogStatement(db, null, DIDIT_BALANCE_REFUSED_ACTION, 'user', userId, {
+    note: 'Didit refused to start an ID check because its balance is used up. Top it up in the Didit dashboard.',
+  }).run().catch(() => {});
 }
 
 // Exported for direct testing, the same reasoning latestDiditSession's own
