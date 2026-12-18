@@ -59,8 +59,9 @@ import { sayAtHead, clearSaying } from '../ui/headSaying.js';
 import { camera, scene } from '../world/scene.js';
 import { worldWorkQueue } from '../world/frameBudgetQueue.js';
 import { createArrivalRun, aliveArrivalFogCount } from './arrivalRun.js';
-import { createTierCrossfades } from './tierCrossfade.js';
-import { createBatchCrossfades, BATCH_WAITING } from './batchCrossfade.js';
+import { createTierCrossfades, TIER_CROSSFADE_MS } from './tierCrossfade.js';
+import { createBatchCrossfades, BATCH_WAITING, BATCH_CROSSFADE_MS } from './batchCrossfade.js';
+import { fadeStretch } from './fadeStretch.js'; // #5251: ?fadeSlow=N runs every version fade N times slower, for stills
 import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
 import { groupPlacements, placementTopZ } from './instanceBatching.js';
 import { allocateInstancedBatch, fillInstancedBatch } from './instancedBatches.js';
@@ -859,11 +860,12 @@ function updateInstanceLodTiers() {
   }
 }
 // #3494: the incoming version of a changing item dissolves in over the outgoing one.
-const tierCrossfades = createTierCrossfades();
+const tierCrossfades = createTierCrossfades({ durationMs: TIER_CROSSFADE_MS * fadeStretch() });
 // #4062: the same for batched placements (src/shop/batchCrossfade.js).
 // The arrival dissolve (#3407) and a cross-fade both swap the materials under a batch's root: no
 // cross-fade starts for a batch while its landlet's arrival is running.
 const batchCrossfades = createBatchCrossfades({
+  durationMs: BATCH_CROSSFADE_MS * fadeStretch(),
   isArriving: (batch) => !!batch.arrivalRun && !batch.arrivalRun.settled(),
 });
 // A batch about to be unloaded settles its fades first.
