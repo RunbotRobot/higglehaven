@@ -66,4 +66,7 @@ console.log('elapsed counts from the job start (1:xx):', elapsed, elapsedFromJob
 console.log('no bar without a provider percentage:', barHiddenWithoutProgress, '| bar stays at 40 after a lower report:', barAfterLower);
 console.log('wait row gone after the failure:', waitGoneAfterFailure);
 const pass = elapsedFromJobStart && barHiddenWithoutProgress && barAfterLower === 40 && waitGoneAfterFailure;
+// The page keeps asking for /api/builders/me, and the handler above waits on route.fetch(): closing the browser while one
+// is in flight threw after every check had passed (twice in a row in CI on 2026-12-18). The routes are let go first.
+await page.unrouteAll({ behavior: 'ignoreErrors' });
 await finish(browser, { pass, label: 'While a model generates the seller sees elapsed time, the real stage and a never-backward bar only when the provider reports progress (#5269)', errors });
