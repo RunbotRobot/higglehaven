@@ -70,8 +70,9 @@
   const returnsErr = document.getElementById('bankReturnsErrLine');
   const returnsWrap = document.getElementById('bankReturnsTableWrap');
   const unrecordedWrap = document.getElementById('bankReturnsUnrecordedWrap');
+  const balanceLine = document.getElementById('bankReturnsBalanceLine'); // #5454
   const RECOVERY_WORDS = {
-    recovered: 'Taken back from the seller',
+    recovered: 'Taken back at Stripe',
     partly: 'Partly taken back',
     not_recovered: 'Not taken back',
     nothing_to_recover: 'Nothing to take back',
@@ -115,6 +116,20 @@
           + escapeHtml(dollars(w.amountCents)) + '</td><td>' + escapeHtml(w.purchaseId) + '</td></tr>').join('')
         + '</tbody></table>'
       : '';
+    // #5454: "taken back" is Stripe taking the transfer back, which it does even when the seller has been paid out: it leaves their
+    // Stripe balance below zero, which only their later sales make up (their bank is not debited). So the sum standing on those
+    // balances is shown next to "not taken back", and says what it is.
+    if (balanceLine) {
+      const balances = body.sellerBalances || {};
+      const standing = balances.standingCents || 0;
+      const unread = balances.unread || 0;
+      balanceLine.hidden = !(standing > 0 || unread > 0);
+      balanceLine.textContent = (standing > 0
+        ? dollars(standing) + ' is standing on sellers\' negative Stripe balances after returns taken back from them (' + (balances.sellers || []).map((s) => (s.sellerName || 'A seller') + ' ' + dollars(s.owedCents)).join(', ')
+          + '). Their later sales make it up; if they never sell again higglehaven bears it.'
+        : '')
+        + (unread > 0 ? (standing > 0 ? ' ' : '') + unread + (unread === 1 ? ' seller\'s balance' : ' sellers\' balances') + ' could not be read just now.' : '');
+    }
     if (!rows.length) { returnsWrap.innerHTML = ''; return; }
     returnsWrap.innerHTML = '<table><thead><tr><th>Returned</th><th>Product</th><th>Seller</th><th>Taken by the bank</th>'
       + '<th>Seller\'s share</th><th>Taken back</th><th>Not taken back</th><th>Stripe fee</th><th>Outcome</th><th>Reason</th>'
