@@ -37,7 +37,7 @@ import { MAX_MODEL_BYTES, modelTooLargeMessage, isUploadableModelName, dimension
 import { optimizeModelFile, rescaleModelFile, convertFbxToGlb } from '../modelOptimizer.js';
 import { createAndUploadModelTiers, rescaleAndUploadModelTiers } from './modelTierUpload.js';
 import { describeAvatarClips, describeNoAnimationsForAvatar, defaultClipPicks, pickClipRole, clipRolesFromPicks } from '../avatarClipNames.js';
-import { unitSuffix, toDisplayLength, fromDisplayLength, formatLength, formatSize } from '../settings.js';
+import { unitSuffix, toDisplayLength, fromDisplayLength, formatSize } from '../settings.js';
 import { attachLengthField } from '../ui/lengthField.js';
 import { ensureSellerIdentity } from '../account/identity.js';
 import {
@@ -1006,7 +1006,7 @@ function updateUploadDimensionLabels() {
   const dims = currentUploadDimensionsMeters();
   const axisLabelDims = { x: dims.width, y: dims.depth, z: dims.height };
   AXIS_LIST.forEach((axis, i) => {
-    uploadDimensionPreview.labels[i].userData.setText(formatLength(axisLabelDims[axis]));
+    uploadDimensionPreview.labels[i].userData.setText(formatSize(axisLabelDims[axis]));
   });
   uploadDimensionPreview.render();
 }
