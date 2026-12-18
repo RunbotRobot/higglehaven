@@ -914,6 +914,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
     "tabCard": null,
     "bankPayments": [{ "productName": "...", "productCount": 1, "quantity": 1, "amountCents": 941, "status": "processing", "startedAt": "...", "updatedAt": "..." }],
+    "bankEarlyUse": [{ "productName": "...", "kind": "avatar", "amountCents": 941, "startedAt": "...", "endedAt": null }],
     "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
@@ -10735,9 +10736,9 @@ succeeds; delivering a digital product earlier is #5141's.
 
 ```
 POST /api/purchases/finalize { paymentIntentId }
-  -> 202 { processing: true, bankPayment: { amountCents } }     a bank payment of ours that Stripe says is processing
+  -> 202 { processing: true, bankPayment: { amountCents, usableNow } }     a bank payment of ours that Stripe says is processing
 GET  /api/purchases/mine
-  -> { purchases, nextCursor, bankPayments: [{ productName, productCount, quantity, amountCents, startedAt }] }
+  -> { purchases, nextCursor, bankPayments: [{ productName, productCount, quantity, amountCents, startedAt, usableNow }] }
 ```
 
 - The bank PaymentIntent's metadata also carries `buyerUserId` (the paying account), so a payment that waits for days with no order row
@@ -10923,8 +10924,41 @@ the reversal after it does not finish (the builder's share or a digital product 
 and one `admin_action_log` row says so (`bank_seller_stopped_reversal_unfinished`, no admin, target the purchase), because
 nothing retries it. One product paid by card is unchanged.
 
-Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: early delivery of a digital
-product inside a cap, an expiry for a stock hold whose payment never ends), and the wording that says 2% (the About page, Help, the
+**An avatar or animation while its bank payment is on its way (#5141, migration 0289, `worker/lib/bank-early-use.js`).** Of
+everything sold, only an avatar and an animation are handed over by the app itself, so they are the only products a shopper
+could be kept from using for the four business days a bank takes. When a bank payment is first recorded as `processing`, each
+avatar or animation it pays for is added to what the buyer owns (`owned_avatars` / `owned_animations`, with no purchase behind
+it yet) and the grant is written to `bank_early_grants` (one row per payment and product: `kind`, `amount_cents`, `applied`,
+`ended_at`). Only the ownership is early. No order exists, the seller and the builder are paid nothing, nothing counts toward
+anyone's earnings and nothing can be rated until the payment arrives, exactly as before.
+
+- **Arrived:** the order is written as usual and backs the ownership like any purchase; the grant is closed (`ended_at`) and
+  nothing the buyer is wearing comes off.
+- **Failed:** the product leaves what they own and comes off if worn (a refund's own two statements), and the failure notice
+  ends "What you could use while it was on its way has left what you own." The same happens when a payment arrives but no
+  order stands behind the product (refunded at once because its seller was stopped).
+- **The cap:** the open grants of one account add up to at most $25 until a bank payment of theirs has cleared, and $100 after
+  (`EARLY_USE_CAP_BEFORE_FIRST_CLEARED_CENTS`, `EARLY_USE_CAP_CENTS`). A payment that would go over is not early at all, a cart
+  all or none: its products arrive with the payment, and nothing is refused. That is the most the platform can be out per
+  account if early use is abused, on top of Stripe's fee for a failed debit.
+- **Not after a failure:** an account whose most recent bank payment to end did not go through gets no early use, until one
+  of theirs arrives. A failed debit costs the platform a fee whether or not anything was handed over, so early use must not be
+  a reason to start one.
+- A grant row is kept when it ends, so the same payment tried again after a failure is on its way again but hands nothing
+  over a second time. A product the buyer already owned gets no row, so ending a grant can never take away something that
+  was theirs before. Every step is one batch keyed on the payment and the product: a redelivered or late event changes nothing.
+  A payment that was over the cap when it was first recorded may be handed over by a later re-read (the six-hourly sweep, a
+  redelivery) once the cap allows it. If a step fails part way (the hold, the grant or its end), the buyer is still told how
+  the payment ended, the error is thrown after that, and the redelivery finishes the step without telling them again.
+
+`usableNow` on the 202 answer of `POST /purchases/finalize` and on each row of `bankPayments` in `GET /purchases/mine` is true
+while the payment has an open grant. The sheet's closing notice and the My purchases row then add "You can use it now. If the
+payment does not go through, it leaves what you own." While it is theirs, buying it again is refused as `already_owned` (in a
+cart, the line's own `already_owned`); an avatar over the cap is still refused as `bank_payment_exists`. The buyer's data
+export carries theirs as `commerce.bankEarlyUse` (`productName`, `kind`, `amountCents`, `startedAt`, `endedAt`).
+
+Not built yet, and the switch must not go on before they are: the rest of the settling rules (#5141: an expiry for a stock
+hold whose payment never ends), and the wording that says 2% (the About page, Help, the
 handbook, the seller's "you receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are
 still not driven by any test.
 

@@ -4339,6 +4339,20 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     settledAt: row.settled_at,
   }));
 
+  // #5141: avatars and animations that were theirs to use while a bank payment for them was on its way, keyed on the account.
+  // `endedAt` is when that payment arrived (the purchase in purchasesAsBuyer then backs it) or did not go through (it left).
+  const bankEarlyUse = (await db.prepare(`
+    SELECT g.kind, g.amount_cents, g.created_at, g.ended_at, t.name AS product_name
+    FROM bank_early_grants g LEFT JOIN catalog_templates t ON t.template_id = g.template_id
+    WHERE g.user_id = ? AND g.applied = 1 ORDER BY g.created_at DESC
+  `).bind(userId).all()).results.map((row) => ({
+    productName: row.product_name,
+    kind: row.kind,
+    amountCents: row.amount_cents,
+    startedAt: row.created_at,
+    endedAt: row.ended_at,
+  }));
+
   // #5135: the card the person has agreed may be charged for a tab (Stripe holds the card; only its brand and last four are ours), null when none was ever saved.
   const tabCardRow = await db.prepare('SELECT card_brand, card_last4, agreed_at, confirmed_at FROM tab_cards WHERE user_id = ?').bind(userId).first();
   const tabCard = tabCardRow
@@ -4389,6 +4403,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       purchaseTabs,
       bankPayments,
       bankReturns,
+      bankEarlyUse,
       tabCard,
     };
   }
@@ -4530,6 +4545,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     purchaseTabs,
     bankPayments,
     bankReturns,
+    bankEarlyUse,
     tabCard,
   };
 }

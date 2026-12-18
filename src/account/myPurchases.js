@@ -13,7 +13,7 @@ import { formatCents as money } from '../../shared/money.js'; // #4681
 import { dateText } from '../dateText.js';
 import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
 import { isTestPurchase, TEST_PURCHASE_NOTE } from './testPurchase.js'; // #5120
-import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE, BANK_RETURNED_ORDER_STATUS, BANK_OFF_AFTER_RETURN_NOTE } from '../../shared/payment-copy.js'; // #5140, #5141
+import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE, BANK_EARLY_USE_NOTE, BANK_RETURNED_ORDER_STATUS, BANK_OFF_AFTER_RETURN_NOTE } from '../../shared/payment-copy.js'; // #5140, #5141
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
@@ -104,6 +104,10 @@ export function bankPaymentWaitingNameText(payment) {
   if (more > 0) return `${payment.productName} and ${more} more`;
   return (payment.quantity ?? 1) > 1 ? `${payment.productName} · Qty ${payment.quantity}` : payment.productName;
 }
+// #5141: an avatar or animation in it is already theirs to use; the row says so and what happens if the payment fails.
+export function bankPaymentWaitingNoteText(payment) {
+  return payment.usableNow ? `${BANK_PAYMENT_WAITING_NOTE} ${BANK_EARLY_USE_NOTE}` : BANK_PAYMENT_WAITING_NOTE;
+}
 export function createBankPaymentRow(payment) {
   const row = document.createElement('div');
   row.className = 'my-purchase-row my-purchase-bank-waiting';
@@ -116,7 +120,7 @@ export function createBankPaymentRow(payment) {
   meta.textContent = [bankPaymentWaitingLine(payment.amountCents), started].filter(Boolean).join(' · ');
   const note = document.createElement('div');
   note.className = 'my-purchase-note';
-  note.textContent = BANK_PAYMENT_WAITING_NOTE;
+  note.textContent = bankPaymentWaitingNoteText(payment);
   row.append(name, meta, note);
   return row;
 }

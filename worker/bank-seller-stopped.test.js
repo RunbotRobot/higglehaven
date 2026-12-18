@@ -106,6 +106,7 @@ describe('a bank payment that arrives for a seller stopped while it was on its w
       const w = await world('halted');
       const intent = await startPayment(w, stripe, 'bank');
       await onItsWay(intent);
+      expect(await owns(w)).toBe(true); // #5141: theirs to use while it is on its way (worker/bank-early-use.test.js)
       await suspend(w);
       const before = await higgles();
 

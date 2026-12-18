@@ -10,7 +10,8 @@
 // payment carries the product in its metadata; a cart's one payment carries only its order's id, and what it pays for is
 // read from the order (slice 3).
 import { fireNotification } from './notifications.js';
-import { bankPaymentArrivedNotice, bankPaymentFailedNotice } from '../../shared/payment-copy.js';
+import { bankPaymentArrivedNotice, bankPaymentFailedNotice, BANK_FAILED_EARLY_USE_ENDED } from '../../shared/payment-copy.js';
+import { grantEarlyUse, endEarlyUse, hasOpenEarlyUse } from './bank-early-use.js'; // #5141
 
 export const BANK_PAYMENT_STATUSES = ['processing', 'succeeded', 'failed'];
 const UNNAMED_PRODUCT = 'A product';
@@ -102,10 +103,27 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
   // same). Each step keeps its own record and may be repeated, so it also runs for a delivery that changed nothing here but
   // repeats where the payment already stands: a hold that failed the first time is then made by the redelivery. A stale
   // event (an old `processing` after a `failed`, anything after `succeeded`) is neither, and touches nothing.
+  // The same goes for an avatar or animation the buyer may use while the payment is on its way (worker/lib/bank-early-use.js):
+  // granted when it is on its way, and ended with the payment, when whatever no order backs leaves what they own.
+  // A step that throws must not cost the buyer their notice (only the call that moves the row sends it), so its error is
+  // kept and thrown at the end: the caller's delivery then fails and its redelivery repeats the steps.
   const standsAt = changed ? status : previousStatus;
+  let earlyUseWithdrawn = 0;
+  let stepError = null;
   if (standsAt === status) {
-    if (status === 'processing') await holdStockForBankPayment(db, paymentIntent);
-    else await releaseStockHolds(db, paymentIntent.id);
+    try {
+      if (status === 'processing') {
+        await holdStockForBankPayment(db, paymentIntent);
+        await grantEarlyUse(db, paymentIntent, { userId: told.user_id, builderId: told.buyer_builder_id });
+      } else {
+        await releaseStockHolds(db, paymentIntent.id);
+        earlyUseWithdrawn = await endEarlyUse(db, paymentIntent.id);
+      }
+    } catch (err) {
+      stepError = err;
+      // The withdrawal still to come (on the redelivery) is told now, with the failure, since nothing tells it later.
+      if (status === 'failed' && await hasOpenEarlyUse(db, paymentIntent.id).catch(() => false)) earlyUseWithdrawn = 1;
+    }
   }
   // A cart's products would otherwise sit in the cart for the days its payment settles, where they could be paid for a second
   // time. So they leave the cart when its payment is first on its way (as they do when a card payment succeeds), and a
@@ -127,12 +145,14 @@ export async function recordBankPaymentStatus(db, paymentIntent, status, eventAt
   // seller was stopped), so "arrived and your order is placed" is not said. A failure is always said.
   if (changed && told.buyer_builder_id && status !== 'processing' && !(quiet && status === 'succeeded')) {
     const more = (told.product_count ?? 1) - 1;
+    // No silent loss: a failure that took back what the buyer could use while the payment was on its way says so.
     const message = status === 'failed'
-      ? bankPaymentFailedNotice(told.product_name, told.amount_cents, { moreCount: more, inCart: !!told.basket_order_id })
+      ? `${bankPaymentFailedNotice(told.product_name, told.amount_cents, { moreCount: more, inCart: !!told.basket_order_id })}${earlyUseWithdrawn > 0 ? ` ${BANK_FAILED_EARLY_USE_ENDED}` : ''}`
       : bankPaymentArrivedNotice(told.product_name, more);
     await fireNotification(db, told.buyer_builder_id, message, null, 'purchases')
       .catch((err) => console.error('bank payment notice failed', paymentIntent.id, err));
   }
+  if (stepError) throw stepError;
   return { changed, previousStatus };
 }
 
@@ -265,7 +285,8 @@ export async function markBankPaymentCancelled(db, paymentIntentId) {
 // has its order is left out whatever its row says, so a missed status write can never show a paid order as still waiting.
 export function waitingBankPaymentsStatement(db, userId) {
   return db.prepare(`
-    SELECT b.product_name, b.product_count, b.quantity, b.amount_cents, b.created_at
+    SELECT b.product_name, b.product_count, b.quantity, b.amount_cents, b.created_at,
+      EXISTS (SELECT 1 FROM bank_early_grants g WHERE g.payment_intent_id = b.payment_intent_id AND g.ended_at IS NULL AND g.applied = 1) AS usable_now
     FROM bank_payments b
     WHERE b.user_id = ? AND b.status = 'processing'
       AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.payment_intent_id = b.payment_intent_id)
@@ -281,5 +302,7 @@ export function waitingBankPaymentFromRow(row) {
     quantity: row.quantity,
     amountCents: row.amount_cents,
     startedAt: row.created_at,
+    // #5141: an avatar or animation in it is already the buyer's to use (worker/lib/bank-early-use.js).
+    usableNow: !!row.usable_now,
   };
 }
