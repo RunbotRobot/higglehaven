@@ -1539,8 +1539,13 @@ dashboard's Disputes panel. **Full admin only** (it is orders and money; `403` f
 `worker/admin-viewer.test.js`). `{ "returns": [{ "purchaseId", "productName", "sellerName", "inCart", "returnedCents",
 "sellerShareCents", "recoveredCents", "notRecoveredCents", "recoveryState", "disputeFeeCents", "reason", "returnedAt",
 "settledAt", "buyerUsername", "bankOff", "fundsCameBack" }], "totals": { "count", "returnedCents", "sellerShareCents", "recoveredCents",
-"notRecoveredCents", "disputeFeeCents" }, "unrecorded": [{ "purchaseId", "productName", "sellerName", "amountCents",
-"disputeId", "disputeOpenedAt" }], "limit": 200 }`. Returns with something not taken back from the seller come first, then
+"notRecoveredCents", "disputeFeeCents" }, "sellerBalances": { "standingCents", "sellers": [{ "sellerName", "owedCents" }],
+"checked", "unread" }, "unrecorded": [{ "purchaseId", "productName", "sellerName", "amountCents",
+"disputeId", "disputeOpenedAt" }], "limit": 200 }`. `sellerBalances` (#5454) answers what "recovered" leaves out: Stripe takes a transfer
+back even from a seller whose balance has been paid out (it does not refuse), which leaves their Stripe balance below zero, and
+only their later sales make it up. For each seller with a returned payment taken back from them (at most 25, one read of the
+connected account's balance each) it reports the part of the available USD balance that is below zero; `standingCents` is their sum,
+`unread` counts sellers whose balance could not be read just now, and both are `0` with Stripe not configured. Returns with something not taken back from the seller come first, then
 newest first; `totals` are over every row, not only those shown. `notRecoveredCents` is higglehaven's loss on that order
 (the seller's share less what was taken back), and `disputeFeeCents` is Stripe's fee, counted once per payment. The buyer is
 named by `buyerUsername` and nothing else (null once the account is deleted), and `bankOff` says that this return still holds

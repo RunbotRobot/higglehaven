@@ -19,7 +19,7 @@
 // redelivered and nothing has been marked; a refusal by Stripe is an answer, and is recorded.
 import { HttpError, json } from './http.js';
 import { requireAdmin } from './auth.js';
-import { stripeRequest } from '../index.js';
+import { stripeRequest, stripeConfigured } from '../index.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 import { readJson } from './validation.js';
 import { fireNotification } from './notifications.js';
@@ -150,8 +150,49 @@ export async function handleBankReturn(env, purchase, dispute) {
 // Built for today's size, as the owner's tools are: the newest 200 rows and three small queries; past a few thousand
 // returns this needs paging (and the business has a larger problem).
 export const ADMIN_BANK_RETURNS_LIMIT = 200;
+// #5454: how many sellers' Stripe balances one look reads. Built for today's size: one read of a connected account's balance per
+// seller who has a returned payment taken back from them, in parallel; past a few dozen such sellers this should be read on a
+// schedule and stored, not on every open of the page.
+export const ADMIN_BANK_RETURNS_BALANCE_SELLERS = 25;
 
-export async function handleAdminBankReturns(request, db) {
+// Stripe's test mode (#5454) showed that taking a transfer back from a seller whose balance has been paid out is not refused: it
+// leaves the seller's Stripe balance below zero, and a returned payment then reads "recovered" while what stands behind it is
+// that negative balance (their bank is not debited). So for each seller with a taken-back return this reads the connected
+// account's own balance and reports the part of it that is below zero, totals only, nothing about the seller's money beyond that.
+// A seller whose balance cannot be read is counted, never guessed at.
+async function sellersNegativeBalances(env, db) {
+  const none = { sellers: [], standingCents: 0, checked: 0, unread: 0 };
+  if (!stripeConfigured(env)) return none;
+  const { results } = await db.prepare(`
+    SELECT r.seller_id, s.stripe_account_id, MAX(p.seller_name) AS seller_name
+    FROM bank_returns r
+    JOIN sellers s ON s.seller_id = r.seller_id AND s.stripe_account_id IS NOT NULL
+    LEFT JOIN purchases p ON p.purchase_id = r.purchase_id
+    WHERE r.recovered_cents > 0
+    GROUP BY r.seller_id, s.stripe_account_id
+    ORDER BY MAX(r.created_at) DESC
+    LIMIT ?
+  `).bind(ADMIN_BANK_RETURNS_BALANCE_SELLERS).all();
+  const read = await Promise.all(results.map(async (row) => {
+    try {
+      const balance = await stripeRequest(env, 'GET', 'balance', undefined, undefined, row.stripe_account_id);
+      const availableCents = (balance?.available || []).filter((b) => b?.currency === 'usd').reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+      return { sellerName: row.seller_name ?? null, owedCents: Math.max(0, -availableCents), ok: true };
+    } catch (err) {
+      console.error('bank returns: a seller\'s Stripe balance could not be read', row.seller_id, err.message);
+      return { sellerName: row.seller_name ?? null, owedCents: 0, ok: false };
+    }
+  }));
+  const negative = read.filter((r) => r.ok && r.owedCents > 0);
+  return {
+    sellers: negative.map(({ sellerName, owedCents }) => ({ sellerName, owedCents })),
+    standingCents: negative.reduce((sum, r) => sum + r.owedCents, 0),
+    checked: read.filter((r) => r.ok).length,
+    unread: read.filter((r) => !r.ok).length,
+  };
+}
+
+export async function handleAdminBankReturns(request, db, env) {
   await requireAdmin(request, db);
   const { results } = await db.prepare(`
     SELECT r.*, p.product_name, p.seller_name, p.basket_order_id, u.username AS buyer_username,
@@ -180,6 +221,7 @@ export async function handleAdminBankReturns(request, db) {
     ORDER BY d.opened_at DESC, p.purchase_id ASC
     LIMIT 50
   `).all();
+  const negative = await sellersNegativeBalances(env, db);
   return json({
     returns: results.map((row) => ({
       purchaseId: row.purchase_id,
@@ -209,6 +251,10 @@ export async function handleAdminBankReturns(request, db) {
       notRecoveredCents: totals.not_recovered_cents,
       disputeFeeCents: totals.dispute_fee_cents,
     },
+    // #5454: "recovered" means the transfer was taken back at Stripe, not that the money is back for good: what stands behind it
+    // is a seller's negative Stripe balance, which only their later sales make up. `standingCents` is the sum of those balances
+    // for sellers with a returned payment taken back; `unread` is how many sellers' balances could not be read just now.
+    sellerBalances: { standingCents: negative.standingCents, sellers: negative.sellers, checked: negative.checked, unread: negative.unread },
     unrecorded: unrecorded.map((row) => ({
       purchaseId: row.purchase_id,
       productName: row.product_name ?? null,

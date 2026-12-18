@@ -45,7 +45,7 @@ function mockStripe(behaviour = { reversal: 'made', transferCents: 941 }) {
     const path = url.split('/v1/')[1];
     const method = init?.method || 'GET';
     const body = new URLSearchParams(String(init?.body || ''));
-    calls.push({ path, method, body, key: new Headers(init?.headers || {}).get('idempotency-key') });
+    calls.push({ path, method, body, key: new Headers(init?.headers || {}).get('idempotency-key'), account: new Headers(init?.headers || {}).get('stripe-account') });
     if (method === 'GET' && path.startsWith('payment_intents/') && behaviour.intent === 'missing') return answer({ error: { message: 'No such payment_intent' } }, 404);
     if (method === 'GET' && path.startsWith('payment_intents/')) return answer({ id: path.split('/')[1].split('?')[0], latest_charge: { id: 'py_bkr', transfer: 'tr_bkr', application_fee: 'fee_bkr' } });
     if (method === 'GET' && /^transfers\/[^/]+\/reversals/.test(path)) return answer({ data: reversals });
@@ -57,6 +57,11 @@ function mockStripe(behaviour = { reversal: 'made', transferCents: 941 }) {
       const made = { id: `trr_${reversals.length + 1}`, amount: Number(body.get('amount')), metadata: { purchaseId: body.get('metadata[purchaseId]'), bankReturnFor: body.get('metadata[bankReturnFor]') } };
       reversals.push(made);
       return answer(made);
+    }
+    if (method === 'GET' && path === 'balance') {
+      // #5454: a connected account's own balance (the stripe-account header names it).
+      if (behaviour.balance === 'down') return answer({}, 500);
+      return answer({ available: [{ amount: behaviour.balanceCents ?? 0, currency: 'usd' }, { amount: 99999, currency: 'eur' }], pending: [{ amount: 5000, currency: 'usd' }] });
     }
     if (method === 'POST' && path === 'payment_intents') return answer({ id: `pi_bkr_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_bkr' });
     return answer({ id: `obj_${calls.length}` });
@@ -332,6 +337,31 @@ describe('the owner\'s view of returned bank payments (#5141)', () => {
 
       expect((await api('/auth/admin-bank-returns')).response.status).toBe(401);
       expect((await api('/auth/admin-bank-returns', kept.buyer.session())).response.status).toBe(403);
+    } finally { stripe.restore(); }
+  });
+
+  it('shows what stands behind a "recovered" return: the seller\'s Stripe balance below zero, read per seller, and counts a balance it could not read (#5454)', async () => {
+    const stripe = mockStripe({ reversal: 'made', transferCents: 941, balanceCents: -1911 });
+    try {
+      const order = await arrivedOrder('view-negative', stripe);
+      expect((await postReturn(order.paymentIntent.id, 941)).status).toBe(200);
+      const read = await view();
+      // The seller's own account is asked (not the platform's), only its USD available balance counts, and only the part below zero.
+      const balanceReads = stripe.calls.filter((c) => c.method === 'GET' && c.path === 'balance');
+      expect(balanceReads.length).toBeGreaterThan(0);
+      expect(balanceReads.every((c) => c.account === 'acct_bkr')).toBe(true);
+      expect(read.sellerBalances.checked).toBe(1);
+      expect(read.sellerBalances.unread).toBe(0);
+      expect(read.sellerBalances.standingCents).toBe(1911);
+      expect(read.sellerBalances.sellers).toEqual([{ sellerName: expect.any(String), owedCents: 1911 }]);
+      // A seller whose balance is not below zero adds nothing.
+      stripe.behaviour.balanceCents = 2500;
+      expect((await view()).sellerBalances).toMatchObject({ standingCents: 0, sellers: [], checked: 1, unread: 0 });
+      // A balance that cannot be read is counted and never guessed at.
+      stripe.behaviour.balance = 'down';
+      expect((await view()).sellerBalances).toMatchObject({ standingCents: 0, sellers: [], checked: 0, unread: 1 });
+      // Nothing is read, and nothing is claimed, while a seller has no taken-back return (a refused reversal leaves no recovered cents).
+      expect(JSON.stringify(read)).not.toMatch(/acct_/);
     } finally { stripe.restore(); }
   });
 

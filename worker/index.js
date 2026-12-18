@@ -3456,7 +3456,7 @@ async function handleAuth(request, env, db, route, url, ctx) {
   }
   // #5141: the admin dashboard's list of bank payments returned by the buyer's bank, and what was not recovered (full admin only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-bank-returns') {
-    return handleAdminBankReturns(request, db);
+    return handleAdminBankReturns(request, db, env);
   }
   // #5141: the owner's tap that turns paying by bank back on for the buyer of a returned payment (full admin only, logged).
   if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-bank-returns-allow-bank') {
