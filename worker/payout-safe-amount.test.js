@@ -2,7 +2,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  PAYOUT_CUSHION_FLOOR_CENTS, computeSafePayout, cushionCents, owedToBuildersCents, safePayoutCents,
+  PAYOUT_CUSHION_FLOOR_CENTS, computeSafePayout, cushionCents, heldSharesCents, owedToBuildersCents, safePayoutCents,
 } from './lib/payout-safe-amount.js';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
@@ -57,5 +57,25 @@ describe('what is owed and the cushion, from the database', () => {
     const now = new Date('2026-12-06T12:00:00Z');
     expect(await computeSafePayout(env.DB, 50000, now)).toMatchObject({ known: true, owedCents: 6200, cushionCents: 8000, safeCents: 35800 });
     expect(await computeSafePayout(env.DB, null, now)).toEqual({ known: false, safeCents: 0 });
+  });
+});
+
+describe('sellers\' held shares stay in the balance (#5272)', () => {
+  it('the pure figure subtracts what is held, and a missing figure changes nothing', () => {
+    expect(safePayoutCents({ availableCents: 100000, owedCents: 30000, cushionCents: 5000, heldCents: 12000 }))
+      .toMatchObject({ known: true, safeCents: 53000, heldCents: 12000 });
+    expect(safePayoutCents({ availableCents: 100000, owedCents: 30000, cushionCents: 5000 })).toMatchObject({ safeCents: 65000, heldCents: 0 });
+    expect(safePayoutCents({ availableCents: 10000, owedCents: 0, cushionCents: 0, heldCents: 99999 }).safeCents).toBe(0);
+  });
+  it('counts held rows only, not transferred or voided ones, and the payout figure follows', async () => {
+    expect(await heldSharesCents(env.DB)).toBe(0);
+    const insert = (id, cents, state) => env.DB.prepare('INSERT INTO held_seller_shares (purchase_id, seller_id, amount_cents, state) VALUES (?, ?, ?, ?)').bind(id, 's1', cents, state).run();
+    await insert('h-1', 4000, 'held');
+    await insert('h-2', 2500, 'held');
+    await insert('h-3', 9000, 'transferred');
+    await insert('h-4', 7000, 'voided');
+    expect(await heldSharesCents(env.DB)).toBe(6500);
+    const now = new Date('2026-12-06T12:00:00Z');
+    expect(await computeSafePayout(env.DB, 50000, now)).toMatchObject({ known: true, heldCents: 6500, owedCents: 6200, safeCents: 35800 - 6500 });
   });
 });

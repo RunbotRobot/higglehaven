@@ -45,6 +45,7 @@
     figures.innerHTML = '<table><tbody>'
       + '<tr><th>Stripe available balance</th><td>' + escapeHtml(dollars(o.availableCents)) + '</td></tr>'
       + '<tr><th>Owed to builders (unredeemed higgles)</th><td>' + escapeHtml(dollars(o.owedToBuildersCents)) + '</td></tr>'
+      + '<tr><th>Held for sellers (payout set-up not finished)</th><td>' + escapeHtml(dollars(o.heldForSellersCents || 0)) + '</td></tr>'
       + '<tr><th>Cushion for refunds and disputes</th><td>' + escapeHtml(dollars(o.cushionCents)) + '</td></tr>'
       + '<tr><th>Safe to pay out</th><td><strong>' + escapeHtml(dollars(o.safeCents)) + '</strong></td></tr>'
       + '<tr><th>Company bank</th><td>' + (o.bankLast4 ? 'account ending ' + escapeHtml(o.bankLast4) : 'unknown') + '</td></tr>'
@@ -91,7 +92,8 @@
     const confirmed = await window.adminConfirm({
       title: 'Pay out to the company bank',
       message: 'Pay out ' + dollars(fresh.safeCents) + ' to the bank account ending ' + (fresh.bankLast4 || 'unknown')
-        + '. Stripe\'s balance is ' + dollars(fresh.availableCents) + '; ' + dollars(fresh.owedToBuildersCents) + ' stays for builders\' higgles and '
+        + '. Stripe\'s balance is ' + dollars(fresh.availableCents) + '; ' + dollars(fresh.owedToBuildersCents) + ' stays for builders\' higgles, '
+        + dollars(fresh.heldForSellersCents || 0) + ' for sellers\' held shares and '
         + dollars(fresh.cushionCents) + ' as a cushion for refunds and disputes.'
         + (fresh.scheduleIsManual ? '' : ' Stripe is not set to Manual payouts, so this can race its own schedule.'),
       confirmLabel: 'Pay out ' + dollars(fresh.safeCents),
