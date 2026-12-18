@@ -194,9 +194,13 @@ async function signIn(ctx = context, name = options.name) {
   const email = `${name}@e2e.test`;
   const password = 'live-site-local-password-123';
   const signup = await request.post(`${baseUrl}/api/auth/signup`, { data: { email, password, username: name, ageAttested: true } });
-  if (signup.ok()) return;
-  const login = await request.post(`${baseUrl}/api/auth/login`, { data: { email, password } });
-  if (!login.ok()) fail(`live-site: could not sign in locally (signup ${signup.status()}, login ${login.status()}).`);
+  if (!signup.ok()) {
+    const login = await request.post(`${baseUrl}/api/auth/login`, { data: { email, password } });
+    if (!login.ok()) fail(`live-site: could not sign in locally (signup ${signup.status()}, login ${login.status()}).`);
+  }
+  // #5150: the server refuses every world route until the card step is cleared, and the page's own first requests run before the
+  // dev-mode verify step can; with no Stripe configured locally, confirm-card grants it, as a real signup's modal does.
+  await request.post(`${baseUrl}/api/auth/confirm-card`);
 }
 
 // A throwaway local account has not passed the age and card check; the dev-mode
