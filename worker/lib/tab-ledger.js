@@ -14,16 +14,20 @@ import { TAB_CAP_CENTS } from './tab-state.js';
 //   { added: false, reason: 'not_tabbable' }  the price is not 1 to the cap
 //   { added: false, reason: 'tab_full_or_busy' } the tab cannot take it: it would reach the minimum, or the account's tab is charging or
 //                                              failed. The caller decides what to do (a normal card payment of the whole figure, or a refusal).
-export async function addLineToTab(db, { userId, purchaseId, sellerId = null, priceCents }) {
+// `line` is the snapshot a real purchase will need at settlement (migration 0292): instanceId and templateId are required, the rest may be null.
+export async function addLineToTab(db, { userId, purchaseId, sellerId = null, priceCents, line: snapshot = {} }) {
+  if (typeof snapshot.instanceId !== 'string' || typeof snapshot.templateId !== 'string') throw new TypeError('A tab line needs the instance and the product it is for');
   if (!Number.isInteger(priceCents) || priceCents < 1 || priceCents > TAB_CAP_CENTS) return { added: false, reason: 'not_tabbable' };
   const already = await db.prepare('SELECT tab_id FROM purchase_tab_lines WHERE purchase_id = ?').bind(purchaseId).first();
   if (already) return { added: false, reason: 'already_on_tab', tabId: already.tab_id };
 
   const open = await db.prepare("SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state = 'open'").bind(userId).first();
   const addLine = (tabId) => db.prepare(`
-    INSERT INTO purchase_tab_lines (purchase_id, tab_id, seller_id, amount_cents)
-    SELECT ?, tab_id, ?, ? FROM purchase_tabs WHERE tab_id = ? AND state = 'open' AND changes() > 0
-  `).bind(purchaseId, sellerId, priceCents, tabId);
+    INSERT INTO purchase_tab_lines (purchase_id, tab_id, seller_id, amount_cents, instance_id, template_id, buyer_builder_id, landlet_owner_builder_id,
+      product_name, buyer_label, is_avatar_category, is_animation_category)
+    SELECT ?, tab_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM purchase_tabs WHERE tab_id = ? AND state = 'open' AND changes() > 0
+  `).bind(purchaseId, sellerId, priceCents, snapshot.instanceId, snapshot.templateId, snapshot.buyerBuilderId ?? null, snapshot.landletOwnerBuilderId ?? null,
+    snapshot.productName ?? null, snapshot.buyerLabel ?? null, snapshot.isAvatarCategory ? 1 : 0, snapshot.isAnimationCategory ? 1 : 0, tabId);
   let tabId;
   let statements;
   if (open) {
