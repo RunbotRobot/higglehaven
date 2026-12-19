@@ -338,6 +338,29 @@ export async function confirmCard(setupIntentId) {
   return user;
 }
 
+// #5135: the card a shopper saves for a tab (a purchase too small for a card). All three answer 404 while the tab is switched off, so
+// the page asks only when the server says tabs are available. Nothing about the card passes through our server: `tabCardSetup` makes
+// the SetupIntent, Stripe.js confirms it in the browser, `tabCardConfirm` makes the server read the result back from Stripe.
+export async function tabCardSetup() {
+  return requestJson('/tab/card-setup', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ agreed: true }),
+  });
+}
+
+export async function tabCardConfirm(setupIntentId) {
+  return requestJson('/tab/card-confirm', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ setupIntentId }),
+  });
+}
+
+export async function getTabCard() {
+  return requestJson('/tab/card');
+}
+
 // #3565: tell the server Stripe refused a card. Best effort: never throws.
 export async function reportCardRefusal(error) {
   try {
