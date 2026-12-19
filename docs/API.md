@@ -11044,6 +11044,19 @@ the card companies' charge: a card payment carries the charge on top (`card_char
   row and sends nothing), never for a cart line, never for a purchase that moved no money.
 - **My purchases** (`orderAmountText` in `src/shop/shippingDisplay.js`): the row's amount is `chargedCents`, and an order paid by
   bank reads "$9.41 paid by bank (you saved the card companies' charge, $0.59)".
+- **A bank order's receipt waits for the stopped-seller check.** The order writers do not send it; `finalizeOneProductPaymentIntent`
+  does, after `refundBankOrderIfSellerStopped`. A bank payment refunded the moment it arrives sends no receipt (its buyer is told
+  of the refund); an order that stands, including one whose refund Stripe would not make, gets its receipt there, once.
+
+**What a seller reads on an order paid by bank (#5142).** The seller's rows (`GET /api/purchases?mine=seller` and a product's own Sales list) already carry
+`paymentMethod`. In Orders (`src/sell/saleRow.js`):
+
+- The summary says how it was paid: "shopper — 1x, $9.41 total (paid by bank)". "You keep" is the same by card or bank.
+- A bank payment returned by the buyer's bank is recorded as a dispute, but it is final at once and asks nothing of the seller.
+  Its row reads "The buyer's bank returned this payment, so the sale is cancelled. A returned bank payment is final, so there
+  is no evidence to send." in place of the card-dispute sentence (reason, "Evidence is due ...", the pointer at the tracking
+  box), and its status reads "Cancelled: the buyer's bank returned the payment" in place of "Refunded". A bank order its seller
+  refunded still reads "Refunded".
 
 The sentences are in `shared/payment-copy.js` (`PAID_BY_BANK`, `bankSavedLine`, `paidByBankAmountText`). The difference is named
 as the card companies' charge and in the past tense, never as a favour.

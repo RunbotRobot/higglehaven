@@ -997,8 +997,15 @@ async function finalizeOneProductPaymentIntent(env, paymentIntent) {
     // buyer is refunded whole (worker/lib/bank-seller-stopped.js). Only here, right after the order is first written, never
     // on a later delivery. A refund Stripe will not make leaves the order standing, as it stood before this existed.
     if (isBankPaymentIntent(paymentIntent)) {
-      await refundBankOrderIfSellerStopped(env, paymentIntentId)
-        .catch((e) => console.error('bank payment arrived for a stopped seller and could not be refunded; a person must look', paymentIntentId, e));
+      const refunded = await refundBankOrderIfSellerStopped(env, paymentIntentId)
+        .catch((e) => { console.error('bank payment arrived for a stopped seller and could not be refunded; a person must look', paymentIntentId, e); return false; });
+      // #5142: a bank order's receipt waits for that check (the order writers do not send it), so a buyer refunded the moment
+      // the money arrived is told of the refund and is not first sent "Total paid". An order that stands, including one whose
+      // refund Stripe would not make, gets its receipt here: once, since only the call that wrote the order reaches this.
+      if (!refunded) {
+        const row = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
+        if (row) await sendSingleReceipt(env, row).catch((error) => console.error('purchase: receipt email failed', row.purchase_id, error));
+      }
     }
     return written;
   } catch (error) {
@@ -1388,7 +1395,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   // #4981: a basket sends its buyer one receipt; a single card purchase sends the same one, with one section. Real
   // charges only (a free or admin no-card purchase moved no money), never for a line of a basket (it has its own),
   // best-effort after the row committed so a mail failure never touches the purchase.
-  if (paymentIntentId && !basket) {
+  // #5142: a bank order's receipt is sent by finalizeOneProductPaymentIntent, after it has checked the seller was not stopped.
+  if (paymentIntentId && !basket && row.payment_method !== 'bank') {
     try { await sendSingleReceipt(env, row); } catch (error) { console.error('purchase: receipt email failed', purchaseId, error); }
   }
   return json({ purchase: purchaseFromRow(row), ...(deliveryConfirmUrl ? { deliveryConfirmUrl } : {}) }, 201);
@@ -1712,7 +1720,10 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
       await db.prepare('UPDATE purchases SET order_code = ? WHERE purchase_id = ? AND order_code IS NULL').bind(amounts.orderCode, purchaseId).run().catch(() => {});
       row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
     }
-    try { await sendSingleReceipt(env, row); } catch (error) { console.error('purchase: receipt email failed', purchaseId, error); }
+    // A bank order's receipt is sent by finalizeOneProductPaymentIntent, after it has checked the seller was not stopped.
+    if (row.payment_method !== 'bank') {
+      try { await sendSingleReceipt(env, row); } catch (error) { console.error('purchase: receipt email failed', purchaseId, error); }
+    }
   }
   return json({ purchase: purchaseFromRow(row), ...(deliveryConfirmUrl ? { deliveryConfirmUrl } : {}) }, 201);
 }

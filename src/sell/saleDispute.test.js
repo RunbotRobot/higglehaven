@@ -38,4 +38,13 @@ describe('disputeSentence (#4651)', () => {
   it('copes with no due date', () => {
     expect(disputeSentence({ ...open, evidenceDueBy: null }, { now: NOW })).toBe("Disputed: the buyer's bank says the product was not received.");
   });
+
+  // #5142: a bank payment returned by the buyer's bank is recorded as a dispute, but it is final at once and nothing is asked
+  // of the seller, so the row never reads like a card dispute.
+  it('says a returned bank payment is cancelled and final, and never asks for evidence or tracking', () => {
+    const returned = disputeSentence({ ...open, reason: 'insufficient_funds' }, { now: NOW, canAddTracking: true, paidByBank: true });
+    expect(returned).toBe("The buyer's bank returned this payment, so the sale is cancelled. A returned bank payment is final, so there is no evidence to send.");
+    expect(returned).not.toMatch(/Evidence is due|tracking|Disputed/);
+    expect(disputeSentence(null, { paidByBank: true })).toBe('');
+  });
 });

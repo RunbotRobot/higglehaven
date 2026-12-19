@@ -1,3 +1,4 @@
+import { SALE_PAID_BY_BANK_NOTE } from '../../shared/payment-copy.js';
 // #4585: what a sale row tells the seller about the money. A card sale pays the seller its total minus the
 // commission (docs/SPEC.md section 5: $98 of $100), net of any partial refund, the same figure
 // worker/lib/seller-payouts-tax.js pays out. The row used to print `builderShareCents`, the lándlet host's
@@ -18,12 +19,15 @@ export function sellerKeepsCents(purchase) {
 // #5139: the total is what the buyer paid. With the payment switch on a card payment carries the card companies' charge on top
 // of `totalCents` (the price the seller's 97% is taken on), so the row shows the amount paid and says how much of it was that
 // charge, which is why "You keep" is worked out from less than the total. An order with no card charge reads as before.
+// #5142: an order paid by bank says so (the seller keeps the same by card or bank; what differs is that a bank can return
+// a payment after it arrived, and the row then says that instead).
 export function saleSummaryText(purchase, formatPrice) {
   const cardChargeCents = Number(purchase.cardChargeCents) || 0;
   const paidCents = Number(purchase.totalCents) + cardChargeCents;
   const base = `${purchase.buyerLabel || 'Anonymous'} — ${purchase.quantity}x, ${formatPrice(paidCents)} total`;
   const shippingCents = Number(purchase.shippingCents) || 0;
   const notes = [
+    purchase.paymentMethod === 'bank' ? SALE_PAID_BY_BANK_NOTE : '', // #5142
     shippingCents > 0 ? `includes ${formatPrice(shippingCents)} shipping` : '',
     cardChargeCents > 0 ? `${formatPrice(cardChargeCents)} of it was the card companies' charge` : '',
   ].filter(Boolean);

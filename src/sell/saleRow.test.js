@@ -37,3 +37,19 @@ describe('a sale that carried the card companies\' charge (#5139)', () => {
     expect(saleSummaryText({ buyerLabel: 'shopper', quantity: 1, totalCents: 1000 }, price)).toBe('shopper — 1x, $10.00 total');
   });
 });
+
+// #5142: an order paid by bank says so on the seller's row; the seller keeps the same either way.
+describe('a sale paid by bank (#5142)', () => {
+  const price = (cents) => `$${(cents / 100).toFixed(2)}`;
+  const order = { buyerLabel: 'shopper', quantity: 1, totalCents: 941, cardChargeCents: 0, bankDiscountCents: 59, paymentMethod: 'bank', commissionCents: 28, refundCents: 932, refundedAmountCents: 0 };
+  it('shows what the buyer paid and that it came by bank', () => {
+    expect(saleSummaryText(order, price)).toBe('shopper — 1x, $9.41 total (paid by bank)');
+    expect(saleSummaryText({ ...order, shippingCents: 250 }, price)).toBe('shopper — 1x, $9.41 total (paid by bank; includes $2.50 shipping)');
+  });
+  it('keeps the seller the same as the card sale of the same product', () => {
+    expect(sellerKeepsCents(order)).toBe(913);
+  });
+  it('says nothing about how a card order was paid', () => {
+    expect(saleSummaryText({ ...order, paymentMethod: 'card' }, price)).toBe('shopper — 1x, $9.41 total');
+  });
+});
