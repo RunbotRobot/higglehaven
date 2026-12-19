@@ -804,10 +804,18 @@
     },
     "purchase_tab_lines": {
       "amount_cents": "INTEGER|1||0",
+      "buyer_builder_id": "TEXT|0||0",
+      "buyer_label": "TEXT|0||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "instance_id": "TEXT|0||0",
+      "is_animation_category": "INTEGER|1|0|0",
+      "is_avatar_category": "INTEGER|1|0|0",
+      "landlet_owner_builder_id": "TEXT|0||0",
+      "product_name": "TEXT|0||0",
       "purchase_id": "TEXT|0||1",
       "seller_id": "TEXT|0||0",
       "tab_id": "TEXT|1||0",
+      "template_id": "TEXT|0||0",
       "transfer_id": "TEXT|0||0"
     },
     "purchase_tabs": {
