@@ -30,3 +30,20 @@ describe('the shipping display (#4603)', () => {
     for (const taxCents of [0, undefined, null, -1, 2.5]) expect(orderAmountText({ totalCents: 2000, taxCents }, money)).toBe('$20.00');
   });
 });
+
+describe('orderAmountText and how an order was paid (#5142)', () => {
+  it('shows what a card was charged when the order carries a card charge on top of its total', () => {
+    // The payment switch on: the total is the price net of the card companies' charge; the buyer paid the price in the world.
+    expect(orderAmountText({ totalCents: 941, chargedCents: 1000, cardChargeCents: 59, paymentMethod: 'card' }, money)).toBe('$10.00');
+    expect(orderAmountText({ totalCents: 941, chargedCents: 1000, paymentMethod: 'card', taxCents: 105 }, money)).toBe('$10.00 + $1.05 Washington sales tax');
+  });
+  it('says an order was paid by bank and names what it did not cost as the card companies\' charge', () => {
+    expect(orderAmountText({ totalCents: 941, chargedCents: 941, paymentMethod: 'bank', bankDiscountCents: 59 }, money)).toBe("$9.41 paid by bank (you saved the card companies' charge, $0.59)");
+    expect(orderAmountText({ totalCents: 941, chargedCents: 941, paymentMethod: 'bank', bankDiscountCents: 0 }, money)).toBe('$9.41 paid by bank');
+    expect(orderAmountText({ totalCents: 941, chargedCents: 941, paymentMethod: 'bank', bankDiscountCents: 59, taxCents: 99 }, money)).toBe("$9.41 paid by bank (you saved the card companies' charge, $0.59) + $0.99 Washington sales tax");
+  });
+  it('reads as before for an order with no way of paying on record', () => {
+    expect(orderAmountText({ totalCents: 2000 }, money)).toBe('$20.00');
+    expect(orderAmountText({ totalCents: 2000, chargedCents: 2000, paymentMethod: 'card', bankDiscountCents: 0 }, money)).toBe('$20.00');
+  });
+});

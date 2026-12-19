@@ -7,6 +7,8 @@
 // The checkout sheet's summary: the name and the one price, marked as including shipping when some of it is.
 // #5116: `totalCents` is what Pay charges. When the server added Washington sales tax (`taxCents`, 0 otherwise) the price line is the
 // charge less that tax and one more line names the tax, so the sheet adds up to the Pay amount. With no tax it says what it always said.
+import { paidByBankAmountText } from '../../shared/payment-copy.js'; // #5142
+
 export function checkoutSummaryLines({ name, totalCents, shippingCents = 0, taxCents = 0 }, money) {
   const tax = Number.isInteger(taxCents) && taxCents > 0 ? taxCents : 0;
   const priceCents = totalCents - tax;
@@ -17,6 +19,12 @@ export function checkoutSummaryLines({ name, totalCents, shippingCents = 0, taxC
 
 // One order's amount in My purchases: the one price.
 // #5116: an order that carried Washington sales tax shows it beside the price (the price is still the one price; the tax is on top).
-export function orderAmountText({ totalCents, taxCents = 0 }, money) {
-  return Number.isInteger(taxCents) && taxCents > 0 ? `${money(totalCents)} + ${money(taxCents)} Washington sales tax` : money(totalCents);
+// #5142: the figure is what was paid for it. With the payment switch on `totalCents` is the price net of the card companies'
+// charge, so a card payment's `chargedCents` (that price plus the charge, the price in the world) is what the buyer paid and
+// what is shown; an order from a server that does not send it reads its total, as before. An order paid by bank says so and
+// says what it did not cost, named as the card companies' charge.
+export function orderAmountText({ totalCents, chargedCents, taxCents = 0, paymentMethod = 'card', bankDiscountCents = 0 }, money) {
+  const paid = money(Number.isInteger(chargedCents) ? chargedCents : totalCents);
+  const amount = paymentMethod === 'bank' ? paidByBankAmountText(paid, Number.isInteger(bankDiscountCents) ? bankDiscountCents : 0) : paid;
+  return Number.isInteger(taxCents) && taxCents > 0 ? `${amount} + ${money(taxCents)} Washington sales tax` : amount;
 }

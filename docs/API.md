@@ -11023,6 +11023,24 @@ in `recordBankPaymentStatus` (an older event never replaces a newer one, `succee
 | `failed` | The debit did not go through. | Told once that they were not charged. Early use leaves what they own. A cart's products go back in the cart. No early use for this account until a bank payment of theirs arrives. | Given back. | Nothing. | `processing` again if the same payment is tried with another bank account (a later event); then it can still arrive. It is not handed over early a second time. |
 | `cancelled` | A `started` payment this server cancelled at Stripe. Final. | Told nothing: nothing was on its way and nothing was paid. | Nothing was held. | Nothing. | Nothing. |
 
+**What a buyer reads about what they paid (#5142).** With the payment switch on, an order's `total_cents` is the price net of
+the card companies' charge: a card payment carries the charge on top (`card_charge_cents`) and a bank payment paid
+`bank_discount_cents` less than the price in the world. So a buyer's view never shows `total_cents` alone:
+
+- **The receipt email** (`basketReceiptMessage` in `worker/lib/email-layout.js`, one for a cart, one for a product bought on
+  its own). Each line and "Total paid" are what was charged: the price plus a card payment's charge, and any sales tax itemised
+  and inside the total. A bank payment adds "Paid by bank. You saved $0.59, which is what the card companies would have charged
+  on this payment." and gives its order code without the sentence about a card statement, which it does not appear on. A card
+  payment, and every receipt while the switches are off, read as before.
+- **A product bought on its own now gets its receipt.** #4987 added it to `writeOrphanedPurchaseRow` only, so an ordinary
+  one-product purchase sent none; `writePurchaseRow` sends it when the order is first written (a redelivered event finds the
+  row and sends nothing), never for a cart line, never for a purchase that moved no money.
+- **My purchases** (`orderAmountText` in `src/shop/shippingDisplay.js`): the row's amount is `chargedCents`, and an order paid by
+  bank reads "$9.41 paid by bank (you saved the card companies' charge, $0.59)".
+
+The sentences are in `shared/payment-copy.js` (`PAID_BY_BANK`, `bankSavedLine`, `paidByBankAmountText`). The difference is named
+as the card companies' charge and in the past tense, never as a favour.
+
 **What Stripe's test mode did when these were walked (#5141, 2026-12-18).** `e2e/bank-payment-real-stripe.test.mjs` has a
 walk that runs only when `E2E_BANK_RETURN_LEG` is set on a branch for one run (`dry` for everything but the return, `1` for
 one return; each return takes $34.11 from the shared test balance for good, so it tops the balance up first, runs at most

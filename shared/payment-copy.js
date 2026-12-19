@@ -26,6 +26,19 @@ export function commissionShareLine(commissionPercent) {
   return `Out of each sale, ${commissionPercent}% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money.`;
 }
 
+// After the payment (#5142): what a receipt and My purchases say of an order that was paid by bank. The difference from the
+// one price is still named as the card companies' charge, never as a favour, and in the past tense: nothing is being offered.
+export const PAID_BY_BANK = 'Paid by bank.';
+export function bankSavedLine(discountCents) {
+  return `You saved ${formatCents(discountCents)}, which is what the card companies would have charged on this payment.`;
+}
+// The short form for one row of My purchases, after the amount: "$9.41 paid by bank (you saved the card companies' charge, $0.59)".
+export function paidByBankAmountText(amountText, discountCents) {
+  return discountCents > 0
+    ? `${amountText} paid by bank (you saved the card companies' charge, ${formatCents(discountCents)})`
+    : `${amountText} paid by bank`;
+}
+
 // What a seller receives from one sale at the price they are typing (#5142), from the figures of GET /api/seller-receives,
 // which are the checkout's own. Said only while the three shares are in force. The card companies' charge is named as theirs
 // and as something a shopper who pays by bank does not pay; the commission is told as who gets what, not as a rate alone.

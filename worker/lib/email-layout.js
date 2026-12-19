@@ -7,6 +7,7 @@
 // Only the look and the words live here: every link, token, amount and recipient stays with the
 // code that sends the email.
 import { formatCents } from '../../shared/money.js'; // #4681
+import { PAID_BY_BANK, bankSavedLine } from '../../shared/payment-copy.js'; // #5142
 
 const INK = '#16240a';
 const INK_SOFT = '#566249'; // ink at about 70% over the panel, as a flat colour
@@ -160,7 +161,11 @@ const emailMoney = formatCents; // #4681: the one formatter
 // from them, then the total. `sections`: [{ sellerName, lines: [{ name, quantity, totalCents }] }].
 // #5116: `taxCents` (0 while sales tax is off) is the Washington sales tax inside the total; it is itemised as its own line, as Washington
 // requires on a receipt, so the lines above and the tax add up to the total.
-export function basketReceiptMessage(sections, totalCents, orderCode = null, taxCents = 0) {
+// #5142: `payment` is how it was paid, `{ method, bankDiscountCents }` (left out, or a card: the receipt is as it was). A bank
+// payment says so and says what it did not cost, named as the card companies' charge; and its order code is given without the
+// sentence about a card statement, which a bank payment does not appear on.
+export function basketReceiptMessage(sections, totalCents, orderCode = null, taxCents = 0, payment = null) {
+  const byBank = payment?.method === 'bank';
   const count = sections.reduce((n, section) => n + section.lines.length, 0);
   const paragraphs = sections.map((section) => {
     const items = section.lines.map((l) => `${l.name} × ${l.quantity} (${emailMoney(l.totalCents)})`).join(', ');
@@ -168,8 +173,12 @@ export function basketReceiptMessage(sections, totalCents, orderCode = null, tax
   });
   if (Number.isInteger(taxCents) && taxCents > 0) paragraphs.push(`Washington sales tax: ${emailMoney(taxCents)}.`);
   paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
+  if (byBank) {
+    const saved = Number.isInteger(payment.bankDiscountCents) && payment.bankDiscountCents > 0 ? ` ${bankSavedLine(payment.bankDiscountCents)}` : '';
+    paragraphs.push(`${PAID_BY_BANK}${saved}`);
+  }
   // #5187: the code that follows the name on a card statement, so a charge can be matched to this order.
-  if (orderCode) paragraphs.push(`Order ${orderCode}. The same code follows higglehaven on your card statement.`);
+  if (orderCode) paragraphs.push(byBank ? `Order ${orderCode}.` : `Order ${orderCode}. The same code follows higglehaven on your card statement.`);
   const heading = `Your order: ${count} ${count === 1 ? 'product' : 'products'} from ${sections.length} ${sections.length === 1 ? 'seller' : 'sellers'}`;
   return {
     subject: 'Your higglehaven order',
