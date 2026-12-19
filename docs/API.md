@@ -14884,7 +14884,8 @@ and hands the bytes to NCMEC, and no route, preview or link exists for them.
   the retry is not refused. The row insert after NCMEC finished is tried twice, then NCMEC's report id is logged and the
   admin is told not to send again. A report with no preserved file may still be sent, and the confirmation says so.
 - If the last step (finish) gets no answer from NCMEC and the retract does not succeed, the report may have been finished there: the answer is `502` with `code: "ncmec_maybe_sent"` ("The report may HAVE been sent to NCMEC ... Do not send it again until you have checked"), the attempt row's `error` says so, the report's slot in the rate-limit window is kept, and `GET .../submission` carries `maybeSent: true` so the confirmation warns before another send (#5426).
-- Not built yet: a run against NCMEC's test service (leaf D #5427). The report XML carries only what NCMEC lists as required (incident type and time, the reporter's email); voluntary
+- `POST /api/ncmec-reports/connection-check` (admin, #5427): asks NCMEC's test service whether it is reachable and the entered details are accepted. `200 { check: { ok, code, httpStatus, requestId, service, message? } }` (a refusal by NCMEC is `ok: false` with its code and Request-ID, never the response body or a credential). `409` when the details are not set up or `NCMEC_API_MODE` is `production` (it never calls the live service), `429` after six checks in the window; one `admin_action_log` row (`ncmec_connection_check`). Opens no report and sends nothing about anyone.
+- Not built yet: the full run against NCMEC's test service (open, upload a harmless file, fileinfo, retract; rest of leaf D #5427). The report XML carries only what NCMEC lists as required (incident type and time, the reporter's email); voluntary
   details about the account wait for the schema to be read with credentials.
 
 ### `GET /api/ncmec-reports`
