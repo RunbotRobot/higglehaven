@@ -55,6 +55,10 @@ async function withProviders(fn) {
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     calls.push({ path, method: init?.method || 'GET', body: new URLSearchParams(String(init?.body || '')) });
+    // The buyer's own finalize call looks the payment up: `calls.intents` holds what Stripe would answer.
+    const looked = (init?.method || 'GET') === 'GET' && path.startsWith('payment_intents/') ? calls.intents?.[path.split('/')[1].split('?')[0]] : null;
+    if (looked) return new Response(JSON.stringify(looked), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (calls.refuseRefunds && path === 'refunds') return new Response(JSON.stringify({ error: { message: 'refused' } }), { status: 402, headers: { 'content-type': 'application/json' } });
     return new Response(JSON.stringify({ id: `obj_rph_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_rph' }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   try { return await fn(calls); } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; env.RESEND_API_KEY = undefined; }
@@ -162,6 +166,72 @@ describe('the receipt\'s own words (#5142)', () => {
   it('a card payment, and a receipt given no way of paying, read exactly alike', () => {
     expect(basketReceiptMessage(sections, 941, 'AB12', 0, { method: 'card', bankDiscountCents: 0 }).text).toBe(basketReceiptMessage(sections, 941, 'AB12').text);
   });
+  // Second read of #5463: the buyer's own finalize call and Stripe's event can arrive together for one payment. One of them
+  // writes the order; the other loses the write whole or finds the row. Either way one receipt.
+  it('is sent once when the buyer\'s finalize call and Stripe\'s event arrive together', async () => {
+    const item = await product('together');
+    const buyer = await signupBuilder('rph-buyer-together');
+    emails.length = 0;
+    await withProviders(async (calls) => {
+      const started = await api(`/instances/${item.instanceId}/purchase`, buyer.session({ method: 'POST', body: '{}' }));
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      const intent = intentFrom(started.body.paymentIntentId, calls);
+      calls.intents = { [intent.id]: { ...intent, status: 'succeeded' } };
+      const [, answered] = await Promise.all([
+        arrive(intent),
+        api('/purchases/finalize', buyer.session({ method: 'POST', body: JSON.stringify({ paymentIntentId: intent.id }) })),
+      ]);
+      expect([200, 201], JSON.stringify(answered.body)).toContain(answered.response.status);
+      await arrive(intent);
+    });
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM purchases WHERE template_id = ?').bind(item.templateId).first()).n).toBe(1);
+    expect(emails.filter((mail) => mail.subject === 'Your higglehaven order')).toHaveLength(1);
+  });
+
+  // Second read of #5463: a bank payment that arrives for a seller stopped while it was on its way is refunded at once
+  // (#5141). Its buyer is told of the refund; "Total paid" a moment before would be untrue by the time it is read.
+  describe('a bank payment refunded the moment it arrives', () => {
+    const stopSeller = async () => {
+      const userId = (await env.DB.prepare('SELECT user_id FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first()).user_id;
+      await env.DB.prepare("INSERT INTO account_suspensions (suspension_id, user_id, admin_user_id, reason, grace_period_ends_at) VALUES (?, ?, ?, 'x', '2099-01-01T00:00:00Z')")
+        .bind(`sus-rph-${crypto.randomUUID()}`, userId, userId).run();
+      return () => env.DB.prepare('DELETE FROM account_suspensions WHERE user_id = ?').bind(userId).run();
+    };
+    async function bankArrivesForStoppedSeller(tag, { refuseRefunds = false } = {}) {
+      env.PAYMENT_CHOICE_ENABLED = 'true';
+      const item = await product(tag);
+      const buyer = await signupBuilder(`rph-buyer-${tag}`);
+      emails.length = 0;
+      let lift;
+      try {
+        await withProviders(async (calls) => {
+          const started = await api(`/instances/${item.instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod: 'bank' }) }));
+          expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+          const intent = intentFrom(started.body.paymentIntentId, calls);
+          lift = await stopSeller();
+          calls.refuseRefunds = refuseRefunds;
+          await arrive(intent);
+          await arrive(intent);
+        });
+      } finally { await lift?.(); }
+      const order = await env.DB.prepare('SELECT refunded_at FROM purchases WHERE template_id = ?').bind(item.templateId).first();
+      return { receipts: emails.filter((mail) => mail.subject === 'Your higglehaven order'), order };
+    }
+
+    it('sends no receipt', async () => {
+      const { receipts, order } = await bankArrivesForStoppedSeller('stopped');
+      expect(order.refunded_at).toBeTruthy();
+      expect(receipts).toHaveLength(0);
+    });
+
+    it('sends the receipt, once, when the refund could not be made and the order stands', async () => {
+      const { receipts, order } = await bankArrivesForStoppedSeller('stands', { refuseRefunds: true });
+      expect(order.refunded_at).toBeNull();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0].text).toContain('Paid by bank.');
+    });
+  });
+
   it('no receipt for a purchase that moved no money', async () => {
     const item = await product('free', 0);
     const buyer = await signupBuilder('rph-buyer-free');

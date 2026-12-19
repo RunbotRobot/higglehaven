@@ -2,6 +2,7 @@
 // words, when the bank stops taking evidence, whether any was sent, and how it stands. Pure, so it is tested without a
 // page; the sale row (src/sell/saleRow.js) draws the sentence as selectable text. Nothing here is Stripe's own wording.
 import { utcDayText } from '../../shared/date-text.js';
+import { BANK_RETURNED_SALE_SENTENCE } from '../../shared/payment-copy.js';
 
 const REASON_WORDS = {
   product_not_received: "the buyer's bank says the product was not received",
@@ -23,8 +24,11 @@ function dueDateText(iso) {
 
 // `now` is a Date (a parameter so a test can fix it). `canAddTracking`: the order is a physical one with no tracking
 // number yet, so the seller is pointed at the box that already exists on the row.
-export function disputeSentence(dispute, { now = new Date(), canAddTracking = false } = {}) {
+// `paidByBank` (#5142): the order was paid by bank, where the only "dispute" there is is the buyer's bank returning the
+// payment. That is final at once, with nothing to answer, so it has its own sentence and never asks for evidence or tracking.
+export function disputeSentence(dispute, { now = new Date(), canAddTracking = false, paidByBank = false } = {}) {
   if (!dispute) return '';
+  if (paidByBank) return BANK_RETURNED_SALE_SENTENCE;
   const lead = `Disputed: ${disputeReasonWords(dispute.reason)}.`;
   if (dispute.outcome === 'won') return `${lead} Won: the money counts toward your earnings again.`;
   const parts = [lead];

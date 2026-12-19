@@ -145,3 +145,11 @@ export function bankReturnSellerNotice(productName, recoveredCents) {
     ? `The buyer's bank returned their payment for "${productName}", so that sale is cancelled and ${formatCents(recoveredCents)} was taken back from your Stripe balance.`
     : `The buyer's bank returned their payment for "${productName}", so that sale is cancelled and no longer counts toward your earnings.`;
 }
+
+// #5142: what the seller reads on the order itself in Orders. A returned bank payment is recorded as a dispute (that is how
+// Stripe reports it), but it is final the moment it happens: no evidence is asked for and nothing can be answered, so the row
+// must not read like a card dispute ("Evidence is due ..."). The order's own status says the same, in place of "Refunded"
+// (nobody refunded it: the buyer's bank took the payment back). And a bank order that stands says how it was paid.
+export const BANK_RETURNED_SALE_SENTENCE = "The buyer's bank returned this payment, so the sale is cancelled. A returned bank payment is final, so there is no evidence to send.";
+export const BANK_RETURNED_SALE_STATUS = "Cancelled: the buyer's bank returned the payment";
+export const SALE_PAID_BY_BANK_NOTE = 'paid by bank';

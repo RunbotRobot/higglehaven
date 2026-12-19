@@ -12,6 +12,7 @@ import { formatCentsExact, SHARE_UNITS_PER_CENT } from '../../shared/money.js'; 
 import { sellerKeepsCents, saleSummaryText } from './saleEarnings.js';
 import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.js';
 import { disputeSentence } from './saleDispute.js'; // #4651
+import { BANK_RETURNED_SALE_STATUS } from '../../shared/payment-copy.js'; // #5142
 import { dateText, dateTimeText } from '../dateText.js';
 
 // #4600: the two optional boxes a seller can fill when they ship an order (and later correct): who carried it and the
@@ -111,6 +112,7 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
     disputed.className = 'product-sale-row-dispute';
     disputed.textContent = disputeSentence(purchase.dispute, {
       canAddTracking: !purchase.isDigitalGood && !purchase.trackingNumber && !!purchase.paymentIntentId,
+      paidByBank: purchase.paymentMethod === 'bank', // #5142: a returned bank payment is not a dispute to answer
     });
     body.appendChild(disputed);
   }
@@ -191,7 +193,8 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
   if (purchase.refundedAt) {
     const refundedLabel = document.createElement('div');
     refundedLabel.className = 'product-sale-row-refunded';
-    refundedLabel.textContent = 'Refunded';
+    // #5142: a bank payment the buyer's bank returned was not refunded by anyone, and says so.
+    refundedLabel.textContent = purchase.paymentMethod === 'bank' && purchase.dispute ? BANK_RETURNED_SALE_STATUS : 'Refunded';
     saleRow.appendChild(refundedLabel);
   } else if (purchase.paidOutAt) {
     // #599: the backend now rejects a refund once paid_out_at is
