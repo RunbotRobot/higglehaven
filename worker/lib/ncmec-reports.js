@@ -17,6 +17,7 @@
 //     sexual_content removals (owner decision 2026-10-20), so the reported
 //     account is supplied by the admin and only checked to exist.
 import { json, HttpError } from './http.js';
+import { handleNcmecConnectionCheck } from './ncmec-connection-check.js'; // #5427
 import { readJson, stringValue, queryLimit } from './validation.js';
 import { requireAdmin } from './auth.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -189,6 +190,8 @@ export async function handleNcmecReports(request, env, route, url) {
   if (route.length === 3 && route[2] === 'evidence' && request.method === 'GET') {
     return handleNcmecEvidenceGet(request, env, route[1]);
   }
+  // #5427: does NCMEC's test service accept the details the owner entered (ok / not ok, code, Request-ID only).
+  if (route.length === 2 && route[1] === 'connection-check' && request.method === 'POST') return handleNcmecConnectionCheck(request, env);
   // #5425: the confirmation's counts, and the one confirmed send to NCMEC.
   if (route.length === 3 && route[2] === 'submission' && request.method === 'GET') return handleNcmecSubmissionGet(request, env, route[1]);
   if (route.length === 3 && route[2] === 'submit' && request.method === 'POST') return handleNcmecSubmit(request, env, route[1]);
