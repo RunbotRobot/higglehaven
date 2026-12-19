@@ -1,0 +1,86 @@
+// #5135: putting a purchase on a tab: atomic, under the cap, and never twice.
+import { applyD1Migrations, env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { addLineToTab } from './lib/tab-ledger.js';
+import { TAB_CAP_CENTS } from './lib/tab-state.js';
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+});
+
+const uid = () => `user-ledger-${crypto.randomUUID()}`;
+const pid = () => `purchase-ledger-${crypto.randomUUID()}`;
+const tabOf = (userId) => env.DB.prepare('SELECT * FROM purchase_tabs WHERE user_id = ?').bind(userId).all().then((r) => r.results);
+const linesOf = (tabId) => env.DB.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ?').bind(tabId).all().then((r) => r.results);
+
+describe('addLineToTab (#5135)', () => {
+  it('opens a tab for the first small purchase, and adds the next to it', async () => {
+    const userId = uid();
+    const first = await addLineToTab(env.DB, { userId, purchaseId: pid(), sellerId: 's1', priceCents: 20 });
+    expect(first).toMatchObject({ added: true, tabCents: 20 });
+    const second = await addLineToTab(env.DB, { userId, purchaseId: pid(), sellerId: 's2', priceCents: 25 });
+    expect(second).toMatchObject({ added: true, tabCents: 45, tabId: first.tabId });
+    const tabs = await tabOf(userId);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0]).toMatchObject({ state: 'open', amount_cents: 45 });
+    expect((await linesOf(first.tabId)).map((l) => l.amount_cents).sort()).toEqual([20, 25]);
+  });
+
+  it('never takes an open tab to the card minimum: a purchase that would is not added and nothing changes', async () => {
+    const userId = uid();
+    const a = await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 40 });
+    const refused = await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 10 }); // 50: a card payment, not a tab
+    expect(refused).toEqual({ added: false, reason: 'tab_full_or_busy' });
+    expect((await tabOf(userId))[0].amount_cents).toBe(40);
+    expect(await linesOf(a.tabId)).toHaveLength(1);
+    expect(await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: TAB_CAP_CENTS - 40 + 0 })).toMatchObject({ added: true, tabCents: TAB_CAP_CENTS });
+  });
+
+  it('answers a retry of the same purchase without adding it again', async () => {
+    const userId = uid();
+    const purchaseId = pid();
+    const first = await addLineToTab(env.DB, { userId, purchaseId, priceCents: 30 });
+    const again = await addLineToTab(env.DB, { userId, purchaseId, priceCents: 30 });
+    expect(again).toEqual({ added: false, reason: 'already_on_tab', tabId: first.tabId });
+    expect((await tabOf(userId))[0].amount_cents).toBe(30);
+  });
+
+  it('refuses prices that are not tabbable (zero, negative, fractional, the minimum or more)', async () => {
+    const userId = uid();
+    for (const priceCents of [0, -5, 1.5, 50, 500, null, undefined, '30']) {
+      expect(await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents })).toEqual({ added: false, reason: 'not_tabbable' });
+    }
+    expect(await tabOf(userId)).toHaveLength(0);
+  });
+
+  it('does not add to a tab that is charging or failed', async () => {
+    for (const state of ['charging', 'failed']) {
+      const userId = uid();
+      const tabId = `tab-${crypto.randomUUID()}`;
+      await env.DB.prepare('INSERT INTO purchase_tabs (tab_id, user_id, state, amount_cents) VALUES (?, ?, ?, 30)').bind(tabId, userId, state).run();
+      expect(await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 10 })).toEqual({ added: false, reason: 'tab_full_or_busy' });
+      expect(await linesOf(tabId)).toHaveLength(0);
+      expect((await tabOf(userId))[0].amount_cents).toBe(30);
+    }
+  });
+
+  it('opens a new tab once the earlier one has settled', async () => {
+    const userId = uid();
+    await env.DB.prepare("INSERT INTO purchase_tabs (tab_id, user_id, state, amount_cents) VALUES (?, ?, 'settled', 40)").bind(`tab-${crypto.randomUUID()}`, userId).run();
+    expect(await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 15 })).toMatchObject({ added: true, tabCents: 15 });
+    expect((await tabOf(userId)).filter((t) => t.state === 'open')).toHaveLength(1);
+  });
+
+  it('holds the cap and keeps line and amount equal when many purchases arrive at once', async () => {
+    const userId = uid();
+    const results = await Promise.all(Array.from({ length: 12 }, () => addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 10 })
+      .catch((error) => ({ added: false, reason: `threw:${error.message}` }))));
+    const tabs = await tabOf(userId);
+    expect(tabs.filter((t) => ['open', 'charging', 'failed'].includes(t.state))).toHaveLength(1);
+    const tab = tabs[0];
+    expect(tab.amount_cents).toBeLessThanOrEqual(TAB_CAP_CENTS);
+    const lines = await linesOf(tab.tab_id);
+    expect(lines.reduce((sum, l) => sum + l.amount_cents, 0)).toBe(tab.amount_cents);
+    expect(lines.length).toBe(results.filter((r) => r.added).length);
+  });
+});
