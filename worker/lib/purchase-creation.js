@@ -58,6 +58,7 @@ import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../sha
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import { refundBankOrderIfSellerStopped } from './bank-seller-stopped.js'; // #5141
+import { tabOfferFor } from './tab-offer.js'; // #5135
 import { hasOpenEarlyUse } from './bank-early-use.js'; // #5141
 
 // #1978: workerd requires every named export of the main Worker entry
@@ -320,8 +321,11 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
       if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.listedCents };
     }
   }
+  // #5135: while tabs are on, whether a small digital product can go on this shopper's tab (null otherwise, and then nothing is added).
+  const tabOffer = paysWithCard ? await tabOfferFor(env, db, { userId: user.user_id, template }) : null;
   return json({
     ...(shippingIncluded ? { shippingIncluded } : {}),
+    ...(tabOffer ? { tabOffer } : {}),
     paysWithCard,
     // #5140: with the payment switch on, a purchase that takes a payment says the sheet should ask pay-ways first. Not sent while
     // the switch is off, so the answer is what it always was and the page never asks a route that would answer 404.
