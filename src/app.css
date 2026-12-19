@@ -4547,7 +4547,8 @@
       #refund-policy-modal-content p:last-child {
         margin-bottom: 0;
       }
-      #checkout-modal {
+      #checkout-modal,
+      #tab-card-modal {
         position: fixed;
         inset: 0;
         z-index: 25;
@@ -4557,10 +4558,12 @@
         background: var(--scrim-soft);
         padding: var(--space-2xl);
       }
-      #checkout-modal.visible {
+      #checkout-modal.visible,
+      #tab-card-modal.visible {
         display: flex;
       }
-      #checkout-modal-content {
+      #checkout-modal-content,
+      #tab-card-modal-content {
         position: relative;
         width: 100%;
         max-width: 360px;
@@ -4573,7 +4576,8 @@
         flex-direction: column;
         gap: var(--space-lg);
       }
-      #checkout-modal-content h2 {
+      #checkout-modal-content h2,
+      #tab-card-modal-content h2 {
         margin: 0;
         font-size: var(--text-lg);
       }
@@ -4587,13 +4591,14 @@
         font-size: var(--text-sm);
         color: rgb(var(--ink-rgb) / 0.65);
       }
-      #checkout-card-element {
+      #checkout-card-element,
+      #tab-card-element {
         padding: var(--space-md);
         border-radius: var(--radius-md);
         border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
         background: rgb(var(--ink-rgb) / var(--alpha-faint));
       }
-      #checkout-card-element[hidden], #checkout-pay-ways[hidden], #checkout-bank[hidden], #checkout-bank p[hidden], #checkout-bank label[hidden], #checkout-pay-btn[hidden], #checkout-modal-actions[hidden] { display: none; }
+      #tab-card-element[hidden], #checkout-card-element[hidden], #checkout-pay-ways[hidden], #checkout-bank[hidden], #checkout-bank p[hidden], #checkout-bank label[hidden], #checkout-pay-btn[hidden], #checkout-modal-actions[hidden] { display: none; }
       /* #5140: the two ways to pay are two rows (the shared row look), each a whole-width tap target with its words on the left. */
       #checkout-pay-ways, #checkout-bank {
         display: flex;
@@ -4638,15 +4643,18 @@
         font-size: var(--text-sm);
         min-height: 18px;
       }
-      #checkout-status.error {
+      #checkout-status.error,
+      #tab-card-status.error {
         color: var(--danger-text);
       }
-      #checkout-modal-actions {
+      #checkout-modal-actions,
+      #tab-card-modal-actions {
         display: flex;
         justify-content: flex-end;
         gap: var(--space-sm);
       }
-      #checkout-pay-btn {
+      #checkout-pay-btn,
+      #tab-card-save-btn {
         padding: var(--space-sm) var(--space-2xl);
         border-radius: var(--radius-pill);
         border: none;
@@ -8304,6 +8312,7 @@
 #notice-modal-content,
 #confirm-modal-content,
 #checkout-modal-content,
+#tab-card-modal-content,
 #product-review-modal-content,
 #bundle-name-modal-content,
 #moderation-category-modal-content {
