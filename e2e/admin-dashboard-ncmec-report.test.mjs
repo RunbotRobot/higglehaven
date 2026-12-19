@@ -147,6 +147,13 @@ const dupErrText = await page.textContent('#ncmecReportErr');
 const afterDup = await api(`/ncmec-reports?reportedUserId=${encodeURIComponent(userId)}`, adminCookie);
 console.log('duplicate attempt error:', dupErrText, '| reports after (should still be 1):', afterDup.body?.reports?.length);
 
+// --- #5427: the connection check button answers in words, and with no NCMEC details set up (as here) says nothing was sent ---
+await page.click('#ncmecCheckBtn');
+await page.waitForFunction(() => /not checked/i.test(document.getElementById('ncmecCheckResult')?.textContent || ''), null, { timeout: 10000 });
+const checkText = await page.textContent('#ncmecCheckResult');
+const checkBtnEnabled = await page.locator('#ncmecCheckBtn').isEnabled();
+console.log('connection check answer with no details set up:', checkText, '| button enabled again:', checkBtnEnabled);
+
 // The deliberate 409 makes Chromium log a "Failed to load resource" console
 // error independent of this page's own handling -- the same expected side
 // effect the sibling admin-dashboard tests already filter.
@@ -163,6 +170,7 @@ const pass =
   listText.includes(suspensionId) && listText.includes('sign_posts:e2e-post-1') &&
   /already been reported/i.test(dupErrText) &&
   afterDup.body?.reports?.length === 1 &&
+  /not set up yet.*nothing was sent/i.test(checkText) && checkBtnEnabled &&
   errors.length === 0;
 await finish(browser, {
   pass,

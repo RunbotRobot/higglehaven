@@ -415,6 +415,27 @@
 
     ncmecForm.elements.decisionType.addEventListener('change', syncNcmecFields);
     ncmecRefreshBtn.addEventListener('click', loadNcmecReports);
+    // #5427: one tap that asks NCMEC's TEST service whether it is reachable and the entered details are accepted. It shows only ok or not
+    // ok, NCMEC's code and the Request-ID (what NCMEC support asks for); never a credential. It opens no report and sends nothing about anyone.
+    const ncmecCheckBtn = document.getElementById('ncmecCheckBtn');
+    const ncmecCheckResult = document.getElementById('ncmecCheckResult');
+    ncmecCheckBtn.addEventListener('click', async () => {
+      ncmecCheckBtn.disabled = true;
+      ncmecCheckResult.hidden = false;
+      ncmecCheckResult.textContent = 'Asking the NCMEC test service…';
+      try {
+        const { check } = await fetchJson('/api/ncmec-reports/connection-check', { method: 'POST', body: JSON.stringify({}) });
+        const ids = (check.code != null ? ' Code ' + check.code + '.' : '') + (check.httpStatus ? ' HTTP ' + check.httpStatus + '.' : '')
+          + (check.requestId ? ' Request-ID ' + check.requestId + '.' : '');
+        ncmecCheckResult.textContent = check.ok
+          ? check.service + ': reachable, and the details were accepted.' + ids
+          : check.service + ': NOT ok. ' + (check.message || 'It refused.') + ids;
+      } catch (error) {
+        ncmecCheckResult.textContent = 'Not checked: ' + error.message;
+      } finally {
+        ncmecCheckBtn.disabled = false;
+      }
+    });
     ncmecForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       clearMsg(ncmecErr, ncmecOk);
