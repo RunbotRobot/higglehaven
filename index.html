@@ -723,6 +723,20 @@
         </div>
       </div>
     </div>
+    <!-- #5135: saves a card for a tab (a purchase too small for a card). Reached from Buy under the minimum in a later slice; behind TAB_PURCHASES_ENABLED. Words come from shared/tab-copy.js. -->
+    <div id="tab-card-modal" role="dialog" aria-modal="true" aria-labelledby="tab-card-modal-title" tabindex="-1">
+      <div id="tab-card-modal-content">
+        <button id="tab-card-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
+        <h2 id="tab-card-modal-title">Small purchases</h2>
+        <p id="tab-card-agreement"></p>
+        <label id="tab-card-agree-row"><input id="tab-card-agree" type="checkbox" /> <span id="tab-card-agree-text"></span></label>
+        <div id="tab-card-element" hidden></div>
+        <div id="tab-card-status" role="status" aria-live="polite"></div>
+        <div id="tab-card-modal-actions">
+          <button id="tab-card-save-btn" type="button" disabled>Save</button>
+        </div>
+      </div>
+    </div>
     <div id="verify-modal" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" tabindex="-1">
       <div id="verify-modal-content">
         <h2 id="verify-modal-title">Verify to continue</h2>
