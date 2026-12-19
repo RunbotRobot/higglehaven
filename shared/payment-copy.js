@@ -26,6 +26,13 @@ export function commissionShareLine(commissionPercent) {
   return `Out of each sale, ${commissionPercent}% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money.`;
 }
 
+// What a seller receives from one sale at the price they are typing (#5142), from the figures of GET /api/seller-receives,
+// which are the checkout's own. Said only while the three shares are in force. The card companies' charge is named as theirs
+// and as something a shopper who pays by bank does not pay; the commission is told as who gets what, not as a rate alone.
+export function sellerReceivesLine({ priceCents, cardChargeCents, netPriceCents, commissionPercent, receiveCents }) {
+  return `You receive ${formatCents(receiveCents)} when this is bought on its own at ${formatCents(priceCents)}. The card companies' charge on that payment is ${formatCents(cardChargeCents)}, which a shopper who pays by bank does not pay. Of the other ${formatCents(netPriceCents)}, ${commissionPercent}% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money.`;
+}
+
 // #5140: a bank payment while it settles. My purchases lists one that is on its way; the two notices are what the buyer is told
 // when it lands and when it does not (they are not at the sheet any more by then).
 export const BANK_PAYMENT_WAITING_NOTE = 'A bank payment takes up to four business days. Your order is placed when it arrives.';

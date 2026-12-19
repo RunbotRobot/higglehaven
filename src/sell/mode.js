@@ -99,6 +99,7 @@ import { dimensionsProblem } from '../../shared/model-limits.js';
 import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
 import { buyerPaysSentence, buyerPaysSentenceForTyped } from '../catalog/buyerPays.js';
+import { attachSellerReceivesLine } from '../catalog/sellerReceives.js'; // #5142
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
@@ -1403,6 +1404,14 @@ function renderSellerList() {
       priceLive.hidden = sentence === '';
     };
     priceInput.addEventListener('input', refreshPriceLive);
+    // #5142: what the seller receives at the price as typed, said only while the payment switch is on (the server's figure).
+    // Asked when the panel is opened and as they type, never for every row when the list is drawn.
+    const priceReceives = document.createElement('p');
+    priceReceives.className = 'seller-price-receives field-hint';
+    priceReceives.hidden = true;
+    priceReceives.setAttribute('aria-live', 'polite');
+    pricePanel.appendChild(priceReceives);
+    const refreshPriceReceives = attachSellerReceivesLine(priceInput, priceReceives);
 
     // N50: reformat to "$123.45" once the seller leaves the field — see
     // parsePriceInputDollars/formatDollarsForPriceInput above.
@@ -1451,7 +1460,7 @@ function renderSellerList() {
     priceToggle.addEventListener('click', () => {
       pricePanel.hidden = !pricePanel.hidden;
       priceToggle.textContent = `Edit price ${pricePanel.hidden ? '▾' : '▴'}`;
-      if (!pricePanel.hidden) fillPriceInput();
+      if (!pricePanel.hidden) { fillPriceInput(); refreshPriceReceives(); }
     });
 
     // General-purpose look-it-over view by default (no axis arrows) — see

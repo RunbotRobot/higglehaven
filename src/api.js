@@ -491,6 +491,12 @@ export async function fetchShippingConfig() {
   return requestJson('/shipping-config');
 }
 
+// #5142: what a seller receives from one sale at a price, by the checkout's own function. `{ shown: false }` while the payment
+// switch is off.
+export async function fetchSellerReceives(priceCents) {
+  return requestJson(`/seller-receives?priceCents=${encodeURIComponent(priceCents)}`);
+}
+
 // #4612 (Basket 2/7, part of #4604): the lines of a person's own basket. The server holds the caps and says which one was hit.
 export async function fetchBasket() {
   return requestJson('/basket');

@@ -65,6 +65,7 @@ import { refreshSellerShowcase } from '../sell/showcase.js';
 import { SHIPPING_ZONES, shippingPlaces } from '../../shared/shipping-zones.js';
 import { buildUsRegionFields, applyUsRegionAmounts } from './shippingRegionFields.js';
 import { shippingCostFieldsOn, loadShippingConfig, onShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from './shippingCostSwitch.js';
+import { attachSellerReceivesLine } from './sellerReceives.js'; // #5142
 // #2558: closeCatalogPicker/buildCatalogPickerButtons now live in
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
@@ -193,6 +194,8 @@ function refreshUploadPriceHint() {
   uploadPriceHintEl.textContent = `The product's own price.${ships ? ' Shipping is added from your shipping settings, and shoppers see one total.' : ''} Enter 0 for a free product.`;
 }
 uploadAvatarCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
+// #5142: what the seller receives at the price as typed, said only while the payment switch is on (the server's figure).
+const refreshUploadPriceReceives = attachSellerReceivesLine(uploadPriceInput, document.getElementById('upload-price-receives'));
 uploadAnimationCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
 
 uploadDigitalGoodCheckbox.addEventListener('change', () => {
@@ -664,6 +667,7 @@ function openUploadModal() {
   closeCatalogPicker();
   uploadNameInput.value = '';
   uploadPriceInput.value = '';
+  refreshUploadPriceReceives(); // an emptied field says nothing
   forgetPayoutsToChargeAnswer();
   void uploadPayoutsNote.refresh();
   uploadDigitalGoodCheckbox.checked = false;

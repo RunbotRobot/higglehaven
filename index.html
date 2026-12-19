@@ -495,8 +495,9 @@
           </label>
           <label>
             Price
-            <input id="upload-price" type="text" inputmode="decimal" aria-describedby="upload-price-hint" />
+            <input id="upload-price" type="text" inputmode="decimal" aria-describedby="upload-price-hint upload-price-receives" />
             <span id="upload-price-hint" class="field-hint">The product's own price. Shipping is added from your shipping settings, and shoppers see one total. Enter 0 for a free product.</span>
+            <span id="upload-price-receives" class="field-hint" aria-live="polite" hidden></span>
           </label>
           <label id="upload-digital-good-label">
             <input id="upload-digital-good-checkbox" type="checkbox" />
