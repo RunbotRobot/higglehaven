@@ -6566,6 +6566,28 @@ The variable is the plain `vars` entry in `wrangler.jsonc` (#4666 step 3; on sin
 there and switched off by reverting it; the test suite starts with it off (`vitest.config.js`). Flipping the variable is the
 whole release of the basket's buttons; while it is off the routes above still answer, they are just not reached from the app.
 
+### `GET /api/seller-receives?priceCents=1000` (#5142)
+
+What a seller receives from one sale at a price, for the line under a price field in Sell (the Add a product price and Edit
+price). Signed in and past the adult step, like the rest of the world; no seller profile is needed, it is arithmetic.
+
+- While `PAYMENT_CHOICE_ENABLED` is off: `{ "shown": false }`, whatever is asked. No line is drawn, and the page remembers the
+  answer and does not ask again. What is live today is as it was.
+- With it on: `{ "shown": true, "priceCents": 1000, "cardChargeCents": 59, "netPriceCents": 941, "commissionCents": 28,
+  "commissionPercent": 3, "receiveCents": 913 }`. The figures come from `computePurchaseAmounts`, the function the checkout
+  itself uses, with the same rates and way of paying, so the line cannot disagree with a charge (`worker/seller-receives.test.js`
+  holds it to a card and a bank checkout for a spread of prices). `cardChargeCents` is what the card companies charge on a
+  card payment of that price, `netPriceCents` the price net of it (what a bank payment pays, and what the commission is taken
+  on), and `receiveCents` is the same whichever way the shopper pays.
+- `priceCents` must be a whole number of cents from 1 up to the ceiling a checkout accepts; anything else is `400`.
+
+It is the product's own price bought on its own. Shipping a seller charges is added to what the shopper pays and the shares
+are taken on it too; a cart is one payment, so the fixed part of the card companies' charge is shared between its products
+and a seller receives a little more there. The sentence the line shows is `sellerReceivesLine` in `shared/payment-copy.js`:
+"You receive $9.13 when this is bought on its own at $10.00. The card companies' charge on that payment is $0.59, which a
+shopper who pays by bank does not pay. Of the other $9.41, 3% goes to three equal partners: the builder whose lándlet it
+came from, higglehaven, and the bank that moves the money."
+
 ### `GET /api/shipping-config` (#4603, slice 5)
 
 Public, no session: `{ "costsEnabled": true|false }`, true only when `SHIPPING_COSTS_ENABLED` is the string `true`, the same

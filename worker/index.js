@@ -105,6 +105,7 @@ import { handleVideoAttemptEvent } from './lib/video-attempt-events.js'; // #539
 import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
 import { handleLegalPage, handleLegalConfig, withLegalFooter } from './lib/legal-pages.js';
+import { handleSellerReceives } from './lib/seller-receives.js'; // #5142
 import { adultGate } from './lib/adult-gate.js';
 import { handleAdminDeleteAccountPreview, handleAdminDeleteAccount } from './lib/admin-delete-account.js';
 import { handleAdminRenameAccount } from './lib/admin-rename-account.js';
@@ -879,6 +880,11 @@ async function handleApi(request, env, url, ctx) {
   // #4983: whether the Terms and Privacy pages may be linked to yet.
   if (route[0] === 'legal-config' && route.length === 1 && request.method === 'GET') {
     return handleLegalConfig(env);
+  }
+
+  // #5142: what a seller receives from one sale at a price, for the line under a price field (nothing while the payment switch is off).
+  if (route[0] === 'seller-receives' && route.length === 1 && request.method === 'GET') {
+    return handleSellerReceives(env, url);
   }
 
   // #4603 (slice 5): whether a stored shipping cost can be charged yet, read by the client before it draws a seller's cost fields.

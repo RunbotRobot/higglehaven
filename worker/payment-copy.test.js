@@ -1,7 +1,7 @@
 // #5142: the checkout sentences say the discount in dollars, name it as the card companies' charge, and never read as a fee, a favour or a
 // surcharge. A source scan keeps stale wording ("processing included", "convenience fee") out of every file a person reads.
 import { describe, expect, it } from 'vitest';
-import { bankPayLine, cardPayLine, commissionShareLine } from '../shared/payment-copy.js';
+import { bankPayLine, cardPayLine, commissionShareLine, sellerReceivesLine } from '../shared/payment-copy.js';
 import indexHtml from '../index.html?raw';
 import aboutHtml from '../public/about.html?raw';
 import checkoutSource from '../src/shop/productCheckout.js?raw';
@@ -28,6 +28,16 @@ describe('the shares line', () => {
     const line = commissionShareLine(3);
     expect(line).toContain('three equal partners');
     expect(line).not.toMatch(/processing included|included/i);
+  });
+});
+
+describe('what a seller is told they receive (#5142)', () => {
+  const line = sellerReceivesLine({ priceCents: 1000, cardChargeCents: 59, netPriceCents: 941, commissionPercent: 3, receiveCents: 913 });
+  it('gives the figure first, names the card companies\' charge as theirs, and tells the commission as three equal partners', () => {
+    expect(line).toBe('You receive $9.13 when this is bought on its own at $10.00. The card companies\' charge on that payment is $0.59, which a shopper who pays by bank does not pay. Of the other $9.41, 3% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money.');
+  });
+  it('never calls anything a fee, never says "included", and says product-free plain words', () => {
+    expect(line).not.toMatch(/\bfee\b|included|surcharge|\bitem\b|\bland\b/i);
   });
 });
 
