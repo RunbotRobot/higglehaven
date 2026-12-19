@@ -1394,9 +1394,16 @@ async function sendSingleReceipt(env, row) {
   if (!row?.buyer_user_id) return;
   const buyer = await env.DB.prepare('SELECT email FROM users WHERE user_id = ?').bind(row.buyer_user_id).first();
   if (!buyer?.email) return;
+  // #5142: the receipt says what was paid, as a cart's does (#5139). With the payment switch on `total_cents` is the price net
+  // of the card companies' charge, so a card payment's line and total carry that charge (the price in the world), and any
+  // sales tax is itemised and inside the total; a bank payment says it was one and what it did not cost. With no card
+  // charge, no tax and a card payment (everything while the switches are off) the receipt is exactly as it was.
+  const paidForLineCents = row.total_cents + (row.card_charge_cents || 0);
+  const taxCents = row.tax_cents || 0;
   const sections = [{ sellerName: row.seller_name || 'the seller',
-    lines: [{ name: row.product_name || 'a product', quantity: row.quantity, totalCents: row.total_cents }] }];
-  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, row.total_cents, row.order_code) });
+    lines: [{ name: row.product_name || 'a product', quantity: row.quantity, totalCents: paidForLineCents }] }];
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, paidForLineCents + taxCents, row.order_code, taxCents,
+    { method: row.payment_method || 'card', bankDiscountCents: row.bank_discount_cents || 0 }) });
 }
 
 // Exported so #888's regression test can call this directly with an
@@ -1690,7 +1697,19 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     await sweepSoldOutTemplateInstances(env, db, template);
   }
 
-  const row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+  let row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+  // #5142: the buyer's receipt for one product paid for with real money. #4987 added it to writeOrphanedPurchaseRow only, so
+  // an ordinary one-product purchase never sent one (a cart sends its own). Once, here, when the order is first written (a
+  // redelivery finds the row and never reaches this); never for a line of a cart, never for a purchase that moved no money;
+  // best-effort after the row committed, so a mail failure never touches the purchase. The order's code goes on the row
+  // first so the receipt can name it (finalize stamps again, harmlessly).
+  if (paymentIntentId && !basket) {
+    if (isValidOrderCode(amounts.orderCode)) {
+      await db.prepare('UPDATE purchases SET order_code = ? WHERE purchase_id = ? AND order_code IS NULL').bind(amounts.orderCode, purchaseId).run().catch(() => {});
+      row = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+    }
+    try { await sendSingleReceipt(env, row); } catch (error) { console.error('purchase: receipt email failed', purchaseId, error); }
+  }
   return json({ purchase: purchaseFromRow(row), ...(deliveryConfirmUrl ? { deliveryConfirmUrl } : {}) }, 201);
 }
 

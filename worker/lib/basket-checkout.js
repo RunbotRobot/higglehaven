@@ -426,7 +426,8 @@ async function sendBasketReceipt(env, order, purchases) {
     bySeller.get(seller).push({ name: p.product_name || 'a product', quantity: p.quantity, totalCents: p.total_cents + (p.card_charge_cents || 0) });
   }
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
-  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code, purchases.reduce((sum, p) => sum + (p.tax_cents || 0), 0)) }); // #5116: the tax, itemised
+  await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code, purchases.reduce((sum, p) => sum + (p.tax_cents || 0), 0),
+    { method: order.payment_method || 'card', bankDiscountCents: order.bank_discount_cents || 0 }) }); // #5116: the tax, itemised
 }
 
 // `answeringBuyer`: this is the buyer's own finalize call, not the webhook or a sweep (see the end of the function).
