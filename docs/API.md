@@ -3096,6 +3096,13 @@ its price is positive but under `CARD_MINIMUM_CENTS` (50, `shared/card-minimum.j
 payment sheet. `POST /api/instances/:id/purchase` refuses such a payment (and the cart's `POST` when its whole total is under the minimum) with `400`,
 code `below_card_minimum` and `minimumCents`, before any PaymentIntent exists; nothing is charged. A free product (0) is not covered by this check.
 
+**`tabOffer` (#5135).** While `TAB_PURCHASES_ENABLED` is `true` (off today; with it off the key is never sent and the answer is as above), a
+card-paid, no-shipping product priced 1 to 49 cents from a seller who has not turned tabs off (`sellers.accepts_tab`) also carries
+`"tabOffer"`, read-only: `{ "action": "add", "hasCard": false, "tabCents": 0, "newTabCents": 30 }` (it would go on the tab, which would then owe
+`newTabCents`), `{ "action": "charge", "hasCard": true, "tabCents": 40, "chargeCents": 50 }` (the tab plus this product reaches the minimum, so
+it is one card payment of `chargeCents`) or `{ "action": "refuse", "hasCard": true, "reason": "tab_failed" | "tab_charging" | "invalid_tab" }`.
+`hasCard` is whether a card the shopper agreed to is saved. Nothing is written or charged by the quote; the buy route that acts on it is a later slice.
+
 **`?priceForMe=1` (#4958, the product card's price).** Asked this way the answer also carries `"shippingIncluded": { "totalCents": 2500 }`
 when, and only when, the buy would be a card payment (`paysWithCard`; the no-card purchase records the goods price alone), `SHIPPING_COSTS_ENABLED`
 is on, the product is shipped (not a digital good), the signed-in buyer has a saved address the product is sent to, and that destination has a
