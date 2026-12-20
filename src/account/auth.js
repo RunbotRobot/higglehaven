@@ -14,6 +14,7 @@
 //   delete-account flow below needs to set — hence the
 //   setAccountSessionEnding() import from shop/presenceAndContent.js.
 // Zero behavior change otherwise.
+import { verificationMailNotice } from './verificationMailCopy.js'; // #5401
 import { quietLoadingScreen, resumeLoadingScreen } from '../ui/loadingStages.js';
 import {
   signUp, logIn, logOut, deleteAccount, exportMyData, changePassword, signOutOtherDevices,
@@ -730,8 +731,9 @@ authForms.signup.addEventListener('submit', async (event) => {
       // #1451: devVerifyUrl is dev-mode-only (#811) -- a real production
       // Resend failure shows up here instead, as verificationEmailSent:
       // false, and was previously never checked, silently closing the
-      // modal as if the email had gone out.
-      setAuthStatus('Account created, but the verification email failed to send — use "Resend verification email" from Settings.', 'error');
+      // modal as if the email had gone out. #5401: the day's allowance being used up is told apart from a failed send.
+      const note = verificationMailNotice(result, 'signup');
+      setAuthStatus(note.text, note.kind);
     } else {
       // #1730: same disarm as the login handler above -- the real
       // notifyAuthResult(currentAuthUser) call just below must be what
@@ -802,7 +804,8 @@ authResendVerifyBtn.addEventListener('click', async () => {
       setAuthStatus(`Verification email sent. (dev mode: ${result.devVerifyUrl})`, 'success');
     } else if (!result.verificationEmailSent) {
       // #1451: same real-Resend-failure gap as the signup handler above.
-      setAuthStatus('Couldn\'t send the verification email. Try again in a moment.', 'error');
+      const note = verificationMailNotice(result, 'resend');
+      setAuthStatus(note.text, note.kind);
     } else {
       setAuthStatus('Verification email sent.', 'success');
     }
@@ -1056,7 +1059,8 @@ authChangeEmailForm.addEventListener('submit', async (event) => {
       setAuthStatus(`Email changed! (dev mode, no email configured) Verify at: ${result.devVerifyUrl}`, 'success');
     } else if (!result.verificationEmailSent) {
       // #1451: same real-Resend-failure gap as the signup handler above.
-      setAuthStatus('Email changed, but the verification email failed to send — use "Resend verification email" from Settings.', 'error');
+      const note = verificationMailNotice(result, 'email-change');
+      setAuthStatus(note.text, note.kind);
     } else {
       setAuthStatus('Email changed! Check your inbox to verify it.', 'success');
     }

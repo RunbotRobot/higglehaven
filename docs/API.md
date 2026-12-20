@@ -457,7 +457,9 @@ instead) whenever the dev-mode fallback above kicks in. It is also `false`
 (sign-up, resend, change of email) has used its ceiling of 40 in any rolling 24
 hours (#5401: the mail provider's free plan allows 100 a day for everything, and
 the rest is kept for password resets, which have no such ceiling). Resend
-answers the same `false` and the person tries again later.
+answers the same `false` and the person tries again later. When the ceiling (not a failed send) is the reason, the answer also carries
+`verificationMailHeldBack: true` (sign-up, resend and change of email), so the page says the day's allowance is used up and to try again
+tomorrow instead of "failed to send" (#5401); nothing in the app waits on a verified email.
 
 ### `POST /api/auth/age-attest`
 

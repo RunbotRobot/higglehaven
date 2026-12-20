@@ -195,12 +195,14 @@ async function issueEmailVerification(env, db, userId, email) {
   await db.prepare('INSERT INTO email_verification_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .bind(tokenHash, userId, expiresAt).run();
   const verifyUrl = `${appBaseUrl(env)}/?verifyEmail=${token}`;
-  const emailSent = (!env.RESEND_API_KEY || await claimSignupMailSlot(db))
-    && await sendEmail(env, { to: email, ...verifyEmailMessage(verifyUrl) });
+  // #5401: when the day's ceiling is what stopped the mail (not a failed send), say so, so the page can tell the person it is the
+  // day's allowance and not their address, and that the next try works once a slot frees (the oldest send is 24 hours old).
+  const slot = !env.RESEND_API_KEY || await claimSignupMailSlot(db);
+  const emailSent = slot && await sendEmail(env, { to: email, ...verifyEmailMessage(verifyUrl) });
   // #811: devVerifyUrl must reflect whether Resend is *configured*, not
   // whether the send happened to succeed -- same reasoning as
   // handleRequestPasswordReset's own env.RESEND_API_KEY gate below.
-  return { emailSent, devVerifyUrl: env.RESEND_API_KEY ? null : verifyUrl };
+  return { emailSent, mailHeldBack: !slot, devVerifyUrl: env.RESEND_API_KEY ? null : verifyUrl };
 }
 
 // #4472: sign-up attempts one connection may make in a rate-limit window, whatever the address.
@@ -262,7 +264,7 @@ export async function handleSignup(request, env, db, url, ctx) {
   await db.prepare('INSERT INTO builders (builder_id, label, user_id) VALUES (?, ?, ?)')
     .bind(`builder-${crypto.randomUUID()}`, username, userId).run();
 
-  const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, userId, email);
+  const { emailSent, mailHeldBack, devVerifyUrl } = await issueEmailVerification(env, db, userId, email);
   const sessionToken = await createSession(db, userId);
   const row = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(userId).first();
   // #5320: the operator is told a real person arrived, off the request path; a failure never reaches the sign-up.
@@ -271,6 +273,7 @@ export async function handleSignup(request, env, db, url, ctx) {
   return json({
     user: userFromRow(row),
     verificationEmailSent: emailSent,
+    ...(mailHeldBack ? { verificationMailHeldBack: true } : {}),
     ...(devVerifyUrl ? { devVerifyUrl } : {}),
   }, 201, { 'set-cookie': sessionCookieHeader(url, sessionToken, SESSION_TTL_MS / 1000) });
 }
@@ -279,8 +282,8 @@ export async function handleResendVerification(request, env, db) {
   const user = await requireCurrentUser(request, db);
   if (user.email_verified_at !== null) throw new HttpError('Email is already verified', 400);
   await checkRateLimit(db, `resend-verification:${user.user_id}`, 5);
-  const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, user.user_id, user.email);
-  return json({ verificationEmailSent: emailSent, ...(devVerifyUrl ? { devVerifyUrl } : {}) });
+  const { emailSent, mailHeldBack, devVerifyUrl } = await issueEmailVerification(env, db, user.user_id, user.email);
+  return json({ verificationEmailSent: emailSent, ...(mailHeldBack ? { verificationMailHeldBack: true } : {}), ...(devVerifyUrl ? { devVerifyUrl } : {}) });
 }
 
 const CHANGE_EMAIL_RATE_LIMIT_MAX = 5;
@@ -342,10 +345,10 @@ export async function handleChangeEmail(request, env, db) {
     // Local development only (no mail provider): the link is handed back, as devVerifyUrl is, so the flow can be walked.
     if (!noticeSent && !env.RESEND_API_KEY) devUndoUrl = undoUrl;
   }
-  const { emailSent, devVerifyUrl } = await issueEmailVerification(env, db, user.user_id, email);
+  const { emailSent, mailHeldBack, devVerifyUrl } = await issueEmailVerification(env, db, user.user_id, email);
   const row = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(user.user_id).first();
   if (!row) return json({ error: 'Account no longer exists' }, 404);
-  return json({ user: userFromRow(row), verificationEmailSent: emailSent, ...(devVerifyUrl ? { devVerifyUrl } : {}), ...(devUndoUrl ? { devUndoUrl } : {}) });
+  return json({ user: userFromRow(row), verificationEmailSent: emailSent, ...(mailHeldBack ? { verificationMailHeldBack: true } : {}), ...(devVerifyUrl ? { devVerifyUrl } : {}), ...(devUndoUrl ? { devUndoUrl } : {}) });
 }
 
 const UNDO_EMAIL_CHANGE_RATE_LIMIT_MAX = 20;
