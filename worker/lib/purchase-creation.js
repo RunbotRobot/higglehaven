@@ -395,7 +395,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
   const shippingAddress = shippingAddressForPurchase(template, input);
   // #5135: a small digital product bought on a tab (nothing is charged now; see worker/lib/tab-buy.js). Off, this is a 404.
   if (paysWithCard && input.payOnTab === true) {
-    return buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet, idempotencyKey: input.idempotencyKey });
+    return buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet });
   }
   if (paysWithCard) {
     return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id);

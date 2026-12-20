@@ -149,4 +149,15 @@ describe('Buy on a tab (#5135)', () => {
     expect(again.body.code).toBe('already_owned');
     expect((await env.DB.prepare("SELECT amount_cents FROM purchase_tabs WHERE user_id = ? AND state = 'open'").bind(who.userId).first()).amount_cents).toBe(15);
   });
+
+  it('puts one line on the tab when two Buys of the same avatar arrive at once, with no client key', async () => {
+    env.TAB_PURCHASES_ENABLED = 'true';
+    const { instanceId, templateId } = await product('race', 20);
+    const who = await buyer('tb-race');
+    const outs = await Promise.all([buy(instanceId, who), buy(instanceId, who), buy(instanceId, who)]);
+    expect(outs.filter((o) => o.response.status === 201)).toHaveLength(1);
+    expect(outs.every((o) => [200, 201, 409].includes(o.response.status))).toBe(true);
+    expect(await count('SELECT COUNT(*) AS n FROM purchase_tab_lines WHERE template_id = ? AND buyer_builder_id = ?', templateId, who.builderId)).toBe(1);
+    expect((await env.DB.prepare("SELECT amount_cents FROM purchase_tabs WHERE user_id = ? AND state = 'open'").bind(who.userId).first()).amount_cents).toBe(20);
+  });
 });

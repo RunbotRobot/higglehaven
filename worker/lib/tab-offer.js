@@ -18,6 +18,9 @@ export async function tabOfferFor(env, db, { userId, template }) {
   if (!Number.isInteger(price) || price <= 0 || price >= CARD_MINIMUM_CENTS) return null;
   if (!isDigitalGoodTemplate(template) || !template.seller_id) return null;
   if (template.stock_quantity != null) return null; // a stocked product is bought through the stock-checked path, not on a tab (yet)
+  // Avatars and animations only: they are the products that are the shopper's at once through an ownership row. Any other digital good would get a
+  // tab line and nothing to show for it, so it waits until it is decided what such a buyer owns before the page says "yours at once".
+  if (template.category !== 'avatar' && template.category !== 'animation') return null;
   const seller = await db.prepare('SELECT accepts_tab FROM sellers WHERE seller_id = ?').bind(template.seller_id).first();
   if (!seller || seller.accepts_tab !== 1) return null;
   const [tab, card] = await Promise.all([

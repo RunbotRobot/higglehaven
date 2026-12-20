@@ -3112,9 +3112,9 @@ it is one card payment of `chargeCents`) or `{ "action": "refuse", "hasCard": tr
 recomputes it. For a plain `add` with a saved, agreed card it answers `201 { "tab": { "onTab": true, "tabId", "tabCents", "productName" } }` (`200` with the same body for a
 retry of the same line) and has written exactly two things: a `purchase_tab_lines` row (with the snapshot a real purchase will need) and, for an avatar or animation, the ownership
 row with a NULL `purchase_id`. It writes no `purchases` row, makes no Stripe call, credits no one and pays no one: the sale does not exist until the tab settles (a later slice).
-Refusals, each with nothing written and the player copy in `src/errorCopy.js`: `400 tab_not_available` (not a small digital product, a stocked one, or a seller who turned tabs off),
+Refusals, each with nothing written and the player copy in `src/errorCopy.js`: `400 tab_not_available` (not an avatar or an animation, a stocked product, or a seller who turned tabs off),
 `409 tab_needs_card` (no saved card, or none agreed to), `409 tab_busy` with `reason` (`tab_failed`, `tab_charging`, `would_reach_minimum`, `invalid_tab`, `tab_full_or_busy`),
-and the usual `409 already_owned`. A tab that the product would take to the card minimum is `would_reach_minimum`: one card payment carrying the tab is not built yet.
+and the usual `409 already_owned`. The tab line's key is the buyer and the product (never a client key), so two Buys at once put one line on the tab. A tab that the product would take to the card minimum is `would_reach_minimum`: one card payment carrying the tab is not built yet.
 
 **`?priceForMe=1` (#4958, the product card's price).** Asked this way the answer also carries `"shippingIncluded": { "totalCents": 2500 }`
 when, and only when, the buy would be a card payment (`paysWithCard`; the no-card purchase records the goods price alone), `SHIPPING_COSTS_ENABLED`
