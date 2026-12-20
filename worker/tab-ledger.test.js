@@ -94,4 +94,41 @@ describe('addLineToTab (#5135)', () => {
     expect(lines.reduce((sum, l) => sum + l.amount_cents, 0)).toBe(tab.amount_cents);
     expect(lines.length).toBe(results.filter((r) => r.added).length);
   });
+
+  it('answers only one of several simultaneous calls for the same purchase as the add, even when they race to open the tab', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const userId = uid();
+      const purchaseId = pid();
+      const outs = await Promise.all([1, 2, 3, 4].map(() => addLineToTab(env.DB, { userId, purchaseId, priceCents: 20, line: snap })
+        .catch((error) => ({ added: false, reason: `threw:${error.message}` }))));
+      expect(outs.filter((o) => o.added), JSON.stringify(outs)).toHaveLength(1);
+      expect(outs.filter((o) => !o.added).every((o) => o.reason === 'already_on_tab'), JSON.stringify(outs)).toBe(true);
+      const tabs = await tabOf(userId);
+      expect(tabs).toHaveLength(1);
+      expect(tabs[0].amount_cents).toBe(20);
+      expect(await linesOf(tabs[0].tab_id)).toHaveLength(1);
+    }
+  });
+
+  it('does not claim the add when it lost the race to open the tab (this call read both tables just before the winner wrote)', async () => {
+    const userId = uid();
+    const purchaseId = pid();
+    const won = await addLineToTab(env.DB, { userId, purchaseId, priceCents: 20, line: snap });
+    expect(won.added).toBe(true);
+    // The loser's two reads (an earlier line for this purchase, an open tab) happened before the winner's batch landed, so both came back empty.
+    const stale = ["SELECT tab_id FROM purchase_tab_lines WHERE purchase_id = ?", "SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state = 'open'"];
+    const used = new Set();
+    const racy = {
+      prepare: (sql) => {
+        const hit = stale.find((s) => sql.trim() === s);
+        if (hit && !used.has(hit)) { used.add(hit); return { bind: () => ({ first: async () => null }) }; }
+        return env.DB.prepare(sql);
+      },
+      batch: (statements) => env.DB.batch(statements),
+    };
+    const lost = await addLineToTab(racy, { userId, purchaseId, priceCents: 20, line: snap });
+    expect(lost).toEqual({ added: false, reason: 'already_on_tab', tabId: won.tabId });
+    expect((await tabOf(userId))[0].amount_cents).toBe(20);
+    expect(await linesOf(won.tabId)).toHaveLength(1);
+  });
 });

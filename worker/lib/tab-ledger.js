@@ -57,6 +57,9 @@ export async function addLineToTab(db, { userId, purchaseId, sellerId = null, pr
   }
   const line = await db.prepare('SELECT tab_id FROM purchase_tab_lines WHERE purchase_id = ?').bind(purchaseId).first();
   if (!line) return { added: false, reason: 'tab_full_or_busy' };
+  // A line for this purchase that is not on the tab this call wrote to is another call's (a duplicate of the same purchase that won the race
+  // to open the tab: this call's own tab insert and line insert matched nothing). Say so, and never claim the add as ours.
+  if (line.tab_id !== tabId) return { added: false, reason: 'already_on_tab', tabId: line.tab_id };
   const tab = await db.prepare('SELECT amount_cents FROM purchase_tabs WHERE tab_id = ?').bind(line.tab_id).first();
   return { added: true, tabId: line.tab_id, tabCents: tab.amount_cents };
 }
