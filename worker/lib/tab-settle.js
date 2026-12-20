@@ -24,31 +24,47 @@ export function tabLinesAsOrderLines(env, tabLines) {
 
 // Open (or failed) -> charging, and the order for the tab's lines plus `extraLines` (the product that brought the tab to the minimum, already
 // in cart-line shape). Returns { basketOrderId, totalCents } or { refused: reason }. The order's total must reach the card minimum: a tab
-// is never charged below it. The state change is the guard (one caller wins); an order that cannot be made puts the tab back.
+// is never charged below it.
+// The state change comes FIRST and is the guard: once the tab is `charging` no line can be added to it (the ledger's add requires `open`), so the
+// lines read next are the lines the order holds. Anything that stops the order puts the tab back in the state it had (a `failed` tab keeps
+// blocking new lines). The order id is kept on the tab, so a retry after a lost answer is handed the same order.
 export async function startTabSettlement(env, { userId, buyerBuilderId = null, tabId, extraLines = [] }) {
   const db = env.DB;
   const tab = await db.prepare('SELECT * FROM purchase_tabs WHERE tab_id = ? AND user_id = ?').bind(tabId, userId).first();
   if (!tab) return { refused: 'no_tab' };
-  const { results: tabLines } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all();
-  if (tabLines.length === 0 || tabLines.some((l) => !l.instance_id || !l.template_id)) return { refused: 'no_lines' }; // a line without its snapshot cannot become an order
-  const lines = [...tabLinesAsOrderLines(env, tabLines), ...extraLines];
-  const total = lines.reduce((sum, l) => sum + l.totalCents, 0);
-  if (total < 50) return { refused: 'below_minimum' };
-  const moved = await db.prepare("UPDATE purchase_tabs SET state = 'charging' WHERE tab_id = ? AND state IN ('open', 'failed')").bind(tabId).run();
+  if (tab.state === 'charging' && tab.basket_order_id) {
+    const order = await db.prepare('SELECT basket_order_id, total_cents FROM basket_orders WHERE basket_order_id = ?').bind(tab.basket_order_id).first();
+    if (order) return { basketOrderId: order.basket_order_id, totalCents: order.total_cents };
+  }
+  if (tab.state !== 'open' && tab.state !== 'failed') return { refused: 'tab_busy' };
+  const prior = tab.state;
+  const moved = await db.prepare("UPDATE purchase_tabs SET state = 'charging' WHERE tab_id = ? AND state = ?").bind(tabId, prior).run();
   if ((moved.meta?.changes ?? 0) === 0) return { refused: 'tab_busy' };
+  const putBack = () => db.prepare("UPDATE purchase_tabs SET state = ?, basket_order_id = NULL WHERE tab_id = ? AND state = 'charging'").bind(prior, tabId).run();
   try {
-    return await createBasketOrder(env, { userId, buyerBuilderId, lines });
+    const { results: tabLines } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all();
+    if (tabLines.length === 0 || tabLines.some((l) => !l.instance_id || !l.template_id)) { await putBack(); return { refused: 'no_lines' }; } // a line without its snapshot cannot become an order
+    const lines = [...tabLinesAsOrderLines(env, tabLines), ...extraLines];
+    if (lines.reduce((sum, l) => sum + l.totalCents, 0) < 50) { await putBack(); return { refused: 'below_minimum' }; }
+    const made = await createBasketOrder(env, { userId, buyerBuilderId, lines });
+    await db.prepare('UPDATE purchase_tabs SET basket_order_id = ? WHERE tab_id = ?').bind(made.basketOrderId, tabId).run();
+    return made;
   } catch (error) {
-    await db.prepare("UPDATE purchase_tabs SET state = 'open' WHERE tab_id = ? AND state = 'charging'").bind(tabId).run();
+    await putBack();
     throw error;
   }
 }
 
 // Called once the order's payment has been recorded: the lines are done (their purchases exist), so they go, the tab is settled with the
 // payment that paid it, and the early ownership grants (made with no purchase behind them) are pointed at their real purchase. Safe to
-// repeat: a settled tab has no lines and the guard matches nothing.
+// repeat: a settled tab has no lines and the guard matches nothing. It checks for itself that the tab's order is paid and that every line of
+// it has its purchase, because deleting the lines before the purchases exist would lose the only record of what was owed.
 export async function completeTabSettlement(env, { tabId, paymentIntentId }) {
   const db = env.DB;
+  const tab = await db.prepare('SELECT state, basket_order_id FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first();
+  if (!tab || tab.state !== 'charging' || !tab.basket_order_id) return { settled: false };
+  const order = await db.prepare("SELECT status, (SELECT COUNT(*) FROM basket_order_lines WHERE basket_order_id = o.basket_order_id) AS lines, (SELECT COUNT(*) FROM purchases WHERE basket_order_id = o.basket_order_id) AS purchases FROM basket_orders o WHERE basket_order_id = ?").bind(tab.basket_order_id).first();
+  if (!order || order.status !== 'paid' || order.purchases < order.lines) return { settled: false, reason: 'order_not_recorded' };
   const { results: tabLines } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ?').bind(tabId).all();
   const settled = await db.prepare(
     "UPDATE purchase_tabs SET state = 'settled', settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), payment_intent_id = ? WHERE tab_id = ? AND state = 'charging'",
