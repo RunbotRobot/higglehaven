@@ -18,6 +18,7 @@ import { formatDollarsForPriceInput, formatPriceCents, DIGITAL_GOOD_DISCLAIMER_T
 import { digitalNoticeText } from '../shop/digitalNotice.js';
 import { buyerPaysSentenceForTyped } from '../catalog/buyerPays.js';
 import { shippingCostFieldsOn } from '../catalog/shippingCostSwitch.js';
+import { heldForBank, refreshStockHolds, stockLineText, stockHintText } from './stockHolds.js'; // #5142
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from './payoutsToCharge.js';
 
 const cardEl = document.getElementById('seller-product-card');
@@ -140,8 +141,11 @@ function fillCard() {
   const t = template();
   nameEl.textContent = t?.name ?? '';
   priceEl.textContent = t?.priceCents == null ? 'Not priced' : formatPriceCents(t.priceCents);
-  // null stock is no limit; 0 is sold out (a sold-out product stays listed for the seller).
-  stockEl.textContent = t?.stockQuantity == null ? 'No limit on stock' : t.stockQuantity === 0 ? 'Sold out' : `${t.stockQuantity} in stock`;
+  // null stock is no limit; 0 is sold out (a sold-out product stays listed for the seller). #5142: units held for a bank
+  // payment on its way are out of the count but not sold, and the line and the stock field's hint say so.
+  const held = t ? heldForBank(t.templateId) : 0;
+  stockEl.textContent = stockLineText(t?.stockQuantity, held);
+  stockHintEl.textContent = stockHintText(t?.stockQuantity, held);
   card.markDirty();
 }
 
@@ -194,6 +198,11 @@ export function openSellerProductCard(mesh) {
   if (reopened) return;
   rings.attach(mesh);
   fillCard();
+  // #5142: a product with a stock number asks what is held for bank payments, and the card is filled again if it is still
+  // on this product when the answer comes.
+  if (mesh.userData.template.stockQuantity != null) {
+    void refreshStockHolds().then((changed) => { if (changed && openMesh === mesh) fillCard(); });
+  }
   setPriceEditorOpen(false);
   setStockEditorOpen(false);
   setStatus('');

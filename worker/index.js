@@ -106,6 +106,7 @@ import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-hea
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
 import { handleLegalPage, handleLegalConfig, withLegalFooter } from './lib/legal-pages.js';
 import { handleSellerReceives } from './lib/seller-receives.js'; // #5142
+import { handleSellerStockHolds } from './lib/seller-stock-holds.js'; // #5142
 import { adultGate } from './lib/adult-gate.js';
 import { handleAdminDeleteAccountPreview, handleAdminDeleteAccount } from './lib/admin-delete-account.js';
 import { handleAdminRenameAccount } from './lib/admin-rename-account.js';
@@ -885,6 +886,11 @@ async function handleApi(request, env, url, ctx) {
   // #5142: what a seller receives from one sale at a price, for the line under a price field (nothing while the payment switch is off).
   if (route[0] === 'seller-receives' && route.length === 1 && request.method === 'GET') {
     return handleSellerReceives(env, url);
+  }
+
+  // #5142: how much of the signed-in seller's stock is held for bank payments on their way, so the card can say why it is lower.
+  if (route[0] === 'seller-stock-holds' && route.length === 1 && request.method === 'GET') {
+    return handleSellerStockHolds(request, env);
   }
 
   // #4603 (slice 5): whether a stored shipping cost can be charged yet, read by the client before it draws a seller's cost fields.

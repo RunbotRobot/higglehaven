@@ -1,7 +1,7 @@
 // #5142: the checkout sentences say the discount in dollars, name it as the card companies' charge, and never read as a fee, a favour or a
 // surcharge. A source scan keeps stale wording ("processing included", "convenience fee") out of every file a person reads.
 import { describe, expect, it } from 'vitest';
-import { bankPayLine, cardPayLine, commissionShareLine, sellerReceivesLine } from '../shared/payment-copy.js';
+import { bankPayLine, cardPayLine, commissionShareLine, sellerReceivesLine, stockHeldForBankLine, stockHeldForBankHint, BANK_RETURNED_SALE_SENTENCE, BANK_RETURNED_SALE_STATUS } from '../shared/payment-copy.js';
 import indexHtml from '../index.html?raw';
 import aboutHtml from '../public/about.html?raw';
 import checkoutSource from '../src/shop/productCheckout.js?raw';
@@ -45,6 +45,23 @@ describe('the words a person reads', () => {
   it('carry no stale payment wording', () => {
     for (const [name, text] of [['index.html', indexHtml], ['about.html', aboutHtml], ['productCheckout.js', checkoutSource]]) {
       expect(text, name).not.toMatch(/processing included|convenience fee|card surcharge|credit card fee/i);
+    }
+  });
+});
+
+// #5142: what a seller reads about a bank payment. A provider's words, and the words "fee" and "dispute", stay out of it.
+describe('the seller\'s words about a bank payment (#5142)', () => {
+  it('says stock is held, not sold, in the singular and the plural', () => {
+    expect(stockHeldForBankLine(2, 1)).toBe('2 in stock. 1 more is held for a bank payment on its way.');
+    expect(stockHeldForBankLine(2, 2)).toBe('2 in stock. 2 more are held for a bank payment on its way.');
+    expect(stockHeldForBankLine(0, 1)).toBe('None in stock. 1 is held for a bank payment on its way.');
+    expect(stockHeldForBankLine(0, 3)).toBe('None in stock. 3 are held for a bank payment on its way.');
+    expect(stockHeldForBankHint(1)).toBe('1 held for a bank payment is not counted in this number. It comes back if the payment does not arrive.');
+    expect(stockHeldForBankHint(2)).toBe('2 held for bank payments are not counted in this number. They come back if the payment does not arrive.');
+  });
+  it('never uses a provider\'s word or an internal one', () => {
+    for (const text of [stockHeldForBankLine(0, 1), stockHeldForBankHint(2), BANK_RETURNED_SALE_SENTENCE, BANK_RETURNED_SALE_STATUS]) {
+      expect(text).not.toMatch(/stripe|ACH|dispute|chargeback|hold\b|item|fee/i);
     }
   });
 });

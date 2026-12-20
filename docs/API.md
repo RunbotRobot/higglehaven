@@ -6600,6 +6600,30 @@ and a seller receives a little more there. The sentence the line shows is `selle
 shopper who pays by bank does not pay. Of the other $9.41, 3% goes to three equal partners: the builder whose lándlet it
 came from, higglehaven, and the bank that moves the money."
 
+### `GET /api/seller-stock-holds` (#5142)
+
+How much of the signed-in person's own stock is held for bank payments that are on their way, so the seller's card in the
+showroom can say why a count is lower. A bank payment takes what it pays for out of `catalog_templates.stock_quantity` when it
+is first known to be on its way (`bank_stock_holds`, #5141), up to four business days before any order exists; the card
+otherwise read a lower number, or "Sold out", with nothing in Orders to explain it.
+
+`{ "shown": true, "holds": [{ "templateId": "...", "quantity": 1 }] }`: one row per product with something held, the sum over
+every payment holding it, ordered by `templateId`. Only applied holds with a quantity above zero; a product with no stock
+count never has one. It names no buyer and no payment.
+
+- For the session's own products only (the seller is resolved from the session, never from the request). A person who has
+  never sold is answered with no holds, and no seller profile is made for them. Not signed in: `401`.
+- `shown` is `false` only while `PAYMENT_CHOICE_ENABLED` is off and nothing is held; the page then remembers the answer and
+  does not ask again. A hold that outlives the switch being turned off is still told.
+- A plain GET, no writes.
+
+The card (`src/sell/productCard.js`, with `src/sell/stockHolds.js`) asks when it opens on a product that has a stock number,
+keeps the answer for 30 seconds, and reads "2 in stock. 1 more is held for a bank payment on its way." or, when the last one is
+held, "None in stock. 1 is held for a bank payment on its way." in place of "Sold out". The hint under the stock field adds
+"1 held for a bank payment is not counted in this number. It comes back if the payment does not arrive.", because a seller who
+corrects the count upward would have one too many when the order arrives. The sentences are `stockHeldForBankLine` and
+`stockHeldForBankHint` in `shared/payment-copy.js`.
+
 ### `GET /api/shipping-config` (#4603, slice 5)
 
 Public, no session: `{ "costsEnabled": true|false }`, true only when `SHIPPING_COSTS_ENABLED` is the string `true`, the same
