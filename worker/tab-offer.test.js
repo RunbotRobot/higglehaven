@@ -105,7 +105,11 @@ describe('the tab offer in the quote (#5135)', () => {
     const buyer = await buyerWith('to-buyer-null');
     const { user_id: userId } = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(buyer.builderId).first();
     for (const template of [{ price_cents: 0, seller_id: seller.sellerId }, { price_cents: 20, seller_id: null }, { price_cents: 20, seller_id: 'no-such-seller' }]) {
-      expect(await tabOfferFor(env, env.DB, { userId, template: { ...template, metadata_json: '{}' } })).toBeNull();
+      expect(await tabOfferFor(env, env.DB, { userId, template: { ...template, category: 'avatar', metadata_json: '{}' } })).toBeNull();
     }
+    // A digital good that is not an avatar or an animation has nothing to grant at once, so it is not offered; a stocked one is not either.
+    expect(await tabOfferFor(env, env.DB, { userId, template: { price_cents: 20, seller_id: seller.sellerId, category: 'decor', metadata_json: '{"digitalGoodDisclaimer":true}' } })).toBeNull();
+    expect(await tabOfferFor(env, env.DB, { userId, template: { price_cents: 20, seller_id: seller.sellerId, category: 'avatar', stock_quantity: 5, metadata_json: '{}' } })).toBeNull();
+    expect(await tabOfferFor(env, env.DB, { userId, template: { price_cents: 20, seller_id: seller.sellerId, category: 'animation', metadata_json: '{}' } })).toMatchObject({ action: 'add' });
   });
 });

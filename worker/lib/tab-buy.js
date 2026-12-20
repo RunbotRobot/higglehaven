@@ -19,7 +19,7 @@ function grantOwnershipStatement(db, template, buyerBuilderId) {
   return null;
 }
 
-export async function buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet, idempotencyKey }) {
+export async function buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet }) {
   if (!tabPurchasesEnabled(env)) throw new HttpError('Not found', 404);
   const offer = await tabOfferFor(env, db, { userId: user.user_id, template });
   if (!offer) throw new HttpError('This product cannot go on a tab.', 400, { code: ERROR_CODES.TAB_NOT_AVAILABLE });
@@ -29,10 +29,12 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
   const agreed = await db.prepare('SELECT 1 AS ok FROM tab_cards WHERE user_id = ? AND agreed_at IS NOT NULL').bind(user.user_id).first();
   if (!agreed) throw new HttpError('A card has to be saved for your tab first.', 409, { code: ERROR_CODES.TAB_NEEDS_CARD });
 
-  // One key per attempt, so a retry of the same Buy is answered rather than added twice. Without a client key every call is its own attempt.
-  const purchaseId = typeof idempotencyKey === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(idempotencyKey)
-    ? `tabline:${instance.instance_id}:${buyerBuilder.builder_id}:${idempotencyKey}`
-    : `tabline:${crypto.randomUUID()}`;
+  // The line's key is the buyer and the product, not anything the client sends: an avatar or an animation can be owned once, so one line per
+  // buyer and product is the right number, and two Buys at the same moment (with or without a client key) both name the same line, which the
+  // ledger's primary key collapses to one. (The ownership check at the top of the purchase route runs before either has written anything.)
+  // Settlement (a later slice) must delete or re-key the lines it turns into purchases: this key is reused if the shopper ever buys the product
+  // again (after a refund revokes the ownership), and a line left behind would answer that Buy as `already_on_tab` without adding anything.
+  const purchaseId = `tabline:${template.template_id}:${buyerBuilder.builder_id}`;
   const added = await addLineToTab(db, {
     userId: user.user_id,
     purchaseId,
