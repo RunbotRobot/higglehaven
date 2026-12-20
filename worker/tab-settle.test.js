@@ -85,8 +85,9 @@ describe('tab settlement (#5135)', () => {
   it('a retry after a lost answer is handed the same order', async () => {
     const tabId = await tabWith('u-8', [20]);
     const first = await startTabSettlement(env, { userId: 'u-8', tabId, extraLines: [extra(40)] });
-    const again = await startTabSettlement(env, { userId: 'u-8', tabId, extraLines: [extra(40)] });
+    const again = await startTabSettlement(env, { userId: 'u-8', tabId, extraLines: [extra(40)], resume: true });
     expect(again).toEqual(first);
+    expect(await startTabSettlement(env, { userId: 'u-8', tabId, extraLines: [extra(40)] })).toEqual({ refused: 'tab_busy' }); // not resuming: the attempt in hand owns it
     expect(await count('SELECT COUNT(*) n FROM basket_orders WHERE basket_order_id = ?', first.basketOrderId)).toBe(1);
   });
 });

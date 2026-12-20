@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller } from './test-helpers.js';
 import { chargeTab } from './lib/tab-charge.js';
 import { tabLinesAsOrderLines } from './lib/tab-settle.js';
+import { finalizeBasketPaymentIntent } from './lib/basket-checkout.js';
 
 let seller;
 let host;
@@ -50,24 +51,40 @@ async function buyer(label, { tab = null, card = true, agreed = true } = {}) {
 const count = (sql, ...binds) => env.DB.prepare(sql).bind(...binds).first().then((r) => r.n);
 
 
-// Stripe stand-in: counts and records every call; the PaymentIntent answer is whatever `mode` says.
+// Stripe stand-in: counts and records every call; what confirming answers is whatever `mode` says (succeed | decline | action | conflict).
 function stripeStandIn(mode = 'succeed') {
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   const calls = [];
+  const intents = new Map();
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const stand = { calls, intents, mode, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; } };
   globalThis.fetch = async (input, init) => {
     const url = String(typeof input === 'string' ? input : input.url);
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     const form = new URLSearchParams(String(init?.body || ''));
-    calls.push({ path, form });
+    calls.push({ path, form, method: init?.method });
     if (path === 'payment_intents') {
-      if (mode === 'decline') return new Response(JSON.stringify({ error: { message: 'Your card was declined.' } }), { status: 402, headers: { 'content-type': 'application/json' } });
-      return new Response(JSON.stringify({ id: `pi_tc_${crypto.randomUUID()}`, status: mode === 'action' ? 'requires_action' : 'succeeded', amount: Number(form.get('amount')), latest_charge: 'ch_tc', metadata: { basketOrderId: form.get('metadata[basketOrderId]'), tabId: form.get('metadata[tabId]') } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      const intent = { id: `pi_tc_${crypto.randomUUID()}`, status: 'requires_confirmation', amount: Number(form.get('amount')), latest_charge: 'ch_tc', metadata: { basketOrderId: form.get('metadata[basketOrderId]'), tabId: form.get('metadata[tabId]') } };
+      intents.set(intent.id, intent);
+      return reply(intent);
     }
-    return new Response(JSON.stringify({ id: `tr_${calls.length}` }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const m = path.match(/^payment_intents\/([^/]+)(?:\/(confirm|cancel))?$/);
+    if (m) {
+      const intent = intents.get(m[1]);
+      if (!intent) return reply({ error: { message: 'No such payment' } }, 404);
+      if (m[2] === 'cancel') { intent.status = 'canceled'; return reply(intent); }
+      if (m[2] === 'confirm') {
+        if (stand.mode === 'decline') return reply({ error: { message: 'Your card was declined.' } }, 402);
+        if (stand.mode === 'conflict') return reply({ error: { message: 'in use' } }, 409);
+        intent.status = stand.mode === 'action' ? 'requires_action' : 'succeeded';
+      }
+      return reply(intent);
+    }
+    return reply({ id: `tr_${calls.length}` });
   };
-  return { calls, restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; } };
+  return stand;
 }
 
 async function tabbedAndExtra(tag, who, a = 30, b = 25) {
@@ -95,7 +112,7 @@ describe('Collect a tab (#5135)', () => {
       const pi = stripe.calls.find((c) => c.path === 'payment_intents').form;
       expect(pi.get('amount')).toBe('55');
       expect(pi.get('off_session')).toBe('true');
-      expect(pi.get('confirm')).toBe('true');
+      expect(stripe.calls.filter((c) => c.path.endsWith('/confirm'))).toHaveLength(1);
       expect(pi.get('payment_method')).toBe('pm_x');
       expect(await count('SELECT COUNT(*) n FROM purchases WHERE basket_order_id = ?', out.basketOrderId)).toBe(2);
       expect(await count('SELECT COUNT(*) n FROM purchase_tab_lines WHERE tab_id = ?', tabId)).toBe(0);
@@ -118,6 +135,7 @@ describe('Collect a tab (#5135)', () => {
       expect(await count('SELECT COUNT(*) n FROM purchases WHERE template_id = ?', first.templateId)).toBe(0);
       expect(await count("SELECT COUNT(*) n FROM basket_orders WHERE user_id = ? AND status = 'cancelled'", who.userId)).toBe(1);
       expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(0);
+      expect(stripe.calls.filter((c) => c.path.endsWith('/cancel'))).toHaveLength(1); // the unpaid payment is closed at Stripe too
       expect(await count('SELECT COUNT(*) n FROM purchase_tab_lines WHERE tab_id = ?', tabId)).toBe(1); // the debt is still recorded
     } finally { stripe.restore(); }
   });
@@ -141,6 +159,38 @@ describe('Collect a tab (#5135)', () => {
       expect(await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra })).toEqual({ paid: false, reason: 'no_card' });
       expect(stripe.calls).toHaveLength(0);
       expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('open');
+    } finally { stripe.restore(); }
+  });
+
+  it('a 409 from Stripe is not a decline: the tab stays charging with its order, and a second caller is refused as busy', async () => {
+    const who = await buyer('tc-conflict');
+    const { tabId, extra } = await tabbedAndExtra('conflict', who);
+    const stripe = stripeStandIn('conflict');
+    try {
+      await expect(chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra })).rejects.toThrow();
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('charging');
+      expect(await count("SELECT COUNT(*) n FROM basket_orders WHERE user_id = ? AND status = 'pending'", who.userId)).toBe(1);
+      expect(await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra })).toEqual({ paid: false, reason: 'tab_busy' });
+      // the sweep resumes it: the order's own PaymentIntent is read back, not made again, and confirming it now works
+      stripe.mode = 'succeed';
+      const before = stripe.calls.filter((c) => c.path === 'payment_intents' && c.method === 'POST').length;
+      const out = await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra, resume: true });
+      expect(out.paid).toBe(true);
+      expect(stripe.calls.filter((c) => c.path === 'payment_intents' && c.method === 'POST').length).toBe(before);
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('settled');
+    } finally { stripe.restore(); }
+  });
+
+  it('a late success on a payment that was given up is refused, and pays nobody', async () => {
+    const who = await buyer('tc-late');
+    const { tabId, first, extra } = await tabbedAndExtra('late', who);
+    const stripe = stripeStandIn('action');
+    try {
+      expect(await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra })).toEqual({ paid: false, reason: 'needs_action' });
+      const [intent] = [...stripe.intents.values()];
+      await expect(finalizeBasketPaymentIntent(env, { ...intent, status: 'succeeded' }, {})).rejects.toThrow(/cancelled/);
+      expect(await count('SELECT COUNT(*) n FROM purchases WHERE template_id = ?', first.templateId)).toBe(0);
+      expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(0);
     } finally { stripe.restore(); }
   });
 });
