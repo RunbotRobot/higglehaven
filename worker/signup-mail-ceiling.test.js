@@ -32,17 +32,20 @@ describe('sign-up mail ceiling (#5401)', () => {
       const over = await signup(1);
       expect(over.response.status).toBe(201);
       expect(over.body.verificationEmailSent).toBe(false);
+      expect(over.body.verificationMailHeldBack).toBe(true); // the ceiling, not a failed send, so the page can say so
       expect(sent).toBe(0);
       const cookie = over.response.headers.get('set-cookie').split(';')[0];
       const resend = await api('/auth/resend-verification', { method: 'POST', headers: { cookie } });
       // The ceiling counts every route that mails a typed address, so resend cannot walk round it.
       expect(resend.response.status).toBe(200);
       expect(resend.body.verificationEmailSent).toBe(false);
+      expect(resend.body.verificationMailHeldBack).toBe(true);
       expect(sent).toBe(0);
       // A day later the ceiling has lifted.
       await env.DB.prepare('UPDATE signup_mail_sends SET sent_at = ?').bind(Date.now() - 25 * 60 * 60 * 1000).run();
       const later = await signup(2);
       expect(later.body.verificationEmailSent).toBe(true);
+      expect(later.body.verificationMailHeldBack).toBeUndefined();
     } finally {
       globalThis.fetch = originalFetch;
       env.RESEND_API_KEY = undefined;
