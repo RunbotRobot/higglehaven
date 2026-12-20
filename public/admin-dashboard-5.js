@@ -436,6 +436,27 @@
         ncmecCheckBtn.disabled = false;
       }
     });
+    // #5427 slice 3: the whole submission against NCMEC's TEST service with a harmless picture of our own, retracted at the end and never
+    // finished. One line per step: ok or not ok, NCMEC's code and the Request-ID; no credential, body or report id.
+    const ncmecTestRunBtn = document.getElementById('ncmecTestRunBtn');
+    const STEP_WORDS = { open: 'open a report', upload: 'upload the test picture', fileinfo: 'send its details', retract: 'retract the report' };
+    ncmecTestRunBtn.addEventListener('click', async () => {
+      ncmecTestRunBtn.disabled = true;
+      ncmecCheckResult.hidden = false;
+      ncmecCheckResult.textContent = 'Running the test submission against the NCMEC test service…';
+      try {
+        const { run } = await fetchJson('/api/ncmec-reports/test-run', { method: 'POST', body: JSON.stringify({}) });
+        const lines = run.steps.map((s) => (s.ok ? 'ok' : 'NOT ok') + ': ' + (STEP_WORDS[s.step] || s.step)
+          + (s.code != null ? ' (code ' + s.code + ')' : '') + (s.requestId ? ' Request-ID ' + s.requestId : '')
+          + (!s.ok && s.message ? ' ' + s.message : ''));
+        ncmecCheckResult.textContent = run.service + ': ' + (run.ok ? 'every step was accepted, and the test report was retracted. ' : 'it did not go through. ')
+          + lines.join('; ') + '.';
+      } catch (error) {
+        ncmecCheckResult.textContent = 'Not run: ' + error.message;
+      } finally {
+        ncmecTestRunBtn.disabled = false;
+      }
+    });
     ncmecForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       clearMsg(ncmecErr, ncmecOk);

@@ -154,6 +154,13 @@ const checkText = await page.textContent('#ncmecCheckResult');
 const checkBtnEnabled = await page.locator('#ncmecCheckBtn').isEnabled();
 console.log('connection check answer with no details set up:', checkText, '| button enabled again:', checkBtnEnabled);
 
+// #5427 slice 3: the test-submission button answers in words too, and with no details set up says nothing was sent.
+await page.click('#ncmecTestRunBtn');
+await page.waitForFunction(() => /not run/i.test(document.getElementById('ncmecCheckResult')?.textContent || ''), null, { timeout: 10000 });
+const runText = await page.textContent('#ncmecCheckResult');
+const runBtnEnabled = await page.locator('#ncmecTestRunBtn').isEnabled();
+console.log('test run answer with no details set up:', runText, '| button enabled again:', runBtnEnabled);
+
 // The deliberate 409 makes Chromium log a "Failed to load resource" console
 // error independent of this page's own handling -- the same expected side
 // effect the sibling admin-dashboard tests already filter.
@@ -171,6 +178,7 @@ const pass =
   /already been reported/i.test(dupErrText) &&
   afterDup.body?.reports?.length === 1 &&
   /not set up yet.*nothing was sent/i.test(checkText) && checkBtnEnabled &&
+  /not set up yet.*nothing was sent/i.test(runText) && runBtnEnabled &&
   errors.length === 0;
 await finish(browser, {
   pass,
