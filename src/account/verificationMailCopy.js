@@ -8,8 +8,9 @@ export function verificationMailNotice(result, context = 'signup') {
     const lead = context === 'email-change' ? 'Email changed.' : context === 'resend' ? 'The verification email could not be sent today.' : 'Account created.';
     const body = context === 'resend'
       ? ' Today\'s verification emails have all been sent. Try again tomorrow; you can carry on using higglehaven meanwhile.'
-      : ' Today\'s verification emails have all been sent, so yours will wait: use "Resend verification email" in Settings tomorrow. You can carry on using higglehaven meanwhile.';
-    return { text: lead + body, kind: 'success' };
+      : ' Today\'s verification emails have all been sent, so yours has not gone out: use "Resend verification email" in Settings tomorrow. You can carry on using higglehaven meanwhile.';
+    // Neutral for a refusal on resend (nothing was sent, nothing is wrong); the account was made on sign-up and the email changed on a change.
+    return { text: lead + body, kind: context === 'resend' ? 'neutral' : 'success' };
   }
   if (context === 'resend') return { text: 'Couldn\'t send the verification email. Try again in a moment.', kind: 'error' };
   if (context === 'email-change') return { text: 'Email changed, but the verification email failed to send — use "Resend verification email" from Settings.', kind: 'error' };
