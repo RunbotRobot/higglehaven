@@ -3,6 +3,7 @@
 // owner's tap"). Everyone else gets the same plain 404 any unknown path gets, so nothing hints the draft exists.
 import { json, HttpError } from './http.js';
 import { requireAdmin } from './auth.js';
+import { followsPaymentChoice, pageForPaymentChoice } from './payment-choice-pages.js';
 
 export function legalPagesPublic(env) {
   return env?.LEGAL_PAGES_PUBLIC === 'true';
@@ -45,5 +46,6 @@ export async function handleLegalPage(request, env, url) {
       return json({ error: 'Not found' }, 404);
     }
   }
-  return env.ASSETS.fetch(request);
+  // #5143: the Terms say what a refund returns, which changes with the payment switch; the Privacy page says nothing that does.
+  return followsPaymentChoice(url.pathname) ? pageForPaymentChoice(request, env) : env.ASSETS.fetch(request);
 }
