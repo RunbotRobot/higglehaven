@@ -1,0 +1,59 @@
+// #5135: Buy on a tab. A small digital product goes on the shopper's tab and is theirs at once; nothing is charged and nobody is paid yet,
+// because the tab is settled by one card charge later (a later slice). Behind TAB_PURCHASES_ENABLED (off): the route answers 404 while it is.
+//
+// Per the design addendum on the issue, this writes NO `purchases` row (about 98 queries read that table, and each would have to skip an
+// uncollected sale): only a tab line (worker/lib/tab-ledger.js) plus the ownership an avatar or animation grants, with a NULL purchase id
+// (owned_avatars / owned_animations allow it). Seller Orders, payouts, tax figures and the builder's earnings therefore see nothing until the
+// tab settles. The quote's `tabOffer` is advisory: the plan is recomputed here, at the moment of buying, from the live tab and card.
+import { json, HttpError, ERROR_CODES } from './http.js';
+import { tabPurchasesEnabled } from './tab-state.js';
+import { tabOfferFor } from './tab-offer.js';
+import { addLineToTab } from './tab-ledger.js';
+
+// The ownership an avatar or an animation grants, written after the line is on the tab (never before) and idempotent, so a retry that finds the
+// line already there grants again harmlessly if the first attempt stopped between the two. The per-purchase side tables
+// (owned_*_purchases) need a real purchase row and are written at settlement.
+function grantOwnershipStatement(db, template, buyerBuilderId) {
+  if (template.category === 'avatar') return db.prepare('INSERT OR IGNORE INTO owned_avatars (builder_id, template_id, purchase_id) VALUES (?, ?, NULL)').bind(buyerBuilderId, template.template_id);
+  if (template.category === 'animation') return db.prepare('INSERT OR IGNORE INTO owned_animations (builder_id, template_id, purchase_id) VALUES (?, ?, NULL)').bind(buyerBuilderId, template.template_id);
+  return null;
+}
+
+export async function buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet, idempotencyKey }) {
+  if (!tabPurchasesEnabled(env)) throw new HttpError('Not found', 404);
+  const offer = await tabOfferFor(env, db, { userId: user.user_id, template });
+  if (!offer) throw new HttpError('This product cannot go on a tab.', 400, { code: ERROR_CODES.TAB_NOT_AVAILABLE });
+  // The offer says what would happen; anything but a plain "add" is not done here (a charge that carries the tab is a later slice).
+  if (offer.action !== 'add') throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: offer.action === 'refuse' ? offer.reason : 'would_reach_minimum' });
+  if (!offer.hasCard) throw new HttpError('A card has to be saved for your tab first.', 409, { code: ERROR_CODES.TAB_NEEDS_CARD });
+  const agreed = await db.prepare('SELECT 1 AS ok FROM tab_cards WHERE user_id = ? AND agreed_at IS NOT NULL').bind(user.user_id).first();
+  if (!agreed) throw new HttpError('A card has to be saved for your tab first.', 409, { code: ERROR_CODES.TAB_NEEDS_CARD });
+
+  // One key per attempt, so a retry of the same Buy is answered rather than added twice. Without a client key every call is its own attempt.
+  const purchaseId = typeof idempotencyKey === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(idempotencyKey)
+    ? `tabline:${instance.instance_id}:${buyerBuilder.builder_id}:${idempotencyKey}`
+    : `tabline:${crypto.randomUUID()}`;
+  const added = await addLineToTab(db, {
+    userId: user.user_id,
+    purchaseId,
+    sellerId: template.seller_id,
+    priceCents: template.price_cents,
+    line: {
+      instanceId: instance.instance_id,
+      templateId: template.template_id,
+      buyerBuilderId: buyerBuilder.builder_id,
+      landletOwnerBuilderId: landlet.owner_builder_id,
+      productName: template.name,
+      buyerLabel: buyerBuilder.label,
+      isAvatarCategory: template.category === 'avatar',
+      isAnimationCategory: template.category === 'animation',
+    },
+  });
+  if (!added.added && added.reason !== 'already_on_tab') {
+    throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: added.reason });
+  }
+  const grant = grantOwnershipStatement(db, template, buyerBuilder.builder_id);
+  if (grant) await grant.run();
+  const tab = await db.prepare('SELECT amount_cents FROM purchase_tabs WHERE tab_id = ?').bind(added.tabId).first();
+  return json({ tab: { onTab: true, tabId: added.tabId, tabCents: tab?.amount_cents ?? null, productName: template.name } }, added.added ? 201 : 200);
+}

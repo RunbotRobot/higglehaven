@@ -59,6 +59,7 @@ import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, r
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import { refundBankOrderIfSellerStopped } from './bank-seller-stopped.js'; // #5141
 import { tabOfferFor } from './tab-offer.js'; // #5135
+import { buyOnTab } from './tab-buy.js'; // #5135
 import { hasOpenEarlyUse } from './bank-early-use.js'; // #5141
 
 // #1978: workerd requires every named export of the main Worker entry
@@ -392,6 +393,10 @@ export async function handleInstancePurchase(request, env, instanceId) {
   // #4599: a shipped product is bought with an address, checked here before any card is touched, and the order keeps
   // its own copy. Covers the card path, the higgles path and the no-card path alike.
   const shippingAddress = shippingAddressForPurchase(template, input);
+  // #5135: a small digital product bought on a tab (nothing is charged now; see worker/lib/tab-buy.js). Off, this is a 404.
+  if (paysWithCard && input.payOnTab === true) {
+    return buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet, idempotencyKey: input.idempotencyKey });
+  }
   if (paysWithCard) {
     return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id);
   }

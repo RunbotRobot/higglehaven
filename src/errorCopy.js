@@ -46,6 +46,10 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   // #4456: refused before any card is touched: the price moved between the one the shopper saw and now.
   // #5135: refused before any card is touched; the figure is the one shared constant, never a second copy.
   below_card_minimum: `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. You were not charged.`,
+  // #5135: Buy on a tab refused; nothing was added to the tab and nothing was charged.
+  tab_not_available: "This product can't go on a tab. You were not charged.",
+  tab_needs_card: 'Save a card for your tab first. You were not charged.',
+  tab_busy: "This can't go on your tab right now. You were not charged.",
   // #5140: asked to pay by bank where that is not offered (the seller cannot take it yet, or the amount is under a bank payment's minimum).
   bank_not_offered: 'Paying by bank is not offered for this purchase. You were not charged. You can pay by card.',
   // #5141: asked to pay by bank on an account whose bank returned an earlier payment that is not settled yet.
