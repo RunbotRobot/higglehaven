@@ -35,6 +35,7 @@ function setStatus(text, isError = false) {
 }
 
 function refreshSave() {
+  closeBtn.disabled = busy; // held while a call is in flight, setup or save alike
   saveBtn.disabled = busy || !agreeEl.checked || !begun || (begun.outcome === 'ready' && !cardElement);
 }
 

@@ -2317,7 +2317,7 @@ export async function getPurchasePayWays(instanceId, { quantity, shippingAddress
   });
 }
 
-export async function purchaseInstance(instanceId, { quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, taxZip, paymentMethod } = {}) {
+export async function purchaseInstance(instanceId, { quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, taxZip, paymentMethod, payOnTab } = {}) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -2325,7 +2325,7 @@ export async function purchaseInstance(instanceId, { quantity, buyerLabel, expec
     // #4599: where a shipped product goes (left out for a digital good); the server checks it and keeps a copy on the order.
     // #5116: the one ZIP a sale with no address on file is taxed at (only sent after the server asked for it; left out otherwise).
     // #5140: how the shopper chose to pay, sent only when the sheet offered the choice (nothing is sent while the switch is off).
-    body: JSON.stringify({ quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, ...(taxZip ? { taxZip } : {}), ...(paymentMethod ? { paymentMethod } : {}), idempotencyKey: purchaseIdempotencyKey(instanceId) }),
+    body: JSON.stringify({ quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, ...(taxZip ? { taxZip } : {}), ...(paymentMethod ? { paymentMethod } : {}), ...(payOnTab ? { payOnTab: true } : {}), idempotencyKey: purchaseIdempotencyKey(instanceId) }),
   });
 }
 
