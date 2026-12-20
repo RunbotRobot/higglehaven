@@ -3106,7 +3106,15 @@ card-paid, no-shipping product priced 1 to 49 cents from a seller who has not tu
 `"tabOffer"`, read-only: `{ "action": "add", "hasCard": false, "tabCents": 0, "newTabCents": 30 }` (it would go on the tab, which would then owe
 `newTabCents`), `{ "action": "charge", "hasCard": true, "tabCents": 40, "chargeCents": 50 }` (the tab plus this product reaches the minimum, so
 it is one card payment of `chargeCents`) or `{ "action": "refuse", "hasCard": true, "reason": "tab_failed" | "tab_charging" | "invalid_tab" }`.
-`hasCard` is whether a card the shopper agreed to is saved. Nothing is written or charged by the quote; the buy route that acts on it is a later slice.
+`hasCard` is whether a card the shopper agreed to is saved. Nothing is written or charged by the quote.
+
+**Buy on a tab (#5135): `POST /api/instances/:id/purchase` with `"payOnTab": true`.** `404` while `TAB_PURCHASES_ENABLED` is off. The offer above is advisory: the route
+recomputes it. For a plain `add` with a saved, agreed card it answers `201 { "tab": { "onTab": true, "tabId", "tabCents", "productName" } }` (`200` with the same body for a
+retry of the same line) and has written exactly two things: a `purchase_tab_lines` row (with the snapshot a real purchase will need) and, for an avatar or animation, the ownership
+row with a NULL `purchase_id`. It writes no `purchases` row, makes no Stripe call, credits no one and pays no one: the sale does not exist until the tab settles (a later slice).
+Refusals, each with nothing written and the player copy in `src/errorCopy.js`: `400 tab_not_available` (not a small digital product, a stocked one, or a seller who turned tabs off),
+`409 tab_needs_card` (no saved card, or none agreed to), `409 tab_busy` with `reason` (`tab_failed`, `tab_charging`, `would_reach_minimum`, `invalid_tab`, `tab_full_or_busy`),
+and the usual `409 already_owned`. A tab that the product would take to the card minimum is `would_reach_minimum`: one card payment carrying the tab is not built yet.
 
 **`?priceForMe=1` (#4958, the product card's price).** Asked this way the answer also carries `"shippingIncluded": { "totalCents": 2500 }`
 when, and only when, the buy would be a card payment (`paysWithCard`; the no-card purchase records the goods price alone), `SHIPPING_COSTS_ENABLED`

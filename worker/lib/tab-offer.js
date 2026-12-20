@@ -17,6 +17,7 @@ export async function tabOfferFor(env, db, { userId, template }) {
   const price = template.price_cents;
   if (!Number.isInteger(price) || price <= 0 || price >= CARD_MINIMUM_CENTS) return null;
   if (!isDigitalGoodTemplate(template) || !template.seller_id) return null;
+  if (template.stock_quantity != null) return null; // a stocked product is bought through the stock-checked path, not on a tab (yet)
   const seller = await db.prepare('SELECT accepts_tab FROM sellers WHERE seller_id = ?').bind(template.seller_id).first();
   if (!seller || seller.accepts_tab !== 1) return null;
   const [tab, card] = await Promise.all([
