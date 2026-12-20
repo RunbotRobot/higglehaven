@@ -28,11 +28,12 @@ export function tabLinesAsOrderLines(env, tabLines) {
 // The state change comes FIRST and is the guard: once the tab is `charging` no line can be added to it (the ledger's add requires `open`), so the
 // lines read next are the lines the order holds. Anything that stops the order puts the tab back in the state it had (a `failed` tab keeps
 // blocking new lines). The order id is kept on the tab, so a retry after a lost answer is handed the same order.
-export async function startTabSettlement(env, { userId, buyerBuilderId = null, tabId, extraLines = [] }) {
+export async function startTabSettlement(env, { userId, buyerBuilderId = null, tabId, extraLines = [], resume = false }) {
   const db = env.DB;
   const tab = await db.prepare('SELECT * FROM purchase_tabs WHERE tab_id = ? AND user_id = ?').bind(tabId, userId).first();
   if (!tab) return { refused: 'no_tab' };
-  if (tab.state === 'charging' && tab.basket_order_id) {
+  // A tab already charging belongs to the attempt that is making its payment: only a caller that is resuming it (the sweep) is handed its order.
+  if (tab.state === 'charging' && tab.basket_order_id && resume) {
     const order = await db.prepare('SELECT basket_order_id, total_cents FROM basket_orders WHERE basket_order_id = ?').bind(tab.basket_order_id).first();
     if (order) return { basketOrderId: order.basket_order_id, totalCents: order.total_cents };
   }
