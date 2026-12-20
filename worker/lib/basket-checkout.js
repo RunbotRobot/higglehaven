@@ -25,6 +25,7 @@ import {
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
 } from './purchase-creation.js';
 import { splitCardCharge, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
+import { completeTabSettlement } from './tab-settle.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
 import { isUserSuspended } from './account-moderation.js';
@@ -452,6 +453,9 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent, { answerin
   await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntent.id, e)); // #5187
   const transferError = await transferSellerShares(env, order, paymentIntent);
   const firstFinalize = await markBasketOrderPaid(env, order.basket_order_id);
+  // #5135: an order made for a tab settles the tab once its purchases exist (it checks that itself; a no-op for every other order).
+  const tabOfOrder = await db.prepare('SELECT tab_id FROM purchase_tabs WHERE basket_order_id = ?').bind(order.basket_order_id).first();
+  if (tabOfOrder) await completeTabSettlement(env, { tabId: tabOfOrder.tab_id, paymentIntentId: paymentIntent.id });
   // What was bought leaves the basket; anything added since stays.
   // #5140: a bank payment's products left the cart when it was recorded as on its way, days ago for all we know, so one of
   // them that is in the cart now was put there again by the shopper and is theirs to keep. Only a payment never recorded
