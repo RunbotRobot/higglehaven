@@ -53,6 +53,7 @@ import {
   BANK_ON_ITS_WAY_TITLE, BANK_NEEDS_DEPOSITS_TITLE, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENTS_CANT_LOAD,
 } from '../../shared/payment-copy.js';
 import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
+import { askForTabCard } from './tabCardModal.js'; // #5135
 import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
 // #3651: the card's own buttons (Buy, Rate this product), for focus return after a notice.
@@ -649,6 +650,21 @@ export async function handleShopProductBuyClick() {
     // the seller changed it since this card was loaded, say so before anything is shown to pay.
     if (Number.isInteger(quote.unitPriceCents) && quote.unitPriceCents !== priceCents) {
       await showPriceChanged(review, quote.unitPriceCents);
+      return;
+    }
+    // #5135: a purchase under the card minimum that the seller takes on a tab. The shopper has agreed to the tab and saved a card
+    // (the modal asks once); the product is theirs at once and nothing is charged now. Any other case keeps the notice below.
+    if (quote.tabOffer?.action === 'add') {
+      if (!quote.tabOffer.hasCard) {
+        productCardBuyButton().disabled = false;
+        const card = await askForTabCard();
+        if (card.outcome === 'cancelled') return;
+        productCardBuyButton().disabled = true;
+      }
+      await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, payOnTab: true });
+      clearPurchaseIdempotencyKey(instanceId);
+      showPurchaseCelebration(review);
+      refreshOwnedAfterPurchase();
       return;
     }
     // #5135: too small for a card, said here, before any sheet or confirm, with the sentence the server's own refusal would give.
