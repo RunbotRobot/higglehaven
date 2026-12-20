@@ -24,7 +24,7 @@
       '#landletGreenbeltConfirmBtn', '#landletReassignBtn', '#landletCancelAuctionReassignBtn', '#landletAuctionAbortBtn',
       '#taxEducationNewBtn', '#taxEducationSaveBtn', '.revoke-btn', '.ring-complete-btn', '.candidate-edit-btn',
       '.candidate-delete-btn', '.edit-btn', '.review-btn', '.delete-btn', '.model-delete-btn', '[data-check]',
-      '#ncmecCheckBtn', '.send-ncmec-btn', // #5427, #5425: a call out to NCMEC and the send; a look-only account is refused both
+      '#ncmecCheckBtn', '#ncmecTestRunBtn', '.send-ncmec-btn', // #5427, #5425: a call out to NCMEC and the send; a look-only account is refused both
     ].join(', ');
     const lock = () => document.querySelectorAll(WRITE).forEach((button) => {
       if (button.disabled && button.title === REASON) return;
