@@ -11,6 +11,11 @@
 // Prints one JSON line: { email, password, username, landletId, templateId, bricks }. Sign in with
 // that account (scripts/live-frame-cost.mjs --login local does it for you). Local only: it creates
 // accounts and uses the dev admin bootstrap secret, and refuses any URL that is not localhost.
+//
+// The seeded products are priced and their seller has no payout account, which makes them "not on sale yet" (#5160): hidden from
+// Shop and from what a shopper's view of the lándlet draws, so the wall is in Build and nowhere in Shop. Start the local server with
+// PAYOUTS_REQUIRED_TO_CHARGE=false in .dev.vars (the e2e runner pins the same) to see the wall in Shop (#5251: this was why every
+// seeded look ended on grass and sky). The seed warns when it sees the products hidden.
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -173,5 +178,11 @@ for (let i = 0; i < items.length; i += 100) {
 // and nowhere in Shop (three sessions walked a seeded lándlet and saw only grass and sky, #5251). One version, made active.
 const { version } = (await api(`/landlets/${landletId}/versions`, builder.cookie, { method: 'POST', body: JSON.stringify({}) }));
 await api(`/landlets/${landletId}/versions/${version.versionId}/activate`, builder.cookie, { method: 'POST' });
+
+const seeded = (await api('/catalog', builder.cookie)).templates?.find((t) => t.templateId === brick.templateId);
+if (seeded?.notOnSale) {
+  console.error('seed-heavy-landlet: the products are "not on sale yet" (the seller has no payout account), so Shop will not draw the wall. '
+    + 'Add PAYOUTS_REQUIRED_TO_CHARGE=false to .dev.vars and restart wrangler dev to see it (#5251).');
+}
 
 console.log(JSON.stringify({ email: builder.email, password: PASSWORD, username: builder.username, landletId, templateId: brick.templateId, brickTriangles: triangles, tiers: withTiers, bricks: BRICKS, placed, extraProducts: EXTRA_PRODUCTS }));
