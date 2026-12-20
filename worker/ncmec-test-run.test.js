@@ -99,4 +99,25 @@ describe('NCMEC test run (#5427)', () => {
       expect((await run(admin)).response.status).toBe(429);
     } finally { net.restore(); }
   });
+  it('retracts even when a middle step fails in some way that is not a refusal', async () => {
+    const admin = await signupAdmin('tr-throws');
+    setUp();
+    await env.DB.prepare("DELETE FROM rate_limit_events WHERE bucket_key = 'ncmec-test-run'").run(); // earlier tests used the window
+    const calls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!NCMEC.test(url)) return originalFetch(input, init);
+      const path = new URL(url).pathname.replace('/ispws', '');
+      calls.push(path);
+      // A response whose headers cannot be read: it fails inside the client in a way that is not a refusal, so it is not turned into one.
+      if (path === '/upload') return { ok: true, status: 200, get headers() { throw new TypeError('not a refusal'); }, text: async () => '' };
+      return new Response(path === '/submit' ? ok('<reportId>77</reportId>') : ok(), { status: 200, headers: { 'Request-ID': 'r' } });
+    };
+    try {
+      const out = await run(admin);
+      expect(out.response.status).toBe(500); // the run itself fails, but nothing is left open
+      expect(calls).toEqual(['/submit', '/upload', '/retract']);
+    } finally { globalThis.fetch = originalFetch; }
+  });
 });

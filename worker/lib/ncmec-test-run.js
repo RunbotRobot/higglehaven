@@ -51,10 +51,14 @@ export async function handleNcmecTestRun(request, env) {
   const opened = await attempt('open', () => ncmecSubmit(env, reportXml({ reporterEmail: env.NCMEC_REPORTER_EMAIL, incidentDateTime: new Date().toISOString() })));
   if (opened) {
     reportId = opened.reportId;
-    const uploaded = await attempt('upload', () => ncmecUpload(env, reportId, harmlessFile(), HARMLESS_FILE_NAME));
-    if (uploaded) await attempt('fileinfo', () => ncmecFileInfo(env, { reportId, fileId: uploaded.fileId, originalFileName: HARMLESS_FILE_NAME }));
-    // Always taken down again, whatever the middle steps did: a test report is never left open, and never finished.
-    await attempt('retract', () => ncmecRetract(env, reportId));
+    // Always taken down again, whatever the middle steps did, even one that throws something other than a refusal: a test report is
+    // never left open, and never finished.
+    try {
+      const uploaded = await attempt('upload', () => ncmecUpload(env, reportId, harmlessFile(), HARMLESS_FILE_NAME));
+      if (uploaded) await attempt('fileinfo', () => ncmecFileInfo(env, { reportId, fileId: uploaded.fileId, originalFileName: HARMLESS_FILE_NAME }));
+    } finally {
+      await attempt('retract', () => ncmecRetract(env, reportId)).catch(() => {});
+    }
   }
   const ok = steps.length === 4 && steps.every((s) => s.ok);
   await adminActionLogStatement(db, admin.user_id, 'ncmec_test_run', 'ncmec_service', 'test', {
