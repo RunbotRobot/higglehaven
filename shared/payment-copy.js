@@ -153,3 +153,18 @@ export function bankReturnSellerNotice(productName, recoveredCents) {
 export const BANK_RETURNED_SALE_SENTENCE = "The buyer's bank returned this payment, so the sale is cancelled. A returned bank payment is final, so there is no evidence to send.";
 export const BANK_RETURNED_SALE_STATUS = "Cancelled: the buyer's bank returned the payment";
 export const SALE_PAID_BY_BANK_NOTE = 'paid by bank';
+
+// #5142: the seller's stock line while a bank payment for the product is on its way. The held units are out of the count
+// (they cannot be sold to anyone else) but not sold yet, so "Sold out" alone would be untrue and a lower number unexplained.
+// `stockQuantity` is what can still be sold (never null here: a product with no limit holds nothing).
+export function stockHeldForBankLine(stockQuantity, heldQuantity) {
+  const held = heldQuantity === 1 ? '1 is held' : `${heldQuantity} are held`;
+  const more = heldQuantity === 1 ? '1 more is held' : `${heldQuantity} more are held`;
+  return stockQuantity > 0
+    ? `${stockQuantity} in stock. ${more} for a bank payment on its way.`
+    : `None in stock. ${held} for a bank payment on its way.`;
+}
+// Under the stock field while it is being edited: what the number does not include, and what happens to it.
+export function stockHeldForBankHint(heldQuantity) {
+  return `${heldQuantity === 1 ? '1 held for a bank payment is' : `${heldQuantity} held for bank payments are`} not counted in this number. ${heldQuantity === 1 ? 'It comes' : 'They come'} back if the payment does not arrive.`;
+}

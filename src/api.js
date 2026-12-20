@@ -520,6 +520,12 @@ export async function fetchSellerReceives(priceCents) {
   return requestJson(`/seller-receives?priceCents=${encodeURIComponent(priceCents)}`);
 }
 
+// #5142: how much of the signed-in seller's stock is held for bank payments on their way: `{ shown, holds: [{ templateId,
+// quantity }] }`. `shown` is false while the payment switch is off and nothing is held.
+export async function fetchSellerStockHolds() {
+  return requestJson('/seller-stock-holds');
+}
+
 // #4612 (Basket 2/7, part of #4604): the lines of a person's own basket. The server holds the caps and says which one was hit.
 export async function fetchBasket() {
   return requestJson('/basket');

@@ -996,7 +996,11 @@ async function finalizeOneProductPaymentIntent(env, paymentIntent) {
     // #5141: a bank payment was on its way for days; if its seller was stopped in that time the sale is not completed and the
     // buyer is refunded whole (worker/lib/bank-seller-stopped.js). Only here, right after the order is first written, never
     // on a later delivery. A refund Stripe will not make leaves the order standing, as it stood before this existed.
-    if (isBankPaymentIntent(paymentIntent)) {
+    // (Second read of #5466: the order writers leave a bank order's receipt to this block by the order's own
+    // `payment_method`, so the order as written decides here too, beside what the payment says of itself; the two can then
+    // never disagree in a way that sends no receipt.)
+    const writtenAsBank = (await written.clone().json().catch(() => null))?.purchase?.paymentMethod === 'bank';
+    if (writtenAsBank || isBankPaymentIntent(paymentIntent)) {
       const refunded = await refundBankOrderIfSellerStopped(env, paymentIntentId)
         .catch((e) => { console.error('bank payment arrived for a stopped seller and could not be refunded; a person must look', paymentIntentId, e); return false; });
       // #5142: a bank order's receipt waits for that check (the order writers do not send it), so a buyer refunded the moment
@@ -1004,7 +1008,8 @@ async function finalizeOneProductPaymentIntent(env, paymentIntent) {
       // refund Stripe would not make, gets its receipt here: once, since only the call that wrote the order reaches this.
       if (!refunded) {
         const row = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id IS NULL').bind(paymentIntentId).first();
-        if (row) await sendSingleReceipt(env, row).catch((error) => console.error('purchase: receipt email failed', row.purchase_id, error));
+        // Only an order the writers left to this block: a card order's receipt has already gone.
+        if (row?.payment_method === 'bank') await sendSingleReceipt(env, row).catch((error) => console.error('purchase: receipt email failed', row.purchase_id, error));
       }
     }
     return written;
