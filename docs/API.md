@@ -15723,6 +15723,26 @@ constants in the code.
 drawn only while the pages may be shown.
 
 `GET /about` (and `/about.html`) is the public About page, one static file (`public/about.html`) served to anyone with no session and no gate: it says what
-higglehaven is, the 2% fee, that it is for adults, and that Runbot LLC runs it (a trade name of the company), and it prints no address and no person.
+higglehaven is, what is kept from a sale (the 2% fee while the payment switch is off, see below), that it is for adults, and that Runbot LLC runs it (a trade name of the company), and it prints no address and no person.
 It is linked from the sign-in window and from Help; it is not one of the legal pages and does not read `LEGAL_PAGES_PUBLIC`. `worker/about-page.test.js`
 pins that it is served signed out, keeps to the wording rules, and states the fee as `PURCHASE_COMMISSION_RATE` has it.
+
+**The About page and the Terms follow the payment switch (#5143).** Two sentences on these pages change the moment
+`PAYMENT_CHOICE_ENABLED` does: what is kept from a sale (About) and what a refund returns (Terms). So each page carries both
+wordings, and `pageForPaymentChoice` (`worker/lib/payment-choice-pages.js`) sends the one in force: in the file, a paragraph
+marked `data-payment-choice="off"` is the wording while the switch is off and one marked `data-payment-choice="on" hidden` is
+the wording once it is on; the one not in force is removed and the other is sent without the marker. The switch therefore stays
+one variable, and no pull request that edits the pages has to be kept ready for the day it is turned on.
+
+| | Switch off (what is live) | Switch on |
+| --- | --- | --- |
+| About | "higglehaven's fee is 2% of a sale, and half of it goes to the builder whose lándlet the sale came from." | "Out of each sale, 3% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money." (`commissionShareLine`) and "Every product has one price. Paying by bank costs less than paying by card, by what the card companies charge on the payment." |
+| Terms, Buying | "The price you see is the price you pay. Shipping, when a product ships, is already inside it. A refund returns 99% of what you were charged." | "Every product has one price, and shipping, when a product ships, is already inside it. That price is what you pay by card. Paying by bank costs less, by what the card companies charge on the payment. A refund returns 99% of what the same purchase costs by bank. If you paid by card, what the card companies charged on the payment is not returned." |
+
+The Terms are a legal text and the owner's to approve: the "on" wording there is a proposal that goes to the owner with the
+switch, and it is sent to nobody while the switch is off. These two pages are asked for from the assets binding without the
+browser's `If-None-Match` / `If-Modified-Since` and are sent with `Cache-Control: no-cache` and no `ETag`: the file does not
+change when the switch does, so a copy a browser kept would otherwise be confirmed as current. The Privacy page says nothing
+the switch changes and is served as the file it is. `worker/payment-choice-pages.test.js` reads both pages in both states, and
+fails if a figure the switch changes (a share of a sale, what a refund returns, the card companies, paying by bank) is written
+on either page outside a marked paragraph.

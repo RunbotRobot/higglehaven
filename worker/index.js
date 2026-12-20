@@ -105,6 +105,7 @@ import { handleVideoAttemptEvent } from './lib/video-attempt-events.js'; // #539
 import { handleAdminVoiceRelay, runVoiceRelayCheck } from './lib/voice-relay-health.js'; // #4955
 import { handleAdminItemsOutsideLandlets } from './lib/admin-outside-items.js';
 import { handleLegalPage, handleLegalConfig, withLegalFooter } from './lib/legal-pages.js';
+import { followsPaymentChoice, pageForPaymentChoice } from './lib/payment-choice-pages.js'; // #5143
 import { handleSellerReceives } from './lib/seller-receives.js'; // #5142
 import { handleSellerStockHolds } from './lib/seller-stock-holds.js'; // #5142
 import { adultGate } from './lib/adult-gate.js';
@@ -500,6 +501,9 @@ async function routeRequest(request, env, ctx) {
       return json({ error: 'Internal server error', code: ERROR_CODES.INTERNAL_ERROR }, 500);
     });
   }
+
+  // #5143: the About page says what higglehaven keeps from a sale, in the wording the payment switch has in force.
+  if (followsPaymentChoice(url.pathname)) return withNotFoundPage(request, env, await pageForPaymentChoice(request, env));
 
   return withNotFoundPage(request, env, await env.ASSETS.fetch(request));
 }
