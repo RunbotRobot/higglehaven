@@ -25,6 +25,7 @@ import {
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
 } from './purchase-creation.js';
 import { splitCardCharge, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
+import { adminActionLogStatement } from './admin-log.js';
 import { completeTabSettlement } from './tab-settle.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
@@ -442,7 +443,11 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent, { answerin
   const { order, lines } = found;
   // #5135: a tab's payment that was given up (the card refused, or it needed the shopper) is cancelled at Stripe and its order with it; a late success on it is
   // refused here, because its tab is owed again and the same lines would otherwise be paid for twice.
-  if (order.status === 'cancelled' && paymentIntent.metadata?.tabId) throw new HttpError('This payment was cancelled.', 409);
+  if (order.status === 'cancelled' && paymentIntent.metadata?.tabId) {
+    // Money came in for a payment that was given up: the owner must be able to see it (the admin action log; no admin user, the system did it).
+    await adminActionLogStatement(db, null, 'tab_payment_late_success', 'payment_intent', paymentIntent.id, { basketOrderId: order.basket_order_id, tabId: paymentIntent.metadata.tabId, amountCents: paymentIntent.amount ?? null }).run().catch((e) => console.error('tab: late success not logged', paymentIntent.id, e));
+    throw new HttpError('This payment was cancelled.', 409);
+  }
   if (order.payment_intent_id !== paymentIntent.id || (paymentIntent.amount != null && paymentIntent.amount !== order.total_cents)) {
     console.error('basket: payment does not match its order', paymentIntent.id, order.basket_order_id);
     throw new HttpError('This payment does not match its order.', 400);
