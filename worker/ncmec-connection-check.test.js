@@ -27,6 +27,54 @@ afterEach(() => {
   for (const name of ['NCMEC_API_USERNAME', 'NCMEC_API_PASSWORD', 'NCMEC_API_MODE']) delete env[name];
 });
 
+// A faked NCMEC whose answer depends on whether a login was sent.
+function fakeNcmecByLogin({ withoutLogin, withLogin }) {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (!NCMEC.test(url)) return originalFetch(input, init);
+    calls.push({ url, init });
+    const spec = init?.headers?.authorization ? withLogin : withoutLogin;
+    if (spec === 'unreachable') throw new TypeError('network');
+    return new Response(spec.body ?? '', { status: spec.status, headers: { 'Request-ID': 'req-x' } });
+  };
+  return { calls, restore: () => { globalThis.fetch = originalFetch; } };
+}
+
+describe('NCMEC connection check tells a refused account from a refused network (#5427)', () => {
+  const setUp = () => { env.NCMEC_API_USERNAME = 'secret-user'; env.NCMEC_API_PASSWORD = 'secret-pass'; };
+  it('401 without a login and 403 with one: the account is refused', async () => {
+    const admin = await signupAdmin('chk-diag-a'); setUp();
+    const net = fakeNcmecByLogin({ withoutLogin: { status: 401 }, withLogin: { status: 403 } });
+    try {
+      const out = await check(admin);
+      expect(out.body.check).toMatchObject({ ok: false, httpStatus: 403, withoutLogin: { reached: true, httpStatus: 401 } });
+      expect(out.body.check.diagnosis).toMatch(/reached from our servers.*refused the entered details \(403\)/);
+      expect(JSON.stringify(out.body)).not.toMatch(/secret-/);
+    } finally { net.restore(); }
+  });
+  it('403 even without a login: the network is refused', async () => {
+    const admin = await signupAdmin('chk-diag-b'); setUp();
+    const net = fakeNcmecByLogin({ withoutLogin: { status: 403 }, withLogin: { status: 403 } });
+    try {
+      const out = await check(admin);
+      expect(out.body.check.diagnosis).toMatch(/even a request with no login \(403\).*where our servers connect from/);
+    } finally { net.restore(); }
+  });
+  it('unreachable, and a wrong password', async () => {
+    const admin = await signupAdmin('chk-diag-c'); setUp();
+    let net = fakeNcmecByLogin({ withoutLogin: 'unreachable', withLogin: 'unreachable' });
+    try {
+      expect((await check(admin)).body.check.diagnosis).toMatch(/could not be reached from our servers at all/);
+    } finally { net.restore(); }
+    net = fakeNcmecByLogin({ withoutLogin: { status: 401 }, withLogin: { status: 401 } });
+    try {
+      expect((await check(admin)).body.check.diagnosis).toMatch(/not recognised/);
+    } finally { net.restore(); }
+  });
+});
+
 describe('NCMEC connection check (#5427)', () => {
   it('is admin-only and calls nothing for anyone else', async () => {
     env.NCMEC_API_USERNAME = 'secret-user';
@@ -61,12 +109,16 @@ describe('NCMEC connection check (#5427)', () => {
     try {
       const out = await check(admin);
       expect(out.response.status).toBe(200);
-      expect(out.body.check).toEqual({ ok: true, code: 0, httpStatus: 200, requestId: 'req-chk', service: 'NCMEC test service' });
-      expect(net.calls).toHaveLength(1);
-      expect(net.calls[0].url).toBe('https://exttest.cybertip.org/ispws/status');
+      expect(out.body.check).toMatchObject({ ok: true, code: 0, httpStatus: 200, requestId: 'req-chk', service: 'NCMEC test service' });
+      // #5427: one call with no login first (so a refused network can be told from a refused account), then the one with the details.
+      expect(net.calls).toHaveLength(2);
+      expect(net.calls[0].init.headers.authorization).toBeUndefined();
+      expect(net.calls[1].init.headers.authorization).toMatch(/^Basic /);
+      expect(net.calls[0].init.headers['user-agent']).toBe('higglehaven-reporting/1.0');
+      expect(net.calls[1].url).toBe('https://exttest.cybertip.org/ispws/status');
       expect(JSON.stringify(out.body)).not.toMatch(/secret-user|secret-pass/);
       const log = await env.DB.prepare(`SELECT detail_json FROM admin_action_log WHERE action_type = 'ncmec_connection_check' ORDER BY created_at DESC LIMIT 1`).first();
-      expect(JSON.parse(log.detail_json)).toEqual({ ok: true, code: 0, httpStatus: 200, requestId: 'req-chk' });
+      expect(JSON.parse(log.detail_json)).toEqual({ ok: true, code: 0, httpStatus: 200, requestId: 'req-chk', withoutLoginHttpStatus: 200 });
     } finally { net.restore(); }
   });
 
@@ -93,7 +145,7 @@ describe('NCMEC connection check (#5427)', () => {
       const seen = [];
       for (let i = 0; i < 7; i += 1) seen.push((await check(admin)).response.status);
       expect(seen.at(-1)).toBe(429);
-      expect(net.calls.length).toBeLessThanOrEqual(6);
+      expect(net.calls.length).toBeLessThanOrEqual(12);
     } finally { net.restore(); }
   });
 });

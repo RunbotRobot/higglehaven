@@ -430,6 +430,8 @@
         ncmecCheckResult.textContent = check.ok
           ? check.service + ': reachable, and the details were accepted.' + ids
           : check.service + ': NOT ok. ' + (check.message || 'It refused.') + ids;
+        // #5427: a call with no login at all is made first, so a refused account can be told from a refused network.
+        if (check.diagnosis && !check.ok) ncmecCheckResult.textContent += ' Without a login it answered HTTP ' + (check.withoutLogin && check.withoutLogin.httpStatus != null ? check.withoutLogin.httpStatus : 'nothing') + '. ' + check.diagnosis;
       } catch (error) {
         ncmecCheckResult.textContent = 'Not checked: ' + error.message;
       } finally {
