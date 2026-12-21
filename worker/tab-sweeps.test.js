@@ -161,4 +161,15 @@ describe('Tab sweeps (#5135)', () => {
       expect((await env.DB.prepare('SELECT state, basket_order_id FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first())).toMatchObject({ state: 'failed', basket_order_id: null });
     } finally { stripe.restore(); }
   });
+
+  it('still writes off an old tab while sales tax is on (tabs are off then, a tab already owed is not stranded)', async () => {
+    const who = await buyer('ts-tax');
+    const { tabId } = await tabbedAndExtra('tax', who);
+    await env.DB.prepare("UPDATE purchase_tabs SET first_line_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days') WHERE tab_id = ?").bind(tabId).run();
+    env.SALES_TAX_ENABLED = 'true';
+    try {
+      expect((await sweepTabs(env)).writtenOff).toBeGreaterThanOrEqual(1);
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('written_off');
+    } finally { env.SALES_TAX_ENABLED = undefined; }
+  });
 });
