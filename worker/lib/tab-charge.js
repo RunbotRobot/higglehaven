@@ -14,7 +14,7 @@ import { finalizeBasketPaymentIntent } from './basket-checkout.js';
 // still in flight), a 429, a 5xx or anything else may mean the charge goes through, so it is re-thrown and the tab and its order are left as they are.
 const isRefusal = (err) => err instanceof HttpError && [400, 402, 404].includes(err.providerStatus);
 
-// Returns { paid: true, basketOrderId } | { paid: false, reason } . `reason`: no_card | no_tab | no_lines | below_minimum | tab_busy | card_declined | needs_action.
+// Returns { paid: true, basketOrderId } | { paid: false, reason } . `reason`: no_card | no_tab | no_lines | below_minimum | tab_busy | card_declined | needs_action | processing (still being made by the card network: the tab stays charging for the sweep).
 // `resume` is for the sweep that retries a tab left `charging` (a lost answer): without it a second caller on a tab already charging is `tab_busy`, so a double
 // tap cannot make two attempts at one order.
 // The PaymentIntent is made first, unconfirmed, and its id is attached to the order BEFORE it is confirmed, so a webhook that arrives early matches its order,
@@ -30,8 +30,22 @@ export async function chargeTab(env, { userId, buyerBuilderId = null, tabId, ext
   let paymentIntent = null;
   const fail = async (reason) => {
     // A payment that did not succeed is cancelled at Stripe too, so it cannot complete later against an order that is no longer pending.
+    // If Stripe refuses the cancel, the payment may have gone through after all: read it again before giving up on it. A payment that
+    // succeeded is finalized (nothing is lost, nothing is charged twice); one still processing is left alone, the tab staying `charging`
+    // with its order for the sweep to resume.
     if (paymentIntent?.id && paymentIntent.status !== 'succeeded') {
-      await stripeRequest(env, 'POST', `payment_intents/${encodeURIComponent(paymentIntent.id)}/cancel`, {}, `tab-cancel:${basketOrderId}`).catch((e) => console.error('tab: could not cancel the payment', basketOrderId, e));
+      try {
+        await stripeRequest(env, 'POST', `payment_intents/${encodeURIComponent(paymentIntent.id)}/cancel`, {}, `tab-cancel:${basketOrderId}`);
+      } catch (cancelError) {
+        console.error('tab: could not cancel the payment, reading it again', basketOrderId, cancelError);
+        const reread = await stripeRequest(env, 'GET', `payment_intents/${encodeURIComponent(paymentIntent.id)}`);
+        if (reread.status === 'succeeded') {
+          await finalizeBasketPaymentIntent(env, reread, { answeringBuyer: true });
+          return { paid: true, basketOrderId };
+        }
+        if (reread.status === 'processing') return { paid: false, reason: 'processing' };
+        if (reread.status !== 'canceled') throw cancelError;
+      }
     }
     await cancelPendingBasketOrder(env, basketOrderId);
     await db.prepare("UPDATE purchase_tabs SET state = 'failed', basket_order_id = NULL WHERE tab_id = ? AND state = 'charging'").bind(tabId).run();
