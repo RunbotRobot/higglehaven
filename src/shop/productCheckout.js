@@ -654,7 +654,7 @@ export async function handleShopProductBuyClick() {
     }
     // #5135: a purchase under the card minimum that the seller takes on a tab. The shopper has agreed to the tab and saved a card
     // (the modal asks once); the product is theirs at once and nothing is charged now. Any other case keeps the notice below.
-    if (quote.tabOffer?.action === 'add') {
+    if (quote.tabOffer?.action === 'add' || quote.tabOffer?.action === 'charge') {
       if (!quote.tabOffer.hasCard) {
         productCardBuyButton().disabled = false;
         const card = await askForTabCard();

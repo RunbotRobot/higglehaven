@@ -59,6 +59,7 @@ export const ERROR_CODES = Object.freeze({
   TAB_NOT_AVAILABLE: 'tab_not_available', // #5135
   TAB_NEEDS_CARD: 'tab_needs_card', // #5135
   TAB_BUSY: 'tab_busy', // #5135
+  TAB_CARD_DECLINED: 'tab_card_declined', // #5135: the card refused the charge that collects the tab
   BANK_NOT_OFFERED: 'bank_not_offered', // #5140
   BANK_PAYMENT_EXISTS: 'bank_payment_exists', // #5140
   BANK_OFF_AFTER_RETURN: 'bank_off_after_return', // #5141
