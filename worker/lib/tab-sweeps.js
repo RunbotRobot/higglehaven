@@ -6,7 +6,7 @@
 //  2. A tab still owed after TAB_WRITE_OFF_DAYS (open or failed) is written off: the debt is forgiven, the shopper keeps what they took, and no
 //     seller or builder is paid for it (they are paid only from collected money). The lines stay as the record of what was written off.
 import { chargeTab } from './tab-charge.js';
-import { isWriteOffDue, tabPurchasesEnabled } from './tab-state.js';
+import { isWriteOffDue } from './tab-state.js';
 import { adminActionLogStatement } from './admin-log.js';
 
 const TAB_RESUME_AFTER_MS = 15 * 60 * 1000;
@@ -17,7 +17,9 @@ export async function failTabOfClosedOrder(db, basketOrderId) {
 }
 
 export async function sweepTabs(env, nowMs = Date.now()) {
-  if (!tabPurchasesEnabled(env)) return { resumed: 0, writtenOff: 0 };
+  // Gated on the tab switch alone, NOT on tabPurchasesEnabled: that is also off while sales tax is on, and a tab already owed must still be
+  // resumed or written off then (turning tax on must never strand a shopper's open, charging or failed tab).
+  if (env.TAB_PURCHASES_ENABLED !== 'true') return { resumed: 0, writtenOff: 0 };
   const db = env.DB;
   const { results: stuck } = await db.prepare(`
     SELECT t.tab_id, t.user_id, o.buyer_builder_id FROM purchase_tabs t

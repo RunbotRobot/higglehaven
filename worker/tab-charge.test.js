@@ -281,4 +281,22 @@ describe('Collect a tab (#5135)', () => {
       expect(await count('SELECT COUNT(*) n FROM purchases WHERE basket_order_id IN (SELECT basket_order_id FROM basket_orders WHERE user_id = ? AND status = ?)', who.userId, 'paid')).toBe(2);
     } finally { stripe.restore(); }
   });
+
+  it('a failed tab is retried only a few times a window, and the answer says when to try again', async () => {
+    const who = await buyer('tc-limit');
+    const { tabId, second } = await tabbedAndExtra('limit', who);
+    const stripe = stripeStandIn('decline');
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      const statuses = [];
+      for (let i = 0; i < 5; i += 1) {
+        const out = await api(`/instances/${second.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+        statuses.push(out.response.status);
+      }
+      // the first charge is on an open tab (402, then failed); the next three retries are tried (402 each); the fifth is limited
+      expect(statuses).toEqual([402, 402, 402, 402, 429]);
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
+      expect(stripe.calls.filter((c) => c.path === 'payment_intents' && c.method === 'POST')).toHaveLength(4);
+    } finally { stripe.restore(); }
+  });
 });
