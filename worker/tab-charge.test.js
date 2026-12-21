@@ -254,4 +254,31 @@ describe('Collect a tab (#5135)', () => {
       expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
     } finally { stripe.restore(); }
   });
+
+  it('a failed tab is collected again by a purchase that reaches the minimum; with sales tax on, tabs are off', async () => {
+    const who = await buyer('tc-retry');
+    const { tabId, second } = await tabbedAndExtra('retry', who);
+    const third = await product('retry-c', 25);
+    let stripe = stripeStandIn('decline');
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      const declined = await api(`/instances/${second.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+      expect(declined.response.status).toBe(402);
+    } finally { stripe.restore(); }
+    expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
+    env.SALES_TAX_ENABLED = 'true';
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      const off = await api(`/instances/${third.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+      expect(off.response.status).toBe(404); // tabs are off while sales tax is on
+    } finally { env.SALES_TAX_ENABLED = undefined; env.STRIPE_SECRET_KEY = undefined; }
+    stripe = stripeStandIn('succeed');
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      const again = await api(`/instances/${third.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+      expect(again.response.status, JSON.stringify(again.body)).toBe(201);
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('settled');
+      expect(await count('SELECT COUNT(*) n FROM purchases WHERE basket_order_id IN (SELECT basket_order_id FROM basket_orders WHERE user_id = ? AND status = ?)', who.userId, 'paid')).toBe(2);
+    } finally { stripe.restore(); }
+  });
 });

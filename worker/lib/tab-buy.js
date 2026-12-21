@@ -68,7 +68,7 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
 // of it (worker/lib/tab-charge.js), off-session. The cart finalize then writes a real purchase for every line, pays the sellers and credits the builders
 // from the money collected, and grants this product's ownership with its purchase. A card that refuses leaves the tab as it was and nothing bought.
 async function chargeOnTab(env, db, { user, buyerBuilder, instance, template, landlet }) {
-  const tab = await db.prepare("SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state = 'open'").bind(user.user_id).first();
+  const tab = await db.prepare("SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'failed')").bind(user.user_id).first();
   if (!tab) throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: 'tab_charging' });
   const extraLines = tabLinesAsOrderLines(env, [{
     amount_cents: template.price_cents, instance_id: instance.instance_id, template_id: template.template_id, seller_id: template.seller_id,
