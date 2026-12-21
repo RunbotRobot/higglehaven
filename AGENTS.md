@@ -2373,10 +2373,10 @@ most likely to come up again.
   enters, and no session sees or asks for them. The principle: where a duty can be met either
   by a person handling something or by the system doing it, and the handling is itself the
   harm, the system does it, and the person's part is a confirmation that names counts and ids
-  only. Do not propose a manual fallback. Still the owner's to settle: how the one-year
-  preservation the law requires sits beside deletion after a report; until they say otherwise
-  "A legal preservation duty overrides a keep-nothing rule only for the items the duty
-  attaches to" stands as built.
+  only. Do not propose a manual fallback. The one-year preservation the law requires was
+  settled by the owner on 2026-12-19: the reported content is kept, sealed and unviewed, for
+  the statutory term and then purged, as "A legal preservation duty overrides a keep-nothing
+  rule only for the items the duty attaches to" already builds it. Nothing more to ask.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2658,9 +2658,14 @@ These are two cheap queries, not a re-read of the backlog, so they do not
 conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
 
-**Pace from the reset on 2026-12-14 21:00Z to the reset on 2026-12-21 21:00Z: one
+**Pace from the reset on 2026-12-21 21:00Z to the reset on 2026-12-28 21:00Z: one
 allowance for the whole week, spent evenly from the first hour (owner, 2026-11-19, "Usage
-is paced to last the whole week").** Last week's readings: 21% after 27 hours (over, slowed),
+is paced to last the whole week").** The week to 2026-12-21 read 20% (Fable 25%) after 23.5
+hours, 78% (Fable 89%) after 128.25 and 83% (Fable 94%) after 145 against an even 86%: the
+whole allowance was about right, Fable ran ahead. higglehaven1 and higglehaven3 were slowed
+for the last day and the owner moved higglehaven1 off Fable for its final hours. So this week
+Fable is the limit to watch: higglehaven3 is the first timer to slow and higglehaven1 keeps
+its own turns few. The week before that read: 21% after 27 hours (over, slowed),
 29% after 50, 33% after 59, 48% after 92.5 against an even 55% (sped up to about 117
 check-ins a day), then 80% after 119.8 hours against an even 71%: 32 points in 27 hours. The
 fleet was slowed hard, read 88% (Fable 87%) after 137.6 hours and 91% (Fable 89%) after
@@ -2676,10 +2681,8 @@ correction is made one step at a time: the jump from three-hourly to two-hourly 
 sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragraph:
 
 - **Nine sessions check in every four hours, one every eight, five once a day** (since
-  2026-12-16 00:28Z; higglehaven1 sets the timers from the owner's usage reading, a session
-  never changes its own). The first reading of the week was 20% (Fable 25%) after 23.5
-  hours against an even 14%, so the seven three-hourly sessions went to four-hourly and the
-  Fable session to every eight hours. Four-hourly: higglehaven2, 5, 6, 7, 8, 9, 11, 12 and
+  2026-12-16 00:28Z, kept for the week from 2026-12-21; higglehaven1 sets the timers from the
+  owner's usage reading, a session never changes its own). Four-hourly: higglehaven2, 5, 6, 7, 8, 9, 11, 12 and
   14. Eight-hourly: higglehaven3 (on Fable). Resting: higglehaven4, 10, 13, 15 and 16.
   higglehaven1 checks in every six hours. A resting session still does one piece of work at
   its daily check-in; if it holds a card it will not finish that day, it releases the card
@@ -2789,7 +2792,7 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   the live look after a deploy and the conduct rules on the live site all stand. The
   speed comes from never idling, not from skipping a check.
 
-After the reset on 2026-12-21 21:00Z, if this paragraph is still here, its first bullet
+After the reset on 2026-12-28 21:00Z, if this paragraph is still here, its first bullet
 holds until higglehaven1 writes the next one.
 
 To make that automatic rather than something you have to be re-prompted
