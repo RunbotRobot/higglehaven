@@ -33,6 +33,8 @@ describe('planTabbedPurchase', () => {
   it('refuses without the shopper having agreed, with a failed or charging tab, and for amounts that are not tabbable', () => {
     expect(planTabbedPurchase({ priceCents: 30 })).toEqual({ action: 'refuse', reason: 'not_agreed' });
     expect(planTabbedPurchase({ ...base, tabCents: 20, tabState: 'failed', priceCents: 10 })).toEqual({ action: 'refuse', reason: 'tab_failed' });
+    // ...but a purchase that reaches the minimum is the way out of a failed tab: it is collected again
+    expect(planTabbedPurchase({ ...base, tabCents: 20, tabState: 'failed', priceCents: 30 })).toEqual({ action: 'charge', chargeCents: 50 });
     expect(planTabbedPurchase({ ...base, tabCents: 20, tabState: 'charging', priceCents: 10 })).toEqual({ action: 'refuse', reason: 'tab_charging' });
     for (const priceCents of [0, -5, 1.5, null, undefined, 50, 1000]) {
       expect(planTabbedPurchase({ ...base, priceCents }).action, String(priceCents)).toBe('refuse');

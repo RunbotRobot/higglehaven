@@ -82,11 +82,18 @@ describe('the tab offer in the quote (#5135)', () => {
 
   it('refuses while the account\'s tab is failed or charging, and says which', async () => {
     env.TAB_PURCHASES_ENABLED = 'true';
-    const { instanceId } = await product('busy', 20);
+    const { instanceId } = await product('busy', 10);
     expect((await quote(instanceId, await buyerWith('to-buyer-failed', { tab: { state: 'failed', cents: 30 }, card: true }))).tabOffer)
       .toEqual({ action: 'refuse', hasCard: true, reason: 'tab_failed' });
     expect((await quote(instanceId, await buyerWith('to-buyer-charging', { tab: { state: 'charging', cents: 30 }, card: true }))).tabOffer)
       .toEqual({ action: 'refuse', hasCard: true, reason: 'tab_charging' });
+  });
+
+  it('offers a failed tab a collection again when the product reaches the minimum', async () => {
+    env.TAB_PURCHASES_ENABLED = 'true';
+    const { instanceId } = await product('failed-reach', 20);
+    expect((await quote(instanceId, await buyerWith('to-buyer-failed-reach', { tab: { state: 'failed', cents: 30 }, card: true }))).tabOffer)
+      .toEqual({ action: 'charge', hasCard: true, tabCents: 30, chargeCents: 50 });
   });
 
   it('does not offer it for a seller who turned tabs off, or a price at or over the minimum', async () => {

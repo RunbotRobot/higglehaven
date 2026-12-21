@@ -49,10 +49,12 @@ export function planTabbedPurchase({ tabCents = 0, tabState = null, priceCents, 
   if (!Number.isInteger(priceCents) || priceCents <= 0) return { action: 'refuse', reason: 'not_tabbable' };
   if (priceCents >= CARD_MINIMUM_CENTS && tabCents === 0) return { action: 'refuse', reason: 'not_tabbable' }; // a card can take this one alone
   if (agreed !== true) return { action: 'refuse', reason: 'not_agreed' };
-  if (tabState === TAB_STATES.FAILED) return { action: 'refuse', reason: 'tab_failed' };
   if (tabState === TAB_STATES.CHARGING) return { action: 'refuse', reason: 'tab_charging' };
   if (!Number.isInteger(tabCents) || tabCents < 0 || tabCents > TAB_CAP_CENTS) return { action: 'refuse', reason: 'invalid_tab' };
   const total = tabCents + priceCents;
+  // A failed tab (its card refused) is the way out of itself: a purchase that brings it to the card minimum collects it again, on the card the shopper has
+  // saved now. Anything smaller is refused, so a failed tab never takes new lines and is written off after TAB_WRITE_OFF_DAYS if nothing reaches the minimum.
+  if (tabState === TAB_STATES.FAILED && total < CARD_MINIMUM_CENTS) return { action: 'refuse', reason: 'tab_failed' };
   if (total < CARD_MINIMUM_CENTS) return { action: 'add', tabCents: total };
   return { action: 'charge', chargeCents: total };
 }
@@ -78,5 +80,7 @@ export function owedWithNextPurchase(tabState, tabCents) {
 // #5135: whether a shopper can buy on a tab at all. Off unless the variable is the string "true" (the saved card and the Buy path are not built
 // yet); the seller's switch in Sell is shown only while this is on, so nobody is offered a choice that does nothing. Turning it on is the owner's yes.
 export function tabPurchasesEnabled(env) {
-  return env.TAB_PURCHASES_ENABLED === 'true';
+  // Off while sales tax is on: a tab order carries no tax line yet, so with both on a Washington buyer would be under-collected. Carrying the tax on a tab
+  // order is what lets the two be on together (#5135).
+  return env.TAB_PURCHASES_ENABLED === 'true' && env.SALES_TAX_ENABLED !== 'true';
 }

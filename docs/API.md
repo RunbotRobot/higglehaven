@@ -3107,7 +3107,7 @@ code `below_card_minimum` and `minimumCents`, before any PaymentIntent exists; n
 card-paid, no-shipping product priced 1 to 49 cents from a seller who has not turned tabs off (`sellers.accepts_tab`) also carries
 `"tabOffer"`, read-only: `{ "action": "add", "hasCard": false, "tabCents": 0, "newTabCents": 30 }` (it would go on the tab, which would then owe
 `newTabCents`), `{ "action": "charge", "hasCard": true, "tabCents": 40, "chargeCents": 50 }` (the tab plus this product reaches the minimum, so
-it is one card payment of `chargeCents`) or `{ "action": "refuse", "hasCard": true, "reason": "tab_failed" | "tab_charging" | "invalid_tab" }`.
+it is one card payment of `chargeCents`) or `{ "action": "refuse", "hasCard": true, "reason": "tab_failed" | "tab_charging" | "invalid_tab" }`. A failed tab (its card refused) takes no new line (`tab_failed`) unless the product brings it to the card minimum, which is a `charge` that collects it again. Tabs are off (no `tabOffer`, the Buy route answers `404`) while `SALES_TAX_ENABLED` is on, because a tab order carries no tax line yet.
 `hasCard` is whether a card the shopper agreed to is saved. Nothing is written or charged by the quote.
 
 **Buy on a tab (#5135): `POST /api/instances/:id/purchase` with `"payOnTab": true`.** `404` while `TAB_PURCHASES_ENABLED` is off. The offer above is advisory: the route
