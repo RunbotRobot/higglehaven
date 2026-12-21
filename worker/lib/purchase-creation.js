@@ -28,7 +28,7 @@
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
 import { notifySellerOfNewOrder } from './seller-order-notice.js'; // #4980
-import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf } from './shipping-address.js'; // #4599
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf, defaultShownCountryOf, shippingFirstItemCeilingCentsOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js'; // #5135
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4958
@@ -320,6 +320,17 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
       const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode }, commissionRatesFor(env));
       // #5113: the price in the world for this address (what a card pays before any tax), not the charge, which tax would raise.
       if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.listedCents };
+    } else if (!where && !(await startingAddressPriceFieldsFor(db, user.user_id, null))) {
+      // (A shopper whose saved addresses are all ones the product is not sent to is not shown a figure for a place they are not in.)
+      // #5489 ("Shipping is inside the price"): a shopper with no saved address still reads the one price, shipping included, for the
+      // default destination (the United States when the product is sent there) at the most it could cost there, so the card never
+      // shows the goods alone and under-states what they will pay. The payment sheet then asks for the address and carries the real amount.
+      const country = defaultShownCountryOf(template);
+      const ceilingCents = country ? shippingFirstItemCeilingCentsOf(template, country) : 0;
+      if (ceilingCents > 0) {
+        const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, fixedCents: ceilingCents }, commissionRatesFor(env));
+        shippingIncluded = { totalCents: amounts.listedCents };
+      }
     }
   }
   // #5135: while tabs are on, whether a small digital product can go on this shopper's tab (null otherwise, and then nothing is added).
