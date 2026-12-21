@@ -8,7 +8,7 @@
 import { HttpError, ERROR_CODES } from './http.js';
 import { isKnownCountryCode } from './country-codes.js';
 import { regionRequired, postalCodeProblem } from '../../shared/address-rules.js';
-import { COUNTRY_CODES, shippingCostCents, shippingAdditionalCostCents, shippingCostCentsForQuantity, shippingZonesOf, shippingZoneOfCountry, shipsToCountry, shippingPlaces, shippingNote, SHIPPING_ZONE_IDS } from '../../shared/shipping-zones.js';
+import { COUNTRY_CODES, shippingCostCents, shippingFirstItemCeilingCents, shippingAdditionalCostCents, shippingCostCentsForQuantity, shippingZonesOf, shippingZoneOfCountry, shipsToCountry, shippingPlaces, shippingNote, SHIPPING_ZONE_IDS } from '../../shared/shipping-zones.js';
 
 // Stripe keeps one metadata value to 500 characters, and the card path carries this address there from checkout to
 // finalize, so every field has a cap that keeps the whole JSON well under it (about 360 characters at the caps).
@@ -61,6 +61,18 @@ export function shippingCountriesOf(template) {
 // #4812: what the product costs to send to a destination country, in cents (0 when none is set; shared reader).
 export function shippingCostCentsOf(template, countryCode, postalCode = null) {
   return shippingCostCents(templateMetadata(template), countryCode, postalCode);
+}
+
+// #5489: for a shopper with no saved address, the country the product card prices for and the most the first item could cost there
+// (see shippingFirstItemCeilingCents): the United States when the product is sent there (the default zone), else the country the
+// product's own list starts with. Null when the product has no country to name.
+export function defaultShownCountryOf(template) {
+  if (shipsToCountryOf(template, 'US')) return 'US';
+  const list = shippingCountriesOf(template);
+  return list && list.length ? list[0] : null;
+}
+export function shippingFirstItemCeilingCentsOf(template, countryCode) {
+  return shippingFirstItemCeilingCents(templateMetadata(template), countryCode);
 }
 
 // #4603: what each item after the first costs to send there (null when the seller set no lower amount for the zone), and what a

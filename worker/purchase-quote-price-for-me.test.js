@@ -81,7 +81,7 @@ async function cardCharge(instanceId, buyer, shippingAddress) {
 const sheetAddress = (a) => ({ name: a.recipientName, line1: a.line1, line2: a.line2 || '', city: a.city, region: a.region, postalCode: a.postalCode, country: a.country });
 
 describe('the card price for the buyer, shipping included (#4958)', () => {
-  it('adds nothing with the switch off, without ?priceForMe, or for someone with no saved address', async () => {
+  it('adds nothing with the switch off or without ?priceForMe, and for someone with no saved address reads the default destination (#5489)', async () => {
     const { instanceId } = await product('off');
     const buyer = await buyerWith('off', HOME());
     const noAddress = await buyerWith('noaddr', null);
@@ -93,10 +93,26 @@ describe('the card price for the buyer, shipping included (#4958)', () => {
     // On, but asked the ordinary way (Buy's own quote): unchanged.
     const plain = await api(`/instances/${instanceId}/purchase-quote`, buyer.session());
     expect(plain.body).not.toHaveProperty('shippingIncluded');
-    // On, no saved address: the goods price.
-    expect((await priceFor(instanceId, noAddress)).body).not.toHaveProperty('shippingIncluded');
+    // On, no saved address (#5489): still one price, shipping included, for the default destination (the United States): never the goods alone.
+    expect((await priceFor(instanceId, noAddress)).body.shippingIncluded).toEqual({ totalCents: 2500 });
     // On, a saved address: the one price.
     expect((await priceFor(instanceId, buyer)).body.shippingIncluded).toEqual({ totalCents: 2500 });
+  });
+
+  it('with no saved address it never under-states: the most the United States could cost, else the first country the product lists (#5489)', async () => {
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const regional = await product('noaddr-regions', { metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 500 }, shippingUsRegionCosts: { west: 900, east: 300 } } });
+    const abroad = await product('noaddr-abroad', { metadata: { shippingZones: ['ca'], shippingZoneCosts: { ca: 1250 } } });
+    const free = await product('noaddr-free', { metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 0 } } });
+    const digital = await product('noaddr-digital', { category: 'avatar' });
+    const nobody = await buyerWith('noaddr-misc', null);
+    // A US shopper with no ZIP yet: the largest of the zone amount and each region's (West at $9.00 here), so the figure is never too low.
+    expect((await priceFor(regional.instanceId, nobody)).body.shippingIncluded).toEqual({ totalCents: 2900 });
+    // Not sent to the United States: the first country the product lists.
+    expect((await priceFor(abroad.instanceId, nobody)).body.shippingIncluded).toEqual({ totalCents: 3250 });
+    // Nothing to add: free shipping, or a digital good.
+    expect((await priceFor(free.instanceId, nobody)).body).not.toHaveProperty('shippingIncluded');
+    expect((await priceFor(digital.instanceId, nobody)).body).not.toHaveProperty('shippingIncluded');
   });
 
   it('equals computePurchaseAmounts and what the card checkout charges, for each destination', async () => {

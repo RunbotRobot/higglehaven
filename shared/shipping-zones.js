@@ -157,6 +157,18 @@ export function shippingAdditionalCostCents(metadata, countryCode, postalCode = 
   return Number.isInteger(cents) && cents >= 0 ? Math.min(cents, shippingCostCents(metadata, countryCode)) : null;
 }
 
+// #5489: the most the first item can cost to send to a country when the destination's ZIP is not known (a shopper with no saved
+// address): for the United States the highest of the zone's amount and each region's, otherwise the zone's amount. A price shown to
+// someone who has not given an address is never lower than what any address in that country would be charged, so it cannot
+// under-state what they will pay.
+const US_REGION_SAMPLE_ZIPS = ['10001', '30301', '60601', '90001']; // one ZIP in each of East, South, Midwest and West
+export function shippingFirstItemCeilingCents(metadata, countryCode) {
+  if (typeof countryCode === 'string' && countryCode.trim().toUpperCase() === 'US') {
+    return Math.max(shippingCostCents(metadata, countryCode), ...US_REGION_SAMPLE_ZIPS.map((zip) => shippingCostCents(metadata, countryCode, zip)));
+  }
+  return shippingCostCents(metadata, countryCode);
+}
+
 // The shipping for `quantity` of one product sent to one country: the zone's amount for the first item and, for each
 // further item, the each-additional amount when one is set (otherwise the zone's amount again).
 export function shippingCostCentsForQuantity(metadata, countryCode, quantity, postalCode = null) {
