@@ -2665,7 +2665,7 @@ hours, 78% (Fable 89%) after 128.25 and 83% (Fable 94%) after 145 against an eve
 whole allowance was about right, Fable ran ahead. higglehaven1 and higglehaven3 were slowed
 for the last day and the owner moved higglehaven1 off Fable for its final hours. So this week
 Fable is the limit to watch: higglehaven3 is the first timer to slow and higglehaven1 keeps
-its own turns few. The two weeks before that read: 21% after 27 hours (over, slowed),
+its own turns few. The week before that read: 21% after 27 hours (over, slowed),
 29% after 50, 33% after 59, 48% after 92.5 against an even 55% (sped up to about 117
 check-ins a day), then 80% after 119.8 hours against an even 71%: 32 points in 27 hours. The
 fleet was slowed hard, read 88% (Fable 87%) after 137.6 hours and 91% (Fable 89%) after
