@@ -16,6 +16,7 @@ import { fireNotification } from './notifications.js';
 import { finalizeBasketPaymentIntent, transferSellerShares } from './basket-checkout.js';
 import { getBasketOrder, BANK_ORDER_WINDOW_MS } from './basket-orders.js';
 import { recordBankPaymentStatus } from './bank-payments.js'; // #5140
+import { failTabOfClosedOrder } from './tab-sweeps.js'; // #5135
 import { stripeConfigured, stripeRequest } from '../index.js';
 
 export const BASKET_HEAL_AFTER_MS = 15 * 60 * 1000;
@@ -35,6 +36,7 @@ const iso = (ms) => new Date(ms).toISOString();
 async function closeOrder(db, basketOrderId) {
   await db.prepare(`UPDATE basket_orders SET status = 'cancelled' WHERE basket_order_id = ? AND status = 'pending'`)
     .bind(basketOrderId).run();
+  await failTabOfClosedOrder(db, basketOrderId); // #5135: an order made for a tab that is closed leaves the tab owed again, not charging for good
 }
 
 export async function sweepPendingBasketOrders(env, nowMs = Date.now()) {
