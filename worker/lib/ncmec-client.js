@@ -60,13 +60,28 @@ export class NcmecError extends HttpError {
   }
 }
 
+// #5427: a plain, honest User-Agent on every call (a service that sits behind a network filter may refuse a request with none).
+export const NCMEC_USER_AGENT = 'higglehaven-reporting/1.0';
+
+// #5427: a call to /status with NO login at all, so a refusal by NCMEC's network (before it looks at any login) can be told from a refusal of
+// the entered account. Answers only { reached, httpStatus, requestId }: never a body. 401 means NCMEC was reached from our servers and asked for a login.
+export async function ncmecProbeWithoutLogin(env, { fetchImpl = fetch } = {}) {
+  try {
+    const response = await fetchImpl(`${ncmecBaseUrl(env)}/status`, { method: 'GET', headers: { 'user-agent': NCMEC_USER_AGENT } });
+    await response.text().catch(() => '');
+    return { reached: true, httpStatus: response.status, requestId: response.headers.get('request-id') };
+  } catch {
+    return { reached: false, httpStatus: null, requestId: null };
+  }
+}
+
 async function ncmecCall(env, method, path, { body, headers = {}, fetchImpl = fetch } = {}) {
   if (!ncmecConfigured(env)) throw new NcmecError('NCMEC credentials are not configured');
   let response;
   try {
     response = await fetchImpl(`${ncmecBaseUrl(env)}${path}`, {
       method,
-      headers: { authorization: basicAuth(env), ...headers },
+      headers: { authorization: basicAuth(env), 'user-agent': NCMEC_USER_AGENT, ...headers },
       body,
     });
   } catch {
