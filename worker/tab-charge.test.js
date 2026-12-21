@@ -224,4 +224,34 @@ describe('Collect a tab (#5135)', () => {
       expect(await count('SELECT COUNT(*) n FROM purchases WHERE template_id = ?', first.templateId)).toBe(0);
     } finally { stripe.restore(); }
   });
+
+  it('Buy of a product that takes the tab to the minimum collects the tab and the product in one card payment', async () => {
+    const who = await buyer('tc-route');
+    const { tabId, first, second } = await tabbedAndExtra('route', who);
+    const stripe = stripeStandIn();
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      const out = await api(`/instances/${second.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+      expect(out.response.status, JSON.stringify(out.body)).toBe(201);
+      expect(out.body.tab).toMatchObject({ charged: true, onTab: false });
+      expect(stripe.calls.find((c) => c.path === 'payment_intents').form.get('amount')).toBe('55');
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('settled');
+      expect(await count('SELECT COUNT(*) n FROM purchases WHERE template_id IN (?, ?)', first.templateId, second.templateId)).toBe(2);
+      expect(await count('SELECT COUNT(*) n FROM owned_avatar_purchases WHERE builder_id = ? AND template_id = ?', who.builderId, second.templateId)).toBe(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('a declined card on that Buy answers 402 tab_card_declined, buys nothing, and leaves the debt', async () => {
+    const who = await buyer('tc-route-decline');
+    const { tabId, second } = await tabbedAndExtra('routedecline', who);
+    const stripe = stripeStandIn('decline');
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      const out = await api(`/instances/${second.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+      expect(out.response.status).toBe(402);
+      expect(out.body.code).toBe('tab_card_declined');
+      expect(await count('SELECT COUNT(*) n FROM owned_avatars WHERE builder_id = ? AND template_id = ?', who.builderId, second.templateId)).toBe(0);
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
+    } finally { stripe.restore(); }
+  });
 });
