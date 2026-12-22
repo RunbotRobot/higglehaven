@@ -966,21 +966,6 @@ export function pickShopSpawnLocation() {
   return { radiusM, yaw };
 }
 
-// #5500: where the shopper is present, for the report and the poll alike: the lándlet they stand on (of any status, so greenbelt and
-// unclaimed ground count) or, off every lándlet, a coarse cell of the ground. null only until the lándlets have loaded, so a first
-// report never names a cell that a lándlet is about to replace. Everyone in the same area sees and chats with everyone in it.
-function shopPresenceAreaId() {
-  if (shopLandlets.size === 0) return null;
-  const { x, y } = shopAvatarPosition;
-  let containing = shopCurrentLandletEntry?.record ?? null;
-  if (!containing) {
-    for (const entry of shopLandlets.values()) {
-      if (landletContainsPoint(entry.record, x, y)) { containing = entry.record; break; }
-    }
-  }
-  return presenceAreaId(containing, x, y);
-}
-
 // Which claimed landlet (if any) the shopper is currently standing on, and
 // who built it — otherwise the world gives a shopper no way to tell whose
 // land they're on at all. shopBuilderLabels is populated once at Shop-mode
@@ -1005,6 +990,21 @@ export function updateShopLandletInfo() {
   const ownerLabel = shopBuilderLabels.get(found.record.ownerBuilderId) || 'an unknown builder';
   // #3770: named at the top of the open menu, in the brand's lettering, with the builder under it.
   showBudPlace({ name: found.record.name, builder: ownerLabel, wordmarkStyle: found.record.wordmarkStyle, wordmarkColors: found.record.wordmarkColors });
+}
+
+// #5500: where the shopper is present, for the report and the poll alike: the lándlet they stand on (of any status, so greenbelt and
+// unclaimed ground count) or, off every lándlet, a coarse cell of the ground. null only until the lándlets have loaded, so a first
+// report never names a cell that a lándlet is about to replace. Everyone in the same area sees and chats with everyone in it.
+function shopPresenceAreaId() {
+  if (shopLandlets.size === 0) return null;
+  const { x, y } = shopAvatarPosition;
+  let containing = shopCurrentLandletEntry?.record ?? null;
+  if (!containing) {
+    for (const entry of shopLandlets.values()) {
+      if (landletContainsPoint(entry.record, x, y)) { containing = entry.record; break; }
+    }
+  }
+  return presenceAreaId(containing, x, y);
 }
 
 // #2853 (leaf of #2373, Option C real terrain): the real per-landlet
