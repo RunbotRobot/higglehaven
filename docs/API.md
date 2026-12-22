@@ -7392,6 +7392,8 @@ Request body:
   lándlet is still `404`. Everyone who reports the same area sees, chats with and hears each other, so people meet on open ground,
   the edge of the world and unclaimed lándlets as on a claimed one. A block hides both people from each other here as everywhere
   (silently). The read side scopes by the caller's own last area exactly as before, so nothing a client sends can widen it.
+  For someone standing on a cell, `GET /api/presence` also lists people in the eight cells around it, so two people either side of a
+  cell edge see each other (nearby chat and voice still use the one exact area). A lándlet reads only itself.
 - `flying` is optional (#2043), defaults to `false` when omitted — anything
   other than the literal `true` is treated as not-flying, so an older
   client that never sends this field simply keeps reporting as grounded.

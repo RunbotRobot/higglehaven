@@ -235,6 +235,19 @@ describe('POST /api/presence', () => {
     }
   });
 
+  it('shows people either side of a cell edge to each other, but not two cells apart', async () => {
+    const a = await signupBuilder('presence-edge-a');
+    const b = await signupBuilder('presence-edge-b');
+    const c = await signupBuilder('presence-edge-c');
+    const report = (who, landletId) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ x: 1, y: 1, z: 0, landletId }) }));
+    await report(a, 'cell:10:10');
+    await report(b, 'cell:11:9');
+    await report(c, 'cell:12:10');
+    expect((await api('/presence', a.session())).body.avatars.map((v) => v.builderId)).toEqual([b.builderId]);
+    expect((await api('/presence', b.session())).body.avatars.map((v) => v.builderId).sort()).toEqual([a.builderId, c.builderId].sort());
+    expect((await api('/presence', c.session())).body.avatars.map((v) => v.builderId)).toEqual([b.builderId]);
+  });
+
   it('keeps a block silent in a cell too: a blocked person is not shown to the blocker, nor the blocker to them', async () => {
     const blocker = await signupBuilder('presence-cell-blocker');
     const blocked = await signupBuilder('presence-cell-blocked');
