@@ -75,11 +75,158 @@
     return String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
   };
 
+  // #5497: every table in the admin dashboard has widths that can be adjusted, as the Users table does (that one draws
+  // its own handles from its column list and is left alone). A handle sits at the right edge of each heading in the
+  // table's first heading row: drag it by mouse or finger, double-click or double-tap to put the column back, or use the
+  // arrow keys (Home or Delete resets). The widths are remembered in this browser, one set per table, by the heading's
+  // words, so a table that gains or loses a column keeps the widths of the rest. A table that redraws gets them again.
+  var MIN_W = 48;
+  var MAX_W = 900;
+  var STORE = 'hh-admin-colw:';
+  function readWidths(table) {
+    try { var raw = window.localStorage.getItem(STORE + tableKey(table)); var v = raw ? JSON.parse(raw) : {}; return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; }
+  }
+  function writeWidths(table, widths) {
+    try {
+      if (Object.keys(widths).length) window.localStorage.setItem(STORE + tableKey(table), JSON.stringify(widths));
+      else window.localStorage.removeItem(STORE + tableKey(table));
+    } catch (_) { /* a private window: the widths just last until the page is left */ }
+  }
+  function headCells(table) {
+    var row = table.tHead && table.tHead.rows[0];
+    return row ? Array.prototype.slice.call(row.cells) : [];
+  }
+  function headName(th, i) { return (th.textContent || '').replace(/\s+/g, ' ').trim() || ('#' + i); }
+  function clamp(px) { return Math.max(MIN_W, Math.min(MAX_W, Math.round(px))); }
+  // Fix every column of the table at a width (the saved one, else the one it has now) so that changing one never
+  // moves the others, and let the table scroll sideways inside its own box when the sum is wider than the page.
+  function applyWidths(table, widths) {
+    var cells = headCells(table);
+    var now = cells.map(function (th) { return th.getBoundingClientRect().width; });
+    var total = 0;
+    cells.forEach(function (th, i) {
+      var w = widths[headName(th, i)] != null ? widths[headName(th, i)] : now[i];
+      th.style.width = clamp(w) + 'px';
+      total += clamp(w);
+    });
+    table.style.tableLayout = 'fixed';
+    table.style.width = total + 'px';
+    table.style.maxWidth = 'none';
+    var box = table.parentElement;
+    if (box && window.getComputedStyle(box).overflowX === 'visible') box.style.overflowX = 'auto';
+    table.setAttribute('data-colw', '1');
+  }
+  function resetTable(table) {
+    headCells(table).forEach(function (th) { th.style.width = ''; });
+    table.style.tableLayout = '';
+    table.style.width = '';
+    table.style.maxWidth = '';
+    table.removeAttribute('data-colw');
+  }
+  function setColumn(table, th, i, px) {
+    var widths = readWidths(table);
+    var name = headName(th, i);
+    if (px == null) delete widths[name];
+    else widths[name] = clamp(px);
+    if (!Object.keys(widths).length) { resetTable(table); writeWidths(table, widths); return; }
+    if (!table.hasAttribute('data-colw')) applyWidths(table, widths);
+    else {
+      var cells = headCells(table);
+      var total = 0;
+      cells.forEach(function (c, j) {
+        if (px == null && c === th) { c.style.width = ''; }
+        var w = c === th ? (px == null ? null : clamp(px)) : parseFloat(c.style.width);
+        if (w == null || isNaN(w)) w = c.getBoundingClientRect().width;
+        c.style.width = clamp(w) + 'px';
+        total += clamp(w);
+      });
+      table.style.width = total + 'px';
+    }
+    writeWidths(table, widths);
+  }
+  function addHandles(table) {
+    if (table.classList.contains('users-table') || table.hasAttribute('data-nocolw')) return;
+    var cells = headCells(table);
+    if (!cells.length || cells.some(function (th) { return th.colSpan > 1; })) return;
+    var saved = null;
+    cells.forEach(function (th, i) {
+      if (th.querySelector('.col-resize')) return;
+      if (!saved) saved = readWidths(table);
+      if (window.getComputedStyle(th).position === 'static') th.style.position = 'relative';
+      var h = document.createElement('span');
+      h.className = 'col-resize';
+      h.setAttribute('role', 'separator');
+      h.setAttribute('aria-orientation', 'vertical');
+      h.setAttribute('tabindex', '0');
+      h.setAttribute('aria-label', 'Resize the ' + headName(th, i) + ' column');
+      h.setAttribute('title', 'Drag to resize; double-click to reset');
+      th.appendChild(h);
+    });
+    if (saved && Object.keys(saved).length && !table.hasAttribute('data-colw')) applyWidths(table, saved);
+  }
+  var colDrag = null;
+  var colTap = { th: null, at: 0 };
+  function handleParts(e) {
+    var h = e.target.closest && e.target.closest('.col-resize');
+    if (!h) return null;
+    var th = h.parentElement;
+    var table = th.closest('table');
+    return table ? { h: h, th: th, table: table, i: headCells(table).indexOf(th) } : null;
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var p = handleParts(e);
+    if (!p) return;
+    e.preventDefault();
+    if (!p.table.hasAttribute('data-colw')) applyWidths(p.table, readWidths(p.table));
+    colDrag = { p: p, startX: e.clientX, startW: p.th.getBoundingClientRect().width, moved: false, type: e.pointerType };
+    try { p.h.setPointerCapture(e.pointerId); } catch (_) { /* a synthetic pointer cannot be captured */ }
+    p.h.classList.add('dragging');
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!colDrag) return;
+    var dx = e.clientX - colDrag.startX;
+    if (Math.abs(dx) > 3) colDrag.moved = true;
+    if (colDrag.moved) setColumn(colDrag.p.table, colDrag.p.th, colDrag.p.i, colDrag.startW + dx);
+  });
+  function endColDrag() {
+    if (!colDrag) return;
+    var d = colDrag;
+    colDrag = null;
+    d.p.h.classList.remove('dragging');
+    if (d.moved) { colTap = { th: null, at: 0 }; return; }
+    if (d.type !== 'mouse') {
+      var now = Date.now();
+      if (colTap.th === d.p.th && now - colTap.at < 400) { setColumn(d.p.table, d.p.th, d.p.i, null); colTap = { th: null, at: 0 }; }
+      else colTap = { th: d.p.th, at: now };
+    }
+  }
+  document.addEventListener('pointerup', endColDrag);
+  document.addEventListener('pointercancel', endColDrag);
+  document.addEventListener('dblclick', function (e) {
+    var p = handleParts(e);
+    if (p) setColumn(p.table, p.th, p.i, null);
+  });
+  document.addEventListener('keydown', function (e) {
+    var p = handleParts(e);
+    if (!p) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (!p.table.hasAttribute('data-colw')) applyWidths(p.table, readWidths(p.table));
+      setColumn(p.table, p.th, p.i, p.th.getBoundingClientRect().width + (e.key === 'ArrowRight' ? 16 : -16));
+    } else if (e.key === 'Home' || e.key === 'Delete') {
+      e.preventDefault();
+      setColumn(p.table, p.th, p.i, null);
+    }
+  });
+  // A heading is a sort button on some tables: a tap on the handle must not reach it.
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.col-resize')) e.stopPropagation(); }, true);
+
   // After a table is redrawn, put the mark back on the same row if it is still there.
   var pending = false;
   function reapply() {
     pending = false;
     fixHeads();
+    Array.prototype.forEach.call(document.querySelectorAll('main table'), addHandles);
     marked.forEach(function (key, tKey) {
       var table = Array.prototype.slice.call(document.querySelectorAll('main table')).filter(function (t) { return tableKey(t) === tKey; })[0];
       if (!table || table.querySelector('tbody tr.' + MARK)) return;
@@ -94,6 +241,7 @@
     });
   }
   fixHeads();
+  Array.prototype.forEach.call(document.querySelectorAll('main table'), addHandles);
   var main = document.querySelector('main');
   if (main && window.MutationObserver) {
     new MutationObserver(function () {
