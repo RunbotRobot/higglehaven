@@ -6648,7 +6648,17 @@ async function renderRedeemHigglesField() {
 
   formField.appendChild(form);
 
-  if (redeemStatus.availableCents > 0 || redeemStatus.pendingRedemption) {
+  // #5492 (parity with the seller leaf's Cash out): Redeem is drawn only for a payout account that can be paid into. The server refuses
+  // a redemption for any other account, so for anyone else it is a control that can only refuse ("a control is not drawn for a
+  // person it can only refuse"); a line says what is owed and that it is paid once the account is set up.
+  const canRedeem = redeemStatus.status === 'complete';
+  if (!canRedeem && (redeemStatus.availableCents > 0 || redeemStatus.pendingRedemption)) {
+    const waitNote = document.createElement('div');
+    waitNote.className = 'settings-empty-note';
+    waitNote.textContent = 'This is paid out once your payout account is set up.';
+    formField.appendChild(waitNote);
+  }
+  if (canRedeem && (redeemStatus.availableCents > 0 || redeemStatus.pendingRedemption)) {
     const redeemBtn = document.createElement('button');
     redeemBtn.type = 'button';
     redeemBtn.className = 'version-action-btn';

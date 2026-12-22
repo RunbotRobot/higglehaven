@@ -40,6 +40,14 @@ const { builders } = (await fetchJson('/api/builders')).body;
 const builder = builders.find((b) => b.label === LABEL);
 await grantHigglesAsAdmin(builder.builderId, GRANT_CENTS);
 
+// #5492: Redeem is drawn only for a payout account that can be paid into, so the real answer (no account here) is shown as a complete
+// one for the click below; e2e/redeem-higgles-not-ready.test.mjs covers the account that is not ready.
+await page.route('**/api/builders/me/redeem', async (route) => {
+  if (route.request().method() !== 'GET') return route.continue();
+  const real = await route.fetch();
+  return route.fulfill({ response: real, json: { ...(await real.json()), status: 'complete' } });
+});
+
 await openAccountMenu(page);
 await page.click('#settings-btn');
 await page.waitForSelector('#settings-modal.visible', { timeout: 5000 });
