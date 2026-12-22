@@ -1,4 +1,4 @@
-// #5513 slice 2 (owner, 2026-12-22): the close X stays in a panel's upper-right corner however far the panel is scrolled, for every
+// #5513 slices 2 and 3 (owner, 2026-12-22): the close X stays in a panel's upper-right corner however far the panel is scrolled, for every
 // panel that scrolls and has the Settings panel's shape (slice 1 did Settings). Each panel is shown with tall filler content and
 // scrolled to the bottom; its close button must still sit about 10px from the panel's top and right edge. 390x844.
 import { launchPage, chooseIdentity, finish } from './helpers.mjs';
@@ -9,7 +9,9 @@ await page.setViewportSize({ width: 390, height: 844 });
 await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: true });
 
 const PANELS = ['wordmark', 'moderation-category', 'upload', 'sell-this-too', 'seller', 'notifications', 'my-purchases', 'friends',
-  'my-lands', 'sign-posts', 'calendar-events', 'backup-chain', 'pending-restoration', 'feedback'];
+  'my-lands', 'sign-posts', 'calendar-events', 'backup-chain', 'pending-restoration', 'feedback',
+  // slice 3: the dialogs and cards that cap their height and scroll
+  'checkout', 'tab-card', 'auth', 'note', 'report-reason', 'notice', 'confirm', 'product-review', 'bundle-name', 'refund-policy'];
 
 const results = [];
 for (const name of PANELS) {
