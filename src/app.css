@@ -7410,6 +7410,24 @@
       .world-card[hidden] {
         display: none;
       }
+      /* #5495: the product's own turning view, a small square at the top of the card. A soft fog until the model is ready, then the
+         product resolves out of it. touch-action none: a swipe on it turns the product and never scrolls the card or moves the world. */
+      #product-card-view {
+        width: 96px;
+        height: 96px;
+        align-self: center;
+        touch-action: none;
+        cursor: grab;
+        border-radius: var(--radius-md, 8px);
+        background: radial-gradient(circle at 50% 55%, rgb(var(--white-rgb) / 0.75), rgb(var(--panel-rgb) / 0.35) 70%, transparent 100%);
+        transition: opacity 0.5s ease-out;
+      }
+      #product-card-view[data-state='fog'] { opacity: 0.55; }
+      #product-card-view[data-state='ready'] { opacity: 1; }
+      #product-card-view:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+      @media (prefers-reduced-motion: reduce) {
+        #product-card-view { transition: none; }
+      }
       #product-card-name {
         font-size: var(--text-2xl);
         font-weight: var(--weight-semibold);
