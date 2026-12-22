@@ -86,6 +86,12 @@ export async function signup(email, password, extra = {}) {
   // site; a test specifically exercising the attestation requirement itself
   // overrides it via `extra`.
   const body = { email, password, username: `user${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`, ageAttested: true, ...extra };
+  // #5501: a username is letters and numbers only. A test's readable label (dashes, dots, spaces) is turned into one here,
+  // so the hundreds of fixtures need not each be rewritten; a test of the rule itself posts to /auth/signup directly.
+  if (typeof body.username === 'string' && !/^[A-Za-z0-9]+$/.test(body.username) && !extra.exactUsername) {
+    body.username = body.username.replace(/[^A-Za-z0-9]/g, '').slice(0, 40) || 'user';
+  }
+  delete body.exactUsername;
   const result = await api('/auth/signup', { method: 'POST', body: JSON.stringify(body) });
   // #556: requireSessionBuilder/requireSessionSeller (worker/index.js's own
   // assertVerified) now reject any session whose trust_tier is still
