@@ -11,7 +11,7 @@ await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: true });
 const PANELS = ['wordmark', 'moderation-category', 'upload', 'sell-this-too', 'seller', 'notifications', 'my-purchases', 'friends',
   'my-lands', 'sign-posts', 'calendar-events', 'backup-chain', 'pending-restoration', 'feedback',
   // slice 3: the dialogs and cards that cap their height and scroll
-  'checkout', 'tab-card', 'auth', 'note', 'report-reason', 'notice', 'confirm', 'product-review', 'bundle-name', 'refund-policy'];
+  'checkout', 'tab-card', 'auth', 'claim', 'note', 'report-reason', 'notice', 'confirm', 'product-review', 'bundle-name', 'refund-policy'];
 
 const results = [];
 for (const name of PANELS) {
