@@ -56,7 +56,7 @@ describe('Admin rename account (#4407)', () => {
     const holder = await signupBuilder('RenameAcctHolder');
     const withSpace = await rename(userId, 'Ada Spaced C2');
     expect(withSpace.response.status).toBe(400);
-    expect(withSpace.body.error).toMatch(/can't have spaces/);
+    expect(withSpace.body.error).toMatch(/Letters and numbers only/);
     expect((await rename(userId, 'higglehaven17')).response.status).toBe(409);
     expect((await rename(userId, 'Admin')).response.status).toBe(409);
     expect((await rename(userId, 'renameacctholder')).response.status).toBe(409); // other case of someone's name

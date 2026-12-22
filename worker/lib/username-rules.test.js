@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeUsername, usernameSkeleton, isReservedSkeleton, USERNAME_CHARACTER_MESSAGE, USERNAME_SPACES_MESSAGE } from './username-rules.js';
+import { normalizeUsername, usernameSkeleton, isReservedSkeleton, USERNAME_CHARACTER_MESSAGE, USERNAME_SPACES_MESSAGE, USERNAME_ALNUM_MESSAGE } from './username-rules.js';
 
 const refused = (value) => { try { normalizeUsername(value); return null; } catch (e) { return e.message; } };
 
@@ -12,7 +12,7 @@ describe('normalizeUsername', () => {
     expect(normalizeUsername('Ada　 Builder', { allowSpaces: true })).toBe('Ada Builder');
   });
   it('normalises to NFC', () => {
-    expect(normalizeUsername('José')).toBe('José');
+    expect(normalizeUsername('Jose\u0301', { allowSpaces: true })).toBe('Jos\u00e9'); // the loose form a local server accepts
   });
   it('refuses zero-width, direction-override and control characters, with the reason', () => {
     for (const bad of ['Ad​a', 'Ada‮X', 'Ad⁠a', 'Ada\u0000', 'Ada\nBuilder', 'Ada\tBuilder', 'A b', 'Ab']) {
@@ -31,19 +31,28 @@ describe('normalizeUsername', () => {
     expect(refused(undefined)).toBe('Enter a name.');
     expect(normalizeUsername('a'.repeat(40))).toBe('a'.repeat(40));
     expect(refused('a'.repeat(41))).toBe('A name can be at most 40 characters.');
-    expect(normalizeUsername('🌿'.repeat(40))).toBe('🌿'.repeat(40));
+    expect(normalizeUsername('🌿'.repeat(40), { allowSpaces: true })).toBe('🌿'.repeat(40));
   });
 });
 
-describe('a username has no spaces (#4407)', () => {
-  it('refuses a name with a space, however it was typed, and says what to do', () => {
+describe('a username is letters and numbers only (#4407, #5501)', () => {
+  it('refuses a space, however it was typed, and says what to do', () => {
     for (const bad of ['Ada Builder', '  Ada   Builder ', 'Ada Builder', 'Ada 🌿']) {
-      expect(refused(bad), bad).toBe(USERNAME_SPACES_MESSAGE);
+      expect(refused(bad), bad).toBe(USERNAME_ALNUM_MESSAGE);
     }
-    expect(USERNAME_SPACES_MESSAGE).toBe("A name can't have spaces. Try BenjaminChae or Benjamin_Chae.");
+    expect(USERNAME_ALNUM_MESSAGE).toBe('Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae.');
+    expect(USERNAME_SPACES_MESSAGE).toBe(USERNAME_ALNUM_MESSAGE);
   });
-  it('allows everything else that can be shown', () => {
-    for (const ok of ['Ada_Builder', 'ada-builder', 'Ada.B', 'José', '🌿Ada', 'Ada123']) expect(normalizeUsername(ok)).toBe(ok);
+  it('refuses an email address, and every dot, dash, underscore, @ and accented or other-script letter', () => {
+    for (const bad of ['someone@example.com', 'Ada.B', 'ada-builder', 'Ada_Builder', 'José', '🌿Ada', 'Аda']) {
+      expect(refused(bad), bad).toBe(USERNAME_ALNUM_MESSAGE);
+    }
+  });
+  it('allows plain letters and digits', () => {
+    for (const ok of ['AdaBuilder', 'ada', 'Ada123', '42']) expect(normalizeUsername(ok)).toBe(ok);
+  });
+  it('lets a server on this machine keep its looser labels', () => {
+    expect(normalizeUsername('Ada Builder-2', { allowSpaces: true })).toBe('Ada Builder-2');
   });
 });
 

@@ -6,6 +6,7 @@ import { api, signup, extractSessionCookie, withSession, signupBuilder } from '.
 // compared by.
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  env.LOOSE_TEST_USERNAMES = 'false'; // #5501: this file tests the real rule (the suite's other files sign up under loose labels)
 });
 
 const email = () => `u-${crypto.randomUUID()}@example.com`;
@@ -24,7 +25,7 @@ describe('sign-up username rules (#4136)', () => {
     for (const name of ['Ada Builder', '  Ada   Builder4407 ']) {
       const result = await trySignup(name);
       expect(result.response.status, name).toBe(400);
-      expect(result.body.error).toBe("A name can't have spaces. Try BenjaminChae or Benjamin_Chae.");
+      expect(result.body.error).toBe('Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae.');
     }
   });
 
@@ -38,22 +39,26 @@ describe('sign-up username rules (#4136)', () => {
 
   it('refuses a look-alike of an existing name', async () => {
     expect((await trySignup('Pauline4136')).response.status).toBe(201);
+    expect((await trySignup('PAULINE4136')).response.status).toBe(409); // the other-case twin
+    // #5501: a look-alike with Cyrillic letters is not plain letters at all, so it is refused before the fold is compared.
     const lookAlike = await trySignup('Pаulinе' + '4136'); // Cyrillic a and e
-    expect(lookAlike.response.status).toBe(409);
+    expect(lookAlike.response.status).toBe(400);
   });
 
   it('reserves the misleading names and the assistants, also as look-alikes', async () => {
-    for (const name of ['Admin', 'support', 'Staff', 'Moderator', 'Higgle_haven', 'Junіper', 'Sage']) {
+    for (const name of ['Admin', 'support', 'Staff', 'Moderator', 'Sage', 'JUNIPER']) {
       const result = await trySignup(name);
       expect(result.response.status, name).toBe(409);
     }
+    // #5501: spelled with a punctuation mark or another alphabet it is refused as not plain letters and numbers.
+    for (const name of ['Higgle_haven', 'Junіper']) expect((await trySignup(name)).response.status, name).toBe(400);
   });
 
   it('backfills the folded form for an account that has none, so it still blocks a look-alike', async () => {
     const old = await trySignup('Legacy4136');
     expect(old.response.status).toBe(201);
     await env.DB.prepare("UPDATE users SET username_skeleton = NULL WHERE username = 'Legacy4136'").run();
-    const lookAlike = await trySignup('Lеgacy4136');
+    const lookAlike = await trySignup('LEGACY4136');
     expect(lookAlike.response.status).toBe(409);
     const row = await env.DB.prepare("SELECT username_skeleton FROM users WHERE username = 'Legacy4136'").first();
     expect(row.username_skeleton).toBe('legacy4136');
@@ -62,7 +67,7 @@ describe('sign-up username rules (#4136)', () => {
 
 describe('names that read as the team (#4383)', () => {
   it('sign-up refuses a name starting with higglehaven and says it is taken', async () => {
-    for (const name of ['higglehaven17', 'Higgle_haven_99', 'higglehaven-2']) {
+    for (const name of ['higglehaven17', 'HigglehavenSupport', 'higglehaven2']) {
       const result = await trySignup(name);
       expect(result.response.status, name).toBe(409);
       expect(result.body.error).toMatch(/already taken/);
@@ -98,11 +103,11 @@ describe('rename username rules (#4136)', () => {
     // #4407: a space is refused on a rename too
     const withSpace = await rename('New Name4136');
     expect(withSpace.response.status).toBe(400);
-    expect(withSpace.body.error).toMatch(/can't have spaces/);
+    expect(withSpace.body.error).toMatch(/Letters and numbers only/);
 
     expect((await rename('Bad​Name')).response.status).toBe(400);
     expect((await rename('Admin')).response.status).toBe(409);
-    expect((await rename('Renamer4136Hоlder')).response.status).toBe(409); // Cyrillic o: look-alike of an existing name
+    expect((await rename('Renamer4136Hоlder')).response.status).toBe(400); // Cyrillic o: not plain letters (#5501), so refused before the fold is compared
     expect(holder.builderId).toBeTruthy();
   });
 });
