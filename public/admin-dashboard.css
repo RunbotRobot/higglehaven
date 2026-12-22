@@ -176,6 +176,13 @@
   .users-resize::after { content: ''; position: absolute; top: 25%; bottom: 25%; right: 5px; width: 3px; border-radius: 2px; background: #b8c8a8; }
   .users-resize:hover::after, .users-resize.dragging::after, .users-resize:focus-visible::after { background: #3f6e1c; }
   .users-resize:focus-visible { outline: 2px solid #3f6e1c; outline-offset: -2px; }
+  /* #5497: the same handle on every other table (admin-tables.js adds it to each heading). */
+  .col-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 14px; cursor: col-resize; touch-action: none; z-index: 2; }
+  .col-resize::after { content: ''; position: absolute; top: 25%; bottom: 25%; right: 5px; width: 3px; border-radius: 2px; background: #b8c8a8; }
+  .col-resize:hover::after, .col-resize.dragging::after, .col-resize:focus-visible::after { background: #3f6e1c; }
+  .col-resize:focus-visible { outline: 2px solid #3f6e1c; outline-offset: -2px; }
+  table[data-colw] th, table[data-colw] td { overflow-wrap: anywhere; }
+  @media (pointer: coarse) { .col-resize { width: 28px; } .col-resize::after { right: 12px; } }
   @media (pointer: coarse) { .users-resize { width: 28px; } .users-resize::after { right: 12px; } }
   .users-bulk { display: flex; gap: 6px; margin: 4px 0 6px; }
   .users-bulk button { min-height: 32px; padding: 4px 10px; font-size: 12px; }
