@@ -5633,7 +5633,10 @@
       :is(#wordmark-modal-content, #moderation-category-modal-content, #upload-modal-content, #sell-this-too-modal-content,
           #seller-modal-content, #notifications-modal-content, #my-purchases-modal-content, #friends-modal-content,
           #my-lands-modal-content, #sign-posts-modal-content, #calendar-events-modal-content, #backup-chain-modal-content,
-          #pending-restoration-modal-content, #feedback-modal-content) > .modal-close-btn:first-of-type {
+          #pending-restoration-modal-content, #feedback-modal-content,
+          /* slice 3: the dialogs and cards that cap their height and scroll within it (same padding, column and gap) */
+          #checkout-modal-content, #tab-card-modal-content, #auth-modal-content, #note-modal-content, #report-reason-modal-content,
+          #notice-modal-content, #confirm-modal-content, #product-review-modal-content, #bundle-name-modal-content) > .modal-close-btn:first-of-type {
         position: sticky;
         /* Sticky offsets are measured from the scroller's content box, inside its padding, so 10px from the corner is this. */
         top: calc(10px - var(--space-2xl));
@@ -5646,6 +5649,14 @@
       /* #5513 slice 2: the same sticky close for every other panel that scrolls and has the Settings panel's shape (padding, a column
          with one gap, the close button the first button). Friends' column uses the smaller gap, so the pull-back is measured by that one. */
       #friends-modal-content { --close-row-gap: var(--space-md); }
+      /* The refund policy is plain text in a block (padding 20px, no column), so its close is pulled up over the padding the same way. */
+      #refund-policy-modal-content > .modal-close-btn:first-of-type {
+        position: sticky;
+        top: -10px;
+        right: auto; /* .modal-close-btn's own right: 10px would otherwise push a sticky button left */
+        margin: -10px -10px -18px auto;
+        z-index: 2;
+      }
       /* #3941: the leaf's title is the one heading look (DESIGN.md, "Inside a leaf"). */
       #settings-modal-content h2 {
         margin: 0;
