@@ -5635,7 +5635,7 @@
           #my-lands-modal-content, #sign-posts-modal-content, #calendar-events-modal-content, #backup-chain-modal-content,
           #pending-restoration-modal-content, #feedback-modal-content,
           /* slice 3: the dialogs and cards that cap their height and scroll within it (same padding, column and gap) */
-          #checkout-modal-content, #tab-card-modal-content, #auth-modal-content, #note-modal-content, #report-reason-modal-content,
+          #checkout-modal-content, #tab-card-modal-content, #auth-modal-content, #claim-modal-content, #note-modal-content, #report-reason-modal-content,
           #notice-modal-content, #confirm-modal-content, #product-review-modal-content, #bundle-name-modal-content) > .modal-close-btn:first-of-type {
         position: sticky;
         /* Sticky offsets are measured from the scroller's content box, inside its padding, so 10px from the corner is this. */
@@ -8355,6 +8355,16 @@
           padding: var(--space-lg) var(--space-2xl);
         }
         #claim-modal-content > * { grid-column: 2; }
+        #claim-modal-content > #claim-modal-title { grid-row: 1; }
+        /* #5513: the sheet scrolls here too, so its close stays in the corner of the text column (sticky, pulled back over the smaller padding). */
+        #claim-modal-content > .modal-close-btn:first-of-type {
+          grid-row: 1; /* beside the title, not a row of its own (it takes no height), so the column keeps the rows the map spans */
+          justify-self: end;
+          align-self: start;
+          top: calc(10px - var(--space-lg));
+          right: calc(10px - var(--space-2xl));
+          margin: calc(10px - var(--space-lg)) calc(10px - var(--space-2xl)) -28px 0;
+        }
         #claim-modal-content > #claim-map-wrap {
           grid-column: 1;
           grid-row: 1 / span 6;
