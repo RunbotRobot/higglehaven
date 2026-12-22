@@ -432,9 +432,12 @@ behind it.
    "Apartment, suite, etc. (optional)", "City", "State or region", "Postal code" and "Country". Fill it
    in and tap "Continue". Nothing is charged yet, and the order keeps its own copy of the address, so
    changing or removing an address in Settings later does not change an order already made.
-3. A sheet titled "Checkout" shows what you are buying. Enter your card in the card
-   box. Where the sheet's price reads "(shipping included)", that one price is what the card is charged: there is no separate shipping line.
-4. Tap "Pay".
+3. A sheet titled "Checkout" shows what you are buying, with one line under the price saying what a refund returns.
+   Where the sheet's price reads "(shipping included)", that one price is what the card is charged: there is no separate shipping line.
+4. Where the sheet shows two rows to choose from, "Pay by card" and a row that starts "Pay by bank", tap one. Paying by bank
+   has its own steps (see "How do I pay by bank, and what happens next?"). Where the sheet shows no rows to choose from, it
+   goes straight to the card box and paying by bank is not offered for this purchase.
+5. Enter your card in the card box and tap "Pay".
 
 **You will see:** the sheet closes when the payment goes through, and the product
 shows under "My purchases".
@@ -473,6 +476,53 @@ label:has(#verify-age-attest) | at least 18
 #verify-logout-btn | Log out instead
 ```
 
+### How do I pay by bank, and what happens next?
+
+1. Paying by bank is only there where the "Checkout" sheet shows two rows to choose from (see "How do I buy something?").
+   Tap the row that starts "Pay by bank". It shows what the purchase costs by bank and says how much that saves, "which is
+   what the card companies charge on this payment."
+2. Type the name the account is in under "Name on the bank account", then tap "Choose your bank".
+3. A window from the payment provider opens. Sign in to your bank there, or type the account in. The bank details go
+   straight to the payment provider; higglehaven does not see or keep them.
+4. Back on the sheet the bank is named (for example "Example Bank ending in 6789") above a paragraph that authorizes the
+   payment. Read it, then tap the button that begins "Agree and pay" and names the amount.
+
+**You will see:** a notice titled "Your bank payment is on its way". It says "A bank payment takes up to four business
+days. Your order is placed when it arrives." Until then "My purchases" lists it above the orders as "Paying by bank" with
+the amount. Where the notice and the row also say "You can use it now. If the payment does not go through, it leaves what
+you own.", an avatar or an animation paid for this way can be worn straight away; where they do not say so, it is theirs
+when the payment arrives. When the money arrives, a notice says the payment arrived and the order is placed, and it is
+then an order like any other.
+
+**If something goes wrong:**
+- The sheet shows no rows to choose from: paying by bank is not offered for this purchase. It may not be open yet, or the
+  total may be too small for a bank payment. They pay by card. Do not promise when it will be offered.
+- The card sheet says "Paying by bank is off for your account because your bank returned an earlier payment. If your bank
+  made a mistake, tell an assistant and it can be turned back on.": an earlier bank payment of theirs came back, and they
+  can pay by card meanwhile. If they say their bank made a mistake, that is their account's standing: do not promise it
+  will be turned back on, say you are sending it to the team, and use the runbook's hand-off.
+- A notice titled "One more step with your bank" says "Your bank account has to be confirmed before it can be paid from.
+  Two small deposits arrive in it within one to two business days, and an email brings you a link to confirm them. Your
+  payment starts when you do. Nothing is taken from your account before then.": they wait for the email and follow its link.
+- "No bank account was chosen. You were not charged." means the bank window was closed without choosing: tap "Choose
+  your bank" again. "That bank account can't be used for this payment. You were not charged. Choose another, or close
+  this and pay by card." and "We couldn't open your bank's sign-in. You were not charged. Try again in a moment." mean
+  what they say.
+- "We couldn't confirm your bank payment because the connection dropped. Check My purchases before trying again: if it
+  isn't listed there, nothing was started.": they open "My purchases" first, so that it is not paid for twice.
+- A notice says the bank payment "did not go through, so you have not been charged and the order was not placed": the
+  bank did not pay. A product bought alone can be bought again in Shop; a cart's products are back in the cart. An avatar
+  or an animation they were wearing meanwhile "has left what you own."
+- An order in "My purchases" says "Cancelled: your bank returned the payment": the money had arrived and their bank
+  later took it back, so the order is cancelled, and paying by bank is then off for their account (the second point above).
+- A refund, a payment taken twice, or money that looks wrong: that is money. Say plainly that you cannot do it
+  yourself, say you are sending it to the team, and use the runbook's hand-off.
+
+```controls any
+#checkout-modal-title | Checkout
+#my-purchases-btn | My purchases
+```
+
 ### How do I gather several things in a cart?
 
 1. Open a product's card (see "How do I look at a product and read about it?") and tap "Add to cart".
@@ -480,6 +530,10 @@ label:has(#verify-age-attest) | at least 18
 2. To see the cart, tap the round higglehaven logo at the top left ("Account menu"), make sure you are in Shop, and tap
    "Cart" in the stem of leaves. Things are grouped by seller. Each has "+" and "−" to change how many, and
    "Remove" to take it out.
+3. To pay for everything in one payment, tap the button under the list that says "Pay" with the total. If anything in
+   the cart is sent by post it first asks "Where should it go?", as buying one product does; until then the cart may say
+   "Total shown once we know where it is going." The "Checkout" sheet then opens for the whole cart and is paid like one
+   product (see "How do I buy something?").
 
 **You will see:** the card says "Added to your cart." A cart holds up to 20 different products.
 Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mode and choose Add to cart to gather things here."
@@ -490,8 +544,14 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
   cart is not open yet: say so, and offer "Buy" on the product's card instead.
 - "A cart holds up to 20 different products. Remove one to add another." means the cart is full.
 - An avatar or an animation can go in the cart too, one of each: the cart keeps it at one, and tapping "Add to cart" on one that is already there says "This is already in your cart." One the person already owns shows "You already own this." on its card and has no "Add to cart" or "Buy".
-- Paying for a whole cart at once is not available yet. To buy something now, open its card and tap "Buy".
-  Do not promise a date for it.
+- The "Pay" button is greyed and says "Fix the products marked above, then you can pay.": a product in the cart
+  cannot be bought as it stands, and its own row says why (for example "Sold out." or "Not for sale right now."). They
+  take it out with "Remove", and the button comes back. A row that says "The price changed" has an "Accept new price"
+  button instead: tapping it keeps the product in the cart at the new price.
+- After paying for something sent by post, a notice titled "Purchase complete" shows a link for each product, to
+  confirm it arrived. The links are shown once, so they copy them then.
+- The payment fails, they are charged twice, or they want a refund: that is money. Say plainly that you cannot do it
+  yourself, say you are sending it to the team, and use the runbook's hand-off.
 
 ```controls any
 #account-menu-toggle | Account menu
@@ -1263,6 +1323,10 @@ price and stock. The original maker's listing is not changed.
    beside it showing its price and its stock ("No limit on stock", "3 in stock" or "Sold out").
    Tap "Stock" on that card, type how many you have left (a whole number, 0 or more) and
    tap "Save". Leave the box blank for no limit; 0 marks it sold out.
+6. While a shopper's bank payment for the product is on its way, what it pays for is held and the card says so, for
+   example "2 in stock. 1 more is held for a bank payment on its way." or "None in stock. 1 is held for a bank payment on
+   its way." The line under the stock box then adds that the held ones are "not counted in this number" and come "back if
+   the payment does not arrive." The order appears in "Orders" when the money arrives.
 
 **You will see:** the new name or price on the product straight away, and the word
 "Saved." beside the button. A priced product with no payout account set up also carries "Not on sale yet." and a "Set up payouts" link under its name.
@@ -1273,6 +1337,11 @@ price and stock. The original maker's listing is not changed.
 - A price above the limit is refused with a message naming the limit.
 - "Stock must be a whole number from 0 to 1,000,000, or left blank for no limit." Type digits
   only, or clear the box.
+- The stock is lower than they expect and nothing new is in "Orders": look for "held for a bank payment on its way" on
+  the product's card (step 6). They should not raise the number to make up for it: the held ones go to that shopper if
+  the payment arrives, and come back by themselves if it does not.
+- A line under the price box begins "You receive": it says what one sale at that price brings them. Read out what it
+  says and do not work a figure out yourself; anything more about amounts is for the runbook's hand-off.
 - Something changed does not show up: close "My products" and open it again with
   the round logo at the top left, the Sell petal, then "My products"; if it is still wrong, ask
   what they see and offer to pass it on.
@@ -1353,10 +1422,13 @@ nobody owns and nothing uses is removed completely.
 4. "Refund" on a row asks "Refund this order?" first, names the buyer and the amount, and says it cannot be undone. When two products from the same seller were bought together and one is refunded, the amount is that product's price plus the part of the shipping the other product no longer needs, at 99%: the buyer ends up having paid what the product they kept would have cost on its own, whichever of the two is refunded, and the two refunds add up to everything that was charged. The row says so in the same line. A sale that has been refunded says "Refunded". A product with returns turned off says "Returns are turned off for this product" instead of the button, and a sale already paid out says "Paid out — contact support for a refund".
 5. An order the buyer's bank has questioned says "Disputed:" with the reason in plain words, and "Evidence is due" with a date. They are told once when it opens, in a notice that opens Orders. If the order has no tracking number yet, the row says to add the carrier and tracking number; that is the one thing a seller can do. When the bank decides in their favour the row says "Won: the money counts toward your earnings again."
 
+6. An order a shopper paid for by bank says "(paid by bank)" after its total. What the seller keeps is the same as for a card. A bank order only appears once the money has arrived, which is up to four business days after the shopper paid. If the buyer's bank later takes that payment back, the row says "The buyer's bank returned this payment, so the sale is cancelled. A returned bank payment is final, so there is no evidence to send." and "Cancelled: the buyer's bank returned the payment", and the seller is told once in a notice that opens Orders.
+
 **You will see:** "No orders yet. When someone buys one of your products, it will show up here." until something sells.
 
 **If something goes wrong:**
 - A refund, a missing payment or an amount that looks wrong is not for the assistant to answer: say so plainly and use the runbook's hand-off.
+- A bank payment that was returned is a money question too: explain what the row says, do not say whether or when anything will be made good, and use the runbook's hand-off.
 - A dispute is a money question: explain what the row says, do not promise how it will end or that evidence will be sent for them, and use the runbook's hand-off.
 - The list looks different from what is described here: ask what they see, and offer to pass it to the team.
 
