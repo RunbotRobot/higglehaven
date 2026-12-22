@@ -11148,10 +11148,38 @@ once per job and cannot fail the file). One full run, for a $19.99 product paid 
   seller's negative Stripe balance, made up by their later sales and by nothing else. The owner's list does not show
   that balance yet (#5454).
 
-Test mode is not live mode: these are what the test mode did on that day, with instant settlement. Not built yet, and the
-switch must not go on before it is: the wording that says 2% (the About page, Help, the handbook, the seller's "you
-receive" line: #5142, in the same change as the switch). Stripe's own bank window and its emails are still not driven by
-any test.
+Test mode is not live mode: these are what the test mode did on that day, with instant settlement. Stripe's own bank
+window and its emails are still not driven by any test.
+
+**The switch is one variable, and everything that reads it (#5143).** Switching the payment choice on is one line: a
+`"PAYMENT_CHOICE_ENABLED": "true"` entry in `vars` in `wrangler.jsonc` (`vitest.config.js` pins it `false`, the way it pins
+the cart's switch, so the suite keeps testing both states by passing its own `env`). It is the owner's yes and no session
+makes that change. No other file changes with it: every figure and every sentence that depends on the switch asks
+`paymentChoiceEnabled(env)` (the Worker) or `paymentChoiceInForce()` (the page, from `GET /api/basket-config`), so nothing
+has to be edited, and no second pull request kept ready, for the day it goes on. What changes at that moment:
+
+| What | Off (live today) | On | Where |
+|---|---|---|---|
+| The commission on every new order, quote and cart line | 2%, half to the builder | 3% in three shares, taken on the price net of the card companies' charge | `commissionRatesFor(env)`, `paymentChoiceFor(env, ...)` |
+| What a card is charged | the price | the price (the card companies' charge is recorded apart, with no share taken on it) | `createPurchaseCheckout`, `POST /api/basket/checkout` |
+| Paying by bank | not offered: `pay-ways` is `404`, `paymentMethod: "bank"` is refused | offered when the bank's amount is at least 50 cents and the account has no unsettled return | `POST /api/instances/:id/pay-ways`, `POST /api/basket/pay-ways`, `requestedPaymentMethod` |
+| The payment sheet | the card form | the price and two rows, "Pay by card" and "Pay by bank" | `choosesHowToPay` on the two quotes, `src/shop/productCheckout.js` |
+| A tab's purchases when it is collected (the tab is behind its own switch, `TAB_PURCHASES_ENABLED`, off) | 2% | 3% | `worker/lib/tab-settle.js` |
+| The seller's "You receive" line | not drawn (`{ shown: false }`) | drawn under the price | `GET /api/seller-receives` |
+| The seller's held-stock line | drawn only if something is held | drawn | `GET /api/seller-stock-holds` |
+| The About page's sentence on what is kept from a sale | 2%, half to the builder | 3% to three equal partners, and one price | `worker/lib/payment-choice-pages.js` |
+| The Terms' sentences on price and refunds | 99% of what you were charged | one price; 99% of what it costs by bank; the card companies' charge is not returned | the same |
+| The Refund policy window and the sheet's refund line | 99% of the price | 99% of what it costs by bank | `refundNoteFor`, `drawRefundPolicy` |
+
+Orders made before the switch keep the figures they were written with (`card_charge_cents` and `bank_discount_cents` are 0
+on them, and a refund is 99% of their `total_cents` as it always was). Receipts, My purchases and the seller's Orders read
+each order's own `payment_method`, not the switch, and the assistants' handbook describes paying by bank "where it is
+shown", so none of them changes at the switch. Switching it off again stops the bank being offered and returns new orders
+to 2%; a bank payment already on its way still finishes at the figures it was made with, because the order is written
+from what the payment itself carries and neither the sweeps, the returned-payment handling nor a refund reads the switch.
+What is still open before the owner is asked: the line at payment
+that shows the card companies' charge in dollars (it waits on a legal answer, #5142), the owner's approval of the Terms'
+switched-on wording, and the local-world walk of the whole path (#5143).
 
 
 ### Pay out to the company bank (#5098)
