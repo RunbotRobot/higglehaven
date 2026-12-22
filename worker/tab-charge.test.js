@@ -299,4 +299,35 @@ describe('Collect a tab (#5135)', () => {
       expect(stripe.calls.filter((c) => c.path === 'payment_intents' && c.method === 'POST')).toHaveLength(4);
     } finally { stripe.restore(); }
   });
+
+  it('a refusal that makes no charge (no saved card) does not spend a retry slot of a failed tab', async () => {
+    const who = await buyer('tc-slot');
+    const { tabId, second } = await tabbedAndExtra('slot', who);
+    await env.DB.prepare("UPDATE purchase_tabs SET state = 'failed' WHERE tab_id = ?").bind(tabId).run();
+    await env.DB.prepare('UPDATE tab_cards SET confirmed_at = NULL WHERE user_id = ?').bind(who.userId).run();
+    const stripe = stripeStandIn();
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        const out = await api(`/instances/${second.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+        expect(out.response.status).not.toBe(429);
+      }
+      expect(stripe.calls).toHaveLength(0);
+    } finally { stripe.restore(); }
+  });
+
+  it('a payment still processing is looked at again, not confirmed or cancelled again', async () => {
+    const who = await buyer('tc-proc');
+    const { tabId, extra } = await tabbedAndExtra('proc', who);
+    const stripe = stripeStandIn('conflict');
+    try {
+      await expect(chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra })).rejects.toThrow();
+      const [intent] = [...stripe.intents.values()];
+      intent.status = 'processing';
+      const before = stripe.calls.length;
+      expect(await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra, resume: true })).toEqual({ paid: false, reason: 'processing' });
+      expect(stripe.calls.slice(before).map((c) => c.path.split('/').pop())).toEqual([intent.id]); // one read, no confirm, no cancel
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('charging');
+    } finally { stripe.restore(); }
+  });
 });

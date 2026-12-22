@@ -9,6 +9,10 @@ import { HttpError } from './http.js';
 import { startTabSettlement } from './tab-settle.js';
 import { attachBasketPaymentIntent, cancelPendingBasketOrder } from './basket-orders.js';
 import { finalizeBasketPaymentIntent } from './basket-checkout.js';
+import { checkRateLimit } from './rate-limit.js';
+
+// How many times a window a failed tab's card is tried again (a first charge on an open tab is not counted: it is one try).
+const TAB_RETRY_RATE_LIMIT_MAX = 3;
 
 // Only these answers from Stripe mean "no, and asking again will not change it" (a declined card, a missing object). A 409 (the same idempotency key
 // still in flight), a 429, a 5xx or anything else may mean the charge goes through, so it is re-thrown and the tab and its order are left as they are.
@@ -24,6 +28,12 @@ export async function chargeTab(env, { userId, buyerBuilderId = null, tabId, ext
   // The card is checked BEFORE anything changes, so a refusal here leaves the tab exactly as it was.
   const card = await db.prepare('SELECT stripe_customer_id, payment_method_id FROM tab_cards WHERE user_id = ? AND agreed_at IS NOT NULL AND confirmed_at IS NOT NULL AND payment_method_id IS NOT NULL').bind(userId).first();
   if (!card) return { paid: false, reason: 'no_card' };
+  // A tab whose card already refused is tried again only a few times a window, so repeated declines do not pile up on one card. The slot is taken after the
+  // card check (a refusal that makes no charge, no saved card, does not spend one) and not by the sweep, which resumes an attempt already counted.
+  if (!resume) {
+    const row = await db.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ? AND user_id = ?').bind(tabId, userId).first();
+    if (row?.state === 'failed') await checkRateLimit(db, `tab-retry:${userId}`, TAB_RETRY_RATE_LIMIT_MAX);
+  }
   const started = await startTabSettlement(env, { userId, buyerBuilderId, tabId, extraLines, resume });
   if (started.refused) return { paid: false, reason: started.refused };
   const { basketOrderId, totalCents } = started;
@@ -69,6 +79,8 @@ export async function chargeTab(env, { userId, buyerBuilderId = null, tabId, ext
       await attachBasketPaymentIntent(env, basketOrderId, paymentIntent.id);
     }
     if (paymentIntent.status === 'canceled') return fail('needs_action');
+    // Still being made by the card network: read it again next run, do not confirm (Stripe refuses it) or cancel it (nor that).
+    if (paymentIntent.status === 'processing') return { paid: false, reason: 'processing' };
     if (paymentIntent.status !== 'succeeded') {
       paymentIntent = await stripeRequest(env, 'POST', `payment_intents/${encodeURIComponent(paymentIntent.id)}/confirm`, {
         payment_method: card.payment_method_id,

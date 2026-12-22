@@ -13,7 +13,8 @@ const TAB_RESUME_AFTER_MS = 15 * 60 * 1000;
 const SWEEP_BATCH = 25;
 
 export async function failTabOfClosedOrder(db, basketOrderId) {
-  await db.prepare("UPDATE purchase_tabs SET state = 'failed', basket_order_id = NULL WHERE basket_order_id = ? AND state = 'charging'").bind(basketOrderId).run();
+  // Only for an order that really is cancelled: a caller that has not cancelled it must not send a tab back to owed.
+  await db.prepare("UPDATE purchase_tabs SET state = 'failed', basket_order_id = NULL WHERE basket_order_id = ? AND state = 'charging' AND EXISTS (SELECT 1 FROM basket_orders WHERE basket_order_id = ? AND status = 'cancelled')").bind(basketOrderId, basketOrderId).run();
 }
 
 export async function sweepTabs(env, nowMs = Date.now()) {
