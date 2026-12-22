@@ -31,7 +31,7 @@ import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { assertNotFleetAccount } from './fleet.js';
 import { isAssistantUsername } from './fleet-agents.js';
 import { onShiftAssistantRowsFor } from './assistant-shift.js';
-import { isPresenceCellId } from '../../shared/presence-area.js'; // #5500
+import { isPresenceCellId, presenceReadAreaIds } from '../../shared/presence-area.js'; // #5500
 
 // #3145: blocks key on user_id and friendships now do too, so the friendship
 // paths check blocks directly on user ids.
@@ -328,6 +328,8 @@ export async function handlePresence(request, db, route, url) {
     if (landletId === null) {
       return json({ avatars: [] });
     }
+    // #5500: on open ground the read covers the cell and its eight neighbours, so two people either side of a cell edge see each other.
+    const readAreaIds = presenceReadAreaIds(landletId);
     // #3147: presence is stored against the account; the wire still names
     // each person by their CURRENT builder profile, so the join supplies it
     // (and a person with no builder profile right now has nothing to render,
@@ -342,10 +344,10 @@ export async function handlePresence(request, db, route, url) {
         FROM avatar_presence
         JOIN builders ON builders.user_id = avatar_presence.user_id
         JOIN users ON users.user_id = avatar_presence.user_id
-        WHERE avatar_presence.landlet_id = ? AND avatar_presence.user_id != ? AND avatar_presence.updated_at >= ?
+        WHERE avatar_presence.landlet_id IN (${readAreaIds.map(() => '?').join(',')}) AND avatar_presence.user_id != ? AND avatar_presence.updated_at >= ?
           AND ${notBlockedEitherWayByUserSql('?', 'avatar_presence.user_id')}
         ORDER BY avatar_presence.updated_at DESC LIMIT ${PRESENCE_NEARBY_LIMIT}
-      `).bind(landletId, sessionBuilder.user_id, staleBefore, sessionBuilder.user_id).all(),
+      `).bind(...readAreaIds, sessionBuilder.user_id, staleBefore, sessionBuilder.user_id).all(),
       onShiftAssistantRowsFor(db, landletId, [sessionBuilder.user_id]),
     ]);
     // #2043: docs/SPEC.md's "Flying avatars are invisible to other users" --

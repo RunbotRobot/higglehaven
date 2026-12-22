@@ -19,3 +19,17 @@ export function isPresenceCellId(value) {
 export function presenceAreaId(containing, x, y) {
   return containing?.landletId ?? presenceCellId(x, y);
 }
+
+// The area itself plus the eight around it, for a person standing on a cell: two people either side of a cell edge see each other
+// (a cell is only a bucket for the read, not a wall). A lándlet has no neighbours here, so it is just itself.
+export function presenceReadAreaIds(areaId) {
+  const m = typeof areaId === 'string' ? CELL_ID.exec(areaId) : null;
+  if (!m) return [areaId];
+  const column = Number(m[1]);
+  const row = Number(m[2]);
+  const ids = [];
+  for (let dc = -1; dc <= 1; dc += 1) {
+    for (let dr = -1; dr <= 1; dr += 1) ids.push(`cell:${column + dc}:${row + dr}`);
+  }
+  return ids;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { presenceAreaId, presenceCellId, isPresenceCellId, PRESENCE_CELL_M } from './presence-area.js';
+import { presenceReadAreaIds, presenceAreaId, presenceCellId, isPresenceCellId, PRESENCE_CELL_M } from './presence-area.js';
 
 describe('the area a person is present in (#5500)', () => {
   it('is the lándlet they stand on, of any status, and otherwise a cell of the ground', () => {
@@ -25,5 +25,20 @@ describe('the area a person is present in (#5500)', () => {
     for (const bad of ['cell:', 'cell:a:b', 'cell:1:2:3', 'Cell:1:2', 'cell:1', 'greenbelt-1', 'cell:1234567:0', '', null, 5]) {
       expect(isPresenceCellId(bad)).toBe(false);
     }
+  });
+});
+
+describe('the areas read for a person (#5500)', () => {
+  it('is the cell and its eight neighbours on open ground', () => {
+    const ids = presenceReadAreaIds('cell:0:0');
+    expect(ids).toHaveLength(9);
+    expect(ids).toContain('cell:0:0');
+    expect(ids).toContain('cell:-1:1');
+    expect(ids).toContain('cell:1:-1');
+    expect(ids).not.toContain('cell:2:0');
+  });
+
+  it('is only itself on a lándlet', () => {
+    expect(presenceReadAreaIds('greenbelt-12')).toEqual(['greenbelt-12']);
   });
 });
