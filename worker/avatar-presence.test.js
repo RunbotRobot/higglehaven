@@ -88,8 +88,8 @@ describe('POST /api/presence', () => {
     // proves that if the statement ever returned nothing the caller would get
     // the same clean 404. Same env.DB.prepare hijack idiom as the other
     // POST-then-reselect tests in this suite, swapping the write for a
-    // statement that returns no row (it keeps the nine bound parameters the
-    // real one takes).
+    // statement that returns no row (it keeps the ten bound parameters the
+    // real one takes; #5500 added the tenth).
     const builder = await signupBuilder('presence-post-reselect-race');
 
     const originalPrepare = env.DB.prepare.bind(env.DB);
@@ -97,7 +97,7 @@ describe('POST /api/presence', () => {
     env.DB.prepare = (sql) => {
       if (armed && sql.includes('INSERT INTO avatar_presence') && sql.includes('RETURNING')) {
         armed = false;
-        return originalPrepare('SELECT * FROM avatar_presence WHERE 0 AND ?1 IS ?2 AND ?3 IS ?4 AND ?5 IS ?6 AND ?7 IS NULL AND ?8 IS NULL AND ?9 IS NULL');
+        return originalPrepare('SELECT * FROM avatar_presence WHERE 0 AND ?1 IS ?2 AND ?3 IS ?4 AND ?5 IS ?6 AND ?7 IS NULL AND ?8 IS NULL AND ?9 IS NULL AND ?10 IS NULL');
       }
       return originalPrepare(sql);
     };
@@ -212,6 +212,41 @@ describe('POST /api/presence', () => {
       method: 'POST', body: JSON.stringify({ x: 0, y: 0, z: 0, landletId: 'no-such-landlet' }),
     }));
     expect(reported.response.status).toBe(404);
+  });
+
+  // #5500: people see each other wherever they stand. Off every lándlet the client names a coarse cell of the ground, which needs no
+  // lándlet to exist; a string that is not a well-formed cell is still held to the rule above.
+  it('accepts a cell of the ground as the area, and shows two people in one cell to each other and not to a third in another', async () => {
+    const a = await signupBuilder('presence-cell-a');
+    const b = await signupBuilder('presence-cell-b');
+    const far = await signupBuilder('presence-cell-far');
+    const report = (who, landletId) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ x: 1, y: 1, z: 0, landletId }) }));
+    const first = await report(a, 'cell:3:-2');
+    expect(first.response.status).toBe(200);
+    expect(first.body.presence.landletId).toBe('cell:3:-2');
+    expect((await report(b, 'cell:3:-2')).response.status).toBe(200);
+    expect((await report(far, 'cell:40:-2')).response.status).toBe(200);
+    const seenByA = await api('/presence', a.session());
+    expect(seenByA.body.avatars.map((v) => v.builderId)).toEqual([b.builderId]);
+    expect((await api('/presence', far.session())).body.avatars).toEqual([]);
+    // Not a cell, not a lándlet: refused, as before.
+    for (const bad of ['cell:x:1', 'cell:1:2:3', 'cell:', 'cellar:1:2']) {
+      expect((await report(a, bad)).response.status, bad).toBe(404);
+    }
+  });
+
+  it('keeps a block silent in a cell too: a blocked person is not shown to the blocker, nor the blocker to them', async () => {
+    const blocker = await signupBuilder('presence-cell-blocker');
+    const blocked = await signupBuilder('presence-cell-blocked');
+    const report = (who) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ x: 2, y: 2, z: 0, landletId: 'cell:7:7' }) }));
+    await report(blocker);
+    await report(blocked);
+    expect((await api('/presence', blocker.session())).body.avatars).toHaveLength(1);
+    const blockedUserId = (await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(blocked.builderId).first()).user_id;
+    const made = await api('/blocks', blocker.session({ method: 'POST', body: JSON.stringify({ userId: blockedUserId }) }));
+    expect(made.response.status, JSON.stringify(made.body)).toBeLessThan(300);
+    expect((await api('/presence', blocker.session())).body.avatars).toEqual([]);
+    expect((await api('/presence', blocked.session())).body.avatars).toEqual([]);
   });
 
   // Same direct-table-seeding approach as the instance-write/auction-start
