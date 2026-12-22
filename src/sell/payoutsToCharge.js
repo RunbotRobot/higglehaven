@@ -7,7 +7,7 @@ import { fetchSellerPayouts } from '../api.js';
 
 // #5160 (revised): saving a price is never refused; the product is saved and stays "not on sale yet" until payouts are complete, then goes
 // on sale by itself. Said beside the price, with the way to Payouts, so nobody believes it is on sale when it is not.
-export const PAYOUTS_NOT_ON_SALE_NOTE = 'Without payouts set up, this product is saved but not on sale yet. It goes on sale by itself once payouts are complete.';
+export const PAYOUTS_NOT_ON_SALE_NOTE = 'Until your payouts are finished, this product is saved but not on sale yet. It goes on sale by itself once they are complete.';
 
 const CACHE_MS = 30000;
 let cached = null; // { at, needed }

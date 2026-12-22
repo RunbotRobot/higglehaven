@@ -219,7 +219,7 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
   // fresh install before the platform owner adds it) should still have a
   // working storefront, exactly as before this feature existed.
   let seller = template.seller_id
-    ? await db.prepare('SELECT seller_id, user_id, stripe_account_id, stripe_onboarding_status, stripe_updated_at FROM sellers WHERE seller_id = ?').bind(template.seller_id).first()
+    ? await db.prepare('SELECT seller_id, user_id, stripe_account_id, stripe_onboarding_status, stripe_updated_at, stripe_requirements_due FROM sellers WHERE seller_id = ?').bind(template.seller_id).first()
     : null;
   // #3237 interim guard: account-status webhooks can be missed, and a stored
   // 'complete' older than the bound is re-read from Stripe before real money
@@ -293,7 +293,16 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
     // #4462: player copy lives in src/errorCopy.js; the sentence here is for logs.
     throw new HttpError('This product is not yet available for purchase — its seller has not finished setting up real payments.', 403, { code: ERROR_CODES.SELLER_NOT_READY });
   }
-  return { instance, template, landlet, seller, paysWithCard: false };
+  return { instance, template, landlet, seller, paysWithCard: false, payoutsState: sellerPayoutsStateFor(seller) };
+}
+
+// #5493: why a purchase takes the no-card path, so the confirmation says what is true: 'none' (no payout account yet), 'needs_step'
+// (the account exists and Stripe still needs something from the seller) or 'checking' (nothing due; Stripe is still looking).
+export function sellerPayoutsStateFor(seller) {
+  if (!seller?.stripe_account_id || !seller.stripe_onboarding_status || seller.stripe_onboarding_status === 'not_started') return 'none';
+  let due = [];
+  try { due = JSON.parse(seller.stripe_requirements_due || '[]'); } catch { due = []; }
+  return Array.isArray(due) && due.length > 0 ? 'needs_step' : 'checking';
 }
 
 // GET /api/instances/:id/purchase-quote (#3946): what Buy would do, without
@@ -310,7 +319,7 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
   const user = await requireVerifiedSession(request, db);
   const priceForMe = new URL(request.url).searchParams.get('priceForMe') === '1';
   await checkRateLimit(db, `${priceForMe ? 'purchase-price' : 'purchase-quote'}:${user.user_id}`, priceForMe ? PURCHASE_PRICE_RATE_LIMIT_MAX : PURCHASE_RATE_LIMIT_MAX);
-  const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
+  const { template, paysWithCard, payoutsState } = await resolvePurchaseTarget(env, db, user, instanceId);
   let shippingIncluded = null;
   // Only a card purchase charges shipping: the no-card purchase (an admin buying from a seller without finished payments) records the goods
   // price alone, so the card must not promise a figure the order would not carry.
@@ -339,6 +348,7 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     ...(shippingIncluded ? { shippingIncluded } : {}),
     ...(tabOffer ? { tabOffer } : {}),
     paysWithCard,
+    ...(!paysWithCard && payoutsState ? { payoutsState } : {}), // #5493
     // #5140: with the payment switch on, a purchase that takes a payment says the sheet should ask pay-ways first. Not sent while
     // the switch is off, so the answer is what it always was and the page never asks a route that would answer 404.
     ...(paysWithCard && paymentChoiceEnabled(env) ? { choosesHowToPay: true } : {}),

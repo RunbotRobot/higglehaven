@@ -54,7 +54,7 @@ import {
 } from '../../shared/payment-copy.js';
 import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
 import { askForTabCard } from './tabCardModal.js'; // #5135
-import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
+import { testPurchaseSentence } from '../account/testPurchase.js'; // #5120
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
 // #3651: the card's own buttons (Buy, Rate this product), for focus return after a notice.
 import { productCardBuyButton, productCardReviewButton, refreshOwnedAfterPurchase, refreshRatedOrders, markProductJustBought } from './productCard.js';
@@ -695,7 +695,7 @@ export async function handleShopProductBuyClick() {
         title: 'Buy this product?',
         // #5120: this is the no-card path, which only an admin can reach (a seller without finished payouts): say plainly that it is a
         // test, so a confirmation and the confetti after it are not read as a real card payment.
-        message: `Buy "${name}" for ${formatPriceCents(priceCents)}?${priceCents > 0 ? ` ${TEST_PURCHASE_SENTENCE}` : ''}`,
+        message: `Buy "${name}" for ${formatPriceCents(priceCents)}?${priceCents > 0 ? ` ${testPurchaseSentence(quote.payoutsState)}` : ''}`,
         // #5118: the refund sentence is its own smaller line, and "Return policy" opens the policy over this dialog.
         note: { before: 'Refunds return 99% — see ', linkText: 'Return policy', after: '.', onLink: () => { refundPolicyModalEl.classList.add('over-confirm'); handleShopReturnPolicyClick(); } },
         confirmLabel: 'Buy',

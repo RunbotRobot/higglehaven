@@ -956,7 +956,7 @@ single product.
 2. Everything that is not live on their lándlet (sold out, removed, taken off by a suspension) now shows as a
    faint copy of itself where it stood. Tap "Faded products" again to hide them.
 3. Tap a faint product to open the "Removed products" list at its row, when it was removed.
-4. A priced product whose seller has not set up payouts is also drawn faint on a builder's own lándlet, where it stood (it is "not on sale yet", so it is not offered for placing and shoppers do not see it); it is solid again by itself once the seller's payouts are complete.
+4. A priced product whose seller has not finished setting up payouts is also drawn faint on a builder's own lándlet, where it stood (it is "not on sale yet", so it is not offered for placing and shoppers do not see it); it is solid again by itself once the seller's payouts are complete.
 
 **You will see:** faint, see-through copies in the places those products stood; the button reads as switched on
 while they show. Only the builder sees them, never a shopper, and the choice is remembered.

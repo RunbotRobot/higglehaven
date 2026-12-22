@@ -1,7 +1,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, afterEach, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller } from './test-helpers.js';
-import { computePurchaseAmounts } from './lib/purchase-creation.js';
+import { computePurchaseAmounts, sellerPayoutsStateFor } from './lib/purchase-creation.js';
 import { rateLimitStanding } from './lib/rate-limit.js';
 
 // #4958 (part of #4603): the product card shows the one price (shipping included) for the signed-in buyer's default address, from
@@ -198,5 +198,16 @@ describe('the card price for the buyer, shipping included (#4958)', () => {
     await priceFor(instanceId, buyer);
     expect(await used('purchase-price')).toBe(1);
     expect(await used('purchase-quote')).toBe(0);
+  });
+});
+
+describe('why a purchase takes the no-card path (#5493)', () => {
+  it('tells no account, a step Stripe needs, and Stripe checking apart', () => {
+    expect(sellerPayoutsStateFor(null)).toBe('none');
+    expect(sellerPayoutsStateFor({ stripe_account_id: null, stripe_onboarding_status: 'not_started' })).toBe('none');
+    expect(sellerPayoutsStateFor({ stripe_account_id: 'acct_1', stripe_onboarding_status: 'not_started' })).toBe('none');
+    expect(sellerPayoutsStateFor({ stripe_account_id: 'acct_1', stripe_onboarding_status: 'restricted', stripe_requirements_due: '["company.verification.document"]' })).toBe('needs_step');
+    expect(sellerPayoutsStateFor({ stripe_account_id: 'acct_1', stripe_onboarding_status: 'pending', stripe_requirements_due: '[]' })).toBe('checking');
+    expect(sellerPayoutsStateFor({ stripe_account_id: 'acct_1', stripe_onboarding_status: 'pending', stripe_requirements_due: 'not json' })).toBe('checking');
   });
 });
