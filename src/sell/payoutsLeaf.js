@@ -245,6 +245,10 @@ function buildForm(account, onSubmitted) {
   const stepTwoBank = el('h3', 'payout-step-title', 'Your bank');
   const stepTwoBankWhy = el('p', 'payout-why', 'Where your payouts are sent.');
   stepTwo.append(stepTwoBank, stepTwoBankWhy);
+  // #5494: asked here, in our own words, so the seller does not first meet Stripe's blank business-review box. Optional.
+  add(stepTwo, 'productDescription', 'What will you sell? (optional)', 'text');
+  inputs.productDescription.maxLength = 300;
+  stepTwo.append(el('p', 'payout-why', 'One sentence is plenty, for example "Handmade ceramic mugs". It goes to our payment provider with your details.'));
   add(stepTwo, 'routingNumber', 'Bank routing number', 'text', { inputMode: 'numeric' });
   add(stepTwo, 'accountNumber', 'Bank account number', 'text', { inputMode: 'numeric' });
 
@@ -366,6 +370,7 @@ function buildForm(account, onSubmitted) {
           currency: 'usd',
         },
       };
+      if (inputs.productDescription.value.trim()) body.productDescription = inputs.productDescription.value;
       if (business) {
         body.entityType = 'company';
         body.company = {
