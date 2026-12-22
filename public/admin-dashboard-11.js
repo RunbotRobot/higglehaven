@@ -20,7 +20,7 @@
     const next = input.value.trim();
     let problem = '';
     if (!next) problem = '';
-    else if (/\s/.test(next)) problem = 'A name can\'t have spaces. Try ' + esc(next.replace(/\s+/g, '_')) + '.';
+    else if (!/^[A-Za-z0-9]+$/.test(next)) problem = 'Letters and numbers only: no spaces, dots, dashes or @. Try ' + esc(next.replace(/[^A-Za-z0-9]+/g, '')) + '.';
     else if (next === target.username) problem = 'That is already this account\'s name.';
     preview.innerHTML = next && !problem
       ? '<strong>' + esc(target.username) + '</strong> becomes <strong>' + esc(next) + '</strong>.'
@@ -38,9 +38,9 @@
   window.__adminOpenRenameDialog = function (user) {
     target = user;
     err.hidden = true; err.textContent = '';
-    input.value = String(user.username).replace(/\s+/g, '');
+    input.value = String(user.username).replace(/[^A-Za-z0-9]+/g, '');
     body.innerHTML = '<p>The name <strong>' + esc(user.username) + '</strong> is changed everywhere it shows (their account and builder name). '
-      + 'They get a notice saying it changed and why. A name has no spaces.</p>';
+      + 'They get a notice saying it changed and why. A name is letters and numbers only.</p>';
     sync();
     dialog.showModal();
     input.focus();

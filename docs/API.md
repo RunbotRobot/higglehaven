@@ -391,11 +391,12 @@ other rejection on this endpoint — a cheap validation failure isn't a free
 way to probe past the limiter.
 
 `username` (#4136, `worker/lib/username-rules.js`; the same rules apply to a rename,
-`PUT`/`PATCH /api/builders/:id`): stored in NFC; at most 40 characters; **no spaces** (#4407,
-owner 2026-11-26): a name with any space is refused with `400` ("A name can't have spaces. Try
-BenjaminChae or Benjamin_Chae."); every other showable character stays allowed, and a server on
-this machine (`wrangler dev`) still accepts spaces for the test suites. An existing name with a
-space keeps working until it is renamed. Refused with `400` ("That name
+`PUT`/`PATCH /api/builders/:id`): stored in NFC; at most 40 characters; **letters and numbers only** (#4407
+no spaces, then #5501, owner 2026-12-22: "alphanumeric, which makes them automatically unable to contain
+emails"): plain A to Z and 0 to 9; a name with a space, dot, dash, underscore, `@`, accent or other-script
+letter is refused with `400` ("Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae."), and
+a server on this machine (`wrangler dev`) still accepts looser labels for the e2e suites. An existing name that
+breaks the rule keeps working until it is renamed. Refused with `400` ("That name
 contains a character we cannot show...") when it holds control, zero-width, direction-override
 or other format characters, private-use or unassigned characters, line separators or a lone
 surrogate. Uniqueness is on `users.username_skeleton`, a folded form (case, accents, spacing,
@@ -1720,7 +1721,7 @@ Recorded in the admin action log as `delete_account` (username, email, kind and 
 
 Full admin only (`401` signed out, `403` non-admin or a look-only account). The dashboard's Rename on a user,
 the owner's tool for an existing name with a space. Takes `{ userId, newUsername }` and answers
-`{ renamed: true, userId, oldUsername, username }`. It applies sign-up's rules exactly (no spaces, the reserved
+`{ renamed: true, userId, oldUsername, username }`. It applies sign-up's rules exactly (letters and numbers only, the reserved
 names, the folded uniqueness) and sets the account's username and its builder label together. Refused with a
 reason: `404` unknown id, `409` a deleted account, a fleet account or assistant, a reserved name or one
 someone else holds, `400` a name with a space or one that is already this account's. The person gets a notice

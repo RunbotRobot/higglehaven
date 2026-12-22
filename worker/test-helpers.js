@@ -85,7 +85,7 @@ export async function signup(email, password, extra = {}) {
   // as an adult by default so this doesn't need repeating at every call
   // site; a test specifically exercising the attestation requirement itself
   // overrides it via `extra`.
-  const body = { email, password, username: `user-${crypto.randomUUID().slice(0, 8)}`, ageAttested: true, ...extra };
+  const body = { email, password, username: `user${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`, ageAttested: true, ...extra };
   const result = await api('/auth/signup', { method: 'POST', body: JSON.stringify(body) });
   // #556: requireSessionBuilder/requireSessionSeller (worker/index.js's own
   // assertVerified) now reject any session whose trust_tier is still
@@ -109,9 +109,14 @@ export async function signup(email, password, extra = {}) {
 // along with a `session()` helper for attaching that account's cookie to
 // any request — the standard way tests act "as" a particular builder now
 // that builderId can no longer be passed in directly.
+// #5501: a username is letters and numbers only, so a test's readable label (with dashes) is turned into one.
+function plainUsername(label) {
+  return String(label).replace(/[^A-Za-z0-9]/g, '').slice(0, 40) || 'user';
+}
+
 export async function signupBuilder(label) {
   const email = `${label}-${crypto.randomUUID()}@example.com`;
-  const signedUp = await signup(email, 'a fine long password here', { username: label });
+  const signedUp = await signup(email, 'a fine long password here', { username: plainUsername(label) });
   const sessionToken = extractSessionCookie(signedUp.response);
   const me = await api('/builders/me', withSession(sessionToken));
   return {
@@ -128,7 +133,7 @@ export async function signupBuilder(label) {
 // signup rather than needing its own account-creation path.
 export async function signupSeller(label) {
   const email = `${label}-${crypto.randomUUID()}@example.com`;
-  const signedUp = await signup(email, 'a fine long password here', { username: label });
+  const signedUp = await signup(email, 'a fine long password here', { username: plainUsername(label) });
   const sessionToken = extractSessionCookie(signedUp.response);
   const me = await api('/sellers/me', withSession(sessionToken));
   return {

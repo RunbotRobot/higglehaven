@@ -24,7 +24,7 @@ describe('sign-up username rules (#4136)', () => {
     for (const name of ['Ada Builder', '  Ada   Builder4407 ']) {
       const result = await trySignup(name);
       expect(result.response.status, name).toBe(400);
-      expect(result.body.error).toBe("A name can't have spaces. Try BenjaminChae or Benjamin_Chae.");
+      expect(result.body.error).toBe('Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae.');
     }
   });
 
@@ -98,7 +98,7 @@ describe('rename username rules (#4136)', () => {
     // #4407: a space is refused on a rename too
     const withSpace = await rename('New Name4136');
     expect(withSpace.response.status).toBe(400);
-    expect(withSpace.body.error).toMatch(/can't have spaces/);
+    expect(withSpace.body.error).toMatch(/Letters and numbers only/);
 
     expect((await rename('Bad​Name')).response.status).toBe(400);
     expect((await rename('Admin')).response.status).toBe(409);
