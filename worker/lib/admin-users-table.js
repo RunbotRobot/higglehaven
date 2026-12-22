@@ -13,6 +13,7 @@ import { requireAdminOrViewer } from './auth.js';
 import { emailFor, isViewer } from './admin-viewer-mask.js';
 import { isAssistantUsername } from './fleet-agents.js';
 import { DIDIT_BALANCE_REFUSED_ACTION } from './didit.js';
+import { usernameIsPlain } from './username-rules.js';
 
 export const ADMIN_USERS_LIMIT = 1000;
 
@@ -23,6 +24,8 @@ export const ADMIN_USER_COLUMNS = [
   { key: 'username', label: 'Username', group: 'Account', kind: 'text', default: true },
   { key: 'email', label: 'Email', group: 'Account', kind: 'text', default: true },
   { key: 'userId', label: 'Account id', group: 'Account', kind: 'text' },
+  // added for #5501: names from before usernames became letters and numbers only keep working until renamed; the owner needs to see which.
+  { key: 'usernameBreaksRule', label: 'Name breaks the rule', group: 'Account', kind: 'bool', title: 'The username has something other than letters and numbers (it keeps working until it is renamed)' },
   { key: 'kind', label: 'Kind', group: 'Account', kind: 'choice', default: true, title: 'Person, fleet account, assistant or admin' },
   { key: 'createdAt', label: 'Created', group: 'Account', kind: 'date', default: true },
   { key: 'emailVerifiedAt', label: 'Email verified', group: 'Account', kind: 'date', default: true },
@@ -171,8 +174,13 @@ export async function handleAdminUsers(request, db) {
     "SELECT created_at FROM admin_action_log WHERE action_type = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day') ORDER BY created_at DESC LIMIT 1",
   ).bind(DIDIT_BALANCE_REFUSED_ACTION).first().catch(() => null);
 
+  // #5501: how many live accounts hold a name from before usernames were letters and numbers only (GLOB: any character outside A-Z, a-z, 0-9).
+  // The owner renames them with the Rename action if they choose; nothing here changes an account.
+  const breaking = await db.prepare("SELECT count(*) AS n FROM users WHERE deleted_at IS NULL AND username GLOB '*[^A-Za-z0-9]*'").first().catch(() => null);
+
   return json({
     idCheckOutOfBalanceAt: balanceRow?.created_at ?? null,
+    usernamesBreakingRule: breaking?.n ?? 0,
     columns: ADMIN_USER_COLUMNS,
     limit: ADMIN_USERS_LIMIT,
     total,
@@ -184,6 +192,7 @@ export async function handleAdminUsers(request, db) {
       return {
         userId: row.user_id,
         username: row.username,
+        usernameBreaksRule: !usernameIsPlain(row.username),
         email: emailFor(admin, row.email),
         kind: kindOf(row),
         createdAt: row.created_at,

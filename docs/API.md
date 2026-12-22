@@ -394,7 +394,7 @@ way to probe past the limiter.
 `PUT`/`PATCH /api/builders/:id`): stored in NFC; at most 40 characters; **letters and numbers only** (#4407
 no spaces, then #5501, owner 2026-12-22: "alphanumeric, which makes them automatically unable to contain
 emails"): plain A to Z and 0 to 9; a name with a space, dot, dash, underscore, `@`, accent or other-script
-letter is refused with `400` ("Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae."), and
+letter is refused with `400` ("Letters and numbers only: no spaces, dots, dashes or @. Try AdaBuilder."), and
 a server on this machine (`wrangler dev`) still accepts looser labels for the e2e suites. An existing name that
 breaks the rule keeps working until it is renamed. Refused with `400` ("That name
 contains a character we cannot show...") when it holds control, zero-width, direction-override
@@ -1665,6 +1665,7 @@ money fields are cents. Never returned, in any form: `password_hash`, the tax id
 no), session tokens (only `sessionsOpen`), anything from a KYC form. `lastSeenAt` is the latest of builder
 activity, avatar presence and latest sign-in. `suspended` is an active, not lifted or escalated suspension.
 `truncated` is true when `total` exceeds the rows returned, and the page then says so on one line.
+`usernamesBreakingRule` (#5501) counts live accounts whose username has anything but letters and numbers (names from before that rule; they keep working until renamed), each row carries `usernameBreaksRule`, and the page shows one line above the table with the count. It changes nothing about an account.
 `idCheckOutOfBalanceAt` (#5257) is when the ID-check provider last refused to start a check because its balance is used up, when that was in the last day, else `null`; the page shows one line above the table while it is set.
 `admin-user-search` below stays for API callers; the dashboard no longer uses it (the table's search covers
 what it did, and a row's name opens the same detail).

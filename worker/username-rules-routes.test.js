@@ -25,7 +25,7 @@ describe('sign-up username rules (#4136)', () => {
     for (const name of ['Ada Builder', '  Ada   Builder4407 ']) {
       const result = await trySignup(name);
       expect(result.response.status, name).toBe(400);
-      expect(result.body.error).toBe('Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae.');
+      expect(result.body.error).toBe('Letters and numbers only: no spaces, dots, dashes or @. Try AdaBuilder.');
     }
   });
 

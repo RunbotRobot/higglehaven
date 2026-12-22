@@ -39,6 +39,9 @@ describe('GET /auth/admin-users (#4060)', () => {
     expect(row.landletsClaimed).toBe(0);
     expect(row.sessionsOpen).toBeGreaterThanOrEqual(1);
     expect(row.suspended).toBe(false);
+    // #5501: a name from before usernames were letters and numbers only is marked and counted (this fixture's name has dashes).
+    expect(row.usernameBreaksRule).toBe(true);
+    expect(result.body.usernamesBreakingRule).toBeGreaterThanOrEqual(1);
     // Every defined column has a value (possibly null) on every row, so the page never reads an undefined.
     for (const col of result.body.columns) expect(Object.prototype.hasOwnProperty.call(row, col.key)).toBe(true);
     const admin = result.body.users.find((u) => u.username === 'users-table-admin');

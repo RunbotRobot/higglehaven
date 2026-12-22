@@ -125,6 +125,7 @@
     const countLine = document.getElementById('usersCountLine');
     const capLine = document.getElementById('usersCapLine');
     const idBalanceLine = document.getElementById('usersIdBalanceLine');
+    const nameRuleLine = document.getElementById('usersNameRuleLine');
     const searchInput = document.getElementById('usersSearchInput');
     const columnsBtn = document.getElementById('usersColumnsBtn');
     const chooser = document.getElementById('usersColumnChooser');
@@ -462,6 +463,10 @@
         idBalanceLine.textContent = body.idCheckOutOfBalanceAt
           ? 'The ID-check provider refused to start a check because its balance is used up (' + body.idCheckOutOfBalanceAt + '). Until it is topped up in the provider\'s dashboard, people are told ID verification is unavailable and can verify with a card.'
           : '';
+        // #5501: names from before usernames were letters and numbers only keep working until they are renamed (Rename, below).
+        const breaking = Number(body.usernamesBreakingRule) || 0;
+        nameRuleLine.hidden = breaking === 0;
+        nameRuleLine.textContent = breaking === 0 ? '' : breaking + (breaking === 1 ? ' account has a username' : ' accounts have usernames') + ' with more than letters and numbers (turn on the "Name breaks the rule" column to see which). They keep working until renamed; the person can rename in Settings, or you can use Rename.';
         if (body.truncated) {
           capLine.textContent = 'Showing the first ' + users.length + ' of ' + total + ' users (the most recent). The table needs paging now; file that before it matters.';
           capLine.hidden = false;

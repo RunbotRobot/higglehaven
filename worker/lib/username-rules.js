@@ -16,9 +16,14 @@ export const USERNAME_CHARACTER_MESSAGE = 'That name contains a character we can
 // A to Z and digits only (no accented or other-script letters, which also rules out look-alikes), one rule and one
 // sentence for spaces, dots, dashes, underscores, @ and everything else. Existing names that break it keep working
 // until renamed.
-export const USERNAME_ALNUM_MESSAGE = 'Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae.';
+export const USERNAME_ALNUM_MESSAGE = 'Letters and numbers only: no spaces, dots, dashes or @. Try AdaBuilder.';
 export const USERNAME_SPACES_MESSAGE = USERNAME_ALNUM_MESSAGE; // the older name, kept so callers read the same sentence
 const PLAIN_ALPHANUMERIC = /^[A-Za-z0-9]+$/;
+
+// #5501: whether a stored name already follows the rule (the admin Users table marks the ones from before it that do not).
+export function usernameIsPlain(name) {
+  return typeof name === 'string' && PLAIN_ALPHANUMERIC.test(name);
+}
 
 // A lone surrogate half is not text; it breaks encoders further along.
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
