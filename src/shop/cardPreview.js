@@ -39,8 +39,8 @@ export function flipRows(pixels, width, height) {
   return out;
 }
 
-export function createCardPreview({ renderer, createMesh, disposeObject, devicePixelRatio = 1 }) {
-  const size = previewPixelSize(devicePixelRatio);
+export function createCardPreview({ renderer, createMesh, disposeObject, devicePixelRatio = 1, cssSize = PREVIEW_SIZE_PX }) {
+  const size = previewPixelSize(devicePixelRatio, cssSize);
   const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true });
   target.texture.colorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();

@@ -23,10 +23,12 @@
 // is the DOM and the projection: one project() per frame while a card is open,
 // and a style write only when the placement actually changes.
 import * as THREE from 'three';
-import { meshDimensions } from '../world/models.js';
+import { meshDimensions, createMeshForInstance, disposeObject } from '../world/models.js';
 import { createWorldCard } from '../ui/worldCard.js';
 import { productInfoParts, setShopTappedProduct, shopReviews } from './worldSprites.js';
-import { camera } from '../world/scene.js';
+import { camera, renderer } from '../world/scene.js';
+import { createCardView } from './cardView.js'; // #5495: the card's own turning view of the product
+import { placementRotation } from '../build/placementRotation.js';
 import { groupNearby, stepNearby, nearbyAnnouncement, distanceWords, directionWords, nameWithCount, NO_NEARBY_PRODUCTS } from './nearbyProducts.js';
 import { turnViewToward } from './viewTurn.js';
 import { productCardState, sellerLine, isSceneryProduct } from './productCardLayout.js';
@@ -60,6 +62,9 @@ const returnPolicyBtn = document.getElementById('product-card-return-policy-btn'
 const reportBtn = document.getElementById('product-card-report-btn'); // #4690
 const reportReviewBtn = document.getElementById('product-card-report-review-btn'); // #4767
 const closeBtn = document.getElementById('product-card-close-btn');
+const viewCanvas = document.getElementById('product-card-view');
+// #5495: drawn by the page's one renderer; every product stands as its seller stood it (the same angles a fresh placement takes).
+const cardView = createCardView({ canvas: viewCanvas, renderer, createMesh: createMeshForInstance, disposeObject, standingFor: placementRotation });
 
 // The projection, the placement writes and the bloom are the shared world-card
 // mechanism (src/ui/worldCard.js, #3689): Build's item card uses the same one.
@@ -156,6 +161,7 @@ function fillCard(review) {
   refreshOwnedState(review);
   notesEl.textContent = notes.map((note) => `(${note})`).join(' ');
   cardEl.setAttribute('aria-label', name);
+  viewCanvas.setAttribute('aria-label', `Turning view of ${name}. Swipe, or use the left and right arrow keys, to turn it.`); // #5495
   // #3824: the Buy button names what it buys and for how much; the visible word "Buy" stays first.
   buyBtn.setAttribute('aria-label', `Buy ${name}${priceText ? `, ${priceText}` : ''}`);
   basketBtn.setAttribute('aria-label', `Add ${name} to your cart`);
@@ -228,6 +234,7 @@ export function openProductCard(review) {
   if (!reopened) {
     noteProductCardOpened(performance.now());
     fillCard(review);
+    cardView.open(review.mesh.userData.template);
     refreshShippingIncludedPrice(review);
     card.resetPlacement();
     // Place it before it is shown, so it never flashes at the corner.
@@ -241,6 +248,7 @@ export function openProductCard(review) {
 export function closeProductCard() {
   if (openReview === null && cardEl.hidden) return;
   openReview = null;
+  cardView.close();
   noteProductCardClosed();
   justBoughtReview = null;
   card.close();
@@ -324,6 +332,7 @@ export function updateProductCard() {
   const world = mesh.getWorldPosition(scratchWorld);
   const dims = meshDimensions(mesh);
   card.place(world, 0.5 * Math.max(dims.width, dims.depth, dims.height, 0.05));
+  cardView.tick(performance.now()); // #5495: one frame of the card's own view (it runs no loop of its own)
 }
 
 moreBtn.addEventListener('click', () => {
