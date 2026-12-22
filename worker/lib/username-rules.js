@@ -100,6 +100,12 @@ export function isReservedSkeleton(skeleton, { allowSessionNames = false } = {})
   return ASSISTANT_NUMBERED.test(compact);
 }
 
+// #5501: the vitest workers start with the looser labels the fixtures use (vitest.config.js binds LOOSE_TEST_USERNAMES);
+// the files that test the rule itself turn it off. No deployed Worker has the binding, so the real site is strict.
+export function looseUsernamesAllowed(env) {
+  return isLocalDevServer(env) || env?.LOOSE_TEST_USERNAMES === 'true';
+}
+
 // True on a throwaway server on this machine (wrangler dev), read from its own APP_BASE_URL (.dev.vars). Not from the
 // request URL: wrangler dev shows the route's host there. Production has an https APP_BASE_URL, and so do the
 // vitest workers, so an unset or deployed value counts as the real site (it fails closed).

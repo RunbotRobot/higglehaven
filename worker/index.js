@@ -2,7 +2,7 @@ import { TAB_WRITE_OFF_DAYS } from './lib/tab-state.js';
 import { withNotFoundPage } from './lib/not-found-page.js';
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
 import { validateSignStyle, isDefaultSignStyle, normalizeSignStyle } from '../shared/sign-style.js'; // #5026 leaf b
-import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './lib/username-rules.js';
+import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer, looseUsernamesAllowed } from './lib/username-rules.js';
 import { ensureUsernameSkeletons } from './lib/username-store.js';
 import { landletMaxWorldRadius } from './geometry.js';
 import { DEFAULT_EARTH_RADIUS_M, footprintScaleAtHeight } from './earthCurvature.js';
@@ -1696,7 +1696,7 @@ async function handleBuilders(request, env, db, route, url) {
     // function (spaces collapsed, unshowable characters refused, look-alikes
     // and the reserved names compared in folded form).
     // labelValue first: its 100-character bound runs before anything is normalised.
-    const label = normalizeUsername(labelValue(input.label, 'label'), { allowSpaces: isLocalDevServer(env) });
+    const label = normalizeUsername(labelValue(input.label, 'label'), { allowSpaces: looseUsernamesAllowed(env) });
     const labelSkeleton = usernameSkeleton(label);
     if (isReservedSkeleton(labelSkeleton, { allowSessionNames: isLocalDevServer(env) })) {
       throw new HttpError('That name is already taken -- names must be unique, ignoring case', 409);

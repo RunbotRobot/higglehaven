@@ -55,7 +55,7 @@ import { readJson, stringValue } from './validation.js';
 import { timingSafeEqual, bytesToHex, hexToBytes } from './crypto.js';
 import { turnstileConfigured, verifyTurnstileToken } from './turnstile.js';
 import { isReservedUsername } from './fleet-agents.js';
-import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer } from './username-rules.js';
+import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer, looseUsernamesAllowed } from './username-rules.js';
 import { ensureUsernameSkeletons } from './username-store.js';
 import { verifyEmailMessage, passwordResetMessage, emailChangedNotice, passwordChangedNotice, passwordWasResetNotice, emailChangeUndoneNotice } from './email-layout.js'; // #3877, #4830, #4866
 import {
@@ -135,7 +135,7 @@ function passwordValue(value) {
 
 // #4136: one set of rules for every route that sets a username (worker/lib/username-rules.js).
 function usernameValue(value, env) {
-  return normalizeUsername(value, { allowSpaces: isLocalDevServer(env) });
+  return normalizeUsername(value, { allowSpaces: looseUsernamesAllowed(env) });
 }
 
 export async function createSession(db, userId) {
