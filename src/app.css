@@ -5625,6 +5625,20 @@
         flex-direction: column;
         gap: var(--space-lg);
       }
+      /* #5513: the close control stays in the panel's upper-right corner however far its content is scrolled ("Controls sit where a
+         person looks for them first"). It was absolutely placed inside the scrolling panel, so it scrolled away with the content.
+         Sticky, in the first flex slot, pulled back over the panel's padding so it sits where it did (10px from the top and right)
+         and takes no room (the negative bottom margin cancels its height and the gap). */
+      #settings-modal-content > #settings-close-btn {
+        position: sticky;
+        /* Sticky offsets are measured from the scroller's content box, inside its padding, so 10px from the corner is this. */
+        top: calc(10px - var(--space-2xl));
+        right: calc(10px - var(--space-2xl));
+        align-self: flex-end;
+        flex: none;
+        margin: calc(10px - var(--space-2xl)) calc(10px - var(--space-2xl)) calc(-28px - var(--space-lg)) 0;
+        z-index: 2;
+      }
       /* #3941: the leaf's title is the one heading look (DESIGN.md, "Inside a leaf"). */
       #settings-modal-content h2 {
         margin: 0;
@@ -5710,6 +5724,12 @@
         gap: var(--space-xs);
         font-size: var(--text-sm);
         color: rgb(var(--ink-rgb) / 0.85);
+      }
+      /* #5513 (owner, 2026-12-22): "My avatars" read too light beside its siblings. The field titles in Settings' Shop tab share one
+         semibold weight at full ink. */
+      .settings-field-title {
+        font-weight: var(--weight-semibold);
+        color: rgb(var(--ink-rgb) / 0.95);
       }
       /* #3566: display:flex above would otherwise beat the hidden attribute, so a
          settings field closed with `hidden` (the tax form) stayed on screen. */
