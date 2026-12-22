@@ -31,6 +31,7 @@ import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { assertNotFleetAccount } from './fleet.js';
 import { isAssistantUsername } from './fleet-agents.js';
 import { onShiftAssistantRowsFor } from './assistant-shift.js';
+import { isPresenceCellId } from '../../shared/presence-area.js'; // #5500
 
 // #3145: blocks key on user_id and friendships now do too, so the friendship
 // paths check blocks directly on user ids.
@@ -396,6 +397,8 @@ export async function handlePresence(request, db, route, url) {
     if (input.landletId !== undefined && input.landletId !== null) {
       landletId = stringValue(input.landletId, 'landletId');
     }
+    // #5500: where nobody stands on a lándlet (the edge of the world, a gap) the client reports a coarse cell of the ground instead,
+    // `cell:<column>:<row>` (shared/presence-area.js). A well-formed one needs no lándlet to exist; anything else still must.
     // Cheap spoof guard: reject a report for a landlet that doesn't even
     // exist rather than trusting any client-supplied string verbatim —
     // #1099's own GET scopes its query by this column, so a bogus value
@@ -410,12 +413,12 @@ export async function handlePresence(request, db, route, url) {
     const { results: written } = await db.prepare(`
       INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, engaged, updated_at)
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE ?2 IS NULL OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2)
+      WHERE ?2 IS NULL OR ?10 = 1 OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2)
       ON CONFLICT(user_id) DO UPDATE SET
         landlet_id = excluded.landlet_id, x = excluded.x, y = excluded.y, z = excluded.z,
         heading = excluded.heading, flying = excluded.flying, afk = excluded.afk, engaged = excluded.engaged, updated_at = excluded.updated_at
       RETURNING *
-    `).bind(sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0, engaged ? 1 : 0).all();
+    `).bind(sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0, engaged ? 1 : 0, isPresenceCellId(landletId) ? 1 : 0).all();
     const row = written[0];
     if (!row && landletId !== null) await requireLandlet(db, landletId);
     // #2492: not found here means a concurrent account deletion (which now

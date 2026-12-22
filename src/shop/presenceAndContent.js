@@ -122,6 +122,7 @@ import { registerShopSign, registerShopCalendar, registerShopReview } from './wo
 import { rateLimitNoticeText } from '../rateLimitNotice.js';
 import { creditOrbStandingState, creditOrbLimitNow } from './creditOrbStanding.js';
 import { recordVisibleMessage } from '../ui/visibleMessages.js';
+import { presenceAreaId } from '../../shared/presence-area.js'; // #5500
 
 export const accountMenuLandletInfoEl = document.getElementById('account-menu-landlet-info');
 
@@ -169,6 +170,11 @@ const SHOP_UNLOAD_RADIUS_M = SHOP_BASE_UNLOAD_RADIUS_M;
 // this client re-renders other avatars, not how often it writes its own.
 const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
 const SHOP_PRESENCE_POLL_INTERVAL_MS = 1000;
+// #5500: presence now runs off claimed lándlets too, so an area with nobody else in it (the common case on open ground) is read slowly: one
+// request in three seconds instead of one a second, which keeps a person standing alone well inside the free tier. A claimed lándlet is
+// polled as it always was. Whoever arrives is drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
+const SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS = 3000;
+let shopPresenceQuietArea = null; // the area whose last answer was empty, when it is not a claimed lándlet; else null
 // #2436: how many consecutive polls an avatar must be missing from before
 // pollNearbyPresenceIfNeeded actually despawns it -- see that function's
 // own comment for why a single missed poll isn't enough.
@@ -960,6 +966,21 @@ export function pickShopSpawnLocation() {
   return { radiusM, yaw };
 }
 
+// #5500: where the shopper is present, for the report and the poll alike: the lándlet they stand on (of any status, so greenbelt and
+// unclaimed ground count) or, off every lándlet, a coarse cell of the ground. null only until the lándlets have loaded, so a first
+// report never names a cell that a lándlet is about to replace. Everyone in the same area sees and chats with everyone in it.
+function shopPresenceAreaId() {
+  if (shopLandlets.size === 0) return null;
+  const { x, y } = shopAvatarPosition;
+  let containing = shopCurrentLandletEntry?.record ?? null;
+  if (!containing) {
+    for (const entry of shopLandlets.values()) {
+      if (landletContainsPoint(entry.record, x, y)) { containing = entry.record; break; }
+    }
+  }
+  return presenceAreaId(containing, x, y);
+}
+
 // Which claimed landlet (if any) the shopper is currently standing on, and
 // who built it — otherwise the world gives a shopper no way to tell whose
 // land they're on at all. shopBuilderLabels is populated once at Shop-mode
@@ -1196,7 +1217,7 @@ export function reportOwnPresenceIfNeeded(now) {
   if (sinceLastReport < SHOP_PRESENCE_REPORT_INTERVAL_MS) return;
   const { x, y, z } = shopAvatarPosition;
   const heading = shopAvatarFacing;
-  const landletId = shopCurrentLandletEntry?.record.landletId ?? null;
+  const landletId = shopPresenceAreaId(); // #5500: any lándlet or, off them all, a cell; null only before the lándlets load
   // #2043: docs/SPEC.md's "Flying avatars are invisible to other users" --
   // airborne covers takeoff/flying/landing, same boolean updateShopMovement
   // already derives from this state for its own speed-multiplier logic.
@@ -1260,10 +1281,11 @@ export async function pollNearbyPresenceIfNeeded(now) {
     despawnOtherShopAvatars();
     return;
   }
-  if (now - shopLastPresencePollAt < SHOP_PRESENCE_POLL_INTERVAL_MS) return;
+  if (now - shopLastPresencePollAt < (shopPresenceQuietArea ? SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS : SHOP_PRESENCE_POLL_INTERVAL_MS)) return;
   shopLastPresencePollAt = now;
-  const landletId = shopCurrentLandletEntry?.record.landletId;
+  const landletId = shopPresenceAreaId(); // #5500: the same area the report names, so a person sees whoever is in it
   if (!landletId) {
+    shopPresenceQuietArea = null;
     despawnOtherShopAvatars();
     return;
   }
@@ -1287,6 +1309,8 @@ export async function pollNearbyPresenceIfNeeded(now) {
   // applied (a livelock; seen as the flaky background-tab despawn e2e).
   if (myPresencePollToken < presenceAppliedToken) return;
   presenceAppliedToken = myPresencePollToken;
+  // #5500: nobody else here, and not on a claimed lándlet: read this area slowly until someone is in it.
+  shopPresenceQuietArea = avatars.length === 0 && shopLandlets.get(landletId)?.record.status !== 'claimed' ? landletId : null;
   const seenBuilderIds = new Set();
   for (const avatar of avatars) {
     seenBuilderIds.add(avatar.builderId);

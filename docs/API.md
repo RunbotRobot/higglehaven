@@ -7382,6 +7382,12 @@ Request body:
   is actually near it; an unrecognized id 404s rather than being stored,
   since the `GET` endpoint above scopes its query by this column and
   would otherwise be silently poisoned by a bogus value.
+  **The area (#5500).** The client reports where a person is present as one id: the lándlet they stand on of any status
+  (claimed, greenbelt, still being made) or, off every lándlet, a coarse square of the ground named `cell:<column>:<row>`
+  (`shared/presence-area.js`, 64 m a side). A well-formed cell id needs no `landlets` row; anything else that is not a real
+  lándlet is still `404`. Everyone who reports the same area sees, chats with and hears each other, so people meet on open ground,
+  the edge of the world and unclaimed lándlets as on a claimed one. A block hides both people from each other here as everywhere
+  (silently). The read side scopes by the caller's own last area exactly as before, so nothing a client sends can widen it.
 - `flying` is optional (#2043), defaults to `false` when omitted — anything
   other than the literal `true` is treated as not-flying, so an older
   client that never sends this field simply keeps reporting as grounded.
