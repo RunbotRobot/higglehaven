@@ -248,6 +248,12 @@ function buildForm(account, onSubmitted) {
   // #5494: asked here, in our own words, so the seller does not first meet Stripe's blank business-review box. Optional.
   add(stepTwo, 'productDescription', 'What will you sell? (optional)', 'text');
   inputs.productDescription.maxLength = 300;
+  // #5494: filled from the products the seller has prepared, once, only while the box is still empty; they can change or clear it.
+  // (mode.js imports this file, so it is loaded when asked for rather than at the top.)
+  import('./mode.js').then((mode) => import('./productDescriptionFromNames.js').then((names) => {
+    if (inputs.productDescription.value) return;
+    inputs.productDescription.value = names.productDescriptionFromNames(mode.myProducts().map((product) => product.name));
+  })).catch(() => {});
   stepTwo.append(el('p', 'payout-why', 'One sentence is plenty, for example "Handmade ceramic mugs". It goes to our payment provider with your details.'));
   add(stepTwo, 'routingNumber', 'Bank routing number', 'text', { inputMode: 'numeric' });
   add(stepTwo, 'accountNumber', 'Bank account number', 'text', { inputMode: 'numeric' });
