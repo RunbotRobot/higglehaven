@@ -48,6 +48,7 @@
 // worker/lib/builder-profile.js's own comment documents for
 // D1_MAX_BOUND_PARAMETERS), so it's exported here as a getter,
 // dummyPasswordHash(), instead.
+import { fireNotification } from './notifications.js';
 import { operatorAlert, ARRIVAL_QUIET_MS } from './operator-alerts.js';
 import { HttpError, json, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -485,11 +486,29 @@ export async function handleLogin(request, db, url, env = {}, ctx = null) {
   if (!updated) return json({ error: 'Account no longer exists' }, 404);
   // #5320: at most one email per person per half hour, off the request path.
   ctx?.waitUntil(operatorAlert(env, db, 'arrival', row.user_id));
+  // #5501: a username that is an email address shows that address to everyone; tell the person once, privately.
+  ctx?.waitUntil(noticeUsernameIsEmail(db, updated));
   return json(
     { user: userFromRow(updated) },
     200,
     { 'set-cookie': sessionCookieHeader(url, sessionToken, SESSION_TTL_MS / 1000) },
   );
+}
+
+export const USERNAME_EMAIL_NOTICE =
+  'Your username contains an @, so it may show your email address to everyone who meets you. You can change it in Settings.';
+
+// #5501: best-effort, once per person (matched on the exact message), never throws into the login.
+export async function noticeUsernameIsEmail(db, userRow) {
+  try {
+    if (!userRow || typeof userRow.username !== 'string' || !userRow.username.includes('@')) return;
+    const builder = await db.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(userRow.user_id).first();
+    if (!builder) return;
+    const seen = await db.prepare('SELECT 1 AS x FROM notifications WHERE builder_id = ? AND message = ?')
+      .bind(builder.builder_id, USERNAME_EMAIL_NOTICE).first();
+    if (seen) return;
+    await fireNotification(db, builder.builder_id, USERNAME_EMAIL_NOTICE);
+  } catch { /* a notice is never worth failing a sign-in */ }
 }
 
 export async function handleLogout(request, db, url) {
