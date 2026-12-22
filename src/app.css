@@ -1434,6 +1434,7 @@
         color: var(--ink);
         font: var(--text-md)/var(--leading-normal) var(--font-sans);
       }
+      .payout-btn.payout-quiet { background: transparent; border: none; text-decoration: underline; color: var(--ink); padding-left: 0; }
       .payout-btn.payout-primary { flex: 1 1 auto; padding: var(--space-sm) var(--space-2xl); border: none; background: var(--brand-green); color: var(--ink); }
       .payout-btn:disabled { opacity: 0.5; }
 
