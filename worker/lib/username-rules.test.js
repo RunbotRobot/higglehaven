@@ -40,7 +40,7 @@ describe('a username is letters and numbers only (#4407, #5501)', () => {
     for (const bad of ['Ada Builder', '  Ada   Builder ', 'Ada Builder', 'Ada 🌿']) {
       expect(refused(bad), bad).toBe(USERNAME_ALNUM_MESSAGE);
     }
-    expect(USERNAME_ALNUM_MESSAGE).toBe('Letters and numbers only: no spaces, dots, dashes or @. Try BenjaminChae.');
+    expect(USERNAME_ALNUM_MESSAGE).toBe('Letters and numbers only: no spaces, dots, dashes or @. Try AdaBuilder.');
     expect(USERNAME_SPACES_MESSAGE).toBe(USERNAME_ALNUM_MESSAGE);
   });
   it('refuses an email address, and every dot, dash, underscore, @ and accented or other-script letter', () => {

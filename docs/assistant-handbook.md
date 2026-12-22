@@ -60,7 +60,7 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once). Tap the Settings petal; at the top of Settings, the first row says "Log in / Sign up" when nobody is signed in; tap it.
 2. Tap the "Sign up" tab.
-3. Fill in "Username" (the name other people see; letters and numbers only, so "BenjaminChae": no spaces, dots, dashes or @), "Email" and "Password (8+ characters)".
+3. Fill in "Username" (the name other people see; letters and numbers only, so "AdaBuilder": no spaces, dots, dashes or @), "Email" and "Password (8+ characters)".
 4. Tick "I confirm I am at least 18 years old". Nobody under 18 can have an account.
 5. Tap "Sign up".
 
@@ -68,7 +68,7 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 **If something goes wrong:**
 - The app says "Account created, but the verification email failed to send": the account exists; in their account panel, "Resend verification email" sends it again.
-- The app says what is wrong with a field: read it out and fix that field. The sentences are "Enter an email address like name@example.com.", "Use at least 8 characters for your password.", "Enter a name.", "A name can't have spaces. Try BenjaminChae or Benjamin_Chae." and, when a name or an email is already in use, that it is already taken or registered.
+- The app says what is wrong with a field: read it out and fix that field. The sentences are "Enter an email address like name@example.com.", "Use at least 8 characters for your password.", "Enter a name.", "A name can't have spaces. Try AdaBuilder or Benjamin_Chae." and, when a name or an email is already in use, that it is already taken or registered.
 - Signing up is enough for shopping. The first time they go into Build or Sell, a "Verify to continue" screen asks for more; the next entry covers it.
 - Nothing happens, or the screen looks different from this: ask what they see, and offer to pass it to the team.
 
