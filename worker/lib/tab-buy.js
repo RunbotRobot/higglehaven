@@ -10,7 +10,6 @@ import { tabPurchasesEnabled } from './tab-state.js';
 import { tabOfferFor } from './tab-offer.js';
 import { addLineToTab } from './tab-ledger.js';
 import { chargeTab } from './tab-charge.js';
-import { checkRateLimit } from './rate-limit.js';
 import { tabLinesAsOrderLines } from './tab-settle.js';
 
 // The ownership an avatar or an animation grants, written after the line is on the tab (never before) and idempotent, so a retry that finds the
@@ -21,9 +20,6 @@ function grantOwnershipStatement(db, template, buyerBuilderId) {
   if (template.category === 'animation') return db.prepare('INSERT OR IGNORE INTO owned_animations (builder_id, template_id, purchase_id) VALUES (?, ?, NULL)').bind(buyerBuilderId, template.template_id);
   return null;
 }
-
-// How many times a window a failed tab's card is tried again (a first charge on an open tab is not counted: it is one try).
-const TAB_RETRY_RATE_LIMIT_MAX = 3;
 
 export async function buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet }) {
   if (!tabPurchasesEnabled(env)) throw new HttpError('Not found', 404);
@@ -72,10 +68,8 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
 // of it (worker/lib/tab-charge.js), off-session. The cart finalize then writes a real purchase for every line, pays the sellers and credits the builders
 // from the money collected, and grants this product's ownership with its purchase. A card that refuses leaves the tab as it was and nothing bought.
 async function chargeOnTab(env, db, { user, buyerBuilder, instance, template, landlet }) {
-  const tab = await db.prepare("SELECT tab_id, state FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'failed')").bind(user.user_id).first();
+  const tab = await db.prepare("SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'failed')").bind(user.user_id).first();
   if (!tab) throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: 'tab_charging' });
-  // A tab whose card already refused is tried again only a few times a window, so repeated declines do not pile up on one card. The answer says how long to wait.
-  if (tab.state === 'failed') await checkRateLimit(db, `tab-retry:${user.user_id}`, TAB_RETRY_RATE_LIMIT_MAX);
   const extraLines = tabLinesAsOrderLines(env, [{
     amount_cents: template.price_cents, instance_id: instance.instance_id, template_id: template.template_id, seller_id: template.seller_id,
     landlet_owner_builder_id: landlet.owner_builder_id, product_name: template.name, buyer_label: buyerBuilder.label,
