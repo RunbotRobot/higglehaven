@@ -4,7 +4,7 @@ A persistent 3D shopping world — browser-based, users build on owned land parc
 
 Full product/design spec: [`docs/SPEC.md`](docs/SPEC.md). Read it before making architectural decisions — it's the source of truth for naming, mechanics, and phasing.
 
-**Current phase:** single-player MVP core (spec §9) — 3D space rendering, product placement, building tools, real plot/land mechanics (claim, extend, trim), and avatar/movement (a placeholder default-avatar body, third-person camera, ground-based walk/run, idle sway, and flight with a real altitude/speed curve — spec §2), backed by a real Cloudflare Workers + D1 + R2 backend (see [`docs/API.md`](docs/API.md)), including land acquisition auctions (spec §5). No multiplayer or real payments yet — see [`docs/SPEC.md`](docs/SPEC.md) §10 for what's still genuinely open.
+**Current phase:** live at higglehaven.com and open to adults (an ID or card check to get in). Built and running: the 3D world with building, selling and shopping; real card payments for buyers and payouts to sellers through Stripe; other people in the world with nearby chat and voice; friends and messages; and an AI assistant in the world. The backend is Cloudflare Workers + D1 + R2 (see [`docs/API.md`](docs/API.md)); [`docs/SPEC.md`](docs/SPEC.md) says what is still open.
 
 **Naming convention:** plain "a" internally in all code/files/DB/APIs (`land`, `landlet`) — the á accent is reserved for user-facing display strings only. The currency term (`higgle`/`higgles`) has no "a" at all, so it's spelled identically everywhere.
 
