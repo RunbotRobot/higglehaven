@@ -20,7 +20,7 @@ await page.route('**/api/builders/me/redeem', async (route) => {
   const body = await real.json();
   return route.fulfill({
     response: real,
-    json: { ...body, availableCents: 0, pendingRedemption: { amountCents: PENDING_CENTS } },
+    json: { ...body, status: 'complete', availableCents: 0, pendingRedemption: { amountCents: PENDING_CENTS } },
   });
 });
 
