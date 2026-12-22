@@ -2261,6 +2261,8 @@ doesn't exist, `403` if it isn't your own — requires a session logged in
 as this seller. `409` if `label` collides case-insensitively with a
 *different* seller's (#1219) — a case-only change to your own existing
 label is fine, only another seller already holding it is rejected.
+`400` if `label` is shaped like an email address (something, `@`, a host with a dot; #5501: a
+storefront name is shown to everyone). The same check applies on `POST /api/sellers`.
 
 ### `DELETE /api/sellers/:sellerId`
 
