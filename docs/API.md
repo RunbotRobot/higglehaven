@@ -2336,6 +2336,14 @@ No field submitted to `POST` (legal name, DOB, SSN, bank account, etc.) is
 ever stored on the seller's own row — only the resulting Stripe account id
 and a derived onboarding status are kept.
 
+**What the seller will sell (#5494).** `POST` also takes an optional
+`productDescription` (one plain sentence, whitespace collapsed, at most 300
+characters, `400` above that). It is sent to Stripe as the account's
+`business_profile.product_description`, so Stripe's business review has a
+description to read (higglehaven requires sign-in, so a reviewer who follows
+the website sees none of a seller's products). Absent or blank, nothing is
+sent. The builder route ignores it.
+
 **A business as the seller (#5185).** `POST` also takes `entityType: "company"`
 (default `"individual"`, today's body unchanged). Then `company` carries
 `legalName`, `taxId` (9 digits, an EIN; dashes allowed), `structure` (one of

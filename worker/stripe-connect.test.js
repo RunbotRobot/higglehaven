@@ -95,6 +95,14 @@ describe('Seller Stripe Connect account', () => {
     expect(otherCountry.response.status).toBe(400);
     expect(otherCountry.body.error).toBe('Payouts are available to sellers in the United States for now.');
 
+    // #5494: what a seller says they will sell is one short sentence; a longer one is refused with the limit, before Stripe.
+    const longPitch = await api('/sellers/me/stripe-account', seller.session({
+      method: 'POST',
+      body: JSON.stringify({ ...validPayload(), productDescription: 'x'.repeat(301) }),
+    }));
+    expect(longPitch.response.status).toBe(400);
+    expect(longPitch.body.error).toBe('Describe what you will sell in 300 characters or fewer.');
+
     // #2927: optional (omitted entirely in validPayload's defaults), but
     // rejected if supplied malformed.
     const badIdNumber = await api('/sellers/me/stripe-account', seller.session({
@@ -403,7 +411,7 @@ describe('Accounts v2 migration (#2920)', () => {
     let posted;
     try {
       posted = await api('/sellers/me/stripe-account', seller.session({
-        method: 'POST', body: JSON.stringify(validPayload()),
+        method: 'POST', body: JSON.stringify({ ...validPayload(), productDescription: '  Handmade   ceramic mugs ' }),
       }));
     } finally {
       globalThis.fetch = originalFetch;
@@ -454,6 +462,8 @@ describe('Accounts v2 migration (#2920)', () => {
     expect(v1Params.get('individual[phone]')).toBe('206-555-0100');
     expect(v1Params.get('business_profile[mcc]')).toBeTruthy();
     expect(v1Params.get('business_profile[url]')).toBeTruthy();
+    // #5494: the seller's own sentence, tidied, goes to Stripe's business review.
+    expect(v1Params.get('business_profile[product_description]')).toBe('Handmade ceramic mugs');
     expect(v1Params.get('settings[payments][statement_descriptor]')).toBeTruthy();
     // #2927: validPayload() never supplies individual.idNumber (the real
     // onboarding forms never collect one either) -- confirms it's

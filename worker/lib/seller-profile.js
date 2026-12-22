@@ -401,6 +401,8 @@ function boundedIntegerValue(value, field, min, max) {
 const STRIPE_BUSINESS_PROFILE_MCC = '5969';
 const STRIPE_BUSINESS_PROFILE_URL = 'https://higglehaven.com';
 const STRIPE_STATEMENT_DESCRIPTOR = 'HIGGLEHAVEN';
+// #5494: the seller's own sentence about what they will sell (Stripe's own field takes far more; one sentence is what a reviewer needs).
+export const PRODUCT_PITCH_MAX_LENGTH = 300;
 
 // #5185: a business can be the seller. The person's form stays the default; a body with
 // entityType 'company' carries the company's own details beside `individual`, which then
@@ -539,6 +541,16 @@ function buildPersonStripeAccountParams(input, userEmail, request, productDescri
   const idNumber = individual.idNumber !== undefined ? stringValue(individual.idNumber, 'individual.idNumber') : null;
   if (idNumber !== null && !/^\d{9}$/.test(idNumber)) throw new HttpError('individual.idNumber must be exactly 9 digits', 400);
 
+  // #5494: one plain sentence from the seller; whitespace collapsed, capped so it is a sentence and not an essay.
+  let productPitch = null;
+  if (input.productDescription !== undefined && input.productDescription !== null && String(input.productDescription).trim() !== '') {
+    if (typeof input.productDescription !== 'string') throw new HttpError('productDescription must be text', 400);
+    productPitch = input.productDescription.replace(/\s+/g, ' ').trim();
+    if (productPitch.length > PRODUCT_PITCH_MAX_LENGTH) {
+      throw new HttpError(`Describe what you will sell in ${PRODUCT_PITCH_MAX_LENGTH} characters or fewer.`, 400);
+    }
+  }
+
   const dobMonth = boundedIntegerValue(individual.dobMonth, 'individual.dobMonth', 1, 12);
   const dobYear = boundedIntegerValue(individual.dobYear, 'individual.dobYear', 1900, new Date().getUTCFullYear());
   // #1940: 1-31 alone accepts e.g. Feb 30 or Apr 31 -- day 0 of the
@@ -616,7 +628,14 @@ function buildPersonStripeAccountParams(input, userEmail, request, productDescri
         account_number: stringValue(externalAccount.accountNumber, 'externalAccount.accountNumber'),
       },
       individual: idNumber !== null ? { phone, id_number: idNumber } : { phone },
-      business_profile: { mcc: STRIPE_BUSINESS_PROFILE_MCC, url: STRIPE_BUSINESS_PROFILE_URL },
+      business_profile: {
+        mcc: STRIPE_BUSINESS_PROFILE_MCC,
+        url: STRIPE_BUSINESS_PROFILE_URL,
+        // #5494: what the seller says they will sell, in their own words, so Stripe's business review has a description
+        // to read (higglehaven requires sign-in, so a reviewer following the website sees none of a seller's products).
+        // Optional: omitted, nothing is sent and the account is made exactly as before.
+        ...(productPitch ? { product_description: productPitch } : {}),
+      },
       settings: { payments: { statement_descriptor: STRIPE_STATEMENT_DESCRIPTOR } },
     },
   };

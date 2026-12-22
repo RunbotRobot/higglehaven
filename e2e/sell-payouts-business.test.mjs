@@ -78,6 +78,7 @@ await next();
 for (const [label, value] of [['Street address', '2 Home St'], ['City', 'Seattle']]) await fill(label, value);
 await shown.locator('label', { hasText: 'State' }).locator('input').fill('WA');
 await shown.locator('label', { hasText: 'ZIP code' }).locator('input').fill('98101');
+await fill('What will you sell? (optional)', 'Handmade ceramic mugs'); // #5494
 await fill('Bank routing number', '110000000');
 await fill('Bank account number', '000123456789');
 const bankHeading = (await leaf.locator('.payout-step:not([hidden])').innerText()).includes("The business's bank");
@@ -93,7 +94,8 @@ const bodyOk = body.entityType === 'company'
   && body.company?.legalName === 'Runbot LLC' && body.company?.structure === 'single_member_llc'
   && body.company?.taxId === '12-3456789' && body.company?.addressCountry === 'US' && body.company?.phone === '2065550101'
   && body.individual?.firstName === 'Ada' && body.individual?.title === 'Owner' && body.individual?.addressLine1 === '2 Home St'
-  && body.individual?.isOwner === undefined && body.externalAccount?.routingNumber === '110000000';
+  && body.individual?.isOwner === undefined && body.externalAccount?.routingNumber === '110000000'
+  && body.productDescription === 'Handmade ceramic mugs';
 console.log('the request carries entityType company, the company and the representative (should be true):', bodyOk, JSON.stringify(Object.keys(body)));
 
 const pass = noSoleProp && defaultStep && businessStep && /^Legal name is required\.$/.test(blank) && /must be 9 digits/.test(shortEin)
