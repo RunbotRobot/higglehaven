@@ -5629,16 +5629,23 @@
          person looks for them first"). It was absolutely placed inside the scrolling panel, so it scrolled away with the content.
          Sticky, in the first flex slot, pulled back over the panel's padding so it sits where it did (10px from the top and right)
          and takes no room (the negative bottom margin cancels its height and the gap). */
-      #settings-modal-content > #settings-close-btn {
+      #settings-modal-content > #settings-close-btn,
+      :is(#wordmark-modal-content, #moderation-category-modal-content, #upload-modal-content, #sell-this-too-modal-content,
+          #seller-modal-content, #notifications-modal-content, #my-purchases-modal-content, #friends-modal-content,
+          #my-lands-modal-content, #sign-posts-modal-content, #calendar-events-modal-content, #backup-chain-modal-content,
+          #pending-restoration-modal-content, #feedback-modal-content) > .modal-close-btn:first-of-type {
         position: sticky;
         /* Sticky offsets are measured from the scroller's content box, inside its padding, so 10px from the corner is this. */
         top: calc(10px - var(--space-2xl));
         right: calc(10px - var(--space-2xl));
         align-self: flex-end;
         flex: none;
-        margin: calc(10px - var(--space-2xl)) calc(10px - var(--space-2xl)) calc(-28px - var(--space-lg)) 0;
+        margin: calc(10px - var(--space-2xl)) calc(10px - var(--space-2xl)) calc(-28px - var(--close-row-gap, var(--space-lg))) 0;
         z-index: 2;
       }
+      /* #5513 slice 2: the same sticky close for every other panel that scrolls and has the Settings panel's shape (padding, a column
+         with one gap, the close button the first button). Friends' column uses the smaller gap, so the pull-back is measured by that one. */
+      #friends-modal-content { --close-row-gap: var(--space-md); }
       /* #3941: the leaf's title is the one heading look (DESIGN.md, "Inside a leaf"). */
       #settings-modal-content h2 {
         margin: 0;
