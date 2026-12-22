@@ -6,7 +6,7 @@
 // be measured against a lándlet as heavy as the owner's.
 //
 //   npm run build && npx wrangler dev --local     # one terminal
-//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--no-tiers] [--mid-level 3] [--shape box] [--url http://127.0.0.1:8787]
+//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--no-tiers] [--mid-level 3] [--shape box] [--no-mixed] [--url http://127.0.0.1:8787]
 //
 // Prints one JSON line: { email, password, username, landletId, templateId, bricks }. Sign in with
 // that account (scripts/live-frame-cost.mjs --login local does it for you). Local only: it creates
@@ -121,6 +121,9 @@ const { seller } = await api('/sellers/me', builder.cookie);
 // icosphere, so a wall of it has an inside to leave out (an icosphere does not fill its box, so the enclosure
 // rule rightly never culls a wall of them). The default stays the icosphere, so every figure taken before
 // #4365 can still be repeated.
+// #5251: --no-mixed leaves out the forty mixed products that stand in front of the wall (y -6 and -8): a ground walk away from the wall
+// stops against them after about three metres, so stills of a version switch at a middle or far distance need the ground clear.
+const NO_MIXED = args.includes('--no-mixed');
 const BOX_SHAPE = flag('--shape', 'icosphere') === 'box';
 const { glb, triangles } = BOX_SHAPE ? boxGlb(21, 0.5) : icosphereGlb(4, 0.25);
 const brickModelUrl = await uploadModel('seed-brick.glb', glb);
@@ -151,7 +154,7 @@ for (let i = 0; i < EXTRA_PRODUCTS; i++) {
   await mkTemplate(`Showroom product ${i + 1}`, 'furniture', brickModelUrl, { width: 0.5, depth: 0.5, height: 0.5 }, 500 + i, { modelMidUrl: brickMidUrl, modelFarUrl: brickFarUrl, modelSizeBytes: glb.byteLength });
 }
 
-const mixedFiles = ['crate.glb', 'planter.glb', 'lamp.glb', 'table.glb', 'chair.glb', 'tree.glb', 'bench.glb', 'bookshelf.glb'];
+const mixedFiles = NO_MIXED ? [] : ['crate.glb', 'planter.glb', 'lamp.glb', 'table.glb', 'chair.glb', 'tree.glb', 'bench.glb', 'bookshelf.glb'];
 const mixed = [];
 for (const file of mixedFiles) {
   const url = await uploadModel(file, await readFile(path.join(repoRoot, 'public', 'models', file)));
@@ -166,7 +169,7 @@ for (let i = 0; i < BRICKS; i++) {
   const col = i % WIDTH; const row = Math.floor(i / WIDTH) % DEPTH; const course = Math.floor(i / (WIDTH * DEPTH));
   items.push({ landletId, templateId: brick.templateId, x: (col - WIDTH / 2) * STEP, y: 4 + row * STEP, z: 0.25 + course * STEP });
 }
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < (NO_MIXED ? 0 : 40); i++) {
   items.push({ landletId, templateId: mixed[i % mixed.length].templateId, x: -10 + (i % 20), y: -6 - Math.floor(i / 20) * 2, z: 0 });
 }
 let placed = 0;
