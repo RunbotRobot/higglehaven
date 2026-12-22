@@ -168,3 +168,18 @@ export function stockHeldForBankLine(stockQuantity, heldQuantity) {
 export function stockHeldForBankHint(heldQuantity) {
   return `${heldQuantity === 1 ? '1 held for a bank payment is' : `${heldQuantity} held for bank payments are`} not counted in this number. ${heldQuantity === 1 ? 'It comes' : 'They come'} back if the payment does not arrive.`;
 }
+
+// #5143: what the payment sheet says a refund returns, under the price. While the payment switch is off there is one price
+// and one way to pay, and the line is as it always was. Once it is on, the order's price is what the purchase costs by bank
+// and a card payment carries the card companies' charge on top, which a refund does not return (they keep it whether or
+// not the purchase is returned); "99% of the price" would then promise a card payer more than comes back. No dollar figure
+// for the charge here: it is never shown beside a card total (the shape decided on #5126).
+export const REFUND_NOTE = 'Refunds return 99% of the price.';
+export const REFUND_NOTE_PAYMENT_CHOICE = 'A refund returns 99% of what this costs by bank. What the card companies charge on a card payment is not returned.';
+// `paymentChoice` is true, false, or null when the page could not learn it: then nothing is said, because either sentence
+// could be the wrong one, and the Refund policy window says why it cannot be shown.
+export function refundNoteFor(paymentChoice) {
+  if (paymentChoice === true) return REFUND_NOTE_PAYMENT_CHOICE;
+  return paymentChoice === false ? REFUND_NOTE : '';
+}
+export const REFUND_POLICY_NOT_LOADED = "The refund policy can't be shown right now. Close this and try again in a moment.";

@@ -674,9 +674,18 @@
       <div id="refund-policy-modal-content">
         <button id="refund-policy-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
         <h2 id="refund-policy-modal-title">Refund policy</h2>
-        <p>
+        <!-- #5143: what a refund returns is worded for the state the payment switch is in. The page learns the state from
+             GET /api/basket-config and src/shop/productCheckout.js shows the paragraph in force (the other stays hidden);
+             when the state could not be learned it shows neither, and the last line says so. -->
+        <p data-payment-choice="off">
           When you return a purchase, you'll get back 99% of what you paid — not the full 100%.
         </p>
+        <p data-payment-choice="on" hidden>
+          When you return a purchase, you get back 99% of what it costs by bank, not the full 100%. If you paid by card,
+          what the card companies charged on the payment is not returned either: they keep it whether or not the purchase
+          is returned.
+        </p>
+        <p id="refund-policy-not-loaded" hidden></p>
         <p>
           Here's why: every purchase pays a small commission to the builder whose lándlet hosted the
           product. That commission is real money the builder can withdraw right away, and it's part of
@@ -702,7 +711,8 @@
         <button id="checkout-cancel-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
         <h2 id="checkout-modal-title">Checkout</h2>
         <div id="checkout-summary"></div>
-        <p id="checkout-refund-note">Refunds return 99% of the price.</p>
+        <!-- #5143: filled when the sheet opens, in the wording the payment switch has in force (refundNoteFor, shared/payment-copy.js). -->
+        <p id="checkout-refund-note" hidden></p>
         <!-- #5140: the two ways to pay, drawn only when the server offers both; each row's words come from shared/payment-copy.js. -->
         <div id="checkout-pay-ways" hidden>
           <button id="checkout-pay-by-card" class="checkout-way-row" type="button"></button>

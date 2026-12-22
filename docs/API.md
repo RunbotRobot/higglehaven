@@ -6581,13 +6581,17 @@ them as `communication.basketLines`.
 
 ### `GET /api/basket-config` (#4664)
 
-Public, no session: `{ "checkoutEnabled": true|false }`, true only when `BASKET_CHECKOUT_ENABLED` is the string `true`,
+Public, no session: `{ "checkoutEnabled": true|false, "paymentChoice": true|false }`, `checkoutEnabled` true only when `BASKET_CHECKOUT_ENABLED` is the string `true`,
 the same switch `POST /api/basket/checkout` reads. The client reads it once per page and draws **Add to basket** on a
 product card and the **Basket** petal in Shop's stem only while it is true, so a shopper is never offered a basket that
 nothing can pay for ("a control is not drawn for a person it can only refuse"). Lines already in the table stay there.
 The variable is the plain `vars` entry in `wrangler.jsonc` (#4666 step 3; on since 2026-12-11 by the owner's yes), so it is read
 there and switched off by reverting it; the test suite starts with it off (`vitest.config.js`). Flipping the variable is the
 whole release of the basket's buttons; while it is off the routes above still answer, they are just not reached from the app.
+
+The answer also carries `"paymentChoice": true|false` (#5143): whether `PAYMENT_CHOICE_ENABLED` is the string `true`. The app
+reads it from this same request and words what a refund returns for the state in force (see "The app's refund wording follows
+the payment switch" under the Terms and Privacy pages).
 
 ### `GET /api/seller-receives?priceCents=1000` (#5142)
 
@@ -13758,9 +13762,10 @@ disclosure a buyer must see before buying as always-visible notes
 only, no returns, animation compatibility), and one yellow Buy petal
 (`#product-card-buy-btn`). "More" (`#product-card-more-btn`) opens Rate this
 Product and Return Policy. When it offers no Buy petal it says why in plain
-words (`#product-card-state`): "Walk closer to buy this.", "Out of stock.",
+words (`#product-card-state`): "Out of stock.",
 "Not for sale.", or the testing-model line. `productCardState` is the one place
-that decides this. This replaced the earlier isolated 3D preview modal (a
+that decides this, and distance is not an input to it (#5496): the card shows the same details and buttons wherever the shopper
+stands, and the server never refused a purchase or a cart add for distance. This replaced the earlier isolated 3D preview modal (a
 second copy of the product in its own Three.js scene), and before that a
 proximity-tracked design (nearest in `SIGN_INTERACT_RADIUS_M`, the same way
 Product Reviews' own hint originally was) that read as noisy. Driven by a plain
@@ -15747,3 +15752,24 @@ change when the switch does, so a copy a browser kept would otherwise be confirm
 the switch changes and is served as the file it is. `worker/payment-choice-pages.test.js` reads both pages in both states, and
 fails if a figure the switch changes (a share of a sale, what a refund returns, the card companies, paying by bank) is written
 on either page outside a marked paragraph.
+
+**The app's refund wording follows the payment switch (#5143).** Two places in the app say what a refund returns, and both
+were true only while there is one price and one way to pay:
+
+| | Switch off (what is live) | Switch on |
+| --- | --- | --- |
+| Refund policy window, first paragraph (`index.html`) | "When you return a purchase, you'll get back 99% of what you paid — not the full 100%." | "When you return a purchase, you get back 99% of what it costs by bank, not the full 100%. If you paid by card, what the card companies charged on the payment is not returned either: they keep it whether or not the purchase is returned." |
+| The payment sheet's line under the price (`refundNoteFor`, `shared/payment-copy.js`) | "Refunds return 99% of the price." | "A refund returns 99% of what this costs by bank. What the card companies charge on a card payment is not returned." |
+
+The page learns the state from `GET /api/basket-config` (`paymentChoice`), the one request it already makes when it loads
+(`src/shop/basketConfig.js`). The Refund policy window carries both first paragraphs, marked `data-payment-choice` as on the
+pages above, and `src/shop/productCheckout.js` shows the one in force when the window opens; the sheet's line is empty in the
+file and filled when the sheet opens. The rest of the policy (why 1% is kept back) is true in both states: the builder's
+share is 1% of a sale either way.
+
+Unknown is its own state. A page whose read failed does not fall back to "off": the sheet says nothing about refunds, and
+the Refund policy window asks the server once more as it opens and, if that fails too, shows only "The refund policy can't be
+shown right now. Close this and try again in a moment." Either sentence could be the wrong one, and a wrong one here is a
+promise about money. No dollar figure for the card companies' charge appears in either wording: it is never shown beside a
+card total (the shape decided on #5126). `e2e/refund-wording-follows-switch.test.mjs` walks the three states;
+`worker/payment-choice-pages.test.js` fails if `index.html` states what a refund returns outside a marked paragraph.
