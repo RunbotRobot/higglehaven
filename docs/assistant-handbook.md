@@ -1150,8 +1150,8 @@ lándlets are shown here.
    product that ships, shipping is added from the seller's shipping settings and shoppers see one total.
    A price above 0 is saved either way, but the product only goes
    on sale once a payout account is complete: when they type one and have not set payouts up, a line
-   under the price says "Without payouts set up, this product is saved but not on sale yet. It goes on
-   sale by itself once payouts are complete." with an underlined "Set up payouts" link. Typing 0 takes
+   under the price says "Until your payouts are finished, this product is saved but not on sale yet. It goes on
+   sale by itself once they are complete." with an underlined "Set up payouts" link. Typing 0 takes
    the line away, and a free product needs no payouts.
 3. Most people have no model of their product yet, so the window offers making one first: "Make a
    model from a video". Tap "Record" (it reads "Choose a video" on a computer with no camera) and
@@ -1193,8 +1193,8 @@ your "My products" list).
 - The window says "Name is required.", "Enter a price — use 0 for a free product.",
   "Record a video first." or "Choose a .glb or .fbx file first." Fill in the one it names and
   tap the button again. The app checks the price on this first step, not later.
-- The line "Without payouts set up, this product is saved but not on sale yet. It goes on sale by
-  itself once payouts are complete." is under the price: they have no complete payout account yet.
+- The line "Until your payouts are finished, this product is saved but not on sale yet. It goes on sale by
+  itself once they are complete." is under the price: they have no complete payout account yet.
   The product is saved with its price and shoppers cannot see or buy it until then. Tap "Set up
   payouts" (the steps are in "Where do I set up payouts and tax forms?") whenever they like; it goes
   on sale by itself when that is complete. Or make it free, which needs nothing.
