@@ -4547,6 +4547,10 @@
       #refund-policy-modal-content p:last-child {
         margin-bottom: 0;
       }
+      /* #5143: when the page could not learn which wording is in force, only the line that says so is shown. */
+      #refund-policy-modal-content.not-loaded p:not(#refund-policy-not-loaded) {
+        display: none;
+      }
       #checkout-modal,
       #tab-card-modal {
         position: fixed;

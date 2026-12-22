@@ -40,8 +40,11 @@ export function basketCheckoutEnabled(env) {
 
 // GET /api/basket-config (#4664): public, no session. The one switch the checkout reads, as a boolean, so the client
 // draws nothing for a basket until it can be paid for ("a control is not drawn for a person it can only refuse").
+// #5143: `paymentChoice` is the payment switch, read by the same one request every page already makes, so that what the app
+// says a refund returns (the payment sheet's note and the Refund policy window) is the wording in force and changes the
+// moment the switch does. The About page says as much to anyone, so it gives nothing away.
 export function handleBasketConfig(env) {
-  return json({ checkoutEnabled: basketCheckoutEnabled(env) });
+  return json({ checkoutEnabled: basketCheckoutEnabled(env), paymentChoice: paymentChoiceEnabled(env) });
 }
 
 // The part of paying a cart that comes before any price: the switch, the session, the cart's lines, and the same judgment
