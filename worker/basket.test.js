@@ -141,19 +141,30 @@ describe('GET /api/basket-config (#4664)', () => {
   it('is public and says whether a basket can be paid for, from the one switch the checkout reads', async () => {
     const off = await api('/basket-config');
     expect(off.response.status).toBe(200);
-    expect(off.body).toEqual({ checkoutEnabled: false });
+    expect(off.body).toEqual({ checkoutEnabled: false, paymentChoice: false });
     env.BASKET_CHECKOUT_ENABLED = 'true';
     try {
-      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: true });
+      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: true, paymentChoice: false });
     } finally {
       env.BASKET_CHECKOUT_ENABLED = undefined;
     }
     // Anything but the exact string "true" is off, as for the checkout itself.
     env.BASKET_CHECKOUT_ENABLED = '1';
     try {
-      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: false });
+      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: false, paymentChoice: false });
     } finally {
       env.BASKET_CHECKOUT_ENABLED = undefined;
+    }
+  });
+  // #5143: the payment switch rides on the same answer, so the app's refund wording follows it. Only the exact string "true".
+  it('says whether the payment choice is in force, from the switch the checkout reads', async () => {
+    for (const [value, expected] of [['true', true], ['1', false], ['false', false], [undefined, false]]) {
+      env.PAYMENT_CHOICE_ENABLED = value;
+      try {
+        expect((await api('/basket-config')).body.paymentChoice, String(value)).toBe(expected);
+      } finally {
+        delete env.PAYMENT_CHOICE_ENABLED;
+      }
     }
   });
 });

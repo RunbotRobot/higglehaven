@@ -51,7 +51,9 @@ import {
   cardPayLine, bankPayLine, bankSavingLine, bankAgreeLabel, bankMandateText, bankOnItsWayMessage,
   BANK_NAME_LABEL, BANK_NAME_HELP, BANK_NAME_MISSING, BANK_CHOOSE_LABEL, BANK_OPENING_STATUS, BANK_STARTING_STATUS, PAYMENT_STARTING_STATUS,
   BANK_ON_ITS_WAY_TITLE, BANK_NEEDS_DEPOSITS_TITLE, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENTS_CANT_LOAD,
+  refundNoteFor, REFUND_POLICY_NOT_LOADED,
 } from '../../shared/payment-copy.js';
+import { paymentChoiceInForce, learnPaymentChoice } from './basketConfig.js'; // #5143
 import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
 import { askForTabCard } from './tabCardModal.js'; // #5135
 import { TEST_PURCHASE_SENTENCE } from '../account/testPurchase.js'; // #5120
@@ -60,6 +62,7 @@ import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProduct
 import { productCardBuyButton, productCardReviewButton, refreshOwnedAfterPurchase, refreshRatedOrders, markProductJustBought } from './productCard.js';
 
 const refundPolicyModalEl = document.getElementById('refund-policy-modal');
+const checkoutRefundNoteEl = document.getElementById('checkout-refund-note');
 const checkoutModalEl = document.getElementById('checkout-modal');
 const checkoutSummaryEl = document.getElementById('checkout-summary');
 const checkoutCardElementEl = document.getElementById('checkout-card-element');
@@ -220,7 +223,21 @@ function showCheckoutSummary(lines) {
 }
 
 // Opens the sheet, or takes over one the choice of how to pay left open. `reject` is what closing it (Cancel, Escape) settles.
+// #5143: the sheet's line on what a refund returns, in the wording the payment switch has in force; nothing while the page
+// does not know which that is (and it is asked again, so the line arrives if the answer does).
+function drawCheckoutRefundNote() {
+  const draw = (paymentChoice) => {
+    const note = refundNoteFor(paymentChoice);
+    checkoutRefundNoteEl.textContent = note;
+    checkoutRefundNoteEl.hidden = !note;
+  };
+  const known = paymentChoiceInForce();
+  draw(known);
+  if (known === null) void learnPaymentChoice().then(draw);
+}
+
 function openCheckoutSheet(reject) {
+  drawCheckoutRefundNote();
   rejectCheckoutFlow = reject;
   checkoutCancelBtn.disabled = false;
   checkoutCancelBtn.onclick = closeCheckoutModal;
@@ -586,6 +603,8 @@ window.__testRunCheckoutFlow = (intent, summary) => runCheckoutFlow(intent, summ
 window.__testChooseHowToPay = (args) => chooseHowToPay(args);
 window.__testAbandonCheckoutSheet = () => abandonCheckoutSheet();
 window.__testBankPaymentNotice = (bankPayment) => bankPaymentNotice(bankPayment);
+// #5143: the Refund policy window, as the product card's Return policy opens it.
+window.__testOpenRefundPolicy = () => handleShopReturnPolicyClick();
 
 // #659: read-only, no submit/confirm action -- just the close button, same
 // as every other dismissible modal in this file (see #checkout-modal's own
@@ -598,9 +617,28 @@ export function closeRefundPolicyModal() {
   // product card that replaced it (#3651) is not a modal, so there is no trap
   // to re-arm and focus returns to the petal that opened this.)
 }
+// #5143: what a refund returns is worded for the state the payment switch is in (true or false), which the page read with the
+// cart's configuration when it loaded. The paragraph in force is shown and the other hidden. `null` is a page that could not
+// learn the state: neither figure is shown, and one line says the policy cannot be shown right now.
+function drawRefundPolicy(paymentChoice) {
+  for (const paragraph of refundPolicyModalEl.querySelectorAll('[data-payment-choice]')) {
+    paragraph.hidden = paymentChoice === null || (paragraph.dataset.paymentChoice === 'on') !== paymentChoice;
+  }
+  const notLoaded = document.getElementById('refund-policy-not-loaded');
+  notLoaded.textContent = paymentChoice === null ? REFUND_POLICY_NOT_LOADED : '';
+  notLoaded.hidden = paymentChoice !== null;
+  document.getElementById('refund-policy-modal-content').classList.toggle('not-loaded', paymentChoice === null);
+}
 export function handleShopReturnPolicyClick() {
-  refundPolicyModalEl.classList.add('visible');
-  openModalA11y(refundPolicyModalEl, closeRefundPolicyModal);
+  const open = (paymentChoice) => {
+    drawRefundPolicy(paymentChoice);
+    refundPolicyModalEl.classList.add('visible');
+    openModalA11y(refundPolicyModalEl, closeRefundPolicyModal);
+  };
+  // Known since the page loaded, so the window opens at once. Only a page whose first read failed waits for a second one.
+  const known = paymentChoiceInForce();
+  if (known !== null) open(known);
+  else void learnPaymentChoice().then(open);
 }
 
 // #3945: confetti at the product it was bought from, and the card says so. Never blocks, never

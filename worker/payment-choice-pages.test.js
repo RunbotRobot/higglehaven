@@ -7,6 +7,8 @@ import worker from './index.js';
 import aboutHtml from '../public/about.html?raw';
 import termsHtml from '../public/terms.html?raw';
 import privacyHtml from '../public/privacy.html?raw';
+import indexHtml from '../index.html?raw';
+import { REFUND_NOTE, REFUND_NOTE_PAYMENT_CHOICE } from '../shared/payment-copy.js';
 import { commissionShareLine } from '../shared/payment-copy.js';
 import { LIVE_COMMISSION, THREE_SHARE_COMMISSION, commissionRatesFor } from './lib/purchase-creation.js';
 
@@ -122,5 +124,32 @@ describe('no figure the switch changes is written outside a marked paragraph', (
       for (const mark of marks) expect(/\shidden\b/.test(` ${mark[1]}`), mark[0]).toBe(mark[2] === 'on');
       expect([...html.matchAll(/data-payment-choice=/g)].length).toBe(marks.length); // none on anything but a <p>
     }
+  });
+});
+
+// The app itself (index.html): the Refund policy window carries both wordings and the page shows the one in force
+// (src/shop/productCheckout.js, from GET /api/basket-config); the payment sheet's line is empty in the file and filled from
+// shared/payment-copy.js. So nothing in the file states what a refund returns outside a marked paragraph.
+describe('the app says what a refund returns only in wording marked for a state of the switch', () => {
+  const unmarked = (html) => plain(html.replace(/<(\w+)[^>]*\sdata-payment-choice="(?:on|off)"[^>]*>[\s\S]*?<\/\1>/g, ' ').replace(/<!--[\s\S]*?-->/g, ' '));
+  const policy = indexHtml.slice(indexHtml.indexOf('id="refund-policy-modal"'), indexHtml.indexOf('id="checkout-modal"'));
+  it('the Refund policy window has one paragraph for each state, the "on" one hidden in the file', () => {
+    const marks = [...policy.matchAll(/<p\s([^>]*data-payment-choice="(on|off)"[^>]*)>([\s\S]*?)<\/p>/g)];
+    expect(marks.map((m) => m[2]).sort()).toEqual(['off', 'on']);
+    for (const mark of marks) expect(/\shidden\b/.test(` ${mark[1]}`), mark[2]).toBe(mark[2] === 'on');
+    const text = Object.fromEntries(marks.map((m) => [m[2], m[3].replace(/\s+/g, ' ').trim()]));
+    expect(text.off).toBe("When you return a purchase, you'll get back 99% of what you paid — not the full 100%.");
+    expect(text.on).toBe('When you return a purchase, you get back 99% of what it costs by bank, not the full 100%. If you paid by card, what the card companies charged on the payment is not returned either: they keep it whether or not the purchase is returned.');
+    expect(text.on).not.toMatch(/\bfee\b|favou?r|discount|\$/i);
+    expect(policy).toMatch(/<p id="refund-policy-not-loaded" hidden><\/p>/);
+  });
+  it('the payment sheet\'s refund line is empty in the file and its two wordings are the shared ones', () => {
+    expect(indexHtml).toMatch(/<p id="checkout-refund-note" hidden><\/p>/);
+    expect(REFUND_NOTE).toBe('Refunds return 99% of the price.');
+    expect(REFUND_NOTE_PAYMENT_CHOICE).toContain('99% of what this costs by bank');
+  });
+  it('and nowhere else in the file is a figure the switch changes', () => {
+    const text = unmarked(indexHtml);
+    expect(text).not.toMatch(/99% of (what you paid|what you were charged|the price|what it costs)|Refunds return 99%|card companies|\b[23]% of a sale/);
   });
 });

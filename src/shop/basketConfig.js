@@ -9,6 +9,35 @@ import { fetchBasketConfig } from '../api.js';
 let enabled = false;
 let loading = null;
 const listeners = new Set();
+// #5143: the payment switch, from the same answer. true or false once the server has said; null until then and when the
+// answer could not be read. Unlike the cart, an unknown here is not treated as off: what a refund returns is worded
+// differently in the two states, so a page that does not know says neither (see refundNoteFor in shared/payment-copy.js).
+let paymentChoice = null;
+let relearning = null;
+
+export function paymentChoiceInForce() {
+  return paymentChoice;
+}
+
+// Resolves to true, false, or null. The answer read when the page loaded is used when there is one; when that read failed,
+// the server is asked again (once at a time), so a surface that needs to know can wait for it.
+export async function learnPaymentChoice({ fetchConfig = fetchBasketConfig } = {}) {
+  if (paymentChoice !== null) return paymentChoice;
+  if (loading) await loading;
+  if (paymentChoice !== null) return paymentChoice;
+  if (!relearning) {
+    relearning = Promise.resolve().then(fetchConfig)
+      .then((config) => { notePaymentChoice(config); })
+      .catch(() => {})
+      .finally(() => { relearning = null; });
+  }
+  await relearning;
+  return paymentChoice;
+}
+
+function notePaymentChoice(config) {
+  if (typeof config?.paymentChoice === 'boolean') paymentChoice = config.paymentChoice;
+}
 
 export function basketCheckoutEnabled() {
   return enabled;
@@ -23,6 +52,7 @@ export function loadBasketConfig() {
   if (!loading) {
     loading = fetchBasketConfig()
       .then((config) => {
+        notePaymentChoice(config);
         enabled = config?.checkoutEnabled === true;
         if (enabled) for (const listener of listeners) listener();
         return enabled;
@@ -31,3 +61,6 @@ export function loadBasketConfig() {
   }
   return loading;
 }
+
+// For tests only.
+export function forgetBasketConfig() { enabled = false; loading = null; paymentChoice = null; relearning = null; }
