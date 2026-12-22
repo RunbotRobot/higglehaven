@@ -48,6 +48,15 @@ import { handleStripeAccountFlag, handleStripeReinstatementRequest } from './str
 import { removeClosedSellerPlacedInstances } from './account-moderation.js';
 
 const SELLER_CREATE_RATE_LIMIT_MAX = 20;
+// #5501: a seller's storefront name is shown to everyone, so (like a username) it is never an email address. A shop
+// name may still carry an "@" ("Bob@Home"); what is refused is the shape of an address: something, "@", a host with a dot.
+const EMAIL_SHAPED = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+export function sellerLabelValue(value) {
+  const label = labelValue(value, 'label');
+  if (EMAIL_SHAPED.test(label)) throw new HttpError('A shop name is shown to everyone, so it cannot be an email address.', 400);
+  return label;
+}
+
 const SELLER_RENAME_RATE_LIMIT_MAX = 20;
 const SELLER_DELETE_RATE_LIMIT_MAX = 20;
 const BUILDER_LIST_RATE_LIMIT_MAX = 200;
@@ -177,7 +186,7 @@ async function handleSellers(request, env, db, route, url) {
     await requireAdminUnlessLocalWorker(request, db, env);
     const input = await readJson(request);
     await checkRateLimit(db, `seller-create:${clientIp(request)}`, SELLER_CREATE_RATE_LIMIT_MAX);
-    const label = labelValue(input.label, 'label');
+    const label = sellerLabelValue(input.label);
     const sellerId = input.sellerId !== undefined
       ? stringValue(input.sellerId, 'sellerId')
       : `seller-${crypto.randomUUID()}`;
@@ -211,7 +220,7 @@ async function handleSellers(request, env, db, route, url) {
     // #479: same gap as the builder-rename fix just above — this used
     // plain stringValue (no upper bound), unlike POST /api/sellers' own
     // create path (already labelValue). Same fix shape as #337/#358.
-    const label = labelValue(input.label, 'label');
+    const label = sellerLabelValue(input.label);
     // #1219: same case-insensitive uniqueness guard as the create path
     // above (and the same shape #1187 gave builders' own rename path) —
     // excludes this seller's own current row so a case-only rename of
