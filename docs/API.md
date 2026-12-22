@@ -13757,9 +13757,10 @@ disclosure a buyer must see before buying as always-visible notes
 only, no returns, animation compatibility), and one yellow Buy petal
 (`#product-card-buy-btn`). "More" (`#product-card-more-btn`) opens Rate this
 Product and Return Policy. When it offers no Buy petal it says why in plain
-words (`#product-card-state`): "Walk closer to buy this.", "Out of stock.",
+words (`#product-card-state`): "Out of stock.",
 "Not for sale.", or the testing-model line. `productCardState` is the one place
-that decides this. This replaced the earlier isolated 3D preview modal (a
+that decides this, and distance is not an input to it (#5496): the card shows the same details and buttons wherever the shopper
+stands, and the server never refused a purchase or a cart add for distance. This replaced the earlier isolated 3D preview modal (a
 second copy of the product in its own Three.js scene), and before that a
 proximity-tracked design (nearest in `SIGN_INTERACT_RADIUS_M`, the same way
 Product Reviews' own hint originally was) that read as noisy. Driven by a plain

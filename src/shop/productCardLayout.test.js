@@ -248,7 +248,7 @@ describe('productCardState (#3651)', () => {
     // #4664: not drawn while a basket cannot be paid for yet.
     expect(productCardState({ template: { ...priced, category: 'building' }, inRange: true }).canAddToBasket).toBe(false);
     expect(productCardState({ template: { ...priced, category: 'building' }, inRange: true, basketEnabled: false }).canAddToBasket).toBe(false);
-    expect(productCardState({ template: priced, inRange: false }).canAddToBasket).toBeFalsy();
+    expect(productCardState({ template: priced, inRange: false }).canAddToBasket).toBeFalsy(); // basketEnabled is off, whatever the distance
     expect(productCardState({ template: { priceCents: 5, stockQuantity: 0 }, inRange: true }).canAddToBasket).toBeFalsy();
   });
 
@@ -257,17 +257,25 @@ describe('productCardState (#3651)', () => {
       for (const owned of [false, true]) {
         expect(productCardState({ template, inRange: true, owned }).canReview).toBe(false);
         expect(productCardState({ template, inRange: true, owned, hasUnratedOrder: true }).canReview).toBe(true);
-        expect(productCardState({ template, inRange: false, owned, hasUnratedOrder: true }).canReview).toBe(false);
+        expect(productCardState({ template, inRange: false, owned, hasUnratedOrder: true }).canReview).toBe(true); // #5496: distance changes nothing
       }
     }
   });
 
-  it('says to walk closer, and offers nothing, when the shopper is too far away', () => {
-    const state = productCardState({ template: priced, inRange: false });
-    expect(state.canBuy).toBe(false);
-    expect(state.canReview).toBe(false);
-    expect(state.canReturnPolicy).toBe(false);
-    expect(state.stateText).toMatch(/closer/i);
+  it('shows the same details and buttons at any distance, and never says to walk closer (#5496)', () => {
+    for (const template of [priced, { ...priced, stockQuantity: 0 }, { priceCents: null }]) {
+      for (const owned of [false, true]) {
+        for (const hasUnratedOrder of [false, true]) {
+          const near = productCardState({ template, inRange: true, owned, hasUnratedOrder, basketEnabled: true });
+          expect(productCardState({ template, inRange: false, owned, hasUnratedOrder, basketEnabled: true })).toEqual(near);
+          expect(productCardState({ template, owned, hasUnratedOrder, basketEnabled: true })).toEqual(near);
+          expect(near.stateText).not.toMatch(/closer/i);
+        }
+      }
+    }
+    const far = productCardState({ template: priced, inRange: false });
+    expect(far.canBuy).toBe(true);
+    expect(far.canReturnPolicy).toBe(true);
   });
 
   it('shows no Buy petal, and says why, for every product that is not for sale', () => {
@@ -309,11 +317,11 @@ describe('productCardState, a product the shopper already owns (#3681)', () => {
       canBuy: false, canReview: true, canReturnPolicy: true, stateText: 'You already own this.',
     });
   });
-  it('offers no rating or policy from out of reach, like the other states', () => {
+  it('offers the rating and the policy from any distance, as it does near (#5496)', () => {
     const state = productCardState({ template: priced, inRange: false, owned: true, hasUnratedOrder: true });
     expect(state.canBuy).toBe(false);
-    expect(state.canReview).toBe(false);
-    expect(state.canReturnPolicy).toBe(false);
+    expect(state.canReview).toBe(true);
+    expect(state.canReturnPolicy).toBe(true);
   });
   it('is not mentioned for a product that is not for sale or is a testing model', () => {
     expect(productCardState({ template: { priceCents: null }, inRange: true, owned: true }).stateText).toBe('Not for sale.');
