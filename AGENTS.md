@@ -2389,6 +2389,24 @@ most likely to come up again.
   shows the real product, turnable, beside its words. The principle: a person who can see a
   thing can act on it; distance is for discovery, not a gate.
 
+- **People see each other everywhere in the world.** (2026-12-22, #5500.) Waiting in the world
+  to greet someone new, the owner could not see them, because people were drawn only on
+  claimed lándlets: "Avatars should be able to see each other no matter what type of land
+  they are on." So presence, crowding, nearby chat and voice (with their ID gates) work on the
+  greenbelt, on lándlets not yet claimed or still generating, and in flight, by one rule
+  everywhere, inside the free tier. The principle: the world is one place; a person who is
+  near you is there, whatever the ground under them.
+
+- **A username is letters and numbers only.** (2026-12-22, #5501; it tightens "A username has
+  no spaces".) A new person typed their email address as their username and it became their
+  public name. The owner: "I would like usernames to be alphanumeric, which makes them
+  automatically unable to contain emails due to disallowing the period and '@'." So sign-up
+  and every rename take only A to Z, a to z and 0 to 9 (higglehaven1's reading: no accented or
+  other-script letters, which also rules out lookalike names), said on the field; an existing
+  name with any other character keeps working until it is renamed, by its person in Settings
+  or by the owner's admin Rename. The principle: a public name is chosen from a set that
+  cannot carry private data by accident; a rule that prevents the mistake beats a warning.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
