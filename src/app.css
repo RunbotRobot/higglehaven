@@ -8355,8 +8355,10 @@
           padding: var(--space-lg) var(--space-2xl);
         }
         #claim-modal-content > * { grid-column: 2; }
+        #claim-modal-content > #claim-modal-title { grid-row: 1; }
         /* #5513: the sheet scrolls here too, so its close stays in the corner of the text column (sticky, pulled back over the smaller padding). */
         #claim-modal-content > .modal-close-btn:first-of-type {
+          grid-row: 1; /* beside the title, not a row of its own (it takes no height), so the column keeps the rows the map spans */
           justify-self: end;
           align-self: start;
           top: calc(10px - var(--space-lg));
