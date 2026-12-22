@@ -72,7 +72,7 @@ console.log('User detail now shows the new name:', detail.includes(newName));
 const pass = prefilled === `RenameTarget${stamp}`
   && confirmEnabledAtFirst
   && previewFirst.includes(spaced) && previewFirst.includes(newName)
-  && /can't have spaces/.test(spaceMessage) && !confirmEnabledWithSpace
+  && /Letters and numbers only/.test(spaceMessage) && !confirmEnabledWithSpace
   && /taken/i.test(refusal)
   && detail.includes(newName) && !detail.includes(spaced)
   && errors.filter((message) => !/409/.test(message)).length === 0; // the refused rename logs one failed request
