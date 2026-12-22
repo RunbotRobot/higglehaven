@@ -113,6 +113,32 @@ describe('the product card view on the card (#5495)', () => {
     expect(other.preventDefault).not.toHaveBeenCalled();
   });
 
+  it('hears the arrow keys on the card, not on the view, and leaves a field its own arrow keys', async () => {
+    const card = fakeCanvas();
+    const { canvas, view } = make({ keyElement: card });
+    expect(canvas.listeners.get('keydown')).toBeUndefined();
+    view.open({ templateId: 't1' });
+    await flush();
+    const right = { key: 'ArrowRight', preventDefault: vi.fn(), target: { tagName: 'BUTTON' } };
+    for (const fn of card.listeners.get('keydown')) fn(right);
+    expect(right.preventDefault).toHaveBeenCalled();
+    const typing = { key: 'ArrowLeft', preventDefault: vi.fn(), target: { tagName: 'INPUT' } };
+    for (const fn of card.listeners.get('keydown')) fn(typing);
+    expect(typing.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('draws nothing while the view is hidden (the card\'s More is open)', async () => {
+    const { canvas, renderer, view } = make();
+    view.open({ templateId: 't1' });
+    await flush();
+    canvas.hidden = true;
+    view.tick(1000); await flush();
+    expect(renderer.render).not.toHaveBeenCalled();
+    canvas.hidden = false;
+    view.tick(1100); await flush();
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+  });
+
   it('draws nothing while the page is hidden, and nothing once closed, and frees the model on close', async () => {
     let visible = true;
     const { canvas, renderer, dispose, view } = make({ pageVisible: () => visible });

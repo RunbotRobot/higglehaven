@@ -64,7 +64,7 @@ const reportReviewBtn = document.getElementById('product-card-report-review-btn'
 const closeBtn = document.getElementById('product-card-close-btn');
 const viewCanvas = document.getElementById('product-card-view');
 // #5495: drawn by the page's one renderer; every product stands as its seller stood it (the same angles a fresh placement takes).
-const cardView = createCardView({ canvas: viewCanvas, renderer, createMesh: createMeshForInstance, disposeObject, standingFor: placementRotation });
+const cardView = createCardView({ canvas: viewCanvas, keyElement: cardEl, renderer, createMesh: createMeshForInstance, disposeObject, standingFor: placementRotation });
 
 // The projection, the placement writes and the bloom are the shared world-card
 // mechanism (src/ui/worldCard.js, #3689): Build's item card uses the same one.
@@ -161,13 +161,14 @@ function fillCard(review) {
   refreshOwnedState(review);
   notesEl.textContent = notes.map((note) => `(${note})`).join(' ');
   cardEl.setAttribute('aria-label', name);
-  viewCanvas.setAttribute('aria-label', `Turning view of ${name}. Swipe, or use the left and right arrow keys, to turn it.`); // #5495
+  viewCanvas.setAttribute('aria-label', `Turning view of ${name}. Swipe it, or press the left or right arrow key on the card, to turn it.`); // #5495
   // #3824: the Buy button names what it buys and for how much; the visible word "Buy" stays first.
   buyBtn.setAttribute('aria-label', `Buy ${name}${priceText ? `, ${priceText}` : ''}`);
   basketBtn.setAttribute('aria-label', `Add ${name} to your cart`);
   stateEl.textContent = '';
   for (const btn of [buyBtn, basketBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
   moreEl.hidden = true;
+  viewCanvas.hidden = false; // #5495
   clearCardPhotos();
   moreBtn.setAttribute('aria-expanded', 'false');
   card.markDirty();
@@ -338,6 +339,7 @@ export function updateProductCard() {
 moreBtn.addEventListener('click', () => {
   const opening = moreEl.hidden;
   moreEl.hidden = !opening;
+  viewCanvas.hidden = opening; // #5495: More takes the room the view had, so every control in it stays reachable on a phone
   moreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
   card.markDirty();
   // #5286: the seller's own photos, if this product has any; fetched once per product, and the card re-measures when they arrive.

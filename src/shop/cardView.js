@@ -7,7 +7,8 @@
 //     ("Things arrive in the world through fog"); a product with no model leaves the fog, never a stand-in;
 //   - a horizontal swipe on the view turns it, and nothing else: the swipe never reaches the camera or the joysticks
 //     ("a gesture means the same thing every time"), so the pointer and touch events stop at the canvas;
-//   - the arrow keys turn it too, because a swipe alone would leave a keyboard out;
+//   - the arrow keys turn it too, because a swipe alone would leave a keyboard out: they are heard on the card itself (focus is
+//     put there by the N key and by Tab into the card), so the view is not one more tab stop in front of Buy;
 //   - under the platform's reduced motion nothing turns by itself, and a swipe or a key still works;
 //   - nothing is drawn while the card is closed or the page is hidden, and closing frees the model and the render target.
 import { createTurntable } from './cardTurntable.js';
@@ -18,7 +19,7 @@ const KEY_TURN_PX = 30; // an arrow key turns it as much as a 30 px swipe
 export const CARD_VIEW_CSS_SIZE_PX = 96;
 
 export function createCardView({
-  canvas, renderer, createMesh, disposeObject, standingFor = () => ({}),
+  canvas, keyElement = null, renderer, createMesh, disposeObject, standingFor = () => ({}),
   devicePixelRatio = () => window.devicePixelRatio || 1,
   reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   pageVisible = () => document.visibilityState !== 'hidden',
@@ -67,7 +68,13 @@ export function createCardView({
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerEnd);
   canvas.addEventListener('pointercancel', onPointerEnd);
-  canvas.addEventListener('keydown', onKeyDown);
+  // The card owns the keys. A field the person is typing in keeps its own arrow keys.
+  const keyTarget = keyElement ?? canvas;
+  keyTarget.addEventListener('keydown', (event) => {
+    const tag = event.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    onKeyDown(event);
+  });
   for (const name of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'click']) canvas.addEventListener(name, stop);
 
   return {
@@ -91,7 +98,7 @@ export function createCardView({
     },
     // Once per frame while the card is open.
     tick(nowMs) {
-      if (!preview || !ready || !turntable || !pageVisible()) return;
+      if (!preview || !ready || !turntable || canvas.hidden || !pageVisible()) return; // hidden: the card's More is open, which takes the room
       const dt = lastMs === null ? 0 : nowMs - lastMs;
       lastMs = nowMs;
       const angle = turntable.step(dt);
