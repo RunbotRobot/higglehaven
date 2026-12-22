@@ -464,11 +464,9 @@ export function updateReviewFade() {
     priceCents: shopTappedProduct?.mesh.userData.template.priceCents ?? null,
     isTestModel: shopTappedProduct?.mesh.userData.template.isTestModel ?? null,
   };
-  // #1810: the mesh highlight shares the Buy/Review hints' own range gate —
-  // walking out of SIGN_INTERACT_RADIUS_M clears it the same way it hides
-  // those buttons, rather than leaving a highlight glowing on a product the
-  // shopper is no longer actually standing next to.
-  const desiredHighlight = tappedInRange ? shopTappedProduct : null;
+  // #1810, changed by #5496: the mesh highlight follows the tapped product at any distance, as its card does (a card
+  // shows the same details and buttons wherever the shopper stands, so the outline says which product it is about).
+  const desiredHighlight = shopTappedProduct;
   if (desiredHighlight !== shopHighlightedProduct) {
     if (shopHighlightedProduct) removeSelectionOutline(shopHighlightedProduct.mesh);
     if (desiredHighlight) addSelectionOutline(desiredHighlight.mesh);
@@ -478,15 +476,15 @@ export function updateReviewFade() {
   // flip -- two nearby in-range products can be tapped one after another
   // without tappedInRange ever toggling, which used to leave the hints
   // showing the previous product's priced state for the new one.
+  // #5496: the card no longer depends on distance, so only a change of tapped product needs the card's actions re-read.
   if (tappedInRange !== shopReviewHintsVisible || shopTappedProduct !== shopReviewHintsProduct) {
     shopReviewHintsVisible = tappedInRange;
     shopReviewHintsProduct = shopTappedProduct;
     // #3651: which petals the card shows is decided in one place
     // (productCardState, src/shop/productCardLayout.js), not here: Buy only
-    // for a priced, in-stock, non-test product the shopper stands next to
-    // (the old rules, #1946/#994, plus out of stock), Rate and Return policy
-    // for one they can reach. The card says in plain words why it offers
-    // nothing when it offers nothing.
+    // for a priced, in-stock, non-test product (distance is not a rule, #5496),
+    // Rate and Return policy when they apply. The card says in plain words why it
+    // offers nothing when it offers nothing.
     syncProductCardActions(shopTappedProduct, tappedInRange);
   }
 }

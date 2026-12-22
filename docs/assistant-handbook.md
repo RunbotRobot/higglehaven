@@ -410,9 +410,9 @@ behind it.
 **If something goes wrong:**
 - Nothing opens when tapping: you may have tapped the ground beside it. Tap the
   product itself, or move closer.
-- The card has no "Buy" button: it says why in a line of its own. "Walk closer to buy
-  this." means to go up to the product. "Out of stock." and "Not for sale." mean it
-  cannot be bought right now.
+- The card has no "Buy" button: it says why in a line of its own. "Out of stock." and
+  "Not for sale." mean it cannot be bought right now. A card shows the same details and
+  buttons wherever the person stands, so distance is never the reason.
 - "Return policy" tells the person what the seller says about returns, which can
   differ by product. Read it with them, and do not promise more than it says.
 
@@ -486,7 +486,7 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
 
 **If something goes wrong:**
 - The card has no "Add to cart" button: it is only there when "Buy" is, so the card's own line says why
-  (walk closer, out of stock, or not for sale). It is also not there, and the menu has no "Cart", while paying for a
+  (out of stock, not for sale, or already owned). It is also not there, and the menu has no "Cart", while paying for a
   cart is not open yet: say so, and offer "Buy" on the product's card instead.
 - "A cart holds up to 20 different products. Remove one to add another." means the cart is full.
 - An avatar or an animation can go in the cart too, one of each: the cart keeps it at one, and tapping "Add to cart" on one that is already there says "This is already in your cart." One the person already owns shows "You already own this." on its card and has no "Add to cart" or "Buy".

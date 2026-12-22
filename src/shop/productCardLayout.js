@@ -204,10 +204,9 @@ export function clampAnchorRadius(radiusPx) {
 // Plain words, never internals. A card shows the Buy petal only when this says
 // `canBuy`; every other case says why in a sentence (the issue: nothing that is
 // not for sale shows a Buy petal).
-//   inRange: the shopper is close enough to the product to act on it (the same
-//   gate the old panel used for Buy/Rate/Return policy, SIGN_INTERACT_RADIUS_M).
-//   canReview: a product is rated from an order (#3775), so only when the shopper is within
-//   reach AND has an order of it that is not rated yet (`hasUnratedOrder`); otherwise the
+//   Distance is not an input (#5496): the same details and buttons show wherever the shopper stands.
+//   canReview: a product is rated from an order (#3775), so only when the shopper
+//   has an order of it that is not rated yet (`hasUnratedOrder`); otherwise the
 //   control is not drawn at all, rather than drawn to refuse.
 //   canReturnPolicy: only something with a price has a refund to describe.
 // #3680: the line under the price that says whose product it is. The name is the
@@ -235,9 +234,11 @@ export function isSceneryProduct(template) {
   return template?.sellerId === null && !template?.isTestModel;
 }
 
-export function productCardState({ template, inRange, owned = false, hasUnratedOrder = false, unshippable = false, basketEnabled = false }) {
-  const reach = !!inRange;
-  const canRate = reach && !!hasUnratedOrder;
+// #5496 (owner, 2026-12-21): a card shows the same details and the same buttons at any distance ("A product's card is the same at any
+// distance"). Distance used to hide Buy, Rate and Return policy behind "Walk closer to buy this."; nothing here reads it any more, and the
+// server never refused for distance. `inRange` is still accepted (callers pass it) and ignored.
+export function productCardState({ template, owned = false, hasUnratedOrder = false, unshippable = false, basketEnabled = false }) {
+  const canRate = !!hasUnratedOrder;
   const priced = template?.priceCents != null;
   if (template?.isTestModel) {
     return {
@@ -252,18 +253,15 @@ export function productCardState({ template, inRange, owned = false, hasUnratedO
     return { canBuy: false, canReview: false, canReturnPolicy: false, stateText: 'Part of the scenery.' };
   }
   if (owned) {
-    return { canBuy: false, canReview: canRate, canReturnPolicy: reach, stateText: 'You already own this.' };
+    return { canBuy: false, canReview: canRate, canReturnPolicy: true, stateText: 'You already own this.' };
   }
   if (template.stockQuantity === 0) {
-    return { canBuy: false, canReview: canRate, canReturnPolicy: reach, stateText: 'Out of stock.' };
+    return { canBuy: false, canReview: canRate, canReturnPolicy: true, stateText: 'Out of stock.' };
   }
   // #4602: with "Dim what cannot ship to me" on, a physical product the seller does not send to the shopper's country
   // says so and offers no Buy; the way out (another address) is named in the line.
   if (unshippable) {
-    return { canBuy: false, canReview: canRate, canReturnPolicy: reach, stateText: 'This does not ship to your country. Choose a different address in Settings to change that.' };
-  }
-  if (!reach) {
-    return { canBuy: false, canReview: false, canReturnPolicy: false, stateText: 'Walk closer to buy this.' };
+    return { canBuy: false, canReview: canRate, canReturnPolicy: true, stateText: 'This does not ship to your country. Choose a different address in Settings to change that.' };
   }
   // #4612 / #5256: an avatar or an animation goes in the cart too, one of each (the server keeps the quantity at one and refuses a
   // second add, in words the card shows). #4664: and only while a basket can be paid for (src/shop/basketConfig.js).
