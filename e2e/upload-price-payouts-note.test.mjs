@@ -40,7 +40,7 @@ await page.waitForTimeout(100);
 const hintStill = (await page.locator('#upload-price-hint').textContent()).trim();
 
 const pass = hiddenAtStart && hiddenForFree && hasLink &&
-  text.includes('saved but not on sale yet') && text.includes('goes on sale by itself once payouts are complete') &&
+  text.includes('saved but not on sale yet') && text.includes('goes on sale by itself once they are complete') &&
   hintStill.includes('Enter 0 for a free product') && errors.length === 0;
 await finish(browser, {
   pass,

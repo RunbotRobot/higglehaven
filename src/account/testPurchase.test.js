@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isTestPurchase, TEST_PURCHASE_NOTE, TEST_PURCHASE_SENTENCE } from './testPurchase.js';
+import { isTestPurchase, TEST_PURCHASE_NOTE, TEST_PURCHASE_SENTENCE, testPurchaseSentence } from './testPurchase.js';
 
 describe('isTestPurchase (#5120)', () => {
   it('is an order with a price and no payment on record', () => {
@@ -13,9 +13,16 @@ describe('isTestPurchase (#5120)', () => {
     expect(isTestPurchase(null)).toBe(false);
   });
   it('says it plainly and without internals', () => {
-    for (const text of [TEST_PURCHASE_NOTE, TEST_PURCHASE_SENTENCE]) {
+    for (const text of [TEST_PURCHASE_NOTE, TEST_PURCHASE_SENTENCE, testPurchaseSentence('needs_step'), testPurchaseSentence('checking')]) {
       expect(text).toMatch(/nothing (was|is) charged/);
       expect(text).not.toMatch(/#\d|admin|stripe/i);
     }
+  });
+  it('says what is true for each payout state (#5493)', () => {
+    expect(testPurchaseSentence('none')).toMatch(/has not set up payouts/);
+    expect(testPurchaseSentence('needs_step')).toMatch(/not finished yet/);
+    expect(testPurchaseSentence('needs_step')).not.toMatch(/not set up/);
+    expect(testPurchaseSentence('checking')).toMatch(/still being checked/);
+    expect(testPurchaseSentence(undefined)).toBe(TEST_PURCHASE_SENTENCE);
   });
 });
