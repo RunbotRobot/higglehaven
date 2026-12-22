@@ -196,6 +196,9 @@ describe('Collect a tab (#5135)', () => {
       expect(await count('SELECT COUNT(*) n FROM purchases WHERE template_id = ?', first.templateId)).toBe(0);
       expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(0);
       expect(await count("SELECT COUNT(*) n FROM admin_action_log WHERE action_type = 'tab_payment_late_success' AND target_id = ?", intent.id)).toBe(1); // the owner can see it
+      // Stripe redelivers a refused webhook: the same payment is not logged twice
+      await expect(finalizeBasketPaymentIntent(env, { ...intent, status: 'succeeded' }, {})).rejects.toThrow(/cancelled/);
+      expect(await count("SELECT COUNT(*) n FROM admin_action_log WHERE action_type = 'tab_payment_late_success' AND target_id = ?", intent.id)).toBe(1);
     } finally { stripe.restore(); }
   });
 
