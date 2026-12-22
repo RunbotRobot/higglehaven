@@ -18,14 +18,14 @@ import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
-import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
+import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, cancelPendingBasketOrder, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
 } from './purchase-creation.js';
 import { splitCardCharge, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
-import { completeTabSettlement } from './tab-settle.js';
+import { completeTabSettlement, tabToCarry, holdTabForOrder, releaseTabOfClosedOrder } from './tab-settle.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
 import { isUserSuspended } from './account-moderation.js';
@@ -174,8 +174,10 @@ export async function handleBasketPayWays(request, env) {
   const card = await priceCartLines(env, cart, 'card');
   const bank = await priceCartLines(env, cart, 'bank');
   const bankTotalCents = sum(bank.lines, 'chargeCents');
+  const carry = await tabToCarry(env, cart.db, cart.user.user_id, 'card'); // #5135: a card payment carries the shopper's tab, a bank payment never does
+  const tabCents = carry && carry.tab.state !== 'charging' ? sum(carry.lines, 'chargeCents') : 0;
   return json({
-    card: { totalCents: sum(card.lines, 'chargeCents'), taxCents: sum(card.lines, 'taxCents') },
+    card: { totalCents: sum(card.lines, 'chargeCents') + tabCents, taxCents: sum(card.lines, 'taxCents'), ...(tabCents > 0 ? { tabCents } : {}) },
     bank: {
       ...(await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents))), // #5141: as for one product
       totalCents: bankTotalCents,
@@ -193,7 +195,12 @@ export async function handleBasketCheckout(request, env) {
   const cart = await readCartForPayment(request, env);
   const { db, user, input, buyerBuilder } = cart;
   const method = requestedPaymentMethod(env, input);
-  const { lines, shippingAddress } = await priceCartLines(env, cart, method);
+  const { lines: cartLines, shippingAddress } = await priceCartLines(env, cart, method);
+  // #5135: a card payment carries what the shopper owes on their tab (the product is already theirs; this is its money). The tab's lines join the
+  // order as extra lines and the tab goes to `charging` on this order, so the one payment collects it and the ordinary finalize settles it. A tab
+  // already held by a sheet the shopper opened earlier is only matched against that sheet (below), never carried by a second order.
+  const carry = await tabToCarry(env, db, user.user_id, method);
+  let lines = carry ? [...cartLines, ...carry.lines] : cartLines;
   const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0); // the whole cart is one payment (the card charge and the tax included)
   if (method === 'bank') {
     if (!bankPaymentAvailable(cartChargeCents)) throw bankNotOfferedError(); // the one rule, as for one product (assertBankOffered)
@@ -223,7 +230,7 @@ export async function handleBasketCheckout(request, env) {
   // was placed, because a buyer owns it only once.
   await settleEarlierBankPaymentsFor(env, {
     userId: user.user_id,
-    things: lines.map((line) => ({ instanceId: line.instanceId, templateId: line.templateId, ownedOnce: line.isAvatarCategory || line.isAnimationCategory })),
+    things: cartLines.map((line) => ({ instanceId: line.instanceId, templateId: line.templateId, ownedOnce: line.isAvatarCategory || line.isAnimationCategory })),
     keepOrderId: existing?.basketOrderId ?? null,
     finalize: (paymentIntent) => finalizeSucceededPaymentIntent(env, paymentIntent), // makes the orders and closes the waiting row
   });
@@ -238,6 +245,7 @@ export async function handleBasketCheckout(request, env) {
         totalCents: existing.totalCents,
         shippingCents: linesShippingCents,
         taxCents: linesTaxCents, // #5116
+        ...carriedTabField(carry, lines, cartLines),
         clientSecret: reusable.client_secret,
         paymentIntentId: reusable.id,
         publishableKey: env.STRIPE_PUBLISHABLE_KEY,
@@ -245,8 +253,20 @@ export async function handleBasketCheckout(request, env) {
       });
     }
   }
+  // The sheet that holds the tab did not match this cart (or can no longer be paid): this order goes without the tab, which a closed sheet frees.
+  let carriesTab = !!carry;
+  if (carry && carry.tab.state === 'charging') {
+    lines = cartLines;
+    carriesTab = false;
+    assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.chargeCents, 0));
+  }
   // #5139: the order's total is what its payment charges: the lines' prices, their tax and, with the payment switch on, the card charge.
   const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines });
+  if (carriesTab && !(await holdTabForOrder(env, { tabId: carry.tab.tab_id, basketOrderId }))) {
+    // Another payment took the tab between the read and now (a double tap on two sheets): nothing was charged and the order is closed.
+    await cancelPendingBasketOrder(env, basketOrderId);
+    throw new HttpError('Your tab is being paid in another window. Try again in a moment. You were not charged.', 409, { code: ERROR_CODES.TAB_BUSY });
+  }
   const orderCode = await orderCodeFor(basketOrderId);
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: totalCents,
@@ -262,7 +282,9 @@ export async function handleBasketCheckout(request, env) {
       payment_method_options: { us_bank_account: { verification_method: 'automatic' } },
     } : {}),
     metadata: { basketOrderId, shippingAddress: shippingJson, orderCode, ...(method === 'bank' ? { paymentMethod: 'bank', buyerUserId: user.user_id } : {}) },
-  }, `basket:${basketOrderId}`).catch((err) => {
+  }, `basket:${basketOrderId}`).catch(async (err) => {
+    // No payment exists: close the order so the tab it was holding is free at once, not after the day the sweep waits.
+    if (carriesTab) { await cancelPendingBasketOrder(env, basketOrderId); await releaseTabOfClosedOrder(db, basketOrderId); }
     if (err instanceof HttpError && !err.code) {
       console.error('basket payment creation failed', err.message);
       throw new HttpError('Could not start the payment.', err.status, { code: ERROR_CODES.PAYMENT_NOT_STARTED });
@@ -276,11 +298,19 @@ export async function handleBasketCheckout(request, env) {
     totalCents,
     shippingCents: linesShippingCents,
     taxCents: linesTaxCents, // #5116: the part of totalCents that is sales tax (0 while the switch is off), so the sheet can name it
+    ...carriedTabField(carry, lines, cartLines),
     clientSecret: paymentIntent.client_secret,
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
     ...paidHow,
   });
+}
+
+// #5135: the part of totalCents that is the shopper's tab, so the sheet can name it as its own line; nothing is added when no tab is carried.
+function carriedTabField(carry, lines, cartLines) {
+  if (!carry || lines === cartLines) return {};
+  const tabCents = carry.lines.reduce((sum, line) => sum + line.totalCents, 0);
+  return tabCents > 0 ? { tabCents } : {};
 }
 
 async function lineRecorded(db, paymentIntentId, lineNo) {
