@@ -21,6 +21,7 @@
 //   rise:<up|down>[:ms]                   a finger sliding along the right edge (default 1000 ms) while
 //                                         flying: up rises, down sinks; flight is level (#4105)
 //   look:<dx>:<dy>                        drag the page by that many pixels
+//   swipe:<dx>[:<selector>]               a horizontal drag of dx px across the card's turning view (default #product-card-view), a real pointer drag; reports the box it started in (#5495)
 //   tap:<x>:<y> | tap:<css selector>      tap a point or a named control (the first visible match, scrolled into view first;
 //                                         `tap:text=Orders` works on a label too)
 //   type:<selector>:<text>                 tap a text box and type into it, replacing what is there (the selector holds no ":"; send with a tap step) (#4572, #3545)
@@ -682,6 +683,19 @@ async function runStepAction(step, index) {
       await page.mouse.up();
       return null;
     }
+    case 'swipe': {
+      // #5495: turn the product card's view with a real pointer drag, so the swipe can be walked and read from stills.
+      const selector = typeof b === 'string' && b ? b : '#product-card-view';
+      const box = await page.locator(selector).first().boundingBox({ timeout: 5000 });
+      if (!box) throw new Error(`step "swipe:${a}": no visible "${selector}" (open a product's card first, for example with product:1)`);
+      const y = box.y + box.height / 2;
+      const x0 = box.x + box.width / 2 - a / 2;
+      await page.mouse.move(x0, y);
+      await page.mouse.down();
+      await page.mouse.move(x0 + a, y, { steps: 10 });
+      await page.mouse.up();
+      return { box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) } };
+    }
     case 'tap':
       if (typeof a === 'number') await (device.hasTouch ? page.touchscreen.tap(a, b) : page.mouse.click(a, b));
       else await press(await controlOrFail(a, `"${a}"`));
@@ -1085,7 +1099,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;

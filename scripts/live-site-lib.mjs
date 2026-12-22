@@ -396,6 +396,13 @@ function parseStepWithoutBurst(token, command, args) {
       }
       return { command, args: [what, rest[0] || ''] };
     }
+    case 'swipe': {
+      // swipe:<dx>[:<selector>] (#5495): a horizontal drag across the product card's turning view.
+      need(1);
+      const dx = Number(args[0]);
+      if (!Number.isFinite(dx) || dx === 0) throw new Error(`step "${token}": swipe needs a non-zero distance in pixels, like swipe:140 or swipe:-140`);
+      return { command, args: [dx, args.slice(1).join(':')] };
+    }
     case 'tp': {
       // tp:<landletId>: stand in the middle of that lándlet (#4491), so presence runs there.
       need(1);
@@ -425,7 +432,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, nudge, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
   }
 }
 
