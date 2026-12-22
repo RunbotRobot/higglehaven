@@ -2369,14 +2369,25 @@ most likely to come up again.
   requirement on the owner as the operator that they never view such material, so a report
   goes from our storage to NCMEC through its API, and no admin surface shows, links or serves
   a reported file. It was built the same day (leaves #5424 to #5428) behind
-  `NCMEC_SUBMISSION_ENABLED`, which is off; the credentials are Worker secrets the owner
-  enters, and no session sees or asks for them. The principle: where a duty can be met either
+  `NCMEC_SUBMISSION_ENABLED`; the credentials are Worker secrets the owner enters, and no
+  session sees or asks for them. After a full pass against NCMEC's test service the owner set
+  production mode and, on their typed word, the switch went on (2026-12-21): a report an
+  admin confirms now goes to NCMEC's live service. The principle: where a duty can be met either
   by a person handling something or by the system doing it, and the handling is itself the
   harm, the system does it, and the person's part is a confirmation that names counts and ids
   only. Do not propose a manual fallback. The one-year preservation the law requires was
   settled by the owner on 2026-12-19: the reported content is kept, sealed and unviewed, for
   the statutory term and then purged, as "A legal preservation duty overrides a keep-nothing
   rule only for the items the duty attaches to" already builds it. Nothing more to ask.
+
+- **A product's card is the same at any distance, and shows the product itself.**
+  (2026-12-21, #5495, #5496.) From the owner's list: "I don't like the 'Walk closer to buy
+  this' feature. I'd rather it show the same item details and buttons no matter how far from
+  the product the user is." And: "the popup should show the product's 3D model in isolation,
+  slowly rotating, with the ability to turn it with swipes." So nothing on a card depends on
+  how near the shopper stands (the server refuses nothing for distance either), and a card
+  shows the real product, turnable, beside its words. The principle: a person who can see a
+  thing can act on it; distance is for discovery, not a gate.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2661,7 +2672,8 @@ when both come back empty.
 **Pace from the reset on 2026-12-21 21:00Z to the reset on 2026-12-28 21:00Z: one
 allowance for the whole week, spent evenly from the first hour (owner, 2026-11-19, "Usage
 is paced to last the whole week").** The week to 2026-12-21 read 20% (Fable 25%) after 23.5
-hours, 78% (Fable 89%) after 128.25 and 83% (Fable 94%) after 145 against an even 86%: the
+hours, 78% (Fable 89%) after 128.25, 83% (Fable 94%) after 145 against an even 86%, and
+87% (Fable 99%) after 155: the
 whole allowance was about right, Fable ran ahead. higglehaven1 and higglehaven3 were slowed
 for the last day and the owner moved higglehaven1 off Fable for its final hours. So this week
 Fable is the limit to watch: higglehaven3 is the first timer to slow and higglehaven1 keeps
