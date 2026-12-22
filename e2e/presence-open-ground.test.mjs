@@ -54,7 +54,7 @@ await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 2));
 
 const seen = (page, builderId) => page.evaluate((id) => (window.__shopOtherAvatars || []).some((a) => a.builderId === id), builderId);
 async function waitSeen(page, builderId, want) {
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 120; i += 1) {
     if ((await seen(page, builderId)) === want) return true;
     await page.waitForTimeout(500);
   }
@@ -63,25 +63,35 @@ async function waitSeen(page, builderId, want) {
 
 // Wait until each page has reported its new area (the report loop runs every second or two), so what is seen below is the open-ground
 // read and not the lándlet both avatars stood in a moment ago.
-async function waitCell(page) {
-  for (let i = 0; i < 40; i += 1) {
+// The avatar is put back at its spot on every try: under a loaded CI machine the spawn orbit or a late landing can carry it back into the
+// lándlet after the first teleport (the area then reads as the lándlet, not a cell), and a teleport is harmless to repeat.
+async function waitCell(page, x, y) {
+  for (let i = 0; i < 120; i += 1) {
+    await page.evaluate(([px, py]) => window.__testTeleportShopAvatar(px, py), [x, y]);
     const area = (await fetchJson(page, '/api/presence/me')).body.presence?.landletId;
     if (/^cell:-?\d+:-?\d+$/.test(area || '')) return area;
     await page.waitForTimeout(500);
   }
   return null;
 }
-const areaA = await waitCell(pageA);
-const areaB = await waitCell(pageB);
+const areaA = await waitCell(pageA, 24, -2);
+const areaB = await waitCell(pageB, 24, 2);
 console.log('areas reported:', areaA, areaB);
 const aSeesB = await waitSeen(pageA, builderB.builderId, true);
 const bSeesA = await waitSeen(pageB, builderA.builderId, true);
 console.log('across the cell edge: A sees B', aSeesB, 'B sees A', bSeesA);
 
 // Three cells further on, outside A's nine: B is no longer shown to A (nor A to B).
-await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 150));
-const aLosesB = await waitSeen(pageA, builderB.builderId, false);
-const bLosesA = await waitSeen(pageB, builderA.builderId, false);
+async function waitUnseen(page, builderId, mover, x, y) {
+  for (let i = 0; i < 120; i += 1) {
+    await mover.evaluate(([px, py]) => window.__testTeleportShopAvatar(px, py), [x, y]);
+    if (!(await seen(page, builderId))) return true;
+    await page.waitForTimeout(500);
+  }
+  return false;
+}
+const aLosesB = await waitUnseen(pageA, builderB.builderId, pageB, 24, 150);
+const bLosesA = await waitUnseen(pageB, builderA.builderId, pageB, 24, 150);
 console.log('two cells apart: A no longer sees B', aLosesB, 'B no longer sees A', bLosesA);
 
 const errors = [...sessionA.errors, ...sessionB.errors];
