@@ -1,7 +1,7 @@
 // #5228: the pieces of the Stripe step that need no page: which panel a return from Stripe opens, when an account counts as
 // "Stripe is checking", and the watch that asks again while it is.
 import { describe, expect, it } from 'vitest';
-import { stripeReturnRole, isStripeChecking, watchStripeCheck, STRIPE_CHECK_DELAYS_MS } from './stripeStep.js';
+import { stripeReturnRole, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECK_DELAYS_MS } from './stripeStep.js';
 
 const checking = { configured: true, connected: true, status: 'pending' };
 
@@ -80,5 +80,17 @@ describe('watchStripeCheck', () => {
     stop();
     await stopped.run();
     expect(reads).toBe(0);
+  });
+});
+
+// #5492: the one test that says whether Stripe's own step is what is due now.
+describe('stripeStepIsDue', () => {
+  it('is due when Stripe lists something only it collects, or has flagged the account', () => {
+    expect(stripeStepIsDue({ stripeStepRequirements: ['x'] })).toBe(true);
+    expect(stripeStepIsDue({ status: 'action_needed' })).toBe(true);
+  });
+  it('is not due for an account with nothing for Stripe, or none at all', () => {
+    expect(stripeStepIsDue({ stripeStepRequirements: [], status: 'requirements_due' })).toBe(false);
+    expect(stripeStepIsDue(null)).toBe(false);
   });
 });

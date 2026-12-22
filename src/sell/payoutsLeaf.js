@@ -27,7 +27,7 @@ import {
   fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout,
 } from '../api.js';
 import {
-  consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
+  consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
 } from '../stripeStep.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { formatPriceCents, daysInMonth } from '../main.js';
@@ -420,8 +420,10 @@ function buildOwed(account) {
   block.append(total);
   const note = el('div', 'payout-note');
   block.append(note);
-  // Cash out exists only once there is an account to pay into.
-  const cashOutBtn = account.connected ? el('button', 'payout-btn payout-primary', 'Cash out') : null;
+  // Cash out exists only once there is an account that can be paid into: the server refuses a payout for any account
+  // whose status is not complete, so offering it earlier is a button that can only fail (#5492).
+  const canCashOut = account.connected && account.status === 'complete';
+  const cashOutBtn = canCashOut ? el('button', 'payout-btn payout-primary', 'Cash out') : null;
   if (cashOutBtn) {
     cashOutBtn.type = 'button';
     cashOutBtn.hidden = true;
@@ -445,6 +447,13 @@ function buildOwed(account) {
       }
       note.classList.remove('error');
       if (cashOutBtn) cashOutBtn.hidden = payouts.availableCents <= 0;
+      // #5492: said instead of a button that would only be refused.
+      else if (account.connected && payouts.availableCents > 0) {
+        const wait = document.createElement('div');
+        wait.className = 'payout-note';
+        wait.textContent = 'This is paid out once your payout account is set up.';
+        note.append(wait);
+      }
     } catch (err) {
       total.textContent = '';
       note.textContent = err.message || 'Couldn\'t load what you are owed.';
@@ -520,9 +529,13 @@ async function renderPayouts(body, known = null) {
 
   const form = buildForm(account, () => { if (!stale()) void renderPayouts(body); });
   form.hidden = true;
-  const openLabel = account.connected && account.status === 'complete' ? 'Change payout details'
+  // #5492: when the step that is due is one only Stripe collects, Stripe's own step above is the one door; our form stays
+  // reachable for changing details, as a quiet link and not a second thing to press.
+  const stripeIsTheStep = account.connected && account.status !== 'complete' && stripeStepIsDue(account)
+    && ownRequirementsDue(account).length === 0;
+  const openLabel = account.connected && (account.status === 'complete' || stripeIsTheStep) ? 'Change payout details'
     : account.connected ? 'Continue setup' : 'Set up payouts';
-  const open = el('button', 'payout-btn payout-open', openLabel);
+  const open = el('button', stripeIsTheStep ? 'payout-btn payout-open payout-quiet' : 'payout-btn payout-open', openLabel);
   open.type = 'button';
   open.setAttribute('aria-expanded', 'false');
   open.addEventListener('click', () => {
