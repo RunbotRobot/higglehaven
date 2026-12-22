@@ -898,6 +898,7 @@ export function renderShopSettingsSection() {
   field.className = 'settings-field';
   const label = document.createElement('span');
   label.textContent = 'Controls';
+  label.className = 'settings-field-title'; // #5513: one weight for the leaf words in Settings' Shop tab
   field.appendChild(label);
   // #3652: one short line per gesture instead of one paragraph, touch first, then the keyboard.
   // The sentences still come from gestureWords.js, so they stay the same words the "?" leaf uses.
@@ -989,6 +990,7 @@ function renderMyAvatarsField(onEquipped) {
   field.className = 'settings-field';
   const label = document.createElement('span');
   label.textContent = 'My avatars';
+  label.className = 'settings-field-title'; // #5513: one weight for the leaf words in Settings' Shop tab
   field.appendChild(label);
   const hint = document.createElement('div');
   hint.className = 'settings-empty-note';
@@ -1125,6 +1127,7 @@ function renderMyAnimationsField() {
   field.className = 'settings-field';
   const label = document.createElement('span');
   label.textContent = 'My animations';
+  label.className = 'settings-field-title'; // #5513: one weight for the leaf words in Settings' Shop tab
   field.appendChild(label);
   const hint = document.createElement('div');
   hint.className = 'settings-empty-note';
