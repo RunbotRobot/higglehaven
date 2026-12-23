@@ -293,3 +293,33 @@ describe('what stops a person writing (#5600)', () => {
     expect(refusal.body.retryAfterSeconds).toBeGreaterThan(0);
   });
 });
+
+describe('a person who deletes their account (#5604)', () => {
+  it('takes what they wrote with them; what the other person wrote stays, and a thread left empty goes', async () => {
+    const leaver = await signupBuilder('ot-leaver');
+    const leaverId = (await api('/auth/me', leaver.session())).body.user.userId;
+    // Two orders of the leaver's as a buyer, from the fixture seller.
+    async function leaverOrder() {
+      counter += 1;
+      const id = `ot-leaver-purchase-${counter}`;
+      await env.DB.prepare(`
+        INSERT INTO purchases (purchase_id, instance_id, template_id, seller_id, builder_id, unit_price_cents, quantity, total_cents,
+          commission_cents, builder_share_cents, platform_share_cents, payment_intent_id, buyer_user_id, seller_user_id, product_name, seller_name)
+        VALUES (?, 'ot-i', 'ot-t', ?, ?, 500, 1, 500, 10, 5, 5, ?, ?, ?, 'A lamp', 'Kettle House')
+      `).bind(id, seller.sellerId, leaver.builderId, `pi_leaver_${counter}`, leaverId, await sellerUserId()).run();
+      return id;
+    }
+    const both = (await open(leaver, { purchaseId: await leaverOrder() })).body.thread.threadId;
+    await send(leaver, both, { text: 'I am about to leave' });
+    await send(seller, both, { text: 'the seller wrote this too' });
+    const alone = (await open(leaver, { purchaseId: await leaverOrder() })).body.thread.threadId;
+    await send(leaver, alone, { text: 'nobody answered' });
+    const { cascadeDeleteAccount } = await import('./index.js');
+    await cascadeDeleteAccount(env.DB, leaverId, env);
+    const left = (await env.DB.prepare('SELECT text FROM order_messages WHERE thread_id = ?').bind(both).all()).results.map((r) => r.text);
+    expect(left).toEqual(['the seller wrote this too']);
+    expect(await env.DB.prepare('SELECT 1 AS x FROM order_threads WHERE thread_id = ?').bind(alone).first()).toBeNull();
+    expect(await env.DB.prepare('SELECT 1 AS x FROM order_threads WHERE thread_id = ?').bind(both).first()).not.toBeNull();
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM order_messages WHERE sender_user_id = ?').bind(leaverId).first()).n).toBe(0);
+  });
+});

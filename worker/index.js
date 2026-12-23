@@ -3735,12 +3735,20 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     ['nearby_chat_messages', ['user_id']],
     ['voice_signaling_messages', ['from_user_id', 'to_user_id', 'channel_owner_user_id']],
     ['friend_voice_channel_members', ['owner_user_id', 'member_user_id']],
+    ['order_messages', ['sender_user_id']], // #5604: what the leaving person wrote in an order thread goes; what the other person wrote stays, as direct messages do
   ]) {
     statements.push(db.prepare(`
       DELETE FROM ${table}
       WHERE (${columns.map((column) => `${column} = ?`).join(' OR ')}) AND ${builderOkClause} AND ${sellerOkClause}
     `).bind(...columns.map(() => userId), ...guardBinds));
   }
+
+  // #5604: a thread the leaving person was in with nothing left in it goes too (the order itself is kept as its own record).
+  statements.push(db.prepare(`
+    DELETE FROM order_threads
+    WHERE (buyer_user_id = ? OR seller_user_id = ?) AND NOT EXISTS (SELECT 1 FROM order_messages WHERE order_messages.thread_id = order_threads.thread_id)
+      AND ${builderOkClause} AND ${sellerOkClause}
+  `).bind(userId, userId, ...guardBinds));
 
   statements.push(db.prepare(`
     UPDATE bug_reports SET user_id = NULL, user_agent = NULL, platform = NULL,
