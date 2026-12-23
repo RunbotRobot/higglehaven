@@ -65,6 +65,7 @@ async function withMocks(rateAnswer, fn) {
     const form = new URLSearchParams(String(init?.body || ''));
     state.stripe.push({ path, form });
     if (path === 'payment_intents') {
+      if (form.get('off_session') && form.get('confirm') !== 'true') return reply({ error: { type: 'invalid_request_error', message: 'off_session can only be used with confirm=true (stand-in)' } }, 400); // as Stripe does
       const intent = { id: `pi_tst_${crypto.randomUUID()}`, status: 'requires_confirmation', amount: Number(form.get('amount')), latest_charge: 'ch_tst', metadata: { basketOrderId: form.get('metadata[basketOrderId]'), tabId: form.get('metadata[tabId]') } };
       intents.set(intent.id, intent);
       return reply(intent);
@@ -186,7 +187,7 @@ describe('sales tax on a tab purchase (#5135)', () => {
       expect(b.body.tab).toMatchObject({ onTab: false, charged: true, taxCents: 1 });
       const made = state.stripe.find((c) => c.path === 'payment_intents');
       expect(made.form.get('amount')).toBe('50');
-      expect(made.form.get('off_session')).toBe('true');
+      expect(state.stripe.find((c) => c.path.endsWith('/confirm')).form.get('off_session')).toBe('true'); // said on the confirm, where Stripe takes it
       // The orders that came of it: each keeps its price and its tax apart, and the shares are on the price alone.
       const { results } = await env.DB.prepare('SELECT template_id, total_cents, tax_cents, tax_rate_bps, tax_location_code, commission_cents FROM purchases WHERE buyer_user_id = ? ORDER BY total_cents DESC').bind(who.userId).all();
       expect(results).toEqual([
