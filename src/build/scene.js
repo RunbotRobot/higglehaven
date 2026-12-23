@@ -3601,7 +3601,7 @@ export function updateMeasureResultText() {
   const dz = Math.abs(measurePointB.z - measurePointA.z);
   const distance = measurePointA.distanceTo(measurePointB);
   setProductInfo(
-    `${formatLength(distance)} — Δx ${formatLength(dx)}, Δy ${formatLength(dy)}, Δz ${formatLength(dz)} (drag either point, or tap elsewhere to start over)`);
+    `${formatSize(distance)} — Δx ${formatSize(dx)}, Δy ${formatSize(dy)}, Δz ${formatSize(dz)} (drag either point, or tap elsewhere to start over)`);
 }
 
 function updateMeasureInfo() {
