@@ -52,7 +52,7 @@ describe('what a seller is told is held for bank payments (#5142)', () => {
     await onItsWay('pi_ssh_3', b, 1);
     expect(await stockOf(a)).toBe(2);
     expect(await stockOf(b)).toBe(0);
-    expect((await ask()).body).toEqual({ shown: true, holds: [{ templateId: a, quantity: 3 }, { templateId: b, quantity: 1 }] });
+    expect((await ask()).body).toEqual({ shown: true, holds: [{ templateId: a, quantity: 3, stockQuantity: 2 }, { templateId: b, quantity: 1, stockQuantity: 0 }] }); // #5542: stock as it is now, with the count
   });
 
   it('is only ever the asker\'s own products', async () => {
@@ -61,8 +61,8 @@ describe('what a seller is told is held for bank payments (#5142)', () => {
     const theirs = await product('theirs', other, 3);
     await onItsWay('pi_ssh_4', mine, 1);
     await onItsWay('pi_ssh_5', theirs, 2);
-    expect((await ask(seller)).body.holds).toEqual([{ templateId: mine, quantity: 1 }]);
-    expect((await ask(other)).body.holds).toEqual([{ templateId: theirs, quantity: 2 }]);
+    expect((await ask(seller)).body.holds).toEqual([{ templateId: mine, quantity: 1, stockQuantity: 2 }]);
+    expect((await ask(other)).body.holds).toEqual([{ templateId: theirs, quantity: 2, stockQuantity: 1 }]);
   });
 
   it('leaves out a hold that took nothing, a product with no limit, and a hold given back', async () => {
@@ -81,7 +81,7 @@ describe('what a seller is told is held for bank payments (#5142)', () => {
   it('still tells of a hold when the payment switch has been turned off since', async () => {
     const still = await product('still', seller, 2);
     await onItsWay('pi_ssh_9', still, 1);
-    expect((await ask()).body).toEqual({ shown: true, holds: [{ templateId: still, quantity: 1 }] });
+    expect((await ask()).body).toEqual({ shown: true, holds: [{ templateId: still, quantity: 1, stockQuantity: 1 }] });
   });
 
   it('answers a person who has never sold with nothing, and makes no seller of them', async () => {

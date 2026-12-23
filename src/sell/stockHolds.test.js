@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { forgetStockHolds, heldForBank, refreshStockHolds, stockHintText, stockLineText } from './stockHolds.js';
+import { forgetStockHolds, heldForBank, refreshStockHolds, stockHintText, stockLineText, stockWithHolds } from './stockHolds.js';
 
 // #5142: what a seller's card says about stock held for bank payments on their way (src/sell/productCard.js draws it).
 describe('the seller\'s stock line', () => {
@@ -32,6 +32,23 @@ describe('the hint under the stock field', () => {
   it('says the held units are not in the number and what becomes of them', () => {
     expect(stockHintText(4, 1)).toBe('Leave it blank for no limit. 1 held for a bank payment is not counted in this number. It comes back if the payment does not arrive.');
     expect(stockHintText(0, 2)).toBe('Leave it blank for no limit. 2 held for bank payments are not counted in this number. They come back if the payment does not arrive.');
+  });
+});
+
+describe('the stock drawn beside what is held (#5542)', () => {
+  beforeEach(() => forgetStockHolds());
+
+  it('takes the server\'s stock for a held product, not the page\'s older one, so a unit is not counted twice', async () => {
+    // The page loaded when the stock was 5; a bank payment then held one unit, taking the stored stock to 4.
+    await refreshStockHolds({ fetchHolds: async () => ({ shown: true, holds: [{ templateId: 't1', quantity: 1, stockQuantity: 4 }] }), now: 0 });
+    expect(stockWithHolds('t1', 5)).toBe(4);
+    expect(stockLineText(stockWithHolds('t1', 5), heldForBank('t1'))).toBe('4 in stock. 1 more is held for a bank payment on its way.');
+  });
+
+  it('keeps the page\'s stock for a product nothing is held for, or when the server sent none', async () => {
+    await refreshStockHolds({ fetchHolds: async () => ({ shown: true, holds: [{ templateId: 't1', quantity: 1 }] }), now: 0 });
+    expect(stockWithHolds('t1', 5)).toBe(5);
+    expect(stockWithHolds('t2', 3)).toBe(3);
   });
 });
 
