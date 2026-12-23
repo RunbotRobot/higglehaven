@@ -1098,6 +1098,9 @@ on all of them; and a drag that starts on any chosen product moves all of them t
   few seconds and tap "Bundle" again.
 - "Edit" on a saved bundle changes every copy of it, and only the person who
   saved it can do that. Anyone else can tap "Unbundle" and keep their own.
+- Undo does not put a bundle back together after "Unbundle", and it does not split one after
+  "Bundle". It undoes the last move or change before that. To bundle the products again, select
+  them and tap "Bundle".
 
 ```controls build
 #group-item | Bundle
