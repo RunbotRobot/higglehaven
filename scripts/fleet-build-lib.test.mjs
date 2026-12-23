@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import buildSource from './fleet-build.mjs?raw';
 import {
-  FLEET_LANDLET_ID, FleetBuildError, assertLandletAllowed, checkPlacements, chunk, idPrefix, idsToRemove, planWrites, readSpec,
+  FLEET_LANDLET_ID, FleetBuildError, assertLandletAllowed, assertPublishable, checkPlacements, chunk, idPrefix, idsToRemove, planWrites, readSpec,
+  versionName, zoneCounts,
 } from './fleet-build-lib.mjs';
 
 // #5576 (leaf T of #5572): the refusals that keep one zone's script inside its own lines on the fleet's shared lándlet.
@@ -124,10 +125,30 @@ describe('batches and removal', () => {
   });
 });
 
+describe('publishing (#5611)', () => {
+  it('counts what the draft holds by zone before anything is published', () => {
+    const draft = ['fb-pilot-1', 'fb-pilot-2', 'fb-bay-1', 'abc-123', 'fb-'].map((instanceId) => ({ instanceId }));
+    expect([...zoneCounts(draft)]).toEqual([['pilot', 2], ['bay', 1], ['other', 2]]);
+  });
+
+  it('refuses an empty draft and a bad version name', () => {
+    expect(() => assertPublishable([])).toThrow(/nothing to publish/);
+    expect(() => assertPublishable([{ instanceId: 'fb-a-1' }])).not.toThrow();
+    expect(() => versionName('   ')).toThrow(/empty/);
+    expect(() => versionName('x'.repeat(101))).toThrow(/longer than 100/);
+    expect(versionName(undefined, new Date('2026-12-23T20:45:30Z'))).toBe('Fleet build 2026-12-23 20:45Z');
+    expect(versionName('  The arcade  ')).toBe('The arcade');
+  });
+});
+
 describe('the command', () => {
   it('can never write anywhere but the lot it is checked against, and never uses the draft replacement or a version restore', () => {
-    expect(buildSource).not.toMatch(/call\('(PUT|POST|DELETE|PATCH)', `\/landlets/);
-    expect(buildSource).not.toMatch(/versions/);
+    // the only writes to a lándlet's own routes are the two that publish (#5611): save a version, activate it; never the draft
+    const landletWrites = buildSource.match(/call\('(?:PUT|POST|DELETE|PATCH)', `\/landlets\/[^`]*`/g) ?? [];
+    expect(landletWrites.length).toBe(2);
+    expect(landletWrites.every((write) => /\/versions(\/|`)/.test(write) && !/\/draft/.test(write))).toBe(true);
+    expect(buildSource).not.toMatch(/archived-versions|\/restore/); // a restore of an old version is never offered
+    expect(buildSource).not.toMatch(/call\('PUT'/);
     expect(buildSource).toMatch(/assertLandletAllowed\(spec\.landletId/);
     expect(buildSource).toMatch(/assertLandletAllowed\(landletId/);
     expect(buildSource).toMatch(/\/instances\/batch/);

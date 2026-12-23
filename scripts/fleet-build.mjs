@@ -5,6 +5,11 @@
 //
 //   node scripts/fleet-build.mjs <spec.json | spec.mjs> [--dry-run] [--manifest <file>] [--pause-ms 1500]
 //   node scripts/fleet-build.mjs --remove <zone> [--landlet central-mosaic-012] [--dry-run]
+//   node scripts/fleet-build.mjs --publish [--version-name "..."] [--landlet central-mosaic-012] [--dry-run]   (#5611)
+//
+// --publish saves ONE version of the whole draft and activates it, which is what makes the build visible in Shop (a lándlet with no
+// active version shows shoppers nothing). It publishes every zone's work and everything else in the draft at once and adds a version to
+// the lot's history (20 saves per 15 minutes), so when to run it is the plan's call (#5572), not a zone's; --dry-run lists what it would.
 //
 // A spec is { zone, landletId, templateId, placements: [{ x, y, z, rotationX?, rotationY?, rotationZ?, scale?, id? }] } (a .mjs spec
 // may default-export that object, or a function returning it, so a zone's arch or dome can be a formula). Every id is `fb-<zone>-<n>`;
@@ -21,17 +26,19 @@ import { pathToFileURL } from 'node:url';
 import { needsProxyRelaunch, resolveBaseUrl, parseArgs } from './assistant-lib.mjs';
 import { SEED_PASSWORD } from './seed-local-world-lib.mjs';
 import {
-  FLEET_ACCOUNT, FLEET_LANDLET_ID, FleetBuildError, assertLandletAllowed, checkPlacements, chunk, idsToRemove, idPrefix, planWrites, readSpec,
+  FLEET_ACCOUNT, FLEET_LANDLET_ID, FleetBuildError, assertLandletAllowed, assertPublishable, checkPlacements, chunk, idsToRemove, idPrefix, planWrites,
+  readSpec, versionName, zoneCounts,
 } from './fleet-build-lib.mjs';
 
 const fail = (message) => { console.error(`fleet-build: ${message}`); process.exit(1); };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const argv = process.argv.slice(2);
-const dryRun = argv.includes('--dry-run'); // the one flag with no value
+const dryRun = argv.includes('--dry-run'); // flags with no value: --dry-run and --publish
+const publishRequested = argv.includes('--publish');
 let options; let positional;
 try {
-  ({ options, positional } = parseArgs(argv.filter((token) => token !== '--dry-run'), ['url', 'login', 'name', 'remove', 'landlet', 'manifest', 'pause-ms']));
+  ({ options, positional } = parseArgs(argv.filter((token) => token !== '--dry-run' && token !== '--publish'), ['url', 'login', 'name', 'remove', 'landlet', 'manifest', 'pause-ms', 'version-name']));
 } catch (error) { fail(error.message); }
 
 let baseUrl;
@@ -145,8 +152,27 @@ async function remove(zone) {
   if (removed.skipped.length > 0) process.exitCode = 2;
 }
 
+async function publish() {
+  const landletId = options.landlet ?? FLEET_LANDLET_ID;
+  assertLandletAllowed(landletId, { isLocal });
+  const name = versionName(options['version-name']);
+  await signIn();
+  const draft = await call('GET', `/landlets/${landletId}/draft`);
+  const instances = draft.instances ?? [];
+  assertPublishable(instances);
+  const counts = [...zoneCounts(instances)].map(([zone, n]) => `${zone} ${n}`).join(', ');
+  console.log(`${landletId}: ${instances.length} placements in the draft (${counts}) would be published as "${name}"`);
+  if (dryRun) { console.log('dry run: nothing was published'); return; }
+  const saved = await call('POST', `/landlets/${landletId}/versions`, { name });
+  const version = saved.version ?? saved;
+  if (!version.versionId) throw new FleetBuildError('the version was saved but its id was not returned, so it was not activated');
+  await call('POST', `/landlets/${landletId}/versions/${version.versionId}/activate`);
+  console.log(`published version ${version.versionNumber ?? '?'} "${name}" (${instances.length} placements); Shop shows it now`);
+}
+
 try {
-  if (options.remove) await remove(options.remove);
+  if (publishRequested) await publish();
+  else if (options.remove) await remove(options.remove);
   else if (positional.length === 1) await place(positional[0]);
   else fail('usage: fleet-build.mjs <spec.json | spec.mjs> [--dry-run]   or   fleet-build.mjs --remove <zone> [--dry-run]');
 } catch (error) {
