@@ -7466,6 +7466,17 @@
         font-size: var(--text-sm);
         color: var(--pill-text-soft);
       }
+      /* Buy, More and Add to cart stay in reach: on a card shortened to sit clear of a large product (it scrolls inside) the foot
+         sticks to the card's bottom edge, so the shopper never has to find them under the fade. */
+      #product-card-foot {
+        display: flex;
+        flex-direction: column;
+        position: sticky;
+        bottom: calc(-1 * var(--space-2xl));
+        z-index: 2;
+        padding-bottom: var(--space-sm);
+        background: linear-gradient(to bottom, transparent, rgb(var(--panel-rgb) / 0.92) 30%);
+      }
       #product-card-actions {
         display: flex;
         gap: var(--space-sm);
