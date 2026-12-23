@@ -163,6 +163,46 @@ describe('sending and reading (#5600)', () => {
   });
 });
 
+describe('the notice of a message (#5601)', () => {
+  const notices = async (who) => (await api('/notifications', who.session())).body.notifications.filter((n) => n.kind === 'order-thread');
+
+  it('raises one notice per unread burst, naming the product and the thread, never the words', async () => {
+    const purchaseId = await order();
+    const { threadId } = (await open(buyer, { purchaseId })).body.thread;
+    await send(buyer, threadId, { text: 'secret words about my address' });
+    await send(buyer, threadId, { text: 'and a second message' });
+    const raised = (await notices(seller)).filter((n) => n.refId === threadId);
+    expect(raised).toHaveLength(1);
+    expect(raised[0].message).toBe('A message about your order of A kettle.');
+    expect(JSON.stringify(raised[0])).not.toContain('secret words');
+    expect(raised[0].readAt).toBeNull();
+    // The sender gets no notice for their own message, and nobody else gets one.
+    expect((await notices(buyer)).filter((n) => n.refId === threadId)).toHaveLength(0);
+    expect((await notices(stranger)).filter((n) => n.refId === threadId)).toHaveLength(0);
+  });
+
+  it('clears the notice when the thread is read, so the next message raises a fresh one; a reply notifies the other side', async () => {
+    const purchaseId = await order();
+    const { threadId } = (await open(buyer, { purchaseId })).body.thread;
+    await send(buyer, threadId, { text: 'first' });
+    expect((await api(`/order-threads/${threadId}/read`, seller.session({ method: 'POST' }))).response.status).toBe(200);
+    expect((await notices(seller)).filter((n) => n.refId === threadId).every((n) => n.readAt !== null)).toBe(true);
+    await send(buyer, threadId, { text: 'second after the read' });
+    expect((await notices(seller)).filter((n) => n.refId === threadId && n.readAt === null)).toHaveLength(1);
+    await send(seller, threadId, { text: 'the seller answers' });
+    expect((await notices(buyer)).filter((n) => n.refId === threadId)).toHaveLength(1);
+  });
+
+  it('raises none for a message that was refused', async () => {
+    const purchaseId = await order();
+    const { threadId } = (await open(buyer, { purchaseId })).body.thread;
+    await env.DB.prepare('INSERT INTO user_blocks (blocker_user_id, blocked_user_id) VALUES (?, ?)').bind(await sellerUserId(), await userId('ot-buyer')).run();
+    expect((await send(buyer, threadId, { text: 'blocked' })).response.status).toBe(403);
+    await env.DB.prepare('DELETE FROM user_blocks WHERE blocker_user_id = ?').bind(await sellerUserId()).run();
+    expect((await notices(seller)).filter((n) => n.refId === threadId)).toHaveLength(0);
+  });
+});
+
 describe('the data export (#5600)', () => {
   it('lists the person\'s own threads with every message, as buyer and as seller', async () => {
     const purchaseId = await order();
