@@ -140,6 +140,16 @@ await page.waitForFunction(
 ).catch(() => {});
 const buttonBackAfterLeafClosed = Number(await page.evaluate(() => getComputedStyle(document.getElementById('shop-last-location-btn')).opacity)) > 0.99;
 
+// #5566: an open product card (any .world-card not hidden) has the pill step aside, and it returns on close.
+const opacityOf = () => page.evaluate(() => Number(getComputedStyle(document.getElementById('shop-last-location-btn')).opacity));
+await page.evaluate(() => { document.getElementById('product-card').hidden = false; });
+await page.waitForFunction(() => Number(getComputedStyle(document.getElementById('shop-last-location-btn')).opacity) < 0.05, null, { timeout: 5000 }).catch(() => {});
+const buttonHiddenWhileCardOpen = (await opacityOf()) < 0.05;
+await page.evaluate(() => { document.getElementById('product-card').hidden = true; });
+await page.waitForFunction(() => Number(getComputedStyle(document.getElementById('shop-last-location-btn')).opacity) > 0.99, null, { timeout: 5000 }).catch(() => {});
+const buttonBackAfterCardClosed = (await opacityOf()) > 0.99;
+console.log('button steps aside while a product card is open, returns on close (should be true, true):', buttonHiddenWhileCardOpen, buttonBackAfterCardClosed);
+
 // #4193: a line in the status pill (here the flight-limit sentence) and this button never overlap.
 const statusAndButtonClear = await page.evaluate(async () => {
   const status = document.getElementById('shop-status');
@@ -219,6 +229,8 @@ const pass =
   buttonBackAfterMenuClosed &&
   buttonHiddenWhileLeafOpen &&
   buttonBackAfterLeafClosed &&
+  buttonHiddenWhileCardOpen &&
+  buttonBackAfterCardClosed &&
   hiddenImmediatelyAfterClick &&
   groundedAfterSequence &&
   !transparentStuckAfterSequence &&
