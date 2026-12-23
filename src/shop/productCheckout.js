@@ -359,6 +359,7 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymen
           // promise's second settle attempt is a silent no-op, but relying
           // on that would be fragile and misleading to read).
           rejectCheckoutFlow = null;
+          checkoutTabOrderId = null; // #5135: paid, so closing the sheet has nothing to free
           checkoutChargedAwaitingFinalize = false;
           closeCheckoutModal();
           resolve(finalized);
