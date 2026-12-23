@@ -6,6 +6,7 @@
 // the biggest single draw, with the frame time.
 //
 //   node scripts/live-frame-cost.mjs --name higglehaven10 [--seconds 35] [--url https://...] [--phone] [--max-triangles N]
+//   node scripts/live-frame-cost.mjs --name higglehaven10 --phone --card   (#5495: Shop, standing still: the frames with no product card open, then with the nearest product's card open and its own view turning; what the view adds is the difference)
 //   node scripts/live-frame-cost.mjs --name higglehaven10 --phone --tp central-mosaic-002 --seconds 12   (#5018: stand over a lándlet, fly, and print each second of the arrival)
 //   node scripts/live-frame-cost.mjs --url http://127.0.0.1:8787 --email <seeded account> --mode build [--batching off]
 //
@@ -38,6 +39,7 @@ const seconds = Number(flag('--seconds', 35));
 const shotDir = flag('--shot-dir', null); // #3929: PNGs of the settled view and the view after the undo
 const phone = args.includes('--phone');
 const maxTriangles = flag('--max-triangles', null);
+const cardMode = args.includes('--card'); // #5495
 const tpLandlet = flag('--tp', null); // #5018: Shop only: stand the avatar at the middle of this lándlet and take off, then report each second
 if (maxTriangles !== null && !(Number(maxTriangles) > 0)) { console.error('live-frame-cost: --max-triangles needs a number above zero'); process.exit(1); }
 
@@ -240,6 +242,33 @@ if (mode === 'shop' && tpLandlet) {
     const flush = () => { if (bucket.length) console.log(`  second ${second}: ${bucket.length} frames, longest ${Math.max(...bucket.map((f) => f.ms))} ms, most draws ${Math.max(...bucket.map((f) => f.draws))}, most triangles ${Math.max(...bucket.map((f) => f.triangles))}`); };
     for (const f of frames) { t += f.ms; if (Math.floor(t / 1000) !== second) { flush(); bucket = []; second = Math.floor(t / 1000); } bucket.push(f); }
     flush();
+  }
+} else if (mode === 'shop' && cardMode) {
+  // #5495: what the product card's own turning view costs a frame. The same still spot, first with no card, then with the nearest
+  // product's card opened by the N key (the card's own keyboard way to a product) and its view ready; the view draws the product alone
+  // into one small render target about thirty times a second, so the difference is that extra draw and nothing else.
+  const medianOf = (values) => { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0; };
+  const rows = [];
+  const measure = async (label) => {
+    const from = await frameCount();
+    await page.waitForTimeout(Math.min(seconds, 8) * 1000);
+    const frames = await answer(page.evaluate((start) => window.__frameCost.frames.slice(start), from));
+    if (!frames) { console.log(`${label}: the page did not answer`); return; }
+    console.log(summarise(label, frames));
+    rows.push({ label, draws: medianOf(frames.map((f) => f.draws)), triangles: medianOf(frames.map((f) => f.triangles)), maxTriangles: Math.max(...frames.map((f) => f.triangles)), longest: Math.max(...frames.map((f) => f.ms)), median: medianOf(frames.map((f) => f.ms)) });
+  };
+  await page.waitForTimeout(3000);
+  await measure('card closed');
+  await page.keyboard.press('n');
+  const opened = await page.waitForSelector('#product-card:not([hidden])', { timeout: 20000 }).then(() => true).catch(() => false);
+  if (!opened) { console.log('No product card opened (no product loaded near the arrival spot): nothing to measure with a card open.'); }
+  else {
+    const ready = await page.waitForSelector('#product-card-view[data-state="ready"]', { timeout: 30000 }).then(() => true).catch(() => false);
+    console.log(`card open; its view was ${ready ? 'ready' : 'NOT ready after 30 s (the product has no model, or drawing failed)'}`);
+    await measure('card open, view turning');
+    const closed = rows.find((r) => r.label === 'card closed');
+    const open = rows.find((r) => r.label === 'card open, view turning');
+    if (closed && open) console.log(`what the view adds (median per frame): ${open.draws - closed.draws} draw calls, ${open.triangles - closed.triangles} triangles; most triangles in any frame ${closed.maxTriangles} -> ${open.maxTriangles}; median frame ${closed.median} -> ${open.median} ms (software GL on this machine: read the draws and triangles, not the milliseconds); longest frame ${closed.longest} -> ${open.longest} ms`);
   }
 } else if (mode === 'shop') {
   await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
