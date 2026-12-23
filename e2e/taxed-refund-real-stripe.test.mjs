@@ -158,12 +158,14 @@ const stripeAccountInput = {
   externalAccount: { currency: 'usd', routingNumber: '110000000', accountNumber: '000123456789' },
 };
 let stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
-// Stripe checks a new test account for some seconds; on this file's first run it took longer than twenty and the route then
-// answered an error for a while, so the wait is a minute and a line says what each answer was.
+// Stripe checks a new test account for some seconds. While it does, the account's status is READ (the app's own refresh of
+// it from Stripe), never sent again: once Stripe has verified the identity it refuses the same form a second time
+// ("ID numbers cannot be changed after identity is verified"), which is what failed this file twice when it re-sent the form.
 for (let attempt = 0; attempt < 20 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
   await sellerPage.waitForTimeout(3000);
-  stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
-  console.log(`seller's Stripe account status, poll ${attempt + 1}:`, stripeAccountResult.status, stripeAccountResult.body?.status, stripeAccountResult.body?.requirementsCurrentlyDue, stripeAccountResult.body?.code || stripeAccountResult.body?.error || '');
+  const read = await fetchJson(sellerPage, '/api/sellers/me/stripe-account?refresh=1');
+  if (read.status === 200) stripeAccountResult = read;
+  console.log(`seller's Stripe account status, read ${attempt + 1}:`, read.status, read.body?.status, read.body?.requirementsCurrentlyDue, read.body?.code || read.body?.error || '');
 }
 const sellerAccountComplete = stripeAccountResult.body?.status === 'complete';
 console.log('seller\'s Stripe test account is complete (should be true):', sellerAccountComplete);

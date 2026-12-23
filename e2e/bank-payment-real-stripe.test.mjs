@@ -191,10 +191,13 @@ const stripeAccountInput = {
   externalAccount: { currency: 'usd', routingNumber: '110000000', accountNumber: '000123456789' },
 };
 let stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
-for (let attempt = 0; attempt < 10 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
+// The status is read while Stripe checks the new account, never sent again: once the identity is verified Stripe refuses the
+// same form a second time (see e2e/taxed-refund-real-stripe.test.mjs, which failed on exactly that).
+for (let attempt = 0; attempt < 20 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
   await sellerPage.waitForTimeout(2000);
-  stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
-  console.log(`seller's Stripe account status, poll ${attempt + 1}:`, stripeAccountResult.body?.status, stripeAccountResult.body?.requirementsCurrentlyDue);
+  const read = await fetchJson(sellerPage, '/api/sellers/me/stripe-account?refresh=1');
+  if (read.status === 200) stripeAccountResult = read;
+  console.log(`seller's Stripe account status, read ${attempt + 1}:`, read.status, read.body?.status, read.body?.requirementsCurrentlyDue);
 }
 const sellerAccountComplete = stripeAccountResult.body?.status === 'complete';
 console.log('seller\'s Stripe test account is complete (should be true):', sellerAccountComplete);
