@@ -313,6 +313,12 @@ const refusedSecondTime = again.status === 409 && chargeAgain.amount_refunded ==
 for (const list of [errors, sellerErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 }
+// The refund asked a second time is refused with a 409 on purpose (checked above), and the browser writes one console line
+// for it on the seller's page: that one line is this file's own doing. Any other 409 still counts.
+if (again.status === 409) {
+  const own = sellerErrors.findIndex((e) => /Failed to load resource: the server responded with a status of 409/.test(e));
+  if (own >= 0) sellerErrors.splice(own, 1);
+}
 console.log('seller complete / shaped right / order placed / seller holds no tax / refund answered / buyer refunded right / transfer reversed right / fee refunded right / seller down right / platform keeps right / refused a second time:',
   sellerAccountComplete, shapedRight, orderPlaced, sellerHoldsNoTax, refundAnswered, buyerRefundedRight, transferReversedRight, feeRefundedRight, sellerDownRight, platformKeepsRight, refusedSecondTime);
 const pass = sellerAccountComplete && shapedRight && orderPlaced && sellerHoldsNoTax && refundAnswered && buyerRefundedRight && transferReversedRight && feeRefundedRight
