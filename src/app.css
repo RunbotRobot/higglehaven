@@ -1326,6 +1326,15 @@
         font-size: 1.5rem; /* #5164: scales with the root text size (was 24px) */
         line-height: 1;
       }
+      /* #5513: in a leaf that scrolls, the close stays in its corner. It is sticky, takes no row of its own
+         (the negative bottom margin); it stays inside the leaf's padding on the right, as a sticky box cannot leave its container. */
+      .bud-leaf-close {
+        position: sticky;
+        top: calc(4px - var(--space-lg)); /* measured from the padding edge inside the leaf's own padding */
+        display: block;
+        margin: calc(4px - var(--space-lg)) 0 calc(-1 * max(44px, 2.75rem) + var(--space-lg) - 4px) auto;
+        z-index: 2;
+      }
       /* The Payouts leaf (#3704): labels above inputs at one width, the date of birth as one row, two short
          steps, and the buttons in one row at the foot of the leaf, in view whichever step shows (#3590).
          [hidden] needs its own rule: these author display rules would otherwise beat the attribute. */
