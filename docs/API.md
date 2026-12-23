@@ -6748,6 +6748,12 @@ the lines as one order.
 
 `GET /api/purchases/mine` also carries `sellerCannotShip` on each order (#4823): true for a paid, unshipped, unrefunded, physical order whose seller has an unlifted suspension, so My purchases can say "The seller cannot ship it right now" in plain words (no reason, never the word suspended); it clears by itself when the suspension is lifted.
 
+`GET /api/purchases/mine` also carries `testPurchase` on each order (#5534): true for an order with a price and no payment on
+record, which is the no-card path only (an admin buying from a seller without finished payouts, #653); false for a card
+payment, a bank payment, each line of a cart order and a free product. My purchases shows "Test purchase: no card was asked
+for and nothing was charged." on those and no others (#5120). The payment's own id is not sent. Before #5534 the page decided
+this from a `paymentIntentId` the route never sent, so every paid order carried the line.
+
 Refunds and disputes (#4616) work per line. `POST /api/purchases/:id/refund` on a basket line refunds the buyer's 99% from
 the shared payment and pulls that line's seller part (price minus commission) back out of the order's Transfer; the
 commission share is not reversed. A `charge.dispute.*` event on the shared charge applies to every line of the order; a

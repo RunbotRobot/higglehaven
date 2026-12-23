@@ -1,14 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { isTestPurchase, TEST_PURCHASE_NOTE, TEST_PURCHASE_SENTENCE, testPurchaseSentence } from './testPurchase.js';
 
-describe('isTestPurchase (#5120)', () => {
-  it('is an order with a price and no payment on record', () => {
-    expect(isTestPurchase({ totalCents: 50, paymentIntentId: null })).toBe(true);
-    expect(isTestPurchase({ totalCents: 50 })).toBe(true);
+describe('isTestPurchase (#5120, #5534)', () => {
+  it('is an order the server marks as one', () => {
+    expect(isTestPurchase({ totalCents: 50, testPurchase: true })).toBe(true);
   });
-  it('is not a card payment, a free product, or an order with no total', () => {
-    expect(isTestPurchase({ totalCents: 50, paymentIntentId: 'pi_123' })).toBe(false);
-    expect(isTestPurchase({ totalCents: 0, paymentIntentId: null })).toBe(false);
+  it('is not a paid order, a free product, or an order the server did not mark', () => {
+    expect(isTestPurchase({ totalCents: 50, testPurchase: false })).toBe(false);
+    expect(isTestPurchase({ totalCents: 0, testPurchase: false })).toBe(false);
+    // #5534: the absence of a payment id is not the signal. GET /api/purchases/mine never sent one, so this used to be
+    // true for every paid order.
+    expect(isTestPurchase({ totalCents: 50 })).toBe(false);
+    expect(isTestPurchase({ totalCents: 50, paymentIntentId: null })).toBe(false);
     expect(isTestPurchase({})).toBe(false);
     expect(isTestPurchase(null)).toBe(false);
   });

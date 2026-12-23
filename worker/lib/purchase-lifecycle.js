@@ -123,7 +123,7 @@ async function handleMyPurchases(request, env, url) {
   }
   const purchasesStatement = db.prepare(`
     SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.shipping_cents, p.is_digital_good,
-           p.payment_method, p.card_charge_cents, p.bank_discount_cents,
+           p.payment_method, p.card_charge_cents, p.bank_discount_cents, p.payment_intent_id,
            p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
            p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name,
            p.template_id, p.delivery_confirmed_at, t.name AS live_name, s.label AS live_seller_name,
@@ -172,6 +172,10 @@ async function handleMyPurchases(request, env, url) {
         paymentMethod: row.payment_method ?? 'card',
         cardChargeCents: row.card_charge_cents ?? 0,
         bankDiscountCents: row.bank_discount_cents ?? 0,
+        // #5534: an order with a price and no payment on record took the no-card path (an admin buying from a seller without
+        // finished payouts, #653), and My purchases says so (#5120). Decided here, where the payment is known: the page was
+        // deciding it from a payment id this route never sent, so every paid order read as a test. The id itself stays here.
+        testPurchase: row.total_cents > 0 && !row.payment_intent_id,
         shippingCents: row.shipping_cents ?? 0, // #4812: the part of totalCents that was shipping (included in it)
         isDigitalGood: !!row.is_digital_good,
         // #4599: the address this order was bought for, its own copy (null for a digital good or an older order).

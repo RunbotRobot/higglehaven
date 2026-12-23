@@ -13,8 +13,9 @@ export function testPurchaseSentence(payoutsState) {
 export const TEST_PURCHASE_SENTENCE = testPurchaseSentence('none');
 export const TEST_PURCHASE_NOTE = 'Test purchase: no card was asked for and nothing was charged.';
 
-// An order for money that never went through a card: it has a price and no payment on record. (A free product has no price,
-// and every card payment, a basket line included, carries its payment id.)
+// An order for money that never went through a payment. The server says which (`testPurchase` on each row of
+// GET /api/purchases/mine: a price above 0 and no payment on record). #5534: this used to be worked out here from a
+// `paymentIntentId` the route never sent, so every paid order, a real card payment included, was called a test.
 export function isTestPurchase(purchase) {
-  return (Number(purchase?.totalCents) || 0) > 0 && !purchase?.paymentIntentId;
+  return purchase?.testPurchase === true;
 }
