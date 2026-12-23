@@ -184,6 +184,26 @@ describe('Nearby chat (#2779)', () => {
     });
   });
 
+  // #5500: on open ground chat is read over the sender's cell and the eight around it (as presence is), so two people either side of a
+  // cell edge read each other; two cells apart they do not, and a lándlet reads only itself.
+  it('reads a line sent in a neighbouring cell, but not one two cells away, and a lándlet reads only itself', async () => {
+    const alice = await signupIdVerifiedBuilder('nearby-chat-edge-alice');
+    const bob = await signupIdVerifiedBuilder('nearby-chat-edge-bob');
+    const carol = await signupIdVerifiedBuilder('nearby-chat-edge-carol');
+    const dave = await signupIdVerifiedBuilder('nearby-chat-edge-dave');
+    await setPresence(alice.builderId, { landletId: 'cell:20:20' });
+    await setPresence(bob.builderId, { landletId: 'cell:21:19' });
+    await setPresence(carol.builderId, { landletId: 'cell:22:20' });
+    await setPresence(dave.builderId, { landletId: 'nearby-chat-edge-landlet' });
+    const send = (who, text) => api('/nearby-chat', who.session({ method: 'POST', body: JSON.stringify({ text }) }));
+    expect((await send(alice, 'from cell 20,20')).response.status).toBe(201);
+    expect((await send(dave, 'from a landlet')).response.status).toBe(201);
+    const texts = async (who) => (await api('/nearby-chat', who.session())).body.messages.map((m) => m.text);
+    expect(await texts(bob)).toEqual(['from cell 20,20']);
+    expect(await texts(carol)).toEqual([]);
+    expect(await texts(dave)).toEqual(['from a landlet']);
+  });
+
   it('indexes nearby_chat_messages on landlet_id, covering the poll query\'s own sort', async () => {
     const indexes = (await env.DB.prepare('PRAGMA index_list(nearby_chat_messages)').all()).results;
     expect(indexes.some((idx) => idx.name === 'idx_nearby_chat_messages_landlet')).toBe(true);
