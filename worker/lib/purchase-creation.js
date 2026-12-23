@@ -38,6 +38,7 @@ import { readJson, stringValue, labelValue, positiveInteger } from './validation
 import { requireVerifiedSession, sha256Hex, builderHasActiveSuspension, suspendedSellerTemplateIds } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { stripeIsLive } from './fleet.js';
+import { sellerIsHeldEligible, canTakeHeldSale, heldShareCentsFor, heldShareStatement } from './held-sales.js'; // #5272
 import { fireNotification } from './notifications.js';
 import { soldOutMessage, basketReceiptMessage } from './email-layout.js'; // #3877, #4981
 import { isUserSuspended } from './account-moderation.js';
@@ -150,7 +151,9 @@ const STRIPE_STATUS_MAX_AGE_MS = 60 * 60 * 1000;
 // `beforeRouting` runs after the product checks and before the seller checks,
 // where the purchase reads its body, so a malformed body is refused at the same
 // point it always was.
-export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRouting = null) {
+// #5272: `allowHeld` (the single product's quote, pay-ways and Buy; never the cart yet) lets a seller whose payout set-up is not complete be bought
+// from as a held sale while HELD_SALES_ENABLED is on: the answer then carries `held: true`. Everything else reads exactly as it did.
+export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRouting = null, { allowHeld = false } = {}) {
   const instance = await db.prepare('SELECT * FROM placed_instances WHERE instance_id = ?').bind(instanceId).first();
   if (!instance) throw new HttpError('Instance not found', 404);
   const template = await db.prepare('SELECT * FROM catalog_templates WHERE template_id = ?').bind(instance.template_id).first();
@@ -273,6 +276,18 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
     }
     return { instance, template, landlet, seller, paysWithCard: true };
   }
+  // #5272 (owner, 2026-12-11: "I would actually prefer to let sellers sell before they have set up payouts"): behind HELD_SALES_ENABLED, an
+  // ordinary buyer may buy a priced product from a seller with no complete payout account; the charge sits on the platform and the seller's
+  // share is held until they finish set-up. A seller at a cap is refused with the sentence for it. Off, this block is skipped entirely.
+  if (allowHeld && stripeConfigured(env) && await sellerIsHeldEligible(env, db, { user, template, seller })) {
+    if (user.is_fleet === 1 && stripeIsLive(env)) {
+      throw new HttpError('Purchases are not available for this account while payments are live.', 403);
+    }
+    if (!(await canTakeHeldSale(db, seller.seller_id, 1))) {
+      throw new HttpError('This seller has reached the most they can sell before setting up payouts.', 403, { code: ERROR_CODES.HELD_CAP_REACHED });
+    }
+    return { instance, template, landlet, seller, paysWithCard: true, held: true };
+  }
   // #653 (owner, 2026-09-11): "real-world shoppers should not be able to
   // purchase from dev sellers" — any seller who hasn't (yet) fully
   // completed Stripe Connect onboarding is, for this purpose, a dev
@@ -319,7 +334,7 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
   const user = await requireVerifiedSession(request, db);
   const priceForMe = new URL(request.url).searchParams.get('priceForMe') === '1';
   await checkRateLimit(db, `${priceForMe ? 'purchase-price' : 'purchase-quote'}:${user.user_id}`, priceForMe ? PURCHASE_PRICE_RATE_LIMIT_MAX : PURCHASE_RATE_LIMIT_MAX);
-  const { template, paysWithCard, payoutsState } = await resolvePurchaseTarget(env, db, user, instanceId);
+  const { template, paysWithCard, payoutsState, held } = await resolvePurchaseTarget(env, db, user, instanceId, null, { allowHeld: true });
   let shippingIncluded = null;
   // Only a card purchase charges shipping: the no-card purchase (an admin buying from a seller without finished payments) records the goods
   // price alone, so the card must not promise a figure the order would not carry.
@@ -343,7 +358,7 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     }
   }
   // #5135: while tabs are on, whether a small digital product can go on this shopper's tab (null otherwise, and then nothing is added).
-  const tabOffer = paysWithCard ? await tabOfferFor(env, db, { userId: user.user_id, template }) : null;
+  const tabOffer = paysWithCard && !held ? await tabOfferFor(env, db, { userId: user.user_id, template }) : null;
   return json({
     ...(shippingIncluded ? { shippingIncluded } : {}),
     ...(tabOffer ? { tabOffer } : {}),
@@ -384,7 +399,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
   // so this never fails for a session that already passed requireVerifiedSession.
   const buyerBuilder = await getOrCreateBuilderForUser(db, user);
   let input = {};
-  const { instance, template, landlet, seller, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId, async () => {
+  const { instance, template, landlet, seller, paysWithCard, held } = await resolvePurchaseTarget(env, db, user, instanceId, async () => {
     // quantity/buyerLabel are both genuinely optional, and this endpoint has
     // no other required fields, so a missing or empty body is just "buy one"
     // rather than an error — read it directly instead of through the shared
@@ -400,7 +415,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
         }
       }
     }
-  });
+  }, { allowHeld: true });
 
   // #4456: the shopper bought at the price on their screen. If the seller changed it since, refuse before any
   // card is touched, with the live price, instead of charging a different amount than the one shown.
@@ -415,11 +430,11 @@ export async function handleInstancePurchase(request, env, instanceId) {
   // its own copy. Covers the card path, the higgles path and the no-card path alike.
   const shippingAddress = shippingAddressForPurchase(template, input);
   // #5135: a small digital product bought on a tab (nothing is charged now; see worker/lib/tab-buy.js). Off, this is a 404.
-  if (paysWithCard && input.payOnTab === true) {
+  if (paysWithCard && !held && input.payOnTab === true) {
     return buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet });
   }
   if (paysWithCard) {
-    return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id);
+    return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id, held === true);
   }
   // #1231: e2e/*.test.mjs only ever talks HTTP to a running dev server (no
   // direct D1 access the way worker/commerce.test.js's own mark-shipped/
@@ -652,7 +667,7 @@ export function applicationFeeWithTaxCents(amounts) {
   return amounts.applicationFeeCents + amounts.taxCents;
 }
 
-async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null, buyerUserId = null) {
+async function createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilderId, buyerBuilderLabel, shippingAddress = null, buyerUserId = null, held = false) {
   // #5113: null while SALES_TAX_ENABLED is off or the sale is not to Washington; a sale whose tax cannot be worked out is refused here, before any card.
   const tax = await taxForPurchase(env, env.DB, { userId: buyerUserId, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
   // #4812: the destination's shipping cost is charged only while the server switch is on (see shippingCostsEnabled).
@@ -664,6 +679,10 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   const method = requestedPaymentMethod(env, input);
   const payment = paymentChoiceFor(env, method);
   const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment, tax);
+  // #5272: a held sale is refused when the seller's caps (dollars held, sales held) would be passed by this one's share.
+  if (held && !(await canTakeHeldSale(env.DB, seller.seller_id, heldShareCentsFor(amounts.totalCents, amounts.commissionCents)))) {
+    throw new HttpError('This seller has reached the most they can sell before setting up payouts.', 403, { code: ERROR_CODES.HELD_CAP_REACHED });
+  }
   if (method === 'bank') {
     assertBankOffered(amounts.chargeCents);
     await assertNoUnsettledBankReturn(env.DB, buyerUserId); // #5141: off for an account whose bank returned an earlier payment
@@ -744,8 +763,12 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     // #5139, #5113: what the platform keeps of the charge: the commission, the card companies' charge it pays on to Stripe (0
     // while the payment switch is off) and any sales tax (0 while the tax switch is off), so with both off this is the
     // commission as before. The seller's transfer is the rest: totalCents - commissionCents in every case.
-    application_fee_amount: applicationFeeWithTaxCents(amounts),
-    transfer_data: { destination: seller.stripe_account_id },
+    // #5272: a held sale is a charge on the platform alone: no fee to take and no destination, because nothing is transferred until
+    // the seller finishes payout set-up (the late Transfer, a later leaf). The order records the seller's share in the held ledger.
+    ...(held ? {} : {
+      application_fee_amount: applicationFeeWithTaxCents(amounts),
+      transfer_data: { destination: seller.stripe_account_id },
+    }),
     statement_descriptor_suffix: orderCode, // #5187
     metadata: {
       orderCode, // #5187
@@ -767,6 +790,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
       taxRateBps: amounts.taxRateBps == null ? '' : String(amounts.taxRateBps),
       taxLocationCode: amounts.taxLocationCode == null ? '' : String(amounts.taxLocationCode),
       isDigitalGood: String(isDigitalGood),
+      ...(held ? { held: 'true' } : {}), // #5272: read at finalize to record the seller's held share; absent on every other payment
       buyerBuilderId: buyerBuilderId || '',
       isAvatarCategory: String(isAvatarCategory),
       isAnimationCategory: String(isAnimationCategory),
@@ -855,7 +879,7 @@ export async function handleInstancePayWays(request, env, instanceId) {
   let input = {};
   try { input = await request.json(); } catch { input = {}; }
   if (!input || typeof input !== 'object' || Array.isArray(input)) input = {};
-  const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId);
+  const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId, null, { allowHeld: true });
   if (!paysWithCard) throw new HttpError('Not found', 404);
   const shippingAddress = shippingAddressForPurchase(template, input);
   const tax = await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
@@ -1073,6 +1097,9 @@ async function writeFinalizedPurchase(env, paymentIntent) {
     taxLocationCode: /^\d+$/.test(meta.taxLocationCode || '') ? Number(meta.taxLocationCode) : null,
     shippingCents: Number(meta.shippingCents) || 0, // #4812: locked in at checkout, absent on an older payment
     orderCode: meta.orderCode || null, // #5187: stored with the row so the receipt email can name it
+    // #5272: a held sale's seller and share, so the order and the held ledger row are written in one batch (null on every other payment).
+    heldSellerId: meta.held === 'true' && meta.sellerId ? meta.sellerId : null,
+    heldShareCents: heldShareCentsFor(meta.totalCents, meta.commissionCents),
     ...paymentChoiceFromMetadata(meta), // #5139: absent on a payment made with the switch off: a card, nothing on top
   };
   const isDigitalGood = meta.isDigitalGood === 'true';
@@ -1371,6 +1398,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   if (isAnimationCategory && buyerBuilderStillExists) {
     statements.push(...ownedAnimationStatements(db, meta.buyerBuilderId, meta.templateId, purchaseId));
   }
+  // #5272: a held sale's share is owed to the seller until payout set-up completes; recorded in the batch with the order it belongs to.
+  if (amounts.heldSellerId) statements.push(heldShareStatement(db, { purchaseId, sellerId: amounts.heldSellerId, amountCents: amounts.heldShareCents }));
   const batchResults = await db.batch(statements);
   if (claimIndex >= 0) {
     // #2879: 0 rows back means the builder self-deleted in the window
@@ -1688,6 +1717,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
     // this is the plain "take `quantity`, floored at zero" it always was.
     statements.push(...consumeStockStatements(db, { paymentIntentId, templateId: template.template_id, quantity }));
   }
+  // #5272: a held sale's share is owed to the seller until payout set-up completes; recorded in the batch with the order it belongs to.
+  if (amounts.heldSellerId) statements.push(heldShareStatement(db, { purchaseId, sellerId: amounts.heldSellerId, amountCents: amounts.heldShareCents }));
   const batchResults = await db.batch(statements);
   if (stockInBatch) {
     const after = await db.prepare('SELECT stock_quantity FROM catalog_templates WHERE template_id = ?').bind(template.template_id).first();
