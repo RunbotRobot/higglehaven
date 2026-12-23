@@ -6422,8 +6422,13 @@
         font-size: var(--text-sm);
         color: rgb(var(--ink-rgb) / var(--alpha-strong));
       }
+      /* #5595 (owner, 2026-12-23): the leaf is see-through, so a tint behind a row looked different from one moment to the next
+         and unread could not be told from read. An unread notice is marked by a solid bar at its edge and heavier text, neither of
+         which depends on what is behind the leaf or on colour alone; a read notice stays plain. A screen reader already has its
+         role and label (src/account/menu.js), so nothing is added for it here. */
       .notification-row.unread {
-        background: rgb(var(--ink-rgb) / 0.16);
+        box-shadow: inset 5px 0 0 rgb(var(--ink-rgb));
+        font-weight: var(--weight-semibold);
         cursor: pointer;
       }
       .notification-row-footer {

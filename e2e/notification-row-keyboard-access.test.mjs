@@ -59,6 +59,14 @@ const roleBeforeAttrs = await notificationRow().evaluate((el) => ({
 }));
 console.log('unread row exposes role="button"/tabindex="0"/an aria-label before any interaction:', roleBeforeAttrs);
 
+// #5595: unread is told from read by a solid edge bar and heavier text, not by a tint the see-through leaf changes under it.
+const markOf = () => notificationRow().evaluate((el) => {
+  const cs = getComputedStyle(el);
+  return { boxShadow: cs.boxShadow, fontWeight: Number(cs.fontWeight) };
+});
+const unreadMark = await markOf();
+console.log('unread row mark (an opaque edge bar and heavy text):', unreadMark);
+
 // Focus the row directly (real Tab-order traversal through the whole
 // notifications panel is brittle across unrelated DOM changes -- the same
 // reasoning other keyboard-access tests in this suite use) and activate it
@@ -78,6 +86,11 @@ await bobPage.waitForFunction(
 );
 console.log('row marked read via keyboard Enter alone, no click (should be true by now -- waited above)');
 
+const readMark = await markOf();
+console.log('read row mark (plain):', readMark);
+const solidBar = (shadow) => /^rgb\(\d+, \d+, \d+\) 5px 0px 0px 0px inset$/.test(shadow); // no alpha: nothing of the world behind the leaf shows through it
+const markPass = solidBar(unreadMark.boxShadow) && unreadMark.fontWeight >= 600 && readMark.boxShadow === 'none' && readMark.fontWeight < 600;
+
 const roleAfterAttrs = await notificationRow().evaluate((el) => ({
   role: el.getAttribute('role'),
   tabindex: el.getAttribute('tabindex'),
@@ -95,6 +108,7 @@ const pass = roleBeforeAttrs.role === 'button' &&
   isFocused === true &&
   roleAfterAttrs.role === null &&
   roleAfterAttrs.tabindex === null &&
+  markPass &&
   unexpectedErrors.length === 0;
 await bobSession.browser.close();
 await finish(aliceSession.browser, {
