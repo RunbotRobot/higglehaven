@@ -1,0 +1,34 @@
+// #5135: the Buy of a small product on the shopper's tab, as the page runs it, kept free of the DOM and the network (both are passed in) so each
+// outcome is unit-tested. With sales tax, the server may ask for the one ZIP a sale with no address on file is taxed at; the question is the
+// one every purchase uses (withTaxZip), and the same Buy is made again with the answer.
+//
+// buy(taxZip): makes the request (taxZip is undefined the first time). askZip(code, previous): asks for the ZIP, null when they cancel.
+// Answers one of:
+//   { outcome: 'bought', tab }        it is theirs: `tab` is the server's answer ({ onTab, tabCents, taxCents?, charged? })
+//   { outcome: 'cancelled' }          they closed the ZIP question: nothing was bought and nothing is owed
+//   { outcome: 'use_card', taxZip }   with its sales tax the product reaches the card minimum by itself, so it is not a tab purchase:
+//                                     the ordinary card payment is the way to buy it (taxZip is the ZIP they typed, if any, so it is not asked twice)
+// Any other refusal is thrown as it is, for the caller's own error line.
+import { withTaxZip } from './taxZip.js';
+
+export async function buyOnTab({ buy, askZip }) {
+  let typedZip;
+  try {
+    const result = await withTaxZip((taxZip) => { typedZip = taxZip; return buy(taxZip); }, askZip);
+    if (result === null || result === undefined) return { outcome: 'cancelled' };
+    return { outcome: 'bought', tab: result.tab ?? null };
+  } catch (err) {
+    if (err?.code === 'tab_not_available' && err?.body?.reason === 'card_can_take_it') return { outcome: 'use_card', taxZip: typedZip };
+    throw err;
+  }
+}
+
+// What the product's card says once it is bought. With no tax it is what it always was. With tax, the cost is named for what it is, in
+// dollars, where the result of the purchase is read: on the tab with the product, or charged with it when the tab was collected at once.
+export function tabBoughtLine(tab, money) {
+  const taxCents = Number.isInteger(tab?.taxCents) && tab.taxCents > 0 ? tab.taxCents : 0;
+  if (taxCents === 0) return 'Yours now.';
+  return tab.charged
+    ? `Yours now. ${money(taxCents)} Washington sales tax was charged with it.`
+    : `Yours now. ${money(taxCents)} Washington sales tax went on your tab with it.`;
+}

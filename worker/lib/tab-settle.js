@@ -7,16 +7,21 @@
 import { createBasketOrder } from './basket-orders.js';
 import { computePurchaseAmounts, commissionRatesFor } from './purchase-creation.js';
 import { tabPurchasesEnabled } from './tab-state.js';
+import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 
 // The cart-order lines for a tab's lines, in the order they were added. Shares are worked out now, on the line's own price (what the buyer
-// saw and the tab holds), with the commission in force at settlement.
+// saw), with the commission in force at settlement. The sales tax is NOT worked out now: it is the tax the line was sold with (migration 0295),
+// carried as it is, so the order charges exactly what the tab holds whatever the rate or the buyer's address has become since. It is on top of
+// the price and no share is taken on it, as for every taxed line (#5112).
 export function tabLinesAsOrderLines(env, tabLines) {
   return tabLines.map((l) => {
     const amounts = computePurchaseAmounts({ price_cents: l.amount_cents }, { quantity: 1 }, l.buyer_label || null, null, commissionRatesFor(env));
+    const taxCents = Number.isInteger(l.tax_cents) && l.tax_cents > 0 ? l.tax_cents : 0;
     return {
       instanceId: l.instance_id, templateId: l.template_id, sellerId: l.seller_id ?? null, landletOwnerBuilderId: l.landlet_owner_builder_id ?? null,
       productName: l.product_name ?? null, buyerLabel: l.buyer_label ?? null, quantity: 1,
-      unitPriceCents: amounts.unitPriceCents, totalCents: amounts.totalCents, chargeCents: amounts.totalCents, commissionCents: amounts.commissionCents,
+      unitPriceCents: amounts.unitPriceCents, totalCents: amounts.totalCents, chargeCents: amounts.totalCents + taxCents, commissionCents: amounts.commissionCents,
+      taxCents, taxRateBps: Number.isInteger(l.tax_rate_bps) ? l.tax_rate_bps : null, taxLocationCode: Number.isInteger(l.tax_location_code) ? l.tax_location_code : null,
       builderShareCents: amounts.builderShareCents, builderShareUnits: amounts.builderShareUnits, platformShareCents: amounts.platformShareCents,
       isDigitalGood: true, isAvatarCategory: !!l.is_avatar_category, isAnimationCategory: !!l.is_animation_category, shippingCents: 0,
     };
@@ -47,7 +52,8 @@ export async function startTabSettlement(env, { userId, buyerBuilderId = null, t
     const { results: tabLines } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all();
     if (tabLines.length === 0 || tabLines.some((l) => !l.instance_id || !l.template_id)) { await putBack(); return { refused: 'no_lines' }; } // a line without its snapshot cannot become an order
     const lines = [...tabLinesAsOrderLines(env, tabLines), ...extraLines];
-    if (lines.reduce((sum, l) => sum + l.totalCents, 0) < 50) { await putBack(); return { refused: 'below_minimum' }; }
+    // What the card is charged: the lines' prices and their tax, the same sum the order's own total is (createBasketOrder).
+    if (lines.reduce((sum, l) => sum + l.totalCents + (l.taxCents || 0), 0) < CARD_MINIMUM_CENTS) { await putBack(); return { refused: 'below_minimum' }; }
     const made = await createBasketOrder(env, { userId, buyerBuilderId, lines });
     await db.prepare('UPDATE purchase_tabs SET basket_order_id = ? WHERE tab_id = ?').bind(made.basketOrderId, tabId).run();
     return made;

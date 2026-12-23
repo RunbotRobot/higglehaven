@@ -41,4 +41,22 @@ describe('GET /api/purchases/mine: which orders are test purchases (#5534)', () 
     // The page needs the answer, not the payment: the id stays on the server.
     expect(JSON.stringify(mine.body)).not.toMatch(/pi_pmt_|paymentIntentId|payment_intent/);
   });
+
+  // #5564: the page was built to write "$19.99 + $2.11 Washington sales tax" from `taxCents`, and this route never sent it, so a taxed
+  // order read as its price alone.
+  it('sends the sales tax an order carried, apart from what was paid for the product, and 0 for an order with none', async () => {
+    // Written with its tax, as the purchase writers do: an order's tax is fixed when it is made (a trigger refuses a later change).
+    await env.DB.prepare(`
+      INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, buyer_user_id, buyer_label, unit_price_cents, quantity,
+        total_cents, commission_cents, builder_share_cents, platform_share_cents, payment_intent_id, payment_method, tax_cents, tax_rate_bps, tax_location_code)
+      VALUES ('pmt-taxed', 'i', 't', ?, ?, 'pmt-buyer', 1999, 1, 1999, 0, 0, 0, 'pi_pmt_taxed', 'card', 211, 1055, 1726)
+    `).bind(host.builderId, buyerUserId).run();
+    await order('pmt-untaxed', { totalCents: 1999, paymentIntentId: 'pi_pmt_untaxed' });
+    const mine = await api('/purchases/mine', buyer.session());
+    const byId = Object.fromEntries(mine.body.purchases.map((p) => [p.purchaseId, p]));
+    expect(byId['pmt-taxed']).toMatchObject({ totalCents: 1999, chargedCents: 1999, taxCents: 211 });
+    expect(byId['pmt-untaxed']).toMatchObject({ totalCents: 1999, chargedCents: 1999, taxCents: 0 });
+    // The rate and the state's location code are the platform's bookkeeping, not the buyer's.
+    expect(JSON.stringify(mine.body)).not.toMatch(/taxRateBps|tax_rate|taxLocationCode|1726/);
+  });
 });

@@ -41,7 +41,9 @@ function fillRatingOptions(select, existingRating) {
 export function basketHeadText(purchases) {
   const count = purchases.length;
   const total = purchases.reduce((sum, p) => sum + (p.chargedCents ?? p.totalCents ?? 0), 0);
-  return `One order · ${count} ${count === 1 ? 'product' : 'products'} · ${money(total)}`;
+  // #5564: the sales tax the order carried is named beside the price, in the same words each row uses (orderAmountText).
+  const tax = purchases.reduce((sum, p) => sum + (Number.isInteger(p.taxCents) && p.taxCents > 0 ? p.taxCents : 0), 0);
+  return `One order · ${count} ${count === 1 ? 'product' : 'products'} · ${money(total)}${tax > 0 ? ` + ${money(tax)} Washington sales tax` : ''}`;
 }
 
 // #4636: what a view says where an order's address copy has been cleared; the date is when it was removed (older orders

@@ -15,26 +15,34 @@ import { TAB_CAP_CENTS } from './tab-state.js';
 //   { added: false, reason: 'tab_full_or_busy' } the tab cannot take it: it would reach the minimum, or the account's tab is charging or
 //                                              failed. The caller decides what to do (a normal card payment of the whole figure, or a refusal).
 // `line` is the snapshot a real purchase will need at settlement (migration 0292): instanceId and templateId are required, the rest may be null.
-export async function addLineToTab(db, { userId, purchaseId, sellerId = null, priceCents, line: snapshot = {} }) {
+// `tax` is the sales tax the product was sold with ({ taxCents, rateBps, locationCode }, migration 0295), or null when none is owed. The line
+// keeps its price and its tax apart; the tab owes both, and the cap is on the whole of what is owed, so tax can never take an open tab to the
+// card minimum. A product whose price plus tax is over the cap by itself is `tab_full_or_busy`, like one that would overfill the tab.
+export async function addLineToTab(db, { userId, purchaseId, sellerId = null, priceCents, tax = null, line: snapshot = {} }) {
   if (typeof snapshot.instanceId !== 'string' || typeof snapshot.templateId !== 'string') throw new TypeError('A tab line needs the instance and the product it is for');
   if (!Number.isInteger(priceCents) || priceCents < 1 || priceCents > TAB_CAP_CENTS) return { added: false, reason: 'not_tabbable' };
+  const taxCents = tax ? tax.taxCents : 0;
+  if (!Number.isInteger(taxCents) || taxCents < 0) throw new TypeError('A tab line\'s tax is a whole number of cents');
+  const owedCents = priceCents + taxCents;
+  if (owedCents > TAB_CAP_CENTS) return { added: false, reason: 'tab_full_or_busy' };
   const already = await db.prepare('SELECT tab_id FROM purchase_tab_lines WHERE purchase_id = ?').bind(purchaseId).first();
   if (already) return { added: false, reason: 'already_on_tab', tabId: already.tab_id };
 
   const open = await db.prepare("SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state = 'open'").bind(userId).first();
   const addLine = (tabId) => db.prepare(`
     INSERT INTO purchase_tab_lines (purchase_id, tab_id, seller_id, amount_cents, instance_id, template_id, buyer_builder_id, landlet_owner_builder_id,
-      product_name, buyer_label, is_avatar_category, is_animation_category)
-    SELECT ?, tab_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM purchase_tabs WHERE tab_id = ? AND state = 'open' AND changes() > 0
+      product_name, buyer_label, is_avatar_category, is_animation_category, tax_cents, tax_rate_bps, tax_location_code)
+    SELECT ?, tab_id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM purchase_tabs WHERE tab_id = ? AND state = 'open' AND changes() > 0
   `).bind(purchaseId, sellerId, priceCents, snapshot.instanceId, snapshot.templateId, snapshot.buyerBuilderId ?? null, snapshot.landletOwnerBuilderId ?? null,
-    snapshot.productName ?? null, snapshot.buyerLabel ?? null, snapshot.isAvatarCategory ? 1 : 0, snapshot.isAnimationCategory ? 1 : 0, tabId);
+    snapshot.productName ?? null, snapshot.buyerLabel ?? null, snapshot.isAvatarCategory ? 1 : 0, snapshot.isAnimationCategory ? 1 : 0,
+    taxCents, tax && Number.isInteger(tax.rateBps) ? tax.rateBps : null, tax && Number.isInteger(tax.locationCode) ? tax.locationCode : null, tabId);
   let tabId;
   let statements;
   if (open) {
     tabId = open.tab_id;
     statements = [
       db.prepare("UPDATE purchase_tabs SET amount_cents = amount_cents + ? WHERE tab_id = ? AND state = 'open' AND amount_cents + ? <= ?")
-        .bind(priceCents, tabId, priceCents, TAB_CAP_CENTS),
+        .bind(owedCents, tabId, owedCents, TAB_CAP_CENTS),
       addLine(tabId),
     ];
   } else {
@@ -43,7 +51,7 @@ export async function addLineToTab(db, { userId, purchaseId, sellerId = null, pr
       db.prepare(`
         INSERT INTO purchase_tabs (tab_id, user_id, state, amount_cents)
         SELECT ?, ?, 'open', ? WHERE NOT EXISTS (SELECT 1 FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'charging', 'failed'))
-      `).bind(tabId, userId, priceCents, userId),
+      `).bind(tabId, userId, owedCents, userId),
       addLine(tabId),
     ];
   }
