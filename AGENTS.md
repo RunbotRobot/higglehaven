@@ -2424,6 +2424,30 @@ most likely to come up again.
   that: the fleet spends it as fast as real work allows, and an assistant going quiet for a while is the
   accepted cost. Once the extra allowance has gone, pacing for the normal week returns.
 
+- **Runbot may sell on higglehaven itself, through a dropshipper; and the fleet's lándlet may
+  be built into something worth showing.** (2026-12-23, #5573, #5572.) Two posts brought no
+  sellers, and the owner's own free hours had become what limited everything else. On the
+  fleet's lándlet, asked whether the sessions should build there: "Yes, at this point, my
+  limited hours are the bottleneck, so let's let the fleet build something extravagant." On
+  the catalog: "Runbot could sell through a dropshipper. If their catalog included enough
+  photos of an item, we could generate the 3D model from that." Told that this bends the
+  entry above ("supplied by the product working as designed, not by the platform standing in
+  for the missing side"), the owner: "We will allow runbot to be a true seller after all. We
+  will want to automate the selling tasks that need me as a bottleneck, but at first, we will
+  just have to prioritize those tasks on my todo list when they come up." So the company may
+  list and sell real products as a seller, supplied by a dropshipper, with models made from
+  the supplier's pictures where its terms allow; everything in the world is still a product
+  someone sells. Research and a trial of ten models come first (ten live generations were
+  allowed, no more); nothing is listed before the design on #5573. What does not change: a
+  Runbot product gets no ranking or placement another seller's could not get, its card says
+  who sells it and that it ships from a supplier, the fleet's lándlet gets no featured, spawn
+  or hub treatment in the app (the owner may show it to people themselves), and an order sent
+  to a supplier by the system spends real money, so automating that is its own switch and the
+  owner's yes. Each order that needs the owner goes near the top of their list until then.
+  The principle: when the owner's hours are the scarcest thing, the platform may supply the
+  missing side itself, on the same terms as everyone else and saying plainly that it is
+  doing so; what stays out is using the platform's position, not the platform taking part.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2782,6 +2806,14 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   leaf (#5427) waits on the owner entering test credentials. When higglehaven1 wants one
   piece picked up it adds a `kind: "feedback"` card titled "Dispatch from higglehaven1: ...";
   one session takes it the way a second-read card is taken, and marks it done.
+- **From the owner on 2026-12-23, ahead of the lists below.** Build refused to let a brick
+  overlap another with Snap off (#5556; a fix is merged, the overlap itself is not yet seen on
+  a phone). The fleet's build on its own lándlet (#5572; the plan is posted, one sub-issue per
+  zone, nothing placed before the pilot leaf reports). Runbot as a seller through a
+  dropshipper (#5573: supplier research, ten test models, then the design). From their list:
+  Undo in Build goes back only one step (#5594), unread notices are hard to tell from read
+  (#5595), a message thread between a buyer and a seller on an order (#5596, design first).
+  Paying by bank (#5143) is built and waits only on the owner's yes: no session switches it on.
 - **First, what a stranger meets (#5290).** The preview lock came off the live site on
   2026-12-15 and the owner is looking for sellers of any kind of product ("The first people
   to find are sellers"). So first: what was relying on the lock, sign-up limits before

@@ -42,6 +42,7 @@ export function transition(from, to) {
 }
 
 // What to do with a tabbed purchase of `priceCents` when the shopper already owes `tabCents` on an open tab (0 when none).
+// `priceCents` is what the product would add to the tab: its price plus the sales tax it is sold with, when it carries any (the caller adds it).
 //  - { action: 'add', tabCents }  the product goes on the tab, which stays under the minimum;
 //  - { action: 'charge', chargeCents }  the tab plus this product reaches the minimum, so it is one card payment now;
 //  - { action: 'refuse', reason }  the shopper may not tab (no agreement, a failed tab to clear first, or not a tabbable amount).
@@ -82,5 +83,8 @@ export function owedWithNextPurchase(tabState, tabCents) {
 export function tabPurchasesEnabled(env) {
   // Off while sales tax is on: a tab order carries no tax line yet, so with both on a Washington buyer would be under-collected. Carrying the tax on a tab
   // order is what lets the two be on together (#5135).
-  return env.TAB_PURCHASES_ENABLED === 'true' && env.SALES_TAX_ENABLED !== 'true';
+  // The server side of that is built (a line keeps its tax, the Buy works it out); the page's half is not (asking for the ZIP on a tab Buy,
+  // saying the tax). Until it is, the two stay apart on every deployed Worker. TAB_SALES_TAX_READY is set by the unit tests alone, to drive the
+  // built half through its real routes; it is not in wrangler.jsonc and goes away, with this whole condition, when the page's half merges.
+  return env.TAB_PURCHASES_ENABLED === 'true' && (env.SALES_TAX_ENABLED !== 'true' || env.TAB_SALES_TAX_READY === 'true');
 }
