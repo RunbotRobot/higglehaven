@@ -527,6 +527,7 @@ export function parseArgs(argv, env = {}) {
     throttle: false,
     phone: false,
     serverTiming: false,
+    fakeStripe: false, // #5543: a local world run by scripts/local-fake-stripe.mjs; the page's Stripe.js is the stub
   };
   const steps = [];
   for (let i = 0; i < argv.length; i += 1) {
@@ -549,12 +550,14 @@ export function parseArgs(argv, env = {}) {
     else if (arg === '--throttle') options.throttle = true;
     else if (arg === '--phone') options.phone = true;
     else if (arg === '--server-timing') options.serverTiming = true;
+    else if (arg === '--fake-stripe') options.fakeStripe = true;
     else if (arg.startsWith('--')) throw new Error(`unknown flag ${arg}`);
     else steps.push(parseStep(arg));
   }
   if (options.phone && options.throttle) throw new Error('--phone and --throttle do not go together: --phone is a phone on a home connection, --throttle a phone on a slow one');
   if (options.size && options.desktop) throw new Error('--size and --desktop do not go together: --size is a touch screen of that size');
   if (!['fleet', 'local'].includes(options.login)) throw new Error('--login must be "fleet" (the live site) or "local" (a wrangler dev instance)');
+  if (options.fakeStripe && options.login !== 'local') throw new Error('--fake-stripe goes with --login local: it is for a world run by scripts/local-fake-stripe.mjs');
   if (!options.name) throw new Error('--name is required: this session\'s name, e.g. --name higglehaven10');
   if (options.login === 'fleet' && !FLEET_NAME_PATTERN.test(options.name)) throw new Error(`--name "${options.name}" is not a fleet name (higglehaven followed by digits)`);
   if (options.with !== null) {
