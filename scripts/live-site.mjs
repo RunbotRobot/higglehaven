@@ -157,7 +157,7 @@ if (options.fakeStripe) {
   await page.addInitScript(STRIPE_JS_STUB);
 }
 
-const result = { url: baseUrl, name: options.name, device: options.size ? `touch ${options.size.width}x${options.size.height}` : options.desktop ? 'desktop' : 'phone', screenshots: [], consoleErrors: [], failedRequests: [], timings: {}, steps: [] };
+const result = { url: baseUrl, name: options.name, device: options.size ? `touch ${options.size.width}x${options.size.height}` : options.desktop ? 'desktop' : 'phone', screenshots: [], undoLog: [], consoleErrors: [], failedRequests: [], timings: {}, steps: [] };
 const profile = profileFor(options);
 if (profile) {
   // Applied after sign-in would miss the sign-in, which is fine; applied here it covers every step.
@@ -170,6 +170,8 @@ const serverTimingSamples = new Map();
 page.on('pageerror', (error) => result.consoleErrors.push(error.message));
 page.on('console', (message) => {
   if (message.type() === 'error') result.consoleErrors.push(message.text());
+  // added for #5594 -- the owner's one-step Undo; Build logs each clear of the history and each unrecorded step, so a walk can show which one happened
+  else if (/^Build undo (history cleared|step not recorded)/.test(message.text())) result.undoLog.push(message.text());
 });
 page.on('requestfailed', (request) => result.failedRequests.push({ url: routeOf(request.url()), method: request.method(), reason: request.failure()?.errorText || 'failed' }));
 page.on('response', (response) => {
