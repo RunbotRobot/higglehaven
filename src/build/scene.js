@@ -140,6 +140,7 @@ import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
 } from '../stripeStep.js';
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
+import { alignedXY } from './alignmentPolicy.js'; // #5556
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
@@ -930,9 +931,13 @@ translateControls.addEventListener('objectChange', () => {
   // Alignment assist runs last, on the already landlet-clamped and
   // collision-resolved position — it only ever nudges within whatever room
   // those two already left, never fights them for it.
+  // #5556: Snap is one switch. With it off nothing moves the product but the finger and the lándlet's limits, so the assist does not run,
+  // and a snap held from before (or its guide lines) is dropped at once.
+  const aligned = alignedXY(snapToSurfaces, resolved, (axis, value) => resolveAlignmentAxis(axis, object, value));
+  if (!aligned.aligned) { alignmentSnapState.x = null; alignmentSnapState.y = null; }
   resolved = {
-    x: resolveAlignmentAxis('x', object, resolved.x),
-    y: resolveAlignmentAxis('y', object, resolved.y),
+    x: aligned.x,
+    y: aligned.y,
     // Flooring is always flush with the ground (see isFlooringTemplate) —
     // free to move in X/Y like anything else, but the Z (blue) gizmo arrow
     // shouldn't be able to lift a "patch of ground" up into the air.
@@ -3908,11 +3913,14 @@ for (const field of trimAxisFieldEls) {
 // default, not a hard rule — a builder might genuinely want a sign embedded
 // in a wall, or a rug overlapping a table leg. Snap starts on; toggling it
 // off skips collision resolution entirely, letting the selected item
-// overlap anything freely until it's switched back on.
+// overlap anything freely until it's switched back on. #5556: the alignment
+// assist (pink guides) is part of Snap too; it used to run with Snap off and
+// held a brick off a dense wall of neighbours (see alignmentPolicy.js).
 snapToggleBtn.classList.add('active');
 snapToggleBtn.setAttribute('aria-pressed', 'true');
 snapToggleBtn.addEventListener('click', () => {
   snapToSurfaces = !snapToSurfaces;
+  if (!snapToSurfaces) { alignmentSnapState.x = null; alignmentSnapState.y = null; updateAlignmentGuides(null); } // #5556: the assist is part of Snap
   snapToggleBtn.classList.toggle('active', snapToSurfaces);
   snapToggleBtn.setAttribute('aria-pressed', String(snapToSurfaces));
 });
