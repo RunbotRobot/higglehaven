@@ -731,12 +731,20 @@ async function runStepAction(step, index) {
     case 'product': {
       // #4575: the Shop twin of `item`: a real tap on the a-th loaded product that is on screen, left to right.
       const n = typeof a === 'number' ? a : 1;
-      const spots = await page.evaluate(() => (window.__testShopProductScreenPositions?.() ?? [])
+      const onScreen = () => page.evaluate(() => (window.__testShopProductScreenPositions?.() ?? [])
         .filter((p) => p && p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight)
         .map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })));
+      let spots = await onScreen();
+      // #4666, #5495: a walk that ends facing a wall of bricks found no product, and four runs in a row missed. Rather than failing at once,
+      // turn the view in place (the look joystick, a little at a time, a full turn at most) until enough products are on screen.
+      for (let turns = 0; spots.length < n && turns < 10; turns += 1) {
+        await holdLook('right', 450);
+        await page.waitForTimeout(250);
+        spots = await onScreen();
+      }
       spots.sort((l, r) => l.x - r.x);
       const spot = spots[n - 1];
-      if (!spot) throw new Error(`step "product:${n}": ${spots.length} loaded product(s) on screen in Shop (is this a lándlet with products, with the avatar standing near and looking at them?)`);
+      if (!spot) throw new Error(`step "product:${n}": ${spots.length} loaded product(s) on screen in Shop after turning all the way round (is this a lándlet with products, with the avatar standing near and looking at them?)`);
       await (device.hasTouch ? page.touchscreen.tap(spot.x, spot.y) : page.mouse.click(spot.x, spot.y));
       await page.waitForTimeout(400);
       return spot;
