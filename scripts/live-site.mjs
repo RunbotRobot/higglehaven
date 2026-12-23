@@ -46,8 +46,8 @@
 //                                         (go to Shop first, #4025)
 //   settings                              the same as leaf:settings
 //   pushpeer                              (with --with) walk straight at the second avatar and report the closest it came (#4491)
-//   tp:<landletId>                        put this avatar at the middle of that lándlet on the ground (the page's own test hook), so
-//                                         presence runs there (it only does on a claimed lándlet); #4491
+//   tp:<landletId> | tp:<x>:<y>           (also a point in metres on open ground, #5500) put this avatar at the middle of that lándlet on the ground (the page's own test hook), so
+//                                         presence runs there; #4491
 //   land                                  land from flight. Every Shop arrival starts in flight 80 m
 //                                         up, looking down (docs/SPEC.md #1175), and walking
 //                                         forward there descends: a look that wants to walk on the
@@ -611,6 +611,12 @@ async function runStepAction(step, index) {
       // #4491: presence (other people drawn, crowding, a collected orb seen by a bystander) only runs on a
       // claimed lándlet, and a Shop arrival lands anywhere. This stands the avatar in the middle of one.
       await waitForAppOpen();
+      if (typeof a === 'number') {
+        // #5500: tp:<x>:<y> stands the avatar at a point on open ground (greenbelt has no lándlet to name), so two accounts can meet there.
+        await page.evaluate(([x, y]) => { window.__testTeleportShopAvatar?.(x, y, 0); window.__testForceShopProximityCheck?.(); }, [a, b]);
+        await page.waitForTimeout(1500);
+        return { x: a, y: b };
+      }
       const at = await page.evaluate(async (landletId) => {
         const res = await fetch(`/api/landlets/${encodeURIComponent(landletId)}`, { credentials: 'include' });
         if (!res.ok) return { error: `GET /api/landlets/${landletId} answered ${res.status}` };
