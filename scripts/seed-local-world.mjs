@@ -106,7 +106,7 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
   function adminCookie() {
     adminCookiePromise ??= (async () => {
       const tag = Date.now().toString(36);
-      const signup = await must('POST', '/auth/signup', null, { email: `seed-admin-${tag}@e2e.test`, password: SEED_PASSWORD, username: `seed-admin-${tag}`, ageAttested: true });
+      const signup = await must('POST', '/auth/signup', null, { email: `seed-admin-${tag}@e2e.test`, password: SEED_PASSWORD, username: `seedadmin${tag}`, ageAttested: true });
       const cookie = sessionOf(signup.response);
       await call('POST', '/auth/confirm-card', cookie); // #5150: the world is closed until the card step is cleared
       const boot = await call('POST', '/auth/admin-bootstrap', cookie, { secret: ADMIN_SECRET });
