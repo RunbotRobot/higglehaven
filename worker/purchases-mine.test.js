@@ -120,6 +120,9 @@ describe('GET /api/purchases/mine (#3196)', () => {
       // #5139: what the buyer paid and how, all of it shown to them at checkout: the amount charged, card or bank, the card
       // companies' charge a card payment carried, and what paying by bank took off.
       'chargedCents', 'paymentMethod', 'cardChargeCents', 'bankDiscountCents',
+      // #5534: whether the order took the no-card path, which My purchases already says in words (#5120). A yes or no, never
+      // the payment's id (the line below still refuses that).
+      'testPurchase',
     ].sort();
     for (const purchase of res.body.purchases) expect(Object.keys(purchase).sort()).toEqual(allowed);
     expect(JSON.stringify(res.body)).not.toMatch(/paymentIntent|payment_intent|tokenHash|commission|builderShare|platformShare/i);

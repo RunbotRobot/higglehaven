@@ -168,7 +168,7 @@ await page.waitForFunction(async () => (await (await fetch('/api/purchases/mine'
 
 const mine = (await pageFetchJson('/api/purchases/mine')).body?.purchases || [];
 check(mine.length === 1, 'one order was made');
-check(mine[0]?.paymentIntentId == null, 'the order records no card payment (My purchases marks it as a test purchase, #5120)');
+check(mine[0]?.testPurchase === true, 'the order is marked as one that took no payment (My purchases says it is a test purchase, #5120, #5534)');
 check(mine[0]?.shippingAddress?.line1 === '12 Orchard Lane' && mine[0]?.shippingAddress?.country === 'US', 'the order keeps the address it was bought with');
 
 // #4674: the address typed at checkout was kept on the account (the box is ticked when none is kept yet), and the next
