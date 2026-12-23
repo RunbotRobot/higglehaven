@@ -46,4 +46,9 @@ describe('orderAmountText and how an order was paid (#5142)', () => {
     expect(orderAmountText({ totalCents: 2000 }, money)).toBe('$20.00');
     expect(orderAmountText({ totalCents: 2000, chargedCents: 2000, paymentMethod: 'card', bankDiscountCents: 0 }, money)).toBe('$20.00');
   });
+
+  it('names a carried tab as its own line, so the sheet adds up to Pay (#5135)', () => {
+    expect(checkoutSummaryLines({ name: 'Your cart', totalCents: 50, tabCents: 30 }, money)).toEqual(['Your cart — $0.20', 'Your tab — $0.30']);
+    expect(checkoutSummaryLines({ name: 'Your cart', totalCents: 50, tabCents: 0 }, money)).toEqual(['Your cart — $0.50']);
+  });
 });
