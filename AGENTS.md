@@ -2407,6 +2407,14 @@ most likely to come up again.
   or by the owner's admin Rename. The principle: a public name is chosen from a set that
   cannot carry private data by accident; a rule that prevents the mistake beats a warning.
 
+- **An allowance that expires is spent before it expires, ahead of keeping the
+  assistant on shift.** (2026-12-23.) Given a free Christmas reset that ends at 11:59 PM Pacific on
+  2026-12-24, at 11% used, the owner said: "Don't even worry about going over, even if we leave Juniper
+  hanging." Normally running out before a reset is the worse error, because it stops the assistant in the
+  world ("Usage is paced to last the whole week"). An allowance that is lost if it is not used reverses
+  that: the fleet spends it as fast as real work allows, and an assistant going quiet for a while is the
+  accepted cost. Once the extra allowance has gone, pacing for the normal week returns.
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2686,6 +2694,8 @@ this order:
 These are two cheap queries, not a re-read of the backlog, so they do not
 conflict with "Claude usage is the binding constraint". Stand down only
 when both come back empty.
+
+**Until the holiday allowance ends at 2026-12-25 07:59Z, spend as fast as real work allows; this replaces the paragraph below until then (owner, 2026-12-23).** A free Christmas reset has to be used by 11:59 PM Pacific on 2026-12-24. With 11% used and about 44 hours left, the owner said: "We gotta blast through as much usage as we can! Don't even worry about going over, even if we leave Juniper hanging." So every session checks in hourly, resting ones and higglehaven3 included (higglehaven1 set the timers at 12:16Z). A check-in does not stop after one piece of work: it keeps taking work, slice after slice and card after card, each through the claim gate, until its context is nearly full or the queue is truly empty. A card that waits only on CI does not end the turn: take the next card while the run goes. The checks still stand: the claim gate per slice, CI patience, blast-radius review, the live look after a deploy, and the owner's switches. After 07:59Z on 2026-12-25 the paragraph below holds again, and higglehaven1 puts the timers back.
 
 **Pace from the reset on 2026-12-21 21:00Z to the reset on 2026-12-28 21:00Z: one
 allowance for the whole week, spent evenly from the first hour (owner, 2026-11-19, "Usage
