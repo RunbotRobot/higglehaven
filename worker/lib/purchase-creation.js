@@ -766,10 +766,12 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
     // #5140: a bank payment is an ACH Direct Debit. The page collects the bank account with Stripe.js, so the details go from the
     // browser to Stripe and never pass through this Worker. Verification is Stripe's default: instant where the bank supports
     // it, micro-deposits otherwise. A card payment sends neither field, as before.
+    // #5247: a card payment names its one method too: without it Stripe offers every method the account has on (Link, Klarna, Cash App,
+    // Amazon Pay), and the page can only confirm a card.
     ...(method === 'bank' ? {
       payment_method_types: { 0: 'us_bank_account' },
       payment_method_options: { us_bank_account: { verification_method: 'automatic' } },
-    } : {}),
+    } : { payment_method_types: { 0: 'card' } }),
     // #5139, #5113: what the platform keeps of the charge: the commission, the card companies' charge it pays on to Stripe (0
     // while the payment switch is off) and any sales tax (0 while the tax switch is off), so with both off this is the
     // commission as before. The seller's transfer is the rest: totalCents - commissionCents in every case.

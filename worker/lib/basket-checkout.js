@@ -282,7 +282,7 @@ export async function handleBasketCheckout(request, env) {
     ...(method === 'bank' ? {
       payment_method_types: { 0: 'us_bank_account' },
       payment_method_options: { us_bank_account: { verification_method: 'automatic' } },
-    } : {}),
+    } : { payment_method_types: { 0: 'card' } }), // #5247: the page can only confirm a card, so Stripe offers nothing else
     metadata: { basketOrderId, shippingAddress: shippingJson, orderCode, ...(method === 'bank' ? { paymentMethod: 'bank', buyerUserId: user.user_id } : {}) },
   }, `basket:${basketOrderId}`).catch(async (err) => {
     // No payment exists: close the order so the tab it was holding is free at once, not after the day the sweep waits.

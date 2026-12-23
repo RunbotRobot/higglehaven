@@ -102,7 +102,7 @@ describe('with the payment switch off (what is live)', () => {
       const sent = intents(calls)[0].body;
       expect(sent.get('amount')).toBe('1000');
       expect(sent.get('application_fee_amount')).toBe('20');
-      expect(sent.get('payment_method_types[0]')).toBeNull();
+      expect(sent.get('payment_method_types[0]')).toBe('card');
       expect(sent.get('payment_method_options[us_bank_account][verification_method]')).toBeNull();
     });
   });
@@ -200,7 +200,7 @@ describe('with the payment switch on (#5140)', () => {
       expect(card.body).toMatchObject({ chargeCents: 1000, paymentMethod: 'card' });
       const [bankCall, cardCall] = intents(calls);
       expect(bankCall.key).toBe(`${cardCall.key}:bank`);
-      expect(cardCall.body.get('payment_method_types[0]')).toBeNull();
+      expect(cardCall.body.get('payment_method_types[0]')).toBe('card');
     });
     // When the payment succeeds, the order records that it was paid by bank and what that took off.
     await finalizeSucceededPaymentIntent(env, { id: paymentIntentId, status: 'succeeded', amount: 941, metadata });

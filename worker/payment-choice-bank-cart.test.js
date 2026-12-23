@@ -133,7 +133,7 @@ describe('with the payment switch off (what is live)', () => {
       expect('bankDiscountCents' in card.body).toBe(false);
       const sent = stripe.created()[0].body;
       expect(sent.get('amount')).toBe('3500');
-      expect(sent.get('payment_method_types[0]')).toBeNull();
+      expect(sent.get('payment_method_types[0]')).toBe('card');
       expect(sent.get('metadata[paymentMethod]')).toBeNull();
       expect(sent.get('metadata[buyerUserId]')).toBeNull();
     });
@@ -318,7 +318,7 @@ describe('paying a cart by bank (#5140)', () => {
       expect(card.body.paymentIntentId).not.toBe(first.body.paymentIntentId);
       expect(card.body).toMatchObject({ totalCents: 3500, paymentMethod: 'card', bankDiscountCents: 0 });
       expect(stripe.created()).toHaveLength(2);
-      expect(stripe.created()[1].body.get('payment_method_types[0]')).toBeNull();
+      expect(stripe.created()[1].body.get('payment_method_types[0]')).toBe('card');
       expect(await orderCount(userId)).toBe(2);
     });
   });
