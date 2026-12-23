@@ -200,7 +200,10 @@ export function syncProductCardActions(review, inRange) {
   // More is always there: Report this product (#4690) and Report a review (#4767) sit in it whatever else applies, so
   // hiding it when neither Rate nor Return policy applied left the reports out of reach.
   moreBtn.hidden = false;
-  stateEl.textContent = state.stateText || (review === justBoughtReview ? justBoughtLine : '');
+  // A purchase that has more to say than "Yours now." (#5135: the sales tax a tab purchase carried) keeps saying it while its card stays open:
+  // for an avatar the owned line arrives a moment after the Buy and would otherwise replace the one place the tax is named.
+  const justBought = review === justBoughtReview;
+  stateEl.textContent = justBought && justBoughtLine !== 'Yours now.' ? justBoughtLine : (state.stateText || (justBought ? justBoughtLine : ''));
   card.markDirty();
 }
 
