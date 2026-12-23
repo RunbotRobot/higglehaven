@@ -48,6 +48,33 @@ describe('GET /auth/admin-users (#4060)', () => {
     expect(admin.kind).toBe('Admin');
   });
 
+  // #5571: a refund made through the app sets refunded_at and refund_gross_cents and never refunded_amount_cents, so the sums that read
+  // only that column counted a refunded order as sold.
+  it('counts an order by what refunds left of it: units sold, the seller\'s gross and the buyer\'s spending', async () => {
+    const seller = await signupSeller('users-table-kept-seller');
+    const buyer = await signupBuilder('users-table-kept-buyer');
+    const userIdOf = async (who) => (await api('/auth/me', who.session())).body.user.userId;
+    const [sellerUserId, buyerUserId] = [await userIdOf(seller), await userIdOf(buyer)];
+    const order = (id, { quantity = 1, totalCents, refundedAt = null, refundGrossCents = null, refundedAmountCents = 0, platformRefundCents = null }) => env.DB.prepare(`
+      INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, buyer_user_id, seller_user_id, buyer_label, unit_price_cents, quantity,
+        total_cents, commission_cents, builder_share_cents, platform_share_cents, refunded_at, refund_gross_cents, refunded_amount_cents, platform_refund_cents)
+      VALUES (?, 'i', 't', ?, ?, ?, 'kept-buyer', ?, ?, ?, 0, 0, 0, ?, ?, ?, ?)
+    `).bind(id, buyer.builderId, buyerUserId, sellerUserId, Math.round(totalCents / quantity), quantity, totalCents, refundedAt, refundGrossCents, refundedAmountCents, platformRefundCents).run();
+    const now = new Date().toISOString();
+    await order('kept-standing', { quantity: 2, totalCents: 1000 }); // never refunded
+    await order('kept-seller-refund', { totalCents: 500, refundedAt: now, refundGrossCents: 500 }); // the seller's Refund button: all of it
+    await order('kept-part-refund', { totalCents: 1000, refundedAmountCents: 300 }); // part refunded in Stripe's dashboard
+    await order('kept-platform-repaid', { totalCents: 1000, refundedAt: now, refundGrossCents: 1000, platformRefundCents: 990 }); // the platform repaid the buyer; the seller keeps it
+    const result = await api('/auth/admin-users', adminSession());
+    const sellerRow = result.body.users.find((u) => u.username === 'users-table-kept-seller');
+    const buyerRow = result.body.users.find((u) => u.username === 'users-table-kept-buyer');
+    // Sold: the two standing units, none of the refunded order, the partly refunded one and the one the platform repaid.
+    expect(sellerRow.unitsSold).toBe(4);
+    expect(sellerRow.grossSalesCents).toBe(1000 + 0 + 700 + 1000);
+    // Spent: the standing order, nothing of either order that came back whole, and what the part refund left.
+    expect(buyerRow.totalSpentCents).toBe(1000 + 0 + 700 + 0);
+  });
+
   it('never returns the password hash, a tax id, a session token or any of their values', async () => {
     const builder = await signupBuilder('users-table-secrets');
     const stored = await env.DB.prepare('SELECT password_hash FROM users WHERE email = ?').bind(builder.email).first();
