@@ -83,6 +83,9 @@ function stripeStandIn(mode = 'succeed') {
       }
       if (m[2] === 'confirm') {
         if (stand.mode === 'decline') return reply({ error: { message: 'Your card was declined.' } }, 402);
+        if (stand.mode === 'declineTyped') return reply({ error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' } }, 402);
+        if (stand.mode === 'rejected') return reply({ error: { type: 'invalid_request_error', code: 'parameter_invalid_empty', message: 'Missing required param.' } }, 400);
+        if (stand.mode === 'rejectedUntyped') return reply({ error: { message: 'Bad request.' } }, 400);
         if (stand.mode === 'conflict') return reply({ error: { message: 'in use' } }, 409);
         intent.status = stand.mode === 'action' ? 'requires_action' : 'succeeded';
       }
@@ -148,6 +151,63 @@ describe('Collect a tab (#5135)', () => {
       expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(0);
       expect(stripe.calls.filter((c) => c.path.endsWith('/cancel'))).toHaveLength(1); // the unpaid payment is closed at Stripe too
       expect(await count('SELECT COUNT(*) n FROM purchase_tab_lines WHERE tab_id = ?', tabId)).toBe(1); // the debt is still recorded
+    } finally { stripe.restore(); }
+  });
+
+  it('a request of ours that Stripe rejects is not the card: the tab stays as it was, nothing is charged, and the owner can see it (#5608)', async () => {
+    const who = await buyer('tc-rejected');
+    const { tabId, first, extra } = await tabbedAndExtra('rejected', who);
+    const stripe = stripeStandIn('rejected');
+    try {
+      const out = await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra });
+      expect(out).toEqual({ paid: false, reason: 'provider_rejected' });
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('open'); // not failed: it blocks nothing
+      expect(await count('SELECT COUNT(*) n FROM purchases WHERE template_id = ?', first.templateId)).toBe(0);
+      expect(await count("SELECT COUNT(*) n FROM basket_orders WHERE user_id = ? AND status = 'cancelled'", who.userId)).toBe(1);
+      expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(0);
+      const logged = await env.DB.prepare("SELECT detail_json FROM admin_action_log WHERE action_type = 'tab_charge_rejected_by_provider' AND target_id = ?").bind(tabId).first();
+      expect(JSON.parse(logged.detail_json)).toEqual({ status: 400, type: 'invalid_request_error', code: 'parameter_invalid_empty' });
+    } finally { stripe.restore(); }
+  });
+
+  it('a rejection of ours on a failed tab keeps it failed and gives the retry slot back', async () => {
+    const who = await buyer('tc-rejected-retry');
+    const { tabId, extra } = await tabbedAndExtra('rejectedretry', who);
+    await env.DB.prepare("UPDATE purchase_tabs SET state = 'failed' WHERE tab_id = ?").bind(tabId).run();
+    const slots = () => count("SELECT COUNT(*) n FROM rate_limit_events WHERE bucket_key = ?", `tab-retry:${who.userId}`);
+    const before = await slots();
+    const stripe = stripeStandIn('rejected');
+    try {
+      const out = await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra });
+      expect(out).toEqual({ paid: false, reason: 'provider_rejected' });
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
+      expect(await slots()).toBe(before);
+    } finally { stripe.restore(); }
+  });
+
+  it('a card_error and a 400 with no type are still read as the card, as before', async () => {
+    for (const mode of ['declineTyped', 'rejectedUntyped']) {
+      const who = await buyer(`tc-${mode}`);
+      const { tabId, extra } = await tabbedAndExtra(mode, who);
+      const stripe = stripeStandIn(mode);
+      try {
+        expect(await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra })).toEqual({ paid: false, reason: 'card_declined' });
+        expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
+      } finally { stripe.restore(); }
+    }
+  });
+
+  it('on a Buy a rejection of ours answers 503 tab_payment_unavailable and buys nothing', async () => {
+    const who = await buyer('tc-route-rejected');
+    const { tabId, second } = await tabbedAndExtra('routerejected', who);
+    const stripe = stripeStandIn('rejected');
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    try {
+      const out = await api(`/instances/${second.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
+      expect(out.response.status).toBe(503);
+      expect(out.body.code).toBe('tab_payment_unavailable');
+      expect(await count('SELECT COUNT(*) n FROM owned_avatars WHERE builder_id = ? AND template_id = ?', who.builderId, second.templateId)).toBe(0);
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('open');
     } finally { stripe.restore(); }
   });
 

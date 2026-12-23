@@ -1,0 +1,233 @@
+// #5600 (leaf 1 of #5596): a thread per order between that order's buyer and that order's seller. Design on #5596 (the comment dated
+// 2026-12-23); the standing decisions it applies: "A block is silent", "Anything about a person as a person keys on the account",
+// "A message that limits or refuses an action states the limit and when it lifts", "Parity across sibling surfaces" (rate limit,
+// block, suspension, as direct messages have) and "Government ID is the gate for what happens between users" (the one stretch: an
+// order thread asks no government ID, because both people are already past the card-or-ID door and are parties to one sale; undo
+// is one check in `sendMessage` requiring id_verified on both sides, as direct messages do).
+//
+//   POST /api/order-threads { purchaseId } | { basketOrderId, sellerId }   open (or find) the thread of an order, for its buyer or seller
+//   GET  /api/order-threads/:id/messages?limit&cursor                       newest first, for the thread's two people only
+//   POST /api/order-threads/:id/messages { text, idempotencyKey? }          send
+//   POST /api/order-threads/:id/read                                        mark what the other person sent as read
+//
+// Anyone who is not the thread's buyer or seller gets the same 404 as for a thread that does not exist: no oracle on whether an order
+// or a thread exists. Nothing here moves money, writes a notice (#5601), or lets an admin read a thread (#5603 copies reported messages).
+import { json, HttpError } from './http.js';
+import { readJson, stringValue, queryLimit, encodeCursor, decodeCursor } from './validation.js';
+import { checkRateLimit } from './rate-limit.js';
+import { requireVerifiedSession } from './auth.js';
+
+export const ORDER_MESSAGE_MAX_CHARS = 1000;
+export const ORDER_MESSAGE_SEND_RATE_LIMIT_MAX = 20; // per sender, per rate-limit window
+export const ORDER_THREAD_RATE_LIMIT_MAX = 60; // per thread, both people together, per window: a thread cannot be filled in an afternoon
+export const ORDER_THREAD_OPEN_RATE_LIMIT_MAX = 60;
+export const ORDER_THREAD_CLOSE_AFTER_DAYS = 60; // the same window a bank payment can be taken back in
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const NOT_FOUND = () => new HttpError('Not found', 404);
+
+function isoNow() { return new Date().toISOString(); }
+
+// The lines of one order that belong to one thread: a single purchase is itself; a cart order's lines of one seller are one thread.
+async function linesOf(db, { purchaseId, basketOrderId, sellerId }) {
+  if (purchaseId) {
+    const { results } = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).all();
+    const first = results[0];
+    if (first?.basket_order_id) {
+      const { results: siblings } = await db.prepare('SELECT * FROM purchases WHERE basket_order_id = ? AND seller_id IS ?').bind(first.basket_order_id, first.seller_id).all();
+      return { lines: siblings, key: { basketOrderId: first.basket_order_id, sellerId: first.seller_id } };
+    }
+    return { lines: results, key: { purchaseId } };
+  }
+  const { results } = await db.prepare('SELECT * FROM purchases WHERE basket_order_id = ? AND seller_id = ?').bind(basketOrderId, sellerId).all();
+  return { lines: results, key: { basketOrderId, sellerId } };
+}
+
+// When the order is finished (every line refunded or delivered) plus the closing window; null while it is still going.
+export function closesAtFor(lines, storedClosesAt = null) {
+  if (storedClosesAt) return storedClosesAt;
+  if (!lines.length) return null;
+  let latest = 0;
+  for (const line of lines) {
+    const ended = line.refunded_at || line.delivery_confirmed_at;
+    if (!ended) return null;
+    latest = Math.max(latest, Date.parse(ended));
+  }
+  return Number.isFinite(latest) && latest > 0 ? new Date(latest + ORDER_THREAD_CLOSE_AFTER_DAYS * DAY_MS).toISOString() : null;
+}
+
+async function threadFor(db, threadId, user) {
+  const thread = await db.prepare('SELECT * FROM order_threads WHERE thread_id = ?').bind(threadId).first();
+  if (!thread || (thread.buyer_user_id !== user.user_id && thread.seller_user_id !== user.user_id)) throw NOT_FOUND();
+  return thread;
+}
+
+async function threadLines(db, thread) {
+  if (thread.purchase_id) {
+    const { results } = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(thread.purchase_id).all();
+    return results;
+  }
+  const { results } = await db.prepare('SELECT * FROM purchases WHERE basket_order_id = ? AND seller_id IS ?').bind(thread.basket_order_id, thread.seller_id).all();
+  return results;
+}
+
+async function threadView(db, thread, user) {
+  const lines = await threadLines(db, thread);
+  const iAmBuyer = thread.buyer_user_id === user.user_id;
+  const otherUserId = iAmBuyer ? thread.seller_user_id : thread.buyer_user_id;
+  const other = await db.prepare('SELECT username, deleted_at FROM users WHERE user_id = ?').bind(otherUserId).first();
+  const unread = await db.prepare('SELECT COUNT(*) AS count FROM order_messages WHERE thread_id = ? AND sender_user_id != ? AND read_at IS NULL').bind(thread.thread_id, user.user_id).first();
+  const closesAt = closesAtFor(lines, thread.closes_at);
+  const first = lines[0];
+  return {
+    threadId: thread.thread_id,
+    role: iAmBuyer ? 'buyer' : 'seller',
+    // The other person is named the way the order already names them to this side: the seller's storefront name on the order,
+    // the buyer's username. Never more than the order shows.
+    otherPartyName: iAmBuyer ? (first?.seller_name || other?.username || null) : (other?.username || null),
+    otherPartyGone: Boolean(other?.deleted_at),
+    productName: first?.product_name || null,
+    lineCount: lines.length,
+    openedAt: thread.opened_at,
+    lastMessageAt: thread.last_message_at,
+    unreadCount: unread?.count || 0,
+    closesAt,
+    closed: closesAt !== null && Date.parse(closesAt) <= Date.now(),
+  };
+}
+
+function messageView(row, user) {
+  return {
+    messageId: row.message_id,
+    fromMe: row.sender_user_id === user.user_id,
+    text: row.text,
+    createdAt: row.created_at,
+    readAt: row.read_at,
+  };
+}
+
+async function openThread(request, db) {
+  const user = await requireVerifiedSession(request, db);
+  const input = await readJson(request);
+  await checkRateLimit(db, `order-thread-open:${user.user_id}`, ORDER_THREAD_OPEN_RATE_LIMIT_MAX);
+  const purchaseId = input.purchaseId == null ? null : stringValue(input.purchaseId, 'purchaseId');
+  const basketOrderId = input.basketOrderId == null ? null : stringValue(input.basketOrderId, 'basketOrderId');
+  const sellerId = input.sellerId == null ? null : stringValue(input.sellerId, 'sellerId');
+  if (!purchaseId && !(basketOrderId && sellerId)) throw new HttpError('Name the order: a purchaseId, or a basketOrderId with its sellerId.', 400);
+  if (purchaseId && (basketOrderId || sellerId)) throw new HttpError('Name the order with a purchaseId, or with a basketOrderId and sellerId, not both.', 400);
+  const { lines, key } = await linesOf(db, { purchaseId, basketOrderId, sellerId });
+  const first = lines[0];
+  // Only the order's own buyer or seller; anyone else (and an order that does not exist) is the same 404.
+  if (!first || (first.buyer_user_id !== user.user_id && first.seller_user_id !== user.user_id)) throw NOT_FOUND();
+  if (!first.buyer_user_id || !first.seller_user_id || first.buyer_user_id === first.seller_user_id) {
+    throw new HttpError('There is no thread for this order.', 409);
+  }
+  // An order that moved no money (a free product, a test purchase) has nothing to fulfil.
+  if (!lines.some((line) => line.payment_intent_id && line.total_cents > 0)) throw new HttpError('There is no thread for an order that moved no money.', 409);
+  const column = key.purchaseId ? 'purchase_id = ?' : 'basket_order_id = ? AND seller_id = ?';
+  const binds = key.purchaseId ? [key.purchaseId] : [key.basketOrderId, key.sellerId];
+  let thread = await db.prepare(`SELECT * FROM order_threads WHERE ${column}`).bind(...binds).first();
+  if (!thread) {
+    const threadId = `thread-${crypto.randomUUID()}`;
+    await db.prepare(`
+      INSERT OR IGNORE INTO order_threads (thread_id, basket_order_id, purchase_id, seller_id, buyer_user_id, seller_user_id)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(threadId, key.basketOrderId || null, key.purchaseId || null, first.seller_id || null, first.buyer_user_id, first.seller_user_id).run();
+    thread = await db.prepare(`SELECT * FROM order_threads WHERE ${column}`).bind(...binds).first();
+  }
+  return json({ thread: await threadView(db, thread, user) });
+}
+
+async function listMessages(request, db, threadId, url) {
+  const user = await requireVerifiedSession(request, db);
+  const thread = await threadFor(db, threadId, user);
+  const limit = queryLimit(url.searchParams.get('limit'), 50);
+  const cursor = decodeCursor(url.searchParams.get('cursor'));
+  const conditions = ['thread_id = ?'];
+  const binds = [thread.thread_id];
+  if (cursor) {
+    conditions.push('(created_at < ? OR (created_at = ? AND message_id < ?))');
+    binds.push(cursor.createdAt, cursor.createdAt, cursor.id);
+  }
+  const { results } = await db.prepare(`
+    SELECT * FROM order_messages WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC, message_id DESC LIMIT ?
+  `).bind(...binds, limit + 1).all();
+  const page = results.slice(0, limit);
+  const last = page.at(-1);
+  return json({
+    thread: await threadView(db, thread, user),
+    messages: page.map((row) => messageView(row, user)),
+    nextCursor: results.length > limit ? encodeCursor(last.created_at, last.message_id) : null,
+  });
+}
+
+// What stops a person writing, in the order a person could meet it. Each refusal says whose it is and, for a limit, when it lifts.
+async function sendMessage(request, db, threadId) {
+  const input = await readJson(request);
+  const user = await requireVerifiedSession(request, db); // a suspended account is refused here
+  await checkRateLimit(db, `order-message-send:${user.user_id}`, ORDER_MESSAGE_SEND_RATE_LIMIT_MAX);
+  const thread = await threadFor(db, threadId, user);
+  const text = stringValue(input.text, 'text');
+  if (text.length > ORDER_MESSAGE_MAX_CHARS) throw new HttpError(`A message can be up to ${ORDER_MESSAGE_MAX_CHARS} characters.`, 400);
+  const lines = await threadLines(db, thread);
+  const closesAt = closesAtFor(lines, thread.closes_at);
+  if (closesAt !== null && Date.parse(closesAt) <= Date.now()) {
+    const day = closesAt.slice(0, 10);
+    throw new HttpError(`This order's messages closed on ${day}. What was said stays here to read.`, 403, { code: 'order_thread_closed', closedOn: day });
+  }
+  const iAmSeller = thread.seller_user_id === user.user_id;
+  if (iAmSeller && thread.seller_id) {
+    const closedSeller = await db.prepare('SELECT 1 AS closed FROM closed_sellers WHERE seller_id = ?').bind(thread.seller_id).first();
+    if (closedSeller) throw new HttpError('This seller account is closed, so it can no longer send messages.', 403);
+  }
+  const otherUserId = iAmSeller ? thread.buyer_user_id : thread.seller_user_id;
+  const other = await db.prepare('SELECT deleted_at FROM users WHERE user_id = ?').bind(otherUserId).first();
+  if (!other || other.deleted_at) throw new HttpError('The other person has left, so there is no one to message.', 409);
+  // A block is silent: the same plain sentence a stranger gets, and it says nothing about the order.
+  const blockedMessage = 'You can\u2019t message this person.';
+  const blocked = await db.prepare(`SELECT 1 AS hit FROM user_blocks WHERE (blocker_user_id = ?1 AND blocked_user_id = ?2) OR (blocker_user_id = ?2 AND blocked_user_id = ?1)`)
+    .bind(user.user_id, otherUserId).first();
+  if (blocked) throw new HttpError(blockedMessage, 403);
+  // After the block check, so a blocked sender spends none of the thread's shared allowance.
+  await checkRateLimit(db, `order-message-thread:${thread.thread_id}`, ORDER_THREAD_RATE_LIMIT_MAX);
+  // A retry of a send that landed finds it here instead of delivering twice (the same text only: a different message under a reused key is new).
+  const key = typeof input.idempotencyKey === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(input.idempotencyKey) ? input.idempotencyKey : null;
+  const messageId = key ? `order-message-${thread.thread_id}-${user.user_id}-${key}` : `order-message-${crypto.randomUUID()}`;
+  const existing = key ? await db.prepare('SELECT * FROM order_messages WHERE message_id = ?').bind(messageId).first() : null;
+  if (existing && existing.text === text) return json({ message: messageView(existing, user) });
+  const finalId = existing ? `order-message-${crypto.randomUUID()}` : messageId;
+  // The block is checked again inside the write, so one made between the read above and this insert still stops it.
+  const inserted = await db.prepare(`
+    INSERT OR IGNORE INTO order_messages (message_id, thread_id, sender_user_id, text)
+    SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
+      SELECT 1 FROM user_blocks WHERE (blocker_user_id = ?3 AND blocked_user_id = ?5) OR (blocker_user_id = ?5 AND blocked_user_id = ?3)
+    )
+  `).bind(finalId, thread.thread_id, user.user_id, text, otherUserId).run();
+  if (inserted.meta.changes === 0) {
+    // Nothing was written: either a block landed meanwhile, or a send under the same key won the race a moment ago (the key is the id).
+    const raced = key ? await db.prepare('SELECT * FROM order_messages WHERE message_id = ?').bind(finalId).first() : null;
+    if (raced && raced.text === text) return json({ message: messageView(raced, user) });
+    throw new HttpError(blockedMessage, 403);
+  }
+  await db.prepare('UPDATE order_threads SET last_message_at = ? WHERE thread_id = ?').bind(isoNow(), thread.thread_id).run();
+  const row = await db.prepare('SELECT * FROM order_messages WHERE message_id = ?').bind(finalId).first();
+  return json({ message: messageView(row, user) }, 201);
+}
+
+async function markRead(request, db, threadId) {
+  const user = await requireVerifiedSession(request, db);
+  const thread = await threadFor(db, threadId, user);
+  await db.prepare(`
+    UPDATE order_messages SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE thread_id = ? AND sender_user_id != ? AND read_at IS NULL
+  `).bind(thread.thread_id, user.user_id).run();
+  return json({ ok: true });
+}
+
+export async function handleOrderThreads(request, db, route, url) {
+  if (route.length === 1 && request.method === 'POST') return openThread(request, db);
+  if (route.length === 3 && route[2] === 'messages' && request.method === 'GET') return listMessages(request, db, route[1], url);
+  if (route.length === 3 && route[2] === 'messages' && request.method === 'POST') return sendMessage(request, db, route[1]);
+  if (route.length === 3 && route[2] === 'read' && request.method === 'POST') return markRead(request, db, route[1]);
+  return json({ error: 'Not found' }, 404);
+}
