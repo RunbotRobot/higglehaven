@@ -59,7 +59,18 @@ export async function transferHeldShares(env, db, sellerId) {
         ).bind(transfer.id, row.held_purchase_id),
         db.prepare('UPDATE purchases SET stripe_transfer_id = ? WHERE purchase_id = ? AND stripe_transfer_id IS NULL').bind(transfer.id, row.held_purchase_id),
       ]);
-      if (marked.meta.changes > 0) result.transferred += 1;
+      if (marked.meta.changes > 0) { result.transferred += 1; continue; }
+      // The row stopped being held between the read and the Transfer: a refund voided it, looked for a Transfer, found none and
+      // reversed nothing, so the money just sent for a refunded sale is pulled back here. The key is the refund path's own, so
+      // whichever side runs second is a no-op.
+      const now = await db.prepare('SELECT state FROM held_seller_shares WHERE purchase_id = ?').bind(row.held_purchase_id).first();
+      if (now?.state === HELD_STATES.VOIDED) {
+        await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transfer.id)}/reversals`, {
+          amount: shareCents,
+          metadata: { purchaseId: row.held_purchase_id },
+        }, `refund-reversal:${row.held_purchase_id}`);
+        result.voided += 1;
+      }
     } catch (error) {
       console.error('held share not transferred; the others are still tried and it is tried again', row.held_purchase_id, error);
       result.error ??= error;
