@@ -201,4 +201,21 @@ describe('paying a held sale when payouts are complete (#5272)', () => {
     await withStripe(async () => { await transferHeldShares(env, env.DB, seller.sellerId); });
     expect((await unpaidSellerPurchases(env.DB, seller.sellerId)).map((p) => p.purchase_id)).toContain(id);
   });
+
+  it('tells the seller once what a run paid, and the payouts summary shows what is waiting', async () => {
+    const id = await heldSale(2500);
+    await incompleteAccount();
+    const waiting = await api('/sellers/me/payouts', seller.session());
+    expect(waiting.response.status).toBe(200);
+    expect(waiting.body.heldWaiting.count).toBeGreaterThanOrEqual(1);
+    expect(waiting.body.heldWaiting.cents).toBeGreaterThanOrEqual(2450);
+    await completeAccount();
+    await withStripe(async () => { await transferHeldShares(env, env.DB, seller.sellerId); });
+    expect((await heldRow(id)).state).toBe('transferred');
+    const owner = await env.DB.prepare('SELECT builder_id FROM builders WHERE user_id = (SELECT user_id FROM sellers WHERE seller_id = ?)').bind(seller.sellerId).first();
+    const notice = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE 'Your payouts are set up, so %' ORDER BY rowid DESC LIMIT 1").bind(owner.builder_id).first();
+    expect(notice?.message).toMatch(/is on its way to you\.$/);
+    const after = await api('/sellers/me/payouts', seller.session());
+    expect(after.body.heldWaiting).toEqual({ count: 0, cents: 0 });
+  });
 });

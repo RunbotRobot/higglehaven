@@ -2972,6 +2972,8 @@ Redeem button surfacing #653's real pause message).
 ### `POST /api/sellers/me/payouts`
 
 **#5160:** the `GET` answer also carries `payoutsNeededToCharge` (boolean): true when a priced product of this seller is "not on sale yet"
+
+**#5272:** the `GET` answer also carries `heldWaiting` `{ count, cents }`: the sales made before payouts were set up whose share is still held for this seller (both 0 when nothing is held, always the case while `HELD_SALES_ENABLED` is off). When the late Transfer pays them, the seller gets one notice ("Your payouts are set up, so $X from N sales made before is on its way to you.") per run that paid something.
 for want of payouts, by the rule `onSaleCondition` applies to the catalog reads (the switch is on, the account is not an admin's, the payout
 account is not complete). The price step reads it to say so beside the field.
 
