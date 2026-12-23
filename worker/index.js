@@ -3246,6 +3246,10 @@ export async function stripeRequest(env, method, path, params, idempotencyKey, s
     // #5141: the status Stripe itself answered, for the few callers that must tell "Stripe said no" (a 400, 402 or 404, which
     // asking again will not change) from "ask again later" (a 429 or a 5xx); both arrive here as a 400 or a 502 otherwise.
     error.providerStatus = response.status;
+    // #5608: Stripe's own error type and code (`card_error` is the card; `invalid_request_error` and the rest are a request of ours it did not
+    // accept), for the caller that must tell a card refusing from our own mistake. Short strings only; never shown to a person.
+    error.providerType = typeof data?.error?.type === 'string' ? data.error.type.slice(0, 60) : null;
+    error.providerCode = typeof data?.error?.code === 'string' ? data.error.code.slice(0, 60) : null;
     throw error;
   }
   return data;

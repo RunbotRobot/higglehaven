@@ -97,5 +97,6 @@ async function chargeOnTab(env, db, { user, buyerBuilder, instance, template, la
   if (out.paid) return json({ tab: { onTab: false, charged: true, productName: template.name, ...(tax && tax.taxCents > 0 ? { taxCents: tax.taxCents } : {}) } }, 201);
   if (out.reason === 'card_declined' || out.reason === 'needs_action') throw new HttpError('Your card did not go through.', 402, { code: ERROR_CODES.TAB_CARD_DECLINED });
   if (out.reason === 'no_card') throw new HttpError('A card has to be saved for your tab first.', 409, { code: ERROR_CODES.TAB_NEEDS_CARD });
+  if (out.reason === 'provider_rejected') throw new HttpError('This purchase could not be completed right now.', 503, { code: ERROR_CODES.TAB_PAYMENT_UNAVAILABLE }); // #5608: ours, not the card
   throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: out.reason });
 }
