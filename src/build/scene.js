@@ -121,6 +121,7 @@ import {
 } from '../world/state.js';
 import { scene, camera, renderer, canvas, registerModeFrameUpdate } from '../world/scene.js';
 import { recordRenderStateSample } from '../feedback/renderStateBuffer.js';
+import { createUndoHistoryLog } from './undoHistoryLog.js'; // #5594
 import { frameMonitorSample } from '../world/frameMonitor.js';
 import { runClaimFlow } from '../claim/flow.js';
 import { currentAuthUser } from '../account/auth.js';
@@ -554,6 +555,7 @@ function wireDraggingBehavior(transformControls) {
         dragBeforeSnapshot = undoStack.at(-1) ?? null;
       } else {
         dragBeforeSnapshot = null;
+        noteUndoStepSkipped('a move or turn began while another edit held the scene (Undo, Paste, a trim, a placement)');
       }
       return;
     }
@@ -1395,6 +1397,7 @@ trimControls.addEventListener('dragging-changed', (event) => {
     // wireDraggingBehavior's Move/Rotate listener; this separate Trim
     // listener's own drag-start call was missed.
     if (!sceneMutationBusy) pushUndoSnapshot();
+    else noteUndoStepSkipped('a trim began while another edit held the scene');
     trimStartLength = effectiveLength(object.userData.template, object.userData, trimAxis, AXIS_DIMENSION_KEY[trimAxis]);
     // TransformControls' scale gizmo starts multiplying from the object's
     // own *current* scale, not from 1 — for the ordinary case (no legacy
@@ -2092,8 +2095,7 @@ async function applyStaleInstances(staleInstances, { gateHeld = false } = {}) {
   }
   // Undo/Redo history describes a layout the other edit has since changed:
   // replaying it would quietly overwrite that edit.
-  undoStack.length = 0;
-  redoStack.length = 0;
+  clearUndoHistory('applyStaleInstances: the server skipped a save because the product had changed elsewhere');
   return true;
 }
 
@@ -2166,8 +2168,7 @@ async function runBatchUpdate(meshes, { gateHeld = false, before = null, editSeq
       for (const mesh of gone) deleteInstance(mesh, { sync: false });
       // Undo/Redo history that mentions what was just removed would recreate
       // it; the layout it describes no longer exists.
-      undoStack.length = 0;
-      redoStack.length = 0;
+      clearUndoHistory('a save found products the server no longer has (missingInstanceIds)');
       const sentences = [];
       if (suspended.size > 0) {
         refreshPendingRestorations();
@@ -2669,6 +2670,18 @@ levelRemoveBtn.addEventListener('click', async () => {
 const undoStack = [];
 const redoStack = [];
 const UNDO_HISTORY_LIMIT = 50;
+// #5594: where the history was cleared, or a step was not pushed, so a report names the step that went missing (see undoHistoryLog.js).
+const undoHistoryLog = createUndoHistoryLog();
+function clearUndoHistory(reason) {
+  undoHistoryLog.note('cleared', reason, { undo: undoStack.length, redo: redoStack.length }, performance.now());
+  console.debug('Build undo history cleared:', reason, 'steps:', undoStack.length, 'redo:', redoStack.length);
+  undoStack.length = 0;
+  redoStack.length = 0;
+}
+function noteUndoStepSkipped(reason) {
+  undoHistoryLog.note('skipped', reason, { undo: undoStack.length, redo: redoStack.length }, performance.now());
+  console.debug('Build undo step not recorded:', reason);
+}
 
 function captureSnapshot() {
   return productMeshes.map((mesh) => instanceFromMesh(mesh));
@@ -2950,10 +2963,7 @@ async function applyServerInstances(serverInstances) {
     // Undo/Redo history describes a layout that no longer exists once items
     // were added or removed elsewhere: replaying it would delete what the
     // other tab added and recreate what it deleted.
-    if (membershipChanged) {
-      undoStack.length = 0;
-      redoStack.length = 0;
-    }
+    if (membershipChanged) clearUndoHistory('applyServerInstances: products were added or removed elsewhere');
   } finally {
     endSceneMutation();
   }
@@ -3884,6 +3894,7 @@ for (const field of trimAxisFieldEls) {
     // rebuilding it) reached wireDraggingBehavior and trimControls' own
     // drag-start listener (#1295), but missed this typed-length alternative.
     if (!sceneMutationBusy) pushUndoSnapshot();
+    else noteUndoStepSkipped('a typed length was applied while another edit held the scene');
     queueTrimEdit(async () => {
       const current = productMeshes.find((m) => m.userData.instanceId === instanceId);
       if (!current) return; // deleted, or otherwise gone, since this edit was queued
@@ -6265,6 +6276,10 @@ export function buildModeFrameUpdate(now) {
       tween: targetTween.active,
       freeLook: freeLookActive,
     },
+    // added for #5594 -- the owner finds only one Undo step in Build where the history holds 50; this says how deep the history is and the
+    // last few times it was cleared or a gesture's step was not recorded, with the reason, to tell a reconcile with the server from a
+    // dropped push. Remove once #5594 is closed and the cause is settled.
+    undoHistory: { undo: undoStack.length, redo: redoStack.length, recent: undoHistoryLog.recent(5) },
     ...frameMonitorSample(now), // added for #3396 -- load freeze; need the longest gap between frames in the last second and the long-task count to tell a main-thread stall from a slow network
   });
   // #4413: a bundle's rings hang on a pivot (groupRotatePivot) that was placed at the bundle's centre when it was
