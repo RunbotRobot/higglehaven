@@ -11156,8 +11156,9 @@ once per job and cannot fail the file). One full run, for a $19.99 product paid 
   platform bears (`controller.losses.payments: application`, fees and requirements the platform's too), with
   `debit_negative_balances` false and payouts daily after two days. So in practice a return that comes after the seller
   has been paid out (which is most of them: a bank has 60 days) still reads `recovered`, and what stands behind it is the
-  seller's negative Stripe balance, made up by their later sales and by nothing else. The owner's list does not show
-  that balance yet (#5454).
+  seller's negative Stripe balance, made up by their later sales and by nothing else. The owner's list shows that
+  balance in one line since #5457 (`sellerBalances` on `GET /api/auth/admin-bank-returns`, #5454); whether Stripe should
+  debit the seller's bank for it is the owner's decision and is not built.
 
 Test mode is not live mode: these are what the test mode did on that day, with instant settlement. Stripe's own bank
 window and its emails are still not driven by any test.
@@ -11189,8 +11190,9 @@ shown", so none of them changes at the switch. Switching it off again stops the 
 to 2%; a bank payment already on its way still finishes at the figures it was made with, because the order is written
 from what the payment itself carries and neither the sweeps, the returned-payment handling nor a refund reads the switch.
 What is still open before the owner is asked: the line at payment
-that shows the card companies' charge in dollars (it waits on a legal answer, #5142), the owner's approval of the Terms'
-switched-on wording, and the local-world walk of the whole path (#5143).
+that shows the card companies' charge in dollars (it waits on a legal answer, #5142), and the owner's approval of the Terms'
+switched-on wording. The whole path was walked on a local world with Stripe faked on 2026-12-23 (#5143; what was seen is on
+the issue).
 
 
 ### Pay out to the company bank (#5098)
