@@ -7482,6 +7482,9 @@
         bottom: calc(-1 * var(--space-2xl));
         z-index: 2;
         padding-bottom: var(--space-sm);
+      }
+      /* Only a card that scrolls needs the foot to hide what passes under it; on a whole card a backing would show as a box. */
+      .world-card[data-capped='true'] #product-card-foot {
         background: linear-gradient(to bottom, transparent, rgb(var(--panel-rgb) / 0.92) 30%);
       }
       #product-card-actions {
