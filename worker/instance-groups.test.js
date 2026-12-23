@@ -549,3 +549,37 @@ describe('Group with more than 100 items (#3304)', () => {
     expect(one.body.error).toBe('Select at least 2 products to bundle.');
   });
 });
+
+// #5267 item 4: a pasted or duplicated bundle is a second group with its own id, so dissolving the copy leaves the original bundled
+// (and a second ungroup of the copy answers 404, which the client treats as "already gone").
+describe('A copied bundle is its own group (#5267)', () => {
+  let builder;
+  let landletId;
+  let placeInstance;
+
+  beforeAll(async () => {
+    builder = await signupBuilder('groups-copy-builder');
+    landletId = 'instance-groups-copy-landlet';
+    await createGreenbeltLandlet(landletId);
+    const claimed = await api(`/landlets/${landletId}/claim`, builder.session({ method: 'POST' }));
+    expect(claimed.response.status).toBe(200);
+    placeInstance = instancePlacer();
+  });
+
+  it('gives a copied bundle its own groupId: ungrouping the copy leaves the original bundled', async () => {
+    for (const instanceId of ['group-orig-1', 'group-orig-2', 'group-copy-1', 'group-copy-2']) {
+      await placeInstance(builder.session, { instanceId, landletId });
+    }
+    const group = (ids) => api('/instances/group', builder.session({ method: 'POST', body: JSON.stringify({ instanceIds: ids }) }));
+    const ungroup = (groupId) => api('/instances/ungroup', builder.session({ method: 'POST', body: JSON.stringify({ groupId }) }));
+    const original = await group(['group-orig-1', 'group-orig-2']);
+    const copy = await group(['group-copy-1', 'group-copy-2']);
+    expect(original.body.groupId).not.toBe(copy.body.groupId);
+
+    expect((await ungroup(copy.body.groupId)).response.status).toBe(200);
+    expect((await ungroup(copy.body.groupId)).response.status).toBe(404);
+
+    expect((await api('/instances/group-orig-1')).body.instance.groupId).toBe(original.body.groupId);
+    expect((await api('/instances/group-copy-1')).body.instance.groupId).toBe(null);
+  });
+});
