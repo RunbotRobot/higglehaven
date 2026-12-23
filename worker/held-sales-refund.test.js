@@ -105,4 +105,30 @@ describe('refunding a held sale (#5272)', () => {
     expect(reversal.body.get('amount')).toBe('980');
     expect(calls.find((c) => c.url.endsWith('/refunds')).body.get('reverse_transfer')).toBeNull();
   });
+
+  it('reverses a Transfer the sweep sent for a sale that was refunded between its read and its Transfer', async () => {
+    const id = await heldSale(1000);
+    await completeAccount();
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    const calls = [];
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (!url.includes('stripe.com')) return originalFetch(input, init);
+      const method = init?.method || 'GET';
+      const body = new URLSearchParams(String(init?.body || ''));
+      calls.push({ method, url, body });
+      if (method === 'GET') return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (url.endsWith('/transfers')) {
+        // the refund lands now: it voids the row and finds no Transfer yet
+        await env.DB.prepare("UPDATE held_seller_shares SET state = 'voided' WHERE purchase_id = ?").bind(id).run();
+        return new Response(JSON.stringify({ id: `tr_late_${id}` }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try { await transferHeldShares(env, env.DB, seller.sellerId); } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
+    const reversal = calls.find((c) => c.url.includes('/reversals'));
+    expect(reversal.url).toContain(`transfers/tr_late_${id}/reversals`);
+    expect(reversal.body.get('amount')).toBe('980');
+  });
 });
