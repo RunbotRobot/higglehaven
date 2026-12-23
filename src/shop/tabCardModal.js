@@ -77,7 +77,8 @@ async function onAgreeChange() {
       const Stripe = await loadStripeJs();
       if (mine !== token) return;
       stripe = Stripe(started.setup.publishableKey);
-      cardElement = stripe.elements().create('card');
+      // disableLink: same reason as the checkout card field (#5247)
+      cardElement = stripe.elements().create('card', { disableLink: true });
       cardElement.mount(cardElementEl);
       cardElementEl.hidden = false;
     } catch {
