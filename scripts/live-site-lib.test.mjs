@@ -114,6 +114,8 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('swipe:-90:#x:first-child')).toEqual({ command: 'swipe', args: [-90, '#x:first-child'] });
     expect(() => parseStep('swipe:0')).toThrow(/non-zero/);
     expect(() => parseStep('swipe')).toThrow(/needs 1 argument/);
+    expect(parseStep('tp:120:-40.5')).toEqual({ command: 'tp', args: [120, -40.5] });
+    expect(parseStep('tp:central-mosaic-012')).toEqual({ command: 'tp', args: ['central-mosaic-012'] });
     expect(() => parseStep('dance')).toThrow(/unknown step "dance"/);
   });
 

@@ -406,6 +406,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'tp': {
       // tp:<landletId>: stand in the middle of that lándlet (#4491), so presence runs there.
       need(1);
+      if (args.length === 2 && args.every((v) => /^-?\d+(\.\d+)?$/.test(v))) return { command, args: [Number(args[0]), Number(args[1])] }; // tp:<x>:<y> (#5500): a point on open ground, in metres
       if (!/^[a-z0-9-]{3,80}$/.test(args[0])) throw new Error(`step "${token}": tp needs a lándlet id like central-mosaic-012`);
       return { command, args: [args[0]] };
     }
