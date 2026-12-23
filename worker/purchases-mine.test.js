@@ -120,6 +120,8 @@ describe('GET /api/purchases/mine (#3196)', () => {
       // #5139: what the buyer paid and how, all of it shown to them at checkout: the amount charged, card or bank, the card
       // companies' charge a card payment carried, and what paying by bank took off.
       'chargedCents', 'paymentMethod', 'cardChargeCents', 'bankDiscountCents',
+      // #5564: the sales tax the order carried, shown to the buyer at payment and on the receipt (0 with sales tax off).
+      'taxCents',
       // #5534: whether the order took the no-card path, which My purchases already says in words (#5120). A yes or no, never
       // the payment's id (the line below still refuses that).
       'testPurchase',

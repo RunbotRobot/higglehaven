@@ -21,5 +21,8 @@ describe('basketHeadText (#4617)', () => {
     expect(basketHeadText([{ totalCents: 500 }])).toBe('One order · 1 product · $5.00');
     // #5139: what was paid, when a card payment carried the card companies' charge on top of the price.
     expect(basketHeadText([{ totalCents: 962, chargedCents: 1000 }, { totalCents: 2406, chargedCents: 2500 }])).toBe('One order · 2 products · $35.00');
+    // #5564: the sales tax the order carried is named beside the price, as each row names its own; with none the line is as before.
+    expect(basketHeadText([{ totalCents: 1999, chargedCents: 1999, taxCents: 211 }, { totalCents: 500, chargedCents: 500, taxCents: 53 }])).toBe('One order · 2 products · $24.99 + $2.64 Washington sales tax');
+    expect(basketHeadText([{ totalCents: 1999, chargedCents: 1999, taxCents: 0 }, { totalCents: 500, chargedCents: 500 }])).toBe('One order · 2 products · $24.99');
   });
 });

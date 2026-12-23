@@ -10809,7 +10809,10 @@ and tells the buyer the whole charge came back. A charge that holds only the pri
 of the price with no reversal, so it already fits; its buyer is told the card charge is not returned.
 
 **What the order views show.** `GET /api/purchases/mine` gives each purchase `chargedCents` (what the buyer paid: `totalCents` plus a card
-payment's card charge), `paymentMethod`, `cardChargeCents` and `bankDiscountCents`; My purchases totals an order from `chargedCents`.
+payment's card charge), `paymentMethod`, `cardChargeCents` and `bankDiscountCents`; My purchases totals an order from `chargedCents`. Each
+purchase also carries `taxCents` (#5564): the sales tax the order was charged on top of `chargedCents`, 0 for every order made with sales tax off
+or outside Washington; a row and a cart order's head line name it beside the price ("$19.99 + $2.11 Washington sales tax"). The rate and the
+state's location code are not sent.
 The seller's sale row shows the amount paid and how much of it was the card companies' charge, "You keep" is still worked out from the
 price, and the Refund confirmation names the price the 99% is taken on and says the charge is not returned. The builder's "sold"
 notice names the amount paid. An order with no card charge reads exactly as before.
