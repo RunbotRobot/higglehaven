@@ -146,6 +146,30 @@ describe('A cart payment carries the tab (#5135)', () => {
     expect(await count('SELECT COUNT(*) n FROM basket_order_lines WHERE basket_order_id = ?', out.body.basketOrderId)).toBe(2);
   });
 
+  it('a tab that holds sales tax is carried whole: the sheet names the tab with its tax in it, and the order line keeps the tax apart', async () => {
+    const who = await buyer('carry-tax');
+    const tabId = await tabbed('tax', who);
+    // The 30-cent product was sold with 3 cents of Washington tax (written here as the Buy will write it once it passes a rate).
+    await env.DB.prepare('UPDATE purchase_tab_lines SET tax_cents = 3, tax_rate_bps = 1035, tax_location_code = 1726 WHERE tab_id = ?').bind(tabId).run();
+    await env.DB.prepare('UPDATE purchase_tabs SET amount_cents = 33 WHERE tab_id = ?').bind(tabId).run();
+    const second = await product('tax-b', 20);
+    await cartAdd(who, second.instanceId);
+    const out = await checkout(who);
+    expect(out.response.status, JSON.stringify(out.body)).toBe(200);
+    expect(out.body.totalCents).toBe(53); // 20 for the cart, 33 for the tab
+    expect(out.body.tabCents).toBe(33); // what the tab owes in all
+    expect(out.body.taxCents).toBe(0); // the cart's own lines carry none here; the tab's tax is inside the tab's figure, never counted twice
+    const { results } = await env.DB.prepare('SELECT total_cents, tax_cents, tax_rate_bps, tax_location_code FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no').bind(out.body.basketOrderId).all();
+    expect(results).toEqual([
+      { total_cents: 20, tax_cents: 0, tax_rate_bps: null, tax_location_code: null },
+      { total_cents: 30, tax_cents: 3, tax_rate_bps: 1035, tax_location_code: 1726 },
+    ]);
+    expect((await env.DB.prepare('SELECT total_cents FROM basket_orders WHERE basket_order_id = ?').bind(out.body.basketOrderId).first()).total_cents).toBe(53);
+    // Reopening the sheet is handed the same order, with the same figures.
+    const again = await checkout(who);
+    expect(again.body).toMatchObject({ basketOrderId: out.body.basketOrderId, totalCents: 53, tabCents: 33, taxCents: 0 });
+  });
+
   it('reopening the same sheet matches it and does not carry the tab twice', async () => {
     const who = await buyer('carry-reuse');
     const tabId = await tabbed('reuse', who);

@@ -44,6 +44,7 @@ import { loadStripeJs, formatPriceCents } from '../main.js';
 import { checkoutSummaryLines } from './shippingDisplay.js';
 import { withTaxZip, TAX_ZIP_CODES } from './taxZip.js'; // #5116: the one ZIP a sale with no address on file asks for
 import { askForTaxZip } from './taxZipPrompt.js';
+import { buyOnTab, tabBoughtLine } from './tabBuy.js'; // #5135
 import { createCheckoutPayState, runPayAttempt, describePayFailure, canLeaveAfterCharge, CHARGED_CLOSED_MESSAGE, PAY_STAGES } from './checkoutPayAttempt.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
 // #5140: paying by bank. The words are in shared/payment-copy.js and the decisions in checkoutBankAttempt.js (both unit-tested).
@@ -653,12 +654,13 @@ export function handleShopReturnPolicyClick() {
 
 // #3945: confetti at the product it was bought from, and the card says so. Never blocks, never
 // throws into the purchase: the order is already recorded by the time this runs.
-function showPurchaseCelebration(review) {
+// `line` is what the card says in place of "Yours now." when the purchase has more to say (a tab purchase that carried sales tax, #5135).
+function showPurchaseCelebration(review, line = undefined) {
   try {
     const mesh = review?.mesh;
     if (mesh?.parent) spawnConfettiBurst(mesh.position, mesh.parent);
   } catch { /* the celebration is decoration */ }
-  markProductJustBought(review);
+  markProductJustBought(review, line);
 }
 
 // #4456: the price moved after the shopper saw it. The card's own copy of the price follows the server's, and the
@@ -702,6 +704,8 @@ export async function handleShopProductBuyClick() {
     }
     // #5135: a purchase under the card minimum that the seller takes on a tab. The shopper has agreed to the tab and saved a card
     // (the modal asks once); the product is theirs at once and nothing is charged now. Any other case keeps the notice below.
+    let cardTakesIt = false; // the server said this small product, with its sales tax, is a card payment after all
+    let tabTaxZip; // the ZIP typed for the tab Buy, if any, so the card payment does not ask for it again
     if (quote.tabOffer?.action === 'add' || quote.tabOffer?.action === 'charge') {
       if (!quote.tabOffer.hasCard) {
         productCardBuyButton().disabled = false;
@@ -709,14 +713,24 @@ export async function handleShopProductBuyClick() {
         if (card.outcome === 'cancelled') return;
         productCardBuyButton().disabled = true;
       }
-      await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, payOnTab: true });
-      clearPurchaseIdempotencyKey(instanceId);
-      showPurchaseCelebration(review);
-      refreshOwnedAfterPurchase();
-      return;
+      // With sales tax the server may ask for the one ZIP a sale with no address on file is taxed at (the question every purchase uses), and a
+      // product whose tax takes it to the card minimum by itself is not a tab purchase: it goes on to the card payment below, ZIP in hand.
+      const tabbed = await buyOnTab({
+        buy: (taxZip) => purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, payOnTab: true, taxZip }),
+        askZip: askForTaxZip,
+      });
+      if (tabbed.outcome === 'cancelled') return;
+      if (tabbed.outcome === 'bought') {
+        clearPurchaseIdempotencyKey(instanceId);
+        showPurchaseCelebration(review, tabBoughtLine(tabbed.tab, formatPriceCents));
+        refreshOwnedAfterPurchase();
+        return;
+      }
+      cardTakesIt = true;
+      tabTaxZip = tabbed.taxZip;
     }
     // #5135: too small for a card, said here, before any sheet or confirm, with the sentence the server's own refusal would give.
-    if (quote.belowCardMinimum) {
+    if (quote.belowCardMinimum && !cardTakesIt) {
       await showNotice({ title: 'Too small for a card', message: PLAYER_ERROR_COPY.below_card_minimum, returnFocusEl: productCardBuyButton() });
       return;
     }
@@ -758,12 +772,12 @@ export async function handleShopProductBuyClick() {
     // #5140: a purchase that takes a payment first asks what each way of paying costs; when the server offers both, the sheet
     // opens on the choice, and the payment is made for the way chosen (a card and a bank payment charge different amounts).
     let paymentMethod;
-    let waysTaxZip;
+    let waysTaxZip = tabTaxZip;
     let bankOffNote;
     if (quote.paysWithCard && quote.choosesHowToPay) {
-      const asked = await askPayWays((taxZip) => getPurchasePayWays(instanceId, { shippingAddress, taxZip }), askForTaxZip);
+      const asked = await askPayWays((taxZip) => getPurchasePayWays(instanceId, { shippingAddress, taxZip: taxZip ?? tabTaxZip }), askForTaxZip);
       if (!asked) return;
-      waysTaxZip = asked.taxZip;
+      waysTaxZip = asked.taxZip ?? tabTaxZip;
       bankOffNote = asked.bankOffNote;
       if (asked.ways) paymentMethod = await chooseHowToPay({ name, ways: asked.ways });
     }

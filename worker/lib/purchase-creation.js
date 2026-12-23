@@ -59,7 +59,7 @@ import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../sha
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import { refundBankOrderIfSellerStopped } from './bank-seller-stopped.js'; // #5141
-import { tabOfferFor } from './tab-offer.js'; // #5135
+import { tabOfferFor, smallProductTaxForQuote } from './tab-offer.js'; // #5135
 import { buyOnTab } from './tab-buy.js'; // #5135
 import { hasOpenEarlyUse } from './bank-early-use.js'; // #5141
 
@@ -358,7 +358,11 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     }
   }
   // #5135: while tabs are on, whether a small digital product can go on this shopper's tab (null otherwise, and then nothing is added).
-  const tabOffer = paysWithCard && !held ? await tabOfferFor(env, db, { userId: user.user_id, template }) : null;
+  // A digital product under the card minimum: the sales tax it would be sold with (none while sales tax is off, and none outside Washington),
+  // because with its tax it may reach the minimum, and a tab plans on price plus tax. Never a refusal here: `unknown` when it cannot be said yet.
+  const smallDigital = paysWithCard && !requiresShippingAddress(template) && Number.isInteger(template.price_cents) && template.price_cents > 0 && template.price_cents < CARD_MINIMUM_CENTS;
+  const small = smallDigital ? await smallProductTaxForQuote(env, db, { userId: user.user_id, template }) : { tax: null, unknown: false };
+  const tabOffer = paysWithCard && !held ? await tabOfferFor(env, db, { userId: user.user_id, template, tax: small.tax, taxUnknown: small.unknown }) : null;
   return json({
     ...(shippingIncluded ? { shippingIncluded } : {}),
     ...(tabOffer ? { tabOffer } : {}),
@@ -368,7 +372,8 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     // the switch is off, so the answer is what it always was and the page never asks a route that would answer 404.
     ...(paysWithCard && paymentChoiceEnabled(env) ? { choosesHowToPay: true } : {}),
     // #5135: said before Buy opens the payment sheet. Only for a product with no shipping to add, where the goods price is the whole charge.
-    belowCardMinimum: paysWithCard && !requiresShippingAddress(template) && Number.isInteger(template.price_cents) && template.price_cents > 0 && template.price_cents < CARD_MINIMUM_CENTS,
+    // What a card would be charged is the price plus its tax, so a product a few cents under the minimum is not "too small" for a buyer whose tax carries it over.
+    belowCardMinimum: smallDigital && template.price_cents + (small.tax ? small.tax.taxCents : 0) < CARD_MINIMUM_CENTS,
     unitPriceCents: template.price_cents,
     stockQuantity: template.stock_quantity ?? null,
     // #4599: the server says whether this product is shipped, so the client asks for an address only when it is.
@@ -431,7 +436,7 @@ export async function handleInstancePurchase(request, env, instanceId) {
   const shippingAddress = shippingAddressForPurchase(template, input);
   // #5135: a small digital product bought on a tab (nothing is charged now; see worker/lib/tab-buy.js). Off, this is a 404.
   if (paysWithCard && !held && input.payOnTab === true) {
-    return buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet });
+    return buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet, input });
   }
   if (paysWithCard) {
     return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id, held === true);

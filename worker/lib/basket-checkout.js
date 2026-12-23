@@ -213,7 +213,9 @@ export async function handleBasketCheckout(request, env) {
   // reading it falls through to starting a new one, exactly as before.
   const shippingJson = shippingAddress ? JSON.stringify(shippingAddress) : '';
   const linesShippingCents = lines.reduce((sum, l) => sum + (l.shippingCents || 0), 0); // #4812: the part of the total that is shipping
-  const linesTaxCents = lines.reduce((sum, l) => sum + (l.taxCents || 0), 0); // #5116: and the part that is sales tax
+  // #5116: and the part that is sales tax. The cart's own lines only: a carried tab's tax is inside the tab's own figure (`tabCents`), which is
+  // what the shopper already owes, so the sheet's tax line and its tab line never count the same cents twice.
+  const linesTaxCents = cartLines.reduce((sum, l) => sum + (l.taxCents || 0), 0);
   // #5140: which kind of payment this is and what paying by bank took off, so the sheet shows a card field or collects a bank
   // account. Sent only with the payment switch on, so the answer is what it always was while it is off.
   const paidHow = paymentChoiceEnabled(env) ? { paymentMethod: method, bankDiscountCents: lines.reduce((sum, l) => sum + (l.bankDiscountCents || 0), 0) } : {};
@@ -342,9 +344,10 @@ export async function handleBasketCheckoutCancel(request, env) {
 }
 
 // #5135: the part of totalCents that is the shopper's tab, so the sheet can name it as its own line; nothing is added when no tab is carried.
+// It is what the tab owes in all: its lines' prices and the sales tax they were sold with.
 function carriedTabField(carry, lines, cartLines) {
   if (!carry || lines === cartLines) return {};
-  const tabCents = carry.lines.reduce((sum, line) => sum + line.totalCents, 0);
+  const tabCents = carry.lines.reduce((sum, line) => sum + line.chargeCents, 0);
   return tabCents > 0 ? { tabCents } : {};
 }
 

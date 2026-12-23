@@ -47,6 +47,42 @@ describe('addLineToTab (#5135)', () => {
     await expect(addLineToTab(env.DB, { userId: uid(), purchaseId: pid(), priceCents: 30 })).rejects.toThrow(TypeError);
   });
 
+  it('keeps the sales tax a product was sold with on its line, and the tab owes price plus tax', async () => {
+    const userId = uid();
+    const purchaseId = pid();
+    const tax = { taxCents: 3, rateBps: 1035, locationCode: 1726 };
+    const first = await addLineToTab(env.DB, { userId, purchaseId, sellerId: 's1', priceCents: 30, tax, line: snap });
+    expect(first).toMatchObject({ added: true, tabCents: 33 });
+    const row = await env.DB.prepare('SELECT amount_cents, tax_cents, tax_rate_bps, tax_location_code FROM purchase_tab_lines WHERE purchase_id = ?').bind(purchaseId).first();
+    expect(row).toEqual({ amount_cents: 30, tax_cents: 3, tax_rate_bps: 1035, tax_location_code: 1726 }); // the price and the tax are kept apart
+    // A line with no tax beside it: nothing is stored for it, and the tab owes the sum of both.
+    const untaxed = pid();
+    expect(await addLineToTab(env.DB, { userId, purchaseId: untaxed, priceCents: 10, line: snap })).toMatchObject({ added: true, tabCents: 43 });
+    expect(await env.DB.prepare('SELECT tax_cents, tax_rate_bps, tax_location_code FROM purchase_tab_lines WHERE purchase_id = ?').bind(untaxed).first())
+      .toEqual({ tax_cents: 0, tax_rate_bps: null, tax_location_code: null });
+    // A sale in Washington too small to carry a cent of tax still keeps where it was sold.
+    const tiny = pid();
+    expect(await addLineToTab(env.DB, { userId, purchaseId: tiny, priceCents: 4, tax: { taxCents: 0, rateBps: 1035, locationCode: 1726 }, line: snap })).toMatchObject({ added: true, tabCents: 47 });
+    expect(await env.DB.prepare('SELECT tax_cents, tax_rate_bps, tax_location_code FROM purchase_tab_lines WHERE purchase_id = ?').bind(tiny).first())
+      .toEqual({ tax_cents: 0, tax_rate_bps: 1035, tax_location_code: 1726 });
+  });
+
+  it('holds the cap on the whole of what is owed: tax can never take an open tab to the card minimum', async () => {
+    const userId = uid();
+    const a = await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 40, tax: { taxCents: 4, rateBps: 1035, locationCode: 1726 }, line: snap });
+    expect(a).toMatchObject({ added: true, tabCents: 44 });
+    // 5 cents of price would fit (49); with its cent of tax it is 50, so it is not added and nothing changes.
+    expect(await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 5, tax: { taxCents: 1, rateBps: 1035, locationCode: 1726 }, line: snap })).toEqual({ added: false, reason: 'tab_full_or_busy' });
+    expect((await tabOf(userId))[0].amount_cents).toBe(44);
+    expect(await linesOf(a.tabId)).toHaveLength(1);
+    expect(await addLineToTab(env.DB, { userId, purchaseId: pid(), priceCents: 5, line: snap })).toMatchObject({ added: true, tabCents: TAB_CAP_CENTS });
+    // A product that is over the cap by itself once its tax is counted opens no tab at all.
+    const alone = uid();
+    expect(await addLineToTab(env.DB, { userId: alone, purchaseId: pid(), priceCents: 46, tax: { taxCents: 5, rateBps: 1035, locationCode: 1726 }, line: snap })).toEqual({ added: false, reason: 'tab_full_or_busy' });
+    expect(await tabOf(alone)).toHaveLength(0);
+    await expect(addLineToTab(env.DB, { userId: alone, purchaseId: pid(), priceCents: 10, tax: { taxCents: 0.5 }, line: snap })).rejects.toThrow(TypeError);
+  });
+
   it('answers a retry of the same purchase without adding it again', async () => {
     const userId = uid();
     const purchaseId = pid();

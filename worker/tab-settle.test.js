@@ -39,6 +39,29 @@ describe('tab settlement (#5135)', () => {
     await env.DB.prepare("UPDATE purchase_tabs SET basket_order_id = NULL WHERE tab_id = ?").bind(tabId).run(); // an order that was never recorded on the tab: busy
     expect(await startTabSettlement(env, { userId: 'u-2', tabId, extraLines: [extra(40)] })).toEqual({ refused: 'tab_busy' });
   });
+  it('carries the sales tax each line was sold with onto its order line, on top of the price, and counts it toward the card minimum', async () => {
+    const tabId = await tabWith('u-tax', [40]);
+    await env.DB.prepare('UPDATE purchase_tab_lines SET tax_cents = 4, tax_rate_bps = 1035, tax_location_code = 1726 WHERE tab_id = ?').bind(tabId).run();
+    await env.DB.prepare('UPDATE purchase_tabs SET amount_cents = 44 WHERE tab_id = ?').bind(tabId).run();
+    // 40 + 4 of tax with a 5-cent product that carries 1 more: 50 in all, the card minimum. Without the tax it would be 45 and refused.
+    const taxedExtra = { ...extra(5), taxCents: 1, taxRateBps: 1035, taxLocationCode: 1726 };
+    const out = await startTabSettlement(env, { userId: 'u-tax', buyerBuilderId: 'bb-1', tabId, extraLines: [taxedExtra] });
+    expect(out.totalCents).toBe(50);
+    const { results } = await env.DB.prepare('SELECT total_cents, commission_cents, tax_cents, tax_rate_bps, tax_location_code FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no').bind(out.basketOrderId).all();
+    // The shares are still taken on the price alone: 2% of 40 cents is the same cent with or without tax.
+    expect(results[0]).toEqual({ total_cents: 40, commission_cents: 1, tax_cents: 4, tax_rate_bps: 1035, tax_location_code: 1726 });
+    expect(results[1]).toMatchObject({ total_cents: 5, tax_cents: 1, tax_rate_bps: 1035, tax_location_code: 1726 });
+  });
+  it('a line sold with no tax settles with none, whatever the tax switch says by then', async () => {
+    const tabId = await tabWith('u-notax', [30]);
+    env.SALES_TAX_ENABLED = 'true';
+    try {
+      const out = await startTabSettlement(env, { userId: 'u-notax', buyerBuilderId: 'bb-1', tabId, extraLines: [extra(30)] });
+      expect(out.totalCents).toBe(60);
+      const line = await env.DB.prepare('SELECT tax_cents, tax_rate_bps, tax_location_code FROM basket_order_lines WHERE basket_order_id = ? AND line_no = 1').bind(out.basketOrderId).first();
+      expect(line).toEqual({ tax_cents: 0, tax_rate_bps: null, tax_location_code: null });
+    } finally { env.SALES_TAX_ENABLED = undefined; }
+  });
   it("refuses someone else's tab", async () => {
     const tabId = await tabWith('u-3', [20]);
     expect(await startTabSettlement(env, { userId: 'u-other', tabId, extraLines: [extra(40)] })).toEqual({ refused: 'no_tab' });
