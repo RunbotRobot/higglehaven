@@ -680,6 +680,9 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   const payment = paymentChoiceFor(env, method);
   const amounts = computePurchaseAmounts(template, input, buyerBuilderLabel, { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode }, commissionRatesFor(env), payment, tax);
   // #5272: a held sale is refused when the seller's caps (dollars held, sales held) would be passed by this one's share.
+  // #5272 (second read of #5554): a bank payment has no order for days, so the caps below (counted from orders) would not bound how many are on
+  // their way. A held sale is paid by card only until the held ledger also counts payments still arriving.
+  if (held && method === 'bank') throw bankNotOfferedError();
   if (held && !(await canTakeHeldSale(env.DB, seller.seller_id, heldShareCentsFor(amounts.totalCents, amounts.commissionCents)))) {
     throw new HttpError('This seller has reached the most they can sell before setting up payouts.', 403, { code: ERROR_CODES.HELD_CAP_REACHED });
   }
@@ -748,7 +751,9 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   });
   if (handedBack) return answer(handedBack);
   const baseKey = purchaseIdempotencyKey(instance.instance_id, buyerBuilderId, input.idempotencyKey);
-  const idempotencyKey = baseKey && method === 'bank' ? `${baseKey}:bank` : baseKey;
+  // #5272 (second read of #5554): a held checkout is a different request from a normal one for the same product (no fee, no destination), so it
+  // has its own key: a seller who finishes payouts between a buyer's two tries must not make Stripe refuse the second for reusing the first's key.
+  const idempotencyKey = baseKey && method === 'bank' ? `${baseKey}:bank` : baseKey && held ? `${baseKey}:held` : baseKey;
   const orderCode = idempotencyKey ? await orderCodeFor(idempotencyKey) : await randomOrderCode();
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: amounts.chargeCents, // the whole price, shipping included; the platform's fee is on all of it
@@ -879,7 +884,7 @@ export async function handleInstancePayWays(request, env, instanceId) {
   let input = {};
   try { input = await request.json(); } catch { input = {}; }
   if (!input || typeof input !== 'object' || Array.isArray(input)) input = {};
-  const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, instanceId, null, { allowHeld: true });
+  const { template, paysWithCard, held } = await resolvePurchaseTarget(env, db, user, instanceId, null, { allowHeld: true });
   if (!paysWithCard) throw new HttpError('Not found', 404);
   const shippingAddress = shippingAddressForPurchase(template, input);
   const tax = await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
@@ -891,6 +896,7 @@ export async function handleInstancePayWays(request, env, instanceId) {
     card: { totalCents: card.chargeCents, taxCents: card.taxCents },
     bank: {
       ...(await bankOfferFor(db, user.user_id, bankPaymentAvailable(bank.chargeCents))), // #5141: `offered`, and why not after a returned payment
+      ...(held ? { offered: false } : {}), // #5272: a held sale is paid by card only (see createPurchaseCheckout)
       totalCents: bank.chargeCents,
       savingCents: bank.bankDiscountCents,
       taxCents: bank.taxCents,

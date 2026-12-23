@@ -132,6 +132,37 @@ describe('selling before payouts are set up (#5272)', () => {
     await env.DB.prepare('DELETE FROM held_seller_shares WHERE seller_id = ?').bind(seller.sellerId).run();
   });
 
+  it('uses its own idempotency key and is paid by card only (second read of #5554)', async () => {
+    const instanceId = await product('key', 1000);
+    const buyer = await signupBuilder('hsc-buyer-key');
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    env.HELD_SALES_ENABLED = 'true';
+    let key = null;
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (url.includes('stripe.com')) {
+        if (url.endsWith('/payment_intents')) key = new Headers(init?.headers).get('Idempotency-Key');
+        return new Response(JSON.stringify({ id: 'pi_hsc_key', client_secret: 'cs_hsc_key' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return originalFetch(input, init);
+    };
+    try {
+      const res = await api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ idempotencyKey: 'abc123' }) }));
+      expect(res.response.status, JSON.stringify(res.body)).toBe(200);
+      expect(key).toMatch(/:held$/);
+      env.PAYMENT_CHOICE_ENABLED = 'true';
+      const bank = await api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod: 'bank' }) }));
+      expect(bank.response.status).toBe(400);
+      expect(bank.body.code).toBe('bank_not_offered');
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+      delete env.HELD_SALES_ENABLED;
+      delete env.PAYMENT_CHOICE_ENABLED;
+    }
+  });
+
   it('does not yet let a cart carry a held sale: that line cannot be bought there, so the cart is not payable', async () => {
     const instanceId = await product('cart', 1000);
     const buyer = await signupBuilder('hsc-buyer-cart');
