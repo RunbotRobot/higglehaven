@@ -509,12 +509,15 @@ export async function handleNearbyChat(request, db, route, url) {
     // moment the suspension starts, not left for the 30-minute prune.
     // #3143: a block hides each side's messages from the other (sending is
     // unchanged, so the blocked person learns nothing).
+    // #5500: on open ground the read covers the cell and its eight neighbours, as presence does, so people who see each other across a
+    // cell edge also read each other. A message is still stored under its sender's own area; a lándlet reads only itself.
+    const readAreaIds = presenceReadAreaIds(landletId);
     const conditions = [
-      'nearby_chat_messages.landlet_id = ?',
+      `nearby_chat_messages.landlet_id IN (${readAreaIds.map(() => '?').join(',')})`,
       userNotSuspendedSql('nearby_chat_messages.user_id'),
       notBlockedEitherWayByUserSql('?', 'nearby_chat_messages.user_id'),
     ];
-    const bindings = [landletId, sessionBuilder.user_id];
+    const bindings = [...readAreaIds, sessionBuilder.user_id];
     if (cursor) {
       // Ascending/"poll forward from here" ordering, unlike direct_messages'
       // own descending/"most recent page" cursor above -- this is a live feed
