@@ -130,3 +130,27 @@ export function idsToRemove(zone, existing) {
   const prefix = idPrefix(zone);
   return existing.map((instance) => instance.instanceId).filter((id) => id.startsWith(prefix));
 }
+
+// #5611: what a publish says it is about to make visible. A version is a snapshot of the whole draft, so it carries every zone's work
+// and whatever else stands in the draft; the counts are shown first so nobody publishes by surprise.
+export function zoneCounts(instances) {
+  const counts = new Map();
+  for (const { instanceId } of instances) {
+    const match = /^fb-([a-z0-9]{1,12})-/.exec(instanceId ?? '');
+    const zone = match ? match[1] : 'other';
+    counts.set(zone, (counts.get(zone) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function assertPublishable(instances) {
+  if (!Array.isArray(instances) || instances.length === 0) throw new FleetBuildError('the draft is empty, so there is nothing to publish');
+}
+
+export const VERSION_NAME_MAX = 100;
+export function versionName(requested, now = new Date()) {
+  const name = requested ?? `Fleet build ${now.toISOString().slice(0, 16).replace('T', ' ')}Z`;
+  if (typeof name !== 'string' || name.trim() === '') throw new FleetBuildError('the version name is empty');
+  if (name.length > VERSION_NAME_MAX) throw new FleetBuildError(`the version name is longer than ${VERSION_NAME_MAX} characters`);
+  return name.trim();
+}
