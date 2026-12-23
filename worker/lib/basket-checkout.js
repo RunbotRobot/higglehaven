@@ -324,6 +324,7 @@ export async function handleBasketCheckoutCancel(request, env) {
     let paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${held.payment_intent_id}`);
     if (paymentIntent.status === 'succeeded') { await finalizeBasketPaymentIntent(env, paymentIntent); return json({ cancelled: false, paid: true }); }
     if (paymentIntent.status === 'processing') return json({ cancelled: false });
+    // Only these statuses can be cancelled at Stripe; the card flow never leaves a payment in another one (e.g. requires_capture), and if it did the order would be closed without cancelling it.
     if (['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(paymentIntent.status)) {
       try {
         await stripeRequest(env, 'POST', `payment_intents/${held.payment_intent_id}/cancel`, {}, `basket-cancel:${basketOrderId}`);
