@@ -550,10 +550,12 @@ function isPurchaseEligibleForPayout(purchase) {
 // a seller's own backlog of unpaid sales should stay small in practice
 // (payouts drain it), the same "good enough for now" scale as this file's
 // other uncapped-in-practice lists.
-async function unpaidSellerPurchases(db, sellerId) {
+export async function unpaidSellerPurchases(db, sellerId) {
   const { results } = await db.prepare(`
     SELECT * FROM purchases
     WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND paid_out_at IS NULL AND refunded_at IS NULL
+      -- #5272: a sale still held for this seller has put nothing in their Stripe balance yet (the late Transfer does), so it is not payable.
+      AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = purchases.purchase_id AND h.state = 'held')
     ORDER BY created_at ASC
     LIMIT 500
   `).bind(sellerId).all();
