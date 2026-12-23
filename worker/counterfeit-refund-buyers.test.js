@@ -235,6 +235,28 @@ describe('higglehaven covers buyers whose seller was already paid (#4422, owner 
     expect(JSON.parse(log.detail_json)).toMatchObject({ refunded: 1, platformFundedCents: 990, remaining: 0 });
   });
 
+  it('refunds 99% of the net price when the order carried a card charge, leaves the charge with the card companies, and tells the buyer (#5551)', async () => {
+    const seller = await signupSeller('cfr-seller-cc');
+    await makeListing('cfr-cc', seller);
+    const buyer = await signupBuilder('cfr-buyer-cc');
+    // With the payment switch on, total_cents is the price net of the card companies' charge (here 50 cents of a 1050 charge).
+    await buy('cfr-cc', 1, { buyer, totalCents: 1000, paidOut: true });
+    await env.DB.prepare("UPDATE purchases SET payment_intent_id = 'pi_cc1', seller_id = ?, card_charge_cents = 50 WHERE purchase_id = 'cfr-cc-p1'").bind(seller.sellerId).run();
+    await approveFlag('cfr-cc');
+    await withStripe(async (calls) => {
+      const done = await post('cfr-cc', { line: 'platform', expectedCount: 1, expectedRefundCents: 990 });
+      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+      expect(done.body).toMatchObject({ refunded: 1, refundedCents: 990, failed: 0 });
+      expect(calls).toHaveLength(1);
+      expect(calls[0].body).toContain('payment_intent=pi_cc1');
+      expect(calls[0].body).toContain('amount=990'); // 99% of the net price: never more than the charge, and the card charge is not returned
+      expect(calls[0].key).toBe('refund-platform:cfr-cc-p1');
+    });
+    const note = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE '%was refunded%'").bind(buyer.builderId).first();
+    expect(note.message).toContain('$9.90');
+    expect(note.message).toContain('$0.50'); // what the card companies kept
+  });
+
   it('refunds 99% of the whole price when it included shipping, in the count shown first and in the Stripe amount (#4812, #4603)', async () => {
     const seller = await signupSeller('cfr-seller-ship');
     await makeListing('cfr-ship', seller);

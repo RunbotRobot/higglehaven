@@ -596,6 +596,22 @@ export function refundIdempotencyKey(purchaseId) {
   return `refund:${purchaseId}`;
 }
 
+// #5551: Stripe keeps an idempotency key for 24 hours only. A cart line's refund is several calls and is released for another try when a later
+// one fails; pressed again a day on, the first call's key has expired and Stripe would make a second refund, which for a cart line (a small part
+// of one shared charge) fits in what is left. So the refund carries the purchase's id as metadata, and before sending it the charge's refunds are
+// read: one of ours that is not failed or cancelled means it was already made. (A refund made before this note has no metadata, so for it the
+// key alone still covers the first 24 hours, as before.)
+async function sendLineRefundOnce(env, purchase, amountCents) {
+  const list = await stripeRequest(env, 'GET', `refunds?payment_intent=${encodeURIComponent(purchase.payment_intent_id)}&limit=100`);
+  const made = (list?.data || []).some((r) => r?.metadata?.purchaseId === purchase.purchase_id && r.status !== 'failed' && r.status !== 'canceled');
+  if (made) return;
+  await stripeRequest(env, 'POST', 'refunds', {
+    payment_intent: purchase.payment_intent_id,
+    amount: amountCents,
+    metadata: { purchaseId: purchase.purchase_id },
+  }, refundIdempotencyKey(purchase.purchase_id));
+}
+
 // #3072: every path that reverses a sale reduces the *seller's* earnings, but
 // only the hosting builder was ever told. Resolves the seller's builder the
 // same way handlePurchaseConfirmDelivery does (sellers.user_id ->
@@ -973,10 +989,7 @@ export async function finalizeRefundReversal(env, purchase) {
         // one-product refund keeps 1% (#651). A line whose Transfer does not exist yet has nothing to pull back; the
         // transfer step leaves a refunded line out. Both calls are idempotent by key, so a retry after one landed and the
         // other did not completes the rest.
-        await stripeRequest(env, 'POST', 'refunds', {
-          payment_intent: purchase.payment_intent_id,
-          amount: refundCents + taxCents, // #5115: the tax goes back in full, on top; it was never in the seller's Transfer, so nothing below changes
-        }, refundIdempotencyKey(purchase.purchase_id));
+        await sendLineRefundOnce(env, purchase, refundCents + taxCents); // #5115: the tax goes back in full, on top; it was never in the seller's Transfer, so nothing below changes. #5551: once, even a day later
         // #4982: only the part of the line that is refunded comes back out of the seller's transfer, with the commission
         // taken off it in proportion, so a seller who keeps the shipping the remaining items still need is not docked it.
         const commissionPartCents = purchase.total_cents > 0 ? Math.round(purchase.commission_cents * grossCents / purchase.total_cents) : 0;

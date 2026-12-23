@@ -48,8 +48,9 @@ async function shipNotices(sellerId) {
 
 function mockStripe({ failTransferTo = null } = {}) {
   const calls = [];
+  const refundsMade = []; // #5551: what the charge's refund list answers
   const intents = new Map(); // #4789: what was created, so a GET can read it back
-  const behaviour = { intentStatus: 'requires_payment_method', failIntentRead: false };
+  const behaviour = { intentStatus: 'requires_payment_method', failIntentRead: false, failReversal: false };
   const emails = []; // #4617: what the mail provider was asked to send
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
@@ -68,6 +69,12 @@ function mockStripe({ failTransferTo = null } = {}) {
       if (behaviour.failIntentRead || !intent) return new Response('{}', { status: 500 });
       return new Response(JSON.stringify({ ...intent, status: behaviour.intentStatus }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
+    if (init?.method === 'GET' && path.startsWith('refunds?')) return new Response(JSON.stringify({ data: refundsMade }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (path === 'refunds') {
+      const form = new URLSearchParams(String(init?.body || ''));
+      refundsMade.push({ id: `re_${refundsMade.length + 1}`, status: 'succeeded', metadata: { purchaseId: form.get('metadata[purchaseId]') } });
+    }
+    if (behaviour.failReversal && path.includes('/reversals')) return new Response(JSON.stringify({ error: { message: 'reversal failed' } }), { status: 400, headers: { 'content-type': 'application/json' } });
     if (path === 'transfers' && failTransferTo && new URLSearchParams(String(init?.body || '')).get('destination') === failTransferTo) {
       return new Response(JSON.stringify({ error: { message: 'This account cannot receive transfers.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
     }
@@ -381,6 +388,24 @@ describe('refunds, disputes and a stopped seller for a basket line (#4616)', () 
       expect(reversal.body.get('amount')).toBe(String(rows[0].total_cents - rows[0].commission_cents));
       const after = await env.DB.prepare('SELECT purchase_id, refunded_at FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(w.orderId).all();
       expect(after.results.map((r) => !!r.refunded_at)).toEqual([true, false]);
+    } finally { w.stripe.restore(); }
+  });
+
+  it('a refund finished a day late is not sent twice: the refund already on the charge is found by its purchase id (#5551)', async () => {
+    const w = await paid('refundtwice');
+    try {
+      const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(w.orderId).all();
+      w.stripe.behaviour.failReversal = true; // the refund lands, the seller's reversal fails, the order is released for another try
+      const first = await api(`/purchases/${rows[0].purchase_id}/refund`, w.sellers[0].session({ method: 'POST' }));
+      expect(first.response.status).toBeGreaterThanOrEqual(400);
+      expect(w.stripe.calls.filter((c) => c.method === 'POST' && c.path === 'refunds')).toHaveLength(1);
+      expect((await env.DB.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(rows[0].purchase_id).first()).refunded_at).toBeNull();
+      // More than a day later Stripe no longer honours the first call's idempotency key: the stand-in has no key, so a second POST would be a second refund.
+      w.stripe.behaviour.failReversal = false;
+      const second = await api(`/purchases/${rows[0].purchase_id}/refund`, w.sellers[0].session({ method: 'POST' }));
+      expect(second.response.status, JSON.stringify(second.body)).toBe(200);
+      expect(w.stripe.calls.filter((c) => c.method === 'POST' && c.path === 'refunds')).toHaveLength(1); // still the one refund
+      expect(w.stripe.calls.some((c) => c.path === `transfers/${rows[0].stripe_transfer_id}/reversals` && c.method === 'POST')).toBe(true);
     } finally { w.stripe.restore(); }
   });
 
