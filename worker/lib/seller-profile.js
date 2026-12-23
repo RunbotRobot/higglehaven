@@ -700,8 +700,20 @@ async function createOrUpdateStripeAccount(env, v2AccountParams, v1ExternalAccou
       console.error('Stripe refused connected-account set-up for a platform-side reason:', error.message);
       throw new HttpError('Payout set-up is not available right now.', 503, { code: ERROR_CODES.PAYOUT_SETUP_UNAVAILABLE });
     }
+    if (error instanceof HttpError && isStripeInternalFieldRefusal(error.message)) {
+      // #5613 item 2: a refusal that names Stripe's own API fields tells a seller nothing to act on.
+      console.error('Stripe refused connected-account details with an internal-field message:', error.message);
+      throw new HttpError('Stripe could not accept those details. Check your name, address and bank details and try again.', 400);
+    }
     throw error;
   }
+}
+
+// #5613 item 2: Stripe v2 refusals that quote its own parameter paths (identity.individual.*, defaults.*,
+// configuration.*) or say a parameter is unknown. Refusals about what the seller typed do not read like this.
+export function isStripeInternalFieldRefusal(message) {
+  return typeof message === 'string'
+    && /\b(identity|defaults|configuration|contact_email|display_name)\.[a-z_]+|unknown parameter|received unknown|\bapi version\b/i.test(message);
 }
 
 // #5613: Stripe's refusal of an update that carries an ID number for a person whose identity is already verified.
