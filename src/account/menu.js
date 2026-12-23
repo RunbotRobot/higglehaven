@@ -10,7 +10,7 @@
 import { scheduleRetry } from '../retryRead.js';
 import { EMPTY_COPY } from '../ui/emptyState.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
-import { createPurchaseRow, basketHeadText, createBankPaymentRow } from './myPurchases.js';
+import { createPurchaseRow, basketHeadText, createBankPaymentRow, createTabOwedRow } from './myPurchases.js';
 import { builderId, currentMode, currentLandletId } from '../world/state.js';
 import { isSentByMe } from './dmSide.js';
 import { currentAuthUser } from './auth.js';
@@ -1561,7 +1561,10 @@ async function renderMyPurchases() {
   // #5140: bank payments still on their way come first; an account with one has something to read, so it is not told it
   // has bought nothing.
   const waiting = page.bankPayments || [];
-  if (page.purchases.length === 0 && waiting.length === 0) showMyPurchasesMessage(EMPTY_COPY.purchases);
+  // #5135: so does a tab still owed: what is on it is theirs already, and what they owe is said here.
+  const tab = page.tab && Array.isArray(page.tab.lines) && page.tab.lines.length > 0 ? page.tab : null;
+  if (page.purchases.length === 0 && waiting.length === 0 && !tab) showMyPurchasesMessage(EMPTY_COPY.purchases);
+  if (tab) myPurchasesListEl.appendChild(createTabOwedRow(tab));
   for (const payment of waiting) myPurchasesListEl.appendChild(createBankPaymentRow(payment));
   for (const purchase of page.purchases) appendMyPurchaseRow(purchase);
   myPurchasesNextCursor = page.nextCursor;

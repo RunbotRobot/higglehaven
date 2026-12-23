@@ -4,8 +4,21 @@
 export function tabAgreementSentence(minimumCents, formatCents) {
   const minimum = formatCents(minimumCents);
   return `A purchase under ${minimum} is too small to charge to a card on its own, so it goes on a tab and the product is yours at once. `
-    + `Your card is charged for what you owe when the tab reaches ${minimum}, or with your next purchase, whichever comes first. `
+    + `Your card is charged for what you owe when the tab reaches ${minimum}, or when you next pay for a cart by card, whichever comes first. `
     + 'Nothing is charged until then.';
+}
+
+// What My purchases says under a tab still owed (GET /api/purchases/mine's `tab`), by its state. The same two moments as the agreement
+// above, which are the two the server acts on: a small purchase that brings the tab to the minimum, and a cart paid by card. A product
+// of the minimum or more bought alone is its own card payment and does not collect the tab.
+export function tabOwedNote(state, minimumCents, formatCents) {
+  const minimum = formatCents(minimumCents);
+  if (state === 'charging') return 'Your card is being charged for this now.';
+  if (state === 'failed') {
+    return `Your saved card did not go through for this. It is collected when you next pay for a cart by card, or with a small purchase that brings it to ${minimum}. `
+      + 'Until then nothing new can go on your tab.';
+  }
+  return `Nothing is charged yet. Your card is charged for this when your tab reaches ${minimum}, or when you next pay for a cart by card, whichever comes first.`;
 }
 
 export const TAB_AGREE_LABEL = 'I agree to put small purchases on a tab';

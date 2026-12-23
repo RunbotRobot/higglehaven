@@ -471,6 +471,18 @@ shows under "My purchases".
   avatar, an animation or another digital good, where the buyer is), and it is the line on the sheet, the receipt and the
   order. A refund of an order returns the sales tax charged on it. Whether an amount of tax is right is not for the
   assistant to work out: read back what the sheet or the order shows, and use the runbook's hand-off.
+- A notice titled "Too small for a card" says "Card payments start at $0.50, and this comes to less. You were not charged.":
+  a card cannot be charged less than that. They add it to the cart with other things so the total reaches $0.50, or choose
+  something else.
+- A window titled "Small purchases" opens instead, for an avatar or an animation under $0.50: it is the tab. It explains that a
+  purchase this small "goes on a tab and the product is yours at once", and that the card is charged for what is owed when the
+  tab reaches $0.50 or when they next pay for a cart by card. They tick "I agree to put small purchases on a tab", enter a card
+  and tap "Save this card for my tab"; this is asked once. Closing the window buys nothing. Afterwards "My purchases" starts
+  with "On your tab" and what they owe (see "Where are the things I bought, and how do I rate a seller?").
+- "Save a card for your tab first. You were not charged." or "This can't go on your tab right now. You were not charged.": the
+  tab has no saved card, or cannot take another product just now (a tab whose card did not go through takes nothing new until
+  it is collected; "My purchases" says so under "On your tab"). "Your card didn't go through, so nothing was bought and you
+  were not charged. Check the saved card and try again." means the saved card was refused when the tab was collected.
 - "You already own this, so it was not bought again. You were not charged.": avatars and animations can only be bought
   once; it is in their purchases already.
 - "Your payment went through, but we couldn't finish your purchase yet. Tap "Finish purchase" to try again -- your card
@@ -588,6 +600,9 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
    statement, so a charge on the statement can be matched to the purchase.
 6. Where an order was charged sales tax, its amount reads as the price and then the tax, for example
    "$19.99 + $2.11 Washington sales tax", and the emailed receipt has a line "Washington sales tax" with the amount.
+7. Where the list starts with "On your tab" and an amount, those are small products bought on a tab: they are yours
+   already and nothing has been charged for them yet. Each is listed with its price, and the line under them says when the
+   card is charged.
 
 **You will see:** a list of what you bought. Someone who has bought nothing yet sees
 "You haven't bought anything yet. Tap a product in Shop mode to buy it, and your orders will be listed here."

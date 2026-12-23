@@ -95,7 +95,7 @@ describe('tabAgreementSentence', () => {
     const text = tabAgreementSentence(CARD_MINIMUM_CENTS, money);
     expect(text).toContain('$0.50');
     expect(text).toMatch(/yours at once/);
-    expect(text).toMatch(/when the tab reaches \$0\.50, or with your next purchase/);
+    expect(text).toMatch(/when the tab reaches \$0\.50, or when you next pay for a cart by card, whichever comes first/);
     expect(text).toMatch(/Nothing is charged until then/);
     expect(tabAgreementSentence(75, money)).toContain('$0.75');
   });
