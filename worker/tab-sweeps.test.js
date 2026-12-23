@@ -68,6 +68,8 @@ function stripeStandIn(mode = 'succeed') {
     const form = new URLSearchParams(String(init?.body || ''));
     calls.push({ path, form, method: init?.method });
     if (path === 'payment_intents') {
+      // As Stripe does: off_session is taken only together with confirm=true (found against its test mode; the stand-in used to take it).
+      if (form.get('off_session') && form.get('confirm') !== 'true') return reply({ error: { type: 'invalid_request_error', message: 'off_session can only be used with confirm=true (stand-in)' } }, 400);
       const intent = { id: `pi_tc_${crypto.randomUUID()}`, status: 'requires_confirmation', amount: Number(form.get('amount')), latest_charge: 'ch_tc', metadata: { basketOrderId: form.get('metadata[basketOrderId]'), tabId: form.get('metadata[tabId]') } };
       intents.set(intent.id, intent);
       return reply(intent);
@@ -162,7 +164,7 @@ describe('Tab sweeps (#5135)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('still writes off an old tab while sales tax is on (tabs are off then, a tab already owed is not stranded)', async () => {
+  it('still writes off an old tab while sales tax is on (a tab already owed is never stranded)', async () => {
     const who = await buyer('ts-tax');
     const { tabId } = await tabbedAndExtra('tax', who);
     await env.DB.prepare("UPDATE purchase_tabs SET first_line_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days') WHERE tab_id = ?").bind(tabId).run();

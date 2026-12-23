@@ -24,6 +24,15 @@ describe('the fake Stripe', () => {
     expect(get(fake, `payment_intents/${pi.id}`)[1].latest_charge).toBe(read.latest_charge.id); // an id unless the request expands it
   });
 
+  // #5135: the app once made a tab's payment unconfirmed with off_session set; Stripe refuses that, and a fake that took it hid the bug.
+  it('refuses off_session on a payment that is not confirmed in the same call, as Stripe does', () => {
+    const fake = createFakeStripe();
+    const [status, body] = post(fake, 'payment_intents', { amount: '61', off_session: 'true', confirm: 'false' });
+    expect(status).toBe(400);
+    expect(body.error.type).toBe('invalid_request_error');
+    expect(post(fake, 'payment_intents', { amount: '61', confirm: 'false' })[0]).toBe(200);
+  });
+
   it('refunds a bank payment as pending and a card payment as succeeded, and lists what was refunded on a payment', () => {
     const fake = createFakeStripe();
     const [, card] = post(fake, 'payment_intents', { amount: '1000' });

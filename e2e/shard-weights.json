@@ -450,6 +450,7 @@
   "sold-out-markers.test.mjs": 33690,
   "static-cache-headers.test.mjs": 6963,
   "stripe-step-handoff.test.mjs": 14606,
+  "tab-real-stripe.test.mjs": 240000,
   "tax-paperwork-settings.test.mjs": 14399,
   "taxed-refund-real-stripe.test.mjs": 150000,
   "text-note-modal-report-others.test.mjs": 16648,

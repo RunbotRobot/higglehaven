@@ -37,6 +37,9 @@ export function createFakeStripe() {
     }
     if (resource === 'payment_intents') {
       if (method === 'POST' && !a) {
+        // As Stripe does: off_session is taken only together with confirm=true. The tab's first run against Stripe's test mode found the app
+        // sending it on an unconfirmed create, which every fake had accepted (#5135).
+        if (form.off_session && String(form.confirm) !== 'true') return [400, { error: { message: 'off_session can only be used with confirm=true', type: 'invalid_request_error' } }];
         const pi = {
           id: id('pi'), object: 'payment_intent', status: 'requires_payment_method', amount: num(form.amount), currency: form.currency || 'usd',
           application_fee_amount: num(form.application_fee_amount) ?? null, metadata: form.metadata || {},

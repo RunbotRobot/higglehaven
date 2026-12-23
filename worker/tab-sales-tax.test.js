@@ -1,6 +1,6 @@
 // #5135 (tab, sales tax): a small product sold to a Washington buyer goes on the tab with its tax. The tax is worked out at the Buy, kept on the
 // line, counted in what the tab owes and in the cap, and carried onto the order when the tab is collected. Own file so the tab files stay small.
-// Both switches are on here together, which no deployed Worker allows yet (TAB_SALES_TAX_READY, see tabPurchasesEnabled).
+// Both switches are on here together.
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller } from './test-helpers.js';
@@ -21,8 +21,8 @@ beforeAll(async () => {
     .bind(new Date().toISOString(), seller.sellerId).run();
 });
 
-afterEach(() => { env.TAB_PURCHASES_ENABLED = undefined; env.SALES_TAX_ENABLED = undefined; env.TAB_SALES_TAX_READY = undefined; });
-const bothOn = () => { env.TAB_PURCHASES_ENABLED = 'true'; env.SALES_TAX_ENABLED = 'true'; env.TAB_SALES_TAX_READY = 'true'; };
+afterEach(() => { env.TAB_PURCHASES_ENABLED = undefined; env.SALES_TAX_ENABLED = undefined; });
+const bothOn = () => { env.TAB_PURCHASES_ENABLED = 'true'; env.SALES_TAX_ENABLED = 'true'; };
 
 async function product(tag, priceCents) {
   const templateId = `tst-template-${tag}`;
@@ -65,6 +65,7 @@ async function withMocks(rateAnswer, fn) {
     const form = new URLSearchParams(String(init?.body || ''));
     state.stripe.push({ path, form });
     if (path === 'payment_intents') {
+      if (form.get('off_session') && form.get('confirm') !== 'true') return reply({ error: { type: 'invalid_request_error', message: 'off_session can only be used with confirm=true (stand-in)' } }, 400); // as Stripe does
       const intent = { id: `pi_tst_${crypto.randomUUID()}`, status: 'requires_confirmation', amount: Number(form.get('amount')), latest_charge: 'ch_tst', metadata: { basketOrderId: form.get('metadata[basketOrderId]'), tabId: form.get('metadata[tabId]') } };
       intents.set(intent.id, intent);
       return reply(intent);
@@ -186,7 +187,7 @@ describe('sales tax on a tab purchase (#5135)', () => {
       expect(b.body.tab).toMatchObject({ onTab: false, charged: true, taxCents: 1 });
       const made = state.stripe.find((c) => c.path === 'payment_intents');
       expect(made.form.get('amount')).toBe('50');
-      expect(made.form.get('off_session')).toBe('true');
+      expect(state.stripe.find((c) => c.path.endsWith('/confirm')).form.get('off_session')).toBe('true'); // said on the confirm, where Stripe takes it
       // The orders that came of it: each keeps its price and its tax apart, and the shares are on the price alone.
       const { results } = await env.DB.prepare('SELECT template_id, total_cents, tax_cents, tax_rate_bps, tax_location_code, commission_cents FROM purchases WHERE buyer_user_id = ? ORDER BY total_cents DESC').bind(who.userId).all();
       expect(results).toEqual([
@@ -221,8 +222,8 @@ describe('sales tax on a tab purchase (#5135)', () => {
     });
   });
 
-  it('on a deployed Worker the two switches still do not meet: with both on and nothing else, a tab Buy is a 404 and the quote offers no tab', async () => {
-    env.TAB_PURCHASES_ENABLED = 'true'; env.SALES_TAX_ENABLED = 'true';
+  it('each switch still stands alone: sales tax on with tabs off offers no tab and answers a tab Buy 404', async () => {
+    env.SALES_TAX_ENABLED = 'true';
     const { instanceId } = await product('apart', 30);
     const who = await buyer('tst-apart', { home: SEATTLE });
     await withMocks(RATE_STREET, async () => {

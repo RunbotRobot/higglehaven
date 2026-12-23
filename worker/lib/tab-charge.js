@@ -83,7 +83,11 @@ export async function chargeTab(env, { userId, buyerBuilderId = null, tabId, ext
         currency: 'usd',
         customer: card.stripe_customer_id,
         payment_method: card.payment_method_id,
-        off_session: true,
+        // A tab is collected from a card and nothing else, so no way of paying that would send the shopper somewhere is ever offered for it.
+        'payment_method_types[]': 'card',
+        // No `off_session` here: Stripe takes it only together with confirm=true and refuses the request otherwise, which the first run against
+        // its test mode showed (every tab charge was refused before any payment existed, and read to the shopper as their card refusing). The
+        // payment is made unconfirmed on purpose (its id is attached to the order before anything can succeed), and the confirm below says it.
         confirm: false,
         transfer_group: basketOrderId,
         metadata: { basketOrderId, tabId },
@@ -110,7 +114,8 @@ export async function chargeTab(env, { userId, buyerBuilderId = null, tabId, ext
       }
       return out;
     }
-    if (isRefusal(error)) return fail('card_declined');
+    // What Stripe said about a card it refused stays in the server's log, never in what the shopper reads.
+    if (isRefusal(error)) { console.error('tab: Stripe refused the tab payment', basketOrderId, error.providerStatus, error.message); return fail('card_declined'); }
     throw error;
   }
   if (paymentIntent.status !== 'succeeded') return fail('needs_action');

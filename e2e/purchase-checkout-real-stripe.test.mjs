@@ -294,24 +294,28 @@ console.log('Stripe Connect test account created (status should be 200):', strip
 // no other way to debug it short of live Stripe API access, so the CI log
 // itself needs to carry that detail.
 //
-// Re-POSTs the same payload each attempt, not a plain GET -- confirmed via
-// a real CI run that GET alone just reads handleSellerStripeAccount's own
-// DB-cached stripe_onboarding_status (stripeAccountStatusJson), never
-// re-fetching Stripe, so it can never observe Stripe finishing async
-// verification on its own. Resubmitting is this app's own intended
-// mechanism for that (the onboarding form's own "action_needed" copy says
-// "resubmit below"), and createOrUpdateStripeAccount's v1 bank-account
-// call always returns Stripe's fresh snapshot, which is what actually
-// re-derives status.
-for (let attempt = 0; attempt < 10 && stripeAccountResult.body.status !== 'complete'; attempt++) {
-  await sellerPage.waitForTimeout(2000);
-  stripeAccountResult = await fetchJson(sellerPage, '/api/sellers/me/stripe-account', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(stripeAccountInput),
-  });
-  console.log(`Stripe Connect account status poll ${attempt + 1} (should eventually be "complete"):`, stripeAccountResult.body.status, stripeAccountResult.body.requirementsCurrentlyDue);
+// Waiting for Stripe's test mode to finish checking the new account. Two ways of asking, because each alone has failed on CI:
+// re-sending the form (what a seller's "resubmit" does) is refused once Stripe has verified the identity ("ID numbers cannot be
+// changed after identity is verified"), and reading the status (`?refresh=1`, the app's own re-read from Stripe) stayed
+// "pending" for a minute in nine runs of twelve on 2026-12-23 while re-sending was still reaching "complete" on main. So each
+// round reads, then re-sends unless Stripe has already refused a re-send, and the log says which of the two saw it complete.
+let resendRefused = false;
+let completeSeenBy = stripeAccountResult.body?.status === 'complete' ? 'the first answer' : null;
+for (let attempt = 0; attempt < 19 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
+  await sellerPage.waitForTimeout(resendRefused ? 6000 : 3000); // once only reading, Stripe has taken about a minute: wait longer between the reads the limit allows
+  const read = await fetchJson(sellerPage, '/api/sellers/me/stripe-account?refresh=1');
+  let line = `read ${read.status} ${read.body?.status ?? read.body?.error ?? ''}`;
+  if (read.status === 200 && read.body?.status === 'complete') { stripeAccountResult = read; completeSeenBy = `the read, round ${attempt + 1}`; console.log(`seller's Stripe account, round ${attempt + 1}: ${line} (complete, seen by the read)`); break; }
+  if (!resendRefused) {
+    const resent = await fetchJson(sellerPage, '/api/sellers/me/stripe-account', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(stripeAccountInput) });
+    line += `; re-sent ${resent.status} ${resent.body?.status ?? resent.body?.error ?? ''}`;
+    if (resent.status === 200) stripeAccountResult = resent;
+    else if (resent.status === 400) resendRefused = true; // from here on the account is only read
+    if (resent.status === 200 && resent.body?.status === 'complete') { line += ' (complete, seen by the re-send)'; completeSeenBy = `the re-send, round ${attempt + 1}`; }
+  }
+  console.log(`seller's Stripe account, round ${attempt + 1}: ${line}`, JSON.stringify(stripeAccountResult.body?.requirementsCurrentlyDue ?? []));
 }
+console.log(`NOTE: the seller's test account was ${completeSeenBy ? `complete, seen by ${completeSeenBy}` : 'never complete'}${resendRefused ? '; Stripe refused a re-send of the form' : ''}`);
 const stripeAccountComplete = stripeAccountResult.body.status === 'complete';
 console.log('Stripe Connect test account reached "complete" (should be true):', stripeAccountComplete);
 
@@ -470,6 +474,9 @@ const purchaseCompleted = /Yours now/.test(cardLine) && noThankYouSheet && dialo
 // #5150: until the card step is cleared the server's adult gate answers the world's own background reads with a 403 (the
 // browser logs each as "Failed to load resource"). That is the gate working while the card form is open, so those lines
 // are not page errors; any other error still fails the test.
+// A re-send of the payout form that Stripe refused (see the wait for the seller's account) leaves the browser's own line for that 400 on the
+// seller's page. It is the one expected there; any other error still counts.
+if (resendRefused) sellerErrors.splice(0, sellerErrors.length, ...sellerErrors.filter((e) => !/Failed to load resource: the server responded with a status of 400/.test(e)));
 for (const list of [errors, sellerErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 }

@@ -18,8 +18,7 @@ export async function failTabOfClosedOrder(db, basketOrderId) {
 }
 
 export async function sweepTabs(env, nowMs = Date.now()) {
-  // Gated on the tab switch alone, NOT on tabPurchasesEnabled: that is also off while sales tax is on, and a tab already owed must still be
-  // resumed or written off then (turning tax on must never strand a shopper's open, charging or failed tab).
+  // Gated on the tab switch alone, whatever else is on: a tab already owed must always be resumed or written off.
   if (env.TAB_PURCHASES_ENABLED !== 'true') return { resumed: 0, writtenOff: 0 };
   const db = env.DB;
   const { results: stuck } = await db.prepare(`

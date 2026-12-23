@@ -66,6 +66,8 @@ function stripeStandIn(mode = 'succeed') {
     const form = new URLSearchParams(String(init?.body || ''));
     calls.push({ path, form, method: init?.method });
     if (path === 'payment_intents') {
+      // As Stripe does: off_session is taken only together with confirm=true (found against its test mode; the stand-in used to take it).
+      if (form.get('off_session') && form.get('confirm') !== 'true') return reply({ error: { type: 'invalid_request_error', message: 'off_session can only be used with confirm=true (stand-in)' } }, 400);
       const intent = { id: `pi_tc_${crypto.randomUUID()}`, status: 'requires_confirmation', amount: Number(form.get('amount')), latest_charge: 'ch_tc', metadata: { basketOrderId: form.get('metadata[basketOrderId]'), tabId: form.get('metadata[tabId]') } };
       intents.set(intent.id, intent);
       return reply(intent);
@@ -118,8 +120,13 @@ describe('Collect a tab (#5135)', () => {
       expect(out.paid).toBe(true);
       const pi = stripe.calls.find((c) => c.path === 'payment_intents').form;
       expect(pi.get('amount')).toBe('55');
-      expect(pi.get('off_session')).toBe('true');
-      expect(stripe.calls.filter((c) => c.path.endsWith('/confirm'))).toHaveLength(1);
+      // The payment is made unconfirmed, for a card only, and it is the confirm that says the shopper is away (Stripe refuses off_session on an unconfirmed create).
+      expect(pi.get('off_session')).toBeNull();
+      expect(pi.get('confirm')).toBe('false');
+      expect(pi.get('payment_method_types[]')).toBe('card');
+      const confirms = stripe.calls.filter((c) => c.path.endsWith('/confirm'));
+      expect(confirms).toHaveLength(1);
+      expect(confirms[0].form.get('off_session')).toBe('true');
       expect(pi.get('payment_method')).toBe('pm_x');
       expect(await count('SELECT COUNT(*) n FROM purchases WHERE basket_order_id = ?', out.basketOrderId)).toBe(2);
       expect(await count('SELECT COUNT(*) n FROM purchase_tab_lines WHERE tab_id = ?', tabId)).toBe(0);
@@ -318,7 +325,7 @@ describe('Collect a tab (#5135)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('a failed tab is collected again by a purchase that reaches the minimum; with sales tax on, tabs are off', async () => {
+  it('a failed tab is collected again by a purchase that reaches the minimum', async () => {
     const who = await buyer('tc-retry');
     const { tabId, second } = await tabbedAndExtra('retry', who);
     const third = await product('retry-c', 25);
@@ -329,12 +336,6 @@ describe('Collect a tab (#5135)', () => {
       expect(declined.response.status).toBe(402);
     } finally { stripe.restore(); }
     expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
-    env.SALES_TAX_ENABLED = 'true';
-    env.STRIPE_SECRET_KEY = 'test-stripe-key';
-    try {
-      const off = await api(`/instances/${third.instanceId}/purchase`, who.session({ method: 'POST', body: JSON.stringify({ payOnTab: true }) }));
-      expect(off.response.status).toBe(404); // tabs are off while sales tax is on
-    } finally { env.SALES_TAX_ENABLED = undefined; env.STRIPE_SECRET_KEY = undefined; }
     stripe = stripeStandIn('succeed');
     env.STRIPE_SECRET_KEY = 'test-stripe-key';
     try {
