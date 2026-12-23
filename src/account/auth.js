@@ -133,7 +133,8 @@ async function enterVerifyCardStep() {
       const Stripe = await loadStripeJs();
       verifyStripeInstance = Stripe(verifyStripeSetup.publishableKey);
       const elements = verifyStripeInstance.elements();
-      verifyCardElement = elements.create('card');
+      // disableLink: Link's saved-card badge offers a card this form does not confirm (#5247)
+      verifyCardElement = elements.create('card', { disableLink: true });
       verifyCardElement.mount(verifyCardElementEl);
       verifyContinueBtn.textContent = 'Verify card';
     }

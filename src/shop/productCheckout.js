@@ -321,7 +321,8 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymen
           .then((existing) => armBankSteps(stripe, { clientSecret, paymentIntentId, totalCents, startAt: bankStepToStartAt(existing) }, resolve));
       }
       const elements = stripe.elements();
-      checkoutCardElement = elements.create('card');
+      // disableLink: Link's saved-card badge offered a card the page does not use, leaving the field empty at Pay (#5247)
+      checkoutCardElement = elements.create('card', { disableLink: true });
       checkoutCardElement.mount(checkoutCardElementEl);
       checkoutStatusEl.textContent = '';
       checkoutPayBtn.disabled = false;

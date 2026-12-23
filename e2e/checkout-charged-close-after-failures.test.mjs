@@ -17,7 +17,7 @@ await page.route('**/api/purchases/finalize', (route) => route.fulfill({
 await page.evaluate(() => {
   window.__flowResult = null;
   window.Stripe = () => ({
-    elements: () => ({ create: () => ({ mount() {}, unmount() {} }) }),
+    elements: () => ({ create: (type, options) => { window.__cardOptions = options; return { mount() {}, unmount() {} }; } }),
     confirmCardPayment: async () => ({ paymentIntent: { status: 'succeeded' } }),
   });
   window.__testRunCheckoutFlow(
@@ -50,7 +50,10 @@ await page.waitForFunction(() => window.__flowResult !== null, null, { timeout: 
 const flow = await page.evaluate(() => window.__flowResult);
 console.log('flow result:', JSON.stringify(flow));
 
-const pass = tries[0].disabled && tries[1].disabled
+// #5247: Link's saved-card badge is not offered in a field that confirms a typed card.
+const cardOptions = await page.evaluate(() => window.__cardOptions);
+const pass = cardOptions?.disableLink === true
+  && tries[0].disabled && tries[1].disabled
   && !tries[2].disabled && tries[2].label === 'Close' && tries.every((t) => t.glyph === '×')
   && /10 every 15 minutes/.test(status) && /about 7 minutes/.test(status) && /My purchases/.test(status)
   && flow?.ok === false && flow.chargedClosed === true && /My purchases/.test(flow.message)
