@@ -17,6 +17,11 @@ function note(text, className = 'orders-note') {
 }
 
 export function openOrdersLeaf() {
+  // #5602: a row's Message the buyer opens that order's thread as the next leaf, with a way back to this list.
+  const openThreadFor = async (purchase) => {
+    const { openOrderThreadLeaf } = await import('../account/orderThread.js');
+    openOrderThreadLeaf({ purchaseId: purchase.purchaseId }, { back: { label: 'Back to orders', open: openOrdersLeaf } });
+  };
   // A render that was superseded (the leaf closed, or an action redrew the list) must not write
   // into a body that is no longer current.
   let token = 0;
@@ -41,7 +46,7 @@ export function openOrdersLeaf() {
     list.className = 'orders-list';
     const addRows = (rows) => {
       for (const purchase of rows) {
-        list.appendChild(buildSaleRow(purchase, { onChanged: () => paint(body), showProduct: true }));
+        list.appendChild(buildSaleRow(purchase, { onChanged: () => paint(body), showProduct: true, onMessage: openThreadFor }));
       }
     };
     addRows(purchases);

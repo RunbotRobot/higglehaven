@@ -6907,8 +6907,10 @@
         display: flex;
         gap: var(--space-sm);
       }
-      #dm-compose-input {
+      #dm-compose-input, .bud-leaf .order-thread-input {
         flex: 1;
+        min-width: 0;
+        resize: none;
         padding: var(--space-sm) var(--space-md);
         border-radius: var(--radius-pill);
         border: none;
@@ -6917,7 +6919,7 @@
         font: var(--text-sm)/var(--leading-normal) var(--font-sans);
       }
       /* The one thing this leaf is for: the primary button (DESIGN.md, "Inside a leaf"). */
-      #dm-send-btn {
+      #dm-send-btn, .bud-leaf .order-thread-send {
         min-height: 44px;
         padding: var(--space-sm) var(--space-2xl);
         border-radius: var(--radius-pill);
@@ -6926,7 +6928,7 @@
         color: var(--ink);
         font: var(--text-md)/var(--leading-normal) var(--font-sans);
       }
-      #dm-send-btn:disabled {
+      #dm-send-btn:disabled, .bud-leaf .order-thread-send:disabled {
         opacity: 0.5;
       }
       /* #1677: same shape/placement as #notifications-load-more-btn and
@@ -8145,8 +8147,19 @@
       .bud-leaf .orders-note { margin: 0 0 var(--space-sm); font-size: var(--text-sm); color: rgb(var(--ink-rgb) / 0.75); }
       .bud-leaf .orders-note.error { color: var(--danger-text); }
       /* #4541: the same quiet pill as My purchases' Load more. */
-      .bud-leaf .orders-more { align-self: center; margin-top: var(--space-sm); padding: var(--space-xs) var(--space-lg); border-radius: var(--radius-pill); border: none; background: rgb(var(--ink-rgb) / 0.1); color: var(--pill-text); font: var(--text-sm)/var(--leading-normal) var(--font-sans); }
+      .bud-leaf .orders-more, .my-purchase-message-btn, .product-sale-row-message-btn { align-self: center; margin-top: var(--space-sm); padding: var(--space-xs) var(--space-lg); border-radius: var(--radius-pill); border: none; background: rgb(var(--ink-rgb) / 0.1); color: var(--pill-text); font: var(--text-sm)/var(--leading-normal) var(--font-sans); }
       .bud-leaf .orders-more:disabled { opacity: 0.5; }
+      /* #5602: an order's messages, a leaf of the bud. Bubbles reuse the direct-message row look (.dm-row); the box and Send share the
+         direct-message compose rules below, and the buttons that open a thread are the leaf's quiet button (.orders-more). */
+      .bud-leaf .order-thread-head { display: flex; flex-direction: column; gap: var(--space-2xs); }
+      .bud-leaf .order-thread-product { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+      .bud-leaf .order-thread-list { display: flex; flex-direction: column; gap: var(--space-sm); overflow-y: auto; min-height: 96px; max-height: 45vh; }
+      .bud-leaf .order-thread-row { max-width: 85%; }
+      .bud-leaf .order-thread-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+      .bud-leaf .order-thread-form { display: flex; gap: var(--space-sm); align-items: flex-end; margin-top: var(--space-sm); }
+      .bud-leaf .order-thread-form[hidden] { display: none; } /* a class that sets display would otherwise beat the hidden attribute */
+      .bud-leaf .order-thread-back { align-self: flex-start; margin-top: var(--space-md); }
+      .my-purchase-message-btn, .product-sale-row-message-btn { align-self: flex-start; margin-top: var(--space-xs); }
       .product-sale-row-commission {
         color: var(--brand-green);
       }

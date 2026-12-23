@@ -14,6 +14,7 @@ import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.
 import { disputeSentence } from './saleDispute.js'; // #4651
 import { BANK_RETURNED_SALE_STATUS } from '../../shared/payment-copy.js'; // #5142
 import { dateText, dateTimeText } from '../dateText.js';
+import { orderOffersMessages, messageButtonText } from '../account/orderThreadText.js'; // #5602
 
 // #4600: the two optional boxes a seller can fill when they ship an order (and later correct): who carried it and the
 // number the buyer can follow it by. Both start empty, with their words in the box and as the accessible name.
@@ -54,7 +55,7 @@ export function refundNote(purchase) {
   return ` (99% of the price, with the shipping the buyer\'s other products still need kept${kept})`;
 }
 
-export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
+export function buildSaleRow(purchase, { onChanged, showProduct = false, onMessage = null }) {
   const saleRow = document.createElement('div');
   saleRow.className = 'product-sale-row';
   const body = document.createElement('div');
@@ -242,6 +243,16 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false }) {
       if (confirmed || changedElsewhere) await onChanged();
     });
     saleRow.appendChild(refundBtn);
+  }
+  // #5602: the Orders leaf passes onMessage, which opens this order's thread with the buyer. It is not drawn for an order that
+  // moved no money (a free product), which the server would only refuse.
+  if (onMessage && orderOffersMessages(purchase)) {
+    const message = document.createElement('button');
+    message.type = 'button';
+    message.className = 'product-sale-row-message-btn';
+    message.textContent = messageButtonText('seller');
+    message.addEventListener('click', () => onMessage(purchase));
+    saleRow.appendChild(message);
   }
   return saleRow;
 }

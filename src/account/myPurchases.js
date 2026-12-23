@@ -11,6 +11,7 @@ import {
 
 import { formatCents as money } from '../../shared/money.js'; // #4681
 import { dateText } from '../dateText.js';
+import { orderOffersMessages, messageButtonText } from './orderThreadText.js'; // #5602
 import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
 import { isTestPurchase, TEST_PURCHASE_NOTE } from './testPurchase.js'; // #5120
 import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE, BANK_EARLY_USE_NOTE, BANK_RETURNED_ORDER_STATUS, BANK_OFF_AFTER_RETURN_NOTE } from '../../shared/payment-copy.js'; // #5140, #5141
@@ -454,6 +455,21 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
       disputeNote.textContent = disputeErrorText(err);
       disputeNote.hidden = false;
     }
+  }
+
+  // #5602: a buyer can message the seller about an order that moved money. The thread is a leaf of the bud, so this
+  // panel steps aside for it and "Back to my purchases" opens it again.
+  if (orderOffersMessages(purchase, isTestPurchase)) {
+    const message = document.createElement('button');
+    message.type = 'button';
+    message.className = 'my-purchase-message-btn';
+    message.textContent = messageButtonText('buyer');
+    message.addEventListener('click', async () => {
+      const { openOrderThreadLeaf } = await import('./orderThread.js');
+      document.getElementById('my-purchases-close-btn')?.click();
+      openOrderThreadLeaf({ purchaseId: purchase.purchaseId }, { back: { label: 'Back to my purchases', open: () => document.getElementById('my-purchases-btn')?.click() } });
+    });
+    row.appendChild(message);
   }
 
   row.appendChild(disputeArea);
