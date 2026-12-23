@@ -40,6 +40,7 @@ const shotDir = flag('--shot-dir', null); // #3929: PNGs of the settled view and
 const phone = args.includes('--phone');
 const maxTriangles = flag('--max-triangles', null);
 const cardMode = args.includes('--card'); // #5495
+const stationsArg = flag('--stations', null); // #5577: Shop, on the ground at fixed spots round a lándlet: --stations "x,y,yawDeg;x,y,yawDeg" with --tp <landletId> or --at <landletId>
 const tpLandlet = flag('--tp', null); // #5018: Shop only: stand the avatar at the middle of this lándlet and take off, then report each second
 if (maxTriangles !== null && !(Number(maxTriangles) > 0)) { console.error('live-frame-cost: --max-triangles needs a number above zero'); process.exit(1); }
 
@@ -242,6 +243,40 @@ if (mode === 'shop' && tpLandlet) {
     const flush = () => { if (bucket.length) console.log(`  second ${second}: ${bucket.length} frames, longest ${Math.max(...bucket.map((f) => f.ms))} ms, most draws ${Math.max(...bucket.map((f) => f.draws))}, most triangles ${Math.max(...bucket.map((f) => f.triangles))}`); };
     for (const f of frames) { t += f.ms; if (Math.floor(t / 1000) !== second) { flush(); bucket = []; second = Math.floor(t / 1000); } bucket.push(f); }
     flush();
+  }
+} else if (mode === 'shop' && stationsArg) {
+  // #5577: what a built thing costs a frame from fixed spots on the ground: near it, then 40 and 80 m away. Each station is
+  // `x,y,yawDeg` in metres from the lándlet's centre (--at <landletId>); the avatar is stood there, turned to the heading, left to
+  // load for --settle seconds (default 10) and then 3 s of frames are read. Triangles and draw calls hold on any machine; the
+  // milliseconds do not (software GL). Shop draws a lándlet's ACTIVE VERSION, never its draft, so a lándlet with no version shows nothing
+  // here (central-mosaic-012 had none on 2026-12-23, #5577). Yaw 180 faces north; a first station is often read before the models
+  // have loaded, so repeat the first one as a warm-up, and try four headings to find which one faces the thing.
+  await page.waitForSelector('body.shop-ready', { timeout: 90000 });
+  const atId = flag('--at', tpLandlet);
+  if (!atId) { console.error('live-frame-cost: --stations needs --at <landletId>'); await browser.close(); process.exit(1); }
+  const centre = await page.evaluate(async (landletId) => {
+    const res = await fetch(`/api/landlets/${encodeURIComponent(landletId)}`, { credentials: 'include' });
+    if (!res.ok) return { error: `GET /api/landlets/${landletId} answered ${res.status}` };
+    const body = await res.json();
+    return (body.landlet || body).center;
+  }, atId);
+  if (centre.error) { console.error(`live-frame-cost: ${centre.error}`); await browser.close(); process.exit(1); }
+  const settleSeconds = Number(flag('--settle', 10));
+  const medianOf = (values) => { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0; };
+  for (const spec of stationsArg.split(';')) {
+    const [x, y, yawDeg = 0] = spec.split(',').map(Number);
+    await page.evaluate(([cx, cy, dx, dy, yaw]) => {
+      window.__testTeleportShopAvatar(cx + dx, cy + dy, 0);
+      window.__testSetShopYaw?.((yaw * Math.PI) / 180);
+      window.__testSetShopPitch?.(0);
+      window.__testForceShopProximityCheck?.();
+    }, [centre.x, centre.y, x, y, yawDeg]);
+    await page.waitForTimeout(settleSeconds * 1000);
+    const from = await frameCount();
+    await page.waitForTimeout(3000);
+    const frames = await answer(page.evaluate((start) => window.__frameCost.frames.slice(start), from));
+    if (!frames) { console.log(`station ${spec}: the page did not answer`); continue; }
+    console.log(`${summarise(`station ${spec}`, frames)}; median ${medianOf(frames.map((f) => f.triangles))} triangles, ${medianOf(frames.map((f) => f.draws))} draws`);
   }
 } else if (mode === 'shop' && cardMode) {
   // #5495: what the product card's own turning view costs a frame. The same still spot, first with no card, then with the nearest
