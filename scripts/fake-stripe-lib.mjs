@@ -1,0 +1,140 @@
+// #5543 (from the #5143 walk, higglehaven3): a small stateful fake of the parts of Stripe's API the Worker calls, for walking a payment
+// path on a local world with no keys. Pure: it holds its state in the object `createFakeStripe()` returns and touches no network and no
+// Node API, so it is unit-tested (scripts/fake-stripe-lib.test.mjs) and the server that serves it (scripts/local-fake-stripe.mjs) is thin.
+//
+// What it copies on purpose (each was learned the hard way in #5143): a destination charge at Stripe makes the seller's Transfer for the
+// WHOLE charge and takes the application fee back, so a returned payment reads as fully recovered only when the fake does the same; a refund
+// of a bank payment is `pending`, a card one `succeeded`; a read of a payment returns `latest_charge` as an id unless the request expands it.
+
+// Stripe's form encoding (a[b][c]=1, a[0]=x) back into an object.
+export function parseForm(body) {
+  const out = {};
+  for (const [key, value] of new URLSearchParams(body || '')) {
+    const parts = key.replace(/\]/g, '').split('[');
+    let at = out;
+    parts.forEach((part, i) => {
+      if (i === parts.length - 1) at[part] = value;
+      else at = at[part] = at[part] || {};
+    });
+  }
+  return out;
+}
+const num = (v) => (v === undefined ? undefined : Number(v));
+const listOf = (v) => (v && typeof v === 'object' ? Object.values(v) : v ? [v] : undefined);
+
+export function createFakeStripe() {
+  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, calls: [], failNext: [], refusedOutbound: [] };
+  let n = 0;
+  const id = (prefix) => `${prefix}_walk_${String(++n).padStart(3, '0')}`;
+
+  // -> [httpStatus, body] for one Stripe request. `path` is what follows /v1/, query string included.
+  function answer(method, path, form) {
+    const [resource, a, b] = path.split('?')[0].split('/');
+    const failing = state.failNext.findIndex((f) => path.startsWith(f.path));
+    if (failing >= 0) {
+      const [f] = state.failNext.splice(failing, 1);
+      return [400, { error: { message: f.message, type: 'invalid_request_error' } }];
+    }
+    if (resource === 'payment_intents') {
+      if (method === 'POST' && !a) {
+        const pi = {
+          id: id('pi'), object: 'payment_intent', status: 'requires_payment_method', amount: num(form.amount), currency: form.currency || 'usd',
+          application_fee_amount: num(form.application_fee_amount) ?? null, metadata: form.metadata || {},
+          payment_method_types: listOf(form.payment_method_types) || ['card'], transfer_data: form.transfer_data || null,
+          transfer_group: form.transfer_group || null, on_behalf_of: form.on_behalf_of || null, customer: form.customer || null,
+          latest_charge: null, last_payment_error: null, next_action: null, created: Math.floor(Date.now() / 1000),
+        };
+        pi.client_secret = `${pi.id}_secret_walk`;
+        state.intents[pi.id] = pi;
+        return [200, pi];
+      }
+      const pi = state.intents[a];
+      if (!pi) return [404, { error: { message: `No such payment_intent: '${a}'`, code: 'resource_missing' } }];
+      if (method === 'POST' && b === 'cancel') {
+        if (['processing', 'succeeded'].includes(pi.status)) return [400, { error: { message: `You cannot cancel this PaymentIntent because it has a status of ${pi.status}.` } }];
+        pi.status = 'canceled';
+        return [200, pi];
+      }
+      if (method === 'POST') { Object.assign(pi.metadata, form.metadata || {}); if (form.transfer_group) pi.transfer_group = form.transfer_group; return [200, pi]; }
+      const expanded = /expand(\[|%5B)(\]|%5D)=latest_charge/.test(path);
+      return [200, expanded && pi.latest_charge ? { ...pi, latest_charge: state.charges[pi.latest_charge] } : pi];
+    }
+    if (resource === 'transfers') {
+      if (method === 'POST' && !a) {
+        const t = { id: id('tr'), object: 'transfer', amount: num(form.amount), amount_reversed: 0, currency: form.currency || 'usd', destination: form.destination, transfer_group: form.transfer_group || null, source_transaction: form.source_transaction || null, metadata: form.metadata || {}, reversed: false };
+        state.transfers[t.id] = t;
+        return [200, t];
+      }
+      const t = state.transfers[a];
+      if (!t) return [404, { error: { message: `No such transfer: '${a}'`, code: 'resource_missing' } }];
+      if (b === 'reversals' && method === 'POST') {
+        const amount = num(form.amount) ?? (t.amount - t.amount_reversed);
+        t.amount_reversed += amount; t.reversed = t.amount_reversed >= t.amount;
+        const r = { id: id('trr'), object: 'transfer_reversal', amount, transfer: t.id, metadata: form.metadata || {} };
+        state.reversals.push(r);
+        return [200, r];
+      }
+      if (b === 'reversals') return [200, { object: 'list', data: state.reversals.filter((r) => r.transfer === t.id), has_more: false }];
+      if (method === 'POST') { Object.assign(t.metadata, form.metadata || {}); return [200, t]; }
+      return [200, t];
+    }
+    if (resource === 'refunds' && method === 'POST') {
+      const pi = form.payment_intent ? state.intents[form.payment_intent] : Object.values(state.intents).find((p) => p.latest_charge && (p.latest_charge.id || p.latest_charge) === form.charge);
+      const bank = pi && pi.payment_method_types.includes('us_bank_account');
+      const r = { id: id('re'), object: 'refund', amount: num(form.amount) ?? pi?.amount, status: bank ? 'pending' : 'succeeded', payment_intent: pi?.id || null, charge: form.charge || null, metadata: form.metadata || {}, form };
+      state.refunds[r.id] = r;
+      return [200, r];
+    }
+    if (resource === 'refunds' && method === 'GET') { // #5551: the refunds already made on a payment
+      const wanted = new URLSearchParams(path.split('?')[1] || '').get('payment_intent');
+      return [200, { object: 'list', data: Object.values(state.refunds).filter((r) => !wanted || r.payment_intent === wanted), has_more: false }];
+    }
+    if (resource === 'application_fees' && b === 'refunds' && method === 'POST') {
+      const r = { id: id('fr'), object: 'fee_refund', fee: a, amount: num(form.amount) ?? null };
+      state.feeRefunds.push(r);
+      return [200, r];
+    }
+    if (resource === 'balance') return [200, { object: 'balance', available: [{ amount: 5000000, currency: 'usd' }], pending: [{ amount: 0, currency: 'usd' }] }];
+    if (resource === 'accounts' && method === 'GET' && a && !b) {
+      return [200, { id: a, object: 'account', charges_enabled: true, payouts_enabled: true, details_submitted: true, capabilities: { transfers: 'active', card_payments: 'active' }, requirements: { currently_due: [], past_due: [], eventually_due: [], disabled_reason: null, pending_verification: [] }, future_requirements: { currently_due: [], past_due: [], eventually_due: [] } }];
+    }
+    if (resource === 'disputes' && method === 'POST') { state.disputes[a] = { ...(state.disputes[a] || { id: a }), evidence: form.evidence || {} }; return [200, state.disputes[a]]; }
+    if (resource === 'customers' && method === 'POST') return [200, { id: id('cus'), object: 'customer' }];
+    if (resource === 'account') return [200, { id: 'acct_walk_platform', object: 'account', data: [] }];
+    return [200, { id: id('obj'), object: resource }];
+  }
+
+  // One request the Worker made to api.stripe.com: records it and answers it. Never throws; a fault in the fake is a 500 the walk will show.
+  function handle({ method, path, body = '', idempotencyKey = null, stripeAccount = null }) {
+    const form = method === 'GET' ? {} : parseForm(body);
+    let status = 200;
+    let answerBody = {};
+    try { [status, answerBody] = answer(method, path, form); } catch (err) { status = 500; answerBody = { error: { message: `fake stripe threw: ${err.message}` } }; }
+    state.calls.push({ at: new Date().toISOString(), method, path, form, idempotencyKey, stripeAccount, status });
+    return [status, answerBody];
+  }
+
+  // What Stripe does to a payment as it moves: `processing` (a bank debit on its way), `succeeded` (the money arrived; for a charge with a
+  // destination Stripe makes the seller's transfer itself), `failed` (the debit did not go through). Returns the payment, or null if unknown.
+  function settle(paymentIntentId, status) {
+    const held = state.intents[paymentIntentId];
+    if (!held) return null;
+    if (!held.latest_charge) { const ch = { id: id('ch'), object: 'charge', amount: held.amount, payment_intent: held.id, transfer: null, application_fee: null, refunded: false, amount_refunded: 0 }; state.charges[ch.id] = ch; held.latest_charge = ch.id; }
+    const charge = state.charges[held.latest_charge];
+    if (status === 'processing') held.status = 'processing';
+    if (status === 'succeeded') {
+      held.status = 'succeeded'; held.amount_received = held.amount;
+      if (held.transfer_data?.destination && !charge.transfer) {
+        const fee = held.application_fee_amount || 0;
+        // Stripe transfers the WHOLE charge to the destination and takes the application fee back from that account; the seller keeps the difference.
+        const t = { id: id('tr'), object: 'transfer', amount: Number(held.transfer_data.amount ?? held.amount), applicationFeeTakenBack: fee, amount_reversed: 0, currency: 'usd', destination: held.transfer_data.destination, source_transaction: charge.id, metadata: {}, reversed: false, madeBy: 'stripe (destination charge)' };
+        state.transfers[t.id] = t; charge.transfer = t.id;
+        if (fee) charge.application_fee = id('fee');
+      }
+    }
+    if (status === 'failed') { held.status = 'requires_payment_method'; held.last_payment_error = { code: 'payment_intent_payment_attempt_failed', message: 'The bank account could not be debited.', type: 'invalid_request_error' }; }
+    return held;
+  }
+
+  return { state, handle, settle };
+}
