@@ -6637,7 +6637,7 @@ showroom can say why a count is lower. A bank payment takes what it pays for out
 is first known to be on its way (`bank_stock_holds`, #5141), up to four business days before any order exists; the card
 otherwise read a lower number, or "Sold out", with nothing in Orders to explain it.
 
-`{ "shown": true, "holds": [{ "templateId": "...", "quantity": 1 }] }`: one row per product with something held, the sum over
+`{ "shown": true, "holds": [{ "templateId": "...", "quantity": 1, "stockQuantity": 4 }] }`: one row per product with something held (`stockQuantity` is the product's stock as it is now, lowered by the hold, so the card draws both numbers from one answer, #5542), the sum over
 every payment holding it, ordered by `templateId`. Only applied holds with a quantity above zero; a product with no stock
 count never has one. It names no buyer and no payment.
 

@@ -8,6 +8,7 @@ import { stockHeldForBankLine, stockHeldForBankHint } from '../../shared/payment
 const FRESH_MS = 30_000;
 let notShown = false;
 let held = new Map(); // templateId -> quantity
+let stocks = new Map(); // #5542: templateId -> the stock the server had when it counted the holds (same age as `held`)
 let askedAt = -Infinity;
 let asking = null;
 
@@ -21,6 +22,11 @@ export function heldForBank(templateId) {
   return held.get(templateId) ?? 0;
 }
 
+// #5542: the stock to draw beside heldForBank(templateId): the server's, taken with the holds, when it has one for this product, else the page's own.
+export function stockWithHolds(templateId, pageStock) {
+  return held.has(templateId) && stocks.has(templateId) ? stocks.get(templateId) : pageStock;
+}
+
 // Brings the counts up to date if they are older than FRESH_MS. Resolves to true when what is known may have changed.
 // `fetchHolds` and `now` are for tests.
 export async function refreshStockHolds({ fetchHolds = askServer, now = Date.now() } = {}) {
@@ -30,9 +36,11 @@ export async function refreshStockHolds({ fetchHolds = askServer, now = Date.now
   asking = (async () => {
     try {
       const answer = await fetchHolds();
-      if (answer?.shown === false) { notShown = true; held = new Map(); return true; }
+      if (answer?.shown === false) { notShown = true; held = new Map(); stocks = new Map(); return true; }
       if (!Array.isArray(answer?.holds)) return false;
-      held = new Map(answer.holds.filter((row) => row?.templateId && row.quantity > 0).map((row) => [row.templateId, row.quantity]));
+      const rows = answer.holds.filter((row) => row?.templateId && row.quantity > 0);
+      held = new Map(rows.map((row) => [row.templateId, row.quantity]));
+      stocks = new Map(rows.filter((row) => Number.isInteger(row.stockQuantity)).map((row) => [row.templateId, row.stockQuantity]));
       askedAt = now;
       return true;
     } catch {
@@ -59,4 +67,4 @@ export function stockHintText(stockQuantity, heldQuantity = 0) {
 }
 
 // For tests only.
-export function forgetStockHolds() { notShown = false; held = new Map(); askedAt = -Infinity; asking = null; }
+export function forgetStockHolds() { notShown = false; held = new Map(); stocks = new Map(); askedAt = -Infinity; asking = null; }
