@@ -245,6 +245,9 @@ console.log('at Stripe after the refund:', JSON.stringify({
   fee: { amount: fee.amount, refunded: fee.amount_refunded },
   feeRefunds: feeRefunds.map((r) => ({ amount: r.amount })),
 }), `| should be: refunded ${refundCents + taxCents}, reversed ${refundCents}, fee refunded ${feeBackCents}`);
+// #5187: what the buyer's bank statement would read for this charge, as Stripe worked it out, beside the order's own code.
+// Reported, not checked: the words before the code are the test account's own.
+console.log(`NOTE: the statement line Stripe made for this charge: ${JSON.stringify(charge.calculated_statement_descriptor)}; the order's code: ${JSON.stringify(purchase?.orderCode)}`);
 // The buyer: one refund, of R + t, and nothing else.
 const buyerRefundedRight = charge.amount === PRICE_CENTS + taxCents && charge.amount_refunded === refundCents + taxCents
   && refunds.length === 1 && refunds[0].amount === refundCents + taxCents;
