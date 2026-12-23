@@ -80,6 +80,15 @@ const orderRow = (id) => env.DB.prepare('SELECT * FROM purchases WHERE purchase_
 const completeAccount = () => env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_hsr', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
 const incompleteAccount = () => env.DB.prepare("UPDATE sellers SET stripe_account_id = NULL, stripe_onboarding_status = 'not_started' WHERE seller_id = ?").bind(seller.sellerId).run();
 
+async function postDispute(id, type, created) {
+  const rawBody = JSON.stringify({ id: `evt_${type}_${created}`, type, created, data: { object: { id: 'dp_x', payment_intent: (await orderRow(id)).payment_intent_id } } });
+  const ts = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`)));
+  const hex = [...sig].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return SELF.fetch('https://higglehaven.test/api/auth/stripe-webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${hex}` }, body: rawBody });
+}
+
 describe('refunding a held sale (#5272)', () => {
   it('refunds the buyer from the platform charge and voids a share still held, so no Transfer ever goes', async () => {
     const id = await heldSale(1000);
@@ -135,14 +144,7 @@ describe('refunding a held sale (#5272)', () => {
   it('holds a share again when a dispute that voided it is won, so the seller is paid', async () => {
     env.STRIPE_WEBHOOK_SECRET = 'test-stripe-webhook-secret';
     const id = await heldSale(1000);
-    const post = async (type, created) => {
-      const rawBody = JSON.stringify({ id: `evt_${type}_${created}`, type, created, data: { object: { id: 'dp_x', payment_intent: (await orderRow(id)).payment_intent_id } } });
-      const ts = Math.floor(Date.now() / 1000);
-      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-      const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`)));
-      const hex = [...sig].map((b) => b.toString(16).padStart(2, '0')).join('');
-      return SELF.fetch('https://higglehaven.test/api/auth/stripe-webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${hex}` }, body: rawBody });
-    };
+    const post = (type, created) => postDispute(id, type, created);
     try {
       expect((await post('charge.dispute.funds_withdrawn', 1000)).status).toBe(200);
       await completeAccount();
@@ -153,6 +155,21 @@ describe('refunding a held sale (#5272)', () => {
       const calls = await withStripe(async () => { await transferHeldShares(env, env.DB, seller.sellerId); });
       expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/transfers'))).toHaveLength(1);
       expect((await heldRow(id)).state).toBe('transferred');
+    } finally { env.STRIPE_WEBHOOK_SECRET = undefined; }
+  });
+
+  it('keeps a share voided when a dispute is won on an order a real refund had already reversed', async () => {
+    env.STRIPE_WEBHOOK_SECRET = 'test-stripe-webhook-secret';
+    const id = await heldSale(1000);
+    try {
+      await withStripe(async () => { await finalizeRefundReversal(env, await orderRow(id)); });
+      expect((await heldRow(id)).state).toBe('voided');
+      expect((await postDispute(id, 'charge.dispute.funds_withdrawn', 1000)).status).toBe(200);
+      expect((await postDispute(id, 'charge.dispute.funds_reinstated', 2000)).status).toBe(200);
+      expect((await heldRow(id)).state).toBe('voided');
+      await completeAccount();
+      const calls = await withStripe(async () => { await transferHeldShares(env, env.DB, seller.sellerId); });
+      expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/transfers'))).toEqual([]);
     } finally { env.STRIPE_WEBHOOK_SECRET = undefined; }
   });
 });
