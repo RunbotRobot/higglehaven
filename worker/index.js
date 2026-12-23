@@ -204,6 +204,7 @@ import { sweepTabs } from './lib/tab-sweeps.js'; // #5135
 import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-payment-sweeps.js'; // #5140, #5141
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { sweepHeldShares } from './lib/held-sales-transfer.js'; // #5272
+import { handleOrderThreads } from './lib/order-threads.js'; // #5600
 import { handleBasketCheckout, handleBasketCheckoutCancel, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
 // vertical levels -- extracted into worker/lib/land.js, see that module's
@@ -871,6 +872,10 @@ async function handleApi(request, env, url, ctx) {
 
   if (route[0] === 'direct-messages') {
     return handleDirectMessages(request, env.DB, route, url);
+  }
+  // #5600 (#5596): the thread of an order between its buyer and its seller.
+  if (route[0] === 'order-threads') {
+    return handleOrderThreads(request, env.DB, route, url);
   }
 
   // #3140 (sub-issue 1/2 of #3124): durable, silent blocks keyed on user_id.
@@ -4190,6 +4195,19 @@ async function exportCommunicationData(db, userId) {
     SELECT source_table, source_id, action, snapshot_json, created_at
     FROM user_content_edit_history WHERE actor_user_id = ? ORDER BY created_at ASC
   `).bind(userId).all();
+  // #5600: the threads of the person's own orders (as buyer or seller) with every message in them, the same as their direct messages.
+  const orderThreadRows = await db.prepare(`
+    SELECT t.thread_id, t.buyer_user_id, t.opened_at, p.product_name, p.seller_name, ou.username AS other_name
+    FROM order_threads t
+    LEFT JOIN purchases p ON p.purchase_id = COALESCE(t.purchase_id, (SELECT MIN(p2.purchase_id) FROM purchases p2 WHERE p2.basket_order_id = t.basket_order_id AND p2.seller_id IS t.seller_id))
+    LEFT JOIN users ou ON ou.user_id = CASE WHEN t.buyer_user_id = ?1 THEN t.seller_user_id ELSE t.buyer_user_id END
+    WHERE t.buyer_user_id = ?1 OR t.seller_user_id = ?1 ORDER BY t.opened_at ASC, t.thread_id
+  `).bind(userId).all();
+  const orderMessageRows = await db.prepare(`
+    SELECT m.thread_id, m.sender_user_id, m.text, m.created_at FROM order_messages m
+    WHERE m.thread_id IN (SELECT thread_id FROM order_threads WHERE buyer_user_id = ?1 OR seller_user_id = ?1)
+    ORDER BY m.created_at ASC, m.message_id
+  `).bind(userId).all();
   const byConversation = new Map();
   for (const row of messages.results) {
     if (!byConversation.has(row.conversation_id)) byConversation.set(row.conversation_id, []);
@@ -4213,6 +4231,14 @@ async function exportCommunicationData(db, userId) {
       closedAt: row.closed_at,
     })),
     blocksMade: blocks.results.map((row) => ({ blocked: row.blocked_name, blockedAt: row.created_at })),
+    orderThreads: orderThreadRows.results.map((row) => ({
+      role: row.buyer_user_id === userId ? 'buyer' : 'seller',
+      otherParty: row.other_name,
+      product: row.product_name,
+      openedAt: row.opened_at,
+      messages: orderMessageRows.results.filter((m) => m.thread_id === row.thread_id)
+        .map((m) => ({ from: m.sender_user_id === userId ? 'you' : 'them', text: m.text, sentAt: m.created_at })),
+    })),
     addresses: addresses.results.map(addressFromRow),
     basketLines: basketLines.results.map(basketLineFromRow),
     contentEditHistory: editHistory.results.map((row) => {

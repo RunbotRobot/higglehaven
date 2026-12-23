@@ -6355,6 +6355,16 @@ session's own identity name needed `page.removeAllListeners('dialog')` to
 swap in a one-off handler, since `helpers.mjs`'s own dialog handler answers
 every prompt in a session with one fixed string.
 
+## Order threads (#5600, leaf 1 of #5596)
+
+A thread per order between that order's buyer and that order's seller, so whoever fulfils an order can ask about an address, a delay or a damaged parcel. A cart order has one thread per seller (the lines of one seller share it); a single purchase has one. It is created lazily by the first open, never by a purchase. Text only, up to 1,000 characters, no markup. Anyone who is not the thread's buyer or seller gets the same `404` as for a thread that does not exist; nothing lists threads. No government ID is needed (both people are past the card-or-ID door and are parties to one sale; undo is one check in `sendMessage` requiring `id_verified` on both sides, as direct messages do). Nothing here moves money, raises a notice (#5601) or lets an admin read a thread (#5603).
+
+- `POST /api/order-threads { purchaseId }` or `{ basketOrderId, sellerId }`: opens (or finds) the thread. `404` for a caller who is not the order's buyer or seller, and for an order that does not exist. `409` for an order that moved no money (no payment behind it, or a zero total) and for an order whose buyer is its seller. Answers `{ thread: { threadId, role: "buyer"|"seller", otherPartyName, otherPartyGone, productName, lineCount, openedAt, lastMessageAt, unreadCount, closesAt, closed } }`. The buyer sees the seller's storefront name from the order, the seller sees the buyer's username, never more than the order already shows.
+- `GET /api/order-threads/:id/messages?limit&cursor`: newest first, `{ thread, messages: [{ messageId, fromMe, text, createdAt, readAt }], nextCursor }`. Readable by both people after the thread closes.
+- `POST /api/order-threads/:id/messages { text, idempotencyKey? }`: `201 { message }`. Refusals: `400` for empty or over-long text; `429` per sender (20) and per thread (60) with `{ limit, windowSeconds, retryAfterSeconds }` from the server; `403` with `code: "order_thread_closed"` and `closedOn` after the order's closing date (60 days after every line is refunded or delivered; `closes_at` on the thread, written by #5604, wins when set); `403` for a closed seller account; `403` "You can't message this person." for a block either way (silent: the same sentence a stranger gets, nothing about the order; checked again inside the write); `409` when the other person has left; a suspended account is refused by its session. A retry under the same `idempotencyKey` (8 to 100 letters, digits, `-`, `_`) with the same text returns the first message.
+- `POST /api/order-threads/:id/read`: marks what the other person sent as read.
+- `GET /api/auth/export-data` lists a person's own threads with every message under `communication.orderThreads` (role, other party, product, `you`/`them`, text, time).
+
 ## Direct messages
 
 docs/SPEC.md's "Voice" bullet: "Direct messaging requires the higher
