@@ -269,8 +269,8 @@ motion, not the only way to move. Other people see the same.
 3. In "Build" you claim a lándlet of your own and fill it with products.
 4. In "Sell" you put your own products up for sale.
 5. The round logo at the top left (the bud) is the menu. It opens "Shop", "Build"
-   and "Sell", your account, and "Help", which holds these pages and a way to ask an
-   assistant.
+   and "Sell", your account, "Help", which holds these pages, and "Assistant", which opens the
+   assistant window in one tap.
 
 **You will see:** the world, with only the bud on top of it. Tap the bud to see
 everything else.
@@ -284,13 +284,15 @@ everything else.
 .mode-nav-btn[data-mode="build"] | Build
 .mode-nav-btn[data-mode="sell"] | Sell
 #bud-petal-row-help | Help
+#bud-petal-row-assistant | Assistant
 ```
 
 ### How do I go between Shop, Build and Sell?
 
 1. Tap the round logo at the top left (the bud).
-2. Five petals grow out of it in an arc: "Shop", "Build", "Sell", "Settings" and "Help". The place you
-   are in is shaded green, and the flower moves in from the corner a little while it is open so every
+2. Six petals grow out of it in a ring: "Shop", "Build", "Sell", "Settings", "Help" and "Assistant" (a
+   phone held on its side shows five: there is no "Assistant" petal, and "Help" holds "Ask an assistant").
+   The place you are in is shaded green, and the flower moves in from the corner a little while it is open so every
    petal is whole on screen. The menu of the place you are in opens below the petals; "Notices" is a
    leaf at the top of that menu, in every place.
 3. Tap the place you want. Tapping the place you are already in does nothing more, because its menu
@@ -561,7 +563,7 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
 
 ### Where are the things I bought, and how do I rate a seller?
 
-1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once) ("Account menu"). Five petals open around it ("Shop", "Build", "Sell", "Settings" and "Help"), and (in Shop) a stem of leaves opens below the petals with "Notices", "Friends", "My purchases", "Cart", "Chat" and "Nearby".
+1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once) ("Account menu"). Six petals open around it ("Shop", "Build", "Sell", "Settings", "Help" and "Assistant"; five on a phone held on its side, without "Assistant"), and (in Shop) a stem of leaves opens below the petals with "Notices", "Friends", "My purchases", "Cart", "Chat" and "Nearby".
 2. Tap "My purchases".
 3. Each purchase has a "Rate this seller" button and a "Rate this product" button. Tap one to rate
    the seller or the product for that purchase. Once given, the rating shows under the purchase
@@ -808,8 +810,8 @@ The message box starts one line tall and grows as you type, up to about five lin
 
 ### How do I get my own lándlet?
 
-1. Tap the round logo at the top left (the bud). Five petals grow out of it:
-   "Shop", "Build", "Sell", "Settings" and "Help". Tap "Build".
+1. Tap the round logo at the top left (the bud). Six petals grow out of it:
+   "Shop", "Build", "Sell", "Settings", "Help" and "Assistant". Tap "Build".
 2. The first time, a sheet opens with the title "Claim a lándlet" and a small map.
    Green squares are "Available", grey are "Claimed", blue is "Water".
 3. Tap an available green square on the map. The line under the map names it and
@@ -1174,8 +1176,8 @@ top of the screen.
 
 ### What does Sell mode show, and where is my showroom?
 
-1. Tap the round logo at the top left (the bud). Five petals grow out of it:
-   "Shop", "Build", "Sell", "Settings" and "Help". Tap "Sell".
+1. Tap the round logo at the top left (the bud). Six petals grow out of it:
+   "Shop", "Build", "Sell", "Settings", "Help" and "Assistant". Tap "Sell".
 2. Your showroom opens: a small, empty piece of the world with your products
    standing on shelves. A pill at the top reads "Page 1 of 1"; use "Previous page"
    and "Next page" (the two small arrows) when you have more than one page.
