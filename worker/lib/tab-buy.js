@@ -7,10 +7,11 @@
 // tab settles. The quote's `tabOffer` is advisory: the plan is recomputed here, at the moment of buying, from the live tab and card.
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { tabPurchasesEnabled } from './tab-state.js';
-import { tabOfferFor } from './tab-offer.js';
+import { tabOfferFor, smallProductTax } from './tab-offer.js';
 import { addLineToTab } from './tab-ledger.js';
 import { chargeTab } from './tab-charge.js';
 import { tabLinesAsOrderLines } from './tab-settle.js';
+import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 
 // The ownership an avatar or an animation grants, written after the line is on the tab (never before) and idempotent, so a retry that finds the
 // line already there grants again harmlessly if the first attempt stopped between the two. The per-purchase side tables
@@ -21,17 +22,27 @@ function grantOwnershipStatement(db, template, buyerBuilderId) {
   return null;
 }
 
-export async function buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet }) {
+export async function buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet, input = {} }) {
   if (!tabPurchasesEnabled(env)) throw new HttpError('Not found', 404);
-  const offer = await tabOfferFor(env, db, { userId: user.user_id, template });
-  if (!offer) throw new HttpError('This product cannot go on a tab.', 400, { code: ERROR_CODES.TAB_NOT_AVAILABLE });
+  // Whether a tab could ever apply to this product is settled first, on its price, so a product that cannot go on a tab is told so without being
+  // asked for a ZIP it has no use for.
+  if (!(await tabOfferFor(env, db, { userId: user.user_id, template }))) throw new HttpError('This product cannot go on a tab.', 400, { code: ERROR_CODES.TAB_NOT_AVAILABLE });
+  // The sales tax this product is sold with, worked out now (the moment of the sale) and kept on the line. A tax that cannot be worked out refuses
+  // the Buy here, before anything is written: the page asks for the ZIP and buys again, or says the rate could not be had.
+  const tax = await smallProductTax(env, db, { userId: user.user_id, template, input });
+  const offer = await tabOfferFor(env, db, { userId: user.user_id, template, tax });
+  if (!offer) {
+    // With its tax the product reaches the card minimum by itself, and nothing is owed to collect with it: a card can take it alone, on the sheet.
+    const cardCanTakeIt = tax && template.price_cents + tax.taxCents >= CARD_MINIMUM_CENTS;
+    throw new HttpError('This product cannot go on a tab.', 400, { code: ERROR_CODES.TAB_NOT_AVAILABLE, ...(cardCanTakeIt ? { reason: 'card_can_take_it' } : {}) });
+  }
   // The offer says what would happen. A "charge" (the tab plus this product reaches the card minimum) collects the whole tab and this product in one card payment.
   if (offer.action !== 'add' && offer.action !== 'charge') throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: offer.reason });
   if (!offer.hasCard) throw new HttpError('A card has to be saved for your tab first.', 409, { code: ERROR_CODES.TAB_NEEDS_CARD });
   const agreed = await db.prepare('SELECT 1 AS ok FROM tab_cards WHERE user_id = ? AND agreed_at IS NOT NULL').bind(user.user_id).first();
   if (!agreed) throw new HttpError('A card has to be saved for your tab first.', 409, { code: ERROR_CODES.TAB_NEEDS_CARD });
 
-  if (offer.action === 'charge') return chargeOnTab(env, db, { user, buyerBuilder, instance, template, landlet });
+  if (offer.action === 'charge') return chargeOnTab(env, db, { user, buyerBuilder, instance, template, landlet, tax });
 
   // The line's key is the buyer and the product, not anything the client sends: an avatar or an animation can be owned once, so one line per
   // buyer and product is the right number, and two Buys at the same moment (with or without a client key) both name the same line, which the
@@ -44,6 +55,7 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
     purchaseId,
     sellerId: template.seller_id,
     priceCents: template.price_cents,
+    tax,
     line: {
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -61,22 +73,28 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
   const grant = grantOwnershipStatement(db, template, buyerBuilder.builder_id);
   if (grant) await grant.run();
   const tab = await db.prepare('SELECT amount_cents FROM purchase_tabs WHERE tab_id = ?').bind(added.tabId).first();
-  return json({ tab: { onTab: true, tabId: added.tabId, tabCents: tab?.amount_cents ?? null, productName: template.name } }, added.added ? 201 : 200);
+  // `taxCents` is the part of what this product put on the tab that is sales tax, said only when there is any (read back from the line, so a retry
+  // that finds the line already there says what it holds, not what would be worked out today).
+  const line = await db.prepare('SELECT tax_cents FROM purchase_tab_lines WHERE purchase_id = ?').bind(purchaseId).first();
+  const saidTax = line && line.tax_cents > 0 ? { taxCents: line.tax_cents } : {};
+  return json({ tab: { onTab: true, tabId: added.tabId, tabCents: tab?.amount_cents ?? null, productName: template.name, ...saidTax } }, added.added ? 201 : 200);
 }
 
 // The tab plus this product is at least the card minimum: the product becomes the extra line of the tab's cart order and the saved card is charged for all
 // of it (worker/lib/tab-charge.js), off-session. The cart finalize then writes a real purchase for every line, pays the sellers and credits the builders
 // from the money collected, and grants this product's ownership with its purchase. A card that refuses leaves the tab as it was and nothing bought.
-async function chargeOnTab(env, db, { user, buyerBuilder, instance, template, landlet }) {
+async function chargeOnTab(env, db, { user, buyerBuilder, instance, template, landlet, tax = null }) {
   const tab = await db.prepare("SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'failed')").bind(user.user_id).first();
   if (!tab) throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: 'tab_charging' });
   const extraLines = tabLinesAsOrderLines(env, [{
     amount_cents: template.price_cents, instance_id: instance.instance_id, template_id: template.template_id, seller_id: template.seller_id,
     landlet_owner_builder_id: landlet.owner_builder_id, product_name: template.name, buyer_label: buyerBuilder.label,
     is_avatar_category: template.category === 'avatar' ? 1 : 0, is_animation_category: template.category === 'animation' ? 1 : 0,
+    // The product that brings the tab to the minimum is taxed like the lines before it; its order line carries the tax on top of its price.
+    tax_cents: tax ? tax.taxCents : 0, tax_rate_bps: tax ? tax.rateBps : null, tax_location_code: tax ? tax.locationCode : null,
   }]);
   const out = await chargeTab(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, tabId: tab.tab_id, extraLines });
-  if (out.paid) return json({ tab: { onTab: false, charged: true, productName: template.name } }, 201);
+  if (out.paid) return json({ tab: { onTab: false, charged: true, productName: template.name, ...(tax && tax.taxCents > 0 ? { taxCents: tax.taxCents } : {}) } }, 201);
   if (out.reason === 'card_declined' || out.reason === 'needs_action') throw new HttpError('Your card did not go through.', 402, { code: ERROR_CODES.TAB_CARD_DECLINED });
   if (out.reason === 'no_card') throw new HttpError('A card has to be saved for your tab first.', 409, { code: ERROR_CODES.TAB_NEEDS_CARD });
   throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: out.reason });

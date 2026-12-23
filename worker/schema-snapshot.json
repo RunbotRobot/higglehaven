@@ -815,6 +815,9 @@
       "purchase_id": "TEXT|0||1",
       "seller_id": "TEXT|0||0",
       "tab_id": "TEXT|1||0",
+      "tax_cents": "INTEGER|1|0|0",
+      "tax_location_code": "INTEGER|0||0",
+      "tax_rate_bps": "INTEGER|0||0",
       "template_id": "TEXT|0||0",
       "transfer_id": "TEXT|0||0"
     },
