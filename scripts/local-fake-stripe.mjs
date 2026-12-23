@@ -1,0 +1,82 @@
+// #5543 (from the #5143 walk, higglehaven3): the real Worker running locally with every request it makes to Stripe answered by the fake in
+// scripts/fake-stripe-lib.mjs, held in this process. No payment code is changed and nothing here can reach Stripe: the fake answers before the
+// network, and every other outbound request is refused and listed in `refusedOutbound`.
+//
+//   npm run build && node scripts/local-fake-stripe.mjs        (then, in the same world, the page walks like any local world)
+//
+// It uses wrangler's own dev API with the repo's wrangler.jsonc and .dev.vars, so .dev.vars needs (throwaway local values, never real keys):
+//   ADMIN_BOOTSTRAP_SECRET=local-dev-admin-secret   STRIPE_SECRET_KEY=sk_test_local_fake   STRIPE_PUBLISHABLE_KEY=pk_test_local_fake
+//   STRIPE_WEBHOOK_SECRET=whsec_walk_local_not_a_secret   and whichever switch the walk is about (PAYMENT_CHOICE_ENABLED=true, TAB_PURCHASES_ENABLED=true, ...)
+// Seed the world first, with Stripe NOT configured (the seed refuses otherwise): `npm run seed:local-world`, then add the keys above and start this.
+// Do NOT use wrangler's `mockFetch` option: wrangler 4.152 declares it and does nothing, so the Worker's requests go to the real Stripe API.
+//
+// Control, on CONTROL_PORT (default 8797), for the walk script:
+//   GET  /state                       everything the fake holds, every call made to it, and every outbound request it refused
+//   POST /pi/<id>    {...fields}      merge fields into a payment the fake holds
+//   POST /settle/<id> {status}        'processing' | 'succeeded' | 'failed' (see settle in the library)
+//   POST /fail-next  {path, message}  the next call whose path starts with `path` answers 400 with that message
+//   POST /stop
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { createFakeStripe } from './fake-stripe-lib.mjs';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+process.chdir(REPO); // wrangler's custom build step runs relative to the working directory
+const PORT = Number(process.env.WALK_PORT || 8787);
+const CONTROL_PORT = Number(process.env.WALK_CONTROL_PORT || 8797);
+
+async function main() {
+  const { unstable_startWorker } = await import('wrangler');
+  const { Response } = await import('miniflare');
+  const fake = createFakeStripe();
+  const { state } = fake;
+
+  async function outboundService(request) {
+    const url = new URL(request.url);
+    if (url.hostname !== 'api.stripe.com') {
+      state.refusedOutbound.push({ at: new Date().toISOString(), method: request.method, url: `${url.origin}${url.pathname}` });
+      return new Response(JSON.stringify({ error: 'the fake-Stripe server refuses every outbound request but Stripe, which it fakes' }), { status: 502, headers: { 'content-type': 'application/json' } });
+    }
+    const [status, body] = fake.handle({
+      method: request.method,
+      path: `${url.pathname.replace(/^\/v1\//, '')}${url.search}`,
+      body: request.method === 'GET' ? '' : await request.text(),
+      idempotencyKey: request.headers.get('idempotency-key'),
+      stripeAccount: request.headers.get('stripe-account'),
+    });
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  }
+
+  const worker = await unstable_startWorker({
+    config: path.join(REPO, 'wrangler.jsonc'),
+    dev: { outboundService, server: { hostname: '127.0.0.1', port: PORT }, inspector: false, watch: false, persist: path.join(REPO, '.wrangler/state') },
+  });
+  await worker.ready;
+  console.log('worker ready at', String(await worker.url));
+
+  http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString() || '{}') : {};
+    const send = (status, value) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value, null, 1)); };
+    const url = new URL(request.url, 'http://x');
+    if (url.pathname === '/state') return send(200, state);
+    if (url.pathname === '/fail-next' && request.method === 'POST') { state.failNext.push(body); return send(200, { ok: true }); }
+    const pi = url.pathname.match(/^\/pi\/(.+)$/);
+    if (pi && request.method === 'POST') {
+      const held = state.intents[pi[1]];
+      if (!held) return send(404, { error: 'no such payment' });
+      Object.assign(held, body);
+      return send(200, held);
+    }
+    const settle = url.pathname.match(/^\/settle\/(.+)$/);
+    if (settle && request.method === 'POST') {
+      const held = fake.settle(settle[1], body.status);
+      return held ? send(200, held) : send(404, { error: 'no such payment' });
+    }
+    if (url.pathname === '/stop') { send(200, { ok: true }); await worker.dispose(); process.exit(0); }
+    return send(404, { error: 'not found' });
+  }).listen(CONTROL_PORT, '127.0.0.1', () => console.log('control on', CONTROL_PORT));
+}
+main().catch((err) => { console.error('fake-Stripe server failed:', err); process.exit(1); });
