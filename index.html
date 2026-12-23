@@ -1005,6 +1005,8 @@
          Delete is as immediate and as undoable as it was. All its text can be
          selected. -->
     <div id="item-card" class="world-card" role="region" aria-label="Selected product" data-state="closed" hidden>
+      <!-- #5495: the same turning view of the product as the Shop card (src/shop/cardView.js); only for one selected product. -->
+      <canvas id="item-card-view" role="img" aria-label="Turning view of the product" data-state="closed" width="96" height="96" hidden></canvas>
       <div id="item-card-name"></div>
       <!-- #3691: while Selecting is on, the brush's size slider blooms here beside the selection
            (src/build/itemCard.js moves #multiselect-brush-control in and back out). Empty otherwise. -->

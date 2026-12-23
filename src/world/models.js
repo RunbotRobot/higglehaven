@@ -925,9 +925,13 @@ export async function createMeshForInstance(instance, knownTemplate = null) {
   const extentBox = new THREE.Box3().setFromObject(object);
   const extentSize = new THREE.Vector3();
   extentBox.getSize(extentSize);
-  window.__lastInstanceExtent = {
-    instanceId: object.userData.instanceId, x: extentSize.x, y: extentSize.y, z: extentSize.z,
-  };
+  // #5495: only a real placed instance sets it; the product card's own turning view builds a mesh with no instance id, which must not
+  // overwrite the last real one a test reads.
+  if (object.userData.instanceId !== undefined) {
+    window.__lastInstanceExtent = {
+      instanceId: object.userData.instanceId, x: extentSize.x, y: extentSize.y, z: extentSize.z,
+    };
+  }
   return object;
 }
 

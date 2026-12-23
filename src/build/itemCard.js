@@ -6,6 +6,10 @@
 import * as THREE from 'three';
 import { createWorldCard } from '../ui/worldCard.js';
 import { createCardPhotos } from '../shop/productPhotos.js'; // #5286
+import { createCardView } from '../shop/cardView.js'; // #5495: the same turning view as the Shop card
+import { renderer } from '../world/scene.js';
+import { createMeshForInstance, disposeObject } from '../world/models.js';
+import { placementRotation } from './placementRotation.js';
 
 const cardEl = document.getElementById('item-card');
 const nameEl = document.getElementById('item-card-name');
@@ -21,6 +25,19 @@ function showPhotosIfOpen() {
 }
 const closeBtn = document.getElementById('item-card-close-btn');
 const card = createWorldCard(cardEl);
+// #5495 (parity with the Shop card): one selected product shows its own turning view at the top of the card; a bundle or several do not.
+const viewCanvas = document.getElementById('item-card-view');
+const cardView = createCardView({ canvas: viewCanvas, keyElement: cardEl, renderer, createMesh: createMeshForInstance, disposeObject, standingFor: placementRotation });
+let viewTemplateId = null;
+function syncCardView(template) {
+  const wantedId = template?.templateId ?? null;
+  if (wantedId === viewTemplateId) return;
+  viewTemplateId = wantedId;
+  viewCanvas.hidden = !template;
+  if (template) cardView.open(template);
+  else cardView.close();
+  card.markDirty();
+}
 const ABOVE_EXTRA_CLEARANCE_PX = 60; // #4410: the up arrow reaches about 165 px above the middle (tip included), the others about 135
 const RING_CLEARANCE_PX = 122; // #4410: the movement arrows (drawn a little larger than the rings) reach about 110 px
 // #3691: the Selecting brush's size slider. It lives in #tool-controls (and the Tools leaf lends it
@@ -89,7 +106,8 @@ closeBtn.addEventListener('click', () => onClose());
 // changes; blooms only when the card was not already showing.
 // passThrough: in multi-select the next taps add items to the selection, so the card
 // shrinks to its title and lets every tap through to the world.
-export function showItemCard(title, { passThrough = false, photoTemplate = null } = {}) {
+export function showItemCard(title, { passThrough = false, photoTemplate = null, viewTemplate = null } = {}) {
+  syncCardView(passThrough ? null : viewTemplate);
   const nextPhotoProduct = photoTemplate ? { templateId: photoTemplate.templateId, name: photoTemplate.name } : null;
   if ((photoProduct?.templateId ?? null) !== (nextPhotoProduct?.templateId ?? null)) {
     photoProduct = nextPhotoProduct;
@@ -120,6 +138,7 @@ export function hideItemCard() {
   unhostBrush();
   nameEl.textContent = '';
   photoProduct = null;
+  syncCardView(null);
   photos.clear();
   moreEl.hidden = true;
   moreBtn.setAttribute('aria-expanded', 'false');
@@ -137,6 +156,7 @@ export function updateItemCard(box, { holding = false } = {}) {
   // information popup blocks us from accessing the rotation handle easily." The card keeps that much
   // clear space round the item, so it opens beyond the rings, not on them.
   card.place(scratchCenter, 0.5 * Math.max(scratchSize.x, scratchSize.y, scratchSize.z, 0.05), RING_CLEARANCE_PX, ABOVE_EXTRA_CLEARANCE_PX);
+  cardView.tick(performance.now()); // #5495: one frame of the card's own view
 }
 
 window.__testItemCardAnchor = () => card.anchor();
