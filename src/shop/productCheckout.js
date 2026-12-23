@@ -276,11 +276,11 @@ function closeCheckoutModal() {
 // #5140: `paymentMethod: 'bank'` on the intent (the server says how the payment it made is to be paid) draws the bank step in place
 // of the card field; `bankDiscountCents` is what paying by bank took off, said under the price. A bank payment resolves with
 // `{ bankPayment: { state: 'on_its_way' | 'needs_deposits', amountCents } }`, never a purchase: the order is placed when the money arrives.
-function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents = 0 }, { name, totalCents, shippingCents = 0, taxCents = 0, note }) {
+function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents = 0 }, { name, totalCents, shippingCents = 0, taxCents = 0, tabCents = 0, note }) {
   return new Promise((resolve, reject) => {
     const payingByBank = paymentMethod === 'bank';
     checkoutStartingPayment = false;
-    const summary = checkoutSummaryLines({ name, totalCents, shippingCents, taxCents }, formatPriceCents);
+    const summary = checkoutSummaryLines({ name, totalCents, shippingCents, taxCents, tabCents }, formatPriceCents);
     if (payingByBank && bankDiscountCents > 0) summary.push(bankSavingLine(bankDiscountCents));
     if (!payingByBank && note) summary.push(note); // #5141: why the bank is not offered (a returned payment), under the price
     showCheckoutSummary(summary);
@@ -523,7 +523,7 @@ function armBankSteps(stripe, { clientSecret, paymentIntentId, totalCents, start
 // `ways` is the server's answer to pay-ways; nothing is worked out here.
 export function chooseHowToPay({ name, ways }) {
   return new Promise((resolve, reject) => {
-    showCheckoutSummary(checkoutSummaryLines({ name, totalCents: ways.card.totalCents, shippingCents: ways.shippingCents || 0, taxCents: ways.card.taxCents || 0 }, formatPriceCents));
+    showCheckoutSummary(checkoutSummaryLines({ name, totalCents: ways.card.totalCents, shippingCents: ways.shippingCents || 0, taxCents: ways.card.taxCents || 0, tabCents: ways.card.tabCents || 0 }, formatPriceCents));
     showSheetPart('ways');
     checkoutStatusEl.textContent = '';
     checkoutStatusEl.classList.remove('error');
@@ -589,8 +589,8 @@ export async function askPayWays(ask, askForZip) {
 // #4666 slice 2: the same sheet, card form, stages and retry rules Buy uses, for a basket's one payment ("One model, not
 // a hybrid"). Resolves with finalizePurchase's answer (purchases and one delivery link per physical line); rejects when
 // the person cancels, with the same 'Checkout cancelled.' message Buy's flow uses.
-export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0, taxCents = 0, note }) {
-  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents, taxCents, note }); // #5116: the cart's tax is its own line too
+export function runBasketCheckoutFlow(intent, { totalCents, shippingCents = 0, taxCents = 0, tabCents = 0, note }) {
+  return runCheckoutFlow(intent, { name: 'Your cart', totalCents, shippingCents, taxCents, tabCents, note }); // #5116: the cart's tax is its own line too
 }
 
 // #3116: e2e-only hook (same window.__test* convention as the other hooks in

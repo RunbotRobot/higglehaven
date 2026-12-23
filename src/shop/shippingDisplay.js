@@ -9,10 +9,13 @@
 // charge less that tax and one more line names the tax, so the sheet adds up to the Pay amount. With no tax it says what it always said.
 import { paidByBankAmountText } from '../../shared/payment-copy.js'; // #5142
 
-export function checkoutSummaryLines({ name, totalCents, shippingCents = 0, taxCents = 0 }, money) {
+// #5135: a cart payment that carries the shopper's tab (`tabCents`, 0 otherwise) names it as its own line; the first line is the cart's price without it.
+export function checkoutSummaryLines({ name, totalCents, shippingCents = 0, taxCents = 0, tabCents = 0 }, money) {
   const tax = Number.isInteger(taxCents) && taxCents > 0 ? taxCents : 0;
-  const priceCents = totalCents - tax;
+  const tab = Number.isInteger(tabCents) && tabCents > 0 ? tabCents : 0;
+  const priceCents = totalCents - tax - tab;
   const lines = [shippingCents > 0 ? `${name} — ${money(priceCents)} (shipping included)` : `${name} — ${money(priceCents)}`];
+  if (tab > 0) lines.push(`Your tab — ${money(tab)}`);
   if (tax > 0) lines.push(`Washington sales tax — ${money(tax)}`);
   return lines;
 }
