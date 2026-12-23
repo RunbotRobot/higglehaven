@@ -385,6 +385,10 @@ describe('server timing (#3464)', () => {
   it('is a flag, off unless asked', () => {
     expect(parseArgs(['--name', 'higglehaven4']).options.serverTiming).toBe(false);
     expect(parseArgs(['--name', 'higglehaven4', '--server-timing']).options.serverTiming).toBe(true);
+    // #5543
+    expect(parseArgs(['--name', 'higglehaven4']).options.fakeStripe).toBe(false);
+    expect(parseArgs(['--name', 'looker', '--login', 'local', '--fake-stripe']).options.fakeStripe).toBe(true);
+    expect(() => parseArgs(['--name', 'higglehaven4', '--fake-stripe'])).toThrow(/--fake-stripe goes with --login local/);
   });
 });
 

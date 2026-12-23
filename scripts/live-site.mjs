@@ -91,6 +91,8 @@
 // --throttle (CPU 4x slower, 150 ms round trip, 1.6/0.75 Mbps: a slow phone, #3736),
 // --phone (CPU 4x slower, 40 ms, 20/5 Mbps: a phone on home wifi, so a frame or a long task means a
 // phone; the report's `profile` says which figures to trust, #3935),
+// --fake-stripe (with --login local, against `node scripts/local-fake-stripe.mjs`: the page's Stripe.js is replaced by the stub in
+// scripts/fake-stripe-page.mjs and answered from the fake, so a card or bank payment can be walked locally; the report's `fakeStripe` lists what the page asked and the webhooks sent, #5543),
 // --cover-report (instead of steps: walk a fixed list of states and print one table of how
 // much of the screen the interface covers in each; for an interface change's before and after).
 //
@@ -99,6 +101,7 @@
 // script never sees that value.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
+import { STRIPE_JS_STUB, stripeJsAnswers } from './fake-stripe-page.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -146,6 +149,13 @@ if (options.serverTiming) {
   await context.route(`${baseUrl}/api/**`, (route) => route.continue({ headers: { ...route.request().headers(), 'x-server-timing': '1' } }));
 }
 const mainPage = page;
+// #5543: against a world run by scripts/local-fake-stripe.mjs, the page's Stripe.js is the stub and every answer comes from the fake.
+const fakeStripePlan = { asked: [], webhooks: [], cardIntents: [] };
+if (options.fakeStripe) {
+  if (!isLocal) fail('live-site: --fake-stripe is for a local world only (--url http://127.0.0.1:8787)');
+  await page.exposeFunction('__walkStripe', stripeJsAnswers({ plan: fakeStripePlan, base: baseUrl }));
+  await page.addInitScript(STRIPE_JS_STUB);
+}
 
 const result = { url: baseUrl, name: options.name, device: options.size ? `touch ${options.size.width}x${options.size.height}` : options.desktop ? 'desktop' : 'phone', screenshots: [], consoleErrors: [], failedRequests: [], timings: {}, steps: [] };
 const profile = profileFor(options);
@@ -1129,5 +1139,6 @@ try {
 } finally {
   await browser.close();
 }
+if (options.fakeStripe) result.fakeStripe = fakeStripePlan;
 console.log(JSON.stringify(result, null, 2));
 process.exit(result.steps.some((s) => !s.ok) ? 2 : 0);

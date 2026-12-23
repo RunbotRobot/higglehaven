@@ -132,7 +132,7 @@ script lists the throwaway `.dev.vars` values, never real keys) runs the real Wo
 by a small stateful fake in the same process (`scripts/fake-stripe-lib.mjs`, unit-tested: payments, destination transfers with the fee taken back, reversals,
 refunds, balance, accounts) and every other outbound request refused and listed. A control port (8797) reads what the fake holds and settles a payment
 (`processing`, `succeeded`, `failed`), so the webhooks and the page can be driven without keys; `scripts/fake-stripe-page.mjs` has the page's Stripe.js stub, its node-side answers
-(read from the fake) and the signed-event helper for the app's own webhook route, free of Playwright, for a walk script to use. Do not use wrangler's `mockFetch` option for this: it does nothing in wrangler 4.152 and the Worker's
+(read from the fake) and the signed-event helper for the app's own webhook route, free of Playwright, for a walk script to use; `scripts/live-site.mjs --login local --fake-stripe` wires it in (the page's Stripe.js is the stub, the report's `fakeStripe` lists what it was asked and which webhooks were sent). Do not use wrangler's `mockFetch` option for this: it does nothing in wrangler 4.152 and the Worker's
 requests would reach the real Stripe API.
 
 **After a change of yours deploys, look at it on the live site at phone size
