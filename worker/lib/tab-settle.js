@@ -6,6 +6,7 @@
 // failure and write-off paths.
 import { createBasketOrder } from './basket-orders.js';
 import { computePurchaseAmounts, commissionRatesFor } from './purchase-creation.js';
+import { tabPurchasesEnabled } from './tab-state.js';
 
 // The cart-order lines for a tab's lines, in the order they were added. Shares are worked out now, on the line's own price (what the buyer
 // saw and the tab holds), with the commission in force at settlement.
@@ -15,7 +16,7 @@ export function tabLinesAsOrderLines(env, tabLines) {
     return {
       instanceId: l.instance_id, templateId: l.template_id, sellerId: l.seller_id ?? null, landletOwnerBuilderId: l.landlet_owner_builder_id ?? null,
       productName: l.product_name ?? null, buyerLabel: l.buyer_label ?? null, quantity: 1,
-      unitPriceCents: amounts.unitPriceCents, totalCents: amounts.totalCents, commissionCents: amounts.commissionCents,
+      unitPriceCents: amounts.unitPriceCents, totalCents: amounts.totalCents, chargeCents: amounts.totalCents, commissionCents: amounts.commissionCents,
       builderShareCents: amounts.builderShareCents, builderShareUnits: amounts.builderShareUnits, platformShareCents: amounts.platformShareCents,
       isDigitalGood: true, isAvatarCategory: !!l.is_avatar_category, isAnimationCategory: !!l.is_animation_category, shippingCents: 0,
     };
@@ -82,4 +83,34 @@ export async function completeTabSettlement(env, { tabId, paymentIntentId }) {
   statements.push(db.prepare('DELETE FROM purchase_tab_lines WHERE tab_id = ?').bind(tabId));
   await db.batch(statements);
   return { settled: true, lines: tabLines.length };
+}
+
+// #5135: the tab an ordinary card payment of the cart carries, as its order lines, or null (tabs off, a bank payment, no tab, a line without its snapshot).
+// A tab that is `open` or `failed` is carried by a new order; one already `charging` for a cart sheet (charge_mode 'interactive') is returned only so the
+// caller can match the sheet it belongs to again, and is never carried by a second order. A tab charging off-session is never touched here.
+export async function tabToCarry(env, db, userId, method) {
+  if (method !== 'card' || !tabPurchasesEnabled(env)) return null;
+  const tab = await db.prepare("SELECT * FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'failed', 'charging')").bind(userId).first();
+  if (!tab) return null;
+  if (tab.state === 'charging' && tab.charge_mode !== 'interactive') return null;
+  const { results } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tab.tab_id).all();
+  if (results.length === 0 || results.some((l) => !l.instance_id || !l.template_id)) return null;
+  return { tab, lines: tabLinesAsOrderLines(env, results) };
+}
+
+// open | failed -> charging on this order, as an interactive (sheet) payment. False when another payment took the tab first.
+export async function holdTabForOrder(env, { tabId, basketOrderId }) {
+  const moved = await env.DB.prepare(
+    "UPDATE purchase_tabs SET state = 'charging', charge_mode = 'interactive', basket_order_id = ? WHERE tab_id = ? AND state IN ('open', 'failed')",
+  ).bind(basketOrderId, tabId).run();
+  return (moved.meta?.changes ?? 0) > 0;
+}
+
+// The order that held a tab is closed (cancelled): an abandoned sheet frees the tab (open: nothing was refused), an off-session charge that closed
+// without being paid leaves it owed again (failed). Acts only on an order that really is cancelled, and only on a tab still charging for it.
+export async function releaseTabOfClosedOrder(db, basketOrderId) {
+  await db.prepare(`UPDATE purchase_tabs
+    SET state = CASE WHEN charge_mode = 'interactive' THEN 'open' ELSE 'failed' END, charge_mode = NULL, basket_order_id = NULL
+    WHERE basket_order_id = ? AND state = 'charging' AND EXISTS (SELECT 1 FROM basket_orders WHERE basket_order_id = ? AND status = 'cancelled')`,
+  ).bind(basketOrderId, basketOrderId).run();
 }

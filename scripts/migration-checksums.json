@@ -275,5 +275,6 @@
   "0290_bank_early_grants_open_index.sql": "78be41280adaeb1609508612fec33bdcc565f414b1c9cf2afa0a95e640832a8d",
   "0291_held_seller_shares.sql": "a334d9d0ac7dfc9bbdcd20c284fbbbc573e6b57ac8f8b1526566259f4c9ecd7a",
   "0292_tab_line_snapshot.sql": "28d09c53f5cb0273c25c3d5cea71186ee4d18ec6612cfdbc3e4f33d8f09b92b8",
-  "0293_tab_basket_order.sql": "275a80c96fc691e05aa7e4898d83ec7e69ff01caf73a2bf961f9d7f8c77d0aff"
+  "0293_tab_basket_order.sql": "275a80c96fc691e05aa7e4898d83ec7e69ff01caf73a2bf961f9d7f8c77d0aff",
+  "0294_tab_charge_mode.sql": "0efd7ed28d72dbabe987f61fede73b4c3964974ac5c65d1311bce9cb6bf63d84"
 }

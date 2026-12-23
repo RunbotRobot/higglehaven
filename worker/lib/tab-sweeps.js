@@ -6,6 +6,7 @@
 //  2. A tab still owed after TAB_WRITE_OFF_DAYS (open or failed) is written off: the debt is forgiven, the shopper keeps what they took, and no
 //     seller or builder is paid for it (they are paid only from collected money). The lines stay as the record of what was written off.
 import { chargeTab } from './tab-charge.js';
+import { releaseTabOfClosedOrder } from './tab-settle.js';
 import { isWriteOffDue } from './tab-state.js';
 import { adminActionLogStatement } from './admin-log.js';
 
@@ -13,8 +14,7 @@ const TAB_RESUME_AFTER_MS = 15 * 60 * 1000;
 const SWEEP_BATCH = 25;
 
 export async function failTabOfClosedOrder(db, basketOrderId) {
-  // Only for an order that really is cancelled: a caller that has not cancelled it must not send a tab back to owed.
-  await db.prepare("UPDATE purchase_tabs SET state = 'failed', basket_order_id = NULL WHERE basket_order_id = ? AND state = 'charging' AND EXISTS (SELECT 1 FROM basket_orders WHERE basket_order_id = ? AND status = 'cancelled')").bind(basketOrderId, basketOrderId).run();
+  await releaseTabOfClosedOrder(db, basketOrderId); // an abandoned cart sheet frees the tab (open); an unpaid off-session charge leaves it owed (failed)
 }
 
 export async function sweepTabs(env, nowMs = Date.now()) {
@@ -25,7 +25,7 @@ export async function sweepTabs(env, nowMs = Date.now()) {
   const { results: stuck } = await db.prepare(`
     SELECT t.tab_id, t.user_id, o.buyer_builder_id FROM purchase_tabs t
     JOIN basket_orders o ON o.basket_order_id = t.basket_order_id AND o.status = 'pending'
-    WHERE t.state = 'charging' AND o.created_at < ? ORDER BY o.created_at LIMIT ?
+    WHERE t.state = 'charging' AND coalesce(t.charge_mode, '') != 'interactive' AND o.created_at < ? ORDER BY o.created_at LIMIT ?
   `).bind(new Date(nowMs - TAB_RESUME_AFTER_MS).toISOString(), SWEEP_BATCH).all();
   let resumed = 0;
   for (const tab of stuck) {
