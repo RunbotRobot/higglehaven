@@ -1701,7 +1701,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     ).bind(...filterBindings).first()).total;
     // #5160: the only not-on-sale products this list can still hold are the viewing seller's own; they are marked so
     // My products can say so and Build's picker and the world skip them.
-    const notOnSaleIds = onSale ? await notOnSaleTemplateIds(db, page) : new Set();
+    const notOnSaleIds = onSale ? await notOnSaleTemplateIds(db, page, env) : new Set();
     // And, on the first page, the not-on-sale products this builder has placed on their own lándlets (flagged the same
     // way), so Build can draw them as ghosts where they stand.
     const placedHidden = onSale && !cursor && viewer
