@@ -609,6 +609,30 @@ describe('Accounts v2 migration (#2920)', () => {
     expect(v2Calls).toBe(1);
   });
 
+  it('answers in our words when Stripe refuses with a message about its own API fields (#5613)', async () => {
+    const seller = await signupSeller('stripe-update-internal-field');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_internal_field' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === 'https://api.stripe.com/v2/core/accounts/acct_internal_field' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ error: { message: 'identity.individual.address.state is not a valid value.' } }), { status: 400 });
+      }
+      return originalFetch(input, init);
+    };
+    let posted;
+    try {
+      posted = await api('/sellers/me/stripe-account', seller.session({ method: 'POST', body: JSON.stringify(validPayload()) }));
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    expect(posted.response.status).toBe(400);
+    expect(posted.body.error).not.toMatch(/identity\./);
+    expect(posted.body.error).toMatch(/Check your name, address and bank details/);
+  });
+
   // The v2 create call can succeed (Stripe now has a real, identity-bearing
   // Account) while the follow-up v1 bank-account attach fails (a network
   // blip, a bad routing number Stripe only validates at that step) --
