@@ -13,6 +13,8 @@
 //   4. the seller's own Stripe balance is down by (price - commission) at 99% and holds none of the tax at any point;
 //   5. the platform's own balance movements for this order add up to what it should keep: nothing but Stripe's own
 //      processing fee on the charge is lost, and no tax stays anywhere.
+//   6. the same for a line of a cart (added after the first pass of this file): one charge on the platform, a Transfer for the
+//      seller, and a refund that takes the seller's whole share back and leaves the platform the 1% the buyer is not refunded.
 //
 // The payment sheet is not driven here (e2e/purchase-checkout-real-stripe.test.mjs does that): the payment is made through
 // the app's real route from the buyer's signed-in page and confirmed at Stripe with its documented test card, which is the
@@ -309,6 +311,63 @@ const chargeAgain = (await stripe('GET', `payment_intents/${paymentIntentId}?exp
 console.log('the refund asked a second time (should be 409, and Stripe unchanged):', again.status, JSON.stringify({ refunded: chargeAgain.amount_refunded, reversed: chargeAgain.transfer?.amount_reversed }));
 const refusedSecondTime = again.status === 409 && chargeAgain.amount_refunded === refundCents + taxCents && chargeAgain.transfer?.amount_reversed === refundCents;
 
+// --- The same product bought through the cart, and its line refunded. A cart is a different shape at Stripe: one charge on
+// the platform with no destination and no fee, and a Transfer the app makes for the seller's line (price less commission,
+// never the tax). Its refund (finalizeRefundReversal's cart branch) sends the buyer 99% of the price plus all of the tax from
+// that one charge and takes the seller's whole share back out of the Transfer; the 1% the buyer is not refunded stays with
+// the platform. That, too, was only ever checked against a mock. ---
+const cartSellerBefore = await balanceOf(sellerAccountId);
+const added = await post(page, '/api/basket', { instanceId });
+const cart = await post(page, '/api/basket/checkout', { expected: { [instanceId]: PRICE_CENTS }, shippingAddress: SHIPPING_ADDRESS });
+console.log('cart: added', added.status, '| checkout (should be 200, the same price and tax):', cart.status, JSON.stringify({ totalCents: cart.body?.totalCents, taxCents: cart.body?.taxCents, error: cart.body?.error, code: cart.body?.code }));
+let cartRight = false;
+if (cart.status === 200 && typeof cart.body.paymentIntentId === 'string') {
+  const cartIntentId = cart.body.paymentIntentId;
+  const cartConfirmed = await stripe('POST', `payment_intents/${cartIntentId}/confirm`, { payment_method: 'pm_card_visa', return_url: 'https://example.com/' });
+  let cartFinalized = await post(page, '/api/purchases/finalize', { paymentIntentId: cartIntentId });
+  const cartPurchase = cartFinalized.body?.purchases?.[0];
+  const transfersNow = async () => (await stripe('GET', `transfers?transfer_group=${encodeURIComponent(cart.body.basketOrderId)}&limit=10`)).body?.data || [];
+  let cartTransfers = await transfersNow();
+  // The seller's Transfer is made by the app when the order is finalized; asking again is what the cron does if Stripe was not ready.
+  for (let attempt = 0; attempt < 6 && cartTransfers.length === 0; attempt++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    cartFinalized = await post(page, '/api/purchases/finalize', { paymentIntentId: cartIntentId });
+    cartTransfers = await transfersNow();
+  }
+  const cartSellerPaid = await balanceOf(sellerAccountId);
+  console.log('cart confirmed and finalized (should be succeeded, one purchase with its tax, one transfer of the price less the commission):', cartConfirmed.body?.status, cartFinalized.status,
+    JSON.stringify(cartPurchase && { totalCents: cartPurchase.totalCents, commissionCents: cartPurchase.commissionCents, taxCents: cartPurchase.taxCents }), JSON.stringify(cartTransfers.map((t) => ({ amount: t.amount, toTheSeller: t.destination === sellerAccountId }))),
+    '| the seller\'s balance:', JSON.stringify(cartSellerBefore), JSON.stringify(cartSellerPaid));
+  const cartRefunded = cartPurchase ? await post(sellerPage, `/api/purchases/${cartPurchase.purchaseId}/refund`, {}) : { status: 0, body: null };
+  const cartAfter = (await stripe('GET', `payment_intents/${cartIntentId}?expand[]=latest_charge.balance_transaction`)).body;
+  const cartCharge = cartAfter?.latest_charge || {};
+  const cartRefunds = (await stripe('GET', `refunds?payment_intent=${cartIntentId}&limit=10&expand[]=data.balance_transaction`)).body?.data || [];
+  const cartTransfer = cartTransfers[0] ? (await stripe('GET', `transfers/${cartTransfers[0].id}?expand[]=balance_transaction`)).body : {};
+  const cartReversals = cartTransfers[0] ? (await stripe('GET', `transfers/${cartTransfers[0].id}/reversals?limit=10&expand[]=data.balance_transaction`)).body?.data || [] : [];
+  const cartSellerAfter = await balanceOf(sellerAccountId);
+  const cartMoves = { charge: netOf(cartCharge.balance_transaction), transfer: netOf(cartTransfer.balance_transaction), refund: netOf(cartRefunds[0]?.balance_transaction), reversal: netOf(cartReversals[0]?.balance_transaction) };
+  const cartStripeFee = cartCharge.balance_transaction && typeof cartCharge.balance_transaction === 'object' ? cartCharge.balance_transaction.fee : null;
+  const cartNet = Object.values(cartMoves).every((n) => n !== null) ? Object.values(cartMoves).reduce((sum, n) => sum + n, 0) : null;
+  console.log('the cart line\'s refund (should be 200):', cartRefunded.status, cartRefunded.body?.error || '', '| at Stripe:', JSON.stringify({
+    charge: { amount: cartCharge.amount, refunded: cartCharge.amount_refunded }, refunds: cartRefunds.map((r) => ({ amount: r.amount, status: r.status })),
+    transfer: { amount: cartTransfer.amount, reversed: cartTransfer.amount_reversed }, reversals: cartReversals.map((r) => ({ amount: r.amount })),
+  }), `| should be: refunded ${refundCents + taxCents}, reversed ${sellerShareCents}`, '| the seller\'s balance after:', JSON.stringify(cartSellerAfter),
+    '| the platform\'s movements:', JSON.stringify(cartMoves), `Stripe's fee ${cartStripeFee}, net ${cartNet} (should be ${PRICE_CENTS - refundCents} less Stripe's fee)`);
+  cartRight = added.status === 201 && cart.body.totalCents === PRICE_CENTS + taxCents && cart.body.taxCents === taxCents
+    && cartConfirmed.body?.status === 'succeeded' && [200, 201].includes(cartFinalized.status)
+    && cartPurchase?.totalCents === PRICE_CENTS && cartPurchase.commissionCents === commissionCents && cartPurchase.taxCents === taxCents
+    // One charge on the platform for price + tax, with no destination and no fee; one Transfer of the seller's share, no tax in it.
+    && cartAfter.amount === PRICE_CENTS + taxCents && !cartAfter.transfer_data && !cartAfter.application_fee_amount
+    && cartTransfers.length === 1 && cartTransfers[0].destination === sellerAccountId && cartTransfers[0].amount === sellerShareCents
+    && cartSellerPaid.total - cartSellerBefore.total === sellerShareCents
+    // The refund: the buyer gets 99% of the price and all of the tax, in one refund; the seller's whole share comes back, in one reversal.
+    && cartRefunded.status === 200 && cartCharge.amount_refunded === refundCents + taxCents && cartRefunds.length === 1 && cartRefunds[0].amount === refundCents + taxCents
+    && cartTransfer.amount_reversed === sellerShareCents && cartReversals.length === 1 && cartReversals[0].amount === sellerShareCents
+    && cartSellerAfter.total === cartSellerBefore.total
+    // The platform is left with the 1% of the price the buyer is not refunded, less Stripe's fee on the charge; no tax stays.
+    && cartNet !== null && Number.isInteger(cartStripeFee) && cartNet === PRICE_CENTS - refundCents - cartStripeFee;
+}
+
 // Until the card step is cleared the adult gate answers the world's background reads with a 403; that is the gate working.
 for (const list of [errors, sellerErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
@@ -320,9 +379,10 @@ if (again.status === 409) {
   if (own >= 0) sellerErrors.splice(own, 1);
 }
 console.log('seller complete / shaped right / order placed / seller holds no tax / refund answered / buyer refunded right / transfer reversed right / fee refunded right / seller down right / platform keeps right / refused a second time:',
-  sellerAccountComplete, shapedRight, orderPlaced, sellerHoldsNoTax, refundAnswered, buyerRefundedRight, transferReversedRight, feeRefundedRight, sellerDownRight, platformKeepsRight, refusedSecondTime);
+  sellerAccountComplete, shapedRight, orderPlaced, sellerHoldsNoTax, refundAnswered, buyerRefundedRight, transferReversedRight, feeRefundedRight, sellerDownRight, platformKeepsRight, refusedSecondTime,
+  '| the cart line right:', cartRight);
 const pass = sellerAccountComplete && shapedRight && orderPlaced && sellerHoldsNoTax && refundAnswered && buyerRefundedRight && transferReversedRight && feeRefundedRight
-  && sellerDownRight && platformKeepsRight && refusedSecondTime && errors.length === 0 && sellerErrors.length === 0;
+  && sellerDownRight && platformKeepsRight && refusedSecondTime && cartRight && errors.length === 0 && sellerErrors.length === 0;
 await browser.close();
 await sellerBrowser.close();
 console.log('page errors:', errors.length || sellerErrors.length ? [...errors, ...sellerErrors] : 'none');
