@@ -846,7 +846,13 @@ async function runStepAction(step, index) {
       await page.waitForTimeout(300);
       return null;
     case 'textsize':
-      await page.evaluate((percent) => document.documentElement.style.setProperty('font-size', `${percent}%`, 'important'), a);
+      // #5300: a resize follows, as it does when the browser's own text-size setting changes, so what lays itself out from the root
+      // size (the flower's petals and leaves, src/ui/bud.js layoutStem) does it again: without it a still showed the 100% layout
+      // under doubled text, with words cut off that a person with large text never sees.
+      await page.evaluate((percent) => {
+        document.documentElement.style.setProperty('font-size', `${percent}%`, 'important');
+        window.dispatchEvent(new Event('resize'));
+      }, a);
       await page.waitForTimeout(300);
       return null;
     case 'wait':

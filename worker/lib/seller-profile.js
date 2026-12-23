@@ -31,6 +31,7 @@ import { requireCurrentUser, requireAdmin, requireAdminUnlessLocalWorker, assert
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { handleSellerFeedbackList } from './reputation.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
+import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #5272
 // #2619 landed on main while this PR was in CI and already moved
 // handleSellerPayouts out of worker/index.js -- import it from its real
 // home instead of back through index.js.
@@ -919,6 +920,7 @@ async function refreshStoredStripeStatus(env, db, table, idColumn, row) {
   `).bind(status, JSON.stringify(requirementsDue), JSON.stringify(requirementsEventuallyDue), nowIso, nowIso, fetchedAtS, row[idColumn], row.stripe_account_id).run();
   await notifyPayoutSetupNeedsAttention(db, row.stripe_account_id, [{ table, row }], status, env); // #4499: row still holds the status read before this write
   await notifyProductsNowOnSale(db, env, row.stripe_account_id, [{ table, row }], status); // #5160
+  await releaseHeldSharesNowComplete(env, db, [{ table, row: { ...row, stripe_onboarding_status: status } }], status); // #5272: sales held for this seller are paid now
   return {
     ...row,
     requirement_problems: plainRequirementProblems(account.requirements?.errors), // #5228: shown, not stored

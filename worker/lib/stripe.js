@@ -34,6 +34,7 @@ import { handleBankReturn } from './bank-returns.js'; // #5141
 import { bankReturnSellerNotice, bankReturnBuyerNotice } from '../../shared/payment-copy.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
+import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #5272
 import { cardNotAcceptedMessage, CARD_ALREADY_USED_MESSAGE } from './card-refusal.js';
 import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
 import { formatCentsExact } from '../../shared/money.js'; // #5248
@@ -208,6 +209,7 @@ export async function handleStripeWebhook(request, env, db) {
     const moved = before.filter(({ table }) => (results[table === 'sellers' ? 0 : 1]?.meta?.changes ?? 0) > 0);
     await notifyPayoutSetupNeedsAttention(db, account.id, moved, status, env);
     await notifyProductsNowOnSale(db, env, account.id, moved, status); // #5160
+    await releaseHeldSharesNowComplete(env, db, moved, status); // #5272: sales held for this seller are paid now
     return json({ received: true });
   }
   if (event.type === 'payment_intent.succeeded') {
