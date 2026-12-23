@@ -47,6 +47,15 @@ const anchor = await page.evaluate(() => window.__testItemCardAnchor());
 check(anchor && !anchor.behind && Number.isFinite(anchor.x), `the card is anchored to the item on screen (${JSON.stringify(anchor)})`);
 
 // More holds Snap; it toggles like it did on the toolbar.
+// #5495: one selected product shows its own turning view at the top of the card, as the Shop card does.
+await page.waitForFunction(() => document.getElementById('item-card-view')?.dataset.state === 'ready', null, { timeout: 20000 }).catch(() => {});
+const viewState = await page.evaluate(() => {
+  const v = document.getElementById('item-card-view');
+  const r = v.getBoundingClientRect();
+  return { hidden: v.hidden, state: v.dataset.state, w: Math.round(r.width), h: Math.round(r.height) };
+});
+check(!viewState.hidden && viewState.state === 'ready' && viewState.w >= 80 && viewState.h >= 80, `the card shows the product's turning view (${JSON.stringify(viewState)})`);
+
 await page.click('#item-card-more-btn');
 check((await card()).snapShown, 'More shows Snap');
 const snapBefore = await page.getAttribute('#toggle-snap', 'aria-pressed');
