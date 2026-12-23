@@ -203,7 +203,7 @@ import { sweepBaskets } from './lib/basket-sweeps.js'; // #4615
 import { sweepTabs } from './lib/tab-sweeps.js'; // #5135
 import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-payment-sweeps.js'; // #5140, #5141
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
-import { handleBasketCheckout, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
+import { handleBasketCheckout, handleBasketCheckoutCancel, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
 // vertical levels -- extracted into worker/lib/land.js, see that module's
 // own header comment for what deliberately stayed here instead (and why).
@@ -914,6 +914,9 @@ async function handleApi(request, env, url, ctx) {
   }
   if (route[0] === 'basket' && route[1] === 'checkout' && route.length === 2 && request.method === 'POST') {
     return handleBasketCheckout(request, env); // #4614, behind BASKET_CHECKOUT_ENABLED
+  }
+  if (route[0] === 'basket' && route[1] === 'checkout' && route[2] === 'cancel' && route.length === 3 && request.method === 'POST') {
+    return handleBasketCheckoutCancel(request, env); // #5135: the sheet of a cart payment that carries the tab was closed
   }
   if (route[0] === 'basket' && route[1] === 'pay-ways' && route.length === 2 && request.method === 'POST') {
     return handleBasketPayWays(request, env); // #5140, behind PAYMENT_CHOICE_ENABLED (and cart checkout)

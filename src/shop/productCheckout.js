@@ -35,7 +35,7 @@ import { showNotice } from '../ui/noticeModal.js';
 import { PLAYER_ERROR_COPY } from '../errorCopy.js'; // #5135
 import {
   createProductReview,
-  purchaseInstance, getPurchaseQuote, getPurchasePayWays, clearPurchaseIdempotencyKey, finalizePurchase,
+  purchaseInstance, getPurchaseQuote, getPurchasePayWays, clearPurchaseIdempotencyKey, finalizePurchase, cancelBasketCheckout,
 } from '../api.js';
 import { ensureBuilderIdentity } from '../account/identity.js';
 import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser } from '../account/auth.js';
@@ -246,8 +246,16 @@ function openCheckoutSheet(reject) {
   openModalA11y(checkoutModalEl, closeCheckoutModal);
 }
 
+// #5135: the order of the open sheet when it carries the shopper's tab; closing the sheet unpaid asks the server to free the tab.
+let checkoutTabOrderId = null;
+
 function closeCheckoutModal() {
   if (checkoutChargedAwaitingFinalize || checkoutStartingPayment) return;
+  if (checkoutTabOrderId) {
+    const orderId = checkoutTabOrderId;
+    checkoutTabOrderId = null;
+    cancelBasketCheckout(orderId).catch(() => {}); // best effort: the sweep frees the tab if this call is lost
+  }
   checkoutModalEl.classList.remove('visible');
   closeModalA11y(checkoutModalEl);
   if (checkoutCardElement) {
@@ -276,10 +284,11 @@ function closeCheckoutModal() {
 // #5140: `paymentMethod: 'bank'` on the intent (the server says how the payment it made is to be paid) draws the bank step in place
 // of the card field; `bankDiscountCents` is what paying by bank took off, said under the price. A bank payment resolves with
 // `{ bankPayment: { state: 'on_its_way' | 'needs_deposits', amountCents } }`, never a purchase: the order is placed when the money arrives.
-function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents = 0 }, { name, totalCents, shippingCents = 0, taxCents = 0, tabCents = 0, note }) {
+function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymentMethod, bankDiscountCents = 0, basketOrderId = null }, { name, totalCents, shippingCents = 0, taxCents = 0, tabCents = 0, note }) {
   return new Promise((resolve, reject) => {
     const payingByBank = paymentMethod === 'bank';
     checkoutStartingPayment = false;
+    checkoutTabOrderId = tabCents > 0 && basketOrderId ? basketOrderId : null; // #5135: closing this sheet unpaid frees the tab it carries
     const summary = checkoutSummaryLines({ name, totalCents, shippingCents, taxCents, tabCents }, formatPriceCents);
     if (payingByBank && bankDiscountCents > 0) summary.push(bankSavingLine(bankDiscountCents));
     if (!payingByBank && note) summary.push(note); // #5141: why the bank is not offered (a returned payment), under the price

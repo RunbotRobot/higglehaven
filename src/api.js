@@ -2362,6 +2362,11 @@ export async function startBasketCheckout({ expected, shippingAddress, taxZip, p
   });
 }
 
+// #5135: the sheet of a cart payment that carries the shopper's tab was closed unpaid: the server cancels the payment and frees the tab at once.
+export async function cancelBasketCheckout(basketOrderId) {
+  return requestJson('/basket/checkout/cancel', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ basketOrderId }) });
+}
+
 // #5140: what the cart costs by card and by bank (POST /api/basket/pay-ways); the cart's twin of getPurchasePayWays.
 export async function getBasketPayWays({ expected, shippingAddress, taxZip }) {
   return requestJson('/basket/pay-ways', {
