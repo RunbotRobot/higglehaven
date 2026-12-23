@@ -981,7 +981,31 @@ export async function finalizeRefundReversal(env, purchase) {
       throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
     }
     try {
-      if (purchase.basket_order_id) {
+      const heldRow = purchase.basket_order_id ? null : await db.prepare('SELECT state FROM held_seller_shares WHERE purchase_id = ?').bind(purchase.purchase_id).first();
+      if (heldRow) {
+        // #5272 held sale: the charge was the platform's own (no destination, no application fee), so there is no
+        // reverse_transfer to use. The buyer gets the same 99% back (and the tax in full) from the charge; the seller's part is
+        // still held (voided here so the late Transfer never goes) or was already sent by the late Transfer, which is pulled back
+        // by a reversal. The Transfer is looked up by its group as well as by the stored id, so a sweep that sent it a moment
+        // before this refund's guard won is still reversed. Every call is idempotent by key, so a retry completes the rest.
+        await stripeRequest(env, 'POST', 'refunds', { payment_intent: purchase.payment_intent_id, amount: refundCents + taxCents }, refundIdempotencyKey(purchase.purchase_id));
+        await db.prepare("UPDATE held_seller_shares SET state = 'voided', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE purchase_id = ? AND state = 'held'").bind(purchase.purchase_id).run();
+        const commissionPartCents = purchase.total_cents > 0 ? Math.round(purchase.commission_cents * grossCents / purchase.total_cents) : 0;
+        const sellerPartCents = grossCents - commissionPartCents;
+        if (sellerPartCents > 0) {
+          let transferId = purchase.stripe_transfer_id;
+          if (!transferId) {
+            const found = await stripeRequest(env, 'GET', `transfers?transfer_group=${encodeURIComponent(`held-${purchase.purchase_id}`)}&limit=1`);
+            transferId = found?.data?.[0]?.id || null;
+          }
+          if (transferId) {
+            await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, {
+              amount: sellerPartCents,
+              metadata: { purchaseId: purchase.purchase_id },
+            }, `refund-reversal:${purchase.purchase_id}`);
+          }
+        }
+      } else if (purchase.basket_order_id) {
         // #4616: a line of a basket was paid by one charge on the platform's own account (no destination, no
         // application fee), so there is nothing for reverse_transfer to reverse. The buyer gets the same 99% back from
         // the shared charge, and the seller's part of THIS line (its price minus the commission) is pulled back out of
