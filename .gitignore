@@ -20,3 +20,4 @@ terraform/override.tf
 
 # #3210: generated at build/test time from migrations/ (scripts/generate-migrations-manifest.mjs)
 worker/migrations-manifest.json
+fleet-build-*.manifest.json
