@@ -207,6 +207,7 @@ export function notificationFromRow(row) {
     message: row.message,
     templateId: row.template_id,
     kind: row.kind ?? null, // #4498: where a tap on the notice goes; null opens nothing
+    refId: row.ref_id ?? null, // #5601: which one a tap opens (an order thread's id for kind 'order-thread'); null when there is nothing to name
     createdAt: row.created_at,
     readAt: row.read_at,
   };

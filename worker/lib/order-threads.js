@@ -210,8 +210,28 @@ async function sendMessage(request, db, threadId) {
     throw new HttpError(blockedMessage, 403);
   }
   await db.prepare('UPDATE order_threads SET last_message_at = ? WHERE thread_id = ?').bind(isoNow(), thread.thread_id).run();
+  await noticeOfMessage(db, thread, otherUserId, lines[0]?.product_name || null);
   const row = await db.prepare('SELECT * FROM order_messages WHERE message_id = ?').bind(finalId).first();
   return json({ message: messageView(row, user) }, 201);
+}
+
+// #5601: one notice for the other person per unread burst. It names the order's product and opens the thread; the words of the message are
+// never in it. While that notice is still unread no further one is raised (replies do not each raise a notice), and reading the thread
+// clears it, so the next message after that raises a fresh one. Best effort, after the message it is about: it never fails the send.
+async function noticeOfMessage(db, thread, recipientUserId, productName) {
+  try {
+    const recipient = await db.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(recipientUserId).first();
+    if (!recipient) return;
+    await db.prepare(`
+      INSERT INTO notifications (notification_id, builder_id, message, kind, ref_id)
+      SELECT ?1, ?2, ?3, 'order-thread', ?4 WHERE NOT EXISTS (
+        SELECT 1 FROM notifications WHERE builder_id = ?2 AND kind = 'order-thread' AND ref_id = ?4 AND read_at IS NULL
+      )
+    `).bind(`notification-${crypto.randomUUID()}`, recipient.builder_id,
+      productName ? `A message about your order of ${productName}.` : 'A message about your order.', thread.thread_id).run();
+  } catch (error) {
+    console.error('order message notice not raised', thread.thread_id, error);
+  }
 }
 
 async function markRead(request, db, threadId) {
@@ -220,6 +240,11 @@ async function markRead(request, db, threadId) {
   await db.prepare(`
     UPDATE order_messages SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     WHERE thread_id = ? AND sender_user_id != ? AND read_at IS NULL
+  `).bind(thread.thread_id, user.user_id).run();
+  // Reading the thread clears its notice, so the next message after it raises a new one.
+  await db.prepare(`
+    UPDATE notifications SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE kind = 'order-thread' AND ref_id = ? AND read_at IS NULL AND builder_id IN (SELECT builder_id FROM builders WHERE user_id = ?)
   `).bind(thread.thread_id, user.user_id).run();
   return json({ ok: true });
 }

@@ -5993,8 +5993,8 @@ Builder-facing notifications. The table is deliberately generic (a plain
 `message` string, not a typed event per notification kind) so new sources
 can be added without their own table or endpoints. A row also carries a nullable
 `kind` (#4498, migration 0240): where a tap on the notice goes in the app
-(`friends`, `messages`, `purchases` or `assistant` so far; `null` for older rows and for notices with nothing to open,
-such as moderation and admin ones). `GET /api/notifications` returns it as `kind`. Current sources are:
+(`friends`, `messages`, `purchases`, `assistant` or `order-thread` so far; `null` for older rows and for notices with nothing to open,
+such as moderation and admin ones). `GET /api/notifications` returns it as `kind`. A second nullable column, `ref_id` (#5601, migration 0297), names which one a tap opens, returned as `refId`: the thread's id for `order-thread`, `null` otherwise. Current sources are:
 
 - A seller changing a placed template's real-world dimensions (see "Editing
   a product's size" under "Managing extensibility — the Seller modal"
@@ -6362,7 +6362,8 @@ A thread per order between that order's buyer and that order's seller, so whoeve
 - `POST /api/order-threads { purchaseId }` or `{ basketOrderId, sellerId }`: opens (or finds) the thread. `404` for a caller who is not the order's buyer or seller, and for an order that does not exist. `409` for an order that moved no money (no payment behind it, or a zero total) and for an order whose buyer is its seller. Answers `{ thread: { threadId, role: "buyer"|"seller", otherPartyName, otherPartyGone, productName, lineCount, openedAt, lastMessageAt, unreadCount, closesAt, closed } }`. The buyer sees the seller's storefront name from the order, the seller sees the buyer's username, never more than the order already shows.
 - `GET /api/order-threads/:id/messages?limit&cursor`: newest first, `{ thread, messages: [{ messageId, fromMe, text, createdAt, readAt }], nextCursor }`. Readable by both people after the thread closes.
 - `POST /api/order-threads/:id/messages { text, idempotencyKey? }`: `201 { message }`. Refusals: `400` for empty or over-long text; `429` per sender (20) and per thread (60) with `{ limit, windowSeconds, retryAfterSeconds }` from the server; `403` with `code: "order_thread_closed"` and `closedOn` after the order's closing date (60 days after every line is refunded or delivered; `closes_at` on the thread, written by #5604, wins when set); `403` for a closed seller account; `403` "You can't message this person." for a block either way (silent: the same sentence a stranger gets, nothing about the order; checked again inside the write); `409` when the other person has left; a suspended account is refused by its session. A retry under the same `idempotencyKey` (8 to 100 letters, digits, `-`, `_`) with the same text returns the first message.
-- `POST /api/order-threads/:id/read`: marks what the other person sent as read.
+- `POST /api/order-threads/:id/read`: marks what the other person sent as read, and clears that thread's notice for the reader.
+- **The notice (#5601).** A message raises one notice for the other person, `kind: "order-thread"`, `refId` the thread's id, text "A message about your order of <product>." (never the words of the message). While that notice is unread no further one is raised for the thread; reading the thread (the call above) clears it, so the next message raises a new one. It is raised after the message is stored and never fails the send; a person with no builder profile gets none.
 - `GET /api/auth/export-data` lists a person's own threads with every message under `communication.orderThreads` (role, other party, product, `you`/`them`, text, time).
 
 ## Direct messages

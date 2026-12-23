@@ -659,6 +659,7 @@
       "message": "TEXT|1||0",
       "notification_id": "TEXT|0||1",
       "read_at": "TEXT|0||0",
+      "ref_id": "TEXT|0||0",
       "template_id": "TEXT|0||0"
     },
     "operator_alert_sends": {
