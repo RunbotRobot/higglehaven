@@ -30,9 +30,9 @@ describe('zone R, the court ring wall', () => {
     expect(spec.placements.length).toBe(placements.length);
   });
 
-  it('has about the budgeted number of bricks (the plan says up to 1,300)', () => {
-    expect(placements.length).toBeGreaterThan(1000);
-    expect(placements.length).toBeLessThanOrEqual(1300);
+  it('has about the budgeted number of bricks (plan v2 says about 950, to keep the whole build under 4,000)', () => {
+    expect(placements.length).toBeGreaterThan(850);
+    expect(placements.length).toBeLessThanOrEqual(1000);
   });
 
   it('puts every brick on the ring, lying along it', () => {
@@ -45,9 +45,9 @@ describe('zone R, the court ring wall', () => {
     }
   });
 
-  it('is at least a metre high, ends at a whole course, and stays inside the lot\'s height range', () => {
+  it('is at least 0.8 m high (plan v2), ends at a whole course, and stays inside the lot\'s height range', () => {
     const top = Math.max(...placements.map((p) => p.z)) + BRICK.height / 2;
-    expect(top).toBeGreaterThanOrEqual(1.0);
+    expect(top).toBeGreaterThanOrEqual(0.8);
     expect(top).toBeCloseTo(COURSES * BRICK.height, 4);
     expect(Math.min(...placements.map((p) => p.z))).toBeCloseTo(BRICK.height / 2, 4);
     for (const p of placements) { expect(p.z).toBeGreaterThan(-5); expect(p.z).toBeLessThan(5); }

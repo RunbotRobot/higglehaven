@@ -1,5 +1,5 @@
 // #5583 (zone R of #5572, the fleet's build on its own lándlet): the court's round wall. A ring of bricks, running bond, one brick thick,
-// centre (0, 8), radius 7.5 m, ten courses (1.105 m, over the 1.0 m the plan asks), with an opening on the axis at the south (y = 0.5, where
+// centre (0, 8), radius 7.5 m, eight courses (0.884 m: plan v2 trimmed the court's height first to hold the build under 4,000 bricks), with an opening on the axis at the south (y = 0.5, where
 // the south arcade's last bay meets it) and one at the north (y = 15.5), each clear of at least 2.1 m, the width of an arcade bay's opening.
 // Radius 8 (the plan's) does not fit: the server also holds every placement inside a square of +-15.81 m (worker/index.js
 // assertInstanceXYWithinLandlet, beside the outline), and a ring of radius 8 about y = 8 reaches y = 16.1. See the finding on #5572.
@@ -16,7 +16,7 @@ export const BRICK_TEMPLATE_ID = '9bcd82ce-95b9-4eca-9b81-7aae89776d37';
 export const BRICK = Object.freeze({ width: 0.18467438966035843, depth: 0.35416981764137745, height: 0.1105343038216234 });
 export const CENTRE = Object.freeze({ x: 0, y: 8 });
 export const RADIUS = 7.5; // to the middle of the wall's thickness
-export const COURSES = 10; // 1.105 m
+export const COURSES = 8; // 0.884 m (ten, 1.105 m, was the first version: 1,170 bricks; eight is 936, the plan's "about 950")
 export const BRICKS_PER_COURSE = 131; // 2*pi*7.5 / 131 = 0.360 m between centres, and 0.354 m on the inner face (r = 7.41): no two bricks overlap
 export const MIN_OPENING_M = 2.1;
 // The two openings are at the ring's south and north points; a brick whose centre is nearer the axis than this is left out, so the clear
