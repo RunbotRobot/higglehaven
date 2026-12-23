@@ -140,7 +140,12 @@ function sh(cmd) {
 const TEST_FILE_TIMEOUT_MS = 10 * 60 * 1000;
 // #5141: the one file whose walk of a returned bank payment waits on Stripe several times over gets thirty minutes, and only
 // while that walk is asked for (E2E_BANK_RETURN_LEG, set on a branch for one run: see the file).
-const fileTimeoutMs = (testFile) => (testFile === 'bank-payment-real-stripe.test.mjs' && process.env.E2E_BANK_RETURN_LEG ? 30 * 60 * 1000 : TEST_FILE_TIMEOUT_MS);
+// #5628: without that walk the same file still settles two or three test bank payments at Stripe, each of which it now gives up
+// to seven minutes (one took just over four on 2026-12-23), so it gets twenty-five minutes; every other file keeps ten.
+const fileTimeoutMs = (testFile) => {
+  if (testFile !== 'bank-payment-real-stripe.test.mjs') return TEST_FILE_TIMEOUT_MS;
+  return process.env.E2E_BANK_RETURN_LEG ? 30 * 60 * 1000 : 25 * 60 * 1000;
+};
 
 function execCapture(cmd, timeoutMs) {
   try {
