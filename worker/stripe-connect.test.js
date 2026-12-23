@@ -543,6 +543,72 @@ describe('Accounts v2 migration (#2920)', () => {
     expect(body.dashboard).toBeUndefined();
   });
 
+  // #5613: Stripe refuses any update carrying an ID number once the person's identity is verified, and the form sends it every time.
+  it('sends an update again without the ID number when Stripe says a verified identity cannot change it, so the bank account and address still go through', async () => {
+    const seller = await signupSeller('stripe-id-number-locked');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_id_locked' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    const v2Bodies = [];
+    let v1Body;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === 'https://api.stripe.com/v2/core/accounts/acct_id_locked' && init?.method === 'POST') {
+        const body = JSON.parse(init.body);
+        v2Bodies.push(body);
+        if (body.identity?.individual?.id_numbers) {
+          return new Response(JSON.stringify({ error: { message: 'identity.individual.id_numbers cannot be changed. ID numbers cannot be changed after identity is verified.' } }), { status: 400 });
+        }
+        return new Response(JSON.stringify({ id: 'acct_id_locked', object: 'v2.core.account' }), { status: 200 });
+      }
+      if (url === 'https://api.stripe.com/v1/accounts/acct_id_locked' && init?.method === 'POST') {
+        v1Body = init.body;
+        return new Response(JSON.stringify({ id: 'acct_id_locked', requirements: { currently_due: [] } }), { status: 200 });
+      }
+      return originalFetch(input, init);
+    };
+    let posted;
+    try {
+      posted = await api('/sellers/me/stripe-account', seller.session({ method: 'POST', body: JSON.stringify(validPayload({ individual: { idNumber: '000000000' } })) }));
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    expect(posted.response.status).toBe(200);
+    expect(v2Bodies).toHaveLength(2);
+    expect(v2Bodies[0].identity.individual.id_numbers).toBeDefined();
+    expect(v2Bodies[1].identity.individual.id_numbers).toBeUndefined();
+    expect(v2Bodies[1].identity.individual.address.line1).toBe('123 Main St'); // the rest of the update is the same
+    const v1Params = new URLSearchParams(v1Body);
+    expect(v1Params.get('individual[id_number]')).toBeNull();
+    expect(v1Params.get('external_account[routing_number]')).toBe('110000000');
+  });
+
+  it('does not retry an update that Stripe refuses for any other reason', async () => {
+    const seller = await signupSeller('stripe-update-other-refusal');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_other_refusal' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    let v2Calls = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === 'https://api.stripe.com/v2/core/accounts/acct_other_refusal' && init?.method === 'POST') {
+        v2Calls += 1;
+        return new Response(JSON.stringify({ error: { message: 'The date of birth is not valid.' } }), { status: 400 });
+      }
+      return originalFetch(input, init);
+    };
+    let posted;
+    try {
+      posted = await api('/sellers/me/stripe-account', seller.session({ method: 'POST', body: JSON.stringify(validPayload()) }));
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+    expect(posted.response.status).toBe(400);
+    expect(v2Calls).toBe(1);
+  });
+
   // The v2 create call can succeed (Stripe now has a real, identity-bearing
   // Account) while the follow-up v1 bank-account attach fails (a network
   // blip, a bad routing number Stripe only validates at that step) --

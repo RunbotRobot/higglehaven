@@ -704,11 +704,37 @@ async function createOrUpdateStripeAccount(env, v2AccountParams, v1ExternalAccou
   }
 }
 
+// #5613: Stripe's refusal of an update that carries an ID number for a person whose identity is already verified.
+export function isIdNumberLockedRefusal(error) {
+  return error instanceof HttpError && /id[ _]?numbers? cannot be changed/i.test(error.message || '');
+}
+function withoutIdNumbers(updateParams) {
+  const { individual, ...identity } = updateParams.identity;
+  const { id_numbers: _idNumbers, ...restIndividual } = individual ?? {};
+  return { ...updateParams, identity: { ...identity, individual: restIndividual } };
+}
+function withoutV1IdNumber(v1Params) {
+  const { id_number: _idNumber, ...individual } = v1Params.individual ?? {};
+  return { ...v1Params, individual };
+}
+
 async function createOrUpdateStripeAccountInner(env, v2AccountParams, v1ExternalAccountParams, existingAccountId, idempotencyKey, representativeParams) {
   let accountId = existingAccountId;
   let createdNewAccount = false;
+  // #5613: once Stripe has verified the person's identity it refuses ANY update that carries an ID number, even the same one, and the
+  // form sends it every time, so a verified seller could not change their bank account or address at all. The identity is not being
+  // changed, so on that one refusal the same update is sent again without the ID number. Matched on the refusal's own words (the error
+  // reaching here carries no code); any other refusal is thrown as it was.
+  let v1Params = v1ExternalAccountParams;
   if (existingAccountId) {
-    await stripeRequestV2(env, 'POST', `accounts/${existingAccountId}`, stripeV2AccountUpdateParams(v2AccountParams));
+    const updateParams = stripeV2AccountUpdateParams(v2AccountParams);
+    try {
+      await stripeRequestV2(env, 'POST', `accounts/${existingAccountId}`, updateParams);
+    } catch (error) {
+      if (!isIdNumberLockedRefusal(error)) throw error;
+      await stripeRequestV2(env, 'POST', `accounts/${existingAccountId}`, withoutIdNumbers(updateParams));
+      v1Params = withoutV1IdNumber(v1ExternalAccountParams);
+    }
   } else {
     const v2Account = await stripeRequestV2(env, 'POST', 'accounts', v2AccountParams, idempotencyKey);
     accountId = v2Account.id;
@@ -716,7 +742,7 @@ async function createOrUpdateStripeAccountInner(env, v2AccountParams, v1External
   }
 
   try {
-    let account = await stripeRequest(env, 'POST', `accounts/${accountId}`, v1ExternalAccountParams);
+    let account = await stripeRequest(env, 'POST', `accounts/${accountId}`, v1Params);
     if (representativeParams) {
       // #5185: a company's representative is a person on the account. On a re-submit the same
       // person is updated, never added twice.
