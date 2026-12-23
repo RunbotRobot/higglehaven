@@ -306,6 +306,40 @@ export async function handleBasketCheckout(request, env) {
   });
 }
 
+// POST /api/basket/checkout/cancel { basketOrderId } (#5135): the shopper closed the payment sheet of a cart payment that carries their tab. The payment is
+// cancelled at Stripe and the order closed, so the tab is free at once instead of after the sweep. Only an order that holds a tab is touched here, so an
+// ordinary cart payment is exactly as it was. A payment that already went through is finalized, never cancelled, and one still processing is left alone.
+export async function handleBasketCheckoutCancel(request, env) {
+  if (!basketCheckoutEnabled(env)) throw new HttpError('Not found', 404);
+  const db = env.DB;
+  const user = await requireVerifiedSession(request, db);
+  await checkRateLimit(db, `basket-cancel:${user.user_id}`, BASKET_CHECKOUT_RATE_LIMIT_MAX);
+  let input = {};
+  try { input = await request.json(); } catch { input = {}; }
+  const basketOrderId = typeof input?.basketOrderId === 'string' ? input.basketOrderId : '';
+  const held = basketOrderId ? await db.prepare(`SELECT o.payment_intent_id FROM basket_orders o JOIN purchase_tabs t ON t.basket_order_id = o.basket_order_id
+    WHERE o.basket_order_id = ? AND o.user_id = ? AND o.status = 'pending' AND t.state = 'charging' AND t.charge_mode = 'interactive'`).bind(basketOrderId, user.user_id).first() : null;
+  if (!held) return json({ cancelled: false });
+  if (held.payment_intent_id && stripeConfigured(env)) {
+    let paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${held.payment_intent_id}`);
+    if (paymentIntent.status === 'succeeded') { await finalizeBasketPaymentIntent(env, paymentIntent); return json({ cancelled: false, paid: true }); }
+    if (paymentIntent.status === 'processing') return json({ cancelled: false });
+    if (['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(paymentIntent.status)) {
+      try {
+        await stripeRequest(env, 'POST', `payment_intents/${held.payment_intent_id}/cancel`, {}, `basket-cancel:${basketOrderId}`);
+      } catch (err) {
+        // Refused: it may have just been paid. Read it again before closing anything.
+        paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${held.payment_intent_id}`);
+        if (paymentIntent.status === 'succeeded') { await finalizeBasketPaymentIntent(env, paymentIntent); return json({ cancelled: false, paid: true }); }
+        if (paymentIntent.status !== 'canceled') throw err;
+      }
+    }
+  }
+  await cancelPendingBasketOrder(env, basketOrderId);
+  await releaseTabOfClosedOrder(db, basketOrderId);
+  return json({ cancelled: true });
+}
+
 // #5135: the part of totalCents that is the shopper's tab, so the sheet can name it as its own line; nothing is added when no tab is carried.
 function carriedTabField(carry, lines, cartLines) {
   if (!carry || lines === cartLines) return {};

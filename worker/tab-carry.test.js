@@ -217,6 +217,66 @@ describe('A cart payment carries the tab (#5135)', () => {
   });
 });
 
+
+describe('Closing the sheet of a cart payment that carries the tab (#5135)', () => {
+  const cancelCall = (who, basketOrderId) => api('/basket/checkout/cancel', who.session({ method: 'POST', body: JSON.stringify({ basketOrderId }) }));
+  async function sheet(tag) {
+    const who = await buyer(`cancel-${tag}`);
+    const tabId = await tabbed(tag, who);
+    const second = await product(`${tag}-b`, 20);
+    await cartAdd(who, second.instanceId);
+    const out = await checkout(who);
+    expect(out.response.status, JSON.stringify(out.body)).toBe(200);
+    return { who, tabId, orderId: out.body.basketOrderId, piId: [...intents.keys()].pop() };
+  }
+  function stripeReplying(status, { cancelRefused = false } = {}) {
+    const original = globalThis.fetch; const calls = [];
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (!url.includes('stripe.com')) return original(input, init);
+      calls.push(`${init?.method || 'GET'} ${url.split('/v1/')[1]}`);
+      const cancelling = url.endsWith('/cancel');
+      if (cancelling && cancelRefused) return new Response(JSON.stringify({ error: { message: 'no' } }), { status: 400 });
+      return new Response(JSON.stringify({ id: 'pi_x', status: cancelling ? 'canceled' : status, amount: 50, metadata: {} }), { status: 200 });
+    };
+    return { calls, restore() { globalThis.fetch = original; } };
+  }
+
+  it('cancels the payment, closes the order and frees the tab at once', async () => {
+    const { who, tabId, orderId } = await sheet('cancel-ok');
+    const stripe = stripeReplying('requires_payment_method');
+    try {
+      const out = await cancelCall(who, orderId);
+      expect(out.body).toEqual({ cancelled: true });
+      expect(stripe.calls.some((c) => c.startsWith('POST') && c.endsWith('/cancel'))).toBe(true);
+    } finally { stripe.restore(); }
+    expect(await tabRow(tabId)).toEqual({ state: 'open', charge_mode: null, basket_order_id: null });
+    expect((await env.DB.prepare('SELECT status FROM basket_orders WHERE basket_order_id = ?').bind(orderId).first()).status).toBe('cancelled');
+  });
+
+  it('leaves a payment that is processing alone', async () => {
+    const { who, tabId, orderId } = await sheet('cancel-proc');
+    const stripe = stripeReplying('processing');
+    try { expect((await cancelCall(who, orderId)).body).toEqual({ cancelled: false }); } finally { stripe.restore(); }
+    expect((await tabRow(tabId)).state).toBe('charging');
+  });
+
+  it('does not touch another shopper\'s order', async () => {
+    const { tabId, orderId } = await sheet('cancel-other');
+    const other = await buyer('cancel-other-b');
+    const stripe = stripeReplying('requires_payment_method');
+    try { expect((await cancelCall(other, orderId)).body).toEqual({ cancelled: false }); } finally { stripe.restore(); }
+    expect((await tabRow(tabId)).state).toBe('charging');
+  });
+
+  it('a refused cancel on a payment that is still open closes nothing', async () => {
+    const { who, tabId, orderId } = await sheet('cancel-refused');
+    const stripe = stripeReplying('requires_payment_method', { cancelRefused: true });
+    try { expect((await cancelCall(who, orderId)).response.status).toBeGreaterThanOrEqual(400); } finally { stripe.restore(); }
+    expect((await tabRow(tabId)).state).toBe('charging');
+  });
+});
+
 function stripeNone() {
   const original = globalThis.fetch; const calls = [];
   globalThis.fetch = async (input, init) => {
