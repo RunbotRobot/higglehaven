@@ -167,7 +167,6 @@ async function sendMessage(request, db, threadId) {
   const user = await requireVerifiedSession(request, db); // a suspended account is refused here
   await checkRateLimit(db, `order-message-send:${user.user_id}`, ORDER_MESSAGE_SEND_RATE_LIMIT_MAX);
   const thread = await threadFor(db, threadId, user);
-  await checkRateLimit(db, `order-message-thread:${thread.thread_id}`, ORDER_THREAD_RATE_LIMIT_MAX);
   const text = stringValue(input.text, 'text');
   if (text.length > ORDER_MESSAGE_MAX_CHARS) throw new HttpError(`A message can be up to ${ORDER_MESSAGE_MAX_CHARS} characters.`, 400);
   const lines = await threadLines(db, thread);
@@ -189,6 +188,8 @@ async function sendMessage(request, db, threadId) {
   const blocked = await db.prepare(`SELECT 1 AS hit FROM user_blocks WHERE (blocker_user_id = ?1 AND blocked_user_id = ?2) OR (blocker_user_id = ?2 AND blocked_user_id = ?1)`)
     .bind(user.user_id, otherUserId).first();
   if (blocked) throw new HttpError(blockedMessage, 403);
+  // After the block check, so a blocked sender spends none of the thread's shared allowance.
+  await checkRateLimit(db, `order-message-thread:${thread.thread_id}`, ORDER_THREAD_RATE_LIMIT_MAX);
   // A retry of a send that landed finds it here instead of delivering twice (the same text only: a different message under a reused key is new).
   const key = typeof input.idempotencyKey === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(input.idempotencyKey) ? input.idempotencyKey : null;
   const messageId = key ? `order-message-${thread.thread_id}-${user.user_id}-${key}` : `order-message-${crypto.randomUUID()}`;
@@ -197,12 +198,17 @@ async function sendMessage(request, db, threadId) {
   const finalId = existing ? `order-message-${crypto.randomUUID()}` : messageId;
   // The block is checked again inside the write, so one made between the read above and this insert still stops it.
   const inserted = await db.prepare(`
-    INSERT INTO order_messages (message_id, thread_id, sender_user_id, text)
+    INSERT OR IGNORE INTO order_messages (message_id, thread_id, sender_user_id, text)
     SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
       SELECT 1 FROM user_blocks WHERE (blocker_user_id = ?3 AND blocked_user_id = ?5) OR (blocker_user_id = ?5 AND blocked_user_id = ?3)
     )
   `).bind(finalId, thread.thread_id, user.user_id, text, otherUserId).run();
-  if (inserted.meta.changes === 0) throw new HttpError(blockedMessage, 403);
+  if (inserted.meta.changes === 0) {
+    // Nothing was written: either a block landed meanwhile, or a send under the same key won the race a moment ago (the key is the id).
+    const raced = key ? await db.prepare('SELECT * FROM order_messages WHERE message_id = ?').bind(finalId).first() : null;
+    if (raced && raced.text === text) return json({ message: messageView(raced, user) });
+    throw new HttpError(blockedMessage, 403);
+  }
   await db.prepare('UPDATE order_threads SET last_message_at = ? WHERE thread_id = ?').bind(isoNow(), thread.thread_id).run();
   const row = await db.prepare('SELECT * FROM order_messages WHERE message_id = ?').bind(finalId).first();
   return json({ message: messageView(row, user) }, 201);

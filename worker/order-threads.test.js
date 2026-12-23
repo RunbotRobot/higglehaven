@@ -1,6 +1,6 @@
 // #5600 (leaf 1 of #5596): the thread of an order between its buyer and its seller. Own file (own D1).
 import { applyD1Migrations, env } from 'cloudflare:test';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { api, signupBuilder, signupSeller } from './test-helpers.js';
 
 let seller;
@@ -125,6 +125,21 @@ describe('sending and reading (#5600)', () => {
     expect((await read(buyer, threadId)).body.messages).toHaveLength(1);
   });
 
+  it('a blocked sender spends none of the thread allowance, and a send racing under one key is one message', async () => {
+    const purchaseId = await order();
+    const { threadId } = (await open(buyer, { purchaseId })).body.thread;
+    const keyed = await Promise.all([1, 2].map(() => send(buyer, threadId, { text: 'racing', idempotencyKey: 'race-key-0001' })));
+    expect(keyed.map((r) => r.response.status).sort()).not.toContain(500);
+    expect(new Set(keyed.map((r) => r.body.message?.messageId)).size).toBe(1);
+    expect((await read(buyer, threadId)).body.messages).toHaveLength(1);
+    await env.DB.prepare('INSERT INTO user_blocks (blocker_user_id, blocked_user_id) VALUES (?, ?)').bind(await sellerUserId(), await userId('ot-buyer')).run();
+    const before = (await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limit_events WHERE bucket_key = ?").bind(`order-message-thread:${threadId}`).first()).n;
+    expect((await send(buyer, threadId, { text: 'blocked' })).response.status).toBe(403);
+    const after = (await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limit_events WHERE bucket_key = ?").bind(`order-message-thread:${threadId}`).first()).n;
+    await env.DB.prepare('DELETE FROM user_blocks WHERE blocker_user_id = ?').bind(await sellerUserId()).run();
+    expect(after).toBe(before);
+  });
+
   it('shows a third person nothing, by any route', async () => {
     const purchaseId = await order();
     const { threadId } = (await open(buyer, { purchaseId })).body.thread;
@@ -164,6 +179,9 @@ describe('the data export (#5600)', () => {
 });
 
 describe('what stops a person writing (#5600)', () => {
+  // The sender's allowance is shared by every test that sends as the buyer, so each starts with it unspent.
+  beforeEach(async () => { await env.DB.prepare("DELETE FROM rate_limit_events WHERE bucket_key LIKE 'order-message-%'").run(); });
+
   it('refuses a message after the closing date and names the date; the thread stays readable', async () => {
     const longAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
     const purchaseId = await order({ deliveredAt: longAgo });
