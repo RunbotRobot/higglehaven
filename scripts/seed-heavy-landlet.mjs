@@ -56,13 +56,13 @@ async function makeAccount(label) {
   const response = await fetch(`${BASE_URL}/api/auth/signup`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: PASSWORD, username: `${label}-${stamp}`, ageAttested: true }),
+    body: JSON.stringify({ email, password: PASSWORD, username: `${label}${stamp}`, ageAttested: true }),
   });
   const body = await response.json();
   if (!response.ok) throw new Error(`signup ${label} -> ${response.status}: ${body.error}`);
   const cookie = response.headers.get('set-cookie')?.match(/hh_session=([^;]+)/)?.[0];
   await api('/auth/confirm-card', cookie, { method: 'POST' });
-  return { email, username: `${label}-${stamp}`, cookie };
+  return { email, username: `${label}${stamp}`, cookie }; // #5501: a username is letters and numbers only
 }
 
 // #5150: the world's routes (this one included) refuse a request with no signed-in session, so the upload carries the builder's.
