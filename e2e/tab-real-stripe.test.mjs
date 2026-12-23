@@ -167,7 +167,7 @@ let stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account
 let resendRefused = false;
 let completeSeenBy = stripeAccountResult.body?.status === 'complete' ? 'the first answer' : null;
 for (let attempt = 0; attempt < 19 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
-  await sellerPage.waitForTimeout(3000);
+  await sellerPage.waitForTimeout(resendRefused ? 6000 : 3000); // once only reading, Stripe has taken about a minute: wait longer between the reads the limit allows
   const read = await fetchJson(sellerPage, '/api/sellers/me/stripe-account?refresh=1');
   let line = `read ${read.status} ${read.body?.status ?? read.body?.error ?? ''}`;
   if (read.status === 200 && read.body?.status === 'complete') { stripeAccountResult = read; completeSeenBy = `the read, round ${attempt + 1}`; console.log(`seller's Stripe account, round ${attempt + 1}: ${line} (complete, seen by the read)`); break; }
@@ -274,6 +274,9 @@ if (badSecond.status === 402 && own402 >= 0) declinedErrors.splice(own402, 1);
 await declinedBrowser.close();
 
 // Until the card step is cleared the adult gate answers the world's background reads with a 403; that is the gate working.
+// A re-send of the payout form that Stripe refused (see the wait for the seller's account) leaves the browser's own line for that 400 on the
+// seller's page. It is the one expected there; any other error still counts.
+if (resendRefused) sellerErrors.splice(0, sellerErrors.length, ...sellerErrors.filter((e) => !/Failed to load resource: the server responded with a status of 400/.test(e)));
 for (const list of [errors, sellerErrors, declinedErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 }

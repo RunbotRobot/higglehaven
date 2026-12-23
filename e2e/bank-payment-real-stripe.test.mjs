@@ -191,28 +191,11 @@ const stripeAccountInput = {
   externalAccount: { currency: 'usd', routingNumber: '110000000', accountNumber: '000123456789' },
 };
 let stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
-// Waiting for Stripe's test mode to finish checking the new account. Two ways of asking, because each alone has failed on CI:
-// re-sending the form (what a seller's "resubmit" does) is refused once Stripe has verified the identity ("ID numbers cannot be
-// changed after identity is verified"), and reading the status (`?refresh=1`, the app's own re-read from Stripe) stayed
-// "pending" for a minute in nine runs of twelve on 2026-12-23 while re-sending was still reaching "complete" on main. So each
-// round reads, then re-sends unless Stripe has already refused a re-send, and the log says which of the two saw it complete.
-let resendRefused = false;
-let completeSeenBy = stripeAccountResult.body?.status === 'complete' ? 'the first answer' : null;
-for (let attempt = 0; attempt < 19 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
-  await sellerPage.waitForTimeout(3000);
-  const read = await fetchJson(sellerPage, '/api/sellers/me/stripe-account?refresh=1');
-  let line = `read ${read.status} ${read.body?.status ?? read.body?.error ?? ''}`;
-  if (read.status === 200 && read.body?.status === 'complete') { stripeAccountResult = read; completeSeenBy = `the read, round ${attempt + 1}`; console.log(`seller's Stripe account, round ${attempt + 1}: ${line} (complete, seen by the read)`); break; }
-  if (!resendRefused) {
-    const resent = await fetchJson(sellerPage, '/api/sellers/me/stripe-account', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(stripeAccountInput) });
-    line += `; re-sent ${resent.status} ${resent.body?.status ?? resent.body?.error ?? ''}`;
-    if (resent.status === 200) stripeAccountResult = resent;
-    else if (resent.status === 400) resendRefused = true; // from here on the account is only read
-    if (resent.status === 200 && resent.body?.status === 'complete') { line += ' (complete, seen by the re-send)'; completeSeenBy = `the re-send, round ${attempt + 1}`; }
-  }
-  console.log(`seller's Stripe account, round ${attempt + 1}: ${line}`, JSON.stringify(stripeAccountResult.body?.requirementsCurrentlyDue ?? []));
+for (let attempt = 0; attempt < 10 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
+  await sellerPage.waitForTimeout(2000);
+  stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
+  console.log(`seller's Stripe account status, poll ${attempt + 1}:`, stripeAccountResult.body?.status, stripeAccountResult.body?.requirementsCurrentlyDue);
 }
-console.log(`NOTE: the seller's test account was ${completeSeenBy ? `complete, seen by ${completeSeenBy}` : 'never complete'}${resendRefused ? '; Stripe refused a re-send of the form' : ''}`);
 const sellerAccountComplete = stripeAccountResult.body?.status === 'complete';
 console.log('seller\'s Stripe test account is complete (should be true):', sellerAccountComplete);
 await sellerBrowser.close();
