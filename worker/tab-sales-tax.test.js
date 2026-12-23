@@ -1,6 +1,6 @@
 // #5135 (tab, sales tax): a small product sold to a Washington buyer goes on the tab with its tax. The tax is worked out at the Buy, kept on the
 // line, counted in what the tab owes and in the cap, and carried onto the order when the tab is collected. Own file so the tab files stay small.
-// Both switches are on here together, which no deployed Worker allows yet (TAB_SALES_TAX_READY, see tabPurchasesEnabled).
+// Both switches are on here together.
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller } from './test-helpers.js';
@@ -21,8 +21,8 @@ beforeAll(async () => {
     .bind(new Date().toISOString(), seller.sellerId).run();
 });
 
-afterEach(() => { env.TAB_PURCHASES_ENABLED = undefined; env.SALES_TAX_ENABLED = undefined; env.TAB_SALES_TAX_READY = undefined; });
-const bothOn = () => { env.TAB_PURCHASES_ENABLED = 'true'; env.SALES_TAX_ENABLED = 'true'; env.TAB_SALES_TAX_READY = 'true'; };
+afterEach(() => { env.TAB_PURCHASES_ENABLED = undefined; env.SALES_TAX_ENABLED = undefined; });
+const bothOn = () => { env.TAB_PURCHASES_ENABLED = 'true'; env.SALES_TAX_ENABLED = 'true'; };
 
 async function product(tag, priceCents) {
   const templateId = `tst-template-${tag}`;
@@ -221,8 +221,8 @@ describe('sales tax on a tab purchase (#5135)', () => {
     });
   });
 
-  it('on a deployed Worker the two switches still do not meet: with both on and nothing else, a tab Buy is a 404 and the quote offers no tab', async () => {
-    env.TAB_PURCHASES_ENABLED = 'true'; env.SALES_TAX_ENABLED = 'true';
+  it('each switch still stands alone: sales tax on with tabs off offers no tab and answers a tab Buy 404', async () => {
+    env.SALES_TAX_ENABLED = 'true';
     const { instanceId } = await product('apart', 30);
     const who = await buyer('tst-apart', { home: SEATTLE });
     await withMocks(RATE_STREET, async () => {

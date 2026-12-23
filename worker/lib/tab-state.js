@@ -81,10 +81,7 @@ export function owedWithNextPurchase(tabState, tabCents) {
 // #5135: whether a shopper can buy on a tab at all. Off unless the variable is the string "true" (the saved card and the Buy path are not built
 // yet); the seller's switch in Sell is shown only while this is on, so nobody is offered a choice that does nothing. Turning it on is the owner's yes.
 export function tabPurchasesEnabled(env) {
-  // Off while sales tax is on: a tab order carries no tax line yet, so with both on a Washington buyer would be under-collected. Carrying the tax on a tab
-  // order is what lets the two be on together (#5135).
-  // The server side of that is built (a line keeps its tax, the Buy works it out); the page's half is not (asking for the ZIP on a tab Buy,
-  // saying the tax). Until it is, the two stay apart on every deployed Worker. TAB_SALES_TAX_READY is set by the unit tests alone, to drive the
-  // built half through its real routes; it is not in wrangler.jsonc and goes away, with this whole condition, when the page's half merges.
-  return env.TAB_PURCHASES_ENABLED === 'true' && (env.SALES_TAX_ENABLED !== 'true' || env.TAB_SALES_TAX_READY === 'true');
+  // Not tied to SALES_TAX_ENABLED any more: a tab line keeps the sales tax it was sold with, the Buy works it out, the page asks for the ZIP and
+  // names the tax, and settlement carries it (#5135), so the two switches can be on together. Each is still the owner's own yes.
+  return env.TAB_PURCHASES_ENABLED === 'true';
 }

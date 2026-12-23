@@ -162,7 +162,7 @@ describe('Tab sweeps (#5135)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('still writes off an old tab while sales tax is on (tabs are off then, a tab already owed is not stranded)', async () => {
+  it('still writes off an old tab while sales tax is on (a tab already owed is never stranded)', async () => {
     const who = await buyer('ts-tax');
     const { tabId } = await tabbedAndExtra('tax', who);
     await env.DB.prepare("UPDATE purchase_tabs SET first_line_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days') WHERE tab_id = ?").bind(tabId).run();
