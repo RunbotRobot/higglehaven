@@ -156,10 +156,12 @@ const stripeAccountInput = {
   externalAccount: { currency: 'usd', routingNumber: '110000000', accountNumber: '000123456789' },
 };
 let stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
-for (let attempt = 0; attempt < 10 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
-  await sellerPage.waitForTimeout(2000);
+// Stripe checks a new test account for some seconds; on this file's first run it took longer than twenty and the route then
+// answered an error for a while, so the wait is a minute and a line says what each answer was.
+for (let attempt = 0; attempt < 20 && stripeAccountResult.body?.status !== 'complete'; attempt++) {
+  await sellerPage.waitForTimeout(3000);
   stripeAccountResult = await post(sellerPage, '/api/sellers/me/stripe-account', stripeAccountInput);
-  console.log(`seller's Stripe account status, poll ${attempt + 1}:`, stripeAccountResult.body?.status, stripeAccountResult.body?.requirementsCurrentlyDue);
+  console.log(`seller's Stripe account status, poll ${attempt + 1}:`, stripeAccountResult.status, stripeAccountResult.body?.status, stripeAccountResult.body?.requirementsCurrentlyDue, stripeAccountResult.body?.code || stripeAccountResult.body?.error || '');
 }
 const sellerAccountComplete = stripeAccountResult.body?.status === 'complete';
 console.log('seller\'s Stripe test account is complete (should be true):', sellerAccountComplete);
@@ -212,6 +214,19 @@ console.log('finalize (should answer the purchase, with its tax):', finalized.st
 const orderPlaced = confirmed.status === 200 && confirmed.body.status === 'succeeded'
   && [200, 201].includes(finalized.status) && typeof purchase?.purchaseId === 'string'
   && purchase.totalCents === PRICE_CENTS && purchase.commissionCents === commissionCents && purchase.taxCents === taxCents && purchase.taxRateBps === rateBps;
+
+// Stripe makes a destination charge's transfer and takes the platform's fee a moment AFTER the payment reads succeeded (this
+// file's first runs found neither on the charge seconds later, and the app's refund, which reads both before it sends
+// anything, answered "could not be read from Stripe ... Try again in a moment" and moved nothing). So they are waited for,
+// and the line says how long Stripe took: that is how soon after a sale a refund of a taxed order can go through.
+let settledParts = null;
+const waitStarted = Date.now();
+for (let attempt = 0; attempt < 40 && !settledParts; attempt++) {
+  if (attempt > 0) await new Promise((r) => setTimeout(r, 3000));
+  const read = (await stripe('GET', `payment_intents/${paymentIntentId}?expand[]=latest_charge`)).body?.latest_charge;
+  if (read?.transfer && read?.application_fee) settledParts = { seconds: Math.round((Date.now() - waitStarted) / 1000), reads: attempt + 1 };
+}
+console.log(`NOTE: the charge had its transfer and the platform's fee at Stripe ${settledParts ? `after ${settledParts.seconds} s (read ${settledParts.reads})` : 'at no point in two minutes'}`);
 
 // What the seller holds once the order is paid: the whole charge was sent to them and commission + tax taken back, so the
 // price less the commission, and none of the tax.
