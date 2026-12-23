@@ -436,6 +436,14 @@ async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
   ).bind(preDisputeRefundedCents, purchase.purchase_id).run();
   if (guard.meta.changes === 0) return;
 
+  // #5272: a held sale's share that was voided because the sale stood reversed (the sweep reads refunded_at) is held again, so
+  // the seller is paid for a sale the buyer's bank sided with the platform on. A share already sent is never touched.
+  // Only when the withdrawal this event reverses is what marked the order (it writes pre_dispute_refunded_amount_cents, 0 included):
+  // an order that a real refund had already reversed stays voided, or the seller would be paid for a sale the buyer was refunded.
+  if (purchase.pre_dispute_refunded_amount_cents != null) {
+    await db.prepare("UPDATE held_seller_shares SET state = 'held', ended_at = NULL WHERE purchase_id = ? AND state = 'voided'").bind(purchase.purchase_id).run();
+  }
+
   // #3072: the sale counts toward the seller's earnings again.
   const restoredCents = purchaseSellerShareCents({ ...purchase, refunded_amount_cents: preDisputeRefundedCents });
   if (restoredCents > 0) {
