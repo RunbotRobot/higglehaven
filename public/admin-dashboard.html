@@ -499,6 +499,10 @@
       <button class="secondary" id="salesTaxRefreshBtn" type="button">Refresh</button>
       <a id="salesTaxCsvLink" href="#" download>Download this quarter (CSV)</a>
     </div>
+    <h3>The state's rate lookup</h3>
+    <p class="sub">A taxed sale asks the state for the rate at the buyer's address. This asks it now, from this site, for the state capitol's address. Nothing is charged, stored or changed, and it works while sales tax is off.</p>
+    <div class="toolbar"><button class="secondary" id="salesTaxStateCheckBtn" type="button">Ask the state now</button></div>
+    <p class="sub" id="salesTaxStateCheckLine" role="status"></p>
     <h3>Tax by location code</h3>
     <div id="salesTaxTableWrap" class="admin-scroll"></div>
     <h3>Sales by destination state: last 12 months</h3>

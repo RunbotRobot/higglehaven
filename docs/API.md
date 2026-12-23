@@ -1570,6 +1570,22 @@ A second press finds nothing to change: `{ "turnedOn": false, "returnsSettled": 
 two presses at the same moment (the log row is written only while a return is still open, inside the batch that closes them). `400` without a
 `purchaseId`, `404` for an order with no return on record, `409` when the account no longer exists.
 
+### `GET /api/auth/admin-sales-tax-state-check` (#5617, part of #1402)
+
+"Ask the state now": whether Washington's rate lookup answers **this Worker**. A taxed sale needs that answer (see "Sales tax at checkout"),
+and while `SALES_TAX_ENABLED` is off nothing else asks, so this is how the owner sees it before the switch. Admin or look-only admin; it
+changes nothing. The Worker asks the state for one fixed public address (416 Sid Snyder Ave SW, Olympia 98504) with the function a sale
+uses (two tries of two seconds), stores nothing and touches no order. Limited to 5 asks per 15 minutes for each admin (`429` after).
+
+```json
+{ "address": { "line1": "416 Sid Snyder Ave SW", "city": "Olympia", "postalCode": "98504" }, "salesTaxOn": false,
+  "answered": true, "ms": 212, "tries": 1, "rateBps": 1000, "locationCode": 3403, "resultCode": 2 }
+```
+
+When the state gave nothing usable: `"answered": false`, with `"tries"` (1 or 2) and `"why"`: `timeout`, `http_<status>`, `unreadable`
+(a reply that is not an answer, such as a maintenance page), `error` (the request could not be made) or `unplaced` (the state answered
+that it does not know the address). The admin dashboard's Sales tax panel puts either into one sentence.
+
 ### `GET /api/auth/admin-sales-tax-report?quarter=2026Q4[&format=csv]` (#5117, part of #1402)
 
 The owner's quarterly sales tax report: for one calendar quarter (default: the one now), one row per location code and rate with the number of
