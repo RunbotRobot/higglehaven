@@ -1,6 +1,6 @@
 // #5272: a refund of a held sale. The charge was the platform's own, so the buyer is refunded from it with no reverse_transfer; a share still held is voided so the late Transfer never goes, and one already sent is pulled back by a reversal. Own file (own D1).
-import { applyD1Migrations, env } from 'cloudflare:test';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { applyD1Migrations, env, SELF } from 'cloudflare:test';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupBuilder, signupSeller } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { transferHeldShares } from './lib/held-sales-transfer.js';
@@ -130,5 +130,29 @@ describe('refunding a held sale (#5272)', () => {
     const reversal = calls.find((c) => c.url.includes('/reversals'));
     expect(reversal.url).toContain(`transfers/tr_late_${id}/reversals`);
     expect(reversal.body.get('amount')).toBe('980');
+  });
+
+  it('holds a share again when a dispute that voided it is won, so the seller is paid', async () => {
+    env.STRIPE_WEBHOOK_SECRET = 'test-stripe-webhook-secret';
+    const id = await heldSale(1000);
+    const post = async (type, created) => {
+      const rawBody = JSON.stringify({ id: `evt_${type}_${created}`, type, created, data: { object: { id: 'dp_x', payment_intent: (await orderRow(id)).payment_intent_id } } });
+      const ts = Math.floor(Date.now() / 1000);
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`)));
+      const hex = [...sig].map((b) => b.toString(16).padStart(2, '0')).join('');
+      return SELF.fetch('https://higglehaven.test/api/auth/stripe-webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${hex}` }, body: rawBody });
+    };
+    try {
+      expect((await post('charge.dispute.funds_withdrawn', 1000)).status).toBe(200);
+      await completeAccount();
+      await withStripe(async () => { await transferHeldShares(env, env.DB, seller.sellerId); });
+      expect((await heldRow(id)).state).toBe('voided');
+      expect((await post('charge.dispute.funds_reinstated', 2000)).status).toBe(200);
+      expect((await heldRow(id)).state).toBe('held');
+      const calls = await withStripe(async () => { await transferHeldShares(env, env.DB, seller.sellerId); });
+      expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/transfers'))).toHaveLength(1);
+      expect((await heldRow(id)).state).toBe('transferred');
+    } finally { env.STRIPE_WEBHOOK_SECRET = undefined; }
   });
 });
