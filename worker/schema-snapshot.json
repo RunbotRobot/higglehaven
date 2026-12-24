@@ -504,6 +504,11 @@
       "state": "TEXT|1|'held'|0",
       "transfer_id": "TEXT|0||0"
     },
+    "held_share_reminders": {
+      "last_days": "INTEGER|1||0",
+      "seller_id": "TEXT|1||1",
+      "sent_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+    },
     "higgles_earnings_events": {
       "amount_cents": "INTEGER|1||0",
       "amount_units": "INTEGER|1|0|0",
