@@ -244,6 +244,10 @@ function farPoint() {
 }
 
 const disposedBefore = await page.evaluate(() => window.__shopInstanceDisposedCount || 0);
+// #5685: a unit now waits for its model's download before it takes a place in the world queue, so a load superseded
+// while the download is held open builds no mesh at all (its group is dropped while it waits): nothing exists to leak.
+// createMeshForInstance records the last instance it built, which tells "never built" from "built and leaked".
+const lastBuiltBefore = await page.evaluate(() => window.__lastInstanceExtent?.instanceId ?? null);
 
 // Installed BEFORE Shop mode is even entered, not just before the explicit
 // teleport-near below: the claimed landlet is centered at (0, 0) and Shop
@@ -338,7 +342,8 @@ releaseModelFetch();
 // one fixed number.
 try {
   await page.waitForFunction(
-    (baseline) => (window.__shopInstanceDisposedCount || 0) > baseline,
+    (baseline) => (window.__shopInstanceDisposedCount || 0) > baseline
+      || (window.__worldWorkQueueStats?.().waiting === 0 && window.__worldWorkQueueStats?.().pending === 0),
     disposedBefore,
     { timeout: 10000, polling: 100 },
   );
@@ -353,13 +358,19 @@ try {
 // ("Route is already handled!"), since the handler was still parked on
 // the gate promise and hadn't reached route.continue() yet when unroute()
 // tore the route down out from under it.
+// A mesh built late by the superseded load (the leak this test is about) would appear within this time of the release.
+await page.waitForTimeout(1500);
 await page.unroute('**/uploads/**');
 
 const disposedAfter = await page.evaluate(() => window.__shopInstanceDisposedCount || 0);
 console.log('superseded shop-instance mesh disposed count before the race (baseline):', disposedBefore);
 console.log('superseded shop-instance mesh disposed count after the race (should be greater -- the #1445 fix):', disposedAfter);
 
-const pass = !!landlet && modelFetchStartedAt !== null && disposedAfter > disposedBefore && errors.length === 0;
+const lastBuiltAfter = await page.evaluate(() => window.__lastInstanceExtent?.instanceId ?? null);
+const neverBuilt = lastBuiltAfter === lastBuiltBefore; // no mesh was built for the superseded load, so none can leak
+console.log('superseded load built no mesh at all (also fine):', neverBuilt);
+
+const pass = !!landlet && modelFetchStartedAt !== null && (disposedAfter > disposedBefore || neverBuilt) && errors.length === 0;
 await finish(browser, {
   pass,
   label: '#1445: Shop mode landlet-instance load/unload race (shopper movement crossing SHOP_LOAD_RADIUS_M then SHOP_UNLOAD_RADIUS_M) disposes a superseded in-flight mesh instead of leaking it',

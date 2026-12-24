@@ -314,6 +314,11 @@ function parseStepWithoutBurst(token, command, args) {
       need(1);
       if (!(Number(args[0]) >= 0)) throw new Error(`step "${token}": milliseconds must be a number`);
       return { command, args: [Number(args[0])] };
+    case 'probe':
+      // probe:<seconds> (#5685): the far view and the work queue once a second, after a teleport.
+      need(1);
+      if (!(Number(args[0]) > 0)) throw new Error(`step "${token}": seconds must be a positive number`);
+      return { command, args: [Number(args[0])] };
     case 'slow': {
       // slow:<rate>: the page's CSS animations and transitions run at that fraction of their speed
       // (slow:0.1 is ten times slower), so a burst can catch a 300 ms unfold even where each still
@@ -440,7 +445,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
   }
 }
 
