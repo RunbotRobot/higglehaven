@@ -205,6 +205,7 @@ import { sweepTabs } from './lib/tab-sweeps.js'; // #5135
 import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-payment-sweeps.js'; // #5140, #5141
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { sweepHeldShares } from './lib/held-sales-transfer.js'; // #5272
+import { sweepHeldReminders } from './lib/held-sales-reminders.js'; // #5272
 import { handleOrderThreads, handleAdminOrderMessageReport } from './lib/order-threads.js'; // #5600
 import { handleBasketCheckout, handleBasketCheckoutCancel, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
@@ -645,6 +646,10 @@ export default {
     // #5272: sales held for a seller whose payouts are now complete are paid (a Transfer that failed is tried again here). One indexed read when none.
     ctx.waitUntil(sweepHeldShares(env).catch((error) => {
       console.error('sweepHeldShares failed', error);
+    }));
+    // #5272: reminders to a seller with sales held for them (off with the held-sales switch).
+    ctx.waitUntil(sweepHeldReminders(env).catch((error) => {
+      console.error('sweepHeldReminders failed', error);
     }));
     // #3447: assistant conversations are kept no longer than nearby chat.
     ctx.waitUntil(pruneStaleAssistantChat(env.DB).catch((error) => {
