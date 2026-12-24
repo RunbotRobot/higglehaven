@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import {
   apparentSizePx, nextTier, nextSetTier, budgetedTiers, isNearFullDetail, TIER_FULL, TIER_MID, TIER_FAR,
-  MAX_FULL_DETAIL_TRIANGLES, countModelTriangles, holdBackUnready, setApparentPx,
+  MAX_FULL_DETAIL_TRIANGLES, MAX_MID_DETAIL_TRIANGLES, countModelTriangles, holdBackUnready, setApparentPx,
 } from '../shop/lodTier.js';
 import { startLodSetsJob, stepLodSetsJob } from '../shop/lodSets.js';
 import { attachInstanceTiers, setInstanceLodState, setLodChildHitTestable, loadTierScenes, extensibleAxes, meshDimensions } from '../world/models.js';
@@ -229,6 +229,22 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     }
   }
 
+  // #5692: why each item ended where it did in the last pass, and what the mid budget saw (items carrying a mid
+  // triangle count, their sum, the cap), for counts(): the live figure did not move after the mid budget went in, and a
+  // reader needs to tell "the budget saw nothing" from "it cut and something put it back".
+  const budgetReasons = [];
+  let lastBudget = null;
+  function tallyBudget(listed, reasons) {
+    const byReason = {};
+    let midItems = 0;
+    let midTriangles = 0;
+    for (let i = 0; i < listed.length; i++) {
+      byReason[reasons[i]] = (byReason[reasons[i]] ?? 0) + 1;
+      if (listed[i].midTris > 0 && !listed[i].protected) { midItems += 1; midTriangles += listed[i].midTris; }
+    }
+    lastBudget = { byReason, itemsWithMidTriangles: midItems, midTrianglesOfThem: midTriangles, midCapTriangles: MAX_MID_DETAIL_TRIANGLES };
+  }
+
   function update(now = performance.now(), force = false) {
     if (!force && now - lastTickMs < BUILD_LOD_INTERVAL_MS) return;
     lastTickMs = now;
@@ -379,7 +395,8 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     for (let i = 0; i < items.length; i++) {
       if (items[i].selected || accs.get(objects[i].userData.lodSetId)?.whole) items[i].dist -= 1e6;
     }
-    const tiers = budgetedTiers(items, undefined, undefined, fullTriangleCap);
+    const tiers = budgetedTiers(items, undefined, undefined, fullTriangleCap, budgetReasons);
+    tallyBudget(items, budgetReasons);
     for (let i = 0; i < items.length; i++) {
       if (items[i].selected || accs.get(objects[i].userData.lodSetId)?.whole) items[i].dist += 1e6;
     }
@@ -462,7 +479,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
 
   // How many items are drawn in each version now (only items that have versions attached).
   function counts() {
-    const out = { full: 0, mid: 0, far: 0, withoutVersions: 0, held: 0 };
+    const out = { full: 0, mid: 0, far: 0, withoutVersions: 0, held: 0, budget: lastBudget };
     for (const object of getMeshes()) {
       if (object.userData.lodHeld) out.held += 1;
       if (object.userData.lodTiersState !== 'ready') { out.withoutVersions += 1; continue; }

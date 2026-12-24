@@ -217,3 +217,47 @@ describe('Build arrival from the first load hold (#4003 slice a)', () => {
     expect(started).toHaveLength(1); // a later pass does not start it again
   });
 });
+
+// #5692: the mid-version budget reads each item's mid triangle count and says what it saw, so a figure that does not move can be told
+// from a budget that saw nothing.
+describe('what the mid-version budget sees (#5692)', () => {
+  globalThis.window ??= {};
+  const triGroup = (triangles) => {
+    const group = new THREE.Group();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(triangles * 9), 3));
+    group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
+    return group;
+  };
+  function versioned(index, x) {
+    const object = item(index, 5320);
+    const mid = triGroup(1458);
+    const far = triGroup(60);
+    mid.visible = false;
+    far.visible = false;
+    object.add(mid);
+    object.add(far);
+    object.userData.lodTiers = { mid, far };
+    object.userData.lodTiersState = 'ready';
+    object.position.set(x, 0, 0);
+    object.updateMatrixWorld(true);
+    return object;
+  }
+
+  it('counts the items that carry a mid triangle count, their sum and the cap, and tallies why each ended where it did', () => {
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    camera.position.set(0, -4, 2);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+    const objects = Array.from({ length: 30 }, (_, index) => versioned(index, (index % 6) * 0.03 - 0.1));
+    const scene = new THREE.Scene();
+    objects.forEach((object) => scene.add(object));
+    const lod = createBuildLod({ camera, target: new THREE.Vector3(60, 60, 0), getMeshes: () => objects, isSelected: () => false, viewportHeight: () => 844 });
+    lod.update(1000, true);
+    const { budget } = lod.counts();
+    expect(budget.itemsWithMidTriangles).toBe(30);
+    expect(budget.midTrianglesOfThem).toBe(30 * 1458);
+    expect(budget.midCapTriangles).toBe(2_200_000);
+    expect(Object.values(budget.byReason).reduce((sum, n) => sum + n, 0)).toBe(30);
+  });
+});
