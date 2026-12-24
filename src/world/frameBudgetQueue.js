@@ -11,8 +11,12 @@
 //  - runs at least one unit per frame, so work always makes progress, and stops
 //    as soon as the frame's time is spent, so a frame overshoots its budget by
 //    at most one unit;
-//  - awaits a unit that returns a promise before starting the next one (a model
-//    still downloading holds its place without blocking anything else);
+//  - a unit that returns a promise (a model still downloading) steps aside: the
+//    queue starts the next unit instead of waiting, up to `maxInFlight` waiting
+//    units at once, so one slow download no longer holds every unit behind it
+//    (#5685: under a 4x slower CPU one wait held 37 units for 38 s). Units are
+//    started in priority order; a wait that is over continues on its own.
+//    maxInFlight: 1 gives the old one-at-a-time behaviour;
 //  - lets a whole group of pending units be dropped at once (a load that was
 //    superseded by an unload), and keeps going if a unit throws;
 //  - run() queues a unit and returns a promise for its result, for a caller
@@ -41,9 +45,11 @@ const DEFAULT_BUDGET_CAP_MS = 20;
 const GAPS_KEPT = 3;
 // A wait longer than this between ticks is not a frame (the queue was empty, or the tab was hidden): the history starts again.
 const GAP_RESET_MS = 2000;
+const DEFAULT_MAX_IN_FLIGHT = 4; // units waiting on a download or the like at once (#5685)
 
 export function createFrameBudgetQueue({
   budgetMs = DEFAULT_BUDGET_MS,
+  maxInFlight = DEFAULT_MAX_IN_FLIGHT,
   budgetShare = DEFAULT_BUDGET_SHARE,
   budgetCapMs = DEFAULT_BUDGET_CAP_MS,
   now = () => performance.now(),
@@ -54,6 +60,8 @@ export function createFrameBudgetQueue({
   const byGroup = new Map(); // group -> Set of live entries
   let seq = 0;
   let live = 0; // entries queued and not dropped or run
+  let inFlight = 0; // started units still waiting on a promise
+  let longestWaitMs = 0;
   let scheduled = false; // a frame tick has been asked for
   let ticking = false; // a tick is running (possibly awaiting an async unit)
   let ticks = 0;
@@ -118,7 +126,7 @@ export function createFrameBudgetQueue({
   }
 
   function requestTick() {
-    if (scheduled || ticking || live === 0) return;
+    if (scheduled || ticking || live === 0 || inFlight >= maxInFlight) return; // a unit that settles asks again
     scheduled = true;
     schedule(tick);
   }
@@ -134,7 +142,36 @@ export function createFrameBudgetQueue({
     }
   }
 
-  async function tick() {
+  // Start an entry. A unit that finishes at once is done; one that returns a promise is left to finish on its own: it
+  // counts toward maxInFlight until it settles, and settling asks for another tick.
+  function startEntry(entry) {
+    release(entry);
+    live -= 1;
+    unitsRun += 1;
+    let result;
+    try {
+      result = entry.unit();
+    } catch (error) {
+      onError(error);
+      return;
+    }
+    if (result && typeof result.then === 'function') {
+      inFlight += 1;
+      const startedAt = now();
+      const settle = () => {
+        inFlight -= 1;
+        const waited = now() - startedAt;
+        if (waited > longestWaitMs) longestWaitMs = waited;
+        requestTick();
+      };
+      result.then(settle, (error) => {
+        onError(error);
+        settle();
+      });
+    }
+  }
+
+  function tick() {
     scheduled = false;
     if (ticking) return;
     ticking = true;
@@ -143,10 +180,10 @@ export function createFrameBudgetQueue({
     tickStart = start;
     tickBudgetMs = budgetForTick(start);
     try {
-      while (heap.length) {
+      while (heap.length && inFlight < maxInFlight) {
         const entry = pop();
         if (entry.dropped) continue;
-        await runEntry(entry);
+        startEntry(entry);
         if (now() - start >= tickBudgetMs) break;
       }
     } finally {
@@ -229,7 +266,7 @@ export function createFrameBudgetQueue({
     tickRemainingMs: () => (tickStart === null ? budgetMs : Math.max(0, tickBudgetMs - (now() - tickStart))),
     // #4391: whether a group still has work waiting (an item not yet built).
     hasPending: (group) => (byGroup.get(group)?.size ?? 0) > 0,
-    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live, tickBudgetMs }),
+    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live, tickBudgetMs, inFlight, longestWaitMs }),
   };
 }
 
