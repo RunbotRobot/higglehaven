@@ -2766,9 +2766,11 @@ export async function fetchCreditOrbs(landletId) {
 // #5658: the same for several lándlets in one request (each orb carries its landletId), so the refresh is one request however many
 // greenbelt lándlets are in range. At most 40 ids a request (the server's limit); the caller sends them in slices.
 export const CREDIT_ORB_LANDLETS_PER_REQUEST = 40;
-export async function fetchCreditOrbsForLandlets(landletIds) {
-  const { orbs, collectedOrbIds } = await requestJson(`/credit-orbs?landletIds=${landletIds.map(encodeURIComponent).join(',')}`);
-  return { orbs, collectedOrbIds: collectedOrbIds ?? [] };
+// #5672: with `collectedOnly`, only the ids collected a moment ago come back (`orbs` is null): what most refreshes need, and it reads
+// next to nothing where the whole list re-reads every uncollected orb in range.
+export async function fetchCreditOrbsForLandlets(landletIds, { collectedOnly = false } = {}) {
+  const { orbs, collectedOrbIds } = await requestJson(`/credit-orbs?landletIds=${landletIds.map(encodeURIComponent).join(',')}${collectedOnly ? '&collectedOnly=1' : ''}`);
+  return { orbs: orbs ?? null, collectedOrbIds: collectedOrbIds ?? [] };
 }
 
 // #3441: where the signed-in person stands against the orb collect limit

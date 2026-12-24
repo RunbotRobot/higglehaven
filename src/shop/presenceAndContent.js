@@ -431,7 +431,9 @@ export function updateShopProximity() {
   // lándlet whose orbs are loaded, not one each.
   if (orbRefreshEntries.length > 0 && !document.hidden && performance.now() >= shopOrbsRefreshAt) {
     shopOrbsRefreshAt = performance.now() + CREDIT_ORB_REFRESH_INTERVAL_MS;
-    refreshCreditOrbsForLandlets(orbRefreshEntries);
+    // #5672: most refreshes ask only which orbs were collected; every CREDIT_ORB_FULL_REFRESH_EVERY-th asks for the whole list.
+    shopOrbsRefreshCount += 1;
+    refreshCreditOrbsForLandlets(orbRefreshEntries, shopOrbsRefreshCount % CREDIT_ORB_FULL_REFRESH_EVERY === 0);
   }
   // Unloads above already ran, so loadedCount is what remains loaded.
   for (const { entry, distance } of pickLandletsToLoad(loadCandidates, loadedCount, shopFlightAltitudeM)) {
@@ -2550,19 +2552,26 @@ async function loadCreditOrbsForLandlet(entry, myToken) {
 const CREDIT_ORB_REFRESH_INTERVAL_MS = 4000;
 
 let shopOrbsRefreshAt = 0; // #5658: one clock for all loaded lándlets (it was one per lándlet, so one request per lándlet)
+// #5672: an orb someone collects must pop for an onlooker within seconds (#4387), and that needs only the ids collected a moment
+// ago. The whole list (which re-reads every uncollected orb in range, and they only pile up) is asked for once in this many
+// refreshes, about once a minute, for an orb that is gone for any other reason; a claimed lándlet's orbs already leave when its
+// record changes.
+const CREDIT_ORB_FULL_REFRESH_EVERY = 15;
+let shopOrbsRefreshCount = 0;
 
-async function refreshCreditOrbsForLandlets(entries) {
+async function refreshCreditOrbsForLandlets(entries, full) {
   // The token each lándlet's orbs had when asked: one unloaded or reloaded meanwhile is left alone.
   const asked = entries.map((entry) => ({ entry, token: entry.orbLoadToken }));
   for (let start = 0; start < asked.length; start += CREDIT_ORB_LANDLETS_PER_REQUEST) {
     const slice = asked.slice(start, start + CREDIT_ORB_LANDLETS_PER_REQUEST);
     let reply;
     try {
-      reply = await fetchCreditOrbsForLandlets(slice.map(({ entry }) => entry.record.landletId));
+      reply = await fetchCreditOrbsForLandlets(slice.map(({ entry }) => entry.record.landletId), { collectedOnly: !full });
     } catch {
       continue; // best effort: asked again after the next interval
     }
-    const stillThere = new Set(reply.orbs.map((orb) => orb.orbId));
+    // null: this answer names only what was collected, so an orb it does not mention is not thereby gone.
+    const stillThere = reply.orbs ? new Set(reply.orbs.map((orb) => orb.orbId)) : null;
     const collected = new Set(reply.collectedOrbIds);
     for (const { entry, token } of slice) {
       if (token === entry.orbLoadToken) applyCreditOrbRefresh(entry, stillThere, collected);
@@ -2572,7 +2581,8 @@ async function refreshCreditOrbsForLandlets(entries) {
 
 function applyCreditOrbRefresh(entry, stillThere, collected) {
   for (const orb of [...shopCreditOrbs]) {
-    if (orb.group !== entry.group || orb.collecting || stillThere.has(orb.orbId)) continue; // mine, or still standing
+    if (orb.group !== entry.group || orb.collecting) continue; // another lándlet's, or mine in the act of collecting
+    if (stillThere ? stillThere.has(orb.orbId) : !collected.has(orb.orbId)) continue; // still standing, as far as this answer says
     if (collected.has(orb.orbId)) {
       // Someone collected it: the pop the collector saw, at the orb's place; no balance text (that is theirs).
       if (!otherAvatarReducedMotion()) spawnCreditOrbPopEffect(orb);

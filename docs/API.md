@@ -13823,6 +13823,14 @@ are loaded, instead of one request per landlet (measured live: 75 requests a
 minute for one person standing still, against the plan's 100,000 a day);
 `?landletId=` is still what a landlet's first load asks.
 
+**#5672**: with `&collectedOnly=1` the answer is `{ "collectedOrbIds": [...] }`
+alone, read from the collected range of the index and nothing else. Uncollected
+orbs pile up, and the whole list re-reads every one in range (about 390 rows a
+refresh for one person at the spawn, measured live), so the Shop asks this
+way on fourteen refreshes in fifteen and for the whole list about once a
+minute; an orb collected by someone else still pops within the 4 seconds, and
+one gone for another reason leaves within the minute.
+
 ### `GET /api/credit-orbs/standing`
 
 #3441. Session-gated, read-only: where the signed-in builder stands against

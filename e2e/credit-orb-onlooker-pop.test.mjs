@@ -40,12 +40,15 @@ await page.waitForFunction((ids) => ids.every((id) => window.__testActiveCreditO
 const refreshRequests = [];
 await page.route('**/api/credit-orbs?landletIds=*', async (route) => {
   const asked = new URL(route.request().url()).searchParams.get('landletIds').split(',');
-  refreshRequests.push({ at: Date.now(), asked });
+  // #5672: most refreshes ask only which orbs were collected (`collectedOnly=1`, no list of standing orbs); about once a minute
+  // one asks for the whole list, which is what tells the page that an orb is gone for another reason.
+  const collectedOnly = new URL(route.request().url()).searchParams.get('collectedOnly') === '1';
+  refreshRequests.push({ at: Date.now(), asked, collectedOnly });
   const real = await (await route.fetch()).json();
   await route.fulfill({
     contentType: 'application/json',
     body: JSON.stringify({
-      orbs: real.orbs.filter((o) => o.landletId !== LANDLET_ID || o.orbId === staying),
+      ...(collectedOnly ? {} : { orbs: real.orbs.filter((o) => o.landletId !== LANDLET_ID || o.orbId === staying) }),
       collectedOrbIds: [...(real.collectedOrbIds ?? []), popped],
     }),
   });
@@ -53,7 +56,7 @@ await page.route('**/api/credit-orbs?landletIds=*', async (route) => {
 const singleRefreshes = [];
 page.on('request', (request) => { if (/\/api\/credit-orbs\?landletId=/.test(request.url())) singleRefreshes.push(request.url()); });
 
-const deadline = Date.now() + 30000;
+const deadline = Date.now() + 90000; // #5672: the orb that is simply gone leaves at the next whole-list refresh, up to a minute on
 while (Date.now() < deadline) {
   const ids = await page.evaluate(() => window.__testActiveCreditOrbIds());
   if (!ids.includes(popped) && !ids.includes(removed)) break;
@@ -71,6 +74,8 @@ check(refreshRequests.length > 0 && refreshRequests.every((r) => r.asked.include
 // One request per refresh (every 4 s), however many lándlets are in range: never two inside the same second.
 const tooClose = refreshRequests.filter((r, i) => i > 0 && r.at - refreshRequests[i - 1].at < 1000).length;
 check(tooClose === 0, `the refresh is one request for all loaded lándlets (${tooClose} came within a second of another)`);
+const wholeLists = refreshRequests.filter((r) => !r.collectedOnly).length;
+check(wholeLists >= 1 && wholeLists <= Math.ceil(refreshRequests.length / 10), `most refreshes ask only what was collected (${wholeLists} whole lists in ${refreshRequests.length} refreshes)`);
 check(singleRefreshes.length === 0, `no lándlet is asked about by itself once its orbs are loaded (${singleRefreshes.length} such requests)`);
 check(await page.evaluate(() => document.getElementById('bud-note')?.textContent.trim() ?? '') !== 'Orb collected', 'no collector text (balance, note) is shown to the onlooker');
 

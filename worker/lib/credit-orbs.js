@@ -163,6 +163,16 @@ export async function handleCreditOrbs(request, db, route, url) {
       }
       const placeholders = landletIds.map(() => '?').join(', ');
       const since = new Date(Date.now() - COLLECTED_ORB_REPORT_WINDOW_MS).toISOString();
+      // #5672: `collectedOnly=1` answers with the ids collected a moment ago and nothing else. Uncollected orbs only pile up (one
+      // spawns every ten minutes and stays until collected), and the Shop's 4-second refresh re-read every one in range each time:
+      // about 390 rows a refresh for one person standing at the spawn, measured live. The page holds the orbs it loaded, so most
+      // refreshes only need to hear which were collected; it asks for the whole list about once a minute for anything else.
+      if (url.searchParams.get('collectedOnly') === '1') {
+        const { results: collectedNow } = await db.prepare(
+          `SELECT orb_id FROM credit_orbs WHERE landlet_id IN (${placeholders}) AND collected_at >= ?`,
+        ).bind(...landletIds, since).all();
+        return json({ collectedOrbIds: collectedNow.map((row) => row.orb_id) });
+      }
       const [standing, collected] = await db.batch([
         db.prepare(`
           SELECT orb_id, landlet_id, x_m, y_m, z_m, spawned_at FROM credit_orbs
