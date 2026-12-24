@@ -32,6 +32,8 @@ function stripeRefusedForGood(error) {
 // #5668: a refusal that does not clear (the destination cannot receive transfers) must not be asked for every ten minutes for ever.
 // The first tries are made as they come (the usual refusal is a balance that is short for a day or two); after this many refusals a
 // sale is tried once an hour, on the runs that fall in the first ten minutes of the hour. No new state: the count is already stored.
+// The hourly try depends on the cron firing inside the first ten minutes of each hour: it is `*/10 * * * *` (wrangler.jsonc), which does
+// so once. If that schedule ever changes to one that does not, change this rule with it, or a sale refused this many times is never tried.
 export const HELD_TRANSFER_FAST_TRIES = 6;
 export function heldTransferTryDue(attempts, now = Date.now()) {
   return attempts < HELD_TRANSFER_FAST_TRIES || new Date(now).getUTCMinutes() < 10;
