@@ -265,7 +265,7 @@ describe('Build judges a wall as one set (#4115)', () => {
   it('keeps a brick just outside the ring full where the budget has room, and drops only the far part', () => {
     // A line of 40 bricks, the target at x=5: the ring covers x up to about 15, a brick at 17 is just outside it.
     const objects = Array.from({ length: 40 }, (_, i) => brick('brick', i, 0, 0));
-    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(5, 0, 0) });
+    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(5, -300, 0) });
     lod.setFullTriangleCap(40_000); // the 48k wall does not fit whole; 33 bricks do
     look(5, -6, 3);
     tick(4);
@@ -429,5 +429,24 @@ describe('Build judges a wall as one set (#4115)', () => {
     for (const object of objects) expect(object.userData.groupId).toBeUndefined();
     expect(objects.map((object) => object.userData.instanceId)).toEqual(ids);
     expect(objects.every((object) => object.parent !== null)).toBe(true);
+  });
+});
+
+describe('The mid version is capped by triangles, a set at a time (#5692)', () => {
+  it('sends the farther of two walls to far whole when both do not fit, and keeps both when they do', () => {
+    const near = wall('brick', 10, 10, { x0: 0, y: 0 });
+    const farWall = wall('brick', 10, 10, { x0: 0, y: 60 });
+    const objects = [...near, ...farWall];
+    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(5, -300, 0) });
+    look(0, -120, 60);
+    tick(4);
+    expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['mid']]);
+    // Each wall is 100 bricks of 1,200 triangles; a cap that fits one wall's mid triangles only:
+    lod.setMidTriangleCap(50_000);
+    tick(4);
+    expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['far']]);
+    lod.setMidTriangleCap(1_000_000);
+    tick(4);
+    expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['mid']]);
   });
 });
