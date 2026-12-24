@@ -487,6 +487,9 @@ shows under "My purchases".
   "Save this card for my tab", and the purchase is tried once more with it. If that card is refused too, a notice reads "Your
   card didn't go through, so nothing was bought and you were not charged. Tap Buy again to save a different card, or pay what
   is on your tab with a cart paid by card." A saved card cannot be looked at or changed anywhere else.
+- A notice that reads "... was taken off your tab because the listing was removed after a confirmed report. You were not charged for
+  it, and the $0.33 it had put on your tab is no longer owed." means a product they had bought on a tab was removed from higglehaven
+  before their tab was collected. They owe nothing for it and it is no longer in what they own; nothing else on their tab changed.
 - "You already own this, so it was not bought again. You were not charged.": avatars and animations can only be bought
   once; it is in their purchases already.
 - "Your payment went through, but we couldn't finish your purchase yet. Tap "Finish purchase" to try again -- your card

@@ -33,6 +33,7 @@ import { assertNotFleetAccount } from './fleet.js';
 import { farPlacementCentersForTemplates, invalidateFarPlacementCenters } from './far-placements.js';
 import { removeSuspendedSellerPlacedInstances, SUSPENSION_SPARES_LAST_ADMIN_SQL } from './account-moderation.js';
 import { moderationRemovalCategory, recordModerationRemovalSnapshot } from './content-moderation.js';
+import { dropTemplatesFromTabs } from './tab-remove.js'; // #5638
 import {
   requireSessionSeller, sellerExists, recordContentEditHistory,
   reviewFromRow, sellerFeedbackFromRow,
@@ -695,6 +696,15 @@ export async function handleProductFlags(request, db, route) {
             `Your listing "${sibling.name}" was removed from the catalog after an admin-confirmed counterfeit/policy-violation flag against another seller's listing of the same shared product. No action was taken against your own account.`);
         }
       }
+      // #5638: the product also comes off shoppers' tabs, before anybody is charged for it. A product bought on a tab is not an order until
+      // its tab is collected, so "Refund buyers" cannot reach it; without this the shopper would be charged for a removed product and the
+      // seller sent their share. No money has moved, so nothing is paid to anyone here. The same listings the hide above covered: this
+      // one, and its siblings when the product is shared. A failure is logged and does not undo the decision just recorded.
+      const tabTemplateIds = template.product_id && siblingCount > 1
+        ? (await db.prepare('SELECT template_id FROM catalog_templates WHERE product_id = ?').bind(template.product_id).all()).results.map((row) => row.template_id)
+        : [templateId];
+      await dropTemplatesFromTabs(db, tabTemplateIds, { adminUserId: admin.user_id })
+        .catch((error) => console.error('product flag approved, but its lines could not be taken off tabs', templateId, error));
       if (template.seller_id) {
         // #2468 (resolved per AGENTS.md's 2026-11-02 standing decision,
         // "moderation actions key on confirmed violations and never count
