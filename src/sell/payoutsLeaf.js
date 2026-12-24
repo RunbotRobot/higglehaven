@@ -22,12 +22,16 @@ import { attachDobAutoAdvance } from '../ui/dobField.js';
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { openLeaf } from '../ui/bud.js';
-import { firstBlankFieldMessage, plainPayoutMessage, bankNumbersMessage, BANK_ONLY_WHY, BANK_ONLY_WORKING_LINE } from '../payoutFormText.js';
 import {
-  fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, changeSellerBankAccount,
+  firstBlankFieldMessage, plainPayoutMessage, bankNumbersMessage, BANK_ONLY_WHY, BANK_ONLY_WORKING_LINE,
+  ownRequirementsSentence, businessDetailsMessage, BUSINESS_ONLY_WHY, BUSINESS_ONLY_WORKING_LINE,
+} from '../payoutFormText.js';
+import {
+  fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, changeSellerBankAccount, correctSellerBusinessDetails,
 } from '../api.js';
 import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
+  businessDetailsDue,
 } from '../stripeStep.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { formatPriceCents, daysInMonth } from '../main.js';
@@ -90,6 +94,51 @@ export function buildBankOnlyForm({ change, onSaved, onCancel }) {
   return form;
 }
 
+// #5228 (leaf 4): "Correct business name or EIN", offered when Stripe still needs one of the two (most often an EIN that did not match
+// the IRS record for the name as it was typed). Two fields, both typed again since neither is kept; nothing about the person or the
+// bank is asked. `correct({ legalName, taxId })` makes the request, `onSaved` redraws with the answer, `onCancel` puts the buttons back.
+export function buildBusinessOnlyForm({ correct, onSaved, onCancel }) {
+  const form = el('form', 'payout-form payout-business-only');
+  form.noValidate = true;
+  form.append(el('h3', 'payout-step-title', 'Correct business name or EIN'), el('p', 'payout-why', BUSINESS_ONLY_WHY));
+  const name = field('Legal name', 'text');
+  const taxId = field('EIN (tax number)', 'text', { inputMode: 'numeric' });
+  name.input.autocomplete = 'organization';
+  taxId.input.autocomplete = 'off';
+  const note = el('div', 'payout-note');
+  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
+  const actions = el('div', 'payout-actions');
+  const cancel = el('button', 'payout-btn', 'Cancel');
+  cancel.type = 'button';
+  const save = el('button', 'payout-btn payout-primary', 'Send to Stripe');
+  save.type = 'submit';
+  actions.append(cancel, save);
+  form.append(name.wrap, taxId.wrap, note, actions);
+  const say = (text) => { note.textContent = text; note.classList.toggle('error', Boolean(text)); };
+  cancel.addEventListener('click', () => { say(''); name.input.value = ''; taxId.input.value = ''; onCancel(); });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const wrong = businessDetailsMessage(name.input.value, taxId.input.value);
+    if (wrong) { say(wrong); (wrong.startsWith('The legal') ? name.input : taxId.input).focus({ preventScroll: true }); return; }
+    say('');
+    save.disabled = true;
+    cancel.disabled = true;
+    const stopWorking = startWorking(form, BUSINESS_ONLY_WORKING_LINE, { after: note });
+    try {
+      const fresh = await correct({ legalName: name.input.value, taxId: taxId.input.value });
+      stopWorking();
+      onSaved(fresh);
+    } catch (error) {
+      stopWorking();
+      save.disabled = false;
+      cancel.disabled = false;
+      say(plainPayoutMessage(error?.message) || 'That could not be sent just now. Nothing was changed. Try again in a moment.');
+    }
+  });
+  return form;
+}
+
 export function describePayoutStatus(account) {
   if (!account.configured) {
     return "Stripe payouts aren't set up on this server yet — check back later.";
@@ -99,7 +148,7 @@ export function describePayoutStatus(account) {
     const own = ownRequirementsDue(account);
     // Anything only Stripe collects is covered by the "Continue with Stripe" step, not listed here.
     return own.length > 0
-      ? `Stripe needs more information: ${own.join(', ')}`
+      ? ownRequirementsSentence(own) // #5228: the form's own labels, never Stripe's requirement names
       : 'Your account needs one more step with Stripe.';
   }
   if (account.status === 'action_needed') {
@@ -597,8 +646,11 @@ async function renderPayouts(body, known = null) {
   form.hidden = true;
   // #5492: when the step that is due is one only Stripe collects, Stripe's own step above is the one door; our form stays
   // reachable for changing details, as a quiet link and not a second thing to press.
-  const stripeIsTheStep = account.connected && account.status !== 'complete' && stripeStepIsDue(account)
-    && ownRequirementsDue(account).length === 0;
+  // #5228 (leaf 4): the same when what is due of ours is only the business's name or EIN, which has a short form of its own below.
+  const businessDue = account.configured && account.connected && businessDetailsDue(account);
+  const ownBeyondBusiness = ownRequirementsDue(account).filter((item) => item !== 'company.name' && item !== 'company.tax_id');
+  const stripeIsTheStep = account.connected && account.status !== 'complete' && (stripeStepIsDue(account) || businessDue)
+    && ownBeyondBusiness.length === 0;
   const openLabel = account.connected && (account.status === 'complete' || stripeIsTheStep) ? 'Change payout details'
     : account.connected ? 'Continue setup' : 'Set up payouts';
   const open = el('button', stripeIsTheStep ? 'payout-btn payout-open payout-quiet' : 'payout-btn payout-open', openLabel);
@@ -610,33 +662,48 @@ async function renderPayouts(body, known = null) {
     open.setAttribute('aria-expanded', 'true');
     form.querySelector('input')?.focus({ preventScroll: true });
   });
-  body.append(open, form);
-
-  // #5228 (leaf 5): an account that exists can have only its bank account changed, without retyping who it belongs to.
-  if (account.configured && account.connected) {
-    const openBank = el('button', 'payout-btn payout-open payout-quiet', 'Change bank account');
-    openBank.type = 'button';
-    openBank.setAttribute('aria-expanded', 'false');
-    const bankForm = buildBankOnlyForm({
-      change: changeSellerBankAccount,
+  // #5228 (leaves 4 and 5): the short forms. Each opens in place of the buttons and puts them back on Cancel; a saved one redraws the
+  // leaf with the status Stripe just gave and says once what was done (the result of the person's own action).
+  const openers = [open];
+  const shortForm = (label, quiet, build, doneLine) => {
+    const opener = el('button', quiet ? 'payout-btn payout-open payout-quiet' : 'payout-btn payout-open', label);
+    opener.type = 'button';
+    opener.setAttribute('aria-expanded', 'false');
+    const short = build({
       onSaved: (fresh) => {
         if (stale()) return;
-        // The leaf is redrawn with the status Stripe just gave, and says once that the change was made (the result of the person's own action).
-        void renderPayouts(body, fresh).then(() => showInlineActionStatus(body, 'Your bank account was changed.', { error: false }));
+        void renderPayouts(body, fresh).then(() => showInlineActionStatus(body, doneLine, { error: false }));
       },
-      onCancel: () => { bankForm.hidden = true; openBank.hidden = false; open.hidden = false; openBank.setAttribute('aria-expanded', 'false'); openBank.focus({ preventScroll: true }); },
+      onCancel: () => {
+        short.hidden = true;
+        for (const other of openers) other.hidden = false;
+        opener.setAttribute('aria-expanded', 'false');
+        opener.focus({ preventScroll: true });
+      },
     });
-    bankForm.hidden = true;
-    openBank.addEventListener('click', () => {
-      bankForm.hidden = false;
-      openBank.hidden = true;
-      open.hidden = true;
-      openBank.setAttribute('aria-expanded', 'true');
-      bankForm.querySelector('input')?.focus({ preventScroll: true });
+    short.hidden = true;
+    opener.addEventListener('click', () => {
+      short.hidden = false;
+      for (const other of openers) other.hidden = true;
+      opener.setAttribute('aria-expanded', 'true');
+      short.querySelector('input')?.focus({ preventScroll: true });
     });
-    open.addEventListener('click', () => { openBank.hidden = true; });
-    body.append(openBank, bankForm);
-  }
+    openers.push(opener);
+    return { opener, short };
+  };
+  // Leaf 4: Stripe still needs the business's name or EIN. First, since it is the thing to do.
+  const business = businessDue
+    ? shortForm('Correct business name or EIN', false,
+      (handlers) => buildBusinessOnlyForm({ correct: correctSellerBusinessDetails, ...handlers }), 'The business name and EIN were sent to Stripe.')
+    : null;
+  // Leaf 5: an account that exists can have only its bank account changed, without retyping who it belongs to.
+  const bank = account.configured && account.connected
+    ? shortForm('Change bank account', true, (handlers) => buildBankOnlyForm({ change: changeSellerBankAccount, ...handlers }), 'Your bank account was changed.')
+    : null;
+  open.addEventListener('click', () => { for (const other of openers) other.hidden = true; });
+  if (business) body.append(business.opener, business.short);
+  body.append(open, form);
+  if (bank) body.append(bank.opener, bank.short);
 
   // #5228: while Stripe is still checking, ask again a few times and show the answer when it has one. A form the person
   // has opened is never redrawn under them: only the status line and the Stripe step change then.

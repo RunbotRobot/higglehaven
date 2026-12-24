@@ -55,7 +55,7 @@
 // renderBuildSettingsSection() rather than reaching into this module's own
 // state directly.
 import { startWorking, PAYOUT_WORKING_LINE } from '../ui/workingState.js';
-import { bankNumbersMessage, BANK_ONLY_WHY, BANK_ONLY_WORKING_LINE } from '../payoutFormText.js'; // #5228
+import { bankNumbersMessage, BANK_ONLY_WHY, BANK_ONLY_WORKING_LINE, ownRequirementsSentence } from '../payoutFormText.js'; // #5228
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { attachSsnLast4 } from '../ui/ssnField.js';
@@ -6530,7 +6530,7 @@ async function renderRedeemHigglesField() {
       // Anything only Stripe collects is covered by the "Continue with
       // Stripe" step, not listed here.
       return own.length > 0
-        ? `Stripe needs more information: ${own.join(', ')}`
+        ? ownRequirementsSentence(own) // #5228: the form's own labels, never Stripe's requirement names
         : 'Your account needs one more step with Stripe.';
     }
     if (redeemStatus.status === 'action_needed') {

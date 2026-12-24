@@ -69,6 +69,12 @@ export function ownRequirementsDue(account) {
   return (account.requirementsCurrentlyDue || []).filter((item) => !stripeOnly.has(item));
 }
 
+// #5228 (leaf 4): whether the business's legal name or EIN is among what Stripe still needs. The short "Correct business name or
+// EIN" form is offered then (the same two names as the server's BUSINESS_DETAIL_REQUIREMENTS).
+export function businessDetailsDue(account) {
+  return !!account && (account.requirementsCurrentlyDue || []).some((item) => item === 'company.name' || item === 'company.tax_id');
+}
+
 // Whether Stripe's own step is what the person has to do now (not just coming up later): the same test the prompt uses.
 export function stripeStepIsDue(account) {
   return !!(account && ((account.stripeStepRequirements && account.stripeStepRequirements.length > 0) || account.status === 'action_needed'));

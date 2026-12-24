@@ -721,6 +721,14 @@ export async function changeSellerBankAccount({ routingNumber, accountNumber }) 
     body: JSON.stringify({ externalAccount: { routingNumber, accountNumber } }),
   });
 }
+// #5228 (leaf 4): only the legal name and the EIN of a business's payout account. Answers the payout status.
+export async function correctSellerBusinessDetails({ legalName, taxId }) {
+  return requestJson('/sellers/me/stripe-account/business', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ company: { legalName, taxId } }),
+  });
+}
 export async function changeBuilderBankAccount({ routingNumber, accountNumber }) {
   return requestJson('/builders/me/stripe-account/bank', {
     method: 'POST',

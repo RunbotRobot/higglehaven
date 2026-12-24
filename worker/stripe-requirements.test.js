@@ -39,9 +39,21 @@ describe('classifyStripeRequirements (#2928)', () => {
   });
 
   it('splits a mixed list and keeps input order', () => {
-    const result = classifyStripeRequirements(['individual.phone', 'individual.id_number', 'company.tax_id', 'external_account']);
+    const result = classifyStripeRequirements(['individual.phone', 'individual.id_number', 'person_abc.id_number', 'external_account']);
     expect(result.ours).toEqual(['individual.phone', 'external_account']);
-    expect(result.needsStripeStep).toEqual(['individual.id_number', 'company.tax_id']);
+    expect(result.needsStripeStep).toEqual(['individual.id_number', 'person_abc.id_number']);
+  });
+
+  it('counts what the business step of our form sends as ours, and leaves people, owners and documents to Stripe (#5228)', () => {
+    const ours = ['company.name', 'company.tax_id', 'company.structure', 'company.phone', 'company.address.line1', 'company.address.postal_code'];
+    const stripes = [
+      'company.owners_provided', 'company.verification.document', 'company.tax_id_registrar', 'company.name_kana',
+      'person_abc.first_name', 'person_abc.dob.day', 'person_abc.id_number', 'person_abc.verification.document',
+      'representative.first_name', 'relationship.owner', 'owners.first_name',
+    ];
+    const result = classifyStripeRequirements([...ours, ...stripes]);
+    expect(result.ours).toEqual(ours);
+    expect(result.needsStripeStep).toEqual(stripes);
   });
 
   it('does not match a prefix as a substring, and ignores non-string input', () => {
@@ -197,6 +209,31 @@ describe('Stripe onboarding hand-off and resume (#2928)', () => {
       return res;
     });
     expect(nothing.response.status).toBe(409);
+  });
+
+  it('opens Stripe\'s page for a flagged account whose only due requirement is one our form sends (#5228)', async () => {
+    // A tax number that did not match can be settled on Stripe's page with the IRS letter, so the way there stays open.
+    const seller = await signupSeller('stripe-handoff-flagged-ours');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_handoff' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const flagged = {
+      id: 'acct_handoff', charges_enabled: false, payouts_enabled: false,
+      requirements: {
+        currently_due: ['company.tax_id'], disabled_reason: 'requirements.past_due',
+        errors: [{ code: 'verification_failed_tax_id_match', requirement: 'company.tax_id', reason: 'not shown' }],
+      },
+    };
+    await withStripe((call) => (
+      call.url.endsWith('/v1/accounts/acct_handoff') ? { body: flagged } : { body: { url: 'https://connect.stripe.com/setup/e/flagged' } }
+    ), async (calls) => {
+      const res = await api('/sellers/me/stripe-onboarding-link', seller.session({ method: 'POST' }));
+      expect(res.response.status, JSON.stringify(res.body)).toBe(200);
+      const link = calls.find((c) => c.url.endsWith('/v2/core/account_links'));
+      expect(link.body.use_case.account_onboarding.collection_options).toEqual({ fields: 'currently_due' });
+    });
+    const status = await api('/sellers/me/stripe-account', seller.session());
+    expect(status.body.status).toBe('action_needed');
+    expect(status.body.requirementsCurrentlyDue).toEqual(['company.tax_id']);
+    expect(status.body.stripeStepRequirements).toEqual([]); // the short form on our side can settle it too
   });
 
   it('requires a session, and 503s when Stripe is not configured', async () => {

@@ -2404,6 +2404,9 @@ that our own forms never collect and Stripe must, such as
 already send. The platform never collects those itself, not even in
 transit, so a non-empty list means the person needs Stripe's own
 onboarding step (see `POST .../stripe-onboarding-link` below).
+For a business (#5228), `company.name`, `company.tax_id`, `company.structure`, `company.phone` and `company.address.*` are ours
+(the business step of the form sends them, and the name and EIN have a short route of their own, `POST .../stripe-account/business`);
+`person_<id>.*`, owners and documents are Stripe's.
 
 `requirementProblems` (#5228) is one plain sentence per check Stripe failed
 (from `requirements.errors`, by code: an EIN that does not match IRS records,
@@ -2435,6 +2438,21 @@ payout status as `GET .../stripe-account`, re-read from Stripe after the change.
   refuses what was typed; Stripe's own sentence goes to nobody.
 - `503` while Stripe is not configured; `429` on the full form's own allowance (20 per 15 minutes for the account).
 
+### `POST /api/sellers/me/stripe-account/business`
+
+#5228 (leaf 4): corrects only the legal name and the tax number (EIN) of a business's payout account, most often after Stripe could not
+match the EIN to the IRS record for the name as typed. Body `{ company: { legalName, taxId } }` (the name is trimmed, at most 200
+characters; spaces and dashes are dropped from the EIN, which is nine digits). The Worker sends Stripe one account update carrying
+`company[name]` and `company[tax_id]` and nothing else; neither is stored or logged. Answers the same payout status as
+`GET .../stripe-account`, re-read from Stripe after the change. Sellers only: a builder's redeem account is a person's.
+
+- `401` signed out; `400` for a blank name or an EIN of the wrong shape, said plainly ("The EIN is nine digits.").
+- `409` when there is no payout account yet, or when the account is a person's ("This payout account is in a person's name, so it has
+  no business name or EIN to correct."); nothing is changed.
+- `400` "Stripe could not accept that change. Check the legal name and the EIN and try again, or continue with Stripe." when Stripe
+  refuses what was typed; Stripe's own sentence goes to nobody.
+- `503` while Stripe is not configured; `429` on the full form's own allowance (20 per 15 minutes for the account).
+
 ### `POST /api/sellers/me/stripe-onboarding-link` (and `/api/builders/me/...`)
 
 #2928, "hand off". Returns `{ "url": "https://connect.stripe.com/...",
@@ -2443,7 +2461,9 @@ payout status as `GET .../stripe-account`, re-read from Stripe after the change.
 `currently_due`, or `eventually_due` when only the early heads-up applies) for whatever Stripe needs that our own forms never collect.
 Stored requirements are refreshed from Stripe first. `409` when no payout
 account exists yet ("Set up your payout account first.") or when Stripe
-needs nothing more that we cannot collect; `503` when Stripe is not
+needs nothing more that we cannot collect (an account Stripe has flagged, `action_needed`, with anything currently due is the
+exception since #5228: its link opens even when every due requirement is one our form sends, because a tax number that did not
+match can also be settled on Stripe's page with the IRS letter); `503` when Stripe is not
 configured. The return URL is `/?stripe=return&role=seller|builder` and the
 refresh URL (expired or already-used link) is `/?stripe=refresh&role=...`.
 The `configurations` Account Link parameter is deliberately not sent: Stripe

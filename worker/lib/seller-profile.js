@@ -82,6 +82,9 @@ async function handleSellers(request, env, db, route, url) {
   if (route.length === 4 && route[1] === 'me' && route[2] === 'stripe-account' && route[3] === 'bank') {
     return handleStripeAccountBank(request, env, db, 'seller'); // #5228
   }
+  if (route.length === 4 && route[1] === 'me' && route[2] === 'stripe-account' && route[3] === 'business') {
+    return handleSellerStripeAccountBusiness(request, env, db); // #5228 (leaf 4)
+  }
 
   if (route.length === 3 && route[1] === 'me' && route[2] === 'stripe-onboarding-link') {
     return handleStripeOnboardingLink(request, env, db, 'seller');
@@ -1025,6 +1028,49 @@ async function handleStripeAccountBank(request, env, db, kind) {
   return json(stripeAccountStatusJson(env, await refreshStoredStripeStatus(env, db, table, idColumn, row)));
 }
 
+// #5228 (leaf 4): correcting only a business's legal name and tax number (EIN), for a seller whose payout account is a business's.
+// POST /api/sellers/me/stripe-account/business { company: { legalName, taxId } } -> the same payout status the full form answers.
+//
+// The commonest thing Stripe flags on a business is a tax number that did not match the IRS record for the legal name (the owner's
+// own first try, 2026-12-10). Our form holds nothing after it is sent, so correcting that there meant typing the person, the address
+// and the bank again as well. This sends Stripe one update that carries the company's name and tax number and nothing else. Neither
+// is stored or logged. A refusal of what was typed is said in our sentence. Builders redeem as a person, so this is the seller's only.
+const BUSINESS_REFUSED = 'Stripe could not accept that change. Check the legal name and the EIN and try again, or continue with Stripe.';
+const BUSINESS_NAME_MAX_LENGTH = 200;
+export function businessTaxDetails(input) {
+  const typed = input?.company || {};
+  const legalName = typeof typed.legalName === 'string' ? typed.legalName.trim() : '';
+  const taxId = typeof typed.taxId === 'string' || typeof typed.taxId === 'number' ? String(typed.taxId).replace(/[\s-]/g, '') : '';
+  if (!legalName) throw new HttpError('The legal name is needed.', 400);
+  if (legalName.length > BUSINESS_NAME_MAX_LENGTH) throw new HttpError(`The legal name is at most ${BUSINESS_NAME_MAX_LENGTH} characters.`, 400);
+  if (!/^\d{9}$/.test(taxId)) throw new HttpError('The EIN is nine digits.', 400);
+  return { legalName, taxId };
+}
+async function handleSellerStripeAccountBusiness(request, env, db) {
+  if (request.method !== 'POST') return json({ error: 'Not found' }, 404);
+  const user = await requireCurrentUser(request, db);
+  const seller = await getOrCreateSellerForUser(db, user);
+  const { legalName, taxId } = businessTaxDetails(await readJson(request));
+  await checkRateLimit(db, `stripe-account:${seller.seller_id}`, STRIPE_RATE_LIMIT_MAX); // the full form's own allowance: it is the same account being changed
+  if (!stripeConfigured(env)) {
+    throw new HttpError('Stripe payouts are not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
+  }
+  if (!seller.stripe_account_id) throw new HttpError('Set up your payout account first; then its business name and EIN can be corrected here.', 409);
+  const held = await stripeRequest(env, 'GET', `accounts/${seller.stripe_account_id}`);
+  if (held?.business_type !== 'company') {
+    throw new HttpError('This payout account is in a person\'s name, so it has no business name or EIN to correct.', 409);
+  }
+  try {
+    await stripeRequest(env, 'POST', `accounts/${seller.stripe_account_id}`, { company: { name: legalName, tax_id: taxId } });
+  } catch (error) {
+    // Only a refusal of the request is the person's to fix. Its status goes to the log; Stripe's sentence, which can quote what was typed, does not.
+    if (!(error instanceof HttpError) || ![400, 402].includes(error.providerStatus)) throw error;
+    console.error('Stripe refused a business name and tax number change', seller.stripe_account_id, error.providerStatus, error.providerCode ?? null);
+    throw new HttpError(BUSINESS_REFUSED, 400);
+  }
+  return json(stripeAccountStatusJson(env, await refreshStoredStripeStatus(env, db, 'sellers', 'seller_id', seller)));
+}
+
 async function maybeRefreshStripeStatus(request, env, db, table, idColumn, row) {
   if (new URL(request.url).searchParams.get('refresh') !== '1') return row;
   if (!row.stripe_account_id || !stripeConfigured(env)) return row;
@@ -1065,7 +1111,11 @@ async function handleStripeOnboardingLink(request, env, db, kind) {
   const needsStripeStepLater = needsStripeStep.length === 0
     ? stripeStepEventuallyDueOnly(fresh.stripe_requirements_due, fresh.stripe_requirements_eventually_due)
     : [];
-  if (needsStripeStep.length === 0 && needsStripeStepLater.length === 0) {
+  // #5228 (leaf 4): a flagged account with something due gets Stripe's page even when every due requirement is one our own form
+  // sends. A tax number that did not match can be settled there with the IRS letter, which only Stripe may take.
+  const flaggedWithSomethingDue = fresh.stripe_onboarding_status === 'action_needed'
+    && JSON.parse(fresh.stripe_requirements_due || '[]').length > 0;
+  if (needsStripeStep.length === 0 && needsStripeStepLater.length === 0 && !flaggedWithSomethingDue) {
     throw new HttpError('Stripe does not need anything more from you right now.', 409);
   }
   const base = appBaseUrl(env);
@@ -1076,7 +1126,7 @@ async function handleStripeOnboardingLink(request, env, db, kind) {
       account_onboarding: {
         refresh_url: `${base}/?stripe=refresh&role=${kind}`,
         return_url: `${base}/?stripe=return&role=${kind}`,
-        collection_options: { fields: needsStripeStep.length > 0 ? 'currently_due' : 'eventually_due' },
+        collection_options: { fields: needsStripeStep.length > 0 || flaggedWithSomethingDue ? 'currently_due' : 'eventually_due' },
       },
     },
   });

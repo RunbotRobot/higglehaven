@@ -1551,3 +1551,81 @@ describe('Changing only the payout bank account (#5228)', () => {
     expect(out.body.connected).toBe(true);
   });
 });
+
+describe('Correcting only a business\'s name and tax number (#5228)', () => {
+  // Stripe stand-in: the account read says whose account it is; the update answers ok or refuses.
+  async function withStripe(run, { refuse = null, businessType = 'company' } = {}) {
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    const calls = [];
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!url.startsWith('https://api.stripe.com/')) return originalFetch(input, init);
+      const method = init?.method || 'GET';
+      calls.push({ url, method, body: init?.body ? String(init.body) : '' });
+      if (method === 'POST' && refuse) return new Response(JSON.stringify({ error: { message: refuse, type: 'invalid_request_error', code: 'tax_id_invalid' } }), { status: 400 });
+      return new Response(JSON.stringify({ id: 'acct_business_test', business_type: businessType, country: 'US', requirements: { currently_due: [] }, charges_enabled: true, payouts_enabled: true, capabilities: { transfers: 'active' } }), { status: 200 });
+    };
+    try { return { out: await run(), calls }; } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
+  }
+  const details = (overrides = {}) => JSON.stringify({ company: { legalName: 'Example Works LLC', taxId: '12-3456789', ...overrides } });
+  const send = (seller, body = details()) => api('/sellers/me/stripe-account/business', seller.session({ method: 'POST', body }));
+
+  it('needs a session, a legal name and a nine-digit EIN, before anything else', async () => {
+    expect((await api('/sellers/me/stripe-account/business', { method: 'POST', body: details() })).response.status).toBe(401);
+    const seller = await signupSeller('business-validate');
+    for (const [body, said] of [
+      [details({ legalName: '  ' }), 'The legal name is needed.'],
+      [details({ legalName: 'x'.repeat(201) }), 'The legal name is at most 200 characters.'],
+      [details({ taxId: '12345' }), 'The EIN is nine digits.'],
+      [JSON.stringify({}), 'The legal name is needed.'],
+    ]) {
+      const refused = await send(seller, body);
+      expect(refused.response.status).toBe(400);
+      expect(refused.body.error).toBe(said);
+    }
+    expect((await api('/sellers/me/stripe-account/business', seller.session())).response.status).toBe(404); // POST only
+  });
+
+  it('answers 409 with no payout account (asking Stripe nothing), and 409 for a person\'s account (changing nothing)', async () => {
+    const seller = await signupSeller('business-none');
+    const none = await withStripe(() => send(seller));
+    expect(none.out.response.status).toBe(409);
+    expect(none.calls).toHaveLength(0);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_business_test', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const person = await withStripe(() => send(seller), { businessType: 'individual' });
+    expect(person.out.response.status).toBe(409);
+    expect(person.out.body.error).toBe("This payout account is in a person's name, so it has no business name or EIN to correct.");
+    expect(person.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('sends Stripe the name and the tax number and nothing else, then answers the payout status; neither is stored', async () => {
+    const seller = await signupSeller('business-change');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_business_test', stripe_onboarding_status = 'action_needed', stripe_requirements_due = '[\"company.tax_id\"]' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const { out, calls } = await withStripe(() => send(seller, details({ legalName: '  Example Works LLC ', taxId: '12 3456789' })));
+    expect(out.response.status, JSON.stringify(out.body)).toBe(200);
+    expect(out.body).toMatchObject({ connected: true, status: 'complete', requirementsCurrentlyDue: [] });
+    const update = calls.find((c) => c.method === 'POST');
+    expect(update.url).toBe('https://api.stripe.com/v1/accounts/acct_business_test');
+    expect(Object.fromEntries(new URLSearchParams(update.body))).toEqual({ 'company[name]': 'Example Works LLC', 'company[tax_id]': '123456789' });
+    const row = await env.DB.prepare('SELECT * FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first();
+    expect(row.stripe_onboarding_status).toBe('complete');
+    expect(JSON.stringify(row)).not.toContain('123456789');
+    expect(JSON.stringify(row)).not.toContain('Example Works');
+    expect(JSON.stringify(out.body)).not.toContain('3456789');
+  });
+
+  it("says a refusal in our words, never Stripe's", async () => {
+    const seller = await signupSeller('business-refused');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_business_test', stripe_onboarding_status = 'action_needed' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const { out } = await withStripe(() => send(seller), { refuse: 'The tax ID 123456789 cannot be changed (company.tax_id).' });
+    expect(out.response.status).toBe(400);
+    expect(out.body.error).toBe('Stripe could not accept that change. Check the legal name and the EIN and try again, or continue with Stripe.');
+  });
+
+  it('has no builder route: a builder redeems as a person', async () => {
+    const builder = await signupBuilder('business-builder');
+    const res = await api('/builders/me/stripe-account/business', builder.session({ method: 'POST', body: details() }));
+    expect(res.response.status).toBe(404);
+  });
+});
