@@ -48,6 +48,7 @@
       + '<tr><th>Held for sellers (payout set-up not finished)</th><td>' + escapeHtml(dollars(o.heldForSellersCents || 0)) + '</td></tr>'
       + '<tr><th>Cushion for refunds and disputes</th><td>' + escapeHtml(dollars(o.cushionCents)) + '</td></tr>'
       + '<tr><th>Safe to pay out</th><td><strong>' + escapeHtml(dollars(o.safeCents)) + '</strong></td></tr>'
+      + '<tr><th>Sales tax collected, not yet due to the state (inside the balance; you pay the state from the bank)</th><td>' + escapeHtml(dollars(o.salesTaxNotYetDueCents || 0)) + '</td></tr>'
       + '<tr><th>Company bank</th><td>' + (o.bankLast4 ? 'account ending ' + escapeHtml(o.bankLast4) : 'unknown') + '</td></tr>'
       + '</tbody></table>';
     // An automatic schedule in Stripe would pay the balance out by itself and race a payout from here, so the panel says so.

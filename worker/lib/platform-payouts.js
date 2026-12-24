@@ -54,6 +54,9 @@ async function loadOverview(env) {
     owedToBuildersCents: safe.known ? safe.owedCents : null,
     heldForSellersCents: safe.known ? safe.heldCents : null, // #5272: sellers' shares held until their payout set-up is complete
     cushionCents: safe.known ? safe.cushionCents : null,
+    // #5636: sales tax collected and not yet due to the state. Inside the balance and not subtracted (it is paid to the state from the
+    // bank); shown so a payout that carries it is seen for what it is. Read from the orders, so it is known even when the balance is not.
+    salesTaxNotYetDueCents: safe.salesTaxCents,
     safeCents: safe.safeCents,
     // Stripe pays the balance out on its own when this is anything but "manual"; the panel says so, because an owner payout on top of
     // an automatic one would race it.

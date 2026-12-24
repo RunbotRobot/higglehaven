@@ -11254,13 +11254,18 @@ The platform's earnings reach the company bank only by the owner's own tap. The 
 of the larger of $50 and the last 30 days of commission). The automatic weekly sweep is built and OFF (below).
 
 ```
-GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
+GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, salesTaxNotYetDueCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
 POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arrivalDate }
 ```
 
 - `GET` is open to a full admin and a look-only admin. `known: false` (with `safeCents: 0`) means Stripe's balance could not be
   read; `scheduleIsManual: false` means Stripe pays out on its own schedule, which the panel says, because an owner payout would
   race it. `scheduleInterval` and `bankLast4` are `null` when Stripe did not answer.
+- #5636: `cushionCents` is the larger of $50 and the commission plus the sales tax (on orders not refunded) of the last 30 days'
+  sales, because a refund returns all of an order's tax from this balance. `salesTaxNotYetDueCents` is the tax on orders not refunded
+  in the quarters whose Washington return is not yet due (a quarter's is due at the end of the month after it). It is information:
+  it is inside the balance and is NOT subtracted from `safeCents`, since the state is paid from the bank. Both are 0 while
+  `SALES_TAX_ENABLED` is off.
 - `POST` is a full admin only (a look-only admin gets `403`), limited to 10 an hour. `expectedCents` is the safe figure the admin
   confirmed: `409` if it has moved, `503` if the balance cannot be read, `400` if it is not a positive integer. The Stripe payout
   carries an idempotency key made from the balance and the amount, so a double tap pays once.

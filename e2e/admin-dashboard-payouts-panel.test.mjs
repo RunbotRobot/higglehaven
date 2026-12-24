@@ -17,7 +17,7 @@ page.on('pageerror', (err) => errors.push(err.message));
 page.on('console', (msg) => { if (msg.type() === 'error' && !msg.text().includes('Failed to load resource')) errors.push(msg.text()); });
 await page.context().addCookies([{ name: 'hh_session', value: token, url: BASE_URL }]);
 
-let overview = { known: true, availableCents: 150000, owedToBuildersCents: 40000, cushionCents: 5000, safeCents: 105000, scheduleInterval: 'manual', scheduleIsManual: true, bankLast4: '6789' };
+let overview = { known: true, availableCents: 150000, owedToBuildersCents: 40000, cushionCents: 5000, salesTaxNotYetDueCents: 9420, safeCents: 105000, scheduleInterval: 'manual', scheduleIsManual: true, bankLast4: '6789' };
 let postAnswer = { status: 200, body: { paidOutCents: 105000, payoutId: 'po_1', status: 'pending', arrivalDate: 1893456000 } };
 const posts = [];
 await page.route('**/api/payouts', async (route) => {
@@ -81,6 +81,7 @@ const disabledWhenZero = await page.locator('#payoutsPayBtn').isDisabled();
 console.log('409 line:', conflict, '; schedule note:', scheduleNote, '; disabled when unknown / zero (should be true, true):', disabledWhenUnknown, disabledWhenZero);
 
 const pass = /\$1,500\.00/.test(figures) && /\$400\.00/.test(figures) && /\$50\.00/.test(figures) && /\$1,050\.00/.test(figures) && /ending 6789/.test(figures)
+  && /Sales tax collected, not yet due to the state[^$]*\$94\.20/.test(figures) // #5636: shown, and the safe figure above is not reduced by it
   && noteHiddenWhenManual && enabled
   && /\$1,050\.00/.test(dialogText) && /ending 6789/.test(dialogText) && /\$400\.00/.test(dialogText)
   && postsAfterCancel === 0 && posts.length === 2 && posts[0].expectedCents === 105000 && /\$1,050\.00 is on its way/.test(result)
