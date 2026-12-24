@@ -389,22 +389,23 @@ describe('createFarView puts an arriving lándlet up first (#5678)', () => {
     expect(fetched).toEqual([]);
   });
 
-  it('reads the tiles round the camera at once, loads what the lándlet needs, and builds it ahead of the nearby work', async () => {
+  it('reads the tiles round the camera at once, loads what the lándlet needs, and builds it without waiting for the work queue', async () => {
     const { view, queue, root, batches, advance } = setup({ arriving: new Set(['near']), payloads: { '0,0': payload }, batch: true });
-    const order = [];
-    for (let i = 0; i < 3; i += 1) queue.enqueue(() => order.push('nearby'), { priority: -500 }); // a large nearby item
+    // The nearby loader's unit is waiting on a model download: the queue runs one unit at a time and waits for it, so nothing
+    // queued behind it runs, whatever its priority. (Measured live: the far build sat there for nine seconds.)
+    let nearbyRan = 0;
+    for (let i = 0; i < 3; i += 1) queue.enqueue(() => { nearbyRan += 1; }, { priority: -500 });
     view.update(); // the very first frame: no four-second wait, no quiet
     await flush(); await flush();
     expect(batches).toHaveLength(1); // one request...
     expect([...batches[0]].sort()).toEqual(['-1,-1', '-1,0', '0,-1', '0,0']); // ...for the tiles within reach of the camera, and no others
     advance(100); view.update(); await flush(); await flush(); // the tile is in: its product's far model is asked for
-    advance(600); view.update(); await flush(); // the plan (half a second apart) queues the build
+    advance(600); view.update(); await flush(); // the plan (half a second apart) has the build ready
     const before = root.children.length;
-    const far = queue.enqueue(() => order.push('after far'), { priority: -1e6 + 1 }); // marks where the far build ran
-    await queue.drain();
-    expect(far).toBeTruthy();
+    advance(16); view.update(); // the next frame builds it, with the queue never having run
+    expect(nearbyRan).toBe(0);
+    expect(queue.pending()).toBe(3);
     expect(root.children.length).toBeGreaterThan(before);
-    expect(order.indexOf('after far')).toBeLessThan(order.indexOf('nearby')); // the far build did not queue behind the nearby one
     expect(view.stats().plan.instances).toBeGreaterThan(0);
     expect(view.stats().products).toBe(1);
   });

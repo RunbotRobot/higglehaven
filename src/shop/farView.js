@@ -108,6 +108,7 @@ export function createFarView({
   let ownPending = 0; // units this view has queued and not yet run
   let previousLoaded = new Set();
   let urgent = false; // a landlet just unloaded: replan now, build first
+  const aheadBuilds = []; // #5678: builds for an arriving lándlet, run one per frame outside the queue (see scheduleBuild)
 
   // #5670: tiles that are due together are read in one request when the page can (fetchTiles answers an array of payloads
   // in the order asked, or throws for the whole group); a page that gives only fetchTile reads them one by one as before.
@@ -203,9 +204,7 @@ export function createFarView({
     wanted.set(templateId, signature);
     const source = sources.get(templateId).source;
     const priority = (urgent || ahead ? URGENT_PRIORITY : FAR_BUILD_PRIORITY) - Math.max(...items.map((item) => item.px));
-    ownPending += 1;
-    queue.enqueue(() => {
-      ownPending -= 1;
+    const build = () => {
       if (disposed || wanted.get(templateId) !== signature) return; // a newer plan replaced this one
       const dimensions = dimensionsFor(templateId);
       const meshes = buildFarMeshes(source.parts, items, elevationFor, dimensions);
@@ -228,7 +227,14 @@ export function createFarView({
         entry.fade = { dissolve, startedAt: now(), previous: previous || null };
         fading.add(entry);
       }
-    }, { group, priority });
+    };
+    // #5678: the far models of an arriving lándlet are not built through the world's work queue. The queue runs one unit at a
+    // time and waits for it, and the nearby loader's units wait on model downloads: measured live on the fleet's lot, the far
+    // models' sources were ready 1.7 s after arriving and their build then sat in the queue for nine more seconds, first
+    // priority or not. An instanced mesh per product is a few milliseconds, so these are built here, one per frame (update()).
+    if (ahead) { aheadBuilds.push(build); return; }
+    ownPending += 1;
+    queue.enqueue(() => { ownPending -= 1; build(); }, { group, priority });
   }
 
   // The fade is over (or cut short): the real materials come back, and the
@@ -304,6 +310,7 @@ export function createFarView({
 
   function update() {
     if (disposed) return;
+    aheadBuilds.shift()?.(); // #5678: one a frame
     const camera = getCamera();
     const t = now();
     if (firstUpdateAt === null) firstUpdateAt = t;
