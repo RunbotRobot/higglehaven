@@ -11,12 +11,15 @@ import { stripeConfigured, stripeRequest } from '../index.js';
 import { isUserSuspended } from './account-moderation.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 import { HELD_STATES } from './held-sales-state.js';
+import { fireNotification } from './notifications.js';
+import { formatCents } from '../../shared/money.js';
 
 const BATCH = 50; // held sales paid per seller per run; the rest on the next run
 
 // Pays what is owed to one seller. Returns { transferred, voided, error } (error: the first failure, the others are still tried).
 export async function transferHeldShares(env, db, sellerId) {
   const result = { transferred: 0, voided: 0, error: null };
+  let sentCents = 0; // what this run paid, for the one notice below
   if (!stripeConfigured(env)) return result;
   const seller = await db.prepare('SELECT seller_id, user_id, stripe_account_id, stripe_onboarding_status FROM sellers WHERE seller_id = ?').bind(sellerId).first();
   if (!seller || seller.stripe_onboarding_status !== 'complete' || !seller.stripe_account_id) return result;
@@ -59,7 +62,7 @@ export async function transferHeldShares(env, db, sellerId) {
         ).bind(transfer.id, row.held_purchase_id),
         db.prepare('UPDATE purchases SET stripe_transfer_id = ? WHERE purchase_id = ? AND stripe_transfer_id IS NULL').bind(transfer.id, row.held_purchase_id),
       ]);
-      if (marked.meta.changes > 0) { result.transferred += 1; continue; }
+      if (marked.meta.changes > 0) { result.transferred += 1; sentCents += shareCents; continue; }
       // The row stopped being held between the read and the Transfer: a refund voided it, looked for a Transfer, found none and
       // reversed nothing, so the money just sent for a refunded sale is pulled back here. The key is the refund path's own, so
       // whichever side runs second is a no-op.
@@ -74,6 +77,18 @@ export async function transferHeldShares(env, db, sellerId) {
     } catch (error) {
       console.error('held share not transferred; the others are still tried and it is tried again', row.held_purchase_id, error);
       result.error ??= error;
+    }
+  }
+  // One notice for what this run paid, in the seller's own words (what is owed to them and that it is on its way); never blocks the money.
+  if (result.transferred > 0 && sentCents > 0) {
+    try {
+      const owner = await db.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(seller.user_id).first();
+      if (owner) {
+        const sales = result.transferred === 1 ? '1 sale' : `${result.transferred} sales`;
+        await fireNotification(db, owner.builder_id, `Your payouts are set up, so ${formatCents(sentCents)} from ${sales} made before is on its way to you.`, null, 'products');
+      }
+    } catch (error) {
+      console.error('held share notice not sent', sellerId, error);
     }
   }
   return result;
