@@ -5,7 +5,7 @@ import { createFrameBudgetQueue } from '../world/frameBudgetQueue.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup({ loaded = new Set(), arriving = new Set(), payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride, batch = false, batchOverride } = {}) {
+function setup({ loaded = new Set(), arriving = new Set(), arrivingTemplatesOf = null, payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride, batch = false, batchOverride } = {}) {
   let clock = 0;
   const queue = createFrameBudgetQueue({ now: () => clock, schedule: () => {} });
   const root = new THREE.Group();
@@ -29,6 +29,7 @@ function setup({ loaded = new Set(), arriving = new Set(), payloads, reducedMoti
     elevationFor: () => 0,
     loadedLandletIds: () => loaded,
     arrivingLandletIds: () => arriving,
+    ...(arrivingTemplatesOf ? { arrivingTemplatesOf } : {}),
     getCamera: () => ({ x: 0, y: 0, z: 50 }),
     getView: () => ({ fovDeg: 60, viewportHeightPx: 844 }),
     now: () => clock,
@@ -421,5 +422,45 @@ describe('createFarView puts an arriving lándlet up first (#5678)', () => {
     for (let i = 0; i < 6; i += 1) { advance(300); view.update(); await flush(); await flush(); }
     expect(batches.flat()).not.toContain('1,0'); // 512 m away: not within reach of an arriving lándlet
     expect(asked).toEqual(['tpl']);
+  });
+});
+
+// #5678: with the far view holding an arriving lándlet until everything on it had arrived, bricks that were already drawn
+// stayed covered by their simpler far copies until the slowest product on the lot was in (measured live: real bricks on screen
+// at 15 s before, 24 to 33 s after). The hand-over is product by product.
+describe('createFarView hands an arriving lándlet over product by product (#5678)', () => {
+  const twoProducts = { templates: ['brick', 'avatar'], landlets: [
+    { id: 'near', cx: 300, cy: 0, items: [[0, 0, 0, 1, 0, 0, 0, 1], [0, 5, 0, 1, 0, 0, 0, 1], [1, -5, 0, 1, 0, 0, 0, 1]] },
+  ] };
+  const hiddenCount = (root) => {
+    let hidden = 0;
+    const m = new THREE.Matrix4();
+    root.traverse((node) => {
+      if (!node.isInstancedMesh) return;
+      for (let i = 0; i < node.count; i += 1) { node.getMatrixAt(i, m); if (m.elements[0] === 0 && m.elements[5] === 0) hidden += 1; }
+    });
+    return hidden;
+  };
+
+  it('hides a product\'s far copies the frame its real items are on screen, and plans only what is still to come', async () => {
+    const still = new Set(['brick', 'avatar']);
+    const { view, root, advance } = setup({ arriving: new Set(['near']), arrivingTemplatesOf: () => still, payloads: { '0,0': twoProducts }, batch: true });
+    view.update(); await flush(); await flush();
+    for (let i = 0; i < 6; i += 1) { advance(300); view.update(); await flush(); await flush(); }
+    expect(view.stats().products).toBe(2);
+    expect(view.stats().plan.instances).toBe(3);
+    expect(hiddenCount(root)).toBe(0);
+    still.delete('brick'); // the real bricks have resolved out of their fog
+    advance(16); view.update();
+    expect(hiddenCount(root)).toBe(2); // both brick copies gone this frame; the avatar's copy still stands
+    for (let i = 0; i < 4; i += 1) { advance(300); view.update(); await flush(); }
+    expect(view.stats().plan.instances).toBe(1);
+  });
+
+  it('draws the whole lándlet while it does not yet know what is to come', async () => {
+    const { view, advance } = setup({ arriving: new Set(['near']), arrivingTemplatesOf: () => null, payloads: { '0,0': twoProducts }, batch: true });
+    view.update(); await flush(); await flush();
+    for (let i = 0; i < 6; i += 1) { advance(300); view.update(); await flush(); await flush(); }
+    expect(view.stats().plan.instances).toBe(3);
   });
 });

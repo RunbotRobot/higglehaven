@@ -84,6 +84,7 @@ function prefersReducedMotion() {
 export function createFarView({
   queue, root, fetchTile, fetchTiles = null, loadSource, dimensionsFor, elevationFor, loadedLandletIds, getCamera, getView,
   arrivingLandletIds = () => new Set(), // #5678: lándlets the normal loader has begun and not finished
+  arrivingTemplatesOf = () => null, // #5678: for one of those, the products still to come (a Set), or null while unknown
   now = () => performance.now(), rangeM = FAR_VIEW_RANGE_M, tileRefreshMs = TILE_REFRESH_MS,
   createDissolve = createArrivalDissolve, reducedMotion = prefersReducedMotion(),
 }) {
@@ -109,6 +110,7 @@ export function createFarView({
   let previousLoaded = new Set();
   let urgent = false; // a landlet just unloaded: replan now, build first
   const aheadBuilds = []; // #5678: builds for an arriving lándlet, run one per frame outside the queue (see scheduleBuild)
+  let lastStill = new Map(); // #5678: per arriving lándlet, the products that were still to come at the last update
 
   // #5670: tiles that are due together are read in one request when the page can (fetchTiles answers an array of payloads
   // in the order asked, or throws for the whole group); a page that gives only fetchTile reads them one by one as before.
@@ -294,6 +296,28 @@ export function createFarView({
     }
   }
 
+  // #5678: an arriving lándlet's far copies of one product, hidden in place the frame that product's real items are on
+  // screen (the same cheap write as hideLandlets), so the simpler copy never covers the real thing while slower products
+  // on the same lándlet are still coming.
+  function hideTemplatesOf(landletId, templateIds) {
+    for (const [templateId, current] of drawn) {
+      if (!templateIds.has(templateId)) continue;
+      for (const entry of [current, current.fade?.previous]) {
+        if (!entry) continue;
+        let touched = false;
+        entry.items.forEach((item, index) => {
+          if (item.landletId !== landletId) return;
+          for (const mesh of entry.meshes) mesh.setMatrixAt(index, HIDDEN_MATRIX);
+          touched = true;
+        });
+        if (touched) {
+          entry.hidden = true;
+          for (const mesh of entry.meshes) mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+    }
+  }
+
   function scheduleRemoval(templateId) {
     wanted.set(templateId, null);
     ownPending += 1;
@@ -351,7 +375,26 @@ export function createFarView({
       if (Math.hypot(nearestX - camera.x, nearestY - camera.y) > rangeM + FAR_VIEW_TILE_M) { tiles.delete(key); dirty = true; }
     }
 
-    const { landlets, templateIds } = gatherLandlets();
+    const gathered = gatherLandlets();
+    const { templateIds } = gathered;
+    // #5678: of an arriving lándlet, only the products whose real items are not on screen yet are drawn from far models.
+    // One that has just been shown has its far copies hidden this frame, and the next plan leaves it out.
+    const stillByLandlet = new Map();
+    for (const id of arriving) {
+      const still = arrivingTemplatesOf(id);
+      if (!still) continue;
+      stillByLandlet.set(id, still);
+      const before = lastStill.get(id);
+      if (before) {
+        const shown = new Set([...before].filter((templateId) => !still.has(templateId)));
+        if (shown.size > 0) { hideTemplatesOf(id, shown); dirty = true; }
+      }
+    }
+    lastStill = new Map([...stillByLandlet].map(([id, still]) => [id, new Set(still)]));
+    const landlets = stillByLandlet.size === 0 ? gathered.landlets : gathered.landlets.map((landlet) => {
+      const still = stillByLandlet.get(landlet.id);
+      return still ? { ...landlet, items: landlet.items.filter((item) => still.has(item.templateId)) } : landlet;
+    });
     // #5678: the far models an arriving lándlet needs, loaded first and without the wait.
     const arrivingTemplateIds = new Set();
     if (arriving.size > 0) {
