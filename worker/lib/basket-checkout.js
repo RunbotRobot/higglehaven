@@ -30,6 +30,8 @@ import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
 import { isUserSuspended } from './account-moderation.js';
 import { clawBackPurchaseCommission } from './purchase-lifecycle.js';
+import { heldCartLinesRefused } from './held-sales.js'; // #5272
+import { heldMaxDays } from './held-sales-state.js';
 
 const BASKET_CHECKOUT_RATE_LIMIT_MAX = 10;
 
@@ -85,7 +87,7 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
   let shippingAddress = null;
   const looked = [];
   for (const basketLine of basketLines) {
-    const { instance, template, landlet, seller } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id);
+    const { instance, template, landlet, seller, held } = await resolvePurchaseTarget(env, db, user, basketLine.instance_id, null, { allowHeld: true }); // #5272: `held`
     // #4672: a basket holds several products, so a refusal for the address names the one it is about.
     let address;
     try {
@@ -97,7 +99,7 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
       throw error;
     }
     if (address) shippingAddress = address;
-    looked.push({ basketLine, instance, template, landlet, seller, address });
+    looked.push({ basketLine, instance, template, landlet, seller, address, held: held === true });
   }
   // #4951: shipping is one amount for each seller (the seller's largest per-item amount for the first item, their
   // "each additional product" amount for the rest), split across that seller's lines by the same function the quote reads,
@@ -155,8 +157,18 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
       isDigitalGood: isDigitalGoodTemplate(template), // #4739
       isAvatarCategory: template.category === 'avatar',
       isAnimationCategory: template.category === 'animation',
+      // #5272: sold as a held sale (the seller's payout set-up is not complete): stored on the order's line and read at finalize.
+      held: entry.held,
     });
   });
+  // #5272: a seller's held lines in this cart are counted together against their caps, on the amounts about to be charged; a cart
+  // with a line there is no room for is refused before any payment, naming the product.
+  const heldLines = lines.filter((line) => line.held);
+  if (heldLines.length) {
+    const refused = await heldCartLinesRefused(db, heldLines.map((line) => ({ key: line.instanceId, sellerId: line.sellerId, shareCents: line.totalCents - line.commissionCents })), heldMaxDays(env));
+    const first = heldLines.find((line) => refused.has(line.instanceId));
+    if (first) throw new HttpError(`"${first.productName}" cannot be bought right now: its seller has reached the most they can sell before setting up payouts. You were not charged.`, 403, { code: ERROR_CODES.HELD_CAP_REACHED });
+  }
   return { lines, shippingAddress };
 }
 
@@ -179,7 +191,8 @@ export async function handleBasketPayWays(request, env) {
   return json({
     card: { totalCents: sum(card.lines, 'chargeCents') + tabCents, taxCents: sum(card.lines, 'taxCents'), ...(tabCents > 0 ? { tabCents } : {}) },
     bank: {
-      ...(await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents))), // #5141: as for one product
+      // #5272: a cart with a held line is paid by card only, as one held product is (a bank payment has no order for days, and the caps count orders).
+      ...(await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents) && !bank.lines.some((line) => line.held))), // #5141: as for one product
       totalCents: bankTotalCents,
       savingCents: sum(bank.lines, 'bankDiscountCents'),
       taxCents: sum(bank.lines, 'taxCents'),
@@ -203,6 +216,7 @@ export async function handleBasketCheckout(request, env) {
   let lines = carry ? [...cartLines, ...carry.lines] : cartLines;
   const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0); // the whole cart is one payment (the card charge and the tax included)
   if (method === 'bank') {
+    if (cartLines.some((line) => line.held)) throw bankNotOfferedError(); // #5272: a held sale is paid by card only (#5561)
     if (!bankPaymentAvailable(cartChargeCents)) throw bankNotOfferedError(); // the one rule, as for one product (assertBankOffered)
     await assertNoUnsettledBankReturn(db, user.user_id); // #5141: off for an account whose bank returned an earlier payment
   } else {
@@ -374,6 +388,9 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     shippingCents: line.shipping_cents || 0, // #4812
     // #5139: how the order was paid, and this line's share of the card charge and of the bank discount (defaults on an older order).
     paymentMethod: order.payment_method === 'bank' ? 'bank' : 'card', cardChargeCents: line.card_charge_cents || 0, bankDiscountCents: line.bank_discount_cents || 0,
+    // #5272: a line sold as a held sale writes its row in the held ledger with its order row (writePurchaseRow and the orphan path both
+    // do), so one cannot exist without the other. The seller's part is the line's total less its commission, as its Transfer would be.
+    ...(line.held && line.seller_id ? { heldSellerId: line.seller_id, heldShareCents: Math.max(0, line.total_cents - line.commission_cents) } : {}),
   };
   const basket = { basketOrderId: order.basket_order_id, lineNo: line.line_no };
   const isDigitalGood = !!line.is_digital_good;
@@ -413,11 +430,15 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
 // harmless. A line already refunded is left out (its refund took the buyer's money back before the seller was paid).
 // A seller who was suspended or closed between the payment and now is not paid: their lines are refunded whole to the
 // buyer instead (#4616), so nobody pays a seller the platform has stopped.
+// #5272: a line sold as a held sale (a row in the held ledger, in any state) is never paid from here. Its seller had no complete payout
+// account when it was sold, and it is paid once, by the late Transfer (held-sales-transfer.js), when their set-up is complete. Without
+// this a held line would be paid twice: its seller gets a Stripe account the moment they start set-up, which is all this step asks for.
 export async function transferSellerShares(env, order, paymentIntent) {
   const db = env.DB;
   const { results: standing } = await db.prepare(`
     SELECT * FROM purchases
     WHERE basket_order_id = ? AND seller_id IS NOT NULL AND stripe_transfer_id IS NULL AND refunded_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = purchases.purchase_id)
   `).bind(order.basket_order_id).all();
   const bySeller = new Map();
   for (const row of standing) {

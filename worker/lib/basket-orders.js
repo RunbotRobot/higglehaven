@@ -36,8 +36,8 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
          quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          is_digital_good, is_avatar_category, is_animation_category, shipping_cents, shipping_first_cents, shipping_additional_cents,
-         builder_share_units, tax_cents, tax_rate_bps, tax_location_code, card_charge_cents, bank_discount_cents)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         builder_share_units, tax_cents, tax_rate_bps, tax_location_code, card_charge_cents, bank_discount_cents, held)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(basketOrderId, i + 1, l.instanceId, l.templateId, l.sellerId ?? null, l.landletOwnerBuilderId ?? null,
       l.productName ?? null, l.buyerLabel ?? null, l.quantity, l.unitPriceCents, l.totalCents, l.commissionCents,
       l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0, l.shippingCents || 0,
@@ -48,7 +48,8 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
       // #5112: the sales tax the line was charged (0 and NULL until the cart leaf passes a rate).
       Number.isInteger(l.taxCents) && l.taxCents > 0 ? l.taxCents : 0, Number.isInteger(l.taxRateBps) ? l.taxRateBps : null, Number.isInteger(l.taxLocationCode) ? l.taxLocationCode : null,
       // #5139: the line's share of the payment's one card charge (on top of its total), and what a bank payment did not pay.
-      cents(l.cardChargeCents), cents(l.bankDiscountCents))),
+      cents(l.cardChargeCents), cents(l.bankDiscountCents),
+      l.held ? 1 : 0)), // #5272: sold as a held sale
   ];
   await db.batch(statements);
   return { basketOrderId, totalCents };

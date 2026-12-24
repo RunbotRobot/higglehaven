@@ -216,6 +216,7 @@
       "buyer_label": "TEXT|0||0",
       "card_charge_cents": "INTEGER|1|0|0",
       "commission_cents": "INTEGER|1||0",
+      "held": "INTEGER|1|0|0",
       "instance_id": "TEXT|1||0",
       "is_animation_category": "INTEGER|1|0|0",
       "is_avatar_category": "INTEGER|1|0|0",

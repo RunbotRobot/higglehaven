@@ -1,7 +1,6 @@
 // #5272 leaf 2 (design on the issue): the database side of a held sale. A seller who has not finished payout set-up may still sell while
 // HELD_SALES_ENABLED is on (off by default, the owner's yes): the buyer is charged on the platform with nothing transferred, and the seller's
 // part is recorded here until they finish set-up and the late Transfer is made (a later leaf). The rules (caps, states) are in held-sales-state.js.
-import { stripeConfigured } from '../index.js';
 import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, canHoldAnother, holdExpired, heldAgeDays } from './held-sales-state.js';
 
 // What a held sale owes the seller: the whole charge on the goods and shipping less the commission, the same amount a normal sale's
@@ -24,16 +23,7 @@ export async function sellerIsHeldEligible(env, db, { user, template, seller }) 
   return !(await db.prepare('SELECT 1 AS ok FROM held_returned_sellers WHERE seller_id = ?').bind(seller.seller_id).first());
 }
 
-// #5272: the cart does not carry a held sale (a held payment is a charge on the platform with no transfer, and the cart's order writes its
-// transfers per seller), so a product that would be sold as held is bought with Buy, on its own. Said where the cart meets it.
-export const HELD_NOT_IN_CART_MESSAGE = 'This product is bought on its own for now. Use Buy on the product.';
-
-// True when `template` would be a held sale for this buyer: the switch is on, Stripe is configured, and the seller is eligible (see above).
-export async function wouldBeHeldSale(env, db, user, template) {
-  if (!heldSalesEnabled(env) || !stripeConfigured(env) || !template?.seller_id) return false;
-  const seller = await db.prepare('SELECT * FROM sellers WHERE seller_id = ?').bind(template.seller_id).first();
-  return sellerIsHeldEligible(env, db, { user, template, seller });
-}
+export const HELD_CAP_MESSAGE = 'This seller has reached the most they can sell before setting up payouts.';
 
 export async function heldTotalsFor(db, sellerId) {
   const row = await db.prepare(
@@ -48,6 +38,26 @@ export async function canTakeHeldSale(db, sellerId, shareCents, maxDays = null) 
   const totals = await heldTotalsFor(db, sellerId);
   if (totals.heldCount > 0 && holdExpired(heldAgeDays(totals.oldestAt), maxDays)) return false;
   return canHoldAnother({ ...totals, shareCents });
+}
+
+// #5272, the cart: a cart is one payment, so a seller's held lines in it are counted together and on top of what is already held for them.
+// `heldLines` are the cart's lines that would be sold as held, in cart order: [{ key, sellerId, shareCents }]. Returns the keys of the
+// lines the caps (or the longest hold) leave no room for. The first-sale rule is a single purchase's: a seller with nothing held can
+// take one sale whatever its size, which is one line, not a whole cart.
+export async function heldCartLinesRefused(db, heldLines, maxDays = null) {
+  const refused = new Set();
+  const running = new Map();
+  for (const line of heldLines) {
+    if (!running.has(line.sellerId)) {
+      const totals = await heldTotalsFor(db, line.sellerId);
+      running.set(line.sellerId, { heldCents: totals.heldCents, heldCount: totals.heldCount, stopped: totals.heldCount > 0 && holdExpired(heldAgeDays(totals.oldestAt), maxDays) });
+    }
+    const seller = running.get(line.sellerId);
+    if (seller.stopped || !canHoldAnother({ heldCents: seller.heldCents, heldCount: seller.heldCount, shareCents: line.shareCents })) { refused.add(line.key); continue; }
+    seller.heldCents += line.shareCents;
+    seller.heldCount += 1;
+  }
+  return refused;
 }
 
 // Whether nothing more can be held for this seller right now, for what the seller is shown: a cap is reached (by the dollar figure, no

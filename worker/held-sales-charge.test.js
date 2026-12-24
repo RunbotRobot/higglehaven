@@ -163,16 +163,25 @@ describe('selling before payouts are set up (#5272)', () => {
     }
   });
 
-  it('does not yet let a cart carry a held sale: that line cannot be bought there, so the cart is not payable', async () => {
+  it('lets a cart carry a held sale, and not once the seller is at a cap (the cart\'s own tests: worker/held-sales-cart.test.js)', async () => {
     const instanceId = await product('cart', 1000);
     const buyer = await signupBuilder('hsc-buyer-cart');
     const user = await env.DB.prepare('SELECT * FROM users WHERE user_id = (SELECT user_id FROM builders WHERE builder_id = ?)').bind(buyer.builderId).first();
     env.HELD_SALES_ENABLED = 'true';
     env.STRIPE_SECRET_KEY = 'test-stripe-key';
     try {
+      await env.DB.prepare('DELETE FROM held_seller_shares WHERE seller_id = ?').bind(seller.sellerId).run();
       const quote = await priceBasket(env, user, [{ instance_id: instanceId, quantity: 1 }]);
-      expect(quote.payable).toBe(false);
-    } finally { delete env.HELD_SALES_ENABLED; env.STRIPE_SECRET_KEY = undefined; }
+      expect(quote.payable).toBe(true);
+      expect(quote.lines[0]).toMatchObject({ status: 'ok', paysWithCard: true });
+      await env.DB.prepare("INSERT INTO held_seller_shares (purchase_id, seller_id, amount_cents) VALUES ('cart-cap', ?, ?)").bind(seller.sellerId, HELD_CAP_CENTS).run();
+      const capped = await priceBasket(env, user, [{ instance_id: instanceId, quantity: 1 }]);
+      expect(capped.payable).toBe(false);
+      expect(capped.lines[0]).toMatchObject({ status: 'cannot_buy', code: 'held_cap_reached' });
+    } finally {
+      delete env.HELD_SALES_ENABLED; env.STRIPE_SECRET_KEY = undefined;
+      await env.DB.prepare('DELETE FROM held_seller_shares WHERE seller_id = ?').bind(seller.sellerId).run();
+    }
   });
 
   it('leaves an admin buyer on the no-card test path it always had', async () => {
