@@ -2703,6 +2703,12 @@ yourself via `update_trigger` the next time you're running under it; you
 can self-edit your own trigger's prompt even though editing another
 session's is blocked.
 
+**Ask for open cards through the index (2026-12-24, #5648).** Write the check as `status IN ('queued','in_progress')`, never
+`status != 'done'`. Both return the same cards; measured that day the first read 162 rows and the second 3,983, the whole table,
+because "not equal" cannot use the index on `status`. The table only grows, the site shares the database and its daily row-read
+allowance, and since 2026-09-01 D1 on the free plan fails queries for the rest of the day once that allowance is passed. If your
+own stored check-in prompt still says `status != 'done'`, change it with `update_trigger` the next time you run under it.
+
 **"Nothing new" is not "nothing to do" (2026-11-19; from the owner's
 usage note of 2026-11-18: "We've utilized 25% of our weekly usage through
 34 hours (and we're hoping to land at 100% after 3.5 days)").** Twice in
