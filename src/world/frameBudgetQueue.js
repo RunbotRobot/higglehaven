@@ -13,6 +13,10 @@
 //    at most one unit;
 //  - awaits a unit that returns a promise before starting the next one (a model
 //    still downloading holds its place without blocking anything else);
+//  - a unit may name a `ready` promise (a model it will build from, still downloading): the unit takes no place in the
+//    order until that promise settles, so one slow download no longer holds every unit behind it (#5685: under a 4x
+//    slower CPU one unit's wait held 37 others for 38 s). Its place among the others is by priority once it is ready,
+//    and the download itself costs the frame nothing;
 //  - lets a whole group of pending units be dropped at once (a load that was
 //    superseded by an unload), and keeps going if a unit throws;
 //  - run() queues a unit and returns a promise for its result, for a caller
@@ -54,6 +58,8 @@ export function createFrameBudgetQueue({
   const byGroup = new Map(); // group -> Set of live entries
   let seq = 0;
   let live = 0; // entries queued and not dropped or run
+  let waiting = 0; // of those, held out of the order until their `ready` promise settles
+  let waitingLongestMs = 0; // the longest any unit waited for its `ready`
   let scheduled = false; // a frame tick has been asked for
   let ticking = false; // a tick is running (possibly awaiting an async unit)
   let ticks = 0;
@@ -118,7 +124,7 @@ export function createFrameBudgetQueue({
   }
 
   function requestTick() {
-    if (scheduled || ticking || live === 0) return;
+    if (scheduled || ticking || live - waiting <= 0) return; // nothing but units still waiting for their download
     scheduled = true;
     schedule(tick);
   }
@@ -163,10 +169,27 @@ export function createFrameBudgetQueue({
 
   // Queue a unit. `priority`: lower runs first. `group`: anything usable as a
   // Map key (a landlet entry, a load token) so dropGroup can cancel it later.
-  function enqueue(unit, { priority = 0, group = null } = {}) {
+  function enqueue(unit, { priority = 0, group = null, ready = null } = {}) {
     const entry = { priority, seq: seq += 1, unit, group, dropped: false };
-    push(entry);
     live += 1;
+    if (ready && typeof ready.then === 'function') {
+      // Held out of the order until the promise settles (either way: a failed download is the unit's own to report).
+      waiting += 1;
+      entry.isWaiting = true;
+      const arrive = () => {
+        if (entry.isWaiting) {
+          entry.isWaiting = false;
+          waiting -= 1;
+        }
+        waitingLongestMs = Math.max(waitingLongestMs, now() - entry.queuedAt);
+        if (!entry.dropped) push(entry);
+        requestTick();
+      };
+      entry.queuedAt = now();
+      ready.then(arrive, arrive);
+    } else {
+      push(entry);
+    }
     if (group !== null) {
       if (!byGroup.has(group)) byGroup.set(group, new Set());
       byGroup.get(group).add(entry);
@@ -201,6 +224,10 @@ export function createFrameBudgetQueue({
       if (entry.dropped) continue;
       entry.dropped = true;
       live -= 1;
+      if (entry.isWaiting) {
+        entry.isWaiting = false;
+        waiting -= 1;
+      }
       dropped += 1;
       entry.onDrop?.();
     }
@@ -229,7 +256,7 @@ export function createFrameBudgetQueue({
     tickRemainingMs: () => (tickStart === null ? budgetMs : Math.max(0, tickBudgetMs - (now() - tickStart))),
     // #4391: whether a group still has work waiting (an item not yet built).
     hasPending: (group) => (byGroup.get(group)?.size ?? 0) > 0,
-    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live, tickBudgetMs }),
+    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live, tickBudgetMs, waiting, waitingLongestMs }),
   };
 }
 

@@ -132,6 +132,92 @@ describe('frameBudgetQueue (#3396)', () => {
     expect(log).toEqual(['start 1', 'end 1', '2']);
   });
 
+  describe('a unit whose download is not ready takes no place in the order (#5685)', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it('lets the units behind it run, and runs it once its download is ready', async () => {
+      const h = harness({ budgetMs: 1000 });
+      const log = [];
+      let download;
+      h.queue.enqueue(() => log.push('1'), { priority: 1, ready: new Promise((resolve) => { download = resolve; }) });
+      h.queue.enqueue(() => log.push('2'), { priority: 2 });
+      h.queue.enqueue(() => log.push('3'), { priority: 3 });
+      await h.runAllFrames();
+      expect(log).toEqual(['2', '3']);
+      expect(h.queue.stats().waiting).toBe(1);
+      download();
+      await settle();
+      await h.runAllFrames();
+      expect(log).toEqual(['2', '3', '1']);
+      expect(h.queue.stats().waiting).toBe(0);
+      expect(h.queue.pending()).toBe(0);
+    });
+
+    it('keeps priority order among the units once they are ready', async () => {
+      const h = harness({ budgetMs: 1000 });
+      const log = [];
+      let first;
+      let second;
+      h.queue.enqueue(() => log.push('far'), { priority: 5, ready: new Promise((resolve) => { first = resolve; }) });
+      h.queue.enqueue(() => log.push('near'), { priority: 1, ready: new Promise((resolve) => { second = resolve; }) });
+      first();
+      second();
+      await settle();
+      await h.runAllFrames();
+      expect(log).toEqual(['near', 'far']);
+    });
+
+    it('does not ask for a frame every frame while nothing is ready', async () => {
+      const h = harness({ budgetMs: 1000 });
+      let download;
+      h.queue.enqueue(() => {}, { ready: new Promise((resolve) => { download = resolve; }) });
+      expect(h.frameCount()).toBe(0);
+      await h.runAllFrames();
+      expect(h.frameCount()).toBe(0);
+      download();
+      await settle();
+      expect(h.frameCount()).toBe(1);
+    });
+
+    it('a failed download still releases the unit, which reports it itself', async () => {
+      const h = harness({ budgetMs: 1000 });
+      const log = [];
+      let fail;
+      h.queue.enqueue(() => log.push('ran'), { ready: new Promise((resolve, reject) => { fail = reject; }) });
+      fail(new Error('download failed'));
+      await settle();
+      await h.runAllFrames();
+      expect(log).toEqual(['ran']);
+    });
+
+    it('dropping its group while it waits drops it, and leaves the rest running', async () => {
+      const h = harness({ budgetMs: 1000 });
+      const log = [];
+      let download;
+      h.queue.enqueue(() => log.push('dropped'), { group: 'a', ready: new Promise((resolve) => { download = resolve; }) });
+      h.queue.enqueue(() => log.push('kept'), { group: 'b' });
+      expect(h.queue.dropGroup('a')).toBe(1);
+      await h.runAllFrames();
+      expect(log).toEqual(['kept']);
+      download();
+      await settle();
+      await h.runAllFrames();
+      expect(log).toEqual(['kept']);
+      expect(h.queue.stats().waiting).toBe(0);
+      expect(h.queue.pending()).toBe(0);
+    });
+
+    it('records the longest a unit waited', async () => {
+      const h = harness({ budgetMs: 1000 });
+      let download;
+      h.queue.enqueue(() => {}, { ready: new Promise((resolve) => { download = resolve; }) });
+      h.advance(700);
+      download();
+      await settle();
+      expect(h.queue.stats().waitingLongestMs).toBe(700);
+    });
+  });
+
   it('keeps going when a unit throws, and reports the error', async () => {
     const h = harness({ budgetMs: 1000 });
     const ran = [];
