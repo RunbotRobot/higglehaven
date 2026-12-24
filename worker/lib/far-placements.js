@@ -151,30 +151,88 @@ async function visibleTemplateIds(db, templateIds, env) {
   return visible;
 }
 
-const COLUMNS = `l.landlet_id AS landlet_id, l.center_x_m AS cx, l.center_y_m AS cy,
-  i.template_id, i.x_m, i.y_m, i.z_m, i.rotation_x_rad, i.rotation_y_rad, i.rotation_z_rad, i.scale, i.crop_json`;
+const INSTANCE_COLUMNS = 'i.template_id, i.x_m, i.y_m, i.z_m, i.rotation_x_rad, i.rotation_y_rad, i.rotation_z_rad, i.scale, i.crop_json';
+const INSTANCE_FIELDS = ['template_id', 'x_m', 'y_m', 'z_m', 'rotation_x_rad', 'rotation_y_rad', 'rotation_z_rad', 'scale', 'crop_json'];
+
+// #5670: where a published version put each product never changes once the version exists (rows are only ever added
+// with a new version id; what may change is whether a product may be shown, asked afresh above). So a version's
+// placements are kept in the edge cache under the version's id, as plain arrays in INSTANCE_FIELDS order, and building
+// a tile again reads none of them: the fleet's published lándlet was 5,450 of the rows of every rebuild. Publishing
+// makes a new id, so nothing here is ever invalidated; an entry just expires.
+export const FAR_VERSION_CACHE_TTL_S = 24 * 60 * 60;
+const VERSIONS_PER_QUERY = 80; // D1 takes at most 100 bound values a statement
+const versionCacheKeyFor = (versionId) => new Request(`https://far-placements.cache.invalid/version/${encodeURIComponent(versionId)}`);
+
+async function versionPlacements(db, versionIds) {
+  const cache = caches.default;
+  const out = new Map();
+  const missing = [];
+  for (const versionId of versionIds) {
+    let cached = null;
+    try { cached = await cache.match(versionCacheKeyFor(versionId)); } catch { cached = null; }
+    const rows = cached ? await cached.json().catch(() => null) : null;
+    if (Array.isArray(rows)) out.set(versionId, rows);
+    else missing.push(versionId);
+  }
+  for (let at = 0; at < missing.length; at += VERSIONS_PER_QUERY) {
+    const ids = missing.slice(at, at + VERSIONS_PER_QUERY);
+    const { results } = await db.prepare(`
+      SELECT i.version_id, ${INSTANCE_COLUMNS} FROM version_instances i
+      WHERE i.version_id IN (${ids.map(() => '?').join(',')})
+      ORDER BY i.version_id, i.template_id, i.x_m, i.y_m, i.z_m
+    `).bind(...ids).all();
+    for (const versionId of ids) out.set(versionId, []);
+    for (const row of results) out.get(row.version_id).push(INSTANCE_FIELDS.map((field) => row[field]));
+    for (const versionId of ids) {
+      const response = json(out.get(versionId));
+      response.headers.set('cache-control', `public, max-age=${FAR_VERSION_CACHE_TTL_S}`);
+      try { await cache.put(versionCacheKeyFor(versionId), response); } catch { /* an unavailable cache only costs the next build a query */ }
+    }
+  }
+  return out;
+}
 
 async function loadTileRows(db, tile, env) {
   const minX = tile.x * FAR_PLACEMENT_TILE_M;
   const minY = tile.y * FAR_PLACEMENT_TILE_M;
   const inTile = 'l.center_x_m >= ?1 AND l.center_x_m < ?2 AND l.center_y_m >= ?3 AND l.center_y_m < ?4';
   const bounds = [minX, minX + FAR_PLACEMENT_TILE_M, minY, minY + FAR_PLACEMENT_TILE_M];
-  const { results } = await db.prepare(`
-    SELECT * FROM (
-      SELECT ${COLUMNS} FROM landlets l
-      JOIN version_instances i ON i.version_id = l.active_version_id
-      WHERE ${inTile} AND l.active_version_id IS NOT NULL
-        AND ${builderNotSuspendedSql('l.owner_builder_id')}
-      UNION ALL
-      SELECT ${COLUMNS} FROM landlets l
-      JOIN placed_instances i ON i.landlet_id = l.landlet_id
-      WHERE ${inTile} AND l.active_version_id IS NULL
-        AND ${builderNotSuspendedSql('l.owner_builder_id')}
-    ) ORDER BY landlet_id, template_id, x_m, y_m, z_m
+  // The lándlets with a published version (their placements come from versionPlacements), and the rows of the drafts.
+  const { results: published } = await db.prepare(`
+    SELECT l.landlet_id AS landlet_id, l.center_x_m AS cx, l.center_y_m AS cy, l.active_version_id AS version_id FROM landlets l
+    WHERE ${inTile} AND l.active_version_id IS NOT NULL AND ${builderNotSuspendedSql('l.owner_builder_id')}
   `).bind(...bounds).all();
-  if (results.length === 0) return results;
-  const visible = await visibleTemplateIds(db, [...new Set(results.map((row) => row.template_id))], env);
-  return results.filter((row) => visible.has(row.template_id));
+  const { results: draftRows } = await db.prepare(`
+    SELECT l.landlet_id AS landlet_id, l.center_x_m AS cx, l.center_y_m AS cy, ${INSTANCE_COLUMNS} FROM landlets l
+    JOIN placed_instances i ON i.landlet_id = l.landlet_id
+    WHERE ${inTile} AND l.active_version_id IS NULL AND ${builderNotSuspendedSql('l.owner_builder_id')}
+    ORDER BY l.landlet_id, i.template_id, i.x_m, i.y_m, i.z_m
+  `).bind(...bounds).all();
+  const versions = published.length > 0 ? await versionPlacements(db, published.map((landlet) => landlet.version_id)) : new Map();
+  // One group of rows a lándlet, each already in order; the groups in the order of their lándlet's id, as one query gave them.
+  const groups = [];
+  for (const landlet of published) {
+    const placements = versions.get(landlet.version_id) ?? [];
+    if (placements.length === 0) continue;
+    groups.push({
+      landletId: landlet.landlet_id,
+      rows: placements.map((values) => {
+        const row = { landlet_id: landlet.landlet_id, cx: landlet.cx, cy: landlet.cy };
+        INSTANCE_FIELDS.forEach((field, index) => { row[field] = values[index]; });
+        return row;
+      }),
+    });
+  }
+  let group = null;
+  for (const row of draftRows) {
+    if (!group || group.landletId !== row.landlet_id) { group = { landletId: row.landlet_id, rows: [] }; groups.push(group); }
+    group.rows.push(row);
+  }
+  groups.sort((a, b) => (a.landletId < b.landletId ? -1 : a.landletId > b.landletId ? 1 : 0));
+  const rows = groups.flatMap((entry) => entry.rows);
+  if (rows.length === 0) return rows;
+  const visible = await visibleTemplateIds(db, [...new Set(rows.map((row) => row.template_id))], env);
+  return rows.filter((row) => visible.has(row.template_id));
 }
 
 function parseTile(url) {

@@ -250,6 +250,66 @@ describe('GET /api/far-placements (#3417)', () => {
   });
 });
 
+describe('a published lándlet is not read again when its tile is built again (#5670)', () => {
+  const rowsReadOf = (response) => Number(/d1rows;dur=0;desc="(\d+) rows read"/.exec(response.headers.get('server-timing') || '')?.[1]);
+  const timedRead = (tile) => api(`/far-placements?tile=${tile.x},${tile.y}`, { headers: { 'x-server-timing': '1' } });
+
+  it('reads the version once, then builds the tile from what it kept; a delisted product still goes, and a new version shows', async () => {
+    const tile = freshTile();
+    const seller = await signupSeller('far-kept-seller');
+    const builder = await signupAdmin('far-kept-builder');
+    await createTemplate('far-kept-brick', seller);
+    await createTemplate('far-kept-lamp', seller);
+    await setupLandlet('far-kept-landlet', tile.center, builder);
+    const COUNT = 400;
+    const statements = [];
+    for (let i = 0; i < COUNT; i += 1) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_z_rad)
+        VALUES (?, 'far-kept-landlet', ?, ?, ?, 0, 0)
+      `).bind(`kept-${i}`, i < 10 ? 'far-kept-lamp' : 'far-kept-brick', (i % 20) * 0.5, Math.floor(i / 20) * 0.5));
+    }
+    for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+    const publish = async (name) => {
+      const versioned = await api('/landlets/far-kept-landlet/versions', builder.session({ method: 'POST', body: JSON.stringify({ name }) }));
+      expect(versioned.response.status).toBe(201);
+      const activated = await api(`/landlets/far-kept-landlet/versions/${versioned.body.version.versionId}/activate`, builder.session({ method: 'POST' }));
+      expect(activated.response.status).toBe(200);
+    };
+    await publish('v1');
+
+    const first = await timedRead(tile);
+    expect(first.response.headers.get('x-far-placements-cache')).toBe('miss');
+    expect(first.body.landlets[0].items).toHaveLength(COUNT);
+    const firstRows = rowsReadOf(first.response);
+
+    // The tile's minute in the cache passes (dropped here): it is built again, and the version's rows are not read again.
+    await invalidateFarPlacementCenters([{ center_x_m: tile.center.x, center_y_m: tile.center.y }]);
+    const second = await timedRead(tile);
+    expect(second.response.headers.get('x-far-placements-cache')).toBe('miss');
+    expect(second.body).toEqual(first.body);
+    const secondRows = rowsReadOf(second.response);
+    // Measured: 811 rows the first time (each copy and its index entry), 10 when built again.
+    expect(firstRows).toBeGreaterThanOrEqual(COUNT);
+    expect(secondRows).toBeLessThan(40);
+
+    // Whether a product may be shown is still asked every time: delisting one takes its copies out of the next build.
+    await env.DB.prepare("UPDATE catalog_templates SET delisted_at = '2026-12-24T00:00:00Z' WHERE template_id = 'far-kept-lamp'").run();
+    await invalidateFarPlacementCenters([{ center_x_m: tile.center.x, center_y_m: tile.center.y }]);
+    const third = await readTile(tile);
+    expect(third.body.landlets[0].items).toHaveLength(COUNT - 10);
+    expect(third.body.templates).toEqual(['far-kept-brick']);
+
+    // A new version has a new id: what was kept for the old one is not used for it.
+    await env.DB.prepare("DELETE FROM placed_instances WHERE landlet_id = 'far-kept-landlet' AND instance_id >= 'kept-2'").run();
+    await publish('v2');
+    const fourth = await readTile(tile);
+    const left = (await env.DB.prepare("SELECT count(*) AS n FROM placed_instances WHERE landlet_id = 'far-kept-landlet' AND template_id = 'far-kept-brick'").first()).n;
+    expect(fourth.body.landlets[0]?.items ?? []).toHaveLength(left);
+    expect(left).toBeLessThan(COUNT - 10);
+  });
+});
+
 describe('a tile with more products than one visibility query takes (#5670)', () => {
   it('draws every visible product and leaves out the delisted ones, whichever query they fall in', async () => {
     const tile = freshTile();

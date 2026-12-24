@@ -5106,6 +5106,12 @@ show within the TTL. A Shop that is open reads each tile in range again every tw
 minutes (src/shop/farView.js `TILE_REFRESH_MS`), so an emptied landlet leaves its
 far view without a reload.
 
+**What building a tile reads (#5670).** Whether a product may be shown is asked once for each product the tile places (a query
+per 80 products), not for every placed copy. A published version's placements are kept in the edge cache under the version's id
+for a day (a version's layout never changes; publishing makes a new id), so a tile built again reads the tile's lándlets, its
+drafts and that visibility answer, and no published placement. Measured in `worker/far-placements.test.js`: 829 draft copies of
+one product read 1,665 rows (3,321 before); a published lándlet of 400 reads 811 rows the first time and 10 when built again.
+
 **Several tiles in one request (#5670).** `GET /api/far-placements?tiles=x,y;x,y;...` (1 to 16 tiles, whole-number indices
 separated by `;`) answers `{ tiles: [body, ...] }`, one body per tile in the order asked, each exactly what the single read
 above answers and from the same edge cache entry (a tile is read from D1 only when its entry is missing, and tiles are read one
