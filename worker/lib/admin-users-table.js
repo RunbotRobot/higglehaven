@@ -14,6 +14,7 @@ import { emailFor, isViewer } from './admin-viewer-mask.js';
 import { isAssistantUsername } from './fleet-agents.js';
 import { DIDIT_BALANCE_REFUSED_ACTION } from './didit.js';
 import { usernameIsPlain } from './username-rules.js';
+import { keptGrossSql, keptSpendingSql } from './kept-gross.js'; // #5571
 
 export const ADMIN_USERS_LIMIT = 1000;
 
@@ -138,9 +139,12 @@ export async function handleAdminUsers(request, db) {
       WHERE landlets.owner_builder_id IS NOT NULL GROUP BY landlets.owner_builder_id`).all(),
     db.prepare('SELECT builder_id AS k, sum(amount_cents) + sum(amount_units) / 1000000 AS n FROM higgles_earnings_events GROUP BY builder_id').all(), // #5248: parts under a cent count, summed whole
     db.prepare('SELECT seller_id AS k, count(*) AS n FROM catalog_templates WHERE delisted_at IS NULL AND seller_id IS NOT NULL GROUP BY seller_id').all(),
-    db.prepare(`SELECT seller_user_id AS k, sum(CASE WHEN refunded_amount_cents >= total_cents THEN 0 ELSE quantity END) AS units, sum(total_cents - refunded_amount_cents) AS gross FROM purchases
+    // #5571: counted by the one rule for what an order still counts for once refunds are taken off (worker/lib/kept-gross.js). These two
+    // sums used to read refunded_amount_cents alone, which a refund made through the app never writes, so an order the seller refunded
+    // kept counting as sold, as the seller's gross and as the buyer's spending.
+    db.prepare(`SELECT seller_user_id AS k, sum(CASE WHEN (${keptGrossSql('')}) <= 0 THEN 0 ELSE quantity END) AS units, sum(${keptGrossSql('')}) AS gross FROM purchases
       WHERE seller_user_id IS NOT NULL GROUP BY seller_user_id`).all(),
-    db.prepare(`SELECT buyer_user_id AS k, count(*) AS n, sum(total_cents - refunded_amount_cents) AS spent, max(created_at) AS last_at
+    db.prepare(`SELECT buyer_user_id AS k, count(*) AS n, sum(${keptSpendingSql('')}) AS spent, max(created_at) AS last_at
       FROM purchases WHERE buyer_user_id IS NOT NULL GROUP BY buyer_user_id`).all(),
     db.prepare('SELECT builder_id AS k, count(*) AS n FROM owned_avatars GROUP BY builder_id').all(),
     db.prepare(`SELECT u AS k, count(*) AS n FROM (

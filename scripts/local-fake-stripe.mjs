@@ -9,6 +9,8 @@
 //   STRIPE_WEBHOOK_SECRET=whsec_walk_local_not_a_secret   and whichever switch the walk is about (PAYMENT_CHOICE_ENABLED=true, TAB_PURCHASES_ENABLED=true, ...)
 // Seed the world first, with Stripe NOT configured (the seed refuses otherwise): `npm run seed:local-world`, then add the keys above and start this.
 // Do NOT use wrangler's `mockFetch` option: wrangler 4.152 declares it and does nothing, so the Worker's requests go to the real Stripe API.
+// WALK_VARS (optional) is a JSON object of variables set on top of .dev.vars for this run only, so a script (e2e/fake-stripe-bank-payment.test.mjs)
+// can start a faked world without writing the file: WALK_VARS='{"STRIPE_SECRET_KEY":"sk_test_local_fake","PAYMENT_CHOICE_ENABLED":"true"}'.
 //
 // Control, on CONTROL_PORT (default 8797), for the walk script:
 //   GET  /state                       everything the fake holds, every call made to it, and every outbound request it refused
@@ -25,6 +27,16 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(REPO); // wrangler's custom build step runs relative to the working directory
 const PORT = Number(process.env.WALK_PORT || 8787);
 const CONTROL_PORT = Number(process.env.WALK_CONTROL_PORT || 8797);
+// -> the bindings for unstable_startWorker from WALK_VARS; a value that is not text is refused, so a typo cannot become "[object Object]".
+function walkVarBindings(json) {
+  if (!json) return {};
+  const vars = JSON.parse(json);
+  if (!vars || typeof vars !== 'object' || Array.isArray(vars)) throw new Error('WALK_VARS must be a JSON object of name: text');
+  return Object.fromEntries(Object.entries(vars).map(([name, value]) => {
+    if (typeof value !== 'string') throw new Error(`WALK_VARS.${name} must be text`);
+    return [name, { type: 'plain_text', value }];
+  }));
+}
 
 async function main() {
   const { unstable_startWorker } = await import('wrangler');
@@ -50,6 +62,7 @@ async function main() {
 
   const worker = await unstable_startWorker({
     config: path.join(REPO, 'wrangler.jsonc'),
+    bindings: walkVarBindings(process.env.WALK_VARS),
     dev: { outboundService, server: { hostname: '127.0.0.1', port: PORT }, inspector: false, watch: false, persist: path.join(REPO, '.wrangler/state') },
   });
   await worker.ready;
