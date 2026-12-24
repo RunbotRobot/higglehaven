@@ -62,7 +62,7 @@ import { createArrivalRun, aliveArrivalFogCount } from './arrivalRun.js';
 import { createTierCrossfades, TIER_CROSSFADE_MS } from './tierCrossfade.js';
 import { createBatchCrossfades, BATCH_WAITING, BATCH_CROSSFADE_MS } from './batchCrossfade.js';
 import { fadeStretch } from './fadeStretch.js'; // #5251: ?fadeSlow=N runs every version fade N times slower, for stills
-import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, modelReadyFor, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
+import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, modelReadyFor, batchReadyFor, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
 import { groupPlacements, placementTopZ } from './instanceBatching.js';
 import { allocateInstancedBatch, fillInstancedBatch } from './instancedBatches.js';
 import { startSlice } from './sliceBudget.js';
@@ -2035,13 +2035,14 @@ async function loadShopLandletInstances(entry, myToken) {
     .sort((a, b) => a.priority - b.priority);
   for (const { members, priority } of prioritised) {
     batchCounter.n += 1;
-    worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, myToken, group, run, null, batchCounter, priority), { group, priority, ready: modelReadyFor(members[0]) });
+    worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, myToken, group, run, null, batchCounter, priority), { group, priority, ready: batchReadyFor(members[0]), label: 'batch' });
   }
   for (const instance of [...singles].sort((a, b) => instanceLoadPriority(entry, a) - instanceLoadPriority(entry, b))) {
     worldWorkQueue.enqueue(() => buildAndAttachInstance(entry, instance, myToken, run), {
       group,
       priority: instanceLoadPriority(entry, instance),
       ready: modelReadyFor(instance),
+        label: 'instance',
     });
   }
 }
@@ -2152,13 +2153,14 @@ async function applyShopVersionChange(entry) {
       for (const members of batches.values()) {
         const priority = Math.min(...members.map((instance) => instanceLoadPriority(entry, instance)));
         batchCounter.n += 1;
-        worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, token, group, run, run, batchCounter, priority), { group, priority, ready: modelReadyFor(members[0]) });
+        worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, token, group, run, run, batchCounter, priority), { group, priority, ready: batchReadyFor(members[0]), label: 'batch' });
       }
       for (const instance of singles) {
         worldWorkQueue.enqueue(() => buildAndAttachInstance(entry, instance, token, run, run), {
           group,
           priority: instanceLoadPriority(entry, instance),
           ready: modelReadyFor(instance),
+        label: 'instance',
         });
       }
     }
@@ -2395,7 +2397,7 @@ async function stepBatchJob(job) {
     finishBatchJob(job);
     return;
   }
-  const next = worldWorkQueue.enqueue(() => stepBatchJob(job), { group: job.group, priority: job.priority });
+  const next = worldWorkQueue.enqueue(() => stepBatchJob(job), { group: job.group, priority: job.priority, label: 'batch-slice' });
   // An unload drops the group's pending units: a continuation dropped that way must still release the model it holds.
   next.onDrop = () => abandonBatchJob(job);
 }
@@ -2419,6 +2421,7 @@ async function buildAndAttachBatch(entry, members, myToken, group, run, solidAft
         group,
         priority: instanceLoadPriority(entry, instance),
         ready: modelReadyFor(instance),
+        label: 'instance',
       });
     }
     done();

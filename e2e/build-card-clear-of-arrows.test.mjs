@@ -30,6 +30,8 @@ async function cardVersusArrows(label) {
   });
   console.log(label, 'side', read.side, 'card', JSON.stringify([read.card.left, read.card.top, read.card.right, read.card.bottom].map(Math.round)), 'arrows', JSON.stringify(read.arrows.map((p) => `${p.axis}${Math.round(p.x)},${Math.round(p.y)}`)));
   check(read.arrows.length === 6, `${label}: six arrows`);
+  // #5693: the card is measured again when it grows, so it never runs off the screen (a picture arriving after the first measure used to push its bottom row below the view).
+  check(read.card.top >= 0 && read.card.bottom <= 844 + 1, `${label}: the card sits inside the screen (top ${Math.round(read.card.top)}, bottom ${Math.round(read.card.bottom)})`);
   const PAD = 14; // the point the hook gives is the arrow tip; a little room round it
   for (const p of read.arrows) {
     const inside = p.x > read.card.left - PAD && p.x < read.card.right + PAD && p.y > read.card.top - PAD && p.y < read.card.bottom + PAD;

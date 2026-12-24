@@ -57,12 +57,6 @@ export const MAX_MID_DETAIL_ITEMS = 1500;
 // What a phone draws comfortably in one frame, with the rest of the world's few hundred thousand.
 export const MAX_FULL_DETAIL_TRIANGLES = 1_200_000;
 export const FULL_TRIANGLE_HYSTERESIS_M = 3;
-// #5692: the mid version has the same bound in triangles. Its count cap above is no bound on cost either: in Build
-// a set's members share one size on screen, so a 4,000-brick wall is a single tie at the cap's boundary and every
-// member stays mid (1,458 triangles a brick: 6.3 to 7.7 million triangles settled on the fleet's lándlet, measured
-// by higglehaven14). Over budget, the items nearest keep mid and the farthest go to far, as the full budget does.
-// About what the count cap allowed for a brick (1,500 x 1,458), so a build the count cap already held to is unchanged.
-export const MAX_MID_DETAIL_TRIANGLES = 2_200_000;
 
 // #3443: what is right beside the person is always the real model. An item
 // within this many metres (along the ground) of the avatar never takes a cheaper version,
@@ -143,7 +137,7 @@ export function versionOverdue(currentTier, wantedTier, apparentPx, inSet = fals
 // budget). Returns an array of the final tiers in the same order. The smallest
 // on screen drop first: full overflow goes to mid, and mid overflow (the items
 // that wanted mid plus those just dropped) goes to far.
-export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = MAX_MID_DETAIL_ITEMS, fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES, reasons = null, midTriangleCap = MAX_MID_DETAIL_TRIANGLES) {
+export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = MAX_MID_DETAIL_ITEMS, fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES, reasons = null) {
   let protectedCount = 0;
   const fullPxs = [];
   for (const item of items) {
@@ -158,8 +152,6 @@ export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = M
   });
   const afterItemCap = reasons ? afterFull.slice() : null;
   applyFullTriangleBudget(items, afterFull, fullTriangleCap);
-  const afterFullBudget = reasons ? afterFull.slice() : null;
-  applyMidTriangleBudget(items, afterFull, midTriangleCap);
   const midPxs = [];
   items.forEach((item, index) => {
     if (!item.protected && afterFull[index] === TIER_MID) midPxs.push(item.px);
@@ -175,7 +167,6 @@ export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = M
     items.forEach((item, index) => {
       let reason;
       if (finalTiers[index] === TIER_FAR && afterFull[index] === TIER_MID && item.wanted !== TIER_FAR) reason = 'mid cap (count)';
-      else if (afterFull[index] !== afterFullBudget[index]) reason = 'mid triangle budget';
       else if (afterFull[index] !== afterItemCap[index]) reason = 'triangle budget';
       else if (afterItemCap[index] !== item.wanted && !item.protected) reason = 'full cap (count)';
       else if (item.protected) reason = 'beside the avatar';
@@ -206,29 +197,6 @@ function applyFullTriangleBudget(items, tiers, cap) {
   for (const index of candidates) {
     used += items[index].tris;
     if (used > cap) tiers[index] = TIER_MID;
-  }
-}
-
-// #5692: items may also carry `midTris` (the triangle count of the item's mid model; 0 or absent when it
-// is not known yet, which are not counted). Of the items ending up mid, the nearest keep it until `cap`
-// triangles are used and the rest go to far; an item drawn mid now gets the same few metres' credit as a
-// full one. Edits `tiers` in place.
-function applyMidTriangleBudget(items, tiers, cap) {
-  let total = 0;
-  const candidates = [];
-  items.forEach((item, index) => {
-    if (tiers[index] === TIER_MID && !item.protected && item.midTris > 0) {
-      total += item.midTris;
-      candidates.push(index);
-    }
-  });
-  if (total <= cap) return;
-  const priority = (index) => (items[index].dist ?? Infinity) - (items[index].current === TIER_MID ? FULL_TRIANGLE_HYSTERESIS_M : 0);
-  candidates.sort((a, b) => priority(a) - priority(b));
-  let used = 0;
-  for (const index of candidates) {
-    used += items[index].midTris;
-    if (used > cap) tiers[index] = TIER_FAR;
   }
 }
 
