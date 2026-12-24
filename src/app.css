@@ -500,6 +500,24 @@
         user-select: text;
         -webkit-user-select: text;
       }
+      /* #5646: "Sign in", under the signed-out note; placed by src/main.js (the note's height changes with its wrapping). */
+      #shop-access-door {
+        position: fixed;
+        z-index: 16;
+        min-height: 44px;
+        padding: var(--space-xs) var(--space-2xl);
+        border-radius: var(--radius-pill);
+        border: 0;
+        background: var(--brand-green);
+        color: var(--ink);
+        font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+        pointer-events: auto;
+      }
+      #shop-access-door:disabled { opacity: 0.6; }
+      /* Not while the sign-in window or the age step is already open (an email link opens the window over this state). */
+      body:has(#auth-modal.visible, #verify-modal.visible) #shop-access-door { display: none; }
+      /* #5646: the About link follows the status line; it belongs to the signed-out forms and goes when they do. */
+      #auth-logged-out[hidden] ~ #auth-about-link { display: none; }
       /* Only shown while within SIGN_INTERACT_RADIUS_M of a community sign
          (see updateSignFade in src/main.js) — unlike shop-status above,
          this one is a real tappable button, so it doesn't inherit its
@@ -4868,6 +4886,7 @@
         cursor: pointer;
       }
       #verify-id-instead-btn {
+        margin-top: var(--space-md); /* #5646: it touched the card field above it */
         background: none;
         border: 1px solid rgb(var(--ink-rgb) / 0.25);
         color: rgb(var(--ink-rgb) / 0.85);

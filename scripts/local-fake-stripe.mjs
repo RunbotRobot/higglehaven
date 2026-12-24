@@ -18,6 +18,8 @@
 //   POST /settle/<id> {status}        'processing' | 'succeeded' | 'failed' (see settle in the library)
 //   POST /setup/<id>  {refuses?}      the page saved a card on this SetupIntent (see saveCard in the library); an empty body takes /next-card's
 //   POST /next-card   {refuses}       the next card saved is one that refuses every off-session payment ('card_declined' | 'authentication_required')
+//                     {funding, fingerprint, declinedAtSetup}   or, for the adult check at sign-up (#5646): a debit or prepaid card, "the same card"
+//                                     as an earlier one (name the fingerprint twice), or a card the provider refuses outright
 //   POST /fail-next  {path, message}  the next call whose path starts with `path` answers 400 with that message
 //   POST /stop
 import http from 'node:http';

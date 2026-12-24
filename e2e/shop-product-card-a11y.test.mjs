@@ -141,19 +141,44 @@ check(/button "More"/.test(tree) && /button "Close"/.test(tree), 'More and Close
 check(await page.evaluate(() => document.activeElement.id === 'product-card'), 'the card has focus after N');
 
 // Every control on the card can be hit in a 44px square around its centre (inside the card).
-const smallAreas = () => page.evaluate(() => {
+// "Inside the card" is inside its rounded outline, not its bounding box. A card too tall to sit clear of the product is shortened and
+// scrolls (data-capped, src/ui/worldCard.js), and a box that scrolls clips at its rounded corners, so the box's extreme corner pixel is
+// not part of the card then: probing it failed this file in CI whenever the card happened to open shortened, and passed otherwise
+// (seen on PR #5649, reproduced by setting data-capped). So the probe is moved onto the outline, and `shortened` runs the same check
+// with the card made to clip, every time, so the result no longer depends on where the card lands.
+const smallAreas = (shortened = false) => page.evaluate((forceCapped) => {
   const card = document.getElementById('product-card');
+  const wasCapped = card.dataset.capped;
+  if (forceCapped) card.dataset.capped = 'true';
   const box = card.getBoundingClientRect();
+  const style = getComputedStyle(card);
+  const radius = (corner) => Math.min(parseFloat(style[`border${corner}Radius`]) || 0, box.width / 2, box.height / 2);
+  // The nearest point to (x, y) that is inside the card's outline, 1px in from it.
+  const insideCard = (x, y) => {
+    const clampTo = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    let px = clampTo(x, box.left + 1, box.right - 1);
+    let py = clampTo(y, box.top + 1, box.bottom - 1);
+    const left = px < box.left + box.width / 2;
+    const top = py < box.top + box.height / 2;
+    const r = radius(`${top ? 'Top' : 'Bottom'}${left ? 'Left' : 'Right'}`);
+    const cx0 = left ? box.left + r : box.right - r; // the centre of that corner's arc
+    const cy0 = top ? box.top + r : box.bottom - r;
+    const inCornerSquare = (left ? px < cx0 : px > cx0) && (top ? py < cy0 : py > cy0);
+    if (inCornerSquare && r > 1) {
+      const dx = px - cx0;
+      const dy = py - cy0;
+      const d = Math.hypot(dx, dy);
+      if (d > r - 1) { px = cx0 + dx * ((r - 1) / d); py = cy0 + dy * ((r - 1) / d); }
+    }
+    return [px, py];
+  };
   const out = [];
   for (const btn of card.querySelectorAll('button')) {
     const r = btn.getBoundingClientRect();
     if (r.width === 0 || r.height === 0 || getComputedStyle(btn).visibility === 'hidden') continue;
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2; // a 44px square, probed 1px inside its edge
-    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-    const points = [[-21, -21], [21, -21], [-21, 21], [21, 21]].map(([dx, dy]) => [
-      clamp(cx + dx, box.left + 1, box.right - 1), clamp(cy + dy, box.top + 1, box.bottom - 1),
-    ]);
+    const points = [[-21, -21], [21, -21], [-21, 21], [21, 21]].map(([dx, dy]) => insideCard(cx + dx, cy + dy));
     const misses = points.filter(([x, y]) => {
       const hit = document.elementFromPoint(x, y);
       return !(hit === btn || btn.contains(hit));
@@ -161,10 +186,13 @@ const smallAreas = () => page.evaluate(() => {
     // A control whose own box already reaches 44px in a direction is judged on its own box there.
     if (misses.length) out.push(`${btn.id}: ${Math.round(r.width)}x${Math.round(r.height)} misses ${misses.length} of 4 corners (${misses.map(([x, y]) => { const h = document.elementFromPoint(x, y); return `${Math.round(x - r.left)},${Math.round(y - r.top)}->${h && (h.id || h.className || h.tagName)}`; }).join('; ')})`);
   }
+  if (forceCapped) card.dataset.capped = wasCapped ?? 'false';
   return out;
-});
+}, shortened);
 const missed = await smallAreas();
 check(missed.length === 0, `every control on the card can be hit in a 44px square (${JSON.stringify(missed)})`);
+const missedShortened = await smallAreas(true);
+check(missedShortened.length === 0, `and when the card is shortened and scrolls (${JSON.stringify(missedShortened)})`);
 
 // Tab reads the card in order: Buy, More, Add to basket (#4612), Close.
 const order = [];
@@ -183,6 +211,8 @@ const afterMore = await page.locator('#product-card').ariaSnapshot();
 check(/button "Return policy"/.test(afterMore), `More opens Return policy as a named button (got ${JSON.stringify(afterMore)})`);
 const missedMore = await smallAreas();
 check(missedMore.length === 0, `with More open, every control can be hit in a 44px square (${JSON.stringify(missedMore)})`);
+const missedMoreShortened = await smallAreas(true);
+check(missedMoreShortened.length === 0, `with More open and the card shortened, every control can be hit in a 44px square (${JSON.stringify(missedMoreShortened)})`);
 
 // No text under 12px on the card.
 const small = await page.evaluate(() => {
