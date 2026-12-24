@@ -103,7 +103,7 @@ import {
   animationForAvatar, locomotionStateFor,
 } from './otherAvatarModels.js';
 import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
-import { presencePollIntervalMs, SHOP_PRESENCE_POLL_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
+import { presencePollIntervalMs, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
   SHOP_BASE_LOAD_RADIUS_M, SHOP_BASE_UNLOAD_RADIUS_M, shopUnloadRadiusM, horizontalDistanceM, pickLandletsToLoad,
@@ -430,10 +430,13 @@ export function updateShopProximity() {
   // #4387: an orb someone else collects while I am here is told to me, so I see the same pop. #5658: one request for every
   // lándlet whose orbs are loaded, not one each.
   if (orbRefreshEntries.length > 0 && !document.hidden && performance.now() >= shopOrbsRefreshAt) {
-    shopOrbsRefreshAt = performance.now() + CREDIT_ORB_REFRESH_INTERVAL_MS;
-    // #5672: most refreshes ask only which orbs were collected; every CREDIT_ORB_FULL_REFRESH_EVERY-th asks for the whole list.
-    shopOrbsRefreshCount += 1;
-    refreshCreditOrbsForLandlets(orbRefreshEntries, shopOrbsRefreshCount % CREDIT_ORB_FULL_REFRESH_EVERY === 0);
+    const orbsNow = performance.now();
+    // #5654: more slowly while nobody is near (the presence poll's own last answer); see presencePollRate.js.
+    shopOrbsRefreshAt = orbsNow + creditOrbRefreshIntervalMs({ quietArea: shopPresenceQuietArea });
+    // #5672: most refreshes ask only which orbs were collected; the whole list is asked for once a minute.
+    const full = orbsNow >= shopOrbsFullRefreshAt;
+    if (full) shopOrbsFullRefreshAt = orbsNow + CREDIT_ORB_FULL_REFRESH_INTERVAL_MS;
+    refreshCreditOrbsForLandlets(orbRefreshEntries, full);
   }
   // Unloads above already ran, so loadedCount is what remains loaded.
   for (const { entry, distance } of pickLandletsToLoad(loadCandidates, loadedCount, shopFlightAltitudeM)) {
@@ -2545,19 +2548,14 @@ async function loadCreditOrbsForLandlet(entry, myToken) {
   }
 }
 
-// #4387 ("One event in the world looks the same to everyone who sees it"): how often a landlet whose orbs are
-// loaded asks again which of them are gone. One small unauthenticated read each time; no tighter than the
-// person-to-person presence poll's own cadence would justify, so an onlooker's pop can trail the collector's by
-// up to this long (stated on the issue), and nothing is polled faster to close that gap.
-const CREDIT_ORB_REFRESH_INTERVAL_MS = 4000;
-
+// #4387 ("One event in the world looks the same to everyone who sees it"): a lándlet whose orbs are loaded asks again which
+// of them are gone, so an onlooker's pop can trail the collector's by one refresh. The rates are in presencePollRate.js.
 let shopOrbsRefreshAt = 0; // #5658: one clock for all loaded lándlets (it was one per lándlet, so one request per lándlet)
-// #5672: an orb someone collects must pop for an onlooker within seconds (#4387), and that needs only the ids collected a moment
-// ago. The whole list (which re-reads every uncollected orb in range, and they only pile up) is asked for once in this many
-// refreshes, about once a minute, for an orb that is gone for any other reason; a claimed lándlet's orbs already leave when its
-// record changes.
-const CREDIT_ORB_FULL_REFRESH_EVERY = 15;
-let shopOrbsRefreshCount = 0;
+// #5672: an orb someone collects must pop for an onlooker within seconds, and that needs only the ids collected a moment ago.
+// The whole list (which re-reads every uncollected orb in range, and they only pile up) is asked for once a minute, for an orb
+// that is gone for any other reason; a claimed lándlet's orbs already leave when its record changes. The first refresh after
+// the orbs load is a collected-only one: the load itself was the whole list.
+let shopOrbsFullRefreshAt = performance.now() + CREDIT_ORB_FULL_REFRESH_INTERVAL_MS;
 
 async function refreshCreditOrbsForLandlets(entries, full) {
   // The token each lándlet's orbs had when asked: one unloaded or reloaded meanwhile is left alone.

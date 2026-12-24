@@ -13813,7 +13813,9 @@ seconds, by anyone (never who). A client that holds an orb missing from `orbs`
 pops it if its id is listed (the pop the collector saw, so one event looks the
 same to everyone who sees it) and dissolves it otherwise (the landlet was
 claimed, the orb was removed). The Shop asks again every 4 seconds while a
-landlet's orbs are loaded and the tab is visible.
+landlet's orbs are loaded and the tab is visible, and every 10 seconds while
+its last presence answer named nobody near (#5654; the 15 seconds above is why
+it may not be slower).
 
 **#5658**: `?landletIds=a,b,c` (1 to 40 ids, commas between; more or none is
 `400`) answers for several landlets in one request: `orbs` for all of them
@@ -13827,9 +13829,9 @@ minute for one person standing still, against the plan's 100,000 a day);
 alone, read from the collected range of the index and nothing else. Uncollected
 orbs pile up, and the whole list re-reads every one in range (about 390 rows a
 refresh for one person at the spawn, measured live), so the Shop asks this
-way on fourteen refreshes in fifteen and for the whole list about once a
-minute; an orb collected by someone else still pops within the 4 seconds, and
-one gone for another reason leaves within the minute.
+way on every refresh but one a minute, which asks for the whole list; an orb
+collected by someone else still pops within one refresh, and one gone for
+another reason leaves within the minute.
 
 ### `GET /api/credit-orbs/standing`
 
