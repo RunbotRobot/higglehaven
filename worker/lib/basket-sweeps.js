@@ -87,6 +87,7 @@ export async function retryMissingBasketTransfers(env, nowMs = Date.now()) {
     JOIN basket_orders o ON o.basket_order_id = p.basket_order_id AND o.status = 'paid'
     JOIN sellers s ON s.seller_id = p.seller_id AND s.stripe_account_id IS NOT NULL
     WHERE p.basket_order_id IS NOT NULL AND p.stripe_transfer_id IS NULL AND p.refunded_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = p.purchase_id) -- #5272: a held line is paid by the late Transfer, never from here
       AND p.created_at < ?
     LIMIT ?
   `).bind(iso(nowMs - BASKET_TRANSFER_RETRY_AFTER_MS), SWEEP_BATCH).all();
@@ -98,6 +99,7 @@ export async function retryMissingBasketTransfers(env, nowMs = Date.now()) {
       const stuck = await db.prepare(`
         SELECT p.purchase_id, p.seller_id FROM purchases p JOIN sellers s ON s.seller_id = p.seller_id AND s.stripe_account_id IS NOT NULL
         WHERE p.basket_order_id = ? AND p.stripe_transfer_id IS NULL AND p.refunded_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = p.purchase_id)
       `).bind(basketOrderId).all();
       const paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${found.order.payment_intent_id}`);
       const transferError = await transferSellerShares(env, found.order, paymentIntent); // #4703: returns the first failure after trying every seller

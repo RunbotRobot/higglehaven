@@ -7,7 +7,8 @@
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
-import { HELD_NOT_IN_CART_MESSAGE } from './held-sales.js'; // #5272
+import { heldCartLinesRefused, HELD_CAP_MESSAGE } from './held-sales.js'; // #5272
+import { heldMaxDays } from './held-sales-state.js';
 import { resolvePurchaseTarget, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, paymentChoiceEnabled } from './purchase-creation.js';
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
@@ -86,10 +87,6 @@ export function basketShippingShares(lines) {
   return shares;
 }
 
-async function isHeldOnly(env, db, user, instanceId) {
-  try { return (await resolvePurchaseTarget(env, db, user, instanceId, null, { allowHeld: true })).held === true; } catch { return false; }
-}
-
 // What a refusal from the shared purchase checks means for one line of a basket.
 function statusFor(error) {
   if (error.status === 404) return 'item_gone';
@@ -116,22 +113,17 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   for (const line of lines) {
     const base = { instanceId: line.instance_id, quantity: line.quantity };
     try {
-      const { template, paysWithCard } = await resolvePurchaseTarget(env, db, user, line.instance_id);
+      // #5272: `allowHeld`: with held sales on, a seller who has not finished payout set-up is sold from in a cart as from Buy (`held`).
+      const { template, paysWithCard, held } = await resolvePurchaseTarget(env, db, user, line.instance_id, null, { allowHeld: true });
       if (isOnceOnlyCategory(template.category)) {
         if (line.quantity > 1 || onceSeen.has(template.template_id)) throw new HttpError(DIGITAL_ONCE_MESSAGE, 409);
         onceSeen.add(template.template_id);
       }
       const expected = expectedUnitPriceCents.get(line.instance_id);
       const changed = Number.isInteger(expected) && expected !== template.price_cents;
-      resolved.push({ base, template, paysWithCard, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
+      resolved.push({ base, template, paysWithCard, held: held === true, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
-      // #5272: a product that would be a held sale (the switch is on, its seller has no payout account) is refused here as the seller not being ready;
-      // say what works instead: Buy, on its own.
-      if (error.code === ERROR_CODES.SELLER_NOT_READY && await isHeldOnly(env, db, user, line.instance_id)) {
-        resolved.push({ base, error: new HttpError(HELD_NOT_IN_CART_MESSAGE, 409, { code: ERROR_CODES.HELD_NOT_IN_CART }) });
-        continue;
-      }
       resolved.push({ base, error });
     }
   }
@@ -145,6 +137,17 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   buyable.forEach((r, i) => { r.shippingCents = buyableShares[i]; });
   for (const r of resolved) {
     if (!r.error && r.changed) r.shippingCents = shippingSharesCents([{ quantity: r.base.quantity, ...r.shipping }])[0];
+  }
+  // #5272: a seller's held lines in one cart are counted together against their caps; a line there is no room for is listed as one
+  // that cannot be bought, with the sentence, like a sold-out line. The checkout makes the same check on the amounts it charges.
+  const heldShare = (r) => {
+    const a = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents, enabled: shippingOn }, commissionRatesFor(env));
+    return a.totalCents - a.commissionCents;
+  };
+  const heldBuyable = buyable.filter((r) => r.held);
+  if (heldBuyable.length) {
+    const refused = await heldCartLinesRefused(db, heldBuyable.map((r) => ({ key: r.base.instanceId, sellerId: r.template.seller_id, shareCents: heldShare(r) })), heldMaxDays(env));
+    for (const r of heldBuyable) if (refused.has(r.base.instanceId)) r.error = new HttpError(HELD_CAP_MESSAGE, 403, { code: ERROR_CODES.HELD_CAP_REACHED });
   }
   const priced = resolved.map((r) => {
     if (r.error) return { ...r.base, status: statusFor(r.error), code: r.error.code, message: r.error.message, shipping: null };

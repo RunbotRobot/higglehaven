@@ -216,6 +216,7 @@
       "buyer_label": "TEXT|0||0",
       "card_charge_cents": "INTEGER|1|0|0",
       "commission_cents": "INTEGER|1||0",
+      "held": "INTEGER|1|0|0",
       "instance_id": "TEXT|1||0",
       "is_animation_category": "INTEGER|1|0|0",
       "is_avatar_category": "INTEGER|1|0|0",
@@ -495,6 +496,11 @@
       "x_m": "REAL|1||1",
       "y_m": "REAL|1||2"
     },
+    "held_returned_sellers": {
+      "admin_user_id": "TEXT|0||0",
+      "returned_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "seller_id": "TEXT|1||1"
+    },
     "held_seller_shares": {
       "amount_cents": "INTEGER|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -507,7 +513,8 @@
     "held_share_reminders": {
       "last_days": "INTEGER|1||0",
       "seller_id": "TEXT|1||1",
-      "sent_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+      "sent_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "stopped_told_at": "TEXT|0||0"
     },
     "higgles_earnings_events": {
       "amount_cents": "INTEGER|1||0",

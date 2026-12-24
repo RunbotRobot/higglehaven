@@ -1,8 +1,7 @@
 // #5272 leaf 2 (design on the issue): the database side of a held sale. A seller who has not finished payout set-up may still sell while
 // HELD_SALES_ENABLED is on (off by default, the owner's yes): the buyer is charged on the platform with nothing transferred, and the seller's
 // part is recorded here until they finish set-up and the late Transfer is made (a later leaf). The rules (caps, states) are in held-sales-state.js.
-import { stripeConfigured } from '../index.js';
-import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, canHoldAnother } from './held-sales-state.js';
+import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, canHoldAnother, holdExpired, heldAgeDays } from './held-sales-state.js';
 
 // What a held sale owes the seller: the whole charge on the goods and shipping less the commission, the same amount a normal sale's
 // transfer carries (`totalCents - commissionCents`; sales tax stays with the platform).
@@ -19,31 +18,53 @@ export async function sellerIsHeldEligible(env, db, { user, template, seller }) 
   if (!seller || !template?.seller_id || !(template.price_cents > 0)) return false;
   if (seller.stripe_onboarding_status === 'complete' || user?.is_admin) return false;
   const row = await db.prepare('SELECT is_admin FROM users WHERE user_id = ?').bind(seller.user_id).first();
-  return !(row && row.is_admin === 1);
+  if (row && row.is_admin === 1) return false;
+  // The owner returned this seller's held sales to the buyers (held-sales-return.js): no second round until payout set-up is complete.
+  return !(await db.prepare('SELECT 1 AS ok FROM held_returned_sellers WHERE seller_id = ?').bind(seller.seller_id).first());
 }
 
-// #5272: the cart does not carry a held sale (a held payment is a charge on the platform with no transfer, and the cart's order writes its
-// transfers per seller), so a product that would be sold as held is bought with Buy, on its own. Said where the cart meets it.
-export const HELD_NOT_IN_CART_MESSAGE = 'This product is bought on its own for now. Use Buy on the product.';
-
-// True when `template` would be a held sale for this buyer: the switch is on, Stripe is configured, and the seller is eligible (see above).
-export async function wouldBeHeldSale(env, db, user, template) {
-  if (!heldSalesEnabled(env) || !stripeConfigured(env) || !template?.seller_id) return false;
-  const seller = await db.prepare('SELECT * FROM sellers WHERE seller_id = ?').bind(template.seller_id).first();
-  return sellerIsHeldEligible(env, db, { user, template, seller });
-}
+export const HELD_CAP_MESSAGE = 'This seller has reached the most they can sell before setting up payouts.';
 
 export async function heldTotalsFor(db, sellerId) {
   const row = await db.prepare(
-    'SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM held_seller_shares WHERE seller_id = ? AND state = ?',
+    'SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents, MIN(created_at) AS oldest FROM held_seller_shares WHERE seller_id = ? AND state = ?',
   ).bind(sellerId, HELD_STATES.HELD).first();
-  return { heldCount: row?.n ?? 0, heldCents: row?.cents ?? 0 };
+  return { heldCount: row?.n ?? 0, heldCents: row?.cents ?? 0, oldestAt: row?.oldest ?? null };
 }
 
-// True when the seller can take one more held sale of `shareCents` (the caps of held-sales-state.js).
-export async function canTakeHeldSale(db, sellerId, shareCents) {
+// True when the seller can take one more held sale of `shareCents`: the caps of held-sales-state.js, and, when a longest hold is set
+// (`maxDays`, from heldMaxDays(env)), no held sale of theirs older than it.
+export async function canTakeHeldSale(db, sellerId, shareCents, maxDays = null) {
   const totals = await heldTotalsFor(db, sellerId);
+  if (totals.heldCount > 0 && holdExpired(heldAgeDays(totals.oldestAt), maxDays)) return false;
   return canHoldAnother({ ...totals, shareCents });
+}
+
+// #5272, the cart: a cart is one payment, so a seller's held lines in it are counted together and on top of what is already held for them.
+// `heldLines` are the cart's lines that would be sold as held, in cart order: [{ key, sellerId, shareCents }]. Returns the keys of the
+// lines the caps (or the longest hold) leave no room for. The first-sale rule is a single purchase's: a seller with nothing held can
+// take one sale whatever its size, which is one line, not a whole cart.
+export async function heldCartLinesRefused(db, heldLines, maxDays = null) {
+  const refused = new Set();
+  const running = new Map();
+  for (const line of heldLines) {
+    if (!running.has(line.sellerId)) {
+      const totals = await heldTotalsFor(db, line.sellerId);
+      running.set(line.sellerId, { heldCents: totals.heldCents, heldCount: totals.heldCount, stopped: totals.heldCount > 0 && holdExpired(heldAgeDays(totals.oldestAt), maxDays) });
+    }
+    const seller = running.get(line.sellerId);
+    if (seller.stopped || !canHoldAnother({ heldCents: seller.heldCents, heldCount: seller.heldCount, shareCents: line.shareCents })) { refused.add(line.key); continue; }
+    seller.heldCents += line.shareCents;
+    seller.heldCount += 1;
+  }
+  return refused;
+}
+
+// Whether nothing more can be held for this seller right now, for what the seller is shown: a cap is reached (by the dollar figure, no
+// room for any further share) or their oldest held sale has passed the longest hold.
+export function heldSellingStopped(totals, maxDays = null) {
+  if (!(totals?.heldCount > 0)) return false;
+  return totals.heldCount >= HELD_CAP_SALES || totals.heldCents >= HELD_CAP_CENTS || holdExpired(heldAgeDays(totals.oldestAt), maxDays);
 }
 
 // The ledger row, written in the same batch as the order it belongs to so one cannot exist without the other. INSERT OR IGNORE on the
@@ -54,9 +75,18 @@ export function heldShareStatement(db, { purchaseId, sellerId, amountCents }) {
   ).bind(purchaseId, sellerId, amountCents);
 }
 
-// SQL: whether a seller aliased `sellerAlias` has reached a cap, so its products go back to "not on sale yet" ("Set up payouts to sell
-// more"). By the dollar figure it is "no room for any further share"; the exact refusal for one particular sale is `canTakeHeldSale`.
-export function heldCapReachedSql(sellerAlias) {
+// SQL: whether nothing more can be held for a seller aliased `sellerAlias`, so its products go back to "not on sale yet" ("Set up payouts
+// to sell more"): a cap is reached (by the dollar figure it is "no room for any further share"; the exact refusal for one particular sale
+// is `canTakeHeldSale`), or, when a longest hold is set, a held sale of theirs is older than it. `maxDays` is heldMaxDays(env): null or a
+// whole number, never text from a request, so it is safe to write into the statement. A seller whose held sales the owner returned to the
+// buyers (held_returned_sellers) is stopped too, whatever is or is not held for them now.
+export function heldStoppedSql(sellerAlias, maxDays = null) {
+  const expired = Number.isInteger(maxDays) && maxDays > 0
+    ? `
+    OR EXISTS (SELECT 1 FROM held_seller_shares hs3 WHERE hs3.seller_id = ${sellerAlias}.seller_id AND hs3.state = 'held'
+      AND hs3.created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${maxDays} days'))`
+    : '';
   return `((SELECT COUNT(*) FROM held_seller_shares hs WHERE hs.seller_id = ${sellerAlias}.seller_id AND hs.state = 'held') >= ${HELD_CAP_SALES}
-    OR (SELECT COALESCE(SUM(hs2.amount_cents), 0) FROM held_seller_shares hs2 WHERE hs2.seller_id = ${sellerAlias}.seller_id AND hs2.state = 'held') >= ${HELD_CAP_CENTS})`;
+    OR (SELECT COALESCE(SUM(hs2.amount_cents), 0) FROM held_seller_shares hs2 WHERE hs2.seller_id = ${sellerAlias}.seller_id AND hs2.state = 'held') >= ${HELD_CAP_CENTS}${expired}
+    OR EXISTS (SELECT 1 FROM held_returned_sellers hr WHERE hr.seller_id = ${sellerAlias}.seller_id))`;
 }

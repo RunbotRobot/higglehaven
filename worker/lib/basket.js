@@ -6,7 +6,6 @@ import { readJson } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireCurrentUser } from './auth.js';
 import { PURCHASE_MAX_QUANTITY } from './purchase-creation.js';
-import { wouldBeHeldSale, HELD_NOT_IN_CART_MESSAGE } from './held-sales.js'; // #5272
 
 export const MAX_BASKET_LINES = 20;
 const BASKET_MUTATE_RATE_LIMIT_MAX = 60;
@@ -106,8 +105,6 @@ export async function handleBasket(request, db, route, env = null) {
     if (typeof input?.instanceId !== 'string' || !input.instanceId) throw new HttpError('A product is required', 400, { field: 'instanceId' });
     const quantity = quantityOf(input.quantity, { required: false });
     const template = await assertForSale(db, input.instanceId);
-    // #5272: a product sold as a held sale (its seller has no payout account yet, the switch is on) is bought with Buy; the cart does not carry it.
-    if (env && await wouldBeHeldSale(env, db, user, template)) throw new HttpError(HELD_NOT_IN_CART_MESSAGE, 409, { code: ERROR_CODES.HELD_NOT_IN_CART });
     const once = isOnceOnlyCategory(template.category);
     if (once) await assertDigitalCanJoinCart(db, user, template, input.instanceId, quantity);
     // One statement decides both "a new line, under the cap" and "this item is already a line, so add to it", so

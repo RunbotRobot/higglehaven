@@ -988,14 +988,18 @@ export async function finalizeRefundReversal(env, purchase) {
       throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
     }
     try {
-      const heldRow = purchase.basket_order_id ? null : await db.prepare('SELECT state FROM held_seller_shares WHERE purchase_id = ?').bind(purchase.purchase_id).first();
+      // A held sale is one product bought alone or (#5272, the cart) one line of a cart; either way it has a row in the held ledger.
+      const heldRow = await db.prepare('SELECT state FROM held_seller_shares WHERE purchase_id = ?').bind(purchase.purchase_id).first();
       if (heldRow) {
         // #5272 held sale: the charge was the platform's own (no destination, no application fee), so there is no
         // reverse_transfer to use. The buyer gets the same 99% back (and the tax in full) from the charge; the seller's part is
         // still held (voided here so the late Transfer never goes) or was already sent by the late Transfer, which is pulled back
         // by a reversal. The Transfer is looked up by its group as well as by the stored id, so a sweep that sent it a moment
         // before this refund's guard won is still reversed. Every call is idempotent by key, so a retry completes the rest.
-        await stripeRequest(env, 'POST', 'refunds', { payment_intent: purchase.payment_intent_id, amount: refundCents + taxCents }, refundIdempotencyKey(purchase.purchase_id));
+        // A held line of a cart shares its charge with the cart's other lines, so the buyer's part goes back the way every cart line's
+        // does (once per line, found by the line's own mark on the charge: #5551); a held sale bought alone is the whole charge.
+        if (purchase.basket_order_id) await sendLineRefundOnce(env, purchase, refundCents + taxCents);
+        else await stripeRequest(env, 'POST', 'refunds', { payment_intent: purchase.payment_intent_id, amount: refundCents + taxCents }, refundIdempotencyKey(purchase.purchase_id));
         await db.prepare("UPDATE held_seller_shares SET state = 'voided', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE purchase_id = ? AND state = 'held'").bind(purchase.purchase_id).run();
         const commissionPartCents = purchase.total_cents > 0 ? Math.round(purchase.commission_cents * grossCents / purchase.total_cents) : 0;
         const sellerPartCents = grossCents - commissionPartCents;
@@ -1006,10 +1010,22 @@ export async function finalizeRefundReversal(env, purchase) {
             transferId = found?.data?.[0]?.id || null;
           }
           if (transferId) {
-            await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, {
-              amount: sellerPartCents,
-              metadata: { purchaseId: purchase.purchase_id },
-            }, `refund-reversal:${purchase.purchase_id}`);
+            // The late Transfer carried this sale's own share (price and its shipping, less the commission). In a cart, a refund can
+            // return more shipping than the line's own share (#4982: the seller's combined shipping is re-split over the lines that
+            // remain), so the part asked back is never more than that Transfer still holds; the rest was never sent to the seller.
+            let reverseCents = sellerPartCents;
+            if (purchase.basket_order_id && sellerPartCents > purchase.total_cents - purchase.commission_cents) {
+              const still = await transferStillHolds(env, transferId, purchase.purchase_id);
+              if (still.alreadyReversed) reverseCents = 0;
+              else if (still.remainingCents !== null) reverseCents = Math.min(sellerPartCents, Math.max(0, still.remainingCents));
+              unreversedCents = still.alreadyReversed ? 0 : sellerPartCents - reverseCents;
+            }
+            if (reverseCents > 0) {
+              await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, {
+                amount: reverseCents,
+                metadata: { purchaseId: purchase.purchase_id },
+              }, reverseCents === sellerPartCents ? `refund-reversal:${purchase.purchase_id}` : `refund-reversal:${purchase.purchase_id}:${reverseCents}`);
+            }
           }
         }
       } else if (purchase.basket_order_id) {

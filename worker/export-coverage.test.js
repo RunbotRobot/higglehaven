@@ -52,6 +52,7 @@ const NOT_EXPORTED = {
   purchase_tab_lines: 'each line is an ordinary purchase (#5135), which the commerce export already carries; the tab itself is exported as commerce.purchaseTabs',
   held_seller_shares: 'payment bookkeeping for a seller\'s share held until payout set-up (#5272, built behind HELD_SALES_ENABLED); each row is one ordinary sale the commerce export already carries, and the figure is derivable from it',
   held_share_reminders: 'which reminder a seller with held sales was last sent (#5272), a counter with no content of its own; the notices it led to are exported with the other notices',
+  held_returned_sellers: 'a mark that the owner returned a seller\'s held sales to the buyers (#5272), with the time; it holds nothing the seller wrote, and the refunded orders and the notices about them are exported with the other orders and notices',
   products: 'the shared product row; a seller\'s own listings are exported as commerce.listings (catalog_templates)',
   closed_sellers: 'record of a closed seller account kept by the platform',
   video_attempt_events: 'named steps of a model attempt (a view changed, a step reached), kept 90 days so the operator can see where first sellers get stuck (#5398); no content, only which step',
