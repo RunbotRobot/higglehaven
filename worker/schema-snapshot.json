@@ -495,6 +495,11 @@
       "x_m": "REAL|1||1",
       "y_m": "REAL|1||2"
     },
+    "held_returned_sellers": {
+      "admin_user_id": "TEXT|0||0",
+      "returned_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "seller_id": "TEXT|1||1"
+    },
     "held_seller_shares": {
       "amount_cents": "INTEGER|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",

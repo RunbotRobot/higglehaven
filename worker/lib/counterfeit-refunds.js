@@ -34,7 +34,8 @@ const BUYER_REASON = 'It was refunded because the listing was removed after a co
 // One bounded batch of refunds, shared by every "Refund buyers" action (a counterfeit listing here, a suspended seller's
 // open orders in suspended-seller-refunds.js) so the money steps live in one place. `purchases` is already the planned list
 // for one line; `platformLine` is the second line (#4422). Returns what was done; never throws for one purchase's failure.
-export async function refundPurchaseBatch(env, purchases, { platformLine, fallbackName, buyerReason }) {
+// `sellerNoticeFor` (optional) words the seller's own notice for one purchase, in place of the general "refunded or disputed" one.
+export async function refundPurchaseBatch(env, purchases, { platformLine, fallbackName, buyerReason, sellerNoticeFor = null }) {
   const db = env.DB;
   let refunded = 0;
   let refundedCents = 0;
@@ -54,6 +55,7 @@ export async function refundPurchaseBatch(env, purchases, { platformLine, fallba
         // #5139: either refund sends 99% of the price, so a card payment's share of the card companies' charge is not in it; the buyer is told.
         cardChargeKeptCents: purchase.payment_intent_id ? (purchase.card_charge_cents || 0) : 0,
         sellerKeepsEarnings: platformLine,
+        ...(sellerNoticeFor ? { sellerNotice: sellerNoticeFor(purchase) } : {}),
       });
       refunded += 1;
       refundedCents += details.refundCents + (details.taxCents || 0);

@@ -5,11 +5,12 @@
 //
 // It states the rules as the server has them (the two caps of held-sales-state.js and the longest hold, HELD_MAX_DAYS, empty as it ships),
 // then one row per seller with money held, oldest first: what is held, how old the oldest sale is, and whether a cap or the longest hold has
-// stopped their priced products being sold. Nothing here changes anything. The action that returns buyers' money once the longest hold has
-// passed is a separate route and a separate change.
+// stopped their priced products being sold. Nothing here changes anything. `canReturn` says whether the owner's return action
+// (held-sales-return.js, its own route) would be accepted for that seller, by the same rule that route applies.
 import { json } from './http.js';
 import { requireAdmin } from './auth.js';
 import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, heldMaxDays, holdExpired, heldAgeDays } from './held-sales-state.js';
+import { heldReturnRefusal } from './held-sales-return.js';
 
 // Built for today's size ("An admin tool is built for today's size, and says when that stops being true"): every seller with money held,
 // up to this many, each with at most HELD_CAP_SALES orders. Past it the answer says how many are not shown, and this needs paging.
@@ -23,8 +24,9 @@ export async function heldSalesOverview(env, db, now = Date.now()) {
   `).first();
   const { results: sellerRows } = await db.prepare(`
     SELECT h.seller_id, s.user_id, s.label, s.stripe_onboarding_status, u.username,
-      COUNT(*) AS n, COALESCE(SUM(h.amount_cents), 0) AS cents, MIN(h.created_at) AS oldest
+      COUNT(*) AS n, COALESCE(SUM(h.amount_cents), 0) AS cents, MIN(h.created_at) AS oldest, hr.returned_at AS return_started_at
     FROM held_seller_shares h LEFT JOIN sellers s ON s.seller_id = h.seller_id LEFT JOIN users u ON u.user_id = s.user_id
+      LEFT JOIN held_returned_sellers hr ON hr.seller_id = h.seller_id
     WHERE h.state = '${HELD_STATES.HELD}'
     GROUP BY h.seller_id ORDER BY oldest ASC, h.seller_id ASC LIMIT ?
   `).bind(ADMIN_HELD_SELLERS_LIMIT).all();
@@ -71,6 +73,9 @@ export async function heldSalesOverview(env, db, now = Date.now()) {
         oldestAgeDays: Math.floor(ageDays),
         atCap: row.n >= HELD_CAP_SALES || row.cents >= HELD_CAP_CENTS,
         pastLongestHold: holdExpired(ageDays, maxDays),
+        // The owner's return action: started for this seller already, and whether it would be accepted now.
+        returnStarted: !!row.return_started_at,
+        canReturn: heldReturnRefusal({ maxDays, totals: { heldCount: row.n, heldCents: row.cents, oldestAt: row.oldest }, payoutStatus: row.stripe_onboarding_status ?? null, started: !!row.return_started_at, now }) === null,
         orders: ordersBySeller.get(row.seller_id) || [],
       };
     }),

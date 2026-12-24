@@ -166,14 +166,70 @@
     const sellers = held.sellers || [];
     if (!sellers.length) { heldWrap.innerHTML = ''; return; }
     heldWrap.innerHTML = '<table><thead><tr><th>Seller</th><th>Payout set-up</th><th>Sales held</th><th>Held</th><th>Oldest sale</th>'
-      + '<th>State</th><th>Orders (product, seller\'s part, held since, purchase id)</th></tr></thead><tbody>'
+      + '<th>State</th><th>Orders (product, seller\'s part, held since, purchase id)</th><th>Action</th></tr></thead><tbody>'
       + sellers.map((s) => '<tr data-held-seller="' + escapeHtml(s.sellerId) + '"><td>' + escapeHtml(s.sellerName || 'Seller profile removed')
         + (s.username ? ' (' + escapeHtml(s.username) + ')' : '') + '</td><td>' + escapeHtml(PAYOUT_WORDS[s.payoutStatus] || s.payoutStatus || '')
         + '</td><td>' + escapeHtml(s.heldCount) + '</td><td>' + escapeHtml(dollars(s.heldCents)) + '</td><td>' + escapeHtml(when(s.oldestHeldAt))
         + ' (' + escapeHtml(s.oldestAgeDays) + (s.oldestAgeDays === 1 ? ' day' : ' days') + ')</td><td>' + escapeHtml(heldStateText(s, held)) + '</td><td>'
         + (s.orders || []).map((o) => escapeHtml((o.productName || 'A product') + ', ' + dollars(o.shareCents) + ', ' + when(o.heldAt) + ', ' + o.purchaseId)).join('<br>')
+        + '</td><td>' + (s.canReturn ? '<button class="danger" type="button" data-held-return="' + escapeHtml(s.sellerId) + '">Return to buyers</button>' : '')
         + '</td></tr>').join('')
       + '</tbody></table>';
+    heldWrap.querySelectorAll('button[data-held-return]').forEach((button) => {
+      const seller = sellers.find((s) => s.sellerId === button.dataset.heldReturn);
+      button.addEventListener('click', () => returnHeld(seller, button));
+    });
+  }
+
+  // #5272: the owner's tap that returns buyers' money for one seller's held sales (GET then POST /api/auth/admin-held-sales-return).
+  // Offered only on a row the server says can be returned. The count and the total are read fresh and named in the page's own dialog,
+  // and sent back as what was confirmed; the server refuses if they have moved. A press does a bounded batch and says what is left.
+  const heldResult = document.getElementById('heldSalesResult');
+  let heldBusy = false;
+  async function returnHeld(seller, button) {
+    if (heldBusy) return;
+    heldBusy = true;
+    heldErr.hidden = true;
+    if (heldResult) heldResult.hidden = true;
+    const name = seller.sellerName || 'this seller';
+    let message = '';
+    try {
+      const plan = (await call('/api/auth/admin-held-sales-return?sellerId=' + encodeURIComponent(seller.sellerId))).heldReturn;
+      if (!(plan.refundCount > 0)) {
+        message = 'No order of ' + name + ' can be returned by this action.' + (plan.notRefundableCount ? ' ' + plan.notRefundableCount + ' already refunded in part: look at those by hand.' : '');
+      } else {
+        const orders = plan.refundCount + (plan.refundCount === 1 ? ' order' : ' orders');
+        const confirmed = await window.adminConfirm({
+          title: 'Return held sales to the buyers',
+          message: 'This refunds ' + orders + ' bought from ' + name + ': ' + dollars(plan.refundCents) + ' goes back to the buyers\' cards, of '
+            + dollars(plan.orderTotalCents) + ' they paid (99% of each price and all of the sales tax, as with every refund). ' + name
+            + ' did not set up payouts within ' + plan.maxDays + (plan.maxDays === 1 ? ' day' : ' days') + ', so nothing was ever sent to them and nothing will be.'
+            + ' Each buyer is told why, ' + name + ' is told, and their priced products stay off sale until they set up payouts.'
+            + (plan.notRefundableCount ? ' ' + plan.notRefundableCount + ' already refunded in part is left alone.' : '')
+            + ' It is written to the admin log and cannot be undone.',
+          confirmLabel: 'Return ' + dollars(plan.refundCents),
+        });
+        if (confirmed) {
+          button.disabled = true;
+          const done = await call('/api/auth/admin-held-sales-return', {
+            method: 'POST', body: JSON.stringify({ sellerId: seller.sellerId, expectedCount: plan.refundCount, expectedRefundCents: plan.refundCents }),
+          });
+          const left = (done.heldReturn && done.heldReturn.refundCount) || 0;
+          message = dollars(done.refundedCents) + ' went back to the buyers of ' + done.refunded + (done.refunded === 1 ? ' order' : ' orders') + ' from ' + name + '.'
+            + (done.failed ? ' ' + done.failed + ' could not be refunded: ' + (done.firstError || 'no reason given') + '.' : '')
+            + (left ? ' ' + left + ' left: press Return to buyers again.' : '');
+        }
+      }
+    } catch (error) {
+      heldErr.hidden = false;
+      // 409: the figure moved, or the seller finished set-up meanwhile; nothing was returned on a figure nobody confirmed.
+      heldErr.textContent = error.message;
+    }
+    heldBusy = false;
+    const shownErr = heldErr.hidden ? '' : heldErr.textContent;
+    await Promise.all([loadHeld(), load()]);
+    if (shownErr) { heldErr.hidden = false; heldErr.textContent = shownErr; } // the reads clear the line, so the reason goes back after them
+    if (message && heldResult) { heldResult.hidden = false; heldResult.textContent = message; }
   }
 
   refreshBtn.addEventListener('click', load);

@@ -100,6 +100,7 @@ import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/bank-returns.js';
 import { handleAdminHeldSales } from './lib/held-sales-admin.js'; // #5272
+import { handleAdminHeldSalesReturn } from './lib/held-sales-return.js'; // #5272
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminOperatorAlerts, handleAdminSetOperatorAlerts } from './lib/operator-alert-settings.js'; // #5320
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
@@ -3521,6 +3522,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #5272: the admin dashboard's list of money held for sellers who have not finished payout set-up (full admin only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-held-sales') {
     return handleAdminHeldSales(request, env, db);
+  }
+  // #5272: the owner's tap that returns buyers' money for sales held past the longest hold (full admin only, confirmed, logged).
+  if ((request.method === 'GET' || request.method === 'POST') && route.length === 2 && route[1] === 'admin-held-sales-return') {
+    return handleAdminHeldSalesReturn(request, env, db, url);
   }
   // #4175: which dashboard the caller has (admin or look-only), asked by the page when it opens.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-role') {

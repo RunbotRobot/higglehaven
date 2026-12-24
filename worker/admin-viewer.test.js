@@ -65,6 +65,7 @@ const VIEWER_CLOSED_READS = [
   '/auth/admin-purchase-disputes', // #4651: an order's seller, product and evidence state
   '/auth/admin-bank-returns', // #5141: returned bank payments and what was not recovered, which is orders and money
   '/auth/admin-held-sales', // #5272: what is held for each seller who has not finished payout set-up, which is sellers' money
+  '/auth/admin-held-sales-return?sellerId=x', // #5272: what returning a seller's held sales would send back, which is orders and money
   '/auth/admin-sales-tax-report', // #5117: tax collected and refunded, which is financial
   '/auth/admin-order-message-report?reportId=x', // #5603: the copy a reporter made of private order messages
   '/auth/admin-sales-by-state', // #5117: sales count and dollars by state, which is financial
@@ -188,6 +189,7 @@ describe('everything that changes something refuses a look-only admin (#4175)', 
       ['POST', '/auth/admin-bank-returns-allow-bank', { purchaseId: 'anything' }], // #5141: turns paying by bank back on for a buyer
       ['POST', '/product-flags/anything/refund-buyers', { expectedCount: 0, expectedRefundCents: 0 }], // #4376, #4751: sends money
       ['POST', '/suspensions/anything/refund-open-orders', { expectedCount: 0, expectedRefundCents: 0 }], // #4823: sends money
+      ['POST', '/auth/admin-held-sales-return', { sellerId: 'anything', expectedCount: 0, expectedRefundCents: 0 }], // #5272: sends money
     ];
     for (const [method, path, body] of writes) {
       const attempt = await api(path, viewer.session({ method, body: JSON.stringify(body) }));
