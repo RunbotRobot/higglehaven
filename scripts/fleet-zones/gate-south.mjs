@@ -18,8 +18,8 @@ function angles(tiltAboutY) {
   return { rotationX: round(e.x), rotationY: round(e.y), rotationZ: round(e.z) };
 }
 
-export function gatePlacements() {
-  const { y, halfLength, opening, springing, innerRadius, ringCourses, top } = GATE;
+export function gatePlacements(overrides = {}) { // #5582: the north gate is the same arch at another y and length
+  const { y, halfLength, opening, springing, innerRadius, ringCourses, top } = { ...GATE, ...overrides };
   const { depth: length, height } = BRICK; // along the wall (after the quarter turn) and per course
   const outer = innerRadius + ringCourses * height;
   const courses = Math.round(top / height);
