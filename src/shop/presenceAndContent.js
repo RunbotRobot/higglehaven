@@ -481,6 +481,13 @@ function updateFarView() {
         for (const [id, entry] of shopLandlets) if (entry.loaded && entry.arrivalRun?.settled()) ids.add(id);
         return ids;
       },
+      // #5678: begun by the normal loader and not yet arrived out of its fog. Its far models go up first, so a person who
+      // has just arrived at a large lándlet sees it standing while the real content is still being built.
+      arrivingLandletIds: () => {
+        const ids = new Set();
+        for (const [id, entry] of shopLandlets) if (entry.loaded && !entry.arrivalRun?.settled()) ids.add(id);
+        return ids;
+      },
       getCamera: () => camera.position,
       getView: () => ({ fovDeg: camera.fov, viewportHeightPx: window.innerHeight }),
     });
@@ -1277,7 +1284,12 @@ export function reportOwnPresenceIfNeeded(now) {
     shopLastPresencePollAt = now;
     const askToken = ++presencePollToken;
     reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged })
-      .then((avatars) => { if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now); })
+      .then((avatars) => {
+        if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now);
+        // A server that does not know the question (an older Worker behind a newer page, after a rollback) answers without
+        // a list: stop relying on the report and let the poll ask, or nobody who arrives would ever be seen.
+        else shopPresenceQuietArea = null;
+      })
       .catch(() => {});
     return;
   }

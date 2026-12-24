@@ -28,10 +28,24 @@ export class DroppedWorkError extends Error {
   }
 }
 
-const DEFAULT_BUDGET_MS = 4; // the part of a frame world content may use
+const DEFAULT_BUDGET_MS = 4; // the part of a frame world content may use, where frames are quick
+// #5678: the budget is a share of the frame, not a fixed time. Four milliseconds is a quarter of a frame at sixty frames a
+// second, and on a device (or a scene) that manages ten it is a twenty-fifth: world content then arrives six times more slowly,
+// for no gain anyone could see. A large lándlet measured fourteen to forty seconds of empty field on a machine whose frames
+// take a third of a second. So a tick may use DEFAULT_BUDGET_SHARE of the time the page lately took between this queue's
+// ticks, never less than budgetMs and never more than DEFAULT_BUDGET_CAP_MS (well under a long task). The time is measured from
+// the end of one tick to the start of the next, so the queue's own work is not counted and cannot feed itself, and the
+// shortest of the last three is used, so one hitch (a collection, a tab coming back) changes nothing.
+const DEFAULT_BUDGET_SHARE = 0.2;
+const DEFAULT_BUDGET_CAP_MS = 20;
+const GAPS_KEPT = 3;
+// A wait longer than this between ticks is not a frame (the queue was empty, or the tab was hidden): the history starts again.
+const GAP_RESET_MS = 2000;
 
 export function createFrameBudgetQueue({
   budgetMs = DEFAULT_BUDGET_MS,
+  budgetShare = DEFAULT_BUDGET_SHARE,
+  budgetCapMs = DEFAULT_BUDGET_CAP_MS,
   now = () => performance.now(),
   schedule = (callback) => requestAnimationFrame(callback),
   onError = (error) => console.error('Queued world work failed:', error),
@@ -46,6 +60,21 @@ export function createFrameBudgetQueue({
   let unitsRun = 0;
   let longestTickMs = 0;
   let tickStart = null; // when the running tick began (null between ticks)
+  let lastTickEnd = null; // when the last tick ended, while another was already asked for
+  const gaps = []; // the last few waits from a tick's end to the next tick's start
+  let tickBudgetMs = budgetMs; // what the running (or next) tick may use
+
+  // #5678: see DEFAULT_BUDGET_SHARE. Called at the start of a tick.
+  function budgetForTick(start) {
+    if (lastTickEnd === null || start - lastTickEnd > GAP_RESET_MS) {
+      gaps.length = 0;
+    } else {
+      gaps.push(start - lastTickEnd);
+      if (gaps.length > GAPS_KEPT) gaps.shift();
+    }
+    if (gaps.length < GAPS_KEPT) return budgetMs;
+    return Math.min(Math.max(budgetMs, budgetShare * Math.min(...gaps)), Math.max(budgetMs, budgetCapMs));
+  }
 
   const before = (a, b) => a.priority < b.priority || (a.priority === b.priority && a.seq < b.seq);
 
@@ -112,18 +141,22 @@ export function createFrameBudgetQueue({
     ticks += 1;
     const start = now();
     tickStart = start;
+    tickBudgetMs = budgetForTick(start);
     try {
       while (heap.length) {
         const entry = pop();
         if (entry.dropped) continue;
         await runEntry(entry);
-        if (now() - start >= budgetMs) break;
+        if (now() - start >= tickBudgetMs) break;
       }
     } finally {
       ticking = false;
       tickStart = null;
-      const spent = now() - start;
+      const end = now();
+      const spent = end - start;
       if (spent > longestTickMs) longestTickMs = spent;
+      // Only a tick that is followed straight away by another measures a frame; an empty queue leaves no gap to read.
+      lastTickEnd = live > 0 ? end : null;
     }
     requestTick();
   }
@@ -193,10 +226,10 @@ export function createFrameBudgetQueue({
     pending: () => live,
     // #4483: what is left of the running tick's budget (the whole budget between ticks). A unit that does its work in
     // slices of its own sizes the first one by this, so it does not take a second budget after others used the first.
-    tickRemainingMs: () => (tickStart === null ? budgetMs : Math.max(0, budgetMs - (now() - tickStart))),
+    tickRemainingMs: () => (tickStart === null ? budgetMs : Math.max(0, tickBudgetMs - (now() - tickStart))),
     // #4391: whether a group still has work waiting (an item not yet built).
     hasPending: (group) => (byGroup.get(group)?.size ?? 0) > 0,
-    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live }),
+    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live, tickBudgetMs }),
   };
 }
 
