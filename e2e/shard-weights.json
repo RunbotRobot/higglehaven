@@ -355,6 +355,7 @@
   "seller-missing-thumbnail-backfilled.test.mjs": 36797,
   "seller-modal-reopen-race.test.mjs": 38925,
   "seller-one-sheet-at-a-time.test.mjs": 26647,
+  "seller-payout-resubmit-real-stripe.test.mjs": 120000,
   "seller-rename-in-app.test.mjs": 30663,
   "seller-review-delete-refusal.test.mjs": 35848,
   "seller-search-filter-sort.test.mjs": 123954,
