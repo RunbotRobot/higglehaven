@@ -481,6 +481,13 @@ function updateFarView() {
         for (const [id, entry] of shopLandlets) if (entry.loaded && entry.arrivalRun?.settled()) ids.add(id);
         return ids;
       },
+      // #5678: begun by the normal loader and not yet arrived out of its fog. Its far models go up first, so a person who
+      // has just arrived at a large lándlet sees it standing while the real content is still being built.
+      arrivingLandletIds: () => {
+        const ids = new Set();
+        for (const [id, entry] of shopLandlets) if (entry.loaded && !entry.arrivalRun?.settled()) ids.add(id);
+        return ids;
+      },
       getCamera: () => camera.position,
       getView: () => ({ fovDeg: camera.fov, viewportHeightPx: window.innerHeight }),
     });

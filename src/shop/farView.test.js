@@ -5,7 +5,7 @@ import { createFrameBudgetQueue } from '../world/frameBudgetQueue.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup({ loaded = new Set(), payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride, batch = false, batchOverride } = {}) {
+function setup({ loaded = new Set(), arriving = new Set(), payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride, batch = false, batchOverride } = {}) {
   let clock = 0;
   const queue = createFrameBudgetQueue({ now: () => clock, schedule: () => {} });
   const root = new THREE.Group();
@@ -28,6 +28,7 @@ function setup({ loaded = new Set(), payloads, reducedMotion = true, createDisso
     dimensionsFor: () => ({ width: 2, depth: 2, height: 2 }),
     elevationFor: () => 0,
     loadedLandletIds: () => loaded,
+    arrivingLandletIds: () => arriving,
     getCamera: () => ({ x: 0, y: 0, z: 50 }),
     getView: () => ({ fovDeg: 60, viewportHeightPx: 844 }),
     now: () => clock,
@@ -373,5 +374,51 @@ describe('createFarView (#3478)', () => {
       view.dispose();
       expect(made[0].restored).toBe(true);
     });
+  });
+});
+
+// #5678: a person who has just arrived at a large lándlet saw an empty field for as long as its real content took to build,
+// because the far view waits four seconds and then for the world's work queue to be quiet, and that build is what keeps it busy.
+describe('createFarView puts an arriving lándlet up first (#5678)', () => {
+  const busy = (queue) => { for (let i = 0; i < 50; i += 1) queue.enqueue(() => {}, { priority: 0 }); }; // the nearby build, never drained here
+
+  it('with nothing arriving it still waits for the start and for quiet', async () => {
+    const { view, queue, fetched, advance } = setup({ payloads: { '0,0': payload } });
+    busy(queue);
+    for (let i = 0; i < 10; i += 1) { advance(1000); view.update(); await flush(); }
+    expect(fetched).toEqual([]);
+  });
+
+  it('reads the tiles round the camera at once, loads what the lándlet needs, and builds it ahead of the nearby work', async () => {
+    const { view, queue, root, batches, advance } = setup({ arriving: new Set(['near']), payloads: { '0,0': payload }, batch: true });
+    const order = [];
+    for (let i = 0; i < 3; i += 1) queue.enqueue(() => order.push('nearby'), { priority: -500 }); // a large nearby item
+    view.update(); // the very first frame: no four-second wait, no quiet
+    await flush(); await flush();
+    expect(batches).toHaveLength(1); // one request...
+    expect([...batches[0]].sort()).toEqual(['-1,-1', '-1,0', '0,-1', '0,0']); // ...for the tiles within reach of the camera, and no others
+    advance(100); view.update(); await flush(); await flush(); // the tile is in: its product's far model is asked for
+    advance(600); view.update(); await flush(); // the plan (half a second apart) queues the build
+    const before = root.children.length;
+    const far = queue.enqueue(() => order.push('after far'), { priority: -1e6 + 1 }); // marks where the far build ran
+    await queue.drain();
+    expect(far).toBeTruthy();
+    expect(root.children.length).toBeGreaterThan(before);
+    expect(order.indexOf('after far')).toBeLessThan(order.indexOf('nearby')); // the far build did not queue behind the nearby one
+    expect(view.stats().plan.instances).toBeGreaterThan(0);
+    expect(view.stats().products).toBe(1);
+  });
+
+  it('tiles further out, and products the arriving lándlet does not use, keep the patient pace', async () => {
+    const other = { templates: ['far-tpl'], landlets: [{ id: 'elsewhere', cx: 300, cy: 0, items: [[0, 0, 0, 1, 0, 0, 0, 1]] }] };
+    const asked = [];
+    const { view, queue, batches, advance } = setup({
+      arriving: new Set(['near']), payloads: { '0,0': payload, '1,0': other }, batch: true,
+      loadSourceOverride: (id) => { asked.push(id); },
+    });
+    busy(queue);
+    for (let i = 0; i < 6; i += 1) { advance(300); view.update(); await flush(); await flush(); }
+    expect(batches.flat()).not.toContain('1,0'); // 512 m away: not within reach of an arriving lándlet
+    expect(asked).toEqual(['tpl']);
   });
 });

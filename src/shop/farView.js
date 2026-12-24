@@ -55,6 +55,13 @@ const MAX_TILE_FETCHES_IN_FLIGHT = 1;
 // #5670: tiles read together in one request, when the page gives fetchTiles (the server answers at most this many).
 export const MAX_TILES_PER_READ = 16;
 const MAX_SOURCE_LOADS_IN_FLIGHT = 1;
+// #5678: a lándlet the normal loader is still building (a person has just arrived at it) is not left as an empty field for
+// the length of that build: its far models go up first. For such a lándlet the far view does not wait for the world to be
+// quiet (the build it would be waiting for is the very thing being covered for): the tiles within this distance of the camera
+// are read at once, the far models its products need are loaded a few at a time with no gap, and their builds run ahead of
+// the nearby ones (an instanced mesh per product, a few milliseconds). Everything further out keeps the patient pace above.
+const ARRIVING_TILE_REACH_M = 240; // the widest the normal loader ever reaches (SHOP_MAX_LOAD_RADIUS_M)
+const ARRIVING_SOURCE_LOADS_IN_FLIGHT = 4;
 const FAR_BUILD_PRIORITY = 1e6; // minus apparent size: after any nearby build, whose priority is minus its size
 const URGENT_PRIORITY = -1e6; // #3479: an unloaded landlet's far models, ahead of everything
 const DISPOSE_PRIORITY = 1e9;
@@ -76,6 +83,7 @@ function prefersReducedMotion() {
 
 export function createFarView({
   queue, root, fetchTile, fetchTiles = null, loadSource, dimensionsFor, elevationFor, loadedLandletIds, getCamera, getView,
+  arrivingLandletIds = () => new Set(), // #5678: lándlets the normal loader has begun and not finished
   now = () => performance.now(), rangeM = FAR_VIEW_RANGE_M, tileRefreshMs = TILE_REFRESH_MS,
   createDissolve = createArrivalDissolve, reducedMotion = prefersReducedMotion(),
 }) {
@@ -191,10 +199,10 @@ export function createFarView({
     return { landlets, templateIds };
   }
 
-  function scheduleBuild(templateId, items, signature) {
+  function scheduleBuild(templateId, items, signature, ahead = false) {
     wanted.set(templateId, signature);
     const source = sources.get(templateId).source;
-    const priority = (urgent ? URGENT_PRIORITY : FAR_BUILD_PRIORITY) - Math.max(...items.map((item) => item.px));
+    const priority = (urgent || ahead ? URGENT_PRIORITY : FAR_BUILD_PRIORITY) - Math.max(...items.map((item) => item.px));
     ownPending += 1;
     queue.enqueue(() => {
       ownPending -= 1;
@@ -316,8 +324,14 @@ export function createFarView({
       else if (record.state === 'failed' && t - record.failedAt > TILE_RETRY_MS) due.push({ tile, record, refresh: false, retry: true });
       else if (record.state === 'ready' && !record.refreshing && t - record.readAt > refreshIntervalOf(record)) due.push({ tile, record, refresh: true });
     }
+    // #5678: while a lándlet is arriving, the never-read tiles around the camera do not wait for the start or for quiet.
+    const arriving = arrivingLandletIds();
+    const nearUnread = arriving.size === 0 ? [] : due.filter(({ tile, record }) => !record && tile.distance <= ARRIVING_TILE_REACH_M);
     // One read at a time, a gap between reads; with fetchTiles a read carries up to MAX_TILES_PER_READ tiles.
-    if (due.length > 0 && mayStart && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT && t - lastTileStartAt >= TILE_FETCH_GAP_MS) {
+    if (nearUnread.length > 0 && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT) {
+      lastTileStartAt = t;
+      readTiles(nearUnread.slice(0, fetchTiles ? MAX_TILES_PER_READ : 1).map((item) => startTile(item.tile)));
+    } else if (due.length > 0 && mayStart && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT && t - lastTileStartAt >= TILE_FETCH_GAP_MS) {
       lastTileStartAt = t;
       const batch = due.slice(0, fetchTiles ? MAX_TILES_PER_READ : 1).map((item) => (item.record && !item.retry ? item : startTile(item.tile)));
       readTiles(batch);
@@ -331,10 +345,21 @@ export function createFarView({
     }
 
     const { landlets, templateIds } = gatherLandlets();
-    for (const templateId of templateIds) {
+    // #5678: the far models an arriving lándlet needs, loaded first and without the wait.
+    const arrivingTemplateIds = new Set();
+    if (arriving.size > 0) {
+      for (const landlet of landlets) {
+        if (!arriving.has(landlet.id)) continue;
+        for (const item of landlet.items) arrivingTemplateIds.add(item.templateId);
+      }
+    }
+    for (const templateId of [...arrivingTemplateIds, ...templateIds]) {
       const sourceRecord = sources.get(templateId);
       const wantsLoad = !sourceRecord || (sourceRecord.state === 'failed' && t - sourceRecord.failedAt > SOURCE_RETRY_MS);
-      if (wantsLoad && mayStart && sourcesInFlight < MAX_SOURCE_LOADS_IN_FLIGHT && t - lastSourceStartAt >= SOURCE_LOAD_GAP_MS) {
+      if (!wantsLoad) continue;
+      if (arrivingTemplateIds.has(templateId)) {
+        if (sourcesInFlight < ARRIVING_SOURCE_LOADS_IN_FLIGHT) { lastSourceStartAt = t; startSource(templateId); }
+      } else if (mayStart && sourcesInFlight < MAX_SOURCE_LOADS_IN_FLIGHT && t - lastSourceStartAt >= SOURCE_LOAD_GAP_MS) {
         lastSourceStartAt = t;
         startSource(templateId);
       }
@@ -377,7 +402,7 @@ export function createFarView({
       const current = drawn.get(templateId);
       if (current?.signature === signature && !current.hidden && wanted.get(templateId) === signature) continue;
       if (wanted.get(templateId) === signature && current?.signature !== signature) continue; // already queued
-      scheduleBuild(templateId, items, signature);
+      scheduleBuild(templateId, items, signature, arriving.size > 0 && items.some((item) => arriving.has(item.landletId)));
     }
     urgent = false;
     for (const templateId of drawn.keys()) {
