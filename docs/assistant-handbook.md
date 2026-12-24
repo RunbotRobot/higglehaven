@@ -1442,6 +1442,28 @@ nobody owns and nothing uses is removed completely.
 #bud-petal-sell-orders | Orders
 ```
 
+
+### How do a buyer and a seller message each other about an order?
+
+1. A seller switches to Sell, opens its menu and taps "Orders", then taps "Message the buyer" on the order's row. A buyer opens "My purchases" (in Shop's menu) and taps "Message the seller" on the order's row. The button is only on an order that moved money: a free product has none.
+2. The messages open as the next leaf, headed with the product's name and who it is with. What was said reads oldest first, theirs on the left and the person's own on the right. It is plain text that can be selected; links are not made clickable and pictures cannot be sent. A message can be up to 1,000 characters.
+3. Type in the box and tap "Send". If a limit was reached the app says how many are allowed and when to try again. If the order's messages have closed (60 days after the order ends) the box is gone and the leaf says the date, but what was said stays there to read. If the other person has left higglehaven nothing more can be sent. When either side has blocked the other, the only thing said is "You can't message this person."
+4. A new message raises one notice for the other person, "A message about your order of" the product, and no more while that one is unread. Tapping it opens the thread, and opening the thread clears the notice. The words of a message are never in the notice.
+5. "Back to orders" or "Back to my purchases" at the bottom of the leaf returns to the list.
+
+**You will see:** "No messages yet" with a line for the person's own side until someone writes.
+
+**If something goes wrong:**
+- A refund, a missing payment or an amount that looks wrong is not for the assistant to answer: say so plainly and use the runbook's hand-off.
+- The person says they were threatened, harassed or asked for something wrong in a thread: do not ask them to repeat the words, and use the runbook's hand-off.
+- There is no "Message the seller" or "Message the buyer" button on an order: it moved no money, so there is nothing to message about. Say so.
+- The leaf looks different from what is described here: ask what they see, and offer to pass it to the team.
+
+```controls sell
+.mode-nav-btn[data-mode="sell"] | Sell
+#bud-petal-sell-orders | Orders
+```
+
 ### How do I rename my shop, or start my seller profile over?
 
 1. Switch to Sell, tap the logo and then the "Sell" petal to open Sell's menu, and tap "Storefront".

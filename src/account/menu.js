@@ -177,14 +177,16 @@ const NOTICE_DESTINATIONS = {
   auctions: () => { import('../settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open auctions:', err)); },
   // A lándlet reassigned to a person, or taken from them, is read where their lándlets are listed: Settings, Build tab.
   landlets: () => { import('../settings/modal.js').then((m) => m.openSettingsOnBuildTab()).catch((err) => console.warn('Could not open lándlets:', err)); },
+  // A message about an order is read in that order's thread; the notice carries the thread's id (#5601).
+  'order-thread': (refId) => { import('./orderThread.js').then((m) => m.openOrderThreadLeaf({ threadId: refId })).catch((err) => console.warn('Could not open the order messages:', err)); },
   assistant: () => { import('../shop/assistantChat.js').then((m) => m.openAssistantQuestions()).catch((err) => console.warn('Could not open the assistant:', err)); },
 };
 
-function openNoticeDestination(kind) {
+function openNoticeDestination(kind, refId = null) {
   const open = NOTICE_DESTINATIONS[kind];
   if (!open) return false;
   closeNotificationsModal();
-  open();
+  open(refId);
   return true;
 }
 
@@ -246,7 +248,7 @@ function appendNotificationRow(notification) {
         updateNotificationActions();
         refreshNotificationsBadge();
         // #4498: and then the notice is a door to what it is about.
-        openNoticeDestination(notification.kind);
+        openNoticeDestination(notification.kind, notification.refId);
       } catch (err) {
         console.warn('Could not mark notification read:', err);
       }
@@ -269,11 +271,11 @@ function appendNotificationRow(notification) {
     row.setAttribute('role', 'button');
     row.setAttribute('tabindex', '0');
     row.setAttribute('aria-label', `Open: ${notification.message}`);
-    row.addEventListener('click', () => openNoticeDestination(notification.kind));
+    row.addEventListener('click', () => openNoticeDestination(notification.kind, notification.refId));
     row.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
-      openNoticeDestination(notification.kind);
+      openNoticeDestination(notification.kind, notification.refId);
     });
   }
   notificationsListEl.appendChild(row);

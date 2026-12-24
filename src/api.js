@@ -1535,6 +1535,38 @@ export async function markDirectMessagesRead(withBuilderId) {
   });
 }
 
+// Order threads (#5600, leaf 3 of #5596 is #5602): the messages between a buyer and a seller about one order. The
+// server finds the thread from the order, answers 404 to anyone who is not one of its two people, and says in its own
+// words why a send is refused (a limit with when it lifts, a closed date, a block), so these pass its message through.
+export async function openOrderThread(order) {
+  const { thread } = await requestJson('/order-threads', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(order),
+  });
+  return thread;
+}
+
+export async function fetchOrderThreadMessages(threadId, { cursor = null } = {}) {
+  const query = new URLSearchParams();
+  if (cursor) query.set('cursor', cursor);
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return requestJson(`/order-threads/${encodeURIComponent(threadId)}/messages${suffix}`);
+}
+
+export async function sendOrderThreadMessage(threadId, text, idempotencyKey) {
+  const { message } = await requestJson(`/order-threads/${encodeURIComponent(threadId)}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text, idempotencyKey }),
+  });
+  return message;
+}
+
+export async function markOrderThreadRead(threadId) {
+  await requestJson(`/order-threads/${encodeURIComponent(threadId)}/read`, { method: 'POST' });
+}
+
 // Landlet versions (see docs/API.md's "Landlet drafts"/"Landlet versions") —
 // snapshots of where a landlet's products are placed (position/rotation; the
 // products themselves stay live, so a seller's edit shows in a published

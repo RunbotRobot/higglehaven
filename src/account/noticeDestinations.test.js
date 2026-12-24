@@ -24,9 +24,9 @@ describe('notice destinations (#4498)', () => {
     expect(notificationsSource).toContain('kind = null');
   });
 
-  for (const kind of ['assistant', 'auctions', 'friends', 'landlets', 'messages', 'orders', 'payouts', 'products', 'purchases']) {
+  for (const kind of ['assistant', 'auctions', 'friends', 'landlets', 'messages', 'order-thread', 'orders', 'payouts', 'products', 'purchases']) {
     it(`the Notices leaf opens something for kind ${kind}`, () => {
-      expect(menuSource).toMatch(new RegExp(`^\\s*${kind}: `, 'm'));
+      expect(menuSource).toMatch(new RegExp(`^\\s*'?${kind}'?: `, 'm'));
     });
   }
 });
