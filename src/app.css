@@ -6283,6 +6283,25 @@
          actual color shift (not just scale) — this button's resting state
          is already the brand green those buttons only turn on press, so
          scale alone read as too faint to notice as "an animation." */
+      /* #5655: the door's "can't reach higglehaven" panel: the same brand-green pill as Log in, with room round the sentence. */
+      #auth-unreachable {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-md);
+      }
+      #auth-unreachable[hidden] { display: none; }
+      #auth-unreachable-text { margin: 0; }
+      #auth-unreachable-retry-btn {
+        align-self: flex-start;
+        min-height: 44px;
+        padding: var(--space-sm) var(--space-2xl);
+        border-radius: var(--radius-pill);
+        border: none;
+        background: var(--brand-green);
+        color: var(--ink);
+        font: var(--text-md)/var(--leading-normal) var(--font-sans);
+      }
+      #auth-unreachable-retry-btn:disabled { opacity: 0.6; }
       .auth-form > button[type='submit'].pressed {
         transform: scale(0.88);
         background: var(--leaf-deep);
