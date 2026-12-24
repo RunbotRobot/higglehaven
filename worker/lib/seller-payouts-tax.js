@@ -16,7 +16,7 @@
 // is duplicated rather than imported, matching worker/lib/stripe.js's own
 // precedent (workerd requires every named export of the main Worker entry
 // module to be a function/class binding, not a plain const).
-import { heldTotalsFor, heldSellingStopped } from './held-sales.js';
+import { heldTotalsFor, heldSellingStopped, sellerOnSaleAsHeld } from './held-sales.js';
 import { heldMaxDays } from './held-sales-state.js';
 import { payoutsRequiredToCharge } from './payouts-to-charge.js';
 import { keptGrossSql } from './kept-gross.js'; // #4997, shared since #5571
@@ -750,7 +750,10 @@ export async function handleSellerPayouts(request, env, db) {
     const summary = await sellerPayoutSummaryJson(env, db, sessionSeller);
     // #5160: whether a priced product of this seller is "not on sale yet" for want of payouts, by the same rule the catalog reads
     // apply (onSaleCondition: the switch, an admin exempt, a complete account), so the price step can say so beside the field.
-    const payoutsNeededToCharge = payoutsRequiredToCharge(env) && !user.is_admin && sessionSeller.stripe_onboarding_status !== 'complete';
+    // #5272: with held sales on, a seller still setting up IS on sale (their share is held), so the note must not say otherwise; it comes
+    // back when a cap, the longest hold, a return or Stripe stopping the account has taken them off sale.
+    const payoutsNeededToCharge = payoutsRequiredToCharge(env) && !user.is_admin && sessionSeller.stripe_onboarding_status !== 'complete'
+      && !(await sellerOnSaleAsHeld(env, db, sessionSeller, heldMaxDays(env)));
     // #5272: what sales made before payouts were set up are holding for this seller (a count and a share in cents; both 0 when nothing is
     // held, which is always the case while HELD_SALES_ENABLED is off), so Sell can say "$X is waiting for you" beside the way to set up payouts.
     const heldWaiting = await heldTotalsFor(db, sessionSeller.seller_id);

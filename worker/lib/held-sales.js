@@ -64,6 +64,16 @@ export async function heldCartLinesRefused(db, heldLines, maxDays = null) {
   return refused;
 }
 
+// Whether this seller's priced products are on sale right now as held sales, for what the seller is told (the price step's note, #5160):
+// the switch is on, they are still setting up (not complete, not stopped by Stripe), their held sales were never returned, and neither a
+// cap nor the longest hold has stopped them. The same conditions `sellerIsHeldEligible` and `heldStoppedSql` apply to a purchase and a list.
+export async function sellerOnSaleAsHeld(env, db, seller, maxDays = null) {
+  if (!heldSalesEnabled(env) || !seller) return false;
+  if (seller.stripe_onboarding_status === 'complete' || seller.stripe_onboarding_status === 'action_needed') return false;
+  if (await db.prepare('SELECT 1 AS ok FROM held_returned_sellers WHERE seller_id = ?').bind(seller.seller_id).first()) return false;
+  return !heldSellingStopped(await heldTotalsFor(db, seller.seller_id), maxDays);
+}
+
 // Whether nothing more can be held for this seller right now, for what the seller is shown: a cap is reached (by the dollar figure, no
 // room for any further share) or their oldest held sale has passed the longest hold.
 export function heldSellingStopped(totals, maxDays = null) {
