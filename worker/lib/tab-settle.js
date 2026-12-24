@@ -5,7 +5,8 @@
 // at its callers (off). The next slices: the route that charges the saved card (off-session) for the tab plus one more product, and the
 // failure and write-off paths.
 import { createBasketOrder } from './basket-orders.js';
-import { computePurchaseAmounts, commissionRatesFor } from './purchase-creation.js';
+import { computePurchaseAmounts, commissionRatesFor, paymentChoiceFor } from './purchase-creation.js';
+import { splitCardCharge } from '../../shared/payment-price.js'; // #5126
 import { tabPurchasesEnabled } from './tab-state.js';
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 
@@ -24,6 +25,28 @@ export function tabLinesAsOrderLines(env, tabLines) {
       taxCents, taxRateBps: Number.isInteger(l.tax_rate_bps) ? l.tax_rate_bps : null, taxLocationCode: Number.isInteger(l.tax_location_code) ? l.tax_location_code : null,
       builderShareCents: amounts.builderShareCents, builderShareUnits: amounts.builderShareUnits, platformShareCents: amounts.platformShareCents,
       isDigitalGood: true, isAvatarCategory: !!l.is_avatar_category, isAnimationCategory: !!l.is_animation_category, shippingCents: 0,
+    };
+  });
+}
+
+// #5126 ("one price"): collecting a tab is one card payment, so with PAYMENT_CHOICE_ENABLED on it is priced as every other one is. The
+// card companies' charge is worked out once on what the payment collects (the prices; tax is not part of it, as for a cart) and split
+// over the lines, and each line's commission and shares are taken on its price net of its part of the charge, which the line stores
+// (`cardChargeCents`) the way a cart line does. What the card is charged does not change: price plus charge-share is the price again.
+// Without this the shares were taken on the full price and higglehaven paid the charge itself: about 30 cents on every collection,
+// on a sale it keeps a cent or two of. With the switch off `paymentChoiceFor` is null and the lines are returned as they were.
+// `lines` are in cart-line shape, each one product at its listed price (a tab holds digital goods only: no shipping, quantity 1).
+export function withTabCardCharge(env, lines) {
+  if (!paymentChoiceFor(env, 'card') || lines.length === 0) return lines;
+  const split = splitCardCharge(lines.map((l) => ({ listedCents: l.unitPriceCents * l.quantity, key: l.instanceId })));
+  return lines.map((l, i) => {
+    const amounts = computePurchaseAmounts({ price_cents: l.unitPriceCents }, { quantity: l.quantity }, l.buyerLabel || null, null, commissionRatesFor(env), paymentChoiceFor(env, 'card', split.shares[i]));
+    return {
+      ...l,
+      totalCents: amounts.totalCents, commissionCents: amounts.commissionCents,
+      builderShareCents: amounts.builderShareCents, builderShareUnits: amounts.builderShareUnits, platformShareCents: amounts.platformShareCents,
+      paymentMethod: 'card', cardChargeCents: amounts.cardChargeCents, bankDiscountCents: 0,
+      chargeCents: amounts.totalCents + amounts.cardChargeCents + (l.taxCents || 0),
     };
   });
 }
@@ -51,9 +74,10 @@ export async function startTabSettlement(env, { userId, buyerBuilderId = null, t
   try {
     const { results: tabLines } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all();
     if (tabLines.length === 0 || tabLines.some((l) => !l.instance_id || !l.template_id)) { await putBack(); return { refused: 'no_lines' }; } // a line without its snapshot cannot become an order
-    const lines = [...tabLinesAsOrderLines(env, tabLines), ...extraLines];
-    // What the card is charged: the lines' prices and their tax, the same sum the order's own total is (createBasketOrder).
-    if (lines.reduce((sum, l) => sum + l.totalCents + (l.taxCents || 0), 0) < CARD_MINIMUM_CENTS) { await putBack(); return { refused: 'below_minimum' }; }
+    const lines = withTabCardCharge(env, [...tabLinesAsOrderLines(env, tabLines), ...extraLines]);
+    // What the card is charged: the lines' prices (net of the card companies' charge plus that charge, when the lines carry one) and
+    // their tax, the same sum the order's own total is (createBasketOrder).
+    if (lines.reduce((sum, l) => sum + l.totalCents + (l.cardChargeCents || 0) + (l.taxCents || 0), 0) < CARD_MINIMUM_CENTS) { await putBack(); return { refused: 'below_minimum' }; }
     const made = await createBasketOrder(env, { userId, buyerBuilderId, lines });
     await db.prepare('UPDATE purchase_tabs SET basket_order_id = ? WHERE tab_id = ?').bind(made.basketOrderId, tabId).run();
     return made;

@@ -23,7 +23,7 @@ beforeAll(async () => {
     .bind(new Date().toISOString(), seller.sellerId).run();
 });
 
-afterEach(() => { env.TAB_PURCHASES_ENABLED = undefined; });
+afterEach(() => { env.TAB_PURCHASES_ENABLED = undefined; delete env.PAYMENT_CHOICE_ENABLED; });
 
 async function product(tag, priceCents, category = 'avatar') {
   const templateId = `tc-template-${tag}`;
@@ -135,6 +135,33 @@ describe('Collect a tab (#5135)', () => {
       expect(grant.purchase_id).toBeTruthy();
       expect(await count('SELECT COUNT(*) n FROM owned_avatars WHERE template_id = ? AND builder_id = ?', second.templateId, who.builderId)).toBe(1);
       expect(stripe.calls.filter((c) => c.path === 'transfers')).toHaveLength(1); // one seller, one transfer of both lines' shares
+    } finally { stripe.restore(); }
+  });
+
+  // #5126: with "one price" on, a tab collection is priced as every card payment is: the card companies' charge is worked out once on
+  // what is collected, split over the lines, and the shares are taken on each price net of its part. The card is charged the same.
+  it('with the payment switch on, the collection carries the card companies\' charge and the seller is sent the prices net of it', async () => {
+    const who = await buyer('tc-oneprice');
+    env.PAYMENT_CHOICE_ENABLED = 'true';
+    const { tabId, extra } = await tabbedAndExtra('oneprice', who);
+    const stripe = stripeStandIn();
+    try {
+      const out = await chargeTab(env, { userId: who.userId, buyerBuilderId: who.builderId, tabId, extraLines: extra });
+      expect(out.paid).toBe(true);
+      expect(stripe.calls.find((c) => c.path === 'payment_intents').form.get('amount')).toBe('55'); // what the tab holds, unchanged
+      // 2.9% of 55 is 2 cents (1.595 rounds up), plus 30: 32, split 17 and 15 over the 30- and 25-cent products.
+      const { results: lines } = await env.DB.prepare('SELECT unit_price_cents, total_cents, card_charge_cents, commission_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no').bind(out.basketOrderId).all();
+      expect(lines.map((l) => [l.unit_price_cents, l.total_cents, l.card_charge_cents])).toEqual([[30, 13, 17], [25, 10, 15]]);
+      const order = await env.DB.prepare('SELECT total_cents, card_charge_cents, payment_method FROM basket_orders WHERE basket_order_id = ?').bind(out.basketOrderId).first();
+      expect(order).toMatchObject({ total_cents: 55, card_charge_cents: 32, payment_method: 'card' });
+      const { results: bought } = await env.DB.prepare('SELECT total_cents, card_charge_cents, commission_cents FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(out.basketOrderId).all();
+      expect(bought.map((p) => [p.total_cents, p.card_charge_cents])).toEqual([[13, 17], [10, 15]]);
+      // One seller, one transfer: the two net prices less the commission taken on them. Nothing of the charge is higglehaven's to pay.
+      const commission = bought.reduce((sum, p) => sum + p.commission_cents, 0);
+      const transfers = stripe.calls.filter((c) => c.path === 'transfers');
+      expect(transfers).toHaveLength(1);
+      expect(transfers[0].form.get('amount')).toBe(String(23 - commission));
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('settled');
     } finally { stripe.restore(); }
   });
 
