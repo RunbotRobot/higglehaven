@@ -101,6 +101,23 @@ describe('what a presence poll and a report write (#5654, #5674)', () => {
     expect((await report(LANDLET)).response.status).toBe(200); // back on the lándlet for anything that follows
   });
 
+  // #5676: a person alone asks who is near in the report itself, so the page sends one request where it sent two.
+  it('a report that asks who is near answers with the poll\'s own list, and writes what a plain report writes', async () => {
+    const ask = (landletId) => api('/presence', person.session({ method: 'POST', headers: { 'x-server-timing': '1' }, body: JSON.stringify({ landletId, x: 1, y: 1, z: 0, heading: 0, nearby: true }) }));
+    const polled = await api('/presence', person.session());
+    expect(polled.body.avatars.length).toBeGreaterThan(0); // the assistant on shift stands on this lándlet
+    const asked = await ask(LANDLET);
+    expect(asked.response.status).toBe(200);
+    expect(asked.body.presence).toMatchObject({ landletId: LANDLET, x: 1 });
+    expect(asked.body.avatars).toEqual(polled.body.avatars);
+    expect(written(asked.response)).toBe(2); // the report's count and the person's row; the poll's own count is not spent
+    // A plain report carries no list, and a report from nowhere that asks is told nobody.
+    expect((await report(LANDLET)).body.avatars).toBeUndefined();
+    const nowhere = await ask(null);
+    expect(nowhere.body.avatars).toEqual([]);
+    expect((await report(LANDLET)).response.status).toBe(200);
+  });
+
   it('the nearby read still finds a person on the same lándlet, through the narrower index', async () => {
     const { results } = await env.DB.prepare(
       "EXPLAIN QUERY PLAN SELECT user_id FROM avatar_presence WHERE landlet_id IN (?1) AND user_id != ?2 AND updated_at >= ?3 ORDER BY updated_at DESC LIMIT 200",

@@ -1042,6 +1042,16 @@ export async function saveBundleAs(page, name, { shared = false } = {}) {
 // Standard end-of-test report + exit, matched by run-all.mjs (which reads
 // the child process's exit code) and by running a single file directly with
 // `node e2e/whatever.test.mjs`.
+// #5676: a person alone asks who is near inside the report of where they stand (POST /api/presence with "nearby": true) and
+// sends no GET of their own, so a test that rewrites the answer to "who is near" has to catch both. True for the GET poll and
+// for a report that asks; false for a plain report and for /api/presence/me.
+export function asksWhoIsNear(request) {
+  if (new URL(request.url()).pathname !== '/api/presence') return false;
+  if (request.method() === 'GET') return true;
+  if (request.method() !== 'POST') return false;
+  try { return JSON.parse(request.postData() || '{}').nearby === true; } catch { return false; }
+}
+
 export async function finish(browser, { pass, label, errors = [] }) {
   console.log('page errors:', errors.length ? errors : 'none');
   // #1360: a blocked resource under the enforcing CSP fails the test even if

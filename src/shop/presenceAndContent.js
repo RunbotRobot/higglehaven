@@ -78,7 +78,7 @@ import { isNetworkError } from '../build/scene.js';
 import { currentAuthUser } from '../account/auth.js';
 import {
   fetchLandlet, fetchLandletVersion, fetchInstances, fetchAllLandlets,
-  fetchFarPlacements, fetchCreditOrbs, fetchCreditOrbsForLandlets, CREDIT_ORB_LANDLETS_PER_REQUEST, fetchCreditOrbStanding, collectCreditOrb, reportPresence, fetchNearbyPresence, fetchMyBuilder,
+  fetchFarPlacements, fetchCreditOrbs, fetchCreditOrbsForLandlets, CREDIT_ORB_LANDLETS_PER_REQUEST, fetchCreditOrbStanding, collectCreditOrb, reportPresence, reportPresenceAskingNearby, fetchNearbyPresence, fetchMyBuilder,
 } from '../api.js';
 import { creditOrbAboutText, creditOrbBalanceWord, creditOrbCollectedText } from './creditOrbInfo.js';
 import { noteOrbLoadFailed, orbLoadDue } from './orbLoadRetry.js';
@@ -103,7 +103,7 @@ import {
   animationForAvatar, locomotionStateFor,
 } from './otherAvatarModels.js';
 import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
-import { presencePollIntervalMs, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
+import { presencePollIntervalMs, reportAsksWhoIsNear, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
   SHOP_BASE_LOAD_RADIUS_M, SHOP_BASE_UNLOAD_RADIUS_M, shopUnloadRadiusM, horizontalDistanceM, pickLandletsToLoad,
@@ -1270,6 +1270,16 @@ export function reportOwnPresenceIfNeeded(now) {
   shopLastReportedFlying = flying;
   shopLastReportedAfk = afk;
   shopLastReportedEngaged = engaged;
+  // #5676: alone, the report asks who is near too, and the poll below is not sent (its clock is moved on here; the report runs
+  // first in a frame). The answer goes through the same code as a poll's, under the same order guard.
+  if (reportAsksWhoIsNear({ quietArea: shopPresenceQuietArea, flightState: shopFlightState, areaId: landletId })) {
+    shopLastPresencePollAt = now;
+    const askToken = ++presencePollToken;
+    reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged })
+      .then((avatars) => { if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now); })
+      .catch(() => {});
+    return;
+  }
   reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }).catch(() => {});
 }
 
@@ -1321,13 +1331,19 @@ export async function pollNearbyPresenceIfNeeded(now) {
   } catch {
     return; // best-effort -- try again next poll tick, same as a dropped report
   }
+  applyNearbyAnswer(avatars, myPresencePollToken, landletId, now);
+}
+
+// What an answer to "who is near" does to the scene, whether it came from the poll above or from a report that asked (#5676).
+// `token` is the order the question was asked in; `landletId` the area it was asked about.
+function applyNearbyAnswer(avatars, token, landletId, now) {
   // #3349: drop only a response OLDER than one already applied. The old test
   // (`!== presencePollToken`) dropped every response while a newer poll had
   // merely been *issued*, so whenever GET latency exceeded the 1 s poll
   // interval each response was discarded as stale and nothing was ever
   // applied (a livelock; seen as the flaky background-tab despawn e2e).
-  if (myPresencePollToken < presenceAppliedToken) return;
-  presenceAppliedToken = myPresencePollToken;
+  if (token < presenceAppliedToken) return;
+  presenceAppliedToken = token;
   const seenBuilderIds = new Set();
   for (const avatar of avatars) {
     seenBuilderIds.add(avatar.builderId);

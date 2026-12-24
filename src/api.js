@@ -2546,6 +2546,18 @@ export async function reportPresence({ x, y, z, heading, landletId, flying, afk,
   return presence;
 }
 
+// #5676: the same report, also asking who is near (`nearby: true`): the answer carries `avatars`, the list GET /api/presence
+// gives, so a person alone sends one request where they sent two. Returns that list (an older server that does not know the
+// question answers without one: null, and the caller's own poll carries on).
+export async function reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged }) {
+  const { avatars } = await requestJson('/presence', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged, nearby: true }),
+  });
+  return Array.isArray(avatars) ? avatars : null;
+}
+
 // #1099: other builders' last-reported positions, scoped to one landlet at
 // a time (never the caller's own row — the backend excludes it). #2269: the
 // landlet itself is derived server-side from the caller's own last-reported

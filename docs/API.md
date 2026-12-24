@@ -7538,6 +7538,13 @@ Request body:
 - `flying` is optional (#2043), defaults to `false` when omitted — anything
   other than the literal `true` is treated as not-flying, so an older
   client that never sends this field simply keeps reporting as grounded.
+- `nearby` is optional (#5676), same literal-`true` rule: the report also asks who is near, and the
+  answer carries `avatars` beside `presence`, the list `GET /api/presence` would give for the area this
+  report names (`[]` when it names none), from the same code. It spends the report's own rate-limit count
+  and not the poll's. The Shop sends it while its last answer named nobody and nobody is drawn, and sends
+  no `GET` of its own in that time: one request every three seconds for a person standing alone, where
+  there were two. The first answer that names someone puts it back to a plain report and a poll a second;
+  a landing always polls.
 - `afk` is optional (#4390), defaults to `false`, same literal-`true` rule: whether the
   person has stepped away (#4441: no label is drawn for it any more; it is the state behind the idle pose). It rides every nearby row so the
   other avatar can idle too; where someone is looking is not carried. The

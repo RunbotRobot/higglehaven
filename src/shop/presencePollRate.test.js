@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  presencePollIntervalMs, SHOP_PRESENCE_POLL_INTERVAL_MS, SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS,
+  presencePollIntervalMs, reportAsksWhoIsNear, SHOP_PRESENCE_POLL_INTERVAL_MS, SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS,
   creditOrbRefreshIntervalMs, CREDIT_ORB_REFRESH_INTERVAL_MS, CREDIT_ORB_QUIET_REFRESH_INTERVAL_MS, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS,
 } from './presencePollRate.js';
 import creditOrbsSource from '../../worker/lib/credit-orbs.js?raw';
@@ -36,5 +36,18 @@ describe('how often the Shop asks which orbs are gone (#5672, #5654)', () => {
   it('never asks more slowly than the server keeps naming a collected orb', () => {
     const windowMs = Number(/COLLECTED_ORB_REPORT_WINDOW_MS = ([\d_]+)/.exec(creditOrbsSource)[1].replaceAll('_', ''));
     expect(CREDIT_ORB_QUIET_REFRESH_INTERVAL_MS + 3000).toBeLessThanOrEqual(windowMs);
+  });
+});
+
+describe('when the report of where a person stands also asks who is near (#5676)', () => {
+  it('asks while the area is quiet, on the ground and in flight', () => {
+    expect(reportAsksWhoIsNear({ quietArea: 'a', flightState: 'grounded', areaId: 'a' })).toBe(true);
+    expect(reportAsksWhoIsNear({ quietArea: 'a', flightState: 'flying', areaId: 'b' })).toBe(true); // a new area is asked about at once
+  });
+
+  it('does not ask once someone is near, while landing, or before there is an area', () => {
+    expect(reportAsksWhoIsNear({ quietArea: null, flightState: 'grounded', areaId: 'a' })).toBe(false);
+    expect(reportAsksWhoIsNear({ quietArea: 'a', flightState: 'landing', areaId: 'a' })).toBe(false);
+    expect(reportAsksWhoIsNear({ quietArea: 'a', flightState: 'grounded', areaId: null })).toBe(false);
   });
 });

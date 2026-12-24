@@ -11,6 +11,14 @@ export function presencePollIntervalMs({ quietArea, flightState }) {
   return quietArea && flightState !== 'landing' ? SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS : SHOP_PRESENCE_POLL_INTERVAL_MS;
 }
 
+// #5676: while the area is quiet, the report of where the person stands asks who is near as well, and no poll of its own is
+// sent: one request where there were two, for as long as the answer is nobody. The first answer that names someone ends it (the
+// area is no longer quiet), and a landing never relies on it, for the reason above. Before the lándlets load there is no area to
+// ask about.
+export function reportAsksWhoIsNear({ quietArea, flightState, areaId }) {
+  return !!quietArea && !!areaId && flightState !== 'landing';
+}
+
 // How often the Shop asks which orbs in view are gone (#4387, #5672). An orb someone else collects pops for an onlooker within a
 // few seconds, so with someone near it is asked every four. With nobody near, the only person who could collect one in view is
 // far off, and the pop may trail by ten seconds: fifteen requests a minute become six (#5654). The server reports an orb as just
