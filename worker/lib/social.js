@@ -413,15 +413,28 @@ export async function handlePresence(request, db, route, url) {
     // instead of three. When it returns no row the guard refused it (or the
     // account vanished); the follow-up below only runs on that rare path and
     // raises the same "Lándlet not found" error requireLandlet always did.
-    const { results: written } = await db.prepare(`
-      INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, engaged, updated_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE ?2 IS NULL OR ?10 = 1 OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2)
-      ON CONFLICT(user_id) DO UPDATE SET
-        landlet_id = excluded.landlet_id, x = excluded.x, y = excluded.y, z = excluded.z,
-        heading = excluded.heading, flying = excluded.flying, afk = excluded.afk, engaged = excluded.engaged, updated_at = excluded.updated_at
+    const reportBinds = [sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0, engaged ? 1 : 0, isPresenceCellId(landletId) ? 1 : 0];
+    // #5674: nearly every report comes from the lándlet the last one came from. D1 counts an index entry as a row written
+    // whenever an indexed column is in the SET list, changed or not, so that common report is an UPDATE that does not name
+    // landlet_id: one row written, where the upsert below costs two. The same existence guard rides on it. No row back means
+    // a first report, a change of lándlet, or a refusal, and the upsert below settles which, exactly as it always did.
+    let { results: written } = await db.prepare(`
+      UPDATE avatar_presence SET x = ?3, y = ?4, z = ?5, heading = ?6, flying = ?7, afk = ?8, engaged = ?9,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE user_id = ?1 AND landlet_id IS ?2 AND (?2 IS NULL OR ?10 = 1 OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2))
       RETURNING *
-    `).bind(sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0, engaged ? 1 : 0, isPresenceCellId(landletId) ? 1 : 0).all();
+    `).bind(...reportBinds).all();
+    if (written.length === 0) {
+      ({ results: written } = await db.prepare(`
+        INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, engaged, updated_at)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE ?2 IS NULL OR ?10 = 1 OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2)
+        ON CONFLICT(user_id) DO UPDATE SET
+          landlet_id = excluded.landlet_id, x = excluded.x, y = excluded.y, z = excluded.z,
+          heading = excluded.heading, flying = excluded.flying, afk = excluded.afk, engaged = excluded.engaged, updated_at = excluded.updated_at
+        RETURNING *
+      `).bind(...reportBinds).all());
+    }
     const row = written[0];
     if (!row && landletId !== null) await requireLandlet(db, landletId);
     // #2492: not found here means a concurrent account deletion (which now
