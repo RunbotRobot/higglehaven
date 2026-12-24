@@ -1253,7 +1253,12 @@ export function reportOwnPresenceIfNeeded(now) {
   // once the real landlet resolves, even with zero movement in between.
   const landletChanged = shopLastReportedLandletId === undefined || landletId !== shopLastReportedLandletId;
   const heartbeatDue = sinceLastReport >= SHOP_PRESENCE_HEARTBEAT_INTERVAL_MS;
-  if (!moved && !turned && !landletChanged && !flyingChanged && !afkChanged && !engagedChanged && !heartbeatDue) return;
+  // #5659: a flying avatar is shown to nobody (GET /api/presence withholds it), so where it is and how it faces are not news while
+  // it flies: the heartbeat keeps its row fresh and its last place within three seconds, and landing, a new area or a change of
+  // state still report at once. A person in the spawn orbit was measured at 36 reports a minute, each a Worker request and two rows
+  // written, against 100,000 of each a day for everyone.
+  const movedInView = !flying && (moved || turned);
+  if (!movedInView && !landletChanged && !flyingChanged && !afkChanged && !engagedChanged && !heartbeatDue) return;
   shopLastPresenceReportAt = now;
   shopLastReportedPosition = { x, y, z };
   shopLastReportedHeading = heading;
