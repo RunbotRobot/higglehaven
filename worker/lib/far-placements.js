@@ -126,26 +126,35 @@ export async function invalidateFarPlacementCenters(centers) {
 // #5160: and not "not on sale yet" (a priced product whose seller has no complete payout account), the same definition the
 // catalog list uses; the rule's own switch turns it off. The tile is cached for FAR_PLACEMENT_CACHE_TTL_S, so a seller
 // finishing payouts shows again within that lag.
-const templateVisibleSql = (env) => {
+// #5670: asked once for each product a tile places, not once for every placed copy. As a clause on every row it read
+// about four rows a copy (the catalog row, its seller twice, the closed list): 28,700 rows for the fleet's lándlet of
+// 5,450 bricks of three products, and a far tile is built again whenever its minute in the cache has passed.
+const VISIBLE_TEMPLATES_PER_QUERY = 80; // D1 takes at most 100 bound values a statement
+async function visibleTemplateIds(db, templateIds, env) {
   const onSale = onSaleCondition(env, null, 't');
-  return `EXISTS (
-  SELECT 1 FROM catalog_templates t
-  WHERE t.template_id = i.template_id AND t.delisted_at IS NULL
-    ${onSale ? `AND ${onSale.sql}` : ''}
-    AND NOT EXISTS (
-      SELECT 1 FROM sellers s
-      JOIN account_suspensions a ON a.user_id = s.user_id AND a.lifted_at IS NULL AND a.escalated_at IS NULL
-      WHERE s.seller_id = t.seller_id
-    )
-    AND NOT EXISTS (SELECT 1 FROM closed_sellers c WHERE c.seller_id = t.seller_id)
-)`;
-};
+  const visible = new Set();
+  for (let at = 0; at < templateIds.length; at += VISIBLE_TEMPLATES_PER_QUERY) {
+    const ids = templateIds.slice(at, at + VISIBLE_TEMPLATES_PER_QUERY);
+    const { results } = await db.prepare(`
+      SELECT t.template_id FROM catalog_templates t
+      WHERE t.template_id IN (${ids.map(() => '?').join(',')}) AND t.delisted_at IS NULL
+        ${onSale ? `AND ${onSale.sql}` : ''}
+        AND NOT EXISTS (
+          SELECT 1 FROM sellers s
+          JOIN account_suspensions a ON a.user_id = s.user_id AND a.lifted_at IS NULL AND a.escalated_at IS NULL
+          WHERE s.seller_id = t.seller_id
+        )
+        AND NOT EXISTS (SELECT 1 FROM closed_sellers c WHERE c.seller_id = t.seller_id)
+    `).bind(...ids).all();
+    for (const row of results) visible.add(row.template_id);
+  }
+  return visible;
+}
 
 const COLUMNS = `l.landlet_id AS landlet_id, l.center_x_m AS cx, l.center_y_m AS cy,
   i.template_id, i.x_m, i.y_m, i.z_m, i.rotation_x_rad, i.rotation_y_rad, i.rotation_z_rad, i.scale, i.crop_json`;
 
 async function loadTileRows(db, tile, env) {
-  const TEMPLATE_VISIBLE_SQL = templateVisibleSql(env);
   const minX = tile.x * FAR_PLACEMENT_TILE_M;
   const minY = tile.y * FAR_PLACEMENT_TILE_M;
   const inTile = 'l.center_x_m >= ?1 AND l.center_x_m < ?2 AND l.center_y_m >= ?3 AND l.center_y_m < ?4';
@@ -155,15 +164,17 @@ async function loadTileRows(db, tile, env) {
       SELECT ${COLUMNS} FROM landlets l
       JOIN version_instances i ON i.version_id = l.active_version_id
       WHERE ${inTile} AND l.active_version_id IS NOT NULL
-        AND ${builderNotSuspendedSql('l.owner_builder_id')} AND ${TEMPLATE_VISIBLE_SQL}
+        AND ${builderNotSuspendedSql('l.owner_builder_id')}
       UNION ALL
       SELECT ${COLUMNS} FROM landlets l
       JOIN placed_instances i ON i.landlet_id = l.landlet_id
       WHERE ${inTile} AND l.active_version_id IS NULL
-        AND ${builderNotSuspendedSql('l.owner_builder_id')} AND ${TEMPLATE_VISIBLE_SQL}
+        AND ${builderNotSuspendedSql('l.owner_builder_id')}
     ) ORDER BY landlet_id, template_id, x_m, y_m, z_m
   `).bind(...bounds).all();
-  return results;
+  if (results.length === 0) return results;
+  const visible = await visibleTemplateIds(db, [...new Set(results.map((row) => row.template_id))], env);
+  return results.filter((row) => visible.has(row.template_id));
 }
 
 function parseTile(url) {

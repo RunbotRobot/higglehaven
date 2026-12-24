@@ -232,7 +232,13 @@ describe('GET /api/far-placements (#3417)', () => {
     }
     for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
 
-    const { response, body } = await readTile(tile);
+    const { response, body } = await api(`/far-placements?tile=${tile.x},${tile.y}`, { headers: { 'x-server-timing': '1' } });
+    // #5670: what building the tile reads. A product's visibility is worked out once, not once for every placed copy of it
+    // (measured here: 3,321 rows for these 829 copies of one product before, four a copy, and 1,665 now, the copy and its
+    // index entry; the fleet's lándlet of 5,450 read 28,700 on the live site).
+    const rowsRead = Number(/d1rows;dur=0;desc="(\d+) rows read"/.exec(response.headers.get('server-timing') || '')?.[1]);
+    console.log(`far-placements rows read for an 829-item landlet: ${rowsRead}`);
+    expect(rowsRead).toBeLessThan(829 * 2 + 40);
     const raw = new TextEncoder().encode(JSON.stringify(body));
     // What actually crosses the network: the edge gzips JSON responses.
     const gzipped = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
@@ -241,6 +247,40 @@ describe('GET /api/far-placements (#3417)', () => {
     expect(body.landlets[0].items).toHaveLength(829);
     expect(raw.length).toBeLessThan(40_000);
     expect(gzipped.length).toBeLessThan(8_000);
+  });
+});
+
+describe('a tile with more products than one visibility query takes (#5670)', () => {
+  it('draws every visible product and leaves out the delisted ones, whichever query they fall in', async () => {
+    const tile = freshTile();
+    const seller = await signupSeller('far-many-seller');
+    const builder = await signupAdmin('far-many-builder');
+    await createTemplate('far-many-0', seller);
+    await setupLandlet('far-many-landlet', tile.center, builder);
+    // 170 products (three queries of 80): copies of the first catalog row, every seventh delisted.
+    const COUNT = 170;
+    const statements = [];
+    for (let i = 1; i < COUNT; i += 1) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO catalog_templates (template_id, name, category, subcategory, color, width_m, depth_m, height_m, price_cents, seller_id, metadata_json, delisted_at)
+        SELECT ?, name || ?, category, subcategory, color, width_m, depth_m, height_m, price_cents, seller_id, metadata_json, ?
+        FROM catalog_templates WHERE template_id = 'far-many-0'
+      `).bind(`far-many-${i}`, ` ${i}`, i % 7 === 0 ? '2026-12-24T00:00:00Z' : null));
+    }
+    for (let i = 0; i < COUNT; i += 1) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_z_rad)
+        VALUES (?, 'far-many-landlet', ?, ?, 0, 0, 0)
+      `).bind(`many-${i}`, `far-many-${i}`, i * 0.1));
+    }
+    for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+
+    const { response, body } = await readTile(tile);
+    expect(response.status).toBe(200);
+    const decoded = decodeFarPlacements(body);
+    const drawn = new Set(decoded.landlets[0].items.map((item) => item.templateId));
+    const expected = new Set(Array.from({ length: COUNT }, (_, i) => i).filter((i) => i === 0 || i % 7 !== 0).map((i) => `far-many-${i}`));
+    expect(drawn).toEqual(expected);
   });
 });
 
