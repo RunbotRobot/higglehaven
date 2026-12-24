@@ -456,6 +456,15 @@ function buildOwed(account) {
         why.textContent = `Held money is released once the buyer confirms delivery, or ${payouts.holdDays} days after you mark the order shipped.`;
         note.append(why);
       }
+      // #5272: sales made before payouts were set up are held for the seller; said here, with the way forward. The amount comes
+      // from the server (always 0 while held sales are switched off, so nothing shows).
+      const waitingCents = Number(payouts.heldWaiting?.cents) || 0;
+      if (waitingCents > 0) {
+        const waiting = document.createElement('div');
+        waiting.className = 'payout-note payout-held-waiting';
+        waiting.textContent = `${formatPriceCents(waitingCents)} from your sales is waiting for you. Set up payouts to receive it.`;
+        note.append(waiting);
+      }
       note.classList.remove('error');
       if (cashOutBtn) cashOutBtn.hidden = payouts.availableCents <= 0;
       // #5492: said instead of a button that would only be refused.
