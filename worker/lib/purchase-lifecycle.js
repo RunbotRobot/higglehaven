@@ -14,6 +14,7 @@
 // every other helper exclusive to that leaf.
 import { purchaseProductName, ORPHANED_PRODUCT_NAME, ORPHANED_SELLER_NAME } from './purchase-record.js';
 import { waitingBankPaymentsStatement, waitingBankPaymentFromRow } from './bank-payments.js'; // #5140
+import { owedTabStatement, owedTabFromRows } from './tab-mine.js'; // #5135
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
 import { refundDetailsFor, refundCentsEach } from './refund-amounts.js'; // #4982
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
@@ -144,9 +145,11 @@ async function handleMyPurchases(request, env, url) {
   `).bind(...bindings, limit + 1);
   // #5140: the first page also carries the account's bank payments still on their way (none while the payment switch has
   // never been on), read in the same round trip as the orders. A later page is orders only.
-  const [purchaseRows, waitingRows] = cursor
-    ? [await purchasesStatement.all(), null]
-    : await db.batch([purchasesStatement, waitingBankPaymentsStatement(db, user.user_id)]);
+  // #5135: and the tab still owed, if there is one (see worker/lib/tab-mine.js).
+  const [purchaseRows, waitingRows, tabRows] = cursor
+    ? [await purchasesStatement.all(), null, null]
+    : await db.batch([purchasesStatement, waitingBankPaymentsStatement(db, user.user_id), owedTabStatement(db, user.user_id)]);
+  const owedTab = tabRows ? owedTabFromRows(tabRows.results) : null;
   const results = purchaseRows.results;
   const hasMore = results.length > limit;
   const page = results.slice(0, limit);
@@ -219,6 +222,7 @@ async function handleMyPurchases(request, env, url) {
     }),
     nextCursor: hasMore ? encodeCursor(last.created_at, last.purchase_id) : null,
     ...(waitingRows ? { bankPayments: waitingRows.results.map(waitingBankPaymentFromRow) } : {}),
+    ...(owedTab ? { tab: owedTab } : {}),
   });
 }
 

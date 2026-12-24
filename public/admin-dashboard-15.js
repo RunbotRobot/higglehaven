@@ -112,4 +112,36 @@
   // Read when the panel is first opened (admin-dashboard-1.js), not when the page opens.
   window.__adminDashboardPanels = window.__adminDashboardPanels || {};
   window.__adminDashboardPanels['sales-tax'] = load;
+  // #5617: "Ask the state now". Whether the state's rate lookup answers this site, in one sentence. Read-only; a look-only admin may ask.
+  const stateCheckBtn = document.getElementById('salesTaxStateCheckBtn');
+  const stateCheckLine = document.getElementById('salesTaxStateCheckLine');
+  const STATE_CHECK_WHY = { timeout: 'it did not reply within two seconds', unreadable: 'its reply could not be read', unplaced: 'it no longer knows the address asked for', error: 'the request could not be made' };
+  function stateCheckSentence(body) {
+    const where = body.address ? body.address.line1 + ', ' + body.address.city : 'the address asked for';
+    if (body.answered) {
+      return 'The state answered in ' + body.ms + ' ms' + (body.tries > 1 ? ' (on the second try)' : '') + ': for ' + where + ', location code ' + body.locationCode + ', rate ' + percent(body.rateBps) + '.'
+        + (body.salesTaxOn ? '' : ' Sales tax is off, so nothing is being charged.');
+    }
+    const why = STATE_CHECK_WHY[body.why] || (/^http_\d+$/.test(body.why || '') ? 'it answered with an error (' + body.why.slice(5) + ')' : 'no answer came back');
+    return 'The state did not answer from here: ' + why + ', tried ' + (body.tries === 1 ? 'once' : 'twice') + '. '
+      + (body.salesTaxOn ? 'A sale to a Washington address is refused until it answers, unless that address was answered earlier this quarter.' : 'With sales tax on, a sale to a Washington address would be refused until it answers.');
+  }
+  window.hhSalesTaxStateCheckSentence = stateCheckSentence; // for the page's own test
+  if (stateCheckBtn && stateCheckLine) {
+    stateCheckBtn.addEventListener('click', async () => {
+      stateCheckBtn.disabled = true;
+      stateCheckLine.textContent = 'Asking the state…';
+      try {
+        const res = await fetch('/api/auth/admin-sales-tax-state-check', { credentials: 'same-origin' });
+        const body = await res.json().catch(() => null);
+        if (res.status === 429) stateCheckLine.textContent = (body && body.error) || 'That is enough asks for now. Try again in a few minutes.';
+        else if (!res.ok || !body) stateCheckLine.textContent = 'Could not ask (' + res.status + ').';
+        else stateCheckLine.textContent = stateCheckSentence(body);
+      } catch (error) {
+        stateCheckLine.textContent = 'Could not ask: the request did not reach this site.';
+      } finally {
+        stateCheckBtn.disabled = false;
+      }
+    });
+  }
 })();

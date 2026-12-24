@@ -61,16 +61,24 @@ export function parseStateAnswer(text) {
   return { locationCode, rateBps: Math.round(rate * 10000), resultCode };
 }
 
-async function askState(address, fetchFn) {
+// `trace` (optional) receives one entry per try, `{ ms, outcome }`, where outcome is 'answered', 'http_<status>', 'unreadable',
+// 'timeout' or 'error'. Only the admin check reads it (#5617, worker/lib/sales-tax-state-check.js); a sale passes none and is
+// answered exactly as before.
+export async function askState(address, fetchFn, trace = null) {
   const query = new URLSearchParams({ output: 'text', addr: address.line1 || '', city: address.city || '', zip: String(address.postalCode || '').trim() });
   for (let attempt = 0; attempt < 2; attempt++) {
+    const started = Date.now();
+    const note = (outcome) => { if (trace) trace.push({ ms: Date.now() - started, outcome }); };
     try {
       const res = await fetchFn(`${STATE_RATE_URL}?${query}`, { signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
-      if (!res.ok) continue;
+      if (!res.ok) { note(`http_${res.status}`); continue; }
       const answer = parseStateAnswer(await res.text());
-      if (!answer) continue; // an internal error or an unreadable reply is no answer: retry once, then the stored tiers
+      if (!answer) { note('unreadable'); continue; } // an internal error or an unreadable reply is no answer: retry once, then the stored tiers
+      note('answered');
       return { answered: true, answer };
-    } catch { /* no answer in time: retry once, then the stored tiers */ }
+    } catch (error) { // no answer in time: retry once, then the stored tiers
+      note(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'error');
+    }
   }
   return { answered: false };
 }

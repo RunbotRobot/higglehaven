@@ -24,6 +24,11 @@ describe('parseStateAnswer (#5109)', () => {
     for (const [, , , text, code, bps] of REAL) expect(parseStateAnswer(text)).toMatchObject({ locationCode: code, rateBps: bps });
     expect(parseStateAnswer('LocationCode=1726 Rate=0.1055 ResultCode=5')).toMatchObject({ resultCode: 5 });
   });
+  it('reads the rate as the state writes it, with no zero before the point (read 2026-12-23, higglehaven3 on #1402)', () => {
+    // The two replies, character for character: 400 Broad St, Seattle 98109, and the same ZIP asked alone.
+    expect(parseStateAnswer('LocationCode=1726 Rate=.1055 ResultCode=2')).toEqual({ locationCode: 1726, rateBps: 1055, resultCode: 2 });
+    expect(parseStateAnswer('LocationCode=1726 Rate=.1055 ResultCode=5')).toEqual({ locationCode: 1726, rateBps: 1055, resultCode: 5 });
+  });
   it('code 6 is the state finding nothing; 9, 7 and an unreadable reply are no answer', () => {
     expect(parseStateAnswer('LocationCode=-1 Rate=-1 ResultCode=6')).toEqual({ unplaced: true });
     expect(parseStateAnswer('LocationCode=-1 Rate=-1 ResultCode=9')).toBeNull();

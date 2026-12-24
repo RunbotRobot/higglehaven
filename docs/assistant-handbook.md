@@ -434,12 +434,17 @@ behind it.
    "Apartment, suite, etc. (optional)", "City", "State or region", "Postal code" and "Country". Fill it
    in and tap "Continue". Nothing is charged yet, and the order keeps its own copy of the address, so
    changing or removing an address in Settings later does not change an order already made.
-3. A sheet titled "Checkout" shows what you are buying, with one line under the price saying what a refund returns.
+3. An avatar, an animation or another digital good is not sent anywhere. Where a small window asks "Enter your ZIP code
+   so we can work out sales tax.", type your ZIP code under "ZIP code" and tap "Continue". Nothing is charged yet.
+4. A sheet titled "Checkout" shows what you are buying, with one line under the price saying what a refund returns.
    Where the sheet's price reads "(shipping included)", that one price is what the card is charged: there is no separate shipping line.
-4. Where the sheet shows two rows to choose from, "Pay by card" and a row that starts "Pay by bank", tap one. Paying by bank
+   Where the sheet has a line that reads "Washington sales tax" with an amount, that tax is added to the price: it is
+   charged on an order going to Washington State (for a digital good, where the buyer's ZIP code is there). Prices in the
+   world do not include sales tax, and any other order has no such line.
+5. Where the sheet shows two rows to choose from, "Pay by card" and a row that starts "Pay by bank", tap one. Paying by bank
    has its own steps (see "How do I pay by bank, and what happens next?"). Where the sheet shows no rows to choose from, it
    goes straight to the card box and paying by bank is not offered for this purchase.
-5. Enter your card in the card box and tap "Pay".
+6. Enter your card in the card box and tap "Pay".
 
 **You will see:** the sheet closes when the payment goes through, and the product
 shows under "My purchases".
@@ -458,6 +463,26 @@ shows under "My purchases".
   says "The seller sends this to" those places (for example "United States only"), offers only their countries, and
   a purchase to another country is refused with "This product ships to United States only, so it cannot be sent to
   that country. You were not charged." (with the seller's own places in place of "United States only").
+- The ZIP code window says "Enter a five-digit ZIP code, like 98101.": what was typed is not a ZIP code; they type it
+  again and tap "Continue". Closing the window stops the purchase, and nothing is charged.
+- "We couldn't work out sales tax for this order just now. You were not charged. Try again in a moment.": the tax for that
+  address could not be worked out at that moment. They tap "Buy" again shortly; if it keeps happening, pass it to the team.
+- They ask why sales tax was added, or why it was not: it is added only where the order goes to Washington State (for an
+  avatar, an animation or another digital good, where the buyer is), and it is the line on the sheet, the receipt and the
+  order. A refund of an order returns the sales tax charged on it. Whether an amount of tax is right is not for the
+  assistant to work out: read back what the sheet or the order shows, and use the runbook's hand-off.
+- A notice titled "Too small for a card" says "Card payments start at $0.50, and this comes to less. You were not charged.":
+  a card cannot be charged less than that. They add it to the cart with other things so the total reaches $0.50, or choose
+  something else.
+- A window titled "Small purchases" opens instead, for an avatar or an animation under $0.50: it is the tab. It explains that a
+  purchase this small "goes on a tab and the product is yours at once", and that the card is charged for what is owed when the
+  tab reaches $0.50 or when they next pay for a cart by card. They tick "I agree to put small purchases on a tab", enter a card
+  and tap "Save this card for my tab"; this is asked once. Closing the window buys nothing. Afterwards "My purchases" starts
+  with "On your tab" and what they owe (see "Where are the things I bought, and how do I rate a seller?").
+- "Save a card for your tab first. You were not charged." or "This can't go on your tab right now. You were not charged.": the
+  tab has no saved card, or cannot take another product just now (a tab whose card did not go through takes nothing new until
+  it is collected; "My purchases" says so under "On your tab"). "Your card didn't go through, so nothing was bought and you
+  were not charged. Check the saved card and try again." means the saved card was refused when the tab was collected.
 - "You already own this, so it was not bought again. You were not charged.": avatars and animations can only be bought
   once; it is in their purchases already.
 - "Your payment went through, but we couldn't finish your purchase yet. Tap "Finish purchase" to try again -- your card
@@ -535,7 +560,8 @@ then an order like any other.
 3. To pay for everything in one payment, tap the button under the list that says "Pay" with the total. If anything in
    the cart is sent by post it first asks "Where should it go?", as buying one product does; until then the cart may say
    "Total shown once we know where it is going." The "Checkout" sheet then opens for the whole cart and is paid like one
-   product (see "How do I buy something?").
+   product (see "How do I buy something?"). Where sales tax applies, the sheet shows it as one "Washington sales tax"
+   line for the whole cart.
 
 **You will see:** the card says "Added to your cart." A cart holds up to 20 different products.
 Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mode and choose Add to cart to gather things here."
@@ -572,6 +598,11 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
    "Tracking" number as plain text you can select and copy.
 5. Each purchase also shows "Order" and a short code. The same code follows higglehaven on the buyer's card
    statement, so a charge on the statement can be matched to the purchase.
+6. Where an order was charged sales tax, its amount reads as the price and then the tax, for example
+   "$19.99 + $2.11 Washington sales tax", and the emailed receipt has a line "Washington sales tax" with the amount.
+7. Where the list starts with "On your tab" and an amount, those are small products bought on a tab: they are yours
+   already and nothing has been charged for them yet. Each is listed with its price, and the line under them says when the
+   card is charged.
 
 **You will see:** a list of what you bought. Someone who has bought nothing yet sees
 "You haven't bought anything yet. Tap a product in Shop mode to buy it, and your orders will be listed here."

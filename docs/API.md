@@ -1570,6 +1570,22 @@ A second press finds nothing to change: `{ "turnedOn": false, "returnsSettled": 
 two presses at the same moment (the log row is written only while a return is still open, inside the batch that closes them). `400` without a
 `purchaseId`, `404` for an order with no return on record, `409` when the account no longer exists.
 
+### `GET /api/auth/admin-sales-tax-state-check` (#5617, part of #1402)
+
+"Ask the state now": whether Washington's rate lookup answers **this Worker**. A taxed sale needs that answer (see "Sales tax at checkout"),
+and while `SALES_TAX_ENABLED` is off nothing else asks, so this is how the owner sees it before the switch. Admin or look-only admin; it
+changes nothing. The Worker asks the state for one fixed public address (416 Sid Snyder Ave SW, Olympia 98504) with the function a sale
+uses (two tries of two seconds), stores nothing and touches no order. Limited to 5 asks per 15 minutes for each admin (`429` after).
+
+```json
+{ "address": { "line1": "416 Sid Snyder Ave SW", "city": "Olympia", "postalCode": "98504" }, "salesTaxOn": false,
+  "answered": true, "ms": 212, "tries": 1, "rateBps": 1000, "locationCode": 3403, "resultCode": 2 }
+```
+
+When the state gave nothing usable: `"answered": false`, with `"tries"` (1 or 2) and `"why"`: `timeout`, `http_<status>`, `unreadable`
+(a reply that is not an answer, such as a maintenance page), `error` (the request could not be made) or `unplaced` (the state answered
+that it does not know the address). The admin dashboard's Sales tax panel puts either into one sentence.
+
 ### `GET /api/auth/admin-sales-tax-report?quarter=2026Q4[&format=csv]` (#5117, part of #1402)
 
 The owner's quarterly sales tax report: for one calendar quarter (default: the one now), one row per location code and rate with the number of
@@ -3129,6 +3145,15 @@ it is one card payment of `chargeCents`) or `{ "action": "refuse", "hasCard": tr
 **Held sales (#5272, leaf 2).** While `HELD_SALES_ENABLED` is `true` (off; the owner's yes), an ordinary buyer (not an admin) can buy a priced product from a real, non-admin seller whose payout set-up is not complete, and this quote, `POST /api/instances/:id/purchase` and the pay-ways route treat it as a card payment (`paysWithCard: true`) instead of refusing `403 seller_not_ready`. The PaymentIntent is a charge on the platform alone: no `application_fee_amount`, no `transfer_data`, metadata `held: 'true'`. At finalize (and in the orphaned-payment fallback) the order is written as always and, in the same batch, one `held_seller_shares` row (`purchase_id`, `seller_id`, `amount_cents` = total less commission, state `held`; `INSERT OR IGNORE`, so a redelivery writes nothing more). A seller whose held sales reach `HELD_CAP_SALES` (10) or whose held amount plus this sale's share passes `HELD_CAP_CENTS` ($300) is refused `403 held_cap_reached` before any PaymentIntent exists ("This seller has reached the most they can sell before setting up payouts."), and `GET /api/catalog` reads that seller's priced products as "not on sale yet" again (the #5160 rule, with the held sales that are not yet capped on sale). A tab purchase is never offered on a held sale, and a held sale is paid by card only (a bank payment is refused `400 bank_not_offered`, and pay-ways says the bank is not offered) until the held ledger also counts payments still on their way; its PaymentIntent uses the idempotency key with `:held` appended. The cart (`/api/basket/*`) does not carry held sales yet: such a line is not buyable there (the next leaf). **The late Transfer (leaf 3).** When a seller's payout account becomes complete (the account webhook, the Payouts status re-read, and the ten-minute cron for anything still held) each sale still held for them is paid with one Stripe Transfer from the platform's available balance (`worker/lib/held-sales-transfer.js`): the amount is `purchaseSellerShareCents` of the order as it stands, to the seller's account, `transfer_group` `held-<purchase_id>`, idempotency key `held-transfer:<purchase_id>`, no `source_transaction`. A Transfer already in that group (Stripe forgets a key after a day) is reused rather than made again. The order is read first: a refunded order voids its row (`state voided`, nothing is sent), a part-refunded one is paid its share of what stands. On success the row is `transferred` (`transfer_id`) and the order's `stripe_transfer_id` is set; one sale failing does not stop the others and it is tried again on the next run. A seller closed or suspended is not paid (the rows stay held). It runs whether or not the switch is still on, because money owed is paid either way. Until its Transfer is made a held sale is not part of what the seller can pay out. Refunds and disputes AFTER the Transfer (reversing it), the admin view and the pending-bank count are later leaves. With the switch off, none of this runs.
 
 **Refunding a held sale (leaf 4).** A held sale's charge is the platform's own, so its refund sends the buyer's money back from the charge with no `reverse_transfer`. A share still held is voided; one the late Transfer already sent is pulled back by a reversal of the seller's part (price less commission), found by the stored id or by the `held-<purchase_id>` transfer group. A dispute that is later won (`charge.dispute.funds_reinstated`) puts a voided share back to held, so the seller is still paid for the sale. A held sale is card only, so the returned-bank path never meets one; a card dispute costs the platform as it does for any other sale and takes nothing back from a share that was sent. The counterfeit refund path is not yet changed for held sales (still listed on #5272).
+
+**My purchases shows the tab (#5135).** `GET /api/purchases/mine` (first page only, in the same D1 round trip as the orders) carries
+`"tab"` when the account has a tab still owed, in state `open`, `charging` or `failed`:
+`{ "state": "open", "owedCents": 43, "minimumCents": 50, "lines": [{ "productName", "sellerName", "priceCents", "taxCents", "createdAt" }] }`,
+lines oldest first. `owedCents` is the tab's own figure (each line's price plus its sales tax). A product bought on a tab is not an order
+until the tab is collected, so this is where its buyer sees what they owe; a settled tab's lines are ordinary orders and a written-off tab
+is owed nothing, so neither is sent. It does not read the switch: a tab that exists is shown. The page draws it above the orders as
+"On your tab · $0.43", one line a product, and one sentence saying when the card is charged (`shared/tab-copy.js`, `tabOwedNote`): when
+the tab reaches the minimum or when a cart is next paid by card, the two moments the agreement a shopper ticks also names.
 
 **The cart carries the tab (#5135).** With tabs on, `POST /api/basket/checkout` paid by card adds the shopper's tab (state `open` or `failed`, every line with its snapshot) to the order as extra lines, so one payment pays the cart and the tab; the response then carries `tabCents` (the part of `totalCents` that is the tab) and `GET /api/basket/pay-ways` reports it in `card.tabCents`. `tabCents` is what the tab owes in all, the sales tax its lines were sold with included, and the response's `taxCents` is the cart's own lines' tax only, so the two never count the same cents twice. The tab goes `charging` with `charge_mode: interactive` on that order; the same sheet reopened is matched (the tab is never carried twice), a sheet that is closed unpaid sends the tab back to `open`, and the cron never confirms an interactive order with the saved card. A bank payment never carries a tab. A cart that reaches 50 cents only with the tab is allowed.
 

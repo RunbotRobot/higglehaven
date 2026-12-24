@@ -69,5 +69,22 @@ await page.click('#salesTaxRefreshBtn');
 await page.waitForFunction(() => !document.getElementById('salesTaxErrLine').hidden, null, { timeout: 5000 });
 console.log('a failure is said, in words (should be true):', (await page.textContent('#salesTaxErrLine')).includes('Report failed (test)') && (await page.textContent('#salesTaxStatusLine')) === 'Failed to load.');
 
-const pass = anon.status === 401 && anonState.status === 401 && requested.length >= 2 && quarters.length === 8 && taxCells.length === 3 && stateCells.length === 3;
-await finish(browser, { pass, label: 'Admin Sales tax panel (#5117): both reports draw, each with a CSV link, the quarter can be changed, a failure is said', errors });
+// #5617: "Ask the state now". The route is answered here (this file never asks the state's own service): an answer, then none.
+let stateAnswer = { address: { line1: '416 Sid Snyder Ave SW', city: 'Olympia', postalCode: '98504' }, salesTaxOn: false, answered: true, ms: 212, tries: 1, rateBps: 1000, locationCode: 3403, resultCode: 2 };
+await page.route('**/api/auth/admin-sales-tax-state-check', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stateAnswer) }));
+await page.click('#salesTaxStateCheckBtn');
+await page.waitForFunction(() => /^The state/.test(document.getElementById('salesTaxStateCheckLine').textContent), null, { timeout: 5000 });
+const answeredLine = await page.textContent('#salesTaxStateCheckLine');
+console.log('the state\'s answer is said in a sentence:', answeredLine);
+const answeredOk = answeredLine === 'The state answered in 212 ms: for 416 Sid Snyder Ave SW, Olympia, location code 3403, rate 10.00%. Sales tax is off, so nothing is being charged.';
+stateAnswer = { ...stateAnswer, answered: false, ms: 4002, tries: 2, why: 'timeout', rateBps: undefined, locationCode: undefined, resultCode: undefined };
+await page.click('#salesTaxStateCheckBtn');
+await page.waitForFunction(() => /did not answer/.test(document.getElementById('salesTaxStateCheckLine').textContent), null, { timeout: 5000 });
+const silentLine = await page.textContent('#salesTaxStateCheckLine');
+console.log('and so is its silence:', silentLine);
+const silentOk = silentLine === 'The state did not answer from here: it did not reply within two seconds, tried twice. With sales tax on, a sale to a Washington address would be refused until it answers.';
+const anonCheck = await fetch(`${BASE_URL}/api/auth/admin-sales-tax-state-check`);
+console.log('signed-out is refused on the check (401):', anonCheck.status === 401);
+
+const pass = answeredOk && silentOk && anonCheck.status === 401 && anon.status === 401 && anonState.status === 401 && requested.length >= 2 && quarters.length === 8 && taxCells.length === 3 && stateCells.length === 3;
+await finish(browser, { pass, label: 'Admin Sales tax panel (#5117, #5617): both reports draw, each with a CSV link, the quarter can be changed, a failure is said, the state check reads as a sentence', errors });

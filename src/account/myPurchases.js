@@ -15,6 +15,7 @@ import { orderOffersMessages, messageButtonText } from './orderThreadText.js'; /
 import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
 import { isTestPurchase, TEST_PURCHASE_NOTE } from './testPurchase.js'; // #5120
 import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE, BANK_EARLY_USE_NOTE, BANK_RETURNED_ORDER_STATUS, BANK_OFF_AFTER_RETURN_NOTE } from '../../shared/payment-copy.js'; // #5140, #5141
+import { tabOwedNote } from '../../shared/tab-copy.js'; // #5135
 
 // #4617: the heading over the lines of one basket order ("One order · 3 products · $42.00"): the products counted by
 // line and the total of what was paid across them. Pure, so the wording is testable.
@@ -125,6 +126,35 @@ export function createBankPaymentRow(payment) {
   note.className = 'my-purchase-note';
   note.textContent = bankPaymentWaitingNoteText(payment);
   row.append(name, meta, note);
+  return row;
+}
+
+// #5135: the tab still owed, listed above the orders. Its products are the shopper's already and are not orders yet (nothing to
+// rate or report), so it is a head line with what is owed, one line for each product with its price (and its sales tax, named),
+// and one sentence saying when the card is charged. `tab` is `tab` from GET /api/purchases/mine. Pure text first, so it is testable.
+export function tabOwedHeadText(tab) {
+  return `On your tab · ${money(tab.owedCents)}`;
+}
+export function tabOwedLineText(line) {
+  return [line.productName, line.sellerName, dateText(line.createdAt), orderAmountText({ totalCents: line.priceCents, taxCents: line.taxCents }, money)].filter(Boolean).join(' · ');
+}
+export function createTabOwedRow(tab) {
+  const row = document.createElement('div');
+  row.className = 'my-purchase-row my-purchase-tab-owed';
+  const name = document.createElement('div');
+  name.className = 'my-purchase-name';
+  name.textContent = tabOwedHeadText(tab);
+  row.appendChild(name);
+  for (const line of tab.lines || []) {
+    const meta = document.createElement('div');
+    meta.className = 'my-purchase-meta';
+    meta.textContent = tabOwedLineText(line);
+    row.appendChild(meta);
+  }
+  const note = document.createElement('div');
+  note.className = 'my-purchase-note';
+  note.textContent = tabOwedNote(tab.state, tab.minimumCents, money);
+  row.appendChild(note);
   return row;
 }
 
