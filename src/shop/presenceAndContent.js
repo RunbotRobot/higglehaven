@@ -171,10 +171,12 @@ const SHOP_UNLOAD_RADIUS_M = SHOP_BASE_UNLOAD_RADIUS_M;
 const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
 const SHOP_PRESENCE_POLL_INTERVAL_MS = 1000;
 // #5500: presence now runs off claimed lándlets too, so an area with nobody else in it (the common case on open ground) is read slowly: one
-// request in three seconds instead of one a second, which keeps a person standing alone well inside the free tier. A claimed lándlet is
-// polled as it always was. Whoever arrives is drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
+// request in three seconds instead of one a second, which keeps a person standing alone well inside the free tier. Whoever arrives is
+// drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
+// #5659: the same on a claimed lándlet. It was left at one a second there, and a person alone at the spawn (a claimed lándlet) was
+// measured at about 37 polls a minute, each a Worker request and a row written, against 100,000 of each a day for everyone.
 const SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS = 3000;
-let shopPresenceQuietArea = null; // the area whose last answer was empty, when it is not a claimed lándlet; else null
+let shopPresenceQuietArea = null; // the area whose last answer was empty; else null
 // #2436: how many consecutive polls an avatar must be missing from before
 // pollNearbyPresenceIfNeeded actually despawns it -- see that function's
 // own comment for why a single missed poll isn't enough.
@@ -1314,8 +1316,6 @@ export async function pollNearbyPresenceIfNeeded(now) {
   // applied (a livelock; seen as the flaky background-tab despawn e2e).
   if (myPresencePollToken < presenceAppliedToken) return;
   presenceAppliedToken = myPresencePollToken;
-  // #5500: nobody else here, and not on a claimed lándlet: read this area slowly until someone is in it.
-  shopPresenceQuietArea = avatars.length === 0 && shopLandlets.get(landletId)?.record.status !== 'claimed' ? landletId : null;
   const seenBuilderIds = new Set();
   for (const avatar of avatars) {
     seenBuilderIds.add(avatar.builderId);
@@ -1440,6 +1440,9 @@ export async function pollNearbyPresenceIfNeeded(now) {
     // since #3449, everyone else since #4508). The frame loop removes them once the fog has cleared.
     startAssistantTransition(entry, 'depart', performance.now());
   }
+  // #5500, #5659: nobody else here, and nobody still drawn (someone missed once is asked about again at the usual rate, so the
+  // two-missed-polls rule and their leaving through fog keep their timing): read this area slowly until someone is in it.
+  shopPresenceQuietArea = avatars.length === 0 && shopOtherAvatars.size === 0 ? landletId : null;
   reconcileOtherAvatarBodies(now);
   reconcileOtherAvatarAnimations(now); // #3230: also covers an animation equipped/changed with the body unchanged
   refreshOtherShopAvatarsDiagnostic();
