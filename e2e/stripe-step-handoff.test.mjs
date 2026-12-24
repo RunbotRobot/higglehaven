@@ -50,7 +50,8 @@ await page.waitForSelector('#bud-leaf-payouts .stripe-step-prompt', { timeout: 3
 const field = page.locator('#bud-leaf-payouts .payout-account');
 const fieldText = await field.first().textContent();
 const showsRawRequirement = fieldText.includes('id_number');
-const listsOwnRequirement = fieldText.includes('individual.phone');
+// #5228: what our own form can fix is said by the form's label, never by Stripe's requirement name.
+const listsOwnRequirement = fieldText.includes('Stripe needs more information: Phone number.') && !fieldText.includes('individual.phone');
 const promptText = await page.locator('.stripe-step-prompt').first().textContent();
 console.log('Prompt text:', promptText.trim());
 console.log('Raw Stripe-only requirement hidden (should be false):', showsRawRequirement);

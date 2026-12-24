@@ -6526,6 +6526,7 @@ async function renderRedeemHigglesField() {
     }
     if (redeemStatus.status === 'complete') return 'Your payout account is fully set up.';
     if (redeemStatus.status === 'requirements_due') {
+      if ((redeemStatus.requirementProblems || []).length > 0) return redeemStatus.requirementProblems.join(' '); // #5228: same as the seller leaf
       const own = ownRequirementsDue(redeemStatus);
       // Anything only Stripe collects is covered by the "Continue with
       // Stripe" step, not listed here.

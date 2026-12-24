@@ -145,6 +145,8 @@ export function describePayoutStatus(account) {
   }
   if (account.status === 'complete') return 'Your payout account is fully set up.';
   if (account.status === 'requirements_due') {
+    // #5228 (leaf 4): when Stripe says which check failed, its plain reason is what a seller needs, more than the field's name.
+    if ((account.requirementProblems || []).length > 0) return account.requirementProblems.join(' ');
     const own = ownRequirementsDue(account);
     // Anything only Stripe collects is covered by the "Continue with Stripe" step, not listed here.
     return own.length > 0

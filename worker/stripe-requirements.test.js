@@ -236,6 +236,24 @@ describe('Stripe onboarding hand-off and resume (#2928)', () => {
     expect(status.body.stripeStepRequirements).toEqual([]); // the short form on our side can settle it too
   });
 
+  it('opens Stripe\'s page for a failed check that is due while the account only reads as needing more (#5228)', async () => {
+    // What Stripe's test mode answered for a fresh EIN mismatch: the check listed as failed, the EIN due, no disabled reason yet.
+    const seller = await signupSeller('stripe-handoff-problem-due');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_handoff' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const mismatch = {
+      id: 'acct_handoff', charges_enabled: false, payouts_enabled: false,
+      requirements: { currently_due: ['company.tax_id'], errors: [{ code: 'verification_failed_tax_id_match', requirement: 'company.tax_id', reason: 'not shown' }] },
+    };
+    await withStripe((call) => (
+      call.url.endsWith('/v1/accounts/acct_handoff') ? { body: mismatch } : { body: { url: 'https://connect.stripe.com/setup/e/mismatch' } }
+    ), async (calls) => {
+      const res = await api('/sellers/me/stripe-onboarding-link', seller.session({ method: 'POST' }));
+      expect(res.response.status, JSON.stringify(res.body)).toBe(200);
+      expect(calls.find((c) => c.url.endsWith('/v2/core/account_links')).body.use_case.account_onboarding.collection_options).toEqual({ fields: 'currently_due' });
+    });
+    expect((await api('/sellers/me/stripe-account', seller.session())).body.status).toBe('requirements_due');
+  });
+
   it('requires a session, and 503s when Stripe is not configured', async () => {
     expect((await api('/sellers/me/stripe-onboarding-link', { method: 'POST' })).response.status).toBe(401);
     const seller = await signupSeller('stripe-handoff-unconfigured');

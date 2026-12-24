@@ -127,7 +127,9 @@ const einIsOurs = einDue && !(flagged.body?.stripeStepRequirements ?? []).includ
 console.log('Stripe needs the EIN again after the mismatch (should be true):', einDue, '; the account reads:', flagged.body?.status);
 console.log('the status says what Stripe flagged in our plain words (should be true):', plainLine, JSON.stringify(problems));
 console.log('the EIN is counted as something our own short form settles (should be true):', einIsOurs);
-if (einDue && flagged.body?.status !== 'action_needed') console.log(`NOTE: with the EIN due the account read "${flagged.body?.status}", not "action_needed"`);
+// Stripe's test mode has answered this as "requirements_due" with the failed check listed (first run, 2026-12-24); a live account
+// past its deadline reads "action_needed". Both are handled alike, and the line says which was seen.
+if (einDue) console.log(`NOTE: with the EIN due and the failed check listed, the account read "${flagged.body?.status}"`);
 
 // 2. Stripe's own page is still offered for it (the IRS letter goes there): the link route answers a Stripe address.
 let link = { status: 0, body: null };

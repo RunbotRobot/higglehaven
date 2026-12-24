@@ -11,12 +11,15 @@ await chooseIdentity(page, { mode: 'sell', label: LABEL, isNew: true });
 await page.waitForSelector('#account-menu-toggle', { state: 'visible', timeout: 30000 });
 
 const EIN_LINE = 'Stripe could not match the tax number (EIN) to IRS records for this business name.';
-// First: the EIN is simply due. After the change: Stripe has flagged it and also wants something only it collects.
-const due = { configured: true, connected: true, status: 'requirements_due', requirementsCurrentlyDue: ['company.tax_id'], stripeStepRequirements: [], requirementProblems: [] };
+// First: what Stripe's test mode answers for a fresh EIN mismatch (seller-company-flagged-real-stripe's first run): the EIN due,
+// the failed check listed, the status only "needs more". After the first save: Stripe has flagged the account and also wants
+// something only it collects (the owner's own live case). After the second: complete, as the test mode answered a matching number.
+const due = { configured: true, connected: true, status: 'requirements_due', requirementsCurrentlyDue: ['company.tax_id'], stripeStepRequirements: [], requirementProblems: [EIN_LINE] };
 const flagged = {
   configured: true, connected: true, status: 'action_needed', requirementsCurrentlyDue: ['company.tax_id', 'person_abc.id_number'],
   stripeStepRequirements: ['person_abc.id_number'], requirementProblems: [EIN_LINE],
 };
+const complete = { configured: true, connected: true, status: 'complete', requirementsCurrentlyDue: [], stripeStepRequirements: [], requirementProblems: [] };
 let account = due;
 await page.route('**/api/sellers/me/stripe-account*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(account) }));
 await page.route('**/api/sellers/me/payouts', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ availableCents: 0, heldCents: 0, nextEligibleAt: null }) }));
@@ -26,7 +29,7 @@ let refuseNext = true;
 await page.route('**/api/sellers/me/stripe-account/business', async (route) => {
   posted.push(JSON.parse(route.request().postData() || '{}'));
   if (refuseNext) { refuseNext = false; await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: REFUSED }) }); return; }
-  account = flagged;
+  account = account === due ? flagged : complete;
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(account) });
 });
 
@@ -41,10 +44,11 @@ await page.waitForFunction(([sel, label]) => Array.from(document.querySelectorAl
 const before = await buttons();
 const beforeText = await leafText();
 console.log('with the EIN due, the buttons (the short form first, the whole form after it):', before);
-console.log('the status line names it by the form\'s label (should be true):', beforeText.includes('Stripe needs more information: EIN (tax number).'), '; a requirement name on the page (should be false):', /company\.tax_id/.test(beforeText));
+console.log('the status line says Stripe\'s reason in plain words (should be true):', beforeText.includes(EIN_LINE), '; a requirement name on the page (should be false):', /company\.tax_id/.test(beforeText));
+// Both ways to settle it are offered: Stripe's own page (the IRS letter goes there) and the short form; the whole form is the quiet one.
 const offered = before.includes(SHORT) && before.includes('Change payout details') && before.indexOf(SHORT) < before.indexOf('Change payout details')
-  && !before.includes('Continue with Stripe') && !before.includes('Continue setup')
-  && beforeText.includes('Stripe needs more information: EIN (tax number).') && !/company\.tax_id/.test(beforeText);
+  && before.includes('Continue with Stripe') && !before.includes('Continue setup')
+  && beforeText.includes(EIN_LINE) && !/company\.tax_id/.test(beforeText);
 
 await page.locator(`${leaf} button`, { hasText: SHORT }).click();
 await page.waitForSelector(`${leaf} .payout-business-only:not([hidden])`, { timeout: 8000 });
@@ -101,8 +105,22 @@ const cancelled = await buttons();
 console.log('after Cancel:', cancelled, '; sent in all (should be 2):', posted.length);
 const cancelOk = cancelled.includes(SHORT) && cancelled.includes('Change payout details') && cancelled.includes('Change bank account') && !cancelled.includes('Save name and EIN') && posted.length === 2;
 
+// Sent again with the number that matches: the account is complete, the leaf says so, and the short form is no longer offered.
+await page.locator(`${leaf} button`, { hasText: SHORT }).click();
+await page.waitForSelector(`${leaf} .payout-business-only:not([hidden])`, { timeout: 8000 });
+const again = page.locator(`${leaf} .payout-business-only input`);
+await again.nth(0).fill('Example Works LLC');
+await again.nth(1).fill('123456789');
+await page.locator(`${leaf} .payout-business-only button[type="submit"]`).click();
+await page.waitForFunction((sel) => /Your payout account is fully set up\./.test(document.querySelector(sel)?.textContent || ''), leaf, { timeout: 15000 });
+const done = await buttons();
+const doneText = await leafText();
+console.log('after the matching number:', done, '; says it was sent (should be true):', doneText.includes('The business name and EIN were sent to Stripe.'));
+const completeOk = posted.length === 3 && !done.includes(SHORT) && !done.includes('Continue with Stripe') && done.includes('Change payout details') && done.includes('Change bank account')
+  && doneText.includes('The business name and EIN were sent to Stripe.') && !doneText.includes(EIN_LINE);
+
 await finish(browser, {
-  pass: offered && formOk && checkedOk && refusedOk && savedOk && cancelOk && errors.filter((e) => !/status of 400/.test(e)).length === 0,
+  pass: offered && formOk && checkedOk && refusedOk && savedOk && cancelOk && completeOk && errors.filter((e) => !/status of 400/.test(e)).length === 0,
   label: '#5228: a business seller corrects only the legal name and the EIN from the Payouts leaf',
   errors: errors.filter((e) => !/status of 400/.test(e)),
 });

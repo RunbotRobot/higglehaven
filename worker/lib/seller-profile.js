@@ -1111,9 +1111,11 @@ async function handleStripeOnboardingLink(request, env, db, kind) {
   const needsStripeStepLater = needsStripeStep.length === 0
     ? stripeStepEventuallyDueOnly(fresh.stripe_requirements_due, fresh.stripe_requirements_eventually_due)
     : [];
-  // #5228 (leaf 4): a flagged account with something due gets Stripe's page even when every due requirement is one our own form
-  // sends. A tax number that did not match can be settled there with the IRS letter, which only Stripe may take.
-  const flaggedWithSomethingDue = fresh.stripe_onboarding_status === 'action_needed'
+  // #5228 (leaf 4): an account Stripe has a problem with, and something due, gets Stripe's page even when every due requirement is
+  // one our own form sends. A tax number that did not match can be settled there with the IRS letter, which only Stripe may take.
+  // "A problem" is either the flagged status or a check Stripe reports as failed: its test mode showed a fresh mismatch as
+  // `requirements_due` with the failed check listed and no disabled reason yet (first run of seller-company-flagged-real-stripe).
+  const flaggedWithSomethingDue = (fresh.stripe_onboarding_status === 'action_needed' || (fresh.requirement_problems || []).length > 0)
     && JSON.parse(fresh.stripe_requirements_due || '[]').length > 0;
   if (needsStripeStep.length === 0 && needsStripeStepLater.length === 0 && !flaggedWithSomethingDue) {
     throw new HttpError('Stripe does not need anything more from you right now.', 409);
