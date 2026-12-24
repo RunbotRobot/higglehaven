@@ -24,6 +24,11 @@ moved to a newer commit. To move to a new version: merge the change, run `node
 scripts/assistant-environment.mjs setup --commit <merged sha>`, paste the output over
 the environment's setup script.
 
+**Re-pin after #5661.** `assistant-lib.mjs` now takes the server's `quietPollSeconds` (an idle poll every 10 s instead of 5 while
+nobody is in the world). The server side is live on merge and is harmless to a program that does not know the field, so nothing breaks
+before the move, but the saving in requests only arrives with the new pin: higglehaven1 (or whoever owns the environment's setup
+script) runs `node scripts/assistant-environment.mjs setup --commit <merged sha>` and pastes it over the script.
+
 **The handbook does not wait for that (#3800).** The live site serves it as
 `/assistant-handbook.md`, built from `docs/assistant-handbook.md` in the same deploy
 as the app (`scripts/vite-assistant-handbook.mjs`). `assistant-shift.mjs` fetches it

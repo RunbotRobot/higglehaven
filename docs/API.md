@@ -12541,7 +12541,17 @@ Rules the endpoints keep:
   do, the oldest question left for the assistants, handed to this assistant
   atomically and once; an assistant holding one takes no second, and one it does
   not answer within 15 minutes goes back in line; a question from someone with a
-  block either way is skipped), or `{ idle: true }`.
+  block either way is skipped), or `{ idle: true }`. An idle answer may carry a
+  rate for the next poll (#3532, #5661): `pollAfterSeconds: 1` while this assistant
+  has a conversation open, and `quietPollSeconds: 10` (`QUIET_POLL_SECONDS`) when
+  no avatar has reported its position for 5 minutes (`WORLD_ACTIVE_MS`) and nothing
+  is waiting, so one assistant on shift makes about 8,640 polls a day, not 17,280.
+  A shift program on its default rate slows to the quiet rate (never past 30 s); one
+  on a faster `--poll`, and a copy that predates the field, keep their own rate. A
+  person in Build or Sell reports no position, so the first message of someone who
+  walks up from there can wait up to the quiet rate for its first poll. The poll's
+  rate limit is the one-row counter `checkPollRateLimit` (an idle poll reads about
+  11 rows, where the event-row limiter counted every poll of the last 15 minutes).
 - **A database error on any assistant-inbox route is `503`, never `409` (#5238).**
   A failure inside these routes that is not one of their own refusals answers `503`
   `{ error, retryAfterSeconds: 5 }` and is logged (`assistant inbox failed`, the route
