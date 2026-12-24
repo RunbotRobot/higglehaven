@@ -49,6 +49,9 @@ check(/at least 4/.test(tooFew), `three pictures are refused with the limit (${t
 
 await page.setInputFiles('#upload-pictures-input', [await file(0), await file(1), await file(2), await file(3), await file(4)]);
 check(/5 pictures ready/.test(await page.textContent('#upload-pictures-chosen')), 'five pictures are accepted');
+// #5677: once pictures are chosen the step stops talking about a video lap.
+const wording = await page.evaluate(() => ({ title: document.getElementById('upload-video-title').textContent, intro: document.getElementById('upload-video-intro').textContent }));
+check(/from pictures/.test(wording.title) && !/steady lap/.test(wording.intro) && /front/.test(wording.intro), `the step reads as pictures (${wording.title})`);
 await page.click('#upload-submit-btn');
 await page.waitForSelector('#upload-video-views-note', { timeout: 30000 });
 const selects = await page.$$('#upload-video-views select');
