@@ -3,6 +3,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   PAYOUT_CUSHION_FLOOR_CENTS, computeSafePayout, cushionCents, heldSharesCents, owedToBuildersCents, safePayoutCents,
+  salesTaxNotYetDueCents, taxNotYetDueSince,
 } from './lib/payout-safe-amount.js';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
@@ -56,7 +57,7 @@ describe('what is owed and the cushion, from the database', () => {
   it('puts the three together', async () => {
     const now = new Date('2026-12-06T12:00:00Z');
     expect(await computeSafePayout(env.DB, 50000, now)).toMatchObject({ known: true, owedCents: 6200, cushionCents: 8000, safeCents: 35800 });
-    expect(await computeSafePayout(env.DB, null, now)).toEqual({ known: false, safeCents: 0 });
+    expect(await computeSafePayout(env.DB, null, now)).toEqual({ known: false, safeCents: 0, salesTaxCents: 0 });
   });
 });
 
@@ -77,5 +78,36 @@ describe('sellers\' held shares stay in the balance (#5272)', () => {
     expect(await heldSharesCents(env.DB)).toBe(6500);
     const now = new Date('2026-12-06T12:00:00Z');
     expect(await computeSafePayout(env.DB, 50000, now)).toMatchObject({ known: true, heldCents: 6500, owedCents: 6200, safeCents: 35800 - 6500 });
+  });
+});
+
+// #5636: sales tax a buyer paid sits in the same balance. A refund returns all of it from there, so the cushion counts it; and what
+// is not yet due to the state is shown beside a payout (never subtracted: the state is paid from the bank).
+describe('sales tax in the balance (#5636)', () => {
+  const insert = (id, commission, tax, when, refundedAt = null) => env.DB.prepare(`
+    INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, unit_price_cents, quantity, total_cents,
+      commission_cents, builder_share_cents, platform_share_cents, tax_cents, created_at, refunded_at)
+    VALUES (?, 'i', 't', NULL, 1, 1, 1, ?, 0, 0, ?, ?, ?)`).bind(id, commission, tax, when, refundedAt).run();
+
+  it('a quarter stops counting when its return is due, at the end of the month after it', () => {
+    const since = (iso) => taxNotYetDueSince(new Date(iso)).toISOString().slice(0, 10);
+    expect(since('2027-05-10T00:00:00Z')).toBe('2027-04-01');
+    expect(since('2027-04-10T00:00:00Z')).toBe('2027-01-01'); // the first quarter's return is due at the end of April
+    expect(since('2027-01-15T00:00:00Z')).toBe('2026-10-01'); // across the year
+    expect(since('2027-03-31T23:59:59Z')).toBe('2027-01-01');
+  });
+
+  it('the cushion counts the tax of recent sales not refunded, and the figure shown is the tax of the quarters not yet due', async () => {
+    const now = new Date('2027-05-10T12:00:00Z');
+    expect(await salesTaxNotYetDueCents(env.DB, now)).toBe(0);
+    await insert('tax-a', 4000, 93900, '2027-05-01T00:00:00.000Z');
+    await insert('tax-b-refunded', 50, 500, '2027-05-02T00:00:00.000Z', '2027-05-03T00:00:00.000Z'); // its tax has already gone back
+    await insert('tax-c', 0, 300, '2027-04-02T00:00:00.000Z'); // this quarter, but before the cushion's 30 days
+    await insert('tax-d-last-quarter', 0, 200, '2027-03-20T00:00:00.000Z'); // its return was due at the end of April
+    expect(await cushionCents(env.DB, now)).toBe(4000 + 50 + 93900);
+    expect(await salesTaxNotYetDueCents(env.DB, now)).toBe(93900 + 300);
+    const payout = await computeSafePayout(env.DB, 200000, now);
+    expect(payout).toMatchObject({ known: true, cushionCents: 97950, salesTaxCents: 94200 });
+    expect(payout.safeCents).toBe(200000 - payout.owedCents - payout.heldCents - 97950); // the shown tax is not subtracted a second time
   });
 });

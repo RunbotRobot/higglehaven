@@ -36,10 +36,33 @@ export async function heldSharesCents(db) {
   return Math.max(Number(row?.cents) || 0, 0);
 }
 
+// #5636: with sales tax on, the tax a buyer paid sits in this same balance (no share is taken on it and no seller is sent it) and a
+// refund returns all of it from here. So the cushion counts it with the commission: the tax of the window's sales that have not been
+// refunded is exactly what refunds of those sales would take back on top. 0 while SALES_TAX_ENABLED is off (no order carries tax), and
+// counted without looking at the switch so it cannot be forgotten when the switch goes on.
 export async function cushionCents(db, now = new Date()) {
   const since = new Date(now.getTime() - PAYOUT_CUSHION_WINDOW_DAYS * 86400000).toISOString();
-  const row = await db.prepare('SELECT COALESCE(SUM(commission_cents), 0) AS cents FROM purchases WHERE created_at >= ?').bind(since).first();
+  const row = await db.prepare(
+    'SELECT COALESCE(SUM(commission_cents), 0) + COALESCE(SUM(CASE WHEN refunded_at IS NULL THEN tax_cents ELSE 0 END), 0) AS cents FROM purchases WHERE created_at >= ?',
+  ).bind(since).first();
   return Math.max(PAYOUT_CUSHION_FLOOR_CENTS, Number(row?.cents) || 0);
+}
+
+// #5636: the first day (UTC) of the earliest quarter whose Washington return is not yet due. A quarter's return is due at the end of
+// the month after it, so in the first month of a quarter the quarter before is still not due.
+export function taxNotYetDueSince(now = new Date()) {
+  const quarterStartMonth = Math.floor(now.getUTCMonth() / 3) * 3;
+  const inFirstMonth = now.getUTCMonth() === quarterStartMonth;
+  return new Date(Date.UTC(now.getUTCFullYear(), quarterStartMonth - (inFirstMonth ? 3 : 0), 1));
+}
+
+// #5636: the sales tax collected and not yet due to the state, in cents: the tax on orders not refunded since `taxNotYetDueSince`. It is
+// shown beside a payout and never subtracted from it: the state is paid from the company's bank at the quarterly return, so this money
+// does have to reach the bank, and the owner should see how much of what leaves is the state's.
+export async function salesTaxNotYetDueCents(db, now = new Date()) {
+  const row = await db.prepare('SELECT COALESCE(SUM(tax_cents), 0) AS cents FROM purchases WHERE refunded_at IS NULL AND created_at >= ?')
+    .bind(taxNotYetDueSince(now).toISOString()).first();
+  return Math.max(Number(row?.cents) || 0, 0);
 }
 
 // Pure: availableCents is Stripe's available USD balance, or null/undefined when the balance call failed or was not USD.
@@ -51,6 +74,6 @@ export function safePayoutCents({ availableCents, owedCents, cushionCents: cushi
 }
 
 export async function computeSafePayout(db, availableCents, now = new Date()) {
-  const [owed, cushion, held] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db)]);
-  return safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held });
+  const [owed, cushion, held, salesTaxCents] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db), salesTaxNotYetDueCents(db, now)]);
+  return { ...safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held }), salesTaxCents };
 }

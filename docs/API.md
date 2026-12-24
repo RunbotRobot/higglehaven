@@ -3171,6 +3171,14 @@ Refusals, each with nothing written and the player copy in `src/errorCopy.js`: `
 `409 tab_needs_card` (no saved card, or none agreed to), `409 tab_busy` with `reason` (`tab_failed`, `tab_charging`, `invalid_tab`, `tab_full_or_busy`, `no_lines`),
 and the usual `409 already_owned`. The tab line's key is the buyer and the product (never a client key), so two Buys at once put one line on the tab. When the tab plus the product reaches the card minimum (the offer's `charge` action) the route collects the whole tab and the product in one off-session payment on the saved card (worker/lib/tab-charge.js) and answers `201 { "tab": { "onTab": false, "charged": true, "productName" } }`; every line becomes a real purchase through the cart finalize. A card that refuses answers `402 tab_card_declined` with nothing bought; the tab is then `failed` (owed, and blocking new lines) with its lines kept. A request of ours that Stripe itself rejects (an error typed anything but `card_error`, a 400 or 404) is not the card: it answers `503 tab_payment_unavailable` with nothing bought and nothing charged, the tab stays as it was (a failed tab stays failed, an open one stays open, and the retry slot is given back), and the owner's admin log gets a `tab_charge_rejected_by_provider` row with Stripe's status, error type and code.
 
+**A removed product comes off tabs (#5638).** When an admin approves a counterfeit flag (`POST /catalog/:id/flags/resolve { action: "approve" }`), every line of that
+listing (and of its sibling listings, when the product is shared) on a tab that is `open` or `failed` is taken off by `dropTemplatesFromTabs`
+(worker/lib/tab-remove.js): the tab owes the line's price and tax less, the line is deleted, the early ownership grant made for it is removed unless a real
+purchase of the same product stands behind it, and a tab left owing nothing is closed (`written_off`, 0 cents) so the account can open one again. A `charging`
+tab is left alone: its lines are becoming an order, which "Refund buyers" covers. No money moves. The shopper gets one notice ("... was taken off your tab
+because the listing was removed after a confirmed report. You were not charged for it, ...") and the admin log one `tab_lines_removed` row
+(`{ templateIds, lines, cents, tabsClosed }`). It does not look at `TAB_PURCHASES_ENABLED`: a line that exists is taken off whether or not new ones can be made.
+
 **`?priceForMe=1` (#4958, the product card's price).** Asked this way the answer also carries `"shippingIncluded": { "totalCents": 2500 }`
 when, and only when, the buy would be a card payment (`paysWithCard`; the no-card purchase records the goods price alone), `SHIPPING_COSTS_ENABLED`
 is on, the product is shipped (not a digital good), the signed-in buyer has a saved address the product is sent to, and that destination has a
@@ -11257,13 +11265,18 @@ The platform's earnings reach the company bank only by the owner's own tap. The 
 of the larger of $50 and the last 30 days of commission). The automatic weekly sweep is built and OFF (below).
 
 ```
-GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
+GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, salesTaxNotYetDueCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
 POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arrivalDate }
 ```
 
 - `GET` is open to a full admin and a look-only admin. `known: false` (with `safeCents: 0`) means Stripe's balance could not be
   read; `scheduleIsManual: false` means Stripe pays out on its own schedule, which the panel says, because an owner payout would
   race it. `scheduleInterval` and `bankLast4` are `null` when Stripe did not answer.
+- #5636: `cushionCents` is the larger of $50 and the commission plus the sales tax (on orders not refunded) of the last 30 days'
+  sales, because a refund returns all of an order's tax from this balance. `salesTaxNotYetDueCents` is the tax on orders not refunded
+  in the quarters whose Washington return is not yet due (a quarter's is due at the end of the month after it). It is information:
+  it is inside the balance and is NOT subtracted from `safeCents`, since the state is paid from the bank. Both are 0 while
+  `SALES_TAX_ENABLED` is off.
 - `POST` is a full admin only (a look-only admin gets `403`), limited to 10 an hour. `expectedCents` is the safe figure the admin
   confirmed: `409` if it has moved, `503` if the balance cannot be read, `400` if it is not a positive integer. The Stripe payout
   carries an idempotency key made from the balance and the amount, so a double tap pays once.
