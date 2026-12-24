@@ -1,6 +1,7 @@
 // #5272 leaf 2 (design on the issue): the database side of a held sale. A seller who has not finished payout set-up may still sell while
 // HELD_SALES_ENABLED is on (off by default, the owner's yes): the buyer is charged on the platform with nothing transferred, and the seller's
 // part is recorded here until they finish set-up and the late Transfer is made (a later leaf). The rules (caps, states) are in held-sales-state.js.
+import { stripeConfigured } from '../index.js';
 import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, canHoldAnother } from './held-sales-state.js';
 
 // What a held sale owes the seller: the whole charge on the goods and shipping less the commission, the same amount a normal sale's
@@ -19,6 +20,17 @@ export async function sellerIsHeldEligible(env, db, { user, template, seller }) 
   if (seller.stripe_onboarding_status === 'complete' || user?.is_admin) return false;
   const row = await db.prepare('SELECT is_admin FROM users WHERE user_id = ?').bind(seller.user_id).first();
   return !(row && row.is_admin === 1);
+}
+
+// #5272: the cart does not carry a held sale (a held payment is a charge on the platform with no transfer, and the cart's order writes its
+// transfers per seller), so a product that would be sold as held is bought with Buy, on its own. Said where the cart meets it.
+export const HELD_NOT_IN_CART_MESSAGE = 'This product is bought on its own for now. Use Buy on the product.';
+
+// True when `template` would be a held sale for this buyer: the switch is on, Stripe is configured, and the seller is eligible (see above).
+export async function wouldBeHeldSale(env, db, user, template) {
+  if (!heldSalesEnabled(env) || !stripeConfigured(env) || !template?.seller_id) return false;
+  const seller = await db.prepare('SELECT * FROM sellers WHERE seller_id = ?').bind(template.seller_id).first();
+  return sellerIsHeldEligible(env, db, { user, template, seller });
 }
 
 export async function heldTotalsFor(db, sellerId) {

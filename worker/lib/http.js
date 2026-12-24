@@ -46,6 +46,7 @@ export const ERROR_CODES = Object.freeze({
   SOLD_OUT: 'sold_out', // #3948
   NOT_FOR_SALE: 'not_for_sale', // #3948
   SELLER_NOT_READY: 'seller_not_ready', // #4462
+  HELD_NOT_IN_CART: 'held_not_in_cart', // #5272: a product sold as a held sale is bought on its own; the cart does not carry it
   HELD_CAP_REACHED: 'held_cap_reached', // #5272: a seller selling before payout set-up has reached what can be held for them
   PAYOUT_SETUP_UNAVAILABLE: 'payout_setup_unavailable', // #5173
   ALREADY_OWNED: 'already_owned', // #4462
