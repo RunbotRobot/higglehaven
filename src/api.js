@@ -902,6 +902,14 @@ export async function fetchFarPlacements(tileX, tileY) {
   return requestJson(`/far-placements?tile=${Math.trunc(tileX)},${Math.trunc(tileY)}`);
 }
 
+// #5670: several tiles in one request ({ tiles: [payload, ...] } in the order asked), each answered from the same cache as
+// the single read. The far view asks for the tiles that are due together, so a refresh round is one request, not one per tile.
+export async function fetchFarPlacementsBatch(tiles) {
+  const list = tiles.map((tile) => `${Math.trunc(tile.x)},${Math.trunc(tile.y)}`).join(';');
+  const answer = await requestJson(`/far-placements?tiles=${encodeURIComponent(list)}`);
+  return answer.tiles;
+}
+
 // docs/API.md's "Vertical construction — levels" (issue #168/#169). Public,
 // no session required — matches fetchLandlet's own unauthenticated read.
 export async function fetchLandletLevels(landletId) {
