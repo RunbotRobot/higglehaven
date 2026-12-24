@@ -496,6 +496,13 @@ function updateFarView() {
     });
     // Read by the 390px e2e (#3480): draw calls and instances in view.
     window.__shopFarViewStats = () => shopFarView.stats();
+    // #5685: how the shared work queue paced content arriving after a teleport (live-site.mjs `probe`).
+    window.__worldWorkQueueStats = () => ({
+      ...worldWorkQueue.stats(),
+      landlets: shopLandlets.size,
+      loaded: [...shopLandlets.values()].filter((entry) => entry.loaded).length,
+      arrived: [...shopLandlets.values()].filter((entry) => entry.loaded && entry.arrivalRun?.settled()).length,
+    });
   }
   shopFarView.update();
 }
