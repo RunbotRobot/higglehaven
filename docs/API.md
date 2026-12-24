@@ -3247,7 +3247,10 @@ cost. The address is the one the Buy form starts on, from one shared choice (`sh
 sent to its country, otherwise the first saved address it is sent to (default first, then oldest first). `totalCents` is
 `computePurchaseAmounts(...).listedCents` (the price in the world, before any sales tax) for that address's country and postal code, the same function the card checkout charges with, so
 the card, the payment sheet and the order carry one figure for the same address; the sheet's own price is for the address the buyer sends at
-Buy, which is that starting one unless they pick another. Anything else (the switch off, a no-card buy, no saved address that fits, a digital
+Buy, which is that starting one unless they pick another. A shopper with no saved address at all (#5489) still reads the one price, shipping included:
+it is for the default destination (the United States when the product is sent there, else the first country of the product's own list) at the most the
+first item could cost there (`shippingFirstItemCeilingCents`: for the United States the highest of the zone's amount and each region's, read at one sample ZIP in
+the East, South, Midwest and West; otherwise the country's amount), and the payment sheet then asks for the address and carries the real amount. Anything else (the switch off, a no-card buy, saved addresses that are all places the product is not sent to, a digital
 good, a country with no cost) leaves `shippingIncluded` out and the card shows the goods price. The answer never carries the address or any
 field of it. It has its own rate limit (`purchase-price`, 120 per window; Buy's own quote keeps its 30), so looking at products does not use up
 the allowance of Buy's own quote.
