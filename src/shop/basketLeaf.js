@@ -71,7 +71,10 @@ function lineRow(line, { maxQuantity, onChange, quoteLine, quote, onAccept }) {
   const more = button('+', `One more ${line.productName || 'of this'}`, () => act(() => setBasketQuantity(line.instanceId, line.quantity + 1), 'more'), 'more');
   more.disabled = line.quantity >= maxQuantity;
   const remove = button('Remove', `Remove ${line.productName || 'this'} from your cart`, () => act(() => removeFromBasket(line.instanceId), 'remove'), 'remove');
-  controls.append(less, quantity, more, remove);
+  // #5256: an avatar or an animation is bought once, so its line has no quantity to change: only Remove. (A plus that could only
+  // be refused is not drawn.)
+  if (line.onceOnly) controls.append(remove);
+  else controls.append(less, quantity, more, remove);
   row.append(name, ...notes, controls);
   return row;
 }

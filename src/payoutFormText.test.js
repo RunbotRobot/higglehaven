@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { plainPayoutMessage, firstBlankFieldMessage, bankNumbersMessage } from './payoutFormText.js';
+import { plainPayoutMessage, firstBlankFieldMessage, bankNumbersMessage, requirementLabels, ownRequirementsSentence, businessDetailsMessage } from './payoutFormText.js';
 
 describe('payout form text (#4339)', () => {
   it('names the form label, not the API field', () => {
@@ -27,5 +27,27 @@ describe('Change bank account (#5228)', () => {
     expect(bankNumbersMessage('110000000', '12345678901234567890')).toBe('The account number is 4 to 17 digits.');
     expect(bankNumbersMessage('110 000 000', '0001-2345-6789')).toBeNull();
     expect(bankNumbersMessage('110000000', '000123456789')).toBeNull();
+  });
+});
+
+describe('what Stripe still needs, in the form\'s own labels (#5228)', () => {
+  it('says each label once and never a requirement name', () => {
+    expect(requirementLabels(['individual.dob.day', 'individual.dob.month', 'individual.first_name', 'company.tax_id', 'company.address.line1', 'company.address.city']))
+      .toEqual(['Date of birth', 'First name', 'EIN (tax number)', 'Business address']);
+    expect(ownRequirementsSentence(['company.tax_id', 'company.name'])).toBe('Stripe needs more information: EIN (tax number), Legal name.');
+  });
+  it('leaves out what the form sends by itself, and says a general line when nothing is left', () => {
+    expect(requirementLabels(['tos_acceptance.date', 'business_profile.mcc', 'capabilities', null, 7])).toEqual([]);
+    expect(ownRequirementsSentence(['tos_acceptance.date'])).toBe('Stripe needs a little more information to finish setting up your account.');
+    expect(ownRequirementsSentence(['tos_acceptance.date'])).not.toMatch(/[a-z]_[a-z]|\w\.\w/);
+  });
+});
+
+describe('the two fields of Correct business name or EIN (#5228)', () => {
+  it('uses the server\'s own sentences and drops spaces and dashes from the EIN', () => {
+    expect(businessDetailsMessage('', '123456789')).toBe('The legal name is needed.');
+    expect(businessDetailsMessage('x'.repeat(201), '123456789')).toBe('The legal name is at most 200 characters.');
+    expect(businessDetailsMessage('Example Works LLC', '12345')).toBe('The EIN is nine digits.');
+    expect(businessDetailsMessage('Example Works LLC', '12-3456789')).toBeNull();
   });
 });

@@ -191,4 +191,30 @@ check(/bud-leaf-close/.test(focusAfterEmpty), `focus goes to the leaf's close co
 const emptied = await leaf();
 check(emptied.text.startsWith('Your cart is empty.'), `an empty basket says so (${emptied.text})`);
 
+// #5256: an avatar's line has no quantity to change, so it is drawn with Remove and no plus or minus. Added through the cart's own
+// route (its card was walked above), then the leaf is opened afresh.
+const addedAvatar = await page.evaluate(async (instanceId) => {
+  const res = await fetch('/api/basket', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ instanceId }) });
+  return res.status;
+}, AVATAR_ID);
+await page.click('#bud-leaf-basket .bud-leaf-close');
+await page.waitForFunction(() => !document.querySelector('#bud-leaf-basket .basket-row, #bud-leaf-basket .empty-state'), null, { timeout: 8000 });
+if (!(await page.locator('#bud-petal-shop-basket').isVisible().catch(() => false))) await page.click('#account-menu-toggle');
+await page.waitForSelector('#bud-petal-shop-basket', { timeout: 8000 });
+await page.click('#bud-petal-shop-basket');
+await page.waitForSelector('#bud-leaf-basket .basket-row', { timeout: 8000 });
+const avatarLine = await page.evaluate(() => {
+  const row = document.querySelector('#bud-leaf-basket .basket-row');
+  return {
+    name: row.querySelector('.my-purchase-name')?.textContent.trim(),
+    buttons: [...row.querySelectorAll('.basket-controls button')].map((b) => b.getAttribute('aria-label')),
+    quantityShown: Boolean(row.querySelector('.basket-quantity')),
+  };
+});
+console.log('the avatar in the cart (added:', addedAvatar, '):', JSON.stringify(avatarLine));
+check(addedAvatar === 201 && avatarLine.name === 'Basket Avatar', 'the avatar is a line in the cart');
+check(avatarLine.buttons.length === 1 && /^Remove /.test(avatarLine.buttons[0]) && !avatarLine.quantityShown, `an avatar's line has Remove and no quantity control (${JSON.stringify(avatarLine.buttons)})`);
+await page.click('#bud-leaf-basket button[aria-label^="Remove"]');
+await page.waitForFunction(() => document.querySelector('#bud-leaf-basket .empty-state'), null, { timeout: 8000 });
+
 await finish(browser, { pass: pass && errors.length === 0, label: '#4612: add to basket from a card, read and change it in the Basket leaf, and an avatar offers it too (#5256)', errors });

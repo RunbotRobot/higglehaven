@@ -31,7 +31,20 @@ const OUR_REQUIREMENT_PREFIXES = [
   'external_account',
   'tos_acceptance.',
   'capabilities',
+  // #5228 (leaf 4): a business as the seller (#5185). These are what the business step of our form sends; the name and the tax
+  // number also have a short form of their own (POST .../stripe-account/business). `person_<id>.*` is deliberately NOT here: a
+  // person on a business account is not always the representative our form typed (Stripe's step can add other owners), and
+  // Stripe's page asks for the one missing field where our form would ask for everything again. `company.owners_provided`,
+  // `company.verification.*` and everything about other owners stay Stripe's too.
+  'company.name',
+  'company.tax_id',
+  'company.structure',
+  'company.phone',
+  'company.address.',
 ];
+
+// #5228 (leaf 4): the two requirements the short "Correct business name or EIN" form settles.
+export const BUSINESS_DETAIL_REQUIREMENTS = Object.freeze(['company.name', 'company.tax_id']);
 
 export function isRequirementCollectedByUs(requirement) {
   return OUR_REQUIREMENT_PREFIXES.some((prefix) => (

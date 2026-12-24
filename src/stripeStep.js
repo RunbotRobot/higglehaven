@@ -69,9 +69,19 @@ export function ownRequirementsDue(account) {
   return (account.requirementsCurrentlyDue || []).filter((item) => !stripeOnly.has(item));
 }
 
+// #5228 (leaf 4): whether the business's legal name or EIN is among what Stripe still needs. The short "Correct business name or
+// EIN" form is offered then (the same two names as the server's BUSINESS_DETAIL_REQUIREMENTS).
+export function businessDetailsDue(account) {
+  return !!account && (account.requirementsCurrentlyDue || []).some((item) => item === 'company.name' || item === 'company.tax_id');
+}
+
 // Whether Stripe's own step is what the person has to do now (not just coming up later): the same test the prompt uses.
+// #5228 (leaf 4): also when Stripe reports a check it failed and something is due, whatever the status reads: a fresh EIN mismatch
+// arrives as `requirements_due` with the failed check listed, and Stripe's page is one of the two ways to settle it.
 export function stripeStepIsDue(account) {
-  return !!(account && ((account.stripeStepRequirements && account.stripeStepRequirements.length > 0) || account.status === 'action_needed'));
+  if (!account) return false;
+  const problemWithSomethingDue = (account.requirementProblems || []).length > 0 && (account.requirementsCurrentlyDue || []).length > 0;
+  return !!((account.stripeStepRequirements && account.stripeStepRequirements.length > 0) || account.status === 'action_needed' || problemWithSomethingDue);
 }
 
 // Replaces any earlier prompt in `host` with a fresh one when Stripe needs

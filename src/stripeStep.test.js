@@ -93,4 +93,11 @@ describe('stripeStepIsDue', () => {
     expect(stripeStepIsDue({ stripeStepRequirements: [], status: 'requirements_due' })).toBe(false);
     expect(stripeStepIsDue(null)).toBe(false);
   });
+  // #5228 (leaf 4): what Stripe's test mode answers for a fresh EIN mismatch: a failed check, the EIN due, the status only "needs more".
+  it('is due when Stripe reports a failed check and something is due, whatever the status reads', () => {
+    const mismatch = { status: 'requirements_due', stripeStepRequirements: [], requirementsCurrentlyDue: ['company.tax_id'], requirementProblems: ['Stripe could not match the tax number (EIN)...'] };
+    expect(stripeStepIsDue(mismatch)).toBe(true);
+    expect(stripeStepIsDue({ ...mismatch, requirementProblems: [] })).toBe(false);
+    expect(stripeStepIsDue({ ...mismatch, requirementsCurrentlyDue: [] })).toBe(false);
+  });
 });
