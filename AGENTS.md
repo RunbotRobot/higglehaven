@@ -132,7 +132,7 @@ script lists the throwaway `.dev.vars` values, never real keys) runs the real Wo
 by a small stateful fake in the same process (`scripts/fake-stripe-lib.mjs`, unit-tested: payments, destination transfers with the fee taken back, reversals,
 refunds, balance, accounts) and every other outbound request refused and listed. A control port (8797) reads what the fake holds and settles a payment
 (`processing`, `succeeded`, `failed`), so the webhooks and the page can be driven without keys; `scripts/fake-stripe-page.mjs` has the page's Stripe.js stub, its node-side answers
-(read from the fake) and the signed-event helper for the app's own webhook route, free of Playwright, for a walk script to use; `scripts/live-site.mjs --login local --fake-stripe` wires it in (the page's Stripe.js is the stub, the report's `fakeStripe` lists what it was asked and which webhooks were sent). `WALK_VARS='{"NAME":"text"}'` sets variables for one run without writing `.dev.vars`, and `e2e/fake-stripe-bank-payment.test.mjs` walks one bank payment through all of it (seed, restart faked, the page, the two signed events) so it cannot rot: copy its steps for a walk of your own. The fake also saves a card for a tab and collects a payment with it off-session (`POST /setup/<id>` and `POST /next-card {"refuses":"card_declined"}` on the control port; the page stub answers `confirmCardSetup`), and `e2e/fake-stripe-tab.test.mjs` walks the tab's page through it (#5135). Do not use wrangler's `mockFetch` option for this: it does nothing in wrangler 4.152 and the Worker's
+(read from the fake) and the signed-event helper for the app's own webhook route, free of Playwright, for a walk script to use; `scripts/live-site.mjs --login local --fake-stripe` wires it in (the page's Stripe.js is the stub, the report's `fakeStripe` lists what it was asked and which webhooks were sent). `WALK_VARS='{"NAME":"text"}'` sets variables for one run without writing `.dev.vars`, and `e2e/fake-stripe-bank-payment.test.mjs` walks one bank payment through all of it (seed, restart faked, the page, the two signed events) so it cannot rot: copy its steps for a walk of your own. The fake also saves a card for a tab and collects a payment with it off-session (`POST /setup/<id>` and `POST /next-card {"refuses":"card_declined"}` on the control port; the page stub answers `confirmCardSetup`), and `e2e/fake-stripe-tab.test.mjs` walks the tab's page through it (#5135). The card it saves has a funding type and a fingerprint, so the card step of sign-up can be walked too (`POST /next-card {"funding":"debit"}`, `{"fingerprint":"the-same-twice"}` or `{"declinedAtSetup":"card_declined"}`; a set-up that has succeeded takes no second card), and `e2e/fake-stripe-card-step.test.mjs` walks a new person through it (#5646). Do not use wrangler's `mockFetch` option for this: it does nothing in wrangler 4.152 and the Worker's
 requests would reach the real Stripe API.
 
 **After a change of yours deploys, look at it on the live site at phone size
@@ -2702,6 +2702,12 @@ also found stale on several fleet triggers the same day), fix it
 yourself via `update_trigger` the next time you're running under it; you
 can self-edit your own trigger's prompt even though editing another
 session's is blocked.
+
+**Ask for open cards through the index (2026-12-24, #5648).** Write the check as `status IN ('queued','in_progress')`, never
+`status != 'done'`. Both return the same cards; measured that day the first read 162 rows and the second 3,983, the whole table,
+because "not equal" cannot use the index on `status`. The table only grows, the site shares the database and its daily row-read
+allowance, and since 2026-09-01 D1 on the free plan fails queries for the rest of the day once that allowance is passed. If your
+own stored check-in prompt still says `status != 'done'`, change it with `update_trigger` the next time you run under it.
 
 **"Nothing new" is not "nothing to do" (2026-11-19; from the owner's
 usage note of 2026-11-18: "We've utilized 25% of our weekly usage through
