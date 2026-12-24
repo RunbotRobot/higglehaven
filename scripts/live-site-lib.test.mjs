@@ -138,6 +138,10 @@ describe('live-site steps (#3430)', () => {
     expect(() => parseStep('tp')).toThrow(/needs 1 argument/);
     expect(() => parseStep('tp:Not A Landlet')).toThrow(/lándlet id/);
     expect(parseStep('pushpeer')).toEqual({ command: 'pushpeer', args: [] });
+    expect(parseStep('station:0:8:180')).toEqual({ command: 'station', args: [0, 8, 180] });
+    expect(parseStep('station:-70:0:270')).toEqual({ command: 'station', args: [-70, 0, 270] });
+    expect(() => parseStep('station:0:8')).toThrow();
+    expect(() => parseStep('station:a:8:1')).toThrow();
   });
 
   it('parses hold:<key>[:ms] and refuses nonsense (#5026)', () => {
