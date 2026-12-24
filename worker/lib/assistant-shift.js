@@ -84,6 +84,10 @@ export async function handleAssistant(request, db, route) {
 // an assistant in the world. Busy comes from the heartbeat when that is fresh,
 // otherwise from whether a conversation is open. Each carries its spot (null when
 // there is no public landlet to stand on).
+// #5659: every presence poll by every person runs this, so it must not grow with the number of accounts. It read every fleet
+// account (and, with no index on is_fleet, walked every user to find them): about 50 of the 66 rows one poll read on the live site.
+// Only an assistant's own name can be on shift (the filter below already says so), and usernames have a unique NOCASE index, so the
+// names are asked for by that index and nothing else is read.
 async function listOnShiftAssistants(db, excludeUserIds = []) {
   const staleBefore = new Date(Date.now() - ASSISTANT_SHIFT_STALE_AFTER_MS).toISOString();
   const { results: shifts } = await db.prepare(`
@@ -96,8 +100,9 @@ async function listOnShiftAssistants(db, excludeUserIds = []) {
     JOIN builders ON builders.user_id = users.user_id
     LEFT JOIN assistant_shifts ON assistant_shifts.user_id = users.user_id
     WHERE users.is_fleet = 1
+      AND users.username COLLATE NOCASE IN (${ASSISTANT_AGENT_NAMES.map((_, index) => `?${index + 2}`).join(', ')})
       AND (assistant_shifts.last_seen_at >= ?1 OR users.assistant_seen_at >= ?1)
-  `).bind(staleBefore).all();
+  `).bind(staleBefore, ...ASSISTANT_AGENT_NAMES).all();
   const onShift = shifts.filter((row) => isAssistantUsername(row.fleet_username) && !excludeUserIds.includes(row.user_id));
   if (!onShift.length) return [];
   const { results: landlets } = await db.prepare(
