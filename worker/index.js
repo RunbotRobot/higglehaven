@@ -173,7 +173,7 @@ import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBloc
 // see that module's own header comment for why sellerFromRow/
 // getOrCreateSellerForUser/stripeAccountStatusJson stay here instead.
 import {
-  handleSellers, handleMySeller, handleSellerStripeAccount, handleBuilderStripeAccount, handleStripeOnboardingLink,
+  handleSellers, handleMySeller, handleSellerStripeAccount, handleBuilderStripeAccount, handleStripeAccountBank, handleStripeOnboardingLink,
 } from './lib/seller-profile.js';
 // #2542: the signup/login/logout/delete-account/change-password/me/
 // verify-email/request-password-reset/reset-password/resend-verification/
@@ -1483,6 +1483,9 @@ async function handleBuilders(request, env, db, route, url) {
   // just against the builders table/getOrCreateBuilderForUser instead.
   if (route.length === 3 && route[1] === 'me' && route[2] === 'stripe-account') {
     return handleBuilderStripeAccount(request, env, db);
+  }
+  if (route.length === 4 && route[1] === 'me' && route[2] === 'stripe-account' && route[3] === 'bank') {
+    return handleStripeAccountBank(request, env, db, 'builder'); // #5228: only the bank account a redemption is paid to
   }
 
   // #2928: hand off to Stripe's own onboarding step -- see handleStripeOnboardingLink.

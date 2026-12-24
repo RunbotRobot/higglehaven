@@ -79,6 +79,9 @@ async function handleSellers(request, env, db, route, url) {
   if (route.length === 3 && route[1] === 'me' && route[2] === 'stripe-account') {
     return handleSellerStripeAccount(request, env, db);
   }
+  if (route.length === 4 && route[1] === 'me' && route[2] === 'stripe-account' && route[3] === 'bank') {
+    return handleStripeAccountBank(request, env, db, 'seller'); // #5228
+  }
 
   if (route.length === 3 && route[1] === 'me' && route[2] === 'stripe-onboarding-link') {
     return handleStripeOnboardingLink(request, env, db, 'seller');
@@ -972,6 +975,56 @@ async function refreshStoredStripeStatus(env, db, table, idColumn, row) {
 // GET .../stripe-account?refresh=1 re-reads Stripe first. Best-effort: if
 // Stripe cannot be reached, the stored status is still better than an error
 // that would blank the whole payout panel.
+// #5228 (leaf 5): changing only the bank account a payout goes to, for a seller or a builder whose payout account already exists.
+// POST .../me/stripe-account/bank { externalAccount: { routingNumber, accountNumber } } -> the same payout status the full form answers.
+//
+// "Change payout details" sends the whole form again (name, date of birth, last four, address and the bank), so a person who only wants to
+// be paid somewhere else had to retype their identity, and every retyping is one more thing for Stripe to check again. This sends Stripe
+// one update that carries the bank account and nothing else. The country and the currency are read from the account at Stripe (this app
+// makes United States accounts only), nothing about the person is sent, and the two numbers are neither stored nor logged, as with the
+// form. A refusal of what was typed is said in our sentence; what Stripe wrote goes to nobody ("A provider's words never reach a person").
+const BANK_REFUSED = 'Stripe could not accept that bank account. Check the routing number and the account number and try again.';
+export function bankAccountNumbers(input) {
+  const typed = input?.externalAccount || {};
+  const digits = (value) => (typeof value === 'string' || typeof value === 'number' ? String(value).replace(/[\s-]/g, '') : '');
+  const routingNumber = digits(typed.routingNumber);
+  const accountNumber = digits(typed.accountNumber);
+  if (!/^\d{9}$/.test(routingNumber)) throw new HttpError('The routing number is nine digits.', 400);
+  if (!/^\d{4,17}$/.test(accountNumber)) throw new HttpError('The account number is 4 to 17 digits.', 400);
+  return { routingNumber, accountNumber };
+}
+async function handleStripeAccountBank(request, env, db, kind) {
+  if (request.method !== 'POST') return json({ error: 'Not found' }, 404);
+  const user = await requireCurrentUser(request, db);
+  const [table, idColumn, row] = kind === 'seller'
+    ? ['sellers', 'seller_id', await getOrCreateSellerForUser(db, user)]
+    : ['builders', 'builder_id', await getOrCreateBuilderForUser(db, user)];
+  const { routingNumber, accountNumber } = bankAccountNumbers(await readJson(request));
+  await checkRateLimit(db, `stripe-account:${row[idColumn]}`, STRIPE_RATE_LIMIT_MAX); // the full form's own allowance: it is the same account being changed
+  if (!stripeConfigured(env)) {
+    throw new HttpError('Stripe payouts are not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
+  }
+  if (!row.stripe_account_id) throw new HttpError('Set up your payout account first; then its bank account can be changed here.', 409);
+  const held = await stripeRequest(env, 'GET', `accounts/${row.stripe_account_id}`);
+  try {
+    await stripeRequest(env, 'POST', `accounts/${row.stripe_account_id}`, {
+      external_account: {
+        object: 'bank_account',
+        country: typeof held?.country === 'string' && held.country ? held.country : 'US',
+        currency: typeof held?.default_currency === 'string' && held.default_currency ? held.default_currency : 'usd',
+        routing_number: routingNumber,
+        account_number: accountNumber,
+      },
+    });
+  } catch (error) {
+    // Only a refusal of the request is the person's to fix. Its status goes to the log; Stripe's sentence, which can quote what was typed, does not.
+    if (!(error instanceof HttpError) || ![400, 402].includes(error.providerStatus)) throw error;
+    console.error('Stripe refused a bank account change', row.stripe_account_id, error.providerStatus, error.providerCode ?? null);
+    throw new HttpError(BANK_REFUSED, 400);
+  }
+  return json(stripeAccountStatusJson(env, await refreshStoredStripeStatus(env, db, table, idColumn, row)));
+}
+
 async function maybeRefreshStripeStatus(request, env, db, table, idColumn, row) {
   if (new URL(request.url).searchParams.get('refresh') !== '1') return row;
   if (!row.stripe_account_id || !stripeConfigured(env)) return row;
@@ -1031,4 +1084,4 @@ async function handleStripeOnboardingLink(request, env, db, kind) {
   return json({ url: link.url, expiresAt: link.expires_at || null });
 }
 
-export { refreshStoredStripeStatus, handleSellers, handleMySeller, handleSellerStripeAccount, handleBuilderStripeAccount, handleStripeOnboardingLink };
+export { refreshStoredStripeStatus, handleSellers, handleMySeller, handleSellerStripeAccount, handleBuilderStripeAccount, handleStripeAccountBank, handleStripeOnboardingLink };
