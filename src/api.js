@@ -96,9 +96,20 @@ export function shownErrorMessage(err, fallback) {
   return (err && err.message) || fallback;
 }
 
+// #5656: every answer the server gives is reported to whoever listens, by status, so the world can say when it is
+// failing (a 5xx, which D1 answers once its daily allowance is spent) without each caller knowing. A lost connection
+// is not an answer and is not reported: the connectivity icon owns that.
+const outcomeListeners = [];
+export function onApiOutcome(listener) {
+  outcomeListeners.push(listener);
+}
 async function apiFetch(url, options) {
   try {
-    return await fetch(url, options);
+    const response = await fetch(url, options);
+    for (const listener of outcomeListeners) {
+      try { listener(response.status); } catch (listenerError) { console.warn('API outcome listener failed:', listenerError); }
+    }
+    return response;
   } catch (err) {
     if (err && err.name === 'AbortError') throw err; // a request the page itself cancelled is not a lost connection
     const method = String(options?.method ?? 'GET').toUpperCase();

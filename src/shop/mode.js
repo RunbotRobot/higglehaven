@@ -46,6 +46,7 @@
 // Sell mounts the same enclosure.)
 import { renderShippingFilterField } from './shippingFilterField.js';
 import { sayAvatarDidNotLoad } from './avatarLoadNotice.js';
+import { installServerTrouble } from './serverTrouble.js'; // #5656
 import { disposeBatchTiers } from './batchTiers.js';
 import * as THREE from 'three';
 import { WALK_WORDS, LOOK_WORDS, FLY_WORDS, FRIEND_WORDS, HEIGHT_WORDS } from '../ui/gestureWords.js';
@@ -469,6 +470,7 @@ function startAvatarSwap(commit) {
 }
 
 export async function enterShopMode() {
+  installServerTrouble(); // #5656
   // Safe regardless of whether the identity gate just below passes — Build
   // UI has nothing to do with an identity check, and hiding it before that
   // gate (rather than after) means a declined/pending login never leaves
