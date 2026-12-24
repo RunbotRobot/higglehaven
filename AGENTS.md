@@ -100,7 +100,7 @@ line arriving, a voice peer in the list. On the live site `<name>` must be a fle
 `peer:shot[:name]` and `peer:pos`, and its console errors are reported apart under `peer`. Other people are
 drawn and felt wherever they stand (#5500: presence runs on any lándlet and on open ground), so a look that needs
 a second person starts with `tp:<landletId>` (stand in the middle of a lándlet, #4491; `tp:<x>:<y>` stands at a point in metres on open ground, #5500; `tp:central-mosaic-012`
-is the fleet's own; end the spawn orbit first with a short `walk:forward:400`) and `pushpeer` walks
+is the fleet's own; end the spawn orbit first with a short `walk:forward:400`), `station:<dx>:<dy>:<yawDeg>` (after `tp:<landletId>`: stand dx, dy metres from that lándlet's centre facing yawDeg, level; yaw 0 faces +y, 90 faces -x, 180 faces -y, 270 faces +x, read off the stills of #5572; a lándlet's built things arrive about 40 s after a teleport, so `wait:40000` before the first `shot`; #5572) and `pushpeer` walks
 straight at the second avatar with the stick's own collision-aware step and reports the closest it came.
 
 **A phone profile (#3935).** `--phone` (on `live-site.mjs` and `live-frame-cost.mjs`) slows the CPU 4x
