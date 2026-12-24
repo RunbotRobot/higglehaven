@@ -808,10 +808,10 @@ your messages when you tap "Message". Until then the panel says "No friends yet.
 
 Anyone who has got past the adult check (a credit card or a government ID, either one) can talk to an assistant. There is no extra ID check for help; the government ID is only needed for messages and voice between friends.
 
-1. Tap an assistant's bird in the world, or tap the round logo (the bud), then "Help",
-   then "Ask an assistant".
+1. Tap an assistant's bird in the world, or tap the round logo (the bud), then the "Assistant" petal.
+   (A phone held on its side has no "Assistant" petal: tap "Help", then "Ask an assistant".)
 2. A small window opens once your earlier messages are in it (a moment after the tap, while the
-   "Ask an assistant" row or the bud shows it is working). Type in the box that says "Ask a question…" and tap "Send".
+   "Assistant" petal or the bud shows it is working). Type in the box that says "Ask a question…" and tap "Send".
 3. An assistant answers there. Keep going in the same window.
 4. To tuck it away without ending the chat, tap the minus at the top right of the
    window ("Minimise"). While it is tucked away the little bud in the corner shows
