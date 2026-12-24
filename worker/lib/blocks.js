@@ -44,6 +44,28 @@ function blockFromRow(row) {
   return { userId: row.blocked_user_id, username: row.username, blockedAt: row.created_at };
 }
 
+// One atomic batch: the block row, and the silent severing of any friendship or pending request between the two people. Friendships
+// key on user ids (#3145), so both directions are matched directly. No notification is written for either side: a block is silent.
+// Exported for the block made from an order thread (#5603), so the two ways to block cannot drift apart.
+export async function blockUser(db, blockerUserId, targetUserId) {
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO user_blocks (blocker_user_id, blocked_user_id) VALUES (?, ?)')
+      .bind(blockerUserId, targetUserId),
+    db.prepare(`
+      DELETE FROM friendships
+      WHERE (requester_user_id = ? AND recipient_user_id = ?)
+         OR (requester_user_id = ? AND recipient_user_id = ?)
+    `).bind(blockerUserId, targetUserId, targetUserId, blockerUserId),
+    // #3143: a block severs friend voice channel membership the same way it severs the friendship -- the blocked person leaves the
+    // blocker's channel and the blocker leaves theirs, silently. #3147: that table keys on the accounts now, so no builders join.
+    db.prepare(`
+      DELETE FROM friend_voice_channel_members
+      WHERE (owner_user_id = ? AND member_user_id = ?)
+         OR (owner_user_id = ? AND member_user_id = ?)
+    `).bind(blockerUserId, targetUserId, targetUserId, blockerUserId),
+  ]);
+}
+
 // POST /api/blocks, DELETE /api/blocks/:userId, GET /api/blocks. Any signed-in
 // account may block: blocking is protective, so it deliberately does not need
 // ID verification, only a current (not suspended) session.
@@ -71,28 +93,7 @@ export async function handleBlocks(request, db, route) {
     const targetUserId = await resolveTargetUserId(db, { userId, builderId });
     if (!targetUserId) throw new HttpError('Couldn\'t find that person', 404);
     if (targetUserId === user.user_id) throw new HttpError("You can't block yourself", 400);
-    // One atomic batch: the block row, and the silent severing of any
-    // friendship or pending request between the two people. Friendships key on
-    // user ids (#3145), so both directions are matched directly. No notification
-    // is written for either side: a block is silent.
-    await db.batch([
-      db.prepare('INSERT OR IGNORE INTO user_blocks (blocker_user_id, blocked_user_id) VALUES (?, ?)')
-        .bind(user.user_id, targetUserId),
-      db.prepare(`
-        DELETE FROM friendships
-        WHERE (requester_user_id = ? AND recipient_user_id = ?)
-           OR (requester_user_id = ? AND recipient_user_id = ?)
-      `).bind(user.user_id, targetUserId, targetUserId, user.user_id),
-      // #3143: a block severs friend voice channel membership the same way it
-      // severs the friendship -- the blocked person leaves the blocker's
-      // channel and the blocker leaves theirs, silently.
-      // #3147: that table keys on the accounts now, so no builders join.
-      db.prepare(`
-        DELETE FROM friend_voice_channel_members
-        WHERE (owner_user_id = ? AND member_user_id = ?)
-           OR (owner_user_id = ? AND member_user_id = ?)
-      `).bind(user.user_id, targetUserId, targetUserId, user.user_id),
-    ]);
+    await blockUser(db, user.user_id, targetUserId);
     return json({ blocked: true, userId: targetUserId }, 201);
   }
 

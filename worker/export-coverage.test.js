@@ -31,6 +31,7 @@ const NOT_EXPORTED = {
   nearby_chat_reports: 'conduct reports are invisible to the reported person and to others',
   voice_conduct_reports: 'conduct reports are invisible to the reported person and to others',
   direct_message_reports: 'conduct reports are invisible to the reported person and to others',
+  order_message_reports: 'conduct reports are invisible to the reported person and to others (#5603: this one also holds the copy the reporter made)',
   sign_post_reports: 'conduct reports are invisible to the reported person and to others',
   calendar_event_reports: 'conduct reports are invisible to the reported person and to others',
   product_review_reports: 'conduct reports are invisible to the reported person and to others',

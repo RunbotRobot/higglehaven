@@ -9,18 +9,25 @@
 //   GET  /api/order-threads/:id/messages?limit&cursor                       newest first, for the thread's two people only
 //   POST /api/order-threads/:id/messages { text, idempotencyKey? }          send
 //   POST /api/order-threads/:id/read                                        mark what the other person sent as read
+//   POST /api/order-threads/:id/report { messageId, reason? }               report the other person's message (#5603): a copy of it and the few around it goes to the admin
+//   POST /api/order-threads/:id/block                                       block the other person, silently (#5603)
 //
 // Anyone who is not the thread's buyer or seller gets the same 404 as for a thread that does not exist: no oracle on whether an order
 // or a thread exists. Nothing here moves money, writes a notice (#5601), or lets an admin read a thread (#5603 copies reported messages).
 import { json, HttpError } from './http.js';
 import { readJson, stringValue, queryLimit, encodeCursor, decodeCursor } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
-import { requireVerifiedSession } from './auth.js';
+import { requireVerifiedSession, requireAdmin } from './auth.js';
+import { blockUser } from './blocks.js';
+import { fileConductReport } from './social.js';
 
 export const ORDER_MESSAGE_MAX_CHARS = 1000;
 export const ORDER_MESSAGE_SEND_RATE_LIMIT_MAX = 20; // per sender, per rate-limit window
 export const ORDER_THREAD_RATE_LIMIT_MAX = 60; // per thread, both people together, per window: a thread cannot be filled in an afternoon
 export const ORDER_THREAD_OPEN_RATE_LIMIT_MAX = 60;
+export const ORDER_THREAD_REPORT_RATE_LIMIT_MAX = 20;
+const REPORT_COPY_BEFORE = 3; // the reported message plus up to five around it: three before, two after
+const REPORT_COPY_AFTER = 2;
 export const ORDER_THREAD_CLOSE_AFTER_DAYS = 60; // the same window a bank payment can be taken back in
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -249,10 +256,96 @@ async function markRead(request, db, threadId) {
   return json({ ok: true });
 }
 
+// #5603: a report from inside a thread. It copies the reported message and up to five around it at this moment (the reporter's own act),
+// files one conduct report and one Control Room card per reporter and reported pair like its siblings, and tells the reported person
+// nothing. An admin reads only the copy on the card and in the report row, never the live thread. The reporter may be blocked or past
+// the thread's closing: protection is never refused for those reasons. Only the other person's messages can be reported.
+async function reportMessage(request, db, threadId) {
+  const user = await requireVerifiedSession(request, db);
+  await checkRateLimit(db, `order-message-report:${user.user_id}`, ORDER_THREAD_REPORT_RATE_LIMIT_MAX);
+  const thread = await threadFor(db, threadId, user);
+  const input = await readJson(request);
+  const messageId = stringValue(input.messageId, 'messageId');
+  const reason = input.reason === undefined || input.reason === null || input.reason === '' ? null : stringValue(input.reason, 'reason');
+  if (reason && reason.length > 280) throw new HttpError('reason must be 280 characters or fewer', 400);
+  const reportedUserId = thread.buyer_user_id === user.user_id ? thread.seller_user_id : thread.buyer_user_id;
+  const target = await db.prepare('SELECT * FROM order_messages WHERE message_id = ? AND thread_id = ? AND sender_user_id = ?')
+    .bind(messageId, thread.thread_id, reportedUserId).first();
+  if (!target) throw new HttpError('Choose a message the other person wrote in this thread.', 404);
+  const { results: before } = await db.prepare(`
+    SELECT * FROM order_messages WHERE thread_id = ?1 AND (created_at < ?2 OR (created_at = ?2 AND message_id < ?3))
+    ORDER BY created_at DESC, message_id DESC LIMIT ?4
+  `).bind(thread.thread_id, target.created_at, target.message_id, REPORT_COPY_BEFORE).all();
+  const { results: after } = await db.prepare(`
+    SELECT * FROM order_messages WHERE thread_id = ?1 AND (created_at > ?2 OR (created_at = ?2 AND message_id > ?3))
+    ORDER BY created_at ASC, message_id ASC LIMIT ?4
+  `).bind(thread.thread_id, target.created_at, target.message_id, REPORT_COPY_AFTER).all();
+  const copy = [...before.reverse(), target, ...after].map((row) => ({
+    from: row.sender_user_id === user.user_id ? 'reporter' : 'reported',
+    reported: row.message_id === target.message_id,
+    text: row.text,
+    createdAt: row.created_at,
+  }));
+  const reportedRow = await db.prepare('SELECT username FROM users WHERE user_id = ?').bind(reportedUserId).first();
+  const reportedName = reportedRow?.username || 'unknown';
+  const now = isoNow();
+  const reportId = `order-message-report-${crypto.randomUUID()}`;
+  // The Control Room card is read by every coding session, so it carries no message text: only the ids, the reason and where the copy is.
+  // An admin reads the copy through GET /api/auth/admin-order-message-report (full admin only, closed to the look-only role).
+  const noteLines = [
+    `Reported account: ${reportedUserId} — username "${reportedName}"`,
+    ...(reason ? [`Reason: ${reason}`] : []),
+    `Reported from an order thread (${thread.thread_id}). The report holds a copy of the reported message and the few around it, made by the reporter at the moment of the report. The card holds none of the text: a full admin reads the copy at GET /api/auth/admin-order-message-report?reportId=${reportId}. Nobody opens the live thread.`,
+  ];
+  const storedReportId = await fileConductReport(db, {
+    table: 'order_message_reports', kind: 'order-message-report', reportId,
+    reporterUserId: user.user_id, reportedUserId, reason,
+    title: `Order message conduct report against "${reportedName}"`, noteLines, now,
+    repeatDetail: `A new copy of ${copy.length} messages was added to the report (report id ${reportId})`,
+  });
+  // Each report of a pair adds its own copy to the one row, oldest first: {madeAt, threadId, messageId, lines}.
+  const rowNow = await db.prepare('SELECT copy FROM order_message_reports WHERE report_id = ?').bind(storedReportId).first();
+  let copies = [];
+  try { copies = rowNow?.copy ? JSON.parse(rowNow.copy) : []; } catch { copies = []; }
+  copies.push({ madeAt: now, threadId: thread.thread_id, messageId: target.message_id, lines: copy });
+  await db.prepare('UPDATE order_message_reports SET thread_id = COALESCE(thread_id, ?), message_id = COALESCE(message_id, ?), copy = ? WHERE report_id = ?')
+    .bind(thread.thread_id, target.message_id, JSON.stringify(copies), storedReportId).run();
+  return json({ reportId: storedReportId }, 201);
+}
+
+// #5603: block the other person from inside the thread, without the page ever being handed their account id. The same block as
+// POST /api/blocks (one function), so it is silent: nobody is told, and the order, its refund and the seller's duty to ship are untouched.
+async function blockOther(request, db, threadId) {
+  const user = await requireVerifiedSession(request, db);
+  await checkRateLimit(db, `block-mutate:${user.user_id}`, 20);
+  const thread = await threadFor(db, threadId, user);
+  const otherUserId = thread.buyer_user_id === user.user_id ? thread.seller_user_id : thread.buyer_user_id;
+  await blockUser(db, user.user_id, otherUserId);
+  return json({ blocked: true }, 201);
+}
+
 export async function handleOrderThreads(request, db, route, url) {
   if (route.length === 1 && request.method === 'POST') return openThread(request, db);
   if (route.length === 3 && route[2] === 'messages' && request.method === 'GET') return listMessages(request, db, route[1], url);
   if (route.length === 3 && route[2] === 'messages' && request.method === 'POST') return sendMessage(request, db, route[1]);
   if (route.length === 3 && route[2] === 'read' && request.method === 'POST') return markRead(request, db, route[1]);
+  if (route.length === 3 && route[2] === 'report' && request.method === 'POST') return reportMessage(request, db, route[1]);
+  if (route.length === 3 && route[2] === 'block' && request.method === 'POST') return blockOther(request, db, route[1]);
   return json({ error: 'Not found' }, 404);
+}
+
+// #5603: a full admin reads the copy a reporter made, and nothing else of the thread. Closed to the look-only role (requireAdmin) because
+// it is private message text; the Control Room card names this route and holds none of the words.
+export async function handleAdminOrderMessageReport(request, db, url) {
+  await requireAdmin(request, db);
+  if (request.method !== 'GET') throw new HttpError('Method not allowed', 405);
+  const reportId = stringValue(url.searchParams.get('reportId'), 'reportId');
+  const row = await db.prepare('SELECT * FROM order_message_reports WHERE report_id = ?').bind(reportId).first();
+  if (!row) throw new HttpError('Not found', 404);
+  let copies = [];
+  try { copies = row.copy ? JSON.parse(row.copy) : []; } catch { copies = []; }
+  return json({
+    reportId: row.report_id, reporterUserId: row.reporter_user_id, reportedUserId: row.reported_user_id, reason: row.reason,
+    createdAt: row.created_at, copies,
+  });
 }

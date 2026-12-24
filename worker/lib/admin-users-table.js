@@ -129,7 +129,7 @@ export async function handleAdminUsers(request, db) {
   `).bind(nowIso, ADMIN_USERS_LIMIT).all()).results;
   const total = (await db.prepare('SELECT count(*) AS n FROM users').first()).n;
 
-  const [landlets, items, versions, earned, listed, sold, bought, avatars, friends, pending, blocks, repRecv, repMade, threads] = await Promise.all([
+  const [landlets, items, versions, earned, listed, sold, bought, avatars, friends, pending, blocks, repRecv, repMade, threads, orderRepRecv, orderRepMade] = await Promise.all([
     db.prepare(`SELECT owner_builder_id AS k, count(*) AS n FROM landlets WHERE status = 'claimed' AND owner_builder_id IS NOT NULL GROUP BY owner_builder_id`).all(),
     db.prepare(`SELECT landlets.owner_builder_id AS k, count(*) AS n FROM placed_instances
       JOIN landlets ON landlets.landlet_id = placed_instances.landlet_id
@@ -162,6 +162,9 @@ export async function handleAdminUsers(request, db) {
     db.prepare(`SELECT assistant_conversations.shopper_user_id AS k, max(assistant_messages.created_at) AS last_at
       FROM assistant_conversations LEFT JOIN assistant_messages ON assistant_messages.conversation_id = assistant_conversations.conversation_id
       GROUP BY assistant_conversations.shopper_user_id`).all(),
+    // #5603: order-thread reports are counted beside the rest; a separate query because D1 allows only a few terms in one compound SELECT.
+    db.prepare('SELECT reported_user_id AS k, count(*) AS n FROM order_message_reports WHERE reported_user_id IS NOT NULL GROUP BY reported_user_id').all(),
+    db.prepare('SELECT reporter_user_id AS k, count(*) AS n FROM order_message_reports WHERE reporter_user_id IS NOT NULL GROUP BY reporter_user_id').all(),
   ]);
   const m = {
     landlets: byKey(landlets.results), items: byKey(items.results), versions: byKey(versions.results),
@@ -169,6 +172,10 @@ export async function handleAdminUsers(request, db) {
     avatars: byKey(avatars.results), friends: byKey(friends.results), pending: byKey(pending.results),
     blocks: byKey(blocks.results), repRecv: byKey(repRecv.results), repMade: byKey(repMade.results), threads: byKey(threads.results),
   };
+  // Add the order-thread counts into the same maps the other report tables fill.
+  for (const [target, extra] of [[m.repRecv, orderRepRecv], [m.repMade, orderRepMade]]) {
+    for (const row of extra.results) target.set(row.k, { ...row, n: (target.get(row.k)?.n ?? 0) + row.n });
+  }
   const num = (map, key, field = 'n') => (key == null ? 0 : (map.get(key)?.[field] ?? 0));
   const latest = (...values) => values.filter(Boolean).sort().pop() ?? null;
 
