@@ -150,6 +150,12 @@ export function createArrivalRun({
     finished += 1;
   }
 
+  // #5678: every item that has not yet reported (arrived, or said it never will). A cluster is force-finished after
+  // ARRIVAL_MAX_WAIT_S so its fog does not hang for ever, which makes settled() true while its items are still being built;
+  // on a slow device that was a whole large lándlet. Anything that asks "is the real content drawn" (the far view, which hides
+  // its own copies at that moment) asks arrived() instead.
+  const outstanding = new Set(items.map((item) => item.id));
+
   function markSettled(id) {
     const state = stateById.get(id);
     if (!state) return null;
@@ -161,6 +167,7 @@ export function createArrivalRun({
   return {
     itemReady(id, object) {
       if (disposed) return;
+      outstanding.delete(id);
       const state = stateById.get(id);
       if (!state) return;
       const dissolve = effects.createDissolve(object);
@@ -170,6 +177,7 @@ export function createArrivalRun({
     },
     itemSettled(id) {
       if (disposed) return;
+      outstanding.delete(id);
       markSettled(id);
     },
     update() {
@@ -188,6 +196,11 @@ export function createArrivalRun({
     // nothing to show is settled at once.
     settled() {
       return disposed || states.length === 0;
+    },
+    // #5678: true once every item has reported and every cluster has finished: the real content is on screen. Unlike
+    // settled(), a cluster that was force-finished while its items were still being built does not count.
+    arrived() {
+      return disposed || (states.length === 0 && outstanding.size === 0);
     },
     // Releases every fog and puts every original material back. Safe to call
     // twice, and after items have arrived.

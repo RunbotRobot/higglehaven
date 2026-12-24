@@ -478,14 +478,17 @@ function updateFarView() {
         // #3479: a landlet counts as loaded for the far view only once its real
         // content has finished arriving out of its fog, so the far models stay
         // until then and nothing is ever missing.
-        for (const [id, entry] of shopLandlets) if (entry.loaded && entry.arrivalRun?.settled()) ids.add(id);
+        // #5678: arrived(), not settled(): a slow arrival is force-settled after twenty seconds with its content still
+        // being built, and the far models were hidden at that moment (measured live under the phone profile: an empty
+        // field from 22 s until the real content came).
+        for (const [id, entry] of shopLandlets) if (entry.loaded && entry.arrivalRun?.arrived()) ids.add(id);
         return ids;
       },
       // #5678: begun by the normal loader and not yet arrived out of its fog. Its far models go up first, so a person who
       // has just arrived at a large lándlet sees it standing while the real content is still being built.
       arrivingLandletIds: () => {
         const ids = new Set();
-        for (const [id, entry] of shopLandlets) if (entry.loaded && !entry.arrivalRun?.settled()) ids.add(id);
+        for (const [id, entry] of shopLandlets) if (entry.loaded && !entry.arrivalRun?.arrived()) ids.add(id);
         return ids;
       },
       getCamera: () => camera.position,
