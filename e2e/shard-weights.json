@@ -292,6 +292,7 @@
   "notification-row-keyboard-access.test.mjs": 50268,
   "notification-row-mark-read-listener.test.mjs": 55146,
   "opening-screen-stages.test.mjs": 12198,
+  "payout-change-bank-only.test.mjs": 45000,
   "price-bid-max-money-ceiling.test.mjs": 137475,
   "product-pricing.test.mjs": 63872,
   "product-review-modal.test.mjs": 19287,

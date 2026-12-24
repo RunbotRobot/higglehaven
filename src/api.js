@@ -713,6 +713,22 @@ export async function refreshBuilderStripeAccount() {
   return requestJson('/builders/me/stripe-account?refresh=1');
 }
 
+// #5228 (leaf 5): only the bank account of a payout account that already exists. Answers the payout status.
+export async function changeSellerBankAccount({ routingNumber, accountNumber }) {
+  return requestJson('/sellers/me/stripe-account/bank', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ externalAccount: { routingNumber, accountNumber } }),
+  });
+}
+export async function changeBuilderBankAccount({ routingNumber, accountNumber }) {
+  return requestJson('/builders/me/stripe-account/bank', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ externalAccount: { routingNumber, accountNumber } }),
+  });
+}
+
 export async function submitSellerStripeAccount(payload) {
   return requestJson('/sellers/me/stripe-account', {
     method: 'POST',

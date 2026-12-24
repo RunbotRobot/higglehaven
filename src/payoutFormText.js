@@ -52,3 +52,15 @@ export function firstBlankFieldMessage(specs, values) {
   }
   return null;
 }
+
+// #5228 (leaf 5): the two fields of "Change bank account", checked on the page with the server's own two sentences
+// (worker/lib/seller-profile.js bankAccountNumbers), so the refusal is read where it can be acted on. Spaces and dashes are
+// dropped, as the server drops them. Returns the sentence to show, or null when both are of the right shape.
+export const BANK_ONLY_WHY = 'Only the bank account changes. Your other details stay as they are.';
+export const BANK_ONLY_WORKING_LINE = 'Changing your bank account. This can take a few seconds.';
+export function bankNumbersMessage(routingNumber, accountNumber) {
+  const digits = (value) => String(value ?? '').replace(/[\s-]/g, '');
+  if (!/^\d{9}$/.test(digits(routingNumber))) return 'The routing number is nine digits.';
+  if (!/^\d{4,17}$/.test(digits(accountNumber))) return 'The account number is 4 to 17 digits.';
+  return null;
+}
