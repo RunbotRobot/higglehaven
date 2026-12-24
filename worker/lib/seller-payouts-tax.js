@@ -17,6 +17,7 @@
 // precedent (workerd requires every named export of the main Worker entry
 // module to be a function/class binding, not a plain const).
 import { payoutsRequiredToCharge } from './payouts-to-charge.js';
+import { keptGrossSql } from './kept-gross.js'; // #4997, shared since #5571
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue, labelValue } from './validation.js';
@@ -970,16 +971,6 @@ function taxNoticeLevel(totalCents, thresholdCents) {
   if (ratio >= 0.8) return 'approaching';
   if (ratio >= 0.5) return 'early';
   return 'none';
-}
-
-// #4997: what a purchase still counts toward the seller's yearly gross. A purchase never refunded, or repaid by the platform
-// (the seller was paid and keeps it), counts its total less any partial refund; a refunded one counts what the refund did
-// not take: under rule (c) of #4982 a basket line refunded while its sibling stays leaves the seller the shipping that
-// sibling still needs. A refund made before refund_gross_cents existed took the whole total, as it always read.
-function keptGrossSql(alias) {
-  const p = alias ? `${alias}.` : '';
-  return `CASE WHEN ${p}refunded_at IS NULL OR ${p}platform_refund_cents IS NOT NULL THEN ${p}total_cents - ${p}refunded_amount_cents
-    ELSE ${p}total_cents - COALESCE(${p}refund_gross_cents, ${p}total_cents) END`;
 }
 
 async function annualGrossIncome(db, { builderId, sellerId }, year) {

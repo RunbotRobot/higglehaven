@@ -177,6 +177,11 @@ function killWranglerFamily() {
   try {
     execSync("pkill -f 'workerd serve' || true", { cwd: repoRoot });
   } catch { /* no matching process — fine */ }
+  // #5543: e2e/fake-stripe-bank-payment.test.mjs runs its own server on this port (scripts/local-fake-stripe.mjs) and stops it
+  // itself; if that file is ever killed on its timeout the server would outlive it and hold the port for every later file.
+  try {
+    execSync("pkill -f 'scripts/local-fake-stripe.mjs' || true", { cwd: repoRoot });
+  } catch { /* no matching process — fine */ }
 }
 
 // #2673: when `wrangler dev` itself crashes mid-test (as opposed to the

@@ -218,6 +218,7 @@
   "duplicate-product-name-warning.test.mjs": 30671,
   "export-my-data.test.mjs": 13546,
   "extensibility-trim.test.mjs": 75203,
+  "fake-stripe-bank-payment.test.mjs": 160000,
   "feedback-in-settings-all-modes.test.mjs": 52185,
   "first-visit-hints-sequence.test.mjs": 13000,
   "flight-direction-tilt.test.mjs": 13828,
