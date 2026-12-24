@@ -511,8 +511,19 @@ const PHYSICAL_GOOD_HOLD_DAYS = 7;
 // #4835: what a refused account or seller deletion says when sales are still unpaid. "Request a payout" alone could not
 // be followed by a seller whose money is only held (an unshipped order), so the message says what releases it, with the
 // hold length from the one constant above. `subject` is "your account" or "this seller".
-export function unpaidProceedsBlockMessage(subject) {
+// #5272: `heldForSetup`: the seller has sales held for them until their payout set-up is complete. "Cash out in Payouts" and "once the
+// buyer confirms delivery" are no help to them (they have no payouts yet), so the message says the two things that do lift it. It
+// starts with the same sentence, which isUnpaidProceedsBlock matches.
+export function unpaidProceedsBlockMessage(subject, { heldForSetup = false } = {}) {
+  if (heldForSetup) {
+    return `Cannot delete ${subject} while the money from a real-money sale is still unpaid. Money from sales made before payouts were set up is being held: set up payouts in Payouts to receive it, or refund those orders from Orders, then try again.`;
+  }
   return `Cannot delete ${subject} while the money from a real-money sale is still unpaid. Cash out what is available in Payouts first; money still held is released once the buyer confirms delivery, or ${PHYSICAL_GOOD_HOLD_DAYS} days after you mark the order shipped.`;
+}
+
+// Whether a seller has a share held until payout set-up (worker/lib/held-sales.js), for the message above.
+export async function sellerHasHeldShares(db, sellerId) {
+  return !!(await db.prepare("SELECT 1 AS ok FROM held_seller_shares WHERE seller_id = ? AND state = 'held' LIMIT 1").bind(sellerId).first());
 }
 
 // #4927: true for the refusal above, so a caller that only needs to know "held back by money" (the cron that closes a

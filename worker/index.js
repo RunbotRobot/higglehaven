@@ -170,7 +170,7 @@ import { handlePlatformPayouts, runAutomaticPayout } from './lib/platform-payout
 // tax-reporting/e-filing handlers, extracted into
 // worker/lib/seller-payouts-tax.js -- see that module's own comment for
 // what deliberately stayed here instead (and why).
-import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock } from './lib/seller-payouts-tax.js';
+import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock, sellerHasHeldShares } from './lib/seller-payouts-tax.js';
 // #2618 (leaf of #2536): the seller profile & Stripe onboarding domain --
 // see that module's own header comment for why sellerFromRow/
 // getOrCreateSellerForUser/stripeAccountStatusJson stay here instead.
@@ -3876,7 +3876,7 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     if (sellerId) {
       const sellerStillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
       if (sellerStillExists) {
-        throw new HttpError(unpaidProceedsBlockMessage(subject), 409);
+        throw new HttpError(unpaidProceedsBlockMessage(subject, { heldForSetup: await sellerHasHeldShares(db, sellerId) }), 409);
       }
     }
     // Neither row still exists, so this wasn't actually a real-money block
