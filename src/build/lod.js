@@ -50,6 +50,11 @@ export const BUILD_SETS_HOLD_MAX_MS = 3000;
 
 const scratchPosition = new THREE.Vector3();
 const scratchSetPosition = new THREE.Vector3();
+// #5692: the mid version is capped by triangles too, a set at a time, farthest first. Counting items alone
+// (MAX_MID_DETAIL_ITEMS) let a 4,000-brick wall, whose members all share one size on screen and so tie at the
+// cut, stay mid whole: about 6 million triangles settled. A brick's mid version is about 0.27 of its full one.
+export const BUILD_MID_TRIANGLE_CAP = 1_200_000;
+export const MID_TRIANGLE_RATIO = 0.3;
 const SET_OVERFLOW_TOLERANCE = 0.1; // #4115: see the set pass in update()
 const TIER_COST = { [TIER_FULL]: 0, [TIER_MID]: 1, [TIER_FAR]: 2 };
 
@@ -99,6 +104,7 @@ function fullTrianglesOf(object) {
 export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked = null, arrival = null, viewportHeight = () => window.innerHeight }) {
   let lastTickMs = -Infinity;
   let fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES;
+  let midTriangleCap = BUILD_MID_TRIANGLE_CAP;
   let protectNear = true; // e2e-only switch: false leaves only the selected items protected
   const items = [];
   const objects = [];
@@ -214,6 +220,29 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     } else {
       data.model.visible = true;
       setLodChildHitTestable(data.model, true);
+    }
+  }
+
+  // #5692: of the groups (a set, or an item on its own) that end up mid, the nearest keep it while their mid
+  // triangles fit BUILD_MID_TRIANGLE_CAP; the rest take the far version whole. A group already mid keeps its
+  // place within a tenth over, so a marginal change does not flip a wall.
+  function capMidTriangles(list, objs, tiers) {
+    const groups = new Map();
+    for (let i = 0; i < list.length; i++) {
+      if (tiers[i] !== TIER_MID || list[i].selected || list[i].protected) continue;
+      const key = objs[i].userData.lodSetId ?? `i${i}`;
+      let g = groups.get(key);
+      if (!g) { g = { members: [], tris: 0, dist: Infinity, wasMid: true }; groups.set(key, g); }
+      g.members.push(i);
+      g.tris += list[i].tris * MID_TRIANGLE_RATIO;
+      if (list[i].dist < g.dist) g.dist = list[i].dist;
+      if ((objs[i].userData.lodApplied ?? TIER_FULL) !== TIER_MID) g.wasMid = false;
+    }
+    let used = 0;
+    for (const g of [...groups.values()].sort((a, b) => a.dist - b.dist)) {
+      const room = midTriangleCap * (g.wasMid ? 1 + SET_OVERFLOW_TOLERANCE : 1);
+      if (used + g.tris <= room) { used += g.tris; continue; }
+      for (const i of g.members) tiers[i] = TIER_FAR;
     }
   }
 
@@ -390,6 +419,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
         if (!items[index].selected && !items[index].protected && tiers[index] !== TIER_FULL) tiers[index] = tier;
       }
     }
+    capMidTriangles(items, objects, tiers);
     // #4208: an item no finished set job has looked at yet keeps the version it is drawn at (a selected item is
     // always served by the budget, above, and is never held). It is let go after BUILD_SETS_HOLD_MAX_MS, so a
     // layout that keeps changing under the jobs cannot pin items at full detail past the cap for long, and on
@@ -472,6 +502,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     update,
     counts,
     holdNew,
+    setMidTriangleCap(triangles) { midTriangleCap = triangles ?? BUILD_MID_TRIANGLE_CAP; },
     setFullTriangleCap(triangles) { fullTriangleCap = triangles ?? MAX_FULL_DETAIL_TRIANGLES; },
     setProtectNear(on) { protectNear = on !== false; },
     // #4115: e2e-only switch for the grouping of loose items; the sets are worked out again on the next pass.
