@@ -160,10 +160,16 @@ export function createClient({ baseUrl, loginName, fetchImpl = fetch, localFleet
 // #3532: how long to wait before the next poll. The server says to poll sooner
 // (`pollAfterSeconds`) while this assistant has a conversation open; the loop
 // never polls slower than its own rate, and never faster than twice a second.
+//
+// #5661: with nobody in the world the server also says `quietPollSeconds`, the slow rate for an idle poll. It is taken only when
+// this loop is on its default rate (an operator who chose a faster --poll keeps it), never past POLL_SECONDS_MAX (the server counts
+// an assistant on shift for 90 seconds after its last request), and a fast hint wins if both come.
 export function nextPollSeconds(body, pollSeconds) {
   const hinted = Number(body?.pollAfterSeconds);
-  if (!Number.isFinite(hinted) || hinted <= 0) return pollSeconds;
-  return Math.min(pollSeconds, Math.max(0.5, hinted));
+  if (Number.isFinite(hinted) && hinted > 0) return Math.min(pollSeconds, Math.max(0.5, hinted));
+  const quiet = Number(body?.quietPollSeconds);
+  if (Number.isFinite(quiet) && quiet > pollSeconds && pollSeconds >= POLL_SECONDS_DEFAULT) return Math.min(POLL_SECONDS_MAX, quiet);
+  return pollSeconds;
 }
 
 // #5238: how long to wait after the nth failed poll in a row (1-based): 5 s, 15 s, 45 s, 2 min, then every 5 min.

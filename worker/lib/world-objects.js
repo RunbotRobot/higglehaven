@@ -621,8 +621,12 @@ export async function handleInstances(request, env, route, url) {
       bindings.push(templateId);
     }
     if (cursor) {
-      conditions.push('(created_at > ? OR (created_at = ? AND instance_id > ?))');
-      bindings.push(cursor.createdAt, cursor.createdAt, cursor.id);
+      // #5657: a row-value comparison, so SQLite seeks to the cursor in idx_placed_instances_landlet_created (landlet_id, created_at,
+      // instance_id). The same rule written as `created_at > ? OR (created_at = ? AND instance_id > ?)` can only seek to the
+      // created_at, and products placed in one batch share it: page k then read the k-1 pages before it again (a lándlet of about
+      // 1,650 products read about 15,300 rows to load where about 1,700 do). Same pages, same order.
+      conditions.push('(created_at, instance_id) > (?, ?)');
+      bindings.push(cursor.createdAt, cursor.id);
     }
     bindings.push(limit + 1);
     const { results } = await db.prepare(`

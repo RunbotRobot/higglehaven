@@ -184,6 +184,59 @@ describe('selling before payouts are set up (#5272)', () => {
     }
   });
 
+  it('does not sell as held from a seller whose account Stripe has stopped: not on sale, and Buy is refused as before held sales', async () => {
+    const instanceId = await product('stopped', 1000);
+    const buyer = await signupBuilder('hsc-buyer-stopped');
+    const rows = [{ seller_id: seller.sellerId, price_cents: 1000, template_id: 'hsc-template-stopped' }];
+    await env.DB.prepare('DELETE FROM held_seller_shares WHERE seller_id = ?').bind(seller.sellerId).run();
+    try {
+      for (const status of ['not_started', 'pending', 'requirements_due']) { // still setting up: sold as held
+        await env.DB.prepare('UPDATE sellers SET stripe_onboarding_status = ? WHERE seller_id = ?').bind(status, seller.sellerId).run();
+        expect([...(await notOnSaleTemplateIds(env.DB, rows, { HELD_SALES_ENABLED: 'true' }))], status).toEqual([]);
+      }
+      await env.DB.prepare("UPDATE sellers SET stripe_onboarding_status = 'action_needed' WHERE seller_id = ?").bind(seller.sellerId).run();
+      expect([...(await notOnSaleTemplateIds(env.DB, rows, { HELD_SALES_ENABLED: 'true' }))]).toEqual(['hsc-template-stopped']);
+      const { res, sent } = await buy(instanceId, buyer, 'pi_hsc_stopped');
+      expect(res.response.status).toBe(403);
+      expect(res.body.code).toBe('seller_not_ready');
+      expect(sent).toBeNull();
+      expect(await heldRows()).toEqual([]);
+    } finally {
+      await env.DB.prepare("UPDATE sellers SET stripe_onboarding_status = 'not_started' WHERE seller_id = ?").bind(seller.sellerId).run();
+    }
+  });
+
+  it('leaves the seller what an ordinary sale would, with the payment switch off and on', async () => {
+    // An ordinary card sale is a destination charge: the seller is sent the whole charge and the application fee is taken back, so they
+    // keep amount - fee. A held sale has neither; its ledger row must be that same figure, or holding would change what a seller earns.
+    for (const [tag, vars] of [['plain', {}], ['choice', { PAYMENT_CHOICE_ENABLED: 'true' }]]) {
+      Object.assign(env, vars);
+      try {
+        await env.DB.prepare('DELETE FROM held_seller_shares WHERE seller_id = ?').bind(seller.sellerId).run();
+        const instanceId = await product(`same-${tag}`, 2500);
+        const heldBuyer = await signupBuilder(`hsc-buyer-same-held-${tag}`);
+        const heldSale = await buy(instanceId, heldBuyer, `pi_hsc_same_held_${tag}`);
+        expect(heldSale.res.response.status, JSON.stringify(heldSale.res.body)).toBe(200);
+        expect(heldSale.sent.get('application_fee_amount')).toBeNull();
+        await finalizeSucceededPaymentIntent(env, { id: `pi_hsc_same_held_${tag}`, status: 'succeeded', amount: Number(heldSale.sent.get('amount')), metadata: metadataOf(heldSale.sent) });
+        const [row] = await heldRows();
+        // The same product from the same seller once their payout account is complete: an ordinary sale.
+        await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_hsc_same', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?").bind(new Date().toISOString(), seller.sellerId).run();
+        const plainBuyer = await signupBuilder(`hsc-buyer-same-plain-${tag}`);
+        const plainSale = await buy(instanceId, plainBuyer, `pi_hsc_same_plain_${tag}`);
+        expect(plainSale.res.response.status, JSON.stringify(plainSale.res.body)).toBe(200);
+        expect(plainSale.sent.get('transfer_data[destination]')).toBe('acct_hsc_same');
+        const ordinaryNet = Number(plainSale.sent.get('amount')) - Number(plainSale.sent.get('application_fee_amount'));
+        expect(heldSale.sent.get('amount'), `${tag}: the buyer is charged the same either way`).toBe(plainSale.sent.get('amount'));
+        expect(row.amount_cents, `${tag}: held ${row.amount_cents}, an ordinary sale nets ${ordinaryNet}`).toBe(ordinaryNet);
+      } finally {
+        for (const key of Object.keys(vars)) delete env[key];
+        await env.DB.prepare("UPDATE sellers SET stripe_account_id = NULL, stripe_onboarding_status = 'not_started', stripe_updated_at = NULL WHERE seller_id = ?").bind(seller.sellerId).run();
+        await env.DB.prepare('DELETE FROM held_seller_shares WHERE seller_id = ?').bind(seller.sellerId).run();
+      }
+    }
+  });
+
   it('leaves an admin buyer on the no-card test path it always had', async () => {
     const instanceId = await product('admin', 1000);
     const admin = await signupAdmin('hsc-buyer-admin');

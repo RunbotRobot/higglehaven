@@ -133,6 +133,26 @@ describe('the longest hold: what it stops (#5272)', () => {
     expect(sold.sent).toBe(true);
   });
 
+  it('tells the price step the truth: a seller still setting up is on sale with held sales on, and not once something has stopped them', async () => {
+    await clearHeld();
+    const read = async (vars) => {
+      Object.assign(env, { PAYOUTS_REQUIRED_TO_CHARGE: 'true' }, vars);
+      try { return (await api('/sellers/me/payouts', seller.session())).body.payoutsNeededToCharge; } finally { for (const key of ['PAYOUTS_REQUIRED_TO_CHARGE', ...Object.keys(vars)]) delete env[key]; env.PAYOUTS_REQUIRED_TO_CHARGE = 'false'; }
+    };
+    expect(await read({})).toBe(true); // held sales off: saved, not on sale yet (#5160)
+    expect(await read({ HELD_SALES_ENABLED: 'true' })).toBe(false); // on sale, the share is held
+    await addHeld('hsh-note-1', seller.sellerId, 500, isoDaysAgo(45));
+    expect(await read({ HELD_SALES_ENABLED: 'true' })).toBe(false);
+    expect(await read({ HELD_SALES_ENABLED: 'true', HELD_MAX_DAYS: '30' })).toBe(true); // past the longest hold: off sale again
+    await clearHeld();
+    await env.DB.prepare("UPDATE sellers SET stripe_onboarding_status = 'action_needed' WHERE seller_id = ?").bind(seller.sellerId).run();
+    expect(await read({ HELD_SALES_ENABLED: 'true' })).toBe(true); // stopped by Stripe
+    await env.DB.prepare("UPDATE sellers SET stripe_onboarding_status = 'not_started' WHERE seller_id = ?").bind(seller.sellerId).run();
+    await env.DB.prepare('INSERT INTO held_returned_sellers (seller_id) VALUES (?)').bind(seller.sellerId).run();
+    expect(await read({ HELD_SALES_ENABLED: 'true' })).toBe(true); // their held sales were returned
+    await env.DB.prepare('DELETE FROM held_returned_sellers WHERE seller_id = ?').bind(seller.sellerId).run();
+  });
+
   it('says so on the seller\'s own payouts read', async () => {
     await clearHeld();
     await addHeld('hsh-old-3', seller.sellerId, 1250, isoDaysAgo(45));

@@ -6,6 +6,8 @@
 // requirement names (those are on Sell > Payouts).
 import { fireNotification } from './notifications.js';
 import { payoutsRequiredToCharge } from './payouts-to-charge.js';
+import { sellerOnSaleAsHeld } from './held-sales.js'; // #5272
+import { heldMaxDays } from './held-sales-state.js';
 
 export const PAYOUT_SETUP_NOTICE = 'Stripe needs more information before it can pay you out. Open Payouts to finish.';
 // #5160: for a seller whose priced products go off sale with it, the same notice says so ("No silent loss": nothing leaves sale without being told).
@@ -41,7 +43,10 @@ export async function notifyPayoutSetupNeedsAttention(db, accountId, owners, new
     for (const [builderId, entry] of kinds) {
       const kind = entry === null ? null : entry.kind;
       // #5160: a seller whose priced products are not on sale without payouts is told that too (only while the rule is on).
-      const priced = entry?.sellerId && env && payoutsRequiredToCharge(env) && await pricedProductCount(db, entry.sellerId) > 0;
+      // #5272: with held sales on, a seller whose set-up needs more information is still sold from (their share is held), so the notice
+      // must not say their products are off sale; it does when something has taken them off sale (Stripe stopped the account, a cap, ...).
+      const priced = entry?.sellerId && env && payoutsRequiredToCharge(env) && await pricedProductCount(db, entry.sellerId) > 0
+        && !(await sellerOnSaleAsHeld(env, db, { seller_id: entry.sellerId, stripe_onboarding_status: newStatus }, heldMaxDays(env)));
       await fireNotification(db, builderId, priced ? PAYOUT_SETUP_NOTICE_PRICED : PAYOUT_SETUP_NOTICE, null, kind);
     }
   } catch (err) {
@@ -59,6 +64,9 @@ export async function notifyProductsNowOnSale(db, env, accountId, owners, newSta
   try {
     for (const { table, row } of owners) {
       if (table !== 'sellers' || row.stripe_onboarding_status === 'complete') continue;
+      // #5272: with held sales on, a seller who was being sold from while setting up had nothing waiting to go on sale; what they hear
+      // instead is the late Transfer's own notice, if anything was held. `row` is the row read before the status write.
+      if (await sellerOnSaleAsHeld(env, db, row, heldMaxDays(env))) continue;
       const count = await pricedProductCount(db, row.seller_id);
       if (count === 0) continue;
       const owner = await db.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(row.user_id).first();

@@ -58,6 +58,13 @@ describe('shift tool helpers', () => {
     expect(nextPollSeconds(null, 5)).toBe(5);
     // A faster resting rate than the hint stays as it is.
     expect(nextPollSeconds({ idle: true, pollAfterSeconds: 1 }, 0.5)).toBe(0.5);
+    // #5661: the quiet rate slows a loop on its default rate, never one the operator made faster, never past the on-shift limit, and a fast hint wins.
+    expect(nextPollSeconds({ idle: true, quietPollSeconds: 10 }, 5)).toBe(10);
+    expect(nextPollSeconds({ idle: true, quietPollSeconds: 10 }, 1)).toBe(1);
+    expect(nextPollSeconds({ idle: true, quietPollSeconds: 600 }, 5)).toBe(30);
+    expect(nextPollSeconds({ idle: true, quietPollSeconds: 3 }, 5)).toBe(5);
+    expect(nextPollSeconds({ idle: true, quietPollSeconds: 'soon' }, 5)).toBe(5);
+    expect(nextPollSeconds({ idle: true, pollAfterSeconds: 1, quietPollSeconds: 10 }, 5)).toBe(1);
   });
 
   it('classifies what the inbox returns', () => {

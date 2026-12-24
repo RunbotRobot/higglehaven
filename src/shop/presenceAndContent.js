@@ -78,7 +78,7 @@ import { isNetworkError } from '../build/scene.js';
 import { currentAuthUser } from '../account/auth.js';
 import {
   fetchLandlet, fetchLandletVersion, fetchInstances, fetchAllLandlets,
-  fetchFarPlacements, fetchFarPlacementsBatch, fetchCreditOrbs, fetchCreditOrbsWithCollected, fetchCreditOrbStanding, collectCreditOrb, reportPresence, fetchNearbyPresence, fetchMyBuilder,
+  fetchFarPlacements, fetchFarPlacementsBatch, fetchCreditOrbs, fetchCreditOrbsForLandlets, CREDIT_ORB_LANDLETS_PER_REQUEST, fetchCreditOrbStanding, collectCreditOrb, reportPresence, fetchNearbyPresence, fetchMyBuilder,
 } from '../api.js';
 import { creditOrbAboutText, creditOrbBalanceWord, creditOrbCollectedText } from './creditOrbInfo.js';
 import { noteOrbLoadFailed, orbLoadDue } from './orbLoadRetry.js';
@@ -171,10 +171,12 @@ const SHOP_UNLOAD_RADIUS_M = SHOP_BASE_UNLOAD_RADIUS_M;
 const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
 const SHOP_PRESENCE_POLL_INTERVAL_MS = 1000;
 // #5500: presence now runs off claimed lándlets too, so an area with nobody else in it (the common case on open ground) is read slowly: one
-// request in three seconds instead of one a second, which keeps a person standing alone well inside the free tier. A claimed lándlet is
-// polled as it always was. Whoever arrives is drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
+// request in three seconds instead of one a second, which keeps a person standing alone well inside the free tier. Whoever arrives is
+// drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
+// #5659: the same on a claimed lándlet. It was left at one a second there, and a person alone at the spawn (a claimed lándlet) was
+// measured at about 37 polls a minute, each a Worker request and a row written, against 100,000 of each a day for everyone.
 const SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS = 3000;
-let shopPresenceQuietArea = null; // the area whose last answer was empty, when it is not a claimed lándlet; else null
+let shopPresenceQuietArea = null; // the area whose last answer was empty; else null
 // #2436: how many consecutive polls an avatar must be missing from before
 // pollNearbyPresenceIfNeeded actually despawns it -- see that function's
 // own comment for why a single missed poll isn't enough.
@@ -396,6 +398,7 @@ export function updateShopProximity() {
   const unloadRadiusM = shopUnloadRadiusM(shopFlightAltitudeM);
   let loadedCount = 0;
   const loadCandidates = [];
+  const orbRefreshEntries = []; // #5658: every lándlet whose orbs are loaded, asked about together
   for (const entry of shopLandlets.values()) {
     const distance = horizontalDistanceM(entry.record.center.x, entry.record.center.y, avatarX, avatarY);
     if (entry.record.status === 'claimed') {
@@ -420,12 +423,16 @@ export function updateShopProximity() {
         loadCreditOrbsForLandlet(entry, ++entry.orbLoadToken);
       } else if (entry.orbsLoaded && distance > SHOP_UNLOAD_RADIUS_M) {
         unloadCreditOrbsForLandlet(entry);
-      } else if (entry.orbsLoaded && !document.hidden && performance.now() >= (entry.orbsRefreshAt ?? 0)) {
-        // #4387: an orb someone else collects while I am here is told to me, so I see the same pop.
-        entry.orbsRefreshAt = performance.now() + CREDIT_ORB_REFRESH_INTERVAL_MS;
-        refreshCreditOrbsForLandlet(entry, entry.orbLoadToken);
+      } else if (entry.orbsLoaded) {
+        orbRefreshEntries.push(entry);
       }
     }
+  }
+  // #4387: an orb someone else collects while I am here is told to me, so I see the same pop. #5658: one request for every
+  // lándlet whose orbs are loaded, not one each.
+  if (orbRefreshEntries.length > 0 && !document.hidden && performance.now() >= shopOrbsRefreshAt) {
+    shopOrbsRefreshAt = performance.now() + CREDIT_ORB_REFRESH_INTERVAL_MS;
+    refreshCreditOrbsForLandlets(orbRefreshEntries);
   }
   // Unloads above already ran, so loadedCount is what remains loaded.
   for (const { entry, distance } of pickLandletsToLoad(loadCandidates, loadedCount, shopFlightAltitudeM)) {
@@ -1247,7 +1254,12 @@ export function reportOwnPresenceIfNeeded(now) {
   // once the real landlet resolves, even with zero movement in between.
   const landletChanged = shopLastReportedLandletId === undefined || landletId !== shopLastReportedLandletId;
   const heartbeatDue = sinceLastReport >= SHOP_PRESENCE_HEARTBEAT_INTERVAL_MS;
-  if (!moved && !turned && !landletChanged && !flyingChanged && !afkChanged && !engagedChanged && !heartbeatDue) return;
+  // #5659: a flying avatar is shown to nobody (GET /api/presence withholds it), so where it is and how it faces are not news while
+  // it flies: the heartbeat keeps its row fresh and its last place within three seconds, and landing, a new area or a change of
+  // state still report at once. A person in the spawn orbit was measured at 36 reports a minute, each a Worker request and two rows
+  // written, against 100,000 of each a day for everyone.
+  const movedInView = !flying && (moved || turned);
+  if (!movedInView && !landletChanged && !flyingChanged && !afkChanged && !engagedChanged && !heartbeatDue) return;
   shopLastPresenceReportAt = now;
   shopLastReportedPosition = { x, y, z };
   shopLastReportedHeading = heading;
@@ -1310,8 +1322,6 @@ export async function pollNearbyPresenceIfNeeded(now) {
   // applied (a livelock; seen as the flaky background-tab despawn e2e).
   if (myPresencePollToken < presenceAppliedToken) return;
   presenceAppliedToken = myPresencePollToken;
-  // #5500: nobody else here, and not on a claimed lándlet: read this area slowly until someone is in it.
-  shopPresenceQuietArea = avatars.length === 0 && shopLandlets.get(landletId)?.record.status !== 'claimed' ? landletId : null;
   const seenBuilderIds = new Set();
   for (const avatar of avatars) {
     seenBuilderIds.add(avatar.builderId);
@@ -1436,6 +1446,9 @@ export async function pollNearbyPresenceIfNeeded(now) {
     // since #3449, everyone else since #4508). The frame loop removes them once the fog has cleared.
     startAssistantTransition(entry, 'depart', performance.now());
   }
+  // #5500, #5659: nobody else here, and nobody still drawn (someone missed once is asked about again at the usual rate, so the
+  // two-missed-polls rule and their leaving through fog keep their timing): read this area slowly until someone is in it.
+  shopPresenceQuietArea = avatars.length === 0 && shopOtherAvatars.size === 0 ? landletId : null;
   reconcileOtherAvatarBodies(now);
   reconcileOtherAvatarAnimations(now); // #3230: also covers an animation equipped/changed with the body unchanged
   refreshOtherShopAvatarsDiagnostic();
@@ -2535,16 +2548,28 @@ async function loadCreditOrbsForLandlet(entry, myToken) {
 // up to this long (stated on the issue), and nothing is polled faster to close that gap.
 const CREDIT_ORB_REFRESH_INTERVAL_MS = 4000;
 
-async function refreshCreditOrbsForLandlet(entry, myToken) {
-  let reply;
-  try {
-    reply = await fetchCreditOrbsWithCollected(entry.record.landletId);
-  } catch {
-    return; // best effort: asked again after the next interval
+let shopOrbsRefreshAt = 0; // #5658: one clock for all loaded lándlets (it was one per lándlet, so one request per lándlet)
+
+async function refreshCreditOrbsForLandlets(entries) {
+  // The token each lándlet's orbs had when asked: one unloaded or reloaded meanwhile is left alone.
+  const asked = entries.map((entry) => ({ entry, token: entry.orbLoadToken }));
+  for (let start = 0; start < asked.length; start += CREDIT_ORB_LANDLETS_PER_REQUEST) {
+    const slice = asked.slice(start, start + CREDIT_ORB_LANDLETS_PER_REQUEST);
+    let reply;
+    try {
+      reply = await fetchCreditOrbsForLandlets(slice.map(({ entry }) => entry.record.landletId));
+    } catch {
+      continue; // best effort: asked again after the next interval
+    }
+    const stillThere = new Set(reply.orbs.map((orb) => orb.orbId));
+    const collected = new Set(reply.collectedOrbIds);
+    for (const { entry, token } of slice) {
+      if (token === entry.orbLoadToken) applyCreditOrbRefresh(entry, stillThere, collected);
+    }
   }
-  if (myToken !== entry.orbLoadToken) return; // the landlet was unloaded or reloaded meanwhile
-  const stillThere = new Set(reply.orbs.map((orb) => orb.orbId));
-  const collected = new Set(reply.collectedOrbIds);
+}
+
+function applyCreditOrbRefresh(entry, stillThere, collected) {
   for (const orb of [...shopCreditOrbs]) {
     if (orb.group !== entry.group || orb.collecting || stillThere.has(orb.orbId)) continue; // mine, or still standing
     if (collected.has(orb.orbId)) {

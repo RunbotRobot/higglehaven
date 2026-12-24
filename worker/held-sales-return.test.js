@@ -229,6 +229,23 @@ describe('the owner returns held sales to buyers (#5272)', () => {
     expect(finished).toEqual([]);
   });
 
+  it('a seller with money held who asks to delete their account is told what lifts the refusal, and deleting works once they have refunded', async () => {
+    const seller = await signupSeller('hrt-seller-delete');
+    const id = await heldSale(seller, 1000, 3);
+    const remove = () => api('/auth/delete-account', seller.session({ method: 'POST', body: JSON.stringify({ password: 'a fine long password here' }) }));
+    const refused = await remove();
+    expect(refused.response.status).toBe(409);
+    expect(refused.body.error).toBe('Cannot delete your account while the money from a real-money sale is still unpaid. Money from sales made before payouts were set up is being held: set up payouts in Payouts to receive it, or refund those orders from Orders, then try again.');
+    expect(refused.body.error).not.toMatch(/Cash out|confirms delivery|Stripe/);
+    // The seller refunds the order themselves (their own Refund in Orders): the buyer is repaid from the platform's charge, the share voided.
+    const calls = await withStripe({}, async () => {
+      expect((await api(`/purchases/${id}/refund`, seller.session({ method: 'POST' }))).response.status).toBe(200);
+    });
+    expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/refunds'))).toHaveLength(1);
+    expect(await heldState(id)).toBe('voided');
+    expect((await remove()).response.status).toBe(200);
+  });
+
   it('says on the owner\'s list which sellers can be returned, and why not', async () => {
     const seller = await signupSeller('hrt-seller-list');
     await heldSale(seller, 1000, 45);

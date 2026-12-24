@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FAR_VIEW_TILE_M, FAR_VIEW_MIN_PX, FAR_VIEW_MAX_INSTANCES, farViewTilesInRange, farViewTileKey,
+  FAR_VIEW_TILE_M, FAR_VIEW_MIN_PX, FAR_VIEW_MAX_INSTANCES, FAR_VIEW_MAX_TRIANGLES, farViewTilesInRange, farViewTileKey,
   decodeFarPlacementsPayload, planFarView,
 } from './farViewPlan.js';
 
@@ -110,7 +110,22 @@ describe('planFarView (#3477)', () => {
     expect([...px].sort((a, b) => b - a)).toEqual(px);
   });
 
-  it('states a phone-class default cap', () => {
-    expect(FAR_VIEW_MAX_INSTANCES).toBe(4000);
+  it('states a phone-class default cap, and the triangle cap is the one that guards the phone', () => {
+    expect(FAR_VIEW_MAX_INSTANCES).toBe(8000);
+    expect(FAR_VIEW_MAX_TRIANGLES).toBe(400_000);
+  });
+
+  // #5652: the fleet's build is 3,945 instances of the brick's 34-triangle far hull. A build that size and half as much again is
+  // drawn whole; the triangle cap, not the instance cap, is what stops a build of heavier far models.
+  it('draws a 6,000-brick build whole, and stops a build of heavy far models at the triangle cap', () => {
+    const many = (templateId, n) => Array.from({ length: n }, (_, i) => item(templateId, 200 + (i % 50), Math.floor(i / 50)));
+    const hull = { has: () => true, radiusM: () => 0.3, triangles: () => 34 };
+    const light = planFarView({ landlets: [landlet('A', many('brick', 6000))], loadedIds: new Set(), camera, view, models: hull });
+    expect(light.stats).toMatchObject({ instances: 6000, overBudget: 0, triangles: 6000 * 34 });
+    const heavyModels = { has: () => true, radiusM: () => 0.3, triangles: () => 200 };
+    const heavy = planFarView({ landlets: [landlet('A', many('chair', 6000))], loadedIds: new Set(), camera, view, models: heavyModels });
+    expect(heavy.stats.instances).toBe(2000); // 400,000 triangles at 200 each
+    expect(heavy.stats.triangles).toBe(FAR_VIEW_MAX_TRIANGLES);
+    expect(heavy.stats.overBudget).toBe(4000);
   });
 });

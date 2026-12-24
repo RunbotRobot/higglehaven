@@ -124,13 +124,18 @@ const resumedSignalHits = signalHits;
 const resumedFriendChannelHits = friendChannelHits;
 console.log('After becoming visible again, poll hits over 3 intervals -- signal, friend-channels (both should be > 0):', resumedSignalHits, resumedFriendChannelHits);
 
+// #5663: with no peer, nobody near and no friend channel, polling is slow (15 s), so the 3.6 s windows above see at most the
+// poll that coming back to the tab triggers at once, never a poll every 1.2 s.
+console.log('Idle polling stays slow -- hits over 3 intervals after resuming should be 1 or 2 (not about 3):', resumedSignalHits, resumedFriendChannelHits);
+
 const pass =
   baselineSignalHits > 0 && baselineFriendChannelHits > 0 &&
   hiddenSignalHits === 0 && hiddenFriendChannelHits === 0 &&
-  resumedSignalHits > 0 && resumedFriendChannelHits > 0;
+  resumedSignalHits > 0 && resumedFriendChannelHits > 0 &&
+  resumedSignalHits <= 2 && resumedFriendChannelHits <= 2;
 
 await finish(browser, {
   pass,
-  label: 'Voice chat background-tab poll pause (#2868): friend-channel/signal polling stops while document.hidden is true and resumes once visible again',
+  label: 'Voice chat background-tab poll pause (#2868, #5663): friend-channel/signal polling stops while document.hidden is true, resumes at once when visible again, and is slow while nobody is near',
   errors,
 });
