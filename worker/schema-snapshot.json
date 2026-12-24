@@ -672,6 +672,16 @@
       "kind": "TEXT|0||1",
       "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
     },
+    "order_message_reports": {
+      "copy": "TEXT|0||0",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "message_id": "TEXT|0||0",
+      "reason": "TEXT|0||0",
+      "report_id": "TEXT|0||1",
+      "reported_user_id": "TEXT|0||0",
+      "reporter_user_id": "TEXT|0||0",
+      "thread_id": "TEXT|0||0"
+    },
     "order_messages": {
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "message_id": "TEXT|0||1",
@@ -1694,6 +1704,14 @@
     "index:idx_operator_alert_sends_sent_at": {
       "tbl": "operator_alert_sends",
       "sql": "CREATE INDEX idx_operator_alert_sends_sent_at ON operator_alert_sends (sent_at)"
+    },
+    "index:idx_order_message_reports_pair": {
+      "tbl": "order_message_reports",
+      "sql": "CREATE UNIQUE INDEX idx_order_message_reports_pair ON order_message_reports(reporter_user_id, reported_user_id)"
+    },
+    "index:idx_order_message_reports_reported_user": {
+      "tbl": "order_message_reports",
+      "sql": "CREATE INDEX idx_order_message_reports_reported_user ON order_message_reports(reported_user_id, created_at)"
     },
     "index:idx_order_messages_thread": {
       "tbl": "order_messages",
