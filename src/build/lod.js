@@ -83,6 +83,18 @@ function radiusOf(object) {
   return radiusM;
 }
 
+// #5692: the mid version's triangles, 0 until it has attached (an item without it is not counted against the mid budget).
+function midTrianglesOf(object) {
+  const mid = object.userData.lodTiers?.mid;
+  if (!mid) return 0;
+  let triangles = object.userData.lodMidTris;
+  if (triangles === undefined) {
+    triangles = countModelTriangles(mid, new Set());
+    object.userData.lodMidTris = triangles;
+  }
+  return triangles;
+}
+
 function fullTrianglesOf(object) {
   let triangles = object.userData.lodFullTris;
   if (triangles === undefined) {
@@ -252,6 +264,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
         selected: selectedItem,
         wanted: own ? TIER_FULL : nextTier(data.lodTier, px),
         tris: fullTriangles,
+        midTris: midTrianglesOf(object),
         dist: groundDistanceM,
         current: data.lodApplied ?? TIER_FULL,
       });

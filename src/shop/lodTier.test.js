@@ -5,6 +5,7 @@ import {
   apparentSizePx, nextTier, nextSetTier, versionOverdue, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, NEAR_FULL_DETAIL_M,
   LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, LOD_FAR_ENTER_PX, LOD_FAR_EXIT_PX, MAX_FULL_DETAIL_ITEMS, MAX_MID_DETAIL_ITEMS,
   TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations,
+  MAX_MID_DETAIL_TRIANGLES,
 } from './lodTier.js';
 
 const FOV = 60;
@@ -147,6 +148,48 @@ describe('the full-detail triangle budget (#3920)', () => {
     expect(full * 5320).toBeLessThanOrEqual(1_200_000);
     expect(full).toBeGreaterThan(200);
     expect(tiers.slice(0, full).every((tier) => tier === TIER_FULL)).toBe(true); // the nearest ones
+  });
+});
+
+// #5692: a set's members share one size on screen, so the count cap's boundary was one big tie and a 4,000-brick wall
+// kept every member on the mid version (7.7 million triangles settled). The mid version has a triangle bound too.
+describe('the mid-detail triangle budget (#5692)', () => {
+  const brick = (dist, extra = {}) => ({ px: 40, wanted: TIER_MID, protected: false, tris: 5320, midTris: 1458, dist, current: TIER_MID, ...extra });
+
+  it('changes nothing while the triangles fit the budget', () => {
+    const items = [brick(1), brick(2), brick(3)];
+    expect(budgetedTiers(items, 600, 1500, 1_200_000, null, 5000)).toEqual([TIER_MID, TIER_MID, TIER_MID]);
+  });
+
+  it('keeps the nearest mid and sends the farthest to far when over budget', () => {
+    const items = [brick(30), brick(1), brick(20), brick(5), brick(10)];
+    // budget for three bricks of 1,458: the 1, 5 and 10 m ones stay mid, the 20 and 30 m ones go to far
+    expect(budgetedTiers(items, 600, 1500, 1_200_000, null, 3 * 1458)).toEqual([TIER_FAR, TIER_MID, TIER_FAR, TIER_MID, TIER_MID]);
+  });
+
+  it('holds a tie that the count cap keeps whole: 4,000 members of one size are cut by the triangles', () => {
+    const wall = Array.from({ length: 4000 }, (_, i) => brick(5 + i * 0.01)); // every member the same px
+    const tiers = budgetedTiers(wall, 600, 1500, 1_200_000);
+    const mid = tiers.filter((tier) => tier === TIER_MID).length;
+    expect(mid * 1458).toBeLessThanOrEqual(MAX_MID_DETAIL_TRIANGLES);
+    expect(mid).toBeGreaterThan(1000);
+    expect(tiers.slice(0, mid).every((tier) => tier === TIER_MID)).toBe(true); // the nearest ones
+  });
+
+  it('gives an item drawn mid now a few metres of credit, so the boundary does not flicker', () => {
+    const items = [brick(10, { current: TIER_FAR }), brick(11, { current: TIER_MID }), brick(30)];
+    expect(budgetedTiers(items, 600, 1500, 1_200_000, null, 1458)).toEqual([TIER_FAR, TIER_MID, TIER_FAR]);
+  });
+
+  it('does not count items with no mid triangle count, protected items, or items that are not mid', () => {
+    const items = [brick(1, { midTris: 0 }), brick(2, { midTris: undefined }), brick(3, { protected: true, wanted: TIER_FULL }), brick(4, { wanted: TIER_FAR }), brick(5)];
+    expect(budgetedTiers(items, 600, 1500, 1_200_000, null, 1)).toEqual([TIER_MID, TIER_MID, TIER_FULL, TIER_FAR, TIER_FAR]);
+  });
+
+  it('says why in the read-out', () => {
+    const reasons = [];
+    budgetedTiers([brick(1), brick(30)], 600, 1500, 1_200_000, reasons, 1458);
+    expect(reasons).toEqual(['size', 'mid triangle budget']);
   });
 });
 
