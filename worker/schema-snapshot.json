@@ -508,6 +508,7 @@
       "purchase_id": "TEXT|1||1",
       "seller_id": "TEXT|1||0",
       "state": "TEXT|1|'held'|0",
+      "transfer_attempts": "INTEGER|1|0|0",
       "transfer_id": "TEXT|0||0"
     },
     "held_share_reminders": {

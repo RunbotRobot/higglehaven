@@ -35,7 +35,7 @@ import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #527
 // #2619 landed on main while this PR was in CI and already moved
 // handleSellerPayouts out of worker/index.js -- import it from its real
 // home instead of back through index.js.
-import { handleSellerPayouts, unpaidProceedsBlockMessage } from './seller-payouts-tax.js';
+import { handleSellerPayouts, unpaidProceedsBlockMessage, sellerHasHeldShares } from './seller-payouts-tax.js';
 import {
   sellerFromRow, getOrCreateSellerForUser, stripeAccountStatusJson, stripeConfigured, stripeRequest,
   stripeRequestV2, deriveStripeOnboardingStatus, requireSessionSeller, integerValue, selectRowsByIdsChunked,
@@ -272,7 +272,7 @@ async function handleSellers(request, env, db, route, url) {
     if (meta.changes === 0) {
       const stillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(route[1]).first();
       if (!stillExists) throw new HttpError('Seller not found', 404);
-      throw new HttpError(unpaidProceedsBlockMessage('this seller'), 409);
+      throw new HttpError(unpaidProceedsBlockMessage('this seller', { heldForSetup: await sellerHasHeldShares(db, route[1]) }), 409);
     }
     // #3065: same post-commit step as cascadeDeleteAccount -- see there.
     await removeClosedSellerPlacedInstances(db, route[1])

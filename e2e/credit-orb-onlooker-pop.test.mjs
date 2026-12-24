@@ -36,13 +36,22 @@ await page.evaluate(([x, y]) => { window.__testTeleportShopAvatar(x, y, 0); wind
 await page.waitForFunction((ids) => ids.every((id) => window.__testActiveCreditOrbIds().includes(id)), [popped, removed, staying], { timeout: 15000 });
 
 // From now on the lándlet's list says: `popped` was collected, `removed` is just gone, `staying` is still there.
-await page.route(`**/api/credit-orbs?landletId=${LANDLET_ID}`, async (route) => {
+// #5658: the refresh is one request naming every lándlet whose orbs are loaded (`landletIds=a,b,c`), never one request each.
+const refreshRequests = [];
+await page.route('**/api/credit-orbs?landletIds=*', async (route) => {
+  const asked = new URL(route.request().url()).searchParams.get('landletIds').split(',');
+  refreshRequests.push({ at: Date.now(), asked });
   const real = await (await route.fetch()).json();
   await route.fulfill({
     contentType: 'application/json',
-    body: JSON.stringify({ orbs: real.orbs.filter((o) => o.orbId === staying), collectedOrbIds: [popped] }),
+    body: JSON.stringify({
+      orbs: real.orbs.filter((o) => o.landletId !== LANDLET_ID || o.orbId === staying),
+      collectedOrbIds: [...(real.collectedOrbIds ?? []), popped],
+    }),
   });
 });
+const singleRefreshes = [];
+page.on('request', (request) => { if (/\/api\/credit-orbs\?landletId=/.test(request.url())) singleRefreshes.push(request.url()); });
 
 const deadline = Date.now() + 30000;
 while (Date.now() < deadline) {
@@ -58,6 +67,11 @@ check(!ids.includes(popped), 'the orb another person collected is gone');
 check(!ids.includes(removed), 'an orb absent from the list for another reason is gone');
 check(ids.includes(staying), 'an orb still in the list stays');
 check(sawPop, `the collected orb popped with the same effect the collector sees, once (pops spawned: ${popsSpawned})`);
+check(refreshRequests.length > 0 && refreshRequests.every((r) => r.asked.includes(LANDLET_ID)), `the refresh names this lándlet among those asked about (${refreshRequests.length} requests)`);
+// One request per refresh (every 4 s), however many lándlets are in range: never two inside the same second.
+const tooClose = refreshRequests.filter((r, i) => i > 0 && r.at - refreshRequests[i - 1].at < 1000).length;
+check(tooClose === 0, `the refresh is one request for all loaded lándlets (${tooClose} came within a second of another)`);
+check(singleRefreshes.length === 0, `no lándlet is asked about by itself once its orbs are loaded (${singleRefreshes.length} such requests)`);
 check(await page.evaluate(() => document.getElementById('bud-note')?.textContent.trim() ?? '') !== 'Orb collected', 'no collector text (balance, note) is shown to the onlooker');
 
 await finish(browser, { pass, label: 'Orb onlooker: an orb another person collects pops the same for me; one gone for another reason dissolves', errors });

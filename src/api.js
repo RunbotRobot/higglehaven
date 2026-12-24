@@ -2761,10 +2761,13 @@ export async function fetchCreditOrbs(landletId) {
   return orbs;
 }
 
-// #4387: the same list with the ids collected in the last few seconds, so an orb another person collected pops
-// for an onlooker too (docs/API.md "Credit orbs").
-export async function fetchCreditOrbsWithCollected(landletId) {
-  const { orbs, collectedOrbIds } = await requestJson(`/credit-orbs?landletId=${encodeURIComponent(landletId)}`);
+// #4387: with the ids collected in the last few seconds, so an orb another person collected pops for an onlooker too (docs/API.md
+// "Credit orbs").
+// #5658: the same for several lándlets in one request (each orb carries its landletId), so the refresh is one request however many
+// greenbelt lándlets are in range. At most 40 ids a request (the server's limit); the caller sends them in slices.
+export const CREDIT_ORB_LANDLETS_PER_REQUEST = 40;
+export async function fetchCreditOrbsForLandlets(landletIds) {
+  const { orbs, collectedOrbIds } = await requestJson(`/credit-orbs?landletIds=${landletIds.map(encodeURIComponent).join(',')}`);
   return { orbs, collectedOrbIds: collectedOrbIds ?? [] };
 }
 

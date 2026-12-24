@@ -11,7 +11,7 @@ beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   env.STRIPE_WEBHOOK_SECRET = 'test-payout-products-webhook-secret';
 });
-afterEach(() => { env.PAYOUTS_REQUIRED_TO_CHARGE = 'false'; });
+afterEach(() => { env.PAYOUTS_REQUIRED_TO_CHARGE = 'false'; delete env.HELD_SALES_ENABLED; });
 afterAll(() => { env.STRIPE_WEBHOOK_SECRET = undefined; });
 
 async function sign(timestamp, rawBody) {
@@ -93,5 +93,42 @@ describe('payouts and priced products notices (#5160)', () => {
     await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_ppn_stopsfree', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(free.sellerId).run();
     await accountUpdated('acct_ppn_stopsfree', STOPPED, 3000);
     expect((await notices(free)).map((n) => n.message)).toEqual(['Stripe needs more information before it can pay you out. Open Payouts to finish.']);
+  });
+});
+
+// #5272: with held sales on, a seller who is still setting up is being sold from, so neither notice may say otherwise.
+describe('the same notices with held sales on (#5272)', () => {
+  it('does not say products are "now on sale" to a seller who was already on sale as held, and still says it to one a cap had stopped', async () => {
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'true';
+    env.HELD_SALES_ENABLED = 'true';
+    const selling = await signupSeller('payoutheldselling');
+    await product(selling, 'ppn-held-selling', 500);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_ppn_held' WHERE seller_id = ?").bind(selling.sellerId).run();
+    await accountUpdated('acct_ppn_held', COMPLETE, 4000);
+    expect((await notices(selling)).map((n) => n.message).filter((m) => /now on sale/.test(m))).toEqual([]);
+
+    const capped = await signupSeller('payoutheldcapped');
+    await product(capped, 'ppn-held-capped', 500);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_ppn_capped' WHERE seller_id = ?").bind(capped.sellerId).run();
+    // At the dollar cap, and refunded since so the late Transfer has nothing to say: their products were off sale and now are not.
+    await env.DB.prepare("INSERT INTO held_seller_shares (purchase_id, seller_id, amount_cents, state) VALUES ('ppn-held-cap', ?, 30000, 'held')").bind(capped.sellerId).run();
+    await accountUpdated('acct_ppn_capped', COMPLETE, 4000);
+    expect((await notices(capped)).map((n) => n.message)).toContain('Your payouts are set up. 1 product is now on sale.');
+  });
+
+  it('says priced products are off sale only when the account is stopped, not when it only needs more information', async () => {
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'true';
+    env.HELD_SALES_ENABLED = 'true';
+    const more = await signupSeller('payoutheldmore');
+    await product(more, 'ppn-held-more', 500);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_ppn_more', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(more.sellerId).run();
+    await accountUpdated('acct_ppn_more', STOPPED, 5000); // more information wanted: still sold from, the share held
+    expect((await notices(more)).map((n) => n.message)).toEqual(['Stripe needs more information before it can pay you out. Open Payouts to finish.']);
+
+    const disabled = await signupSeller('payouthelddisabled');
+    await product(disabled, 'ppn-held-disabled', 500);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_ppn_disabled', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(disabled.sellerId).run();
+    await accountUpdated('acct_ppn_disabled', { requirements: { currently_due: [], disabled_reason: 'rejected.other' } }, 5000);
+    expect((await notices(disabled)).map((n) => n.message)).toEqual(['Stripe needs more information before it can pay you out. Your priced products are not on sale until then. Open Payouts to finish.']);
   });
 });
