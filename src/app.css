@@ -8189,6 +8189,8 @@
       .bud-leaf .order-thread-form { display: flex; gap: var(--space-sm); align-items: flex-end; margin-top: var(--space-sm); }
       .bud-leaf .order-thread-report, .bud-leaf .order-thread-block { align-self: flex-start; background: none; border: 0; padding: var(--space-2xs) 0; min-height: 44px; color: rgb(var(--ink-rgb) / 0.75); font: inherit; font-size: var(--text-sm); text-decoration: underline; cursor: pointer; }
       .bud-leaf .order-thread-report:disabled, .bud-leaf .order-thread-block:disabled { text-decoration: none; cursor: default; }
+      /* The leaf body is plain inline flow here, so Block is a block of its own and never sits against Back (seen at 390 wide, #5602). */
+      .bud-leaf .order-thread-block { display: block; }
       .bud-leaf .order-thread-form[hidden] { display: none; } /* a class that sets display would otherwise beat the hidden attribute */
       .bud-leaf .order-thread-back { align-self: flex-start; margin-top: var(--space-md); }
       .my-purchase-message-btn, .product-sale-row-message-btn { align-self: flex-start; margin-top: var(--space-xs); }
