@@ -878,6 +878,20 @@ async function runStepAction(step, index) {
     case 'wait':
       await page.waitForTimeout(a);
       return null;
+    case 'probe': {
+      // #5685: once a second for <seconds>, the far view's counts and how the work queue is pacing, so the arrival of a
+      // large lándlet's real content (after tp:) reads as a series: when the far models stand in and when they are replaced.
+      const seconds = Number(a) || 30;
+      const rows = [];
+      for (let i = 0; i <= seconds; i += 1) {
+        rows.push(await page.evaluate(() => ({
+          far: window.__shopFarViewStats?.() ?? null,
+          queue: window.__worldWorkQueueStats?.() ?? null,
+        })).then((row) => ({ t: i, ...row })).catch(() => ({ t: i })));
+        if (i < seconds) await page.waitForTimeout(1000);
+      }
+      return rows;
+    }
     case 'slow': {
       // Chrome's own animation clock, so CSS animations and transitions run slower and a still
       // every few hundred ms can show a leaf unfolding (#3876). slow:1 restores it.
@@ -1131,7 +1145,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;
