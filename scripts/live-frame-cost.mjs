@@ -11,7 +11,7 @@
 //   node scripts/live-frame-cost.mjs --url http://127.0.0.1:8787 --email <seeded account> --mode build [--batching off]
 //
 // #3929: --mode build opens Build instead of Shop and reports a table per phase (entering, standing
-// still, orbiting, selecting everything, moving it and undoing the move), against a lándlet seeded by
+// still, orbiting, selecting everything and, on a local server only (#5692), moving it and undoing the move), against a lándlet seeded by
 // scripts/seed-heavy-landlet.mjs. --email signs in as that throwaway local account (password is the
 // seed script's) instead of the fleet login, and only works on localhost.
 //
@@ -345,19 +345,27 @@ if (mode === 'shop' && tpLandlet) {
     await page.mouse.up();
   });
   await phase('selecting everything', async () => { await page.evaluate(() => window.__testSelectAllProducts?.()); await page.waitForTimeout(3000); });
-  await phase('moving the selection up and back', async () => {
-    await page.evaluate(() => window.__testDragGroupMoveZ?.(1));
-    await page.waitForTimeout(2000);
-  });
-  // #3929 item 4: undo of that move restores a snapshot of every item. (Caveat: the test hook's move can
-  // pass the top level, which the app refuses with its own notice, and the orbit drag leaves the camera
-  // off the wall, so the figures from here on are of an empty view; read them for draw calls of the
-  // selection, not for the wall.)
-  await phase('undoing the move', async () => {
-    await page.evaluate(() => document.getElementById('undo-btn')?.click());
-    await page.waitForTimeout(3000);
-  });
-  if (shotDir) await page.screenshot({ path: `${shotDir}/build-after-undo.png` });
+  // #5692: the move and its undo write every product of the lándlet back to the server, twice (on the fleet's lot: some
+  // 5,400 products, a hundred to a request, tens of thousands of database rows against the day's 100,000, and every other
+  // session's products moved under them). They are a measurement of the app, not of a place, so they run on a local server
+  // only. A live run measures entering, the settled view and orbiting, selected and not, and changes nothing.
+  if (isLocal) {
+    await phase('moving the selection up and back', async () => {
+      await page.evaluate(() => window.__testDragGroupMoveZ?.(1));
+      await page.waitForTimeout(2000);
+    });
+    // #3929 item 4: undo of that move restores a snapshot of every item. (Caveat: the test hook's move can
+    // pass the top level, which the app refuses with its own notice, and the orbit drag leaves the camera
+    // off the wall, so the figures from here on are of an empty view; read them for draw calls of the
+    // selection, not for the wall.)
+    await phase('undoing the move', async () => {
+      await page.evaluate(() => document.getElementById('undo-btn')?.click());
+      await page.waitForTimeout(3000);
+    });
+    if (shotDir) await page.screenshot({ path: `${shotDir}/build-after-undo.png` });
+  } else {
+    console.log('  not on a live site: moving the selection and undoing it (they write every product back; run them on a local server)');
+  }
   console.log(`  after the undo: items by version ${JSON.stringify(await answer(page.evaluate(() => window.__testBuildLodCounts?.() ?? null)))}, batches ${JSON.stringify(await answer(page.evaluate(() => window.__testBuildBatchCounts?.() ?? null)))}, meshes ${await answer(page.evaluate(() => window.__testProductPositions?.().length ?? null))}`);
 }
   await phase(mode === 'build' ? 'orbiting, everything selected' : 'orbiting (a drag across the view)', async () => {
