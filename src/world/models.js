@@ -241,13 +241,16 @@ let prefetchActive = 0;
 const prefetchLine = [];
 const prefetchByUrl = new Map(); // modelUrl -> the one promise every unit of that model waits on
 function prefetchModelScene(url) {
-  if (prefetchByUrl.has(url)) return prefetchByUrl.get(url);
+  return prefetchOnce(url, () => loadModelScene(url));
+}
+function prefetchOnce(key, load) {
+  if (prefetchByUrl.has(key)) return prefetchByUrl.get(key);
   const promise = new Promise((resolve) => {
     const start = () => {
       prefetchActive += 1;
-      loadModelScene(url).then(() => {}, () => {}).then(() => {
+      load().then(() => {}, () => {}).then(() => {
         prefetchActive -= 1;
-        prefetchByUrl.delete(url);
+        prefetchByUrl.delete(key);
         prefetchLine.shift()?.();
         resolve();
       });
@@ -255,8 +258,17 @@ function prefetchModelScene(url) {
     if (prefetchActive < PREFETCH_PARALLEL) start();
     else prefetchLine.push(start);
   });
-  prefetchByUrl.set(url, promise);
+  prefetchByUrl.set(key, promise);
   return promise;
+}
+
+// #5685: the same for a batch of placements of one product, which also needs its mid and far versions before it is done.
+export function batchReadyFor(instance) {
+  const model = modelReadyFor(instance);
+  if (!model) return null;
+  const template = findTemplate(instance.templateId);
+  const tiers = prefetchOnce(`tiers|${template.modelUrl}|${template.modelMidUrl ?? ''}|${template.modelFarUrl ?? ''}`, () => loadTierScenes(template));
+  return Promise.all([model, tiers]).then(() => {});
 }
 
 // #4602: a placement of a physical product carries the ship dim of its own template (an avatar, an animation or a

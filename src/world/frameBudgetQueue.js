@@ -58,6 +58,7 @@ export function createFrameBudgetQueue({
   const byGroup = new Map(); // group -> Set of live entries
   let seq = 0;
   let live = 0; // entries queued and not dropped or run
+  let running = null; // the unit being awaited now: { label, startedAt } (#5685: names what holds a tick)
   let waiting = 0; // of those, held out of the order until their `ready` promise settles
   let waitingLongestMs = 0; // the longest any unit waited for its `ready`
   let scheduled = false; // a frame tick has been asked for
@@ -133,10 +134,13 @@ export function createFrameBudgetQueue({
     release(entry);
     live -= 1;
     unitsRun += 1;
+    running = { label: entry.label, startedAt: now() };
     try {
       await entry.unit();
     } catch (error) {
       onError(error);
+    } finally {
+      running = null;
     }
   }
 
@@ -169,8 +173,8 @@ export function createFrameBudgetQueue({
 
   // Queue a unit. `priority`: lower runs first. `group`: anything usable as a
   // Map key (a landlet entry, a load token) so dropGroup can cancel it later.
-  function enqueue(unit, { priority = 0, group = null, ready = null } = {}) {
-    const entry = { priority, seq: seq += 1, unit, group, dropped: false };
+  function enqueue(unit, { priority = 0, group = null, ready = null, label = '' } = {}) {
+    const entry = { priority, seq: seq += 1, unit, group, dropped: false, label };
     live += 1;
     if (ready && typeof ready.then === 'function') {
       // Held out of the order until the promise settles (either way: a failed download is the unit's own to report).
@@ -256,7 +260,7 @@ export function createFrameBudgetQueue({
     tickRemainingMs: () => (tickStart === null ? budgetMs : Math.max(0, tickBudgetMs - (now() - tickStart))),
     // #4391: whether a group still has work waiting (an item not yet built).
     hasPending: (group) => (byGroup.get(group)?.size ?? 0) > 0,
-    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live, tickBudgetMs, waiting, waitingLongestMs }),
+    stats: () => ({ ticks, unitsRun, longestTickMs, pending: live, tickBudgetMs, waiting, waitingLongestMs, running: running ? { label: running.label, ms: now() - running.startedAt } : null }),
   };
 }
 
