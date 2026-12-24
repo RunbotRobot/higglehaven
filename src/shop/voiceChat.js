@@ -39,6 +39,7 @@ import { assistantSpeakerLabel } from './assistantLabel.js';
 import { createPersistentMuteSet } from './mutePersistence.js';
 import { shopAvatarPosition } from '../main.js';
 import { promptReportReason } from '../ui/reportReasonModal.js';
+import { voicePollIntervalMs } from './voicePollRate.js'; // #5663
 
 // docs/SPEC.md §2: "100 feet (~30m) of complete silence as the outer
 // range, with volume ramping up gradually as avatars get closer — not a
@@ -150,7 +151,15 @@ const peers = new Map();
 // that function's own comment for the race this guards against.
 const pendingPeers = new Map();
 let voiceSignalCursor = null;
-let voiceLastPollAt = 0;
+let voiceLastPollAt = -Infinity; // #5663: never polled yet, so the first poll is due at once whatever the slow wait is
+// #5663: when an avatar was last inside voice range (updateVoicePeersForRange), so polling stays fast while someone is near.
+let voiceNearbyAt = 0;
+let friendChannelsLastPollAt = -Infinity;
+let voiceWasHidden = false;
+// What decides how fast voice and friend-channel polling runs (see voicePollRate.js).
+function voicePollState(now) {
+  return { peerCount: peers.size, inFriendChannel: myFriendVoiceChannels.length > 0, nearbyAt: voiceNearbyAt, now };
+}
 let voicePollToken = 0;
 // #2819: a stable, ever-increasing label for each connection's own
 // lifetime (createPeer assigns the next one) -- shopOtherAvatars/presence
@@ -689,7 +698,7 @@ async function handleIncomingSignal(fromBuilderId, kind, payload, channelOwnerBu
 // (src/shop/nearbyChat.js) — never awaited by its caller, same "don't
 // stall the render loop on a slow/failed request" reasoning.
 function pollVoiceSignalsIfNeeded(now) {
-  if (now - voiceLastPollAt < VOICE_POLL_INTERVAL_MS) return;
+  if (now - voiceLastPollAt < voicePollIntervalMs(VOICE_POLL_INTERVAL_MS, voicePollState(now))) return; // #5663: slow while nobody is near
   voiceLastPollAt = now;
   const myToken = ++voicePollToken;
   fetchVoiceSignals({ cursor: voiceSignalCursor }).then(async (result) => {
@@ -717,6 +726,7 @@ function updateVoicePeersForRange(now) {
     const dx = avatarEntry.group.position.x - shopAvatarPosition.x;
     const dy = avatarEntry.group.position.y - shopAvatarPosition.y;
     const distanceM = Math.hypot(dx, dy);
+    if (distanceM <= VOICE_RANGE_M) voiceNearbyAt = now; // #5663
     const peerEntry = peers.get(builderId);
     if (!peerEntry) {
       if (distanceM <= VOICE_RANGE_M) getOrCreatePeer(builderId).catch(() => {});
@@ -876,9 +886,17 @@ setInterval(() => {
   // zero. Skipping the network work while hidden and resuming on the very
   // next tick once visible again (no separate visibilitychange listener
   // needed -- document.hidden is just read fresh each tick) is the fix.
-  if (document.hidden) return;
-  pollVoiceSignalsIfNeeded(performance.now());
-  reconcileFriendVoiceChannels();
+  if (document.hidden) { voiceWasHidden = true; return; }
+  const now = performance.now();
+  // #5663: coming back to a tab that was hidden asks at once, so the slower idle polling never makes a returning person wait.
+  if (voiceWasHidden) { voiceWasHidden = false; voiceLastPollAt = -Infinity; friendChannelsLastPollAt = -Infinity; }
+  pollVoiceSignalsIfNeeded(now);
+  // #5663: the channel list is asked about as slowly as signals are while nobody is near and no channel is joined; joining or
+  // leaving one reconciles at once (joinFriendVoiceChannel), so a person's own action is never waiting on this.
+  if (now - friendChannelsLastPollAt >= voicePollIntervalMs(FRIEND_VOICE_CHANNEL_POLL_INTERVAL_MS, voicePollState(now)) - 100) {
+    friendChannelsLastPollAt = now;
+    reconcileFriendVoiceChannels();
+  }
 }, FRIEND_VOICE_CHANNEL_POLL_INTERVAL_MS);
 
 // Called every Shop-mode render tick (see updateShopMovement in
