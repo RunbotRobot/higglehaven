@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import {
   apparentSizePx, nextTier, nextSetTier, budgetedTiers, isNearFullDetail, TIER_FULL, TIER_MID, TIER_FAR,
-  MAX_FULL_DETAIL_TRIANGLES, countModelTriangles, holdBackUnready, setApparentPx,
+  MAX_FULL_DETAIL_TRIANGLES, countModelTriangles, holdBackUnready, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX,
 } from '../shop/lodTier.js';
 import { startLodSetsJob, stepLodSetsJob } from '../shop/lodSets.js';
 import { attachInstanceTiers, setInstanceLodState, setLodChildHitTestable, loadTierScenes, extensibleAxes, meshDimensions } from '../world/models.js';
@@ -276,8 +276,17 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       const radiusM = radiusOf(object);
       const px = apparentSizePx(radiusM, scratchPosition.distanceTo(camera.position), camera.fov, height);
       const groundDistanceM = Math.hypot(scratchPosition.x - target.x, scratchPosition.y - target.y);
-      const near = isNearFullDetail(groundDistanceM, data.lodNear === true);
-      data.lodNear = near;
+      const inRing = isNearFullDetail(groundDistanceM, data.lodNear === true);
+      data.lodNear = inRing;
+      // #5692: the ring is for what the builder is working on, and a product too small on screen to tell from a
+      // colour is not that. The ring is measured along the ground from the point looked at, whatever the camera's
+      // distance, so from the view Build opens in (about 31 m out) it held 3,400 bricks of 7 to 13 px on the mid
+      // version, outside both mid budgets: 5 million of the 6.4 million triangles of a settled frame on the
+      // fleet's lándlet. Below the size at which a set's parts already take the far version (#4113) the ring
+      // stops protecting a product, with that rule's own hysteresis, and it is judged like the rest of its set.
+      const bigEnough = px >= (data.lodNearBig === true ? LOD_SET_FAR_ENTER_PX : LOD_SET_FAR_EXIT_PX);
+      data.lodNearBig = bigEnough;
+      const near = inRing && bigEnough;
       data.lodDistM = groundDistanceM;
       const selectedItem = isSelected(object);
       signatureHash = Math.imul(signatureHash ^ Math.round(scratchPosition.x * 100), 0x01000193);
