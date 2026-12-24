@@ -55,7 +55,7 @@ const PORT = process.env.E2E_PORT || '8787';
 // #2861: purchase-checkout-real-stripe.test.mjs added alongside
 // verify-card-real-stripe.test.mjs -- the other real-Stripe-Elements call
 // site #2859 asked for coverage of, see that file's own header comment.
-const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs', 'bank-payment-real-stripe.test.mjs', 'taxed-refund-real-stripe.test.mjs', 'tab-real-stripe.test.mjs']);
+const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs', 'bank-payment-real-stripe.test.mjs', 'taxed-refund-real-stripe.test.mjs', 'tab-real-stripe.test.mjs', 'seller-payout-resubmit-real-stripe.test.mjs']);
 function realStripeWranglerVars(testFile) {
   if (!REAL_STRIPE_TEST_FILES.has(testFile)) return [];
   const { E2E_STRIPE_SECRET_KEY, E2E_STRIPE_PUBLISHABLE_KEY } = process.env;
@@ -140,7 +140,12 @@ function sh(cmd) {
 const TEST_FILE_TIMEOUT_MS = 10 * 60 * 1000;
 // #5141: the one file whose walk of a returned bank payment waits on Stripe several times over gets thirty minutes, and only
 // while that walk is asked for (E2E_BANK_RETURN_LEG, set on a branch for one run: see the file).
-const fileTimeoutMs = (testFile) => (testFile === 'bank-payment-real-stripe.test.mjs' && process.env.E2E_BANK_RETURN_LEG ? 30 * 60 * 1000 : TEST_FILE_TIMEOUT_MS);
+// #5628: without that walk the same file still settles two or three test bank payments at Stripe, each of which it now gives up
+// to seven minutes (one took just over four on 2026-12-23), so it gets twenty-five minutes; every other file keeps ten.
+const fileTimeoutMs = (testFile) => {
+  if (testFile !== 'bank-payment-real-stripe.test.mjs') return TEST_FILE_TIMEOUT_MS;
+  return process.env.E2E_BANK_RETURN_LEG ? 30 * 60 * 1000 : 25 * 60 * 1000;
+};
 
 function execCapture(cmd, timeoutMs) {
   try {

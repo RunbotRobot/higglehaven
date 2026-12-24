@@ -16,6 +16,8 @@
 //   GET  /state                       everything the fake holds, every call made to it, and every outbound request it refused
 //   POST /pi/<id>    {...fields}      merge fields into a payment the fake holds
 //   POST /settle/<id> {status}        'processing' | 'succeeded' | 'failed' (see settle in the library)
+//   POST /setup/<id>  {refuses?}      the page saved a card on this SetupIntent (see saveCard in the library); an empty body takes /next-card's
+//   POST /next-card   {refuses}       the next card saved is one that refuses every off-session payment ('card_declined' | 'authentication_required')
 //   POST /fail-next  {path, message}  the next call whose path starts with `path` answers 400 with that message
 //   POST /stop
 import http from 'node:http';
@@ -88,6 +90,12 @@ async function main() {
       const held = fake.settle(settle[1], body.status);
       return held ? send(200, held) : send(404, { error: 'no such payment' });
     }
+    const setup = url.pathname.match(/^\/setup\/(.+)$/);
+    if (setup && request.method === 'POST') {
+      const held = fake.saveCard(setup[1], Object.keys(body).length ? body : undefined);
+      return held ? send(200, held) : send(404, { error: 'no such card set-up' });
+    }
+    if (url.pathname === '/next-card' && request.method === 'POST') { state.nextCard = body; return send(200, { ok: true }); }
     if (url.pathname === '/stop') { send(200, { ok: true }); await worker.dispose(); process.exit(0); }
     return send(404, { error: 'not found' });
   }).listen(CONTROL_PORT, '127.0.0.1', () => console.log('control on', CONTROL_PORT));

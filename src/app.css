@@ -4663,6 +4663,12 @@
       #tab-card-status.error {
         color: var(--danger-text);
       }
+      /* #5135: said first when the window opens because the saved card refused. */
+      #tab-card-lead {
+        margin: 0 0 var(--space-sm);
+        color: var(--danger-text);
+      }
+      #tab-card-lead[hidden] { display: none; }
       #checkout-modal-actions,
       #tab-card-modal-actions {
         display: flex;

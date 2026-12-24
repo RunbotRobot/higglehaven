@@ -73,4 +73,50 @@ describe('the fake Stripe', () => {
     expect(failed.status).toBe('requires_payment_method');
     expect(failed.last_payment_error.message).toContain('could not be debited');
   });
+
+  // #5135: the tab. A card is saved on a SetupIntent (what the page's confirmCardSetup does) and a payment is confirmed with it off-session.
+  it('saves a card on a set-up and collects a payment with it off-session', () => {
+    const fake = createFakeStripe();
+    const [, customer] = post(fake, 'customers', { 'metadata[userId]': 'u1' });
+    const [, si] = post(fake, 'setup_intents', { customer: customer.id, usage: 'off_session', 'payment_method_types[]': 'card', 'metadata[userId]': 'u1', 'metadata[purpose]': 'tab' });
+    expect(si).toMatchObject({ status: 'requires_payment_method', customer: customer.id, payment_method: null, metadata: { userId: 'u1', purpose: 'tab' } });
+    expect(fake.saveCard('seti_nope')).toBeNull();
+    fake.saveCard(si.id);
+    const [, held] = get(fake, `setup_intents/${si.id}`);
+    expect(held.status).toBe('succeeded');
+    const [, pm] = get(fake, `payment_methods/${held.payment_method}`);
+    expect(pm).toMatchObject({ type: 'card', customer: customer.id, card: { brand: 'visa', last4: '4242' } });
+
+    const [, pi] = post(fake, 'payment_intents', { amount: '61', customer: customer.id, payment_method: pm.id, confirm: 'false', transfer_group: 'bo_1' });
+    expect(pi.status).toBe('requires_payment_method');
+    const [status, paid] = post(fake, `payment_intents/${pi.id}/confirm`, { payment_method: pm.id, off_session: 'true' });
+    expect(status).toBe(200);
+    expect(paid).toMatchObject({ status: 'succeeded', amount_received: 61 });
+    expect(paid.latest_charge).toBeTruthy();
+    expect(Object.values(fake.state.transfers)).toHaveLength(0); // no destination: the app sends each seller's transfer itself
+    expect(post(fake, `payment_intents/${pi.id}/confirm`, { payment_method: pm.id, off_session: 'true' })[0]).toBe(400); // already paid
+
+    expect(post(fake, `payment_methods/${pm.id}/detach`, {})[1].customer).toBeNull();
+    const [, later] = post(fake, 'payment_intents', { amount: '50', customer: customer.id, payment_method: pm.id, confirm: 'false' });
+    expect(post(fake, `payment_intents/${later.id}/confirm`, { payment_method: pm.id, off_session: 'true' })[0]).toBe(400); // a detached card is nobody's
+  });
+
+  it('refuses an off-session payment the way Stripe refuses a card, when the saved card is one that refuses', () => {
+    const fake = createFakeStripe();
+    const [, customer] = post(fake, 'customers', {});
+    const [, si] = post(fake, 'setup_intents', { customer: customer.id });
+    fake.state.nextCard = { refuses: 'card_declined' };
+    fake.saveCard(si.id); // takes the next card, once
+    expect(fake.state.nextCard).toBeNull();
+    const pmId = fake.state.setupIntents[si.id].payment_method;
+    const [, pi] = post(fake, 'payment_intents', { amount: '55', customer: customer.id, payment_method: pmId, confirm: 'false' });
+    const [status, body] = post(fake, `payment_intents/${pi.id}/confirm`, { payment_method: pmId, off_session: 'true' });
+    expect(status).toBe(402);
+    expect(body.error).toMatchObject({ type: 'card_error', code: 'card_declined' });
+    expect(get(fake, `payment_intents/${pi.id}`)[1]).toMatchObject({ status: 'requires_payment_method', latest_charge: null });
+    expect(post(fake, `payment_intents/${pi.id}/cancel`, {})[1].status).toBe('canceled'); // the app cancels a payment that did not succeed
+    const [, other] = post(fake, 'customers', {});
+    const [, wrong] = post(fake, 'payment_intents', { amount: '55', customer: other.id, payment_method: pmId, confirm: 'false' });
+    expect(post(fake, `payment_intents/${wrong.id}/confirm`, { payment_method: pmId, off_session: 'true' })[0]).toBe(400); // another customer's card
+  });
 });

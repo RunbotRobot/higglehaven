@@ -3,18 +3,31 @@
 // one every purchase uses (withTaxZip), and the same Buy is made again with the answer.
 //
 // buy(taxZip): makes the request (taxZip is undefined the first time). askZip(code, previous): asks for the ZIP, null when they cancel.
+// askAnotherCard(): the saved card refused the charge that collects the tab (`tab_card_declined`: nothing was bought, nothing was charged);
+// it offers to save another card and answers { outcome: 'saved' | 'simulated' | 'cancelled' }. With another card saved the same Buy is made
+// once more, with the ZIP already typed. Without it (or when the second card refuses too) the refusal is thrown for the caller's notice.
 // Answers one of:
 //   { outcome: 'bought', tab }        it is theirs: `tab` is the server's answer ({ onTab, tabCents, taxCents?, charged? })
-//   { outcome: 'cancelled' }          they closed the ZIP question: nothing was bought and nothing is owed
+//   { outcome: 'cancelled' }          they closed the ZIP question, or the window that takes another card: nothing was bought, and
+//                                     nothing more is owed than before
 //   { outcome: 'use_card', taxZip }   with its sales tax the product reaches the card minimum by itself, so it is not a tab purchase:
 //                                     the ordinary card payment is the way to buy it (taxZip is the ZIP they typed, if any, so it is not asked twice)
 // Any other refusal is thrown as it is, for the caller's own error line.
 import { withTaxZip } from './taxZip.js';
 
-export async function buyOnTab({ buy, askZip }) {
+export async function buyOnTab({ buy, askZip, askAnotherCard }) {
   let typedZip;
+  const attempt = () => withTaxZip((taxZip) => { typedZip = taxZip ?? typedZip; return buy(typedZip); }, askZip);
   try {
-    const result = await withTaxZip((taxZip) => { typedZip = taxZip; return buy(taxZip); }, askZip);
+    let result;
+    try {
+      result = await attempt();
+    } catch (err) {
+      if (err?.code !== 'tab_card_declined' || !askAnotherCard) throw err;
+      const card = await askAnotherCard();
+      if (!card || card.outcome === 'cancelled') return { outcome: 'cancelled' };
+      result = await attempt();
+    }
     if (result === null || result === undefined) return { outcome: 'cancelled' };
     return { outcome: 'bought', tab: result.tab ?? null };
   } catch (err) {

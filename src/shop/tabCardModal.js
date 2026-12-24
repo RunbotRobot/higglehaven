@@ -8,10 +8,11 @@ import { loadStripeJs, formatPriceCents } from '../main.js';
 import { tabCardSetup, tabCardConfirm } from '../api.js';
 import { beginTabCard, finishTabCard } from './tabCardStep.js';
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
-import { tabAgreementSentence, TAB_AGREE_LABEL, TAB_SAVE_LABEL } from '../../shared/tab-copy.js';
+import { tabAgreementSentence, TAB_AGREE_LABEL, TAB_SAVE_LABEL, TAB_CARD_REFUSED_LEAD } from '../../shared/tab-copy.js';
 
 const modalEl = document.getElementById('tab-card-modal');
 const closeBtn = document.getElementById('tab-card-close-btn');
+const leadEl = document.getElementById('tab-card-lead');
 const agreementEl = document.getElementById('tab-card-agreement');
 const agreeEl = document.getElementById('tab-card-agree');
 const agreeTextEl = document.getElementById('tab-card-agree-text');
@@ -120,7 +121,9 @@ saveBtn.addEventListener('click', onSave);
 closeBtn.addEventListener('click', () => close({ outcome: 'cancelled' }));
 
 // Resolves with { outcome: 'saved', card: { brand, last4 } }, { outcome: 'simulated' } or { outcome: 'cancelled' } (the shopper closed it).
-export function askForTabCard() {
+// `refused: true` is the window opened because the saved card refused the tab's charge: it says so first, and the card saved replaces the
+// old one (the server detaches it at Stripe). The agreement and its tick are the same either way; the server asks for them on every set-up.
+export function askForTabCard({ refused = false } = {}) {
   return new Promise((resolve) => {
     token += 1;
     settle = resolve;
@@ -128,6 +131,8 @@ export function askForTabCard() {
     stripe = null;
     cardElement = null;
     busy = false;
+    leadEl.textContent = refused ? TAB_CARD_REFUSED_LEAD : '';
+    leadEl.hidden = !refused;
     agreementEl.textContent = tabAgreementSentence(CARD_MINIMUM_CENTS, formatPriceCents);
     agreeTextEl.textContent = TAB_AGREE_LABEL;
     agreeEl.checked = false;

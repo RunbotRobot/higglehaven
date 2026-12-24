@@ -5,6 +5,10 @@
 // What it copies on purpose (each was learned the hard way in #5143): a destination charge at Stripe makes the seller's Transfer for the
 // WHOLE charge and takes the application fee back, so a returned payment reads as fully recovered only when the fake does the same; a refund
 // of a bank payment is `pending`, a card one `succeeded`; a read of a payment returns `latest_charge` as an id unless the request expands it.
+//
+// For the tab (#5135): a Customer, a SetupIntent the page confirms (`saveCard`, what Stripe.js's confirmCardSetup does: a card payment method
+// attached to the SetupIntent's Customer), and a payment confirmed off-session with that saved card, which succeeds at once or is refused with
+// a 402 card error when the saved card was made as one that refuses (`saveCard(id, { refuses: 'card_declined' })`).
 
 // Stripe's form encoding (a[b][c]=1, a[0]=x) back into an object.
 export function parseForm(body) {
@@ -23,7 +27,7 @@ const num = (v) => (v === undefined ? undefined : Number(v));
 const listOf = (v) => (v && typeof v === 'object' ? Object.values(v) : v ? [v] : undefined);
 
 export function createFakeStripe() {
-  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, calls: [], failNext: [], refusedOutbound: [] };
+  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, calls: [], failNext: [], refusedOutbound: [] };
   let n = 0;
   const id = (prefix) => `${prefix}_walk_${String(++n).padStart(3, '0')}`;
 
@@ -44,7 +48,7 @@ export function createFakeStripe() {
           id: id('pi'), object: 'payment_intent', status: 'requires_payment_method', amount: num(form.amount), currency: form.currency || 'usd',
           application_fee_amount: num(form.application_fee_amount) ?? null, metadata: form.metadata || {},
           payment_method_types: listOf(form.payment_method_types) || ['card'], transfer_data: form.transfer_data || null,
-          transfer_group: form.transfer_group || null, on_behalf_of: form.on_behalf_of || null, customer: form.customer || null,
+          transfer_group: form.transfer_group || null, on_behalf_of: form.on_behalf_of || null, customer: form.customer || null, payment_method: form.payment_method || null,
           latest_charge: null, last_payment_error: null, next_action: null, created: Math.floor(Date.now() / 1000),
         };
         pi.client_secret = `${pi.id}_secret_walk`;
@@ -56,6 +60,22 @@ export function createFakeStripe() {
       if (method === 'POST' && b === 'cancel') {
         if (['processing', 'succeeded'].includes(pi.status)) return [400, { error: { message: `You cannot cancel this PaymentIntent because it has a status of ${pi.status}.` } }];
         pi.status = 'canceled';
+        return [200, pi];
+      }
+      if (method === 'POST' && b === 'confirm') {
+        // A server-side confirm with a saved card (the tab's off-session collection). The card either pays at once or is refused the way Stripe
+        // refuses a card: a 402 whose error is a card_error, the payment left needing a payment method.
+        if (!['requires_payment_method', 'requires_confirmation'].includes(pi.status)) return [400, { error: { message: `You cannot confirm this PaymentIntent because it has a status of ${pi.status}.`, type: 'invalid_request_error', code: 'payment_intent_unexpected_state' } }];
+        const pm = state.paymentMethods[form.payment_method || pi.payment_method];
+        if (!pm) return [400, { error: { message: `No such PaymentMethod: '${form.payment_method || pi.payment_method}'`, type: 'invalid_request_error', code: 'resource_missing' } }];
+        if (!pm.customer || (pi.customer && pm.customer !== pi.customer)) return [400, { error: { message: 'The provided PaymentMethod does not belong to the Customer on this PaymentIntent.', type: 'invalid_request_error' } }];
+        pi.payment_method = pm.id;
+        if (pm.refuses) {
+          pi.status = 'requires_payment_method';
+          pi.last_payment_error = { code: pm.refuses, message: pm.refuses === 'authentication_required' ? 'This payment requires authentication.' : 'Your card was declined.', type: 'card_error' };
+          return [402, { error: { ...pi.last_payment_error, payment_intent: { id: pi.id, status: pi.status } } }];
+        }
+        settle(pi.id, 'succeeded');
         return [200, pi];
       }
       if (method === 'POST') { Object.assign(pi.metadata, form.metadata || {}); if (form.transfer_group) pi.transfer_group = form.transfer_group; return [200, pi]; }
@@ -102,7 +122,27 @@ export function createFakeStripe() {
       return [200, { id: a, object: 'account', charges_enabled: true, payouts_enabled: true, details_submitted: true, capabilities: { transfers: 'active', card_payments: 'active' }, requirements: { currently_due: [], past_due: [], eventually_due: [], disabled_reason: null, pending_verification: [] }, future_requirements: { currently_due: [], past_due: [], eventually_due: [] } }];
     }
     if (resource === 'disputes' && method === 'POST') { state.disputes[a] = { ...(state.disputes[a] || { id: a }), evidence: form.evidence || {} }; return [200, state.disputes[a]]; }
-    if (resource === 'customers' && method === 'POST') return [200, { id: id('cus'), object: 'customer' }];
+    if (resource === 'customers' && method === 'POST' && !a) {
+      const customer = { id: id('cus'), object: 'customer', metadata: form.metadata || {} };
+      state.customers[customer.id] = customer;
+      return [200, customer];
+    }
+    if (resource === 'setup_intents') {
+      if (method === 'POST' && !a) {
+        const si = { id: id('seti'), object: 'setup_intent', status: 'requires_payment_method', customer: form.customer || null, usage: form.usage || 'off_session', payment_method: null, payment_method_types: listOf(form.payment_method_types) || ['card'], metadata: form.metadata || {} };
+        si.client_secret = `${si.id}_secret_walk`;
+        state.setupIntents[si.id] = si;
+        return [200, si];
+      }
+      const si = state.setupIntents[a];
+      return si ? [200, si] : [404, { error: { message: `No such setupintent: '${a}'`, code: 'resource_missing' } }];
+    }
+    if (resource === 'payment_methods' && a) {
+      const pm = state.paymentMethods[a];
+      if (!pm) return [404, { error: { message: `No such PaymentMethod: '${a}'`, code: 'resource_missing' } }];
+      if (method === 'POST' && b === 'detach') pm.customer = null;
+      return [200, pm];
+    }
     if (resource === 'account') return [200, { id: 'acct_walk_platform', object: 'account', data: [] }];
     return [200, { id: id('obj'), object: resource }];
   }
@@ -139,5 +179,21 @@ export function createFakeStripe() {
     return held;
   }
 
-  return { state, handle, settle };
+  // What Stripe.js's confirmCardSetup does to a SetupIntent: a card payment method is made, attached to the SetupIntent's Customer, and the
+  // SetupIntent succeeds. `refuses` ('card_declined' or 'authentication_required') makes it a card that saves and then refuses every
+  // off-session payment, like Stripe's own test cards for that. With no options it takes what `state.nextCard` holds, once. Returns the
+  // SetupIntent, or null if unknown.
+  function saveCard(setupIntentId, options) {
+    const si = state.setupIntents[setupIntentId];
+    if (!si) return null;
+    const card = options ?? state.nextCard ?? {};
+    if (!options) state.nextCard = null;
+    const pm = { id: id('pm'), object: 'payment_method', type: 'card', customer: si.customer, card: { brand: card.brand || 'visa', last4: card.last4 || (card.refuses ? '0341' : '4242') }, refuses: card.refuses || null };
+    state.paymentMethods[pm.id] = pm;
+    si.payment_method = pm.id;
+    si.status = 'succeeded';
+    return si;
+  }
+
+  return { state, handle, settle, saveCard };
 }

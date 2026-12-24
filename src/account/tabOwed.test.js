@@ -23,6 +23,6 @@ describe('a tab still owed, in My purchases', () => {
 
   it('says so while it is being charged, and says what a failed card means and when it is collected', () => {
     expect(tabOwedNote('charging', 50, money)).toBe('Your card is being charged for this now.');
-    expect(tabOwedNote('failed', 50, money)).toBe('Your saved card did not go through for this. It is collected when you next pay for a cart by card, or with a small purchase that brings it to $0.50. Until then nothing new can go on your tab.');
+    expect(tabOwedNote('failed', 50, money)).toBe('Your saved card did not go through for this. It is collected when you next pay for a cart by card, or with a small purchase that brings it to $0.50, where you can save a different card. Until then nothing new can go on your tab.');
   });
 });
