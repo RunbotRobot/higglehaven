@@ -13802,6 +13802,14 @@ same to everyone who sees it) and dissolves it otherwise (the landlet was
 claimed, the orb was removed). The Shop asks again every 4 seconds while a
 landlet's orbs are loaded and the tab is visible.
 
+**#5658**: `?landletIds=a,b,c` (1 to 40 ids, commas between; more or none is
+`400`) answers for several landlets in one request: `orbs` for all of them
+(each carries its `landletId`) and one `collectedOrbIds` covering them all. The
+Shop's 4-second refresh is one such request naming every landlet whose orbs
+are loaded, instead of one request per landlet (measured live: 75 requests a
+minute for one person standing still, against the plan's 100,000 a day);
+`?landletId=` is still what a landlet's first load asks.
+
 ### `GET /api/credit-orbs/standing`
 
 #3441. Session-gated, read-only: where the signed-in builder stands against

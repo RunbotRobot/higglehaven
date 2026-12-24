@@ -39,3 +39,36 @@ describe('GET /api/credit-orbs?landletId= read cost (#4560)', () => {
     expect(timing.stats.rowsRead).toBeLessThan(20);
   });
 });
+
+// #5658: the Shop's refresh names every lándlet whose orbs are loaded in one request, so it is one request a refresh and still
+// reads only those lándlets' rows.
+describe('GET /api/credit-orbs?landletIds= (#5658)', () => {
+  const ask = async (landletIds) => {
+    const timing = createD1Timing();
+    const url = new URL(`https://example.test/api/credit-orbs?landletIds=${landletIds}`);
+    const response = await handleCreditOrbs(new Request(url), timing.wrap(env.DB), ['credit-orbs'], url);
+    return { body: await response.json(), stats: timing.stats };
+  };
+
+  it('answers for all the asked lándlets in one batch, each orb with its lándlet, reading only their rows', async () => {
+    await env.DB.prepare("UPDATE credit_orbs SET collected_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE orb_id = 'other-0'").run();
+    const { body, stats } = await ask('read-cost-landlet,other-landlet-0,,read-cost-landlet');
+    const mine = body.orbs.filter((orb) => orb.landletId === 'read-cost-landlet');
+    const other = body.orbs.filter((orb) => orb.landletId === 'other-landlet-0');
+    expect(mine).toHaveLength(3);
+    expect(other).toHaveLength(28); // 29 of the 200 fall on other-landlet-0; one was just collected
+    expect(body.orbs).toHaveLength(31);
+    expect(body.collectedOrbIds).toEqual(['other-0']);
+    expect(stats.trips).toBe(1);
+    expect(stats.rowsRead).toBeLessThan(80); // the two lándlets' 32 rows, read by two statements; never the 203 in the world
+  });
+
+  it('refuses no ids, and more ids than one request may name', async () => {
+    const url = (ids) => new URL(`https://example.test/api/credit-orbs?landletIds=${ids}`);
+    await expect(handleCreditOrbs(new Request(url(',')), env.DB, ['credit-orbs'], url(','))).rejects.toMatchObject({ status: 400 });
+    const many = Array.from({ length: 41 }, (_, i) => `l${i}`).join(',');
+    await expect(handleCreditOrbs(new Request(url(many)), env.DB, ['credit-orbs'], url(many))).rejects.toMatchObject({ status: 400 });
+    const most = Array.from({ length: 40 }, (_, i) => `l${i}`).join(',');
+    expect((await (await handleCreditOrbs(new Request(url(most)), env.DB, ['credit-orbs'], url(most))).json()).orbs).toEqual([]);
+  });
+});
