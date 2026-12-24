@@ -46,6 +46,8 @@ const QUIET_MS = 1500;
 const TILE_FETCH_GAP_MS = 1000;
 const SOURCE_LOAD_GAP_MS = 500;
 const MAX_TILE_FETCHES_IN_FLIGHT = 1;
+// #5670: tiles read together in one request, when the page gives fetchTiles (the server answers at most this many).
+export const MAX_TILES_PER_READ = 16;
 const MAX_SOURCE_LOADS_IN_FLIGHT = 1;
 const FAR_BUILD_PRIORITY = 1e6; // minus apparent size: after any nearby build, whose priority is minus its size
 const URGENT_PRIORITY = -1e6; // #3479: an unloaded landlet's far models, ahead of everything
@@ -67,7 +69,7 @@ function prefersReducedMotion() {
 }
 
 export function createFarView({
-  queue, root, fetchTile, loadSource, dimensionsFor, elevationFor, loadedLandletIds, getCamera, getView,
+  queue, root, fetchTile, fetchTiles = null, loadSource, dimensionsFor, elevationFor, loadedLandletIds, getCamera, getView,
   now = () => performance.now(), rangeM = FAR_VIEW_RANGE_M, tileRefreshMs = TILE_REFRESH_MS,
   createDissolve = createArrivalDissolve, reducedMotion = prefersReducedMotion(),
 }) {
@@ -93,39 +95,51 @@ export function createFarView({
   let previousLoaded = new Set();
   let urgent = false; // a landlet just unloaded: replan now, build first
 
-  function startTile(tile) {
-    const key = farViewTileKey(tile);
-    const record = { state: 'loading', landlets: [], failedAt: 0, readAt: 0, refreshing: false };
-    tiles.set(key, record);
+  // #5670: tiles that are due together are read in one request when the page can (fetchTiles answers an array of payloads
+  // in the order asked, or throws for the whole group); a page that gives only fetchTile reads them one by one as before.
+  // `entries` are { tile, record, refresh }: a refresh keeps its old answer in use until the new one arrives and, on a
+  // failure, is retried after TILE_RETRY_MS like any other (#4147); a first read marks the tile failed.
+  function readTiles(entries) {
     tilesInFlight += 1;
-    Promise.resolve().then(() => fetchTile(tile.x, tile.y)).then((payload) => {
-      record.landlets = decodeFarPlacementsPayload(payload);
-      record.state = 'ready';
-      record.readAt = now();
-    }).catch(() => {
-      record.state = 'failed';
-      record.failedAt = now();
+    for (const entry of entries) {
+      if (entry.refresh) entry.record.refreshing = true;
+    }
+    const asked = entries.map((entry) => entry.tile);
+    const answers = fetchTiles
+      ? Promise.resolve().then(() => fetchTiles(asked)).then((payloads) => entries.map((_, i) => ({ payload: payloads?.[i] })))
+        .catch(() => entries.map(() => ({ failed: true })))
+      : Promise.all(entries.map((entry) => Promise.resolve().then(() => fetchTile(entry.tile.x, entry.tile.y)).then(
+        (payload) => ({ payload }), () => ({ failed: true }))));
+    answers.then((results) => {
+      results.forEach((result, i) => {
+        const { record, refresh } = entries[i];
+        let landlets = null;
+        if (!result.failed) {
+          try { landlets = decodeFarPlacementsPayload(result.payload); } catch { /* an unreadable answer is a failed read */ }
+        }
+        if (landlets) {
+          record.landlets = landlets;
+          record.readAt = now();
+          if (!refresh) record.state = 'ready';
+        } else if (refresh) {
+          record.readAt = now() - tileRefreshMs + TILE_RETRY_MS;
+        } else {
+          record.state = 'failed';
+          record.failedAt = now();
+        }
+        if (refresh) record.refreshing = false;
+      });
     }).finally(() => {
       tilesInFlight -= 1;
       dirty = true;
     });
   }
 
-  // #4147: read a tile that is already drawn again. The old answer stays in use until the new one arrives, and a
-  // failed read keeps it (it is retried after TILE_RETRY_MS like any other).
-  function refreshTile(tile, record) {
-    record.refreshing = true;
-    tilesInFlight += 1;
-    Promise.resolve().then(() => fetchTile(tile.x, tile.y)).then((payload) => {
-      record.landlets = decodeFarPlacementsPayload(payload);
-      record.readAt = now();
-    }).catch(() => {
-      record.readAt = now() - tileRefreshMs + TILE_RETRY_MS;
-    }).finally(() => {
-      record.refreshing = false;
-      tilesInFlight -= 1;
-      dirty = true;
-    });
+  function startTile(tile) {
+    const key = farViewTileKey(tile);
+    const record = { state: 'loading', landlets: [], failedAt: 0, readAt: 0, refreshing: false };
+    tiles.set(key, record);
+    return { tile, record, refresh: false };
   }
 
   function startSource(templateId) {
@@ -280,20 +294,20 @@ export function createFarView({
     // while, forget one that has left range by more than a tile.
     const inRange = farViewTilesInRange(camera.x, camera.y, rangeM);
     const keep = new Set();
+    const due = [];
     for (const tile of inRange) {
       const key = farViewTileKey(tile);
       keep.add(key);
       const record = tiles.get(key);
-      const mayFetch = mayStart && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT && t - lastTileStartAt >= TILE_FETCH_GAP_MS;
-      if (!record) {
-        if (mayFetch) { lastTileStartAt = t; startTile(tile); }
-      } else if (record.state === 'failed' && t - record.failedAt > TILE_RETRY_MS && mayFetch) {
-        lastTileStartAt = t;
-        startTile(tile);
-      } else if (record.state === 'ready' && !record.refreshing && t - record.readAt > tileRefreshMs && mayFetch) {
-        lastTileStartAt = t;
-        refreshTile(tile, record);
-      }
+      if (!record) due.push({ tile, record: null, refresh: false });
+      else if (record.state === 'failed' && t - record.failedAt > TILE_RETRY_MS) due.push({ tile, record, refresh: false, retry: true });
+      else if (record.state === 'ready' && !record.refreshing && t - record.readAt > tileRefreshMs) due.push({ tile, record, refresh: true });
+    }
+    // One read at a time, a gap between reads; with fetchTiles a read carries up to MAX_TILES_PER_READ tiles.
+    if (due.length > 0 && mayStart && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT && t - lastTileStartAt >= TILE_FETCH_GAP_MS) {
+      lastTileStartAt = t;
+      const batch = due.slice(0, fetchTiles ? MAX_TILES_PER_READ : 1).map((item) => (item.record && !item.retry ? item : startTile(item.tile)));
+      readTiles(batch);
     }
     for (const [key, record] of tiles) {
       if (keep.has(key) || record.state === 'loading') continue;

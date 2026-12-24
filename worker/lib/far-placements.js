@@ -181,8 +181,59 @@ const withCacheHeader = (response, state) => {
   return out;
 };
 
+// #5670: at most this many tiles in one request.
+export const MAX_TILES_PER_REQUEST = 16;
+
+function parseTiles(url) {
+  const raw = url.searchParams.get('tiles');
+  const parts = typeof raw === 'string' && raw.length > 0 ? raw.split(';') : [];
+  if (parts.length === 0 || parts.length > MAX_TILES_PER_REQUEST) {
+    throw new HttpError(`tiles must be 1 to ${MAX_TILES_PER_REQUEST} tiles as "x,y;x,y"`, 400);
+  }
+  return parts.map((part) => {
+    const match = part.match(/^(-?\d{1,4}),(-?\d{1,4})$/);
+    if (!match) throw new HttpError('each tile must be "x,y" (whole numbers)', 400);
+    const tile = { x: Number(match[1]), y: Number(match[2]) };
+    if (Math.abs(tile.x) > MAX_TILE_INDEX || Math.abs(tile.y) > MAX_TILE_INDEX) throw new HttpError('tile is outside the world', 400);
+    return tile;
+  });
+}
+
+// One tile's body, from the edge cache or built and cached (the same path for a single read and a batch).
+async function readTileBody(db, tile, env) {
+  const cache = caches.default;
+  const key = cacheKeyFor(tile.x, tile.y);
+  const cached = await cache.match(key);
+  if (cached) return { body: await cached.json(), state: 'hit' };
+  const rows = await loadTileRows(db, tile, env);
+  const body = encodeFarPlacements({ x: tile.x, y: tile.y, sizeM: FAR_PLACEMENT_TILE_M }, rows);
+  const response = json(body);
+  response.headers.set('cache-control', `public, max-age=${FAR_PLACEMENT_CACHE_TTL_S}`);
+  try {
+    await cache.put(key, response.clone());
+  } catch {
+    // an unavailable cache only costs the next read a query
+  }
+  return { body, state: 'miss' };
+}
+
 export async function handleFarPlacements(request, db, url, env) {
   if (request.method !== 'GET') return json({ error: 'Not found' }, 404);
+  // #5670: `?tiles=x,y;x,y` answers { tiles: [body, ...] } in the order asked, each from the same cache as a single read.
+  // Tiles are read one after another (never a burst of D1 queries), and the whole answer is cached for no longer than a tile.
+  if (url.searchParams.has('tiles')) {
+    const tiles = parseTiles(url);
+    const bodies = [];
+    let misses = 0;
+    for (const tile of tiles) {
+      const read = await readTileBody(db, tile, env);
+      bodies.push(read.body);
+      if (read.state === 'miss') misses += 1;
+    }
+    const response = json({ tiles: bodies });
+    response.headers.set('x-far-placements-cache', misses === 0 ? 'hit' : `miss:${misses}`);
+    return response;
+  }
   const tile = parseTile(url);
   const cache = caches.default;
   const key = cacheKeyFor(tile.x, tile.y);
