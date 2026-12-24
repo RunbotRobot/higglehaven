@@ -34,7 +34,7 @@ describe('held sale reminders (#5272)', () => {
   it('sends nothing while the switch is off', async () => {
     const now = Date.now();
     await addHeld('hsr-p1', 1250, new Date(now).toISOString());
-    expect(await sweepHeldReminders(env, now)).toEqual({ sent: 0 });
+    expect(await sweepHeldReminders(env, now)).toEqual({ sent: 0, stoppedTold: 0 });
     expect(await notices()).toEqual([]);
   });
 

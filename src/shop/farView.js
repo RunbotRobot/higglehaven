@@ -35,6 +35,12 @@ const SOURCE_RETRY_MS = 30000;
 // per tile, which the server edge-caches for 60 s, and what changed is replaced through the same plan and build
 // path as any other change (no flash: unchanged products keep their meshes).
 export const TILE_REFRESH_MS = 120000;
+// #5670: the rows the server reads for a heavy tile are the larger cost of standing still (a heavily built lándlet's tile reads thousands
+// of rows, and the same tile is read again every refresh). A tile whose last read came back identical to the one before is read again
+// less often, one more refresh interval each time it stays the same, up to this many intervals in all; a tile that changed starts again
+// at one interval. Walking brings fresh tiles on arrival, so only a person standing still sees the longer wait, for tiles that were not
+// changing. The way back is one constant: set it to 1 for the old fixed refresh.
+export const TILE_REFRESH_MAX_INTERVALS = 3;
 // #3396 ("moving, looking and drawing never wait on loading"): the far view is
 // the last thing the world does. It starts only after START_DELAY_MS since the
 // first call and once the world's work queue has been quiet for QUIET_MS, then
@@ -46,7 +52,16 @@ const QUIET_MS = 1500;
 const TILE_FETCH_GAP_MS = 1000;
 const SOURCE_LOAD_GAP_MS = 500;
 const MAX_TILE_FETCHES_IN_FLIGHT = 1;
+// #5670: tiles read together in one request, when the page gives fetchTiles (the server answers at most this many).
+export const MAX_TILES_PER_READ = 16;
 const MAX_SOURCE_LOADS_IN_FLIGHT = 1;
+// #5678: a lándlet the normal loader is still building (a person has just arrived at it) is not left as an empty field for
+// the length of that build: its far models go up first. For such a lándlet the far view does not wait for the world to be
+// quiet (the build it would be waiting for is the very thing being covered for): the tiles within this distance of the camera
+// are read at once, the far models its products need are loaded a few at a time with no gap, and their builds run ahead of
+// the nearby ones (an instanced mesh per product, a few milliseconds). Everything further out keeps the patient pace above.
+const ARRIVING_TILE_REACH_M = 240; // the widest the normal loader ever reaches (SHOP_MAX_LOAD_RADIUS_M)
+const ARRIVING_SOURCE_LOADS_IN_FLIGHT = 4;
 const FAR_BUILD_PRIORITY = 1e6; // minus apparent size: after any nearby build, whose priority is minus its size
 const URGENT_PRIORITY = -1e6; // #3479: an unloaded landlet's far models, ahead of everything
 const DISPOSE_PRIORITY = 1e9;
@@ -67,7 +82,8 @@ function prefersReducedMotion() {
 }
 
 export function createFarView({
-  queue, root, fetchTile, loadSource, dimensionsFor, elevationFor, loadedLandletIds, getCamera, getView,
+  queue, root, fetchTile, fetchTiles = null, loadSource, dimensionsFor, elevationFor, loadedLandletIds, getCamera, getView,
+  arrivingLandletIds = () => new Set(), // #5678: lándlets the normal loader has begun and not finished
   now = () => performance.now(), rangeM = FAR_VIEW_RANGE_M, tileRefreshMs = TILE_REFRESH_MS,
   createDissolve = createArrivalDissolve, reducedMotion = prefersReducedMotion(),
 }) {
@@ -92,40 +108,60 @@ export function createFarView({
   let ownPending = 0; // units this view has queued and not yet run
   let previousLoaded = new Set();
   let urgent = false; // a landlet just unloaded: replan now, build first
+  const aheadBuilds = []; // #5678: builds for an arriving lándlet, run one per frame outside the queue (see scheduleBuild)
 
-  function startTile(tile) {
-    const key = farViewTileKey(tile);
-    const record = { state: 'loading', landlets: [], failedAt: 0, readAt: 0, refreshing: false };
-    tiles.set(key, record);
+  // #5670: tiles that are due together are read in one request when the page can (fetchTiles answers an array of payloads
+  // in the order asked, or throws for the whole group); a page that gives only fetchTile reads them one by one as before.
+  // `entries` are { tile, record, refresh }: a refresh keeps its old answer in use until the new one arrives and, on a
+  // failure, is retried after TILE_RETRY_MS like any other (#4147); a first read marks the tile failed.
+  // How long a ready tile is kept before it is read again: one refresh interval, plus one for each time in a row it came back the same.
+  const refreshIntervalOf = (record) => tileRefreshMs * (1 + (record.sameReads || 0));
+
+  function readTiles(entries) {
     tilesInFlight += 1;
-    Promise.resolve().then(() => fetchTile(tile.x, tile.y)).then((payload) => {
-      record.landlets = decodeFarPlacementsPayload(payload);
-      record.state = 'ready';
-      record.readAt = now();
-    }).catch(() => {
-      record.state = 'failed';
-      record.failedAt = now();
+    for (const entry of entries) {
+      if (entry.refresh) entry.record.refreshing = true;
+    }
+    const asked = entries.map((entry) => entry.tile);
+    const answers = fetchTiles
+      ? Promise.resolve().then(() => fetchTiles(asked)).then((payloads) => entries.map((_, i) => ({ payload: payloads?.[i] })))
+        .catch(() => entries.map(() => ({ failed: true })))
+      : Promise.all(entries.map((entry) => Promise.resolve().then(() => fetchTile(entry.tile.x, entry.tile.y)).then(
+        (payload) => ({ payload }), () => ({ failed: true }))));
+    answers.then((results) => {
+      results.forEach((result, i) => {
+        const { record, refresh } = entries[i];
+        let landlets = null;
+        if (!result.failed) {
+          try { landlets = decodeFarPlacementsPayload(result.payload); } catch { /* an unreadable answer is a failed read */ }
+        }
+        if (landlets) {
+          // Identical to the last read: wait one more interval next time; different (or a first read): start again at one.
+          const signature = JSON.stringify(result.payload);
+          record.sameReads = refresh && record.signature === signature ? Math.min(record.sameReads + 1, TILE_REFRESH_MAX_INTERVALS - 1) : 0;
+          record.signature = signature;
+          record.landlets = landlets;
+          record.readAt = now();
+          if (!refresh) record.state = 'ready';
+        } else if (refresh) {
+          record.readAt = now() - refreshIntervalOf(record) + TILE_RETRY_MS;
+        } else {
+          record.state = 'failed';
+          record.failedAt = now();
+        }
+        if (refresh) record.refreshing = false;
+      });
     }).finally(() => {
       tilesInFlight -= 1;
       dirty = true;
     });
   }
 
-  // #4147: read a tile that is already drawn again. The old answer stays in use until the new one arrives, and a
-  // failed read keeps it (it is retried after TILE_RETRY_MS like any other).
-  function refreshTile(tile, record) {
-    record.refreshing = true;
-    tilesInFlight += 1;
-    Promise.resolve().then(() => fetchTile(tile.x, tile.y)).then((payload) => {
-      record.landlets = decodeFarPlacementsPayload(payload);
-      record.readAt = now();
-    }).catch(() => {
-      record.readAt = now() - tileRefreshMs + TILE_RETRY_MS;
-    }).finally(() => {
-      record.refreshing = false;
-      tilesInFlight -= 1;
-      dirty = true;
-    });
+  function startTile(tile) {
+    const key = farViewTileKey(tile);
+    const record = { state: 'loading', landlets: [], failedAt: 0, readAt: 0, refreshing: false, signature: null, sameReads: 0 };
+    tiles.set(key, record);
+    return { tile, record, refresh: false };
   }
 
   function startSource(templateId) {
@@ -164,13 +200,11 @@ export function createFarView({
     return { landlets, templateIds };
   }
 
-  function scheduleBuild(templateId, items, signature) {
+  function scheduleBuild(templateId, items, signature, ahead = false) {
     wanted.set(templateId, signature);
     const source = sources.get(templateId).source;
-    const priority = (urgent ? URGENT_PRIORITY : FAR_BUILD_PRIORITY) - Math.max(...items.map((item) => item.px));
-    ownPending += 1;
-    queue.enqueue(() => {
-      ownPending -= 1;
+    const priority = (urgent || ahead ? URGENT_PRIORITY : FAR_BUILD_PRIORITY) - Math.max(...items.map((item) => item.px));
+    const build = () => {
       if (disposed || wanted.get(templateId) !== signature) return; // a newer plan replaced this one
       const dimensions = dimensionsFor(templateId);
       const meshes = buildFarMeshes(source.parts, items, elevationFor, dimensions);
@@ -193,7 +227,14 @@ export function createFarView({
         entry.fade = { dissolve, startedAt: now(), previous: previous || null };
         fading.add(entry);
       }
-    }, { group, priority });
+    };
+    // #5678: the far models of an arriving lándlet are not built through the world's work queue. The queue runs one unit at a
+    // time and waits for it, and the nearby loader's units wait on model downloads: measured live on the fleet's lot, the far
+    // models' sources were ready 1.7 s after arriving and their build then sat in the queue for nine more seconds, first
+    // priority or not. An instanced mesh per product is a few milliseconds, so these are built here, one per frame (update()).
+    if (ahead) { aheadBuilds.push(build); return; }
+    ownPending += 1;
+    queue.enqueue(() => { ownPending -= 1; build(); }, { group, priority });
   }
 
   // The fade is over (or cut short): the real materials come back, and the
@@ -269,6 +310,7 @@ export function createFarView({
 
   function update() {
     if (disposed) return;
+    aheadBuilds.shift()?.(); // #5678: one a frame
     const camera = getCamera();
     const t = now();
     if (firstUpdateAt === null) firstUpdateAt = t;
@@ -280,20 +322,26 @@ export function createFarView({
     // while, forget one that has left range by more than a tile.
     const inRange = farViewTilesInRange(camera.x, camera.y, rangeM);
     const keep = new Set();
+    const due = [];
     for (const tile of inRange) {
       const key = farViewTileKey(tile);
       keep.add(key);
       const record = tiles.get(key);
-      const mayFetch = mayStart && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT && t - lastTileStartAt >= TILE_FETCH_GAP_MS;
-      if (!record) {
-        if (mayFetch) { lastTileStartAt = t; startTile(tile); }
-      } else if (record.state === 'failed' && t - record.failedAt > TILE_RETRY_MS && mayFetch) {
-        lastTileStartAt = t;
-        startTile(tile);
-      } else if (record.state === 'ready' && !record.refreshing && t - record.readAt > tileRefreshMs && mayFetch) {
-        lastTileStartAt = t;
-        refreshTile(tile, record);
-      }
+      if (!record) due.push({ tile, record: null, refresh: false });
+      else if (record.state === 'failed' && t - record.failedAt > TILE_RETRY_MS) due.push({ tile, record, refresh: false, retry: true });
+      else if (record.state === 'ready' && !record.refreshing && t - record.readAt > refreshIntervalOf(record)) due.push({ tile, record, refresh: true });
+    }
+    // #5678: while a lándlet is arriving, the never-read tiles around the camera do not wait for the start or for quiet.
+    const arriving = arrivingLandletIds();
+    const nearUnread = arriving.size === 0 ? [] : due.filter(({ tile, record }) => !record && tile.distance <= ARRIVING_TILE_REACH_M);
+    // One read at a time, a gap between reads; with fetchTiles a read carries up to MAX_TILES_PER_READ tiles.
+    if (nearUnread.length > 0 && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT) {
+      lastTileStartAt = t;
+      readTiles(nearUnread.slice(0, fetchTiles ? MAX_TILES_PER_READ : 1).map((item) => startTile(item.tile)));
+    } else if (due.length > 0 && mayStart && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT && t - lastTileStartAt >= TILE_FETCH_GAP_MS) {
+      lastTileStartAt = t;
+      const batch = due.slice(0, fetchTiles ? MAX_TILES_PER_READ : 1).map((item) => (item.record && !item.retry ? item : startTile(item.tile)));
+      readTiles(batch);
     }
     for (const [key, record] of tiles) {
       if (keep.has(key) || record.state === 'loading') continue;
@@ -304,10 +352,21 @@ export function createFarView({
     }
 
     const { landlets, templateIds } = gatherLandlets();
-    for (const templateId of templateIds) {
+    // #5678: the far models an arriving lándlet needs, loaded first and without the wait.
+    const arrivingTemplateIds = new Set();
+    if (arriving.size > 0) {
+      for (const landlet of landlets) {
+        if (!arriving.has(landlet.id)) continue;
+        for (const item of landlet.items) arrivingTemplateIds.add(item.templateId);
+      }
+    }
+    for (const templateId of [...arrivingTemplateIds, ...templateIds]) {
       const sourceRecord = sources.get(templateId);
       const wantsLoad = !sourceRecord || (sourceRecord.state === 'failed' && t - sourceRecord.failedAt > SOURCE_RETRY_MS);
-      if (wantsLoad && mayStart && sourcesInFlight < MAX_SOURCE_LOADS_IN_FLIGHT && t - lastSourceStartAt >= SOURCE_LOAD_GAP_MS) {
+      if (!wantsLoad) continue;
+      if (arrivingTemplateIds.has(templateId)) {
+        if (sourcesInFlight < ARRIVING_SOURCE_LOADS_IN_FLIGHT) { lastSourceStartAt = t; startSource(templateId); }
+      } else if (mayStart && sourcesInFlight < MAX_SOURCE_LOADS_IN_FLIGHT && t - lastSourceStartAt >= SOURCE_LOAD_GAP_MS) {
         lastSourceStartAt = t;
         startSource(templateId);
       }
@@ -350,7 +409,7 @@ export function createFarView({
       const current = drawn.get(templateId);
       if (current?.signature === signature && !current.hidden && wanted.get(templateId) === signature) continue;
       if (wanted.get(templateId) === signature && current?.signature !== signature) continue; // already queued
-      scheduleBuild(templateId, items, signature);
+      scheduleBuild(templateId, items, signature, arriving.size > 0 && items.some((item) => arriving.has(item.landletId)));
     }
     urgent = false;
     for (const templateId of drawn.keys()) {

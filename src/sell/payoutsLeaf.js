@@ -559,7 +559,8 @@ function buildOwed(account) {
       if (waitingCents > 0) {
         const waiting = document.createElement('div');
         waiting.className = 'payout-note payout-held-waiting';
-        waiting.textContent = `${formatPriceCents(waitingCents)} from your sales is waiting for you. Set up payouts to receive it.`;
+        // `stopped`: a cap is reached or the oldest sale has waited past the longest hold, so their priced products are not on sale.
+        waiting.textContent = `${formatPriceCents(waitingCents)} from your sales is waiting for you. Set up payouts to receive it${payouts.heldWaiting?.stopped ? ' and sell again. Your priced products are not on sale until you do.' : '.'}`;
         note.append(waiting);
       }
       note.classList.remove('error');

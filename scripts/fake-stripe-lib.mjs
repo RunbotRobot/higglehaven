@@ -88,6 +88,10 @@ export function createFakeStripe() {
         state.transfers[t.id] = t;
         return [200, t];
       }
+      if (method === 'GET' && !a) { // #5272: the transfers of one group, as the late Transfer and a held sale's refund look for theirs
+        const wanted = new URLSearchParams(path.split('?')[1] || '').get('transfer_group');
+        return [200, { object: 'list', data: Object.values(state.transfers).filter((t) => !wanted || t.transfer_group === wanted), has_more: false }];
+      }
       const t = state.transfers[a];
       if (!t) return [404, { error: { message: `No such transfer: '${a}'`, code: 'resource_missing' } }];
       if (b === 'reversals' && method === 'POST') {

@@ -228,3 +228,72 @@ describe('frameBudgetQueue (#3396)', () => {
     });
   });
 });
+
+// #5678: the budget is a share of the frame where frames are slow, so a slow device (or a heavy scene) does not also load
+// several times more slowly. Each unit here takes 2 ms; a "frame" is the wait the test puts between two ticks.
+describe('frameBudgetQueue: the budget is a share of a slow frame (#5678)', () => {
+  // Runs `frames` ticks with `gapMs` between them and returns how many units each tick ran.
+  async function unitsPerTick(h, gaps) {
+    const counts = [];
+    let ran = 0;
+    for (let i = 0; i < 400; i += 1) h.queue.enqueue(() => { h.advance(2); ran += 1; });
+    for (const gapMs of gaps) {
+      const before = ran;
+      await h.runFrame();
+      counts.push(ran - before);
+      h.advance(gapMs);
+    }
+    return counts;
+  }
+
+  it('at sixty frames a second nothing changes: four milliseconds a frame', async () => {
+    const h = harness();
+    expect(await unitsPerTick(h, [12, 12, 12, 12, 12, 12])).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(h.queue.stats().tickBudgetMs).toBe(4);
+  });
+
+  it('once three frames in a row have been slow, a tick may use a fifth of one, up to twenty milliseconds', async () => {
+    const h = harness();
+    // 50 ms between ticks: a fifth is 10 ms, five units. The first three ticks are still measuring.
+    expect(await unitsPerTick(h, [50, 50, 50, 50, 50])).toEqual([2, 2, 2, 5, 5]);
+    const slow = harness();
+    // A third of a second between ticks (the machine that measured #5678): the cap, ten units a tick, five times the old rate.
+    expect(await unitsPerTick(slow, [300, 300, 300, 300, 300])).toEqual([2, 2, 2, 10, 10]);
+    expect(slow.queue.stats().tickBudgetMs).toBe(20);
+  });
+
+  it('one hitch among quick frames changes nothing, and quick frames bring the budget straight back down', async () => {
+    const h = harness();
+    expect(await unitsPerTick(h, [12, 12, 12, 900, 12, 12, 12])).toEqual([2, 2, 2, 2, 2, 2, 2]);
+    const recovering = harness();
+    expect(await unitsPerTick(recovering, [300, 300, 300, 300, 12, 12])).toEqual([2, 2, 2, 10, 10, 2]);
+  });
+
+  it('a wait that is not a frame (an empty queue, a hidden tab) starts the measuring again', async () => {
+    const h = harness();
+    expect(await unitsPerTick(h, [300, 300, 300, 300, 5000, 300, 300])).toEqual([2, 2, 2, 10, 10, 2, 2]);
+    // The queue ran dry, then work arrived after a long quiet: the first ticks are at the floor again.
+    const dry = harness();
+    let ran = 0;
+    for (let round = 0; round < 2; round += 1) {
+      for (let i = 0; i < 2; i += 1) dry.queue.enqueue(() => { dry.advance(2); ran += 1; });
+      await dry.runAllFrames();
+      dry.advance(300);
+    }
+    for (let i = 0; i < 20; i += 1) dry.queue.enqueue(() => { dry.advance(2); ran += 1; });
+    const before = ran;
+    await dry.runFrame();
+    expect(ran - before).toBe(2);
+  });
+
+  it('tells a unit that works in slices what is left of the larger budget', async () => {
+    const h = harness();
+    const left = [];
+    for (let i = 0; i < 5; i += 1) {
+      h.queue.enqueue(() => { left.push(h.queue.tickRemainingMs()); h.advance(2); }, { priority: i * 10 });
+      h.queue.enqueue(() => { h.advance(40); }, { priority: i * 10 + 1 }); // ends each tick
+    }
+    for (let i = 0; i < 5; i += 1) { await h.runFrame(); h.advance(300); }
+    expect(left).toEqual([4, 4, 4, 20, 20]);
+  });
+});

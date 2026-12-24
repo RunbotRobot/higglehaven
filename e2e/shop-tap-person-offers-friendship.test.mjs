@@ -15,7 +15,7 @@
 //     closes the confirmation and shows a note that fades by itself;
 //   - a refusal stays in the confirmation, where the person tapped, in the
 //     server's own words, and nothing says how a request was received.
-import { launchPage, chooseIdentity, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, asksWhoIsNear } from './helpers.mjs';
 
 const LABEL = 'Tap Person Tester';
 const LANDLET_ID = 'tap-person-landlet';
@@ -50,7 +50,7 @@ await page.waitForTimeout(3000);
 
 // One ordinary person and one assistant, drawn beside the shopper.
 await page.route('**/api/presence*', async (route) => {
-  if (route.request().method() !== 'GET') return route.continue();
+  if (!asksWhoIsNear(route.request())) return route.continue(); // #5676: the GET poll, or a report that asks
   const res = await route.fetch().catch(() => null);
   if (!res) return;
   const body = await res.json();

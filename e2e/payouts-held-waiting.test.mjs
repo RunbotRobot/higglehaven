@@ -18,11 +18,18 @@ await page.waitForFunction(() => /owed to you/.test(document.querySelector('#bud
 const waitingText = await leafText();
 const waitingOk = /\$12\.50 from your sales is waiting for you\. Set up payouts to receive it\./.test(waitingText);
 
+// A cap is reached, or the oldest sale has waited past the longest hold: the same line also says the priced products are not on sale.
+heldWaiting = { count: 2, cents: 1250, stopped: true };
+await page.evaluate(() => document.querySelector('#bud-leaf-payouts .bud-leaf-close, #bud-leaf-payouts [aria-label="Close"]')?.click());
+await openPayoutsLeaf(page);
+await page.waitForFunction(() => /owed to you/.test(document.querySelector('#bud-leaf-payouts')?.textContent || ''), null, { timeout: 15000 });
+const stoppedOk = /\$12\.50 from your sales is waiting for you\. Set up payouts to receive it and sell again\. Your priced products are not on sale until you do\./.test(await leafText());
+
 heldWaiting = { count: 0, cents: 0 };
 await page.evaluate(() => document.querySelector('#bud-leaf-payouts .bud-leaf-close, #bud-leaf-payouts [aria-label="Close"]')?.click());
 await openPayoutsLeaf(page);
 await page.waitForFunction(() => /owed to you/.test(document.querySelector('#bud-leaf-payouts')?.textContent || ''), null, { timeout: 15000 });
 const nothingOk = !/is waiting for you/.test(await leafText());
 
-console.log({ waitingOk, nothingOk });
-await finish(browser, { pass: waitingOk && nothingOk && errors.length === 0, label: '#5272: Payouts says what is waiting, and nothing when nothing is', errors });
+console.log({ waitingOk, stoppedOk, nothingOk });
+await finish(browser, { pass: waitingOk && stoppedOk && nothingOk && errors.length === 0, label: '#5272: Payouts says what is waiting, and nothing when nothing is', errors });

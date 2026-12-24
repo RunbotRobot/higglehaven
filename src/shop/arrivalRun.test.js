@@ -204,3 +204,39 @@ describe('createArrivalRun', () => {
     run.dispose();
   });
 });
+
+// #5678: a cluster is force-finished after ARRIVAL_MAX_WAIT_S so its fog does not hang, which makes settled() true while its
+// items are still being built. The far view hid its own copies of the lándlet at that moment, and on a slow device a person
+// was left looking at an empty field from the twentieth second until the real content came (measured live).
+describe('createArrivalRun: arrived() is the real content being on screen (#5678)', () => {
+  it('a slow arrival settles at the wait cap but has not arrived until its items report', () => {
+    const { run, advance } = setup(wall(3));
+    expect(run.arrived()).toBe(false);
+    run.itemReady('w0', {});
+    advance((ARRIVAL_MAX_WAIT_S + 1) * 1000);
+    run.update();
+    advance(ARRIVAL_RESOLVE_S * 1000 + 100);
+    run.update();
+    expect(run.settled()).toBe(true); // the fog has let go
+    expect(run.arrived()).toBe(false); // two bricks are still being built
+    run.itemReady('w1', {});
+    expect(run.arrived()).toBe(false);
+    run.itemSettled('w2'); // one that says it will never be drawn counts as reported
+    expect(run.arrived()).toBe(true);
+  });
+
+  it('an ordinary arrival has arrived when its fog has cleared, and a lándlet with nothing to show at once', () => {
+    const { run, advance } = setup(wall(2));
+    run.itemReady('w0', {});
+    run.itemReady('w1', {});
+    expect(run.arrived()).toBe(false); // every item is in, still resolving out of the fog
+    advance(60000);
+    run.update();
+    expect(run.settled()).toBe(true);
+    expect(run.arrived()).toBe(true);
+    expect(setup([]).run.arrived()).toBe(true);
+    const disposed = setup(wall(2)).run;
+    disposed.dispose();
+    expect(disposed.arrived()).toBe(true); // a run that was replaced holds nothing back
+  });
+});

@@ -5,7 +5,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupBuilder, signupSeller } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
-import { transferHeldShares, sweepHeldShares, releaseHeldSharesNowComplete } from './lib/held-sales-transfer.js';
+import { transferHeldShares, sweepHeldShares, releaseHeldSharesNowComplete, heldTransferTryDue, HELD_TRANSFER_FAST_TRIES } from './lib/held-sales-transfer.js';
 import { unpaidSellerPurchases } from './lib/seller-payouts-tax.js';
 
 let seller;
@@ -216,6 +216,100 @@ describe('paying a held sale when payouts are complete (#5272)', () => {
     const notice = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE 'Your payouts are set up, so %' ORDER BY rowid DESC LIMIT 1").bind(owner.builder_id).first();
     expect(notice?.message).toMatch(/is on its way to you\.$/);
     const after = await api('/sellers/me/payouts', seller.session());
-    expect(after.body.heldWaiting).toEqual({ count: 0, cents: 0 });
+    expect(after.body.heldWaiting).toEqual({ count: 0, cents: 0, stopped: false });
+  });
+
+  // Stripe saves the first answer under an idempotency key, a refusal included. This fake does the same, so the test fails if a refused
+  // Transfer is asked for again under the key that already holds the refusal.
+  it('tries a refused Transfer again under a new key, keeps the key when Stripe gave no answer, and pays once', async () => {
+    const id = await heldSale(3000);
+    await completeAccount();
+    const saved = new Map(); // key -> { status, body }
+    const posts = [];
+    let mode = 'short'; // 'short': the balance does not cover it; 'down': Stripe answers 500 and saves nothing; 'ok'
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    globalThis.fetch = async (input, init) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (!url.includes('stripe.com')) return originalFetch(input, init);
+      const method = init?.method || 'GET';
+      if (method === 'GET' && url.includes('/transfers?')) return json({ data: [] });
+      if (method === 'POST' && url.endsWith('/transfers')) {
+        const key = new Headers(init?.headers).get('Idempotency-Key');
+        posts.push(key);
+        if (saved.has(key)) return json(saved.get(key).body, saved.get(key).status);
+        if (mode === 'down') return json({ error: { message: 'try later' } }, 500);
+        const answer = mode === 'short'
+          ? { status: 400, body: { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'Insufficient funds' } } }
+          : { status: 200, body: { id: `tr_retry_${saved.size}` } };
+        saved.set(key, answer);
+        return json(answer.body, answer.status);
+      }
+      return json({});
+    };
+    const attempts = async () => (await env.DB.prepare('SELECT transfer_attempts FROM held_seller_shares WHERE purchase_id = ?').bind(id).first()).transfer_attempts;
+    try {
+      // Refused: the row stays held, and the count moves so the next try has a key of its own. Two runs at once move it one step.
+      const [a, b] = await Promise.all([transferHeldShares(env, env.DB, seller.sellerId), transferHeldShares(env, env.DB, seller.sellerId)]);
+      expect(a.error).toBeTruthy();
+      expect(b.error).toBeTruthy();
+      expect((await heldRow(id)).state).toBe('held');
+      expect(await attempts()).toBe(1);
+      expect(posts).toEqual([`held-transfer:${id}`, `held-transfer:${id}`]);
+
+      // No answer from Stripe (a 5xx): the request may yet have gone through, so the key is kept.
+      mode = 'down';
+      expect((await transferHeldShares(env, env.DB, seller.sellerId)).error).toBeTruthy();
+      expect(await attempts()).toBe(1);
+      expect(posts.at(-1)).toBe(`held-transfer:${id}:1`);
+
+      // The balance covers it now: the same key as the try that got no answer, and the money goes once.
+      mode = 'ok';
+      const done = await transferHeldShares(env, env.DB, seller.sellerId);
+      expect(done).toMatchObject({ transferred: 1, error: null });
+      expect(posts.at(-1)).toBe(`held-transfer:${id}:1`);
+      expect((await heldRow(id)).state).toBe('transferred');
+      expect([...saved.values()].filter((answer) => answer.status === 200)).toHaveLength(1);
+      const before = posts.length;
+      await transferHeldShares(env, env.DB, seller.sellerId);
+      expect(posts).toHaveLength(before);
+    } finally {
+      globalThis.fetch = originalFetch;
+      env.STRIPE_SECRET_KEY = undefined;
+    }
+  });
+
+  // #5668: a refusal that does not clear is not asked for every ten minutes for ever.
+  it('tries a sale refused six times once an hour, and still voids it at any time if it is refunded', async () => {
+    expect(heldTransferTryDue(HELD_TRANSFER_FAST_TRIES - 1, Date.parse('2026-12-24T10:30:00Z'))).toBe(true);
+    expect(heldTransferTryDue(HELD_TRANSFER_FAST_TRIES, Date.parse('2026-12-24T10:30:00Z'))).toBe(false);
+    expect(heldTransferTryDue(HELD_TRANSFER_FAST_TRIES, Date.parse('2026-12-24T11:09:59Z'))).toBe(true);
+
+    const id = await heldSale(1500);
+    await completeAccount();
+    await env.DB.prepare('UPDATE held_seller_shares SET transfer_attempts = ? WHERE purchase_id = ?').bind(HELD_TRANSFER_FAST_TRIES, id).run();
+    // Half past the hour: Stripe is not asked at all, and the sale stays held.
+    const quiet = await withStripe(async () => {
+      expect(await transferHeldShares(env, env.DB, seller.sellerId, Date.parse('2026-12-24T10:30:00Z'))).toMatchObject({ transferred: 0, error: null });
+    });
+    expect(quiet).toEqual([]);
+    expect((await heldRow(id)).state).toBe('held');
+    // The first minutes of the hour: tried, under the key its count gives, and paid.
+    const tried = await withStripe(async () => {
+      expect(await transferHeldShares(env, env.DB, seller.sellerId, Date.parse('2026-12-24T11:05:00Z'))).toMatchObject({ transferred: 1, error: null });
+    });
+    expect(tried.filter((c) => c.method === 'POST').map((c) => c.key)).toEqual([`held-transfer:${id}:${HELD_TRANSFER_FAST_TRIES}`]);
+    expect((await heldRow(id)).state).toBe('transferred');
+
+    // A refunded sale is voided whatever the hour: the wait is only for asking Stripe.
+    const refunded = await heldSale(1500);
+    await completeAccount();
+    await env.DB.prepare('UPDATE held_seller_shares SET transfer_attempts = ? WHERE purchase_id = ?').bind(HELD_TRANSFER_FAST_TRIES + 3, refunded).run();
+    await env.DB.prepare("UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE purchase_id = ?").bind(refunded).run();
+    await withStripe(async () => {
+      expect(await transferHeldShares(env, env.DB, seller.sellerId, Date.parse('2026-12-24T10:30:00Z'))).toMatchObject({ voided: 1 });
+    });
+    expect((await heldRow(refunded)).state).toBe('voided');
   });
 });

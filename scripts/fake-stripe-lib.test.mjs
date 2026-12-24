@@ -50,6 +50,10 @@ describe('the fake Stripe', () => {
     post(fake, `transfers/${t.id}/reversals`, { amount: '200', 'metadata[purchaseId]': 'p1' });
     expect(get(fake, `transfers/${t.id}`)[1]).toMatchObject({ amount: 500, amount_reversed: 200 });
     expect(get(fake, `transfers/${t.id}/reversals`)[1].data).toHaveLength(1);
+    // #5272: a list of the transfers in one group (the app looks for a late Transfer already made before making it again).
+    const [, grouped] = post(fake, 'transfers', { amount: '300', destination: 'acct_s2', transfer_group: 'held-p9' });
+    expect(get(fake, 'transfers?transfer_group=held-p9&limit=1')).toEqual([200, { object: 'list', data: [expect.objectContaining({ id: grouped.id, amount: 300 })], has_more: false }]);
+    expect(get(fake, 'transfers?transfer_group=held-nothing&limit=1')[1].data).toEqual([]);
     const [, pi] = post(fake, 'payment_intents', { amount: '100' });
     fake.settle(pi.id, 'processing');
     expect(post(fake, `payment_intents/${pi.id}/cancel`, {})[0]).toBe(400);

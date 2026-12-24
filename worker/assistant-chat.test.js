@@ -1,7 +1,7 @@
 import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { api, extractSessionCookie, withSession, signupBuilder } from './test-helpers.js';
-import { pruneStaleAssistantChat, REPLY_WAIT_SECONDS, OPEN_CONVERSATION_POLL_SECONDS, THREAD_KEPT_MS } from './lib/assistant-chat.js';
+import { pruneStaleAssistantChat, REPLY_WAIT_SECONDS, OPEN_CONVERSATION_POLL_SECONDS, QUIET_POLL_SECONDS, THREAD_KEPT_MS } from './lib/assistant-chat.js';
 
 // #3447 (part of #3444): asking an assistant a question. Own file because it
 // sets env.FLEET_ACCESS_KEY to mint assistant accounts through fleet-login.
@@ -86,7 +86,7 @@ describe('asking an assistant', () => {
 
     await post(shopper.session, '/assistant-chat/end');
     expect((await next()).body.ended).toEqual({ conversationId, endedBy: 'shopper' });
-    expect((await next()).body).toEqual({ idle: true });
+    expect((await next()).body).toEqual({ idle: true, quietPollSeconds: QUIET_POLL_SECONDS });
     const after = await api('/assistant-chat/current', shopper.session());
     expect(after.body.conversation).toMatchObject({ status: 'ended', endedBy: 'shopper' });
     // A reply to an ended conversation is refused.
@@ -462,7 +462,7 @@ describe('leaving a question', () => {
     const questionId = handed.body.question.questionId;
     expect((await mine(first)).body.question.status).toBe('claimed');
     // An assistant holding a question is not handed a second one.
-    expect((await next()).body).toEqual({ idle: true });
+    expect((await next()).body).toEqual({ idle: true, quietPollSeconds: QUIET_POLL_SECONDS });
     // Position 2 is now first in line behind the one being read.
     expect((await mine(second)).body.question.position).toBe(2);
 
@@ -496,7 +496,7 @@ describe('leaving a question', () => {
     expect(again.body.question.text).toBe('Is there a place to sell shirts?');
     await close(shopper);
     expect((await mine(shopper)).body.question).toBeNull();
-    expect((await next()).body).toEqual({ idle: true });
+    expect((await next()).body).toEqual({ idle: true, quietPollSeconds: QUIET_POLL_SECONDS });
     expect((await leave(shopper, 'Fresh question')).response.status).toBe(201);
     await clearQuestions();
   });
@@ -542,7 +542,7 @@ describe('leaving a question', () => {
     const blocker = await adult('aq-blocker');
     await leave(blocker, 'Blocked asker');
     await env.DB.prepare('INSERT OR IGNORE INTO user_blocks (blocker_user_id, blocked_user_id) VALUES (?, ?)').bind(blocker.userId, assistant.userId).run();
-    expect((await next()).body).toEqual({ idle: true });
+    expect((await next()).body).toEqual({ idle: true, quietPollSeconds: QUIET_POLL_SECONDS });
     const anyone = await adult('aq-anyone');
     expect((await api('/assistant-inbox/next', anyone.session())).response.status).toBe(403);
     expect((await post(anyone.session, '/assistant-inbox/questions/x/answer', { text: 'y' })).response.status).toBe(403);

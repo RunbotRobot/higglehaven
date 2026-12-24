@@ -5,8 +5,8 @@
 // On unless PAYOUTS_REQUIRED_TO_CHARGE is the string 'false' (the vitest bindings and e2e/run-all.mjs pin it off for the
 // many fixtures that seed priced products for sellers with no payout account; the tests of this rule turn it on).
 
-import { heldSalesEnabled } from './held-sales-state.js';
-import { heldCapReachedSql } from './held-sales.js';
+import { heldSalesEnabled, heldMaxDays } from './held-sales-state.js';
+import { heldStoppedSql } from './held-sales.js';
 
 export function payoutsRequiredToCharge(env) {
   return env?.PAYOUTS_REQUIRED_TO_CHARGE !== 'false';
@@ -22,14 +22,15 @@ export function onSaleCondition(env, ownerUserId = null, templateAlias = 'catalo
   if (!payoutsRequiredToCharge(env)) return null;
   const t = templateAlias;
   const own = ownerUserId ? `OR ${t}.seller_id IN (SELECT seller_id FROM sellers WHERE user_id = ?)` : '';
-  // #5272: with held sales on, a seller still setting up payouts is on sale until a cap is reached (then "not on sale yet" again).
+  // #5272: with held sales on, a seller still setting up payouts is on sale until a cap is reached or their oldest held sale passes the
+  // longest hold, when one is set (then "not on sale yet" again).
   const heldOn = heldSalesEnabled(env);
   return {
     sql: `(${t}.price_cents IS NULL OR ${t}.price_cents <= 0 OR ${t}.seller_id IS NULL
       OR NOT EXISTS (
         SELECT 1 FROM sellers ps LEFT JOIN users pu ON pu.user_id = ps.user_id
         WHERE ps.seller_id = ${t}.seller_id AND ps.stripe_onboarding_status != 'complete' AND COALESCE(pu.is_admin, 0) = 0
-          ${heldOn ? `AND ${heldCapReachedSql('ps')}` : ''}
+          ${heldOn ? `AND ${heldStoppedSql('ps', heldMaxDays(env))}` : ''}
       ) ${own})`,
     bindings: ownerUserId ? [ownerUserId] : [],
   };
@@ -45,7 +46,7 @@ export async function notOnSaleTemplateIds(db, rows, env = null) {
     `SELECT sellers.seller_id FROM sellers LEFT JOIN users ON users.user_id = sellers.user_id
       WHERE sellers.seller_id IN (${sellerIds.map(() => '?').join(',')})
         AND sellers.stripe_onboarding_status != 'complete' AND COALESCE(users.is_admin, 0) = 0
-        ${heldSalesEnabled(env) ? `AND ${heldCapReachedSql('sellers')}` : ''}`, // #5272: with held sales on, only a seller at a cap is not on sale
+        ${heldSalesEnabled(env) ? `AND ${heldStoppedSql('sellers', heldMaxDays(env))}` : ''}`, // #5272: with held sales on, only a seller at a cap or past the longest hold is not on sale
   ).bind(...sellerIds).all();
   const unpaid = new Set(results.map((row) => row.seller_id));
   return new Set(priced.filter((row) => unpaid.has(row.seller_id)).map((row) => row.template_id));

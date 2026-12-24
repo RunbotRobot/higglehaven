@@ -55,6 +55,27 @@ async function place(builder, landletId, templateId, fields = {}) {
   return placed.body.instance;
 }
 
+describe('GET /api/far-placements?tiles= (#5670)', () => {
+  it('answers several tiles in one request, in the order asked, each the same body as a single read', async () => {
+    const a = freshTile();
+    const b = freshTile();
+    const single = await readTile(a);
+    const batch = await api(`/far-placements?tiles=${a.x},${a.y};${b.x},${b.y}`);
+    expect(batch.response.status).toBe(200);
+    expect(batch.body.tiles).toHaveLength(2);
+    expect(batch.body.tiles[0]).toEqual(single.body);
+    expect(batch.body.tiles[1]).toEqual((await readTile(b)).body);
+  });
+
+  it('refuses nothing, too many, malformed and out-of-world tiles with a plain 400', async () => {
+    expect((await api('/far-placements?tiles=')).response.status).toBe(400);
+    const seventeen = Array.from({ length: 17 }, (_, i) => `${i},0`).join(';');
+    expect((await api(`/far-placements?tiles=${seventeen}`)).response.status).toBe(400);
+    expect((await api('/far-placements?tiles=1,1;abc')).response.status).toBe(400);
+    expect((await api('/far-placements?tiles=1,1;5000,0')).response.status).toBe(400);
+  });
+});
+
 describe('GET /api/far-placements (#3417)', () => {
   it('returns a landlet\'s placements compactly, round-trips through the decoder, and omits what far view never uses', async () => {
     const tile = freshTile();

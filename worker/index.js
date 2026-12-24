@@ -99,6 +99,8 @@ import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/bank-returns.js';
+import { handleAdminHeldSales } from './lib/held-sales-admin.js'; // #5272
+import { handleAdminHeldSalesReturn } from './lib/held-sales-return.js'; // #5272
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminOperatorAlerts, handleAdminSetOperatorAlerts } from './lib/operator-alert-settings.js'; // #5320
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
@@ -168,7 +170,7 @@ import { handlePlatformPayouts, runAutomaticPayout } from './lib/platform-payout
 // tax-reporting/e-filing handlers, extracted into
 // worker/lib/seller-payouts-tax.js -- see that module's own comment for
 // what deliberately stayed here instead (and why).
-import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock } from './lib/seller-payouts-tax.js';
+import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock, sellerHasHeldShares } from './lib/seller-payouts-tax.js';
 // #2618 (leaf of #2536): the seller profile & Stripe onboarding domain --
 // see that module's own header comment for why sellerFromRow/
 // getOrCreateSellerForUser/stripeAccountStatusJson stay here instead.
@@ -3517,6 +3519,14 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-bank-returns-allow-bank') {
     return handleAdminBankReturnsAllowBank(request, db);
   }
+  // #5272: the admin dashboard's list of money held for sellers who have not finished payout set-up (full admin only).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-held-sales') {
+    return handleAdminHeldSales(request, env, db);
+  }
+  // #5272: the owner's tap that returns buyers' money for sales held past the longest hold (full admin only, confirmed, logged).
+  if ((request.method === 'GET' || request.method === 'POST') && route.length === 2 && route[1] === 'admin-held-sales-return') {
+    return handleAdminHeldSalesReturn(request, env, db, url);
+  }
   // #4175: which dashboard the caller has (admin or look-only), asked by the page when it opens.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-role') {
     return handleAdminRole(request, db);
@@ -3866,7 +3876,7 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     if (sellerId) {
       const sellerStillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
       if (sellerStillExists) {
-        throw new HttpError(unpaidProceedsBlockMessage(subject), 409);
+        throw new HttpError(unpaidProceedsBlockMessage(subject, { heldForSetup: await sellerHasHeldShares(db, sellerId) }), 409);
       }
     }
     // Neither row still exists, so this wasn't actually a real-money block

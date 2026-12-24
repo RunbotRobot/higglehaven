@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createFarView, FAR_FADE_MS, TILE_REFRESH_MS } from './farView.js';
+import { createFarView, FAR_FADE_MS, TILE_REFRESH_MS, TILE_REFRESH_MAX_INTERVALS } from './farView.js';
 import { createFrameBudgetQueue } from '../world/frameBudgetQueue.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup({ loaded = new Set(), payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride } = {}) {
+function setup({ loaded = new Set(), arriving = new Set(), payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride, batch = false, batchOverride } = {}) {
   let clock = 0;
   const queue = createFrameBudgetQueue({ now: () => clock, schedule: () => {} });
   const root = new THREE.Group();
   const fetched = [];
+  const batches = [];
   const disposed = [];
   const view = createFarView({
     queue, root,
     fetchTile: async (x, y) => { fetched.push(`${x},${y}`); fetchOverride?.(`${x},${y}`); return payloads[`${x},${y}`] ?? { templates: [], landlets: [] }; },
+    ...(batch ? { fetchTiles: async (tiles) => { const keys = tiles.map((t) => `${t.x},${t.y}`); batches.push(keys); batchOverride?.(keys); return keys.map((k) => payloads[k] ?? { templates: [], landlets: [] }); } } : {}),
     loadSource: async (id) => {
       // the override may throw, or answer 'none' (the loader's own "no far model" answer, null)
       if (loadSourceOverride?.(id) === 'none') return null;
@@ -26,6 +28,7 @@ function setup({ loaded = new Set(), payloads, reducedMotion = true, createDisso
     dimensionsFor: () => ({ width: 2, depth: 2, height: 2 }),
     elevationFor: () => 0,
     loadedLandletIds: () => loaded,
+    arrivingLandletIds: () => arriving,
     getCamera: () => ({ x: 0, y: 0, z: 50 }),
     getView: () => ({ fovDeg: 60, viewportHeightPx: 844 }),
     now: () => clock,
@@ -35,13 +38,72 @@ function setup({ loaded = new Set(), payloads, reducedMotion = true, createDisso
   });
   const advance = (ms) => { clock += ms; };
   const settle = async () => { for (let i = 0; i < 14; i += 1) { advance(1000); view.update(); await flush(); await flush(); } await queue.drain(); };
-  return { view, queue, root, fetched, disposed, advance, settle };
+  return { view, queue, root, fetched, batches, disposed, advance, settle };
 }
 
 const payload = { templates: ['tpl'], landlets: [
   { id: 'near', cx: 300, cy: 0, items: [[0, 0, 0, 1, 0, 0, 0, 1], [0, 5, 0, 1, 0, 0, 0, 1]] },
   { id: 'loaded', cx: 100, cy: 0, items: [[0, 0, 0, 1, 0, 0, 0, 1]] },
 ] };
+
+describe('createFarView reads tiles together (#5670)', () => {
+  it('reads the tiles in range in a few requests, not one each, and a refresh round is one request', async () => {
+    const { view, fetched, batches, advance, settle } = setup({ payloads: { '0,0': payload }, batch: true });
+    await settle();
+    expect(fetched).toHaveLength(0);
+    const first = batches.length;
+    expect(first).toBeGreaterThan(0);
+    expect(batches.flat().filter((k) => k === '0,0')).toHaveLength(1);
+    const tilesRead = batches.flat().length;
+    expect(tilesRead / first).toBeGreaterThan(1);
+    advance(TILE_REFRESH_MS + 1000);
+    view.update();
+    await flush(); await flush();
+    expect(batches.length).toBe(first + 1);
+    expect(batches[batches.length - 1].length).toBe(tilesRead);
+  });
+
+  it('keeps what it drew when a batched refresh fails, and asks again after the retry wait', async () => {
+    let fail = false;
+    const { view, batches, advance, settle } = setup({ payloads: { '0,0': payload }, batch: true, batchOverride: () => { if (fail) throw new Error('offline'); } });
+    await settle();
+    const before = batches.length;
+    fail = true;
+    advance(TILE_REFRESH_MS + 1000);
+    view.update();
+    await flush(); await flush();
+    expect(batches.length).toBe(before + 1);
+    fail = false;
+    advance(40000);
+    view.update();
+    await flush(); await flush();
+    expect(batches.length).toBe(before + 2);
+  });
+});
+
+describe('createFarView backs off a tile that keeps coming back the same (#5670)', () => {
+  it('waits one more refresh interval each time a tile is unchanged, up to the cap, and starts again when it changes', async () => {
+    const payloads = { '0,0': payload };
+    const { view, batches, advance, settle } = setup({ payloads, batch: true });
+    await settle();
+    const roundsAfter = async (ms) => { advance(ms); view.update(); await flush(); await flush(); return batches.length; };
+    const first = batches.length;
+    // First refresh is one interval after the first read.
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 1);
+    // The same again: the next one waits two intervals, so one interval later nothing is asked.
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 1);
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 2);
+    // Then three intervals (the cap), and it does not grow past that.
+    expect(TILE_REFRESH_MAX_INTERVALS).toBe(3);
+    expect(await roundsAfter(2 * TILE_REFRESH_MS + 1000)).toBe(first + 2);
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 3);
+    expect(await roundsAfter(3 * TILE_REFRESH_MS + 1000)).toBe(first + 4);
+    // A change starts it again at one interval.
+    payloads['0,0'] = { templates: ['tpl'], landlets: [payload.landlets[1]] };
+    expect(await roundsAfter(3 * TILE_REFRESH_MS + 1000)).toBe(first + 5);
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 6);
+  });
+});
 
 describe('createFarView (#3478)', () => {
   it('reads each tile once, loads each product once, and draws one instanced mesh per part', async () => {
@@ -312,5 +374,52 @@ describe('createFarView (#3478)', () => {
       view.dispose();
       expect(made[0].restored).toBe(true);
     });
+  });
+});
+
+// #5678: a person who has just arrived at a large lándlet saw an empty field for as long as its real content took to build,
+// because the far view waits four seconds and then for the world's work queue to be quiet, and that build is what keeps it busy.
+describe('createFarView puts an arriving lándlet up first (#5678)', () => {
+  const busy = (queue) => { for (let i = 0; i < 50; i += 1) queue.enqueue(() => {}, { priority: 0 }); }; // the nearby build, never drained here
+
+  it('with nothing arriving it still waits for the start and for quiet', async () => {
+    const { view, queue, fetched, advance } = setup({ payloads: { '0,0': payload } });
+    busy(queue);
+    for (let i = 0; i < 10; i += 1) { advance(1000); view.update(); await flush(); }
+    expect(fetched).toEqual([]);
+  });
+
+  it('reads the tiles round the camera at once, loads what the lándlet needs, and builds it without waiting for the work queue', async () => {
+    const { view, queue, root, batches, advance } = setup({ arriving: new Set(['near']), payloads: { '0,0': payload }, batch: true });
+    // The nearby loader's unit is waiting on a model download: the queue runs one unit at a time and waits for it, so nothing
+    // queued behind it runs, whatever its priority. (Measured live: the far build sat there for nine seconds.)
+    let nearbyRan = 0;
+    for (let i = 0; i < 3; i += 1) queue.enqueue(() => { nearbyRan += 1; }, { priority: -500 });
+    view.update(); // the very first frame: no four-second wait, no quiet
+    await flush(); await flush();
+    expect(batches).toHaveLength(1); // one request...
+    expect([...batches[0]].sort()).toEqual(['-1,-1', '-1,0', '0,-1', '0,0']); // ...for the tiles within reach of the camera, and no others
+    advance(100); view.update(); await flush(); await flush(); // the tile is in: its product's far model is asked for
+    advance(600); view.update(); await flush(); // the plan (half a second apart) has the build ready
+    const before = root.children.length;
+    advance(16); view.update(); // the next frame builds it, with the queue never having run
+    expect(nearbyRan).toBe(0);
+    expect(queue.pending()).toBe(3);
+    expect(root.children.length).toBeGreaterThan(before);
+    expect(view.stats().plan.instances).toBeGreaterThan(0);
+    expect(view.stats().products).toBe(1);
+  });
+
+  it('tiles further out, and products the arriving lándlet does not use, keep the patient pace', async () => {
+    const other = { templates: ['far-tpl'], landlets: [{ id: 'elsewhere', cx: 300, cy: 0, items: [[0, 0, 0, 1, 0, 0, 0, 1]] }] };
+    const asked = [];
+    const { view, queue, batches, advance } = setup({
+      arriving: new Set(['near']), payloads: { '0,0': payload, '1,0': other }, batch: true,
+      loadSourceOverride: (id) => { asked.push(id); },
+    });
+    busy(queue);
+    for (let i = 0; i < 6; i += 1) { advance(300); view.update(); await flush(); await flush(); }
+    expect(batches.flat()).not.toContain('1,0'); // 512 m away: not within reach of an arriving lándlet
+    expect(asked).toEqual(['tpl']);
   });
 });

@@ -90,10 +90,11 @@ const presencePosted = await fetchJson(pageB, '/api/presence', {
 });
 console.log('B\'s presence posted at A\'s intended landing spot (status should be 200):', presencePosted.status);
 
-// Give A's own poll loop (SHOP_PRESENCE_POLL_INTERVAL_MS = 1000) a couple of
-// cycles to pick B up into shopOtherAvatars before A's own landing (2s
-// total) gets anywhere near its own final "landed" tick.
-await pageA.waitForTimeout(2200);
+// Until A's own poll loop has picked B up into shopOtherAvatars, before A's own landing (2s total) gets anywhere near its
+// own final "landed" tick. This was a fixed 2.2 s, two polls at one a second; since #5659 a person alone is asked about
+// every three seconds (SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS), so someone who arrives is seen within one slow tick, not two
+// fast ones, and a fixed wait shorter than that read "not seen yet" as a failure. Wait for the real state instead.
+await pageA.waitForFunction((mine) => (window.__shopOtherAvatars ?? []).some((a) => a.builderId !== mine), builderA.builderId, { timeout: 10000 }).catch(() => {});
 const othersBeforeLanding = await pageA.evaluate(() => window.__shopOtherAvatars);
 const bEntry = othersBeforeLanding?.find((a) => a.builderId !== builderA.builderId);
 console.log('B\'s position as polled into A\'s own scene before landing (should match A\'s intended spot):', bEntry);

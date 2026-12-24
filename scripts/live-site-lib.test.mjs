@@ -138,6 +138,10 @@ describe('live-site steps (#3430)', () => {
     expect(() => parseStep('tp')).toThrow(/needs 1 argument/);
     expect(() => parseStep('tp:Not A Landlet')).toThrow(/lándlet id/);
     expect(parseStep('pushpeer')).toEqual({ command: 'pushpeer', args: [] });
+    expect(parseStep('station:0:8:180')).toEqual({ command: 'station', args: [0, 8, 180] });
+    expect(parseStep('station:-70:0:270')).toEqual({ command: 'station', args: [-70, 0, 270] });
+    expect(() => parseStep('station:0:8')).toThrow();
+    expect(() => parseStep('station:a:8:1')).toThrow();
   });
 
   it('parses hold:<key>[:ms] and refuses nonsense (#5026)', () => {
@@ -373,7 +377,10 @@ describe('server timing (#3464)', () => {
     expect(parseServerTiming('d1;dur=3.5;desc="1 trip"')).toEqual({ d1Ms: 3.5, trips: 1 });
     // #4542: rows read, when the worker says them
     expect(parseServerTiming('d1;dur=42;desc="5 trips", d1rows;dur=0;desc="130 rows read"')).toEqual({ d1Ms: 42, trips: 5, rowsRead: 130 });
-    expect(summariseServerTimings([{ d1Ms: 1, trips: 2, rowsRead: 10 }, { d1Ms: 1, trips: 2, rowsRead: 30 }, { d1Ms: 1, trips: 2, rowsRead: 20 }])).toEqual({ runs: 3, d1MsMedian: 1, tripsMedian: 2, rowsReadMedian: 20 });
+    expect(summariseServerTimings([{ d1Ms: 1, trips: 2, rowsRead: 10 }, { d1Ms: 1, trips: 2, rowsRead: 30 }, { d1Ms: 1, trips: 2, rowsRead: 20 }])).toEqual({ runs: 3, d1MsMedian: 1, tripsMedian: 2, rowsReadMedian: 20, rowsReadTotal: 60 });
+    // #5654: rows written too, and the totals a daily allowance is spent in
+    expect(parseServerTiming('d1;dur=4;desc="2 trips", d1rows;dur=0;desc="7 rows read", d1written;dur=0;desc="3 rows written"')).toEqual({ d1Ms: 4, trips: 2, rowsRead: 7, rowsWritten: 3 });
+    expect(summariseServerTimings([{ d1Ms: 1, trips: 1, rowsRead: 7, rowsWritten: 3 }, { d1Ms: 1, trips: 1, rowsRead: 9, rowsWritten: 1 }])).toEqual({ runs: 2, d1MsMedian: 1, tripsMedian: 1, rowsReadMedian: 8, rowsReadTotal: 16, rowsWrittenTotal: 4 });
     expect(parseServerTiming('cdn-cache;desc=HIT')).toBeNull();
     expect(parseServerTiming(undefined)).toBeNull();
   });

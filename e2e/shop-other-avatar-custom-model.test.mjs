@@ -9,7 +9,7 @@
 // own worker tests, so this rewrites the real response to control exactly what
 // the client is told, and confirms what the browser actually drew via
 // window.__shopOtherAvatars[].bodyTemplateId.
-import { launchPage, chooseIdentity, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, asksWhoIsNear } from './helpers.mjs';
 
 const LABEL_A = 'Custom Other-Avatar Builder A';
 const LABEL_B = 'Custom Other-Avatar Builder B';
@@ -69,7 +69,7 @@ await pageB.waitForTimeout(2500);
 let equippedForB = null;
 let extraAvatars = [];
 await pageA.route('**/api/presence*', async (route) => {
-  if (route.request().method() !== 'GET') return route.continue();
+  if (!asksWhoIsNear(route.request())) return route.continue(); // #5676: the GET poll, or a report that asks
   const res = await route.fetch();
   const body = await res.json();
   body.avatars = (body.avatars ?? []).map((a) => (a.builderId === builderB.builderId ? { ...a, equippedAvatar: equippedForB } : a));

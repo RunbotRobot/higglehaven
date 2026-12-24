@@ -116,9 +116,131 @@
     if (refusal) showError(refusal); // load() clears the line, so the reason is shown after the new figure is in
   }
 
+  // #5272: money held for sellers who have not finished payout set-up (GET /api/auth/admin-held-sales), under the figures and read
+  // with them. It is sellers' money, so a look-only account is not shown it (admin-dashboard-0.js answers with the plain note,
+  // which is shown as the status and not as an error). Nothing here changes anything.
+  const heldRules = document.getElementById('heldSalesRulesLine');
+  const heldStatus = document.getElementById('heldSalesStatusLine');
+  const heldErr = document.getElementById('heldSalesErrLine');
+  const heldWrap = document.getElementById('heldSalesTableWrap');
+  const when = (iso) => {
+    const date = iso ? new Date(iso) : null;
+    return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : '';
+  };
+  const PAYOUT_WORDS = { not_started: 'Not started', pending: 'Being checked', requirements_due: 'More information needed', action_needed: 'Stopped by Stripe', complete: 'Complete' };
+  function heldStateText(s, held) {
+    const parts = [];
+    if (s.payoutStatus === 'complete') parts.push('Being sent to them');
+    if (s.pastLongestHold) parts.push('Not selling: past the longest hold of ' + held.maxDays + (held.maxDays === 1 ? ' day' : ' days'));
+    if (s.atCap) parts.push('Not selling: at a cap');
+    // #5668: the late Transfer has been refused. The owner's page may name Stripe; the seller is never shown this.
+    if (s.refusedSales > 0) {
+      parts.push('Stripe has refused to send ' + (s.refusedSales === 1 ? '1 sale' : s.refusedSales + ' sales') + ' (most tries: ' + s.mostRefusals + ')'
+        + (s.refusalsSlowed ? '; it is now tried once an hour, and their Stripe account is where to look' : '; it is tried again every ten minutes'));
+    }
+    return parts.length ? parts.join('. ') : 'Selling';
+  }
+  let heldToken = 0;
+  async function loadHeld() {
+    if (!heldStatus || !heldWrap) return;
+    const mine = ++heldToken;
+    heldErr.hidden = true;
+    heldStatus.textContent = 'Loading…';
+    let held;
+    try {
+      held = (await call('/api/auth/admin-held-sales')).heldSales;
+    } catch (error) {
+      if (mine !== heldToken) return;
+      heldWrap.innerHTML = '';
+      heldRules.textContent = '';
+      if (error.message === window.__adminNotShown) { heldStatus.textContent = error.message; return; }
+      heldErr.hidden = false;
+      heldErr.textContent = error.message;
+      heldStatus.textContent = 'Failed to load.';
+      return;
+    }
+    if (mine !== heldToken) return;
+    heldRules.textContent = 'Selling before payout set-up is ' + (held.enabled ? 'on' : 'off') + '. For one seller at most '
+      + dollars(held.capCents) + ' and ' + held.capSales + ' sales are held (a first sale is taken whatever its size). The longest hold is '
+      + (held.maxDays ? held.maxDays + (held.maxDays === 1 ? ' day' : ' days') + ': past it a seller stops selling until they set up payouts.' : 'not set: a hold has no end by itself.');
+    const t = held.totals || {};
+    heldStatus.textContent = t.sales
+      ? dollars(t.cents) + ' held from ' + t.sales + (t.sales === 1 ? ' sale' : ' sales') + ' for ' + t.sellers + (t.sellers === 1 ? ' seller' : ' sellers')
+        + (t.sellers > held.shown ? ' · ' + held.shown + ' sellers shown' : '')
+      : 'Nothing is held for any seller.';
+    const sellers = held.sellers || [];
+    if (!sellers.length) { heldWrap.innerHTML = ''; return; }
+    heldWrap.innerHTML = '<table><thead><tr><th>Seller</th><th>Payout set-up</th><th>Sales held</th><th>Held</th><th>Oldest sale</th>'
+      + '<th>State</th><th>Orders (product, seller\'s part, held since, purchase id)</th><th>Action</th></tr></thead><tbody>'
+      + sellers.map((s) => '<tr data-held-seller="' + escapeHtml(s.sellerId) + '"><td>' + escapeHtml(s.sellerName || 'Seller profile removed')
+        + (s.username ? ' (' + escapeHtml(s.username) + ')' : '') + '</td><td>' + escapeHtml(PAYOUT_WORDS[s.payoutStatus] || s.payoutStatus || '')
+        + '</td><td>' + escapeHtml(s.heldCount) + '</td><td>' + escapeHtml(dollars(s.heldCents)) + '</td><td>' + escapeHtml(when(s.oldestHeldAt))
+        + ' (' + escapeHtml(s.oldestAgeDays) + (s.oldestAgeDays === 1 ? ' day' : ' days') + ')</td><td>' + escapeHtml(heldStateText(s, held)) + '</td><td>'
+        + (s.orders || []).map((o) => escapeHtml((o.productName || 'A product') + ', ' + dollars(o.shareCents) + ', ' + when(o.heldAt) + ', ' + o.purchaseId)).join('<br>')
+        + '</td><td>' + (s.canReturn ? '<button class="danger" type="button" data-held-return="' + escapeHtml(s.sellerId) + '">Return to buyers</button>' : '')
+        + '</td></tr>').join('')
+      + '</tbody></table>';
+    heldWrap.querySelectorAll('button[data-held-return]').forEach((button) => {
+      const seller = sellers.find((s) => s.sellerId === button.dataset.heldReturn);
+      button.addEventListener('click', () => returnHeld(seller, button));
+    });
+  }
+
+  // #5272: the owner's tap that returns buyers' money for one seller's held sales (GET then POST /api/auth/admin-held-sales-return).
+  // Offered only on a row the server says can be returned. The count and the total are read fresh and named in the page's own dialog,
+  // and sent back as what was confirmed; the server refuses if they have moved. A press does a bounded batch and says what is left.
+  const heldResult = document.getElementById('heldSalesResult');
+  let heldBusy = false;
+  async function returnHeld(seller, button) {
+    if (heldBusy) return;
+    heldBusy = true;
+    heldErr.hidden = true;
+    if (heldResult) heldResult.hidden = true;
+    const name = seller.sellerName || 'this seller';
+    let message = '';
+    try {
+      const plan = (await call('/api/auth/admin-held-sales-return?sellerId=' + encodeURIComponent(seller.sellerId))).heldReturn;
+      if (!(plan.refundCount > 0)) {
+        message = 'No order of ' + name + ' can be returned by this action.' + (plan.notRefundableCount ? ' ' + plan.notRefundableCount + ' already refunded in part: look at those by hand.' : '');
+      } else {
+        const orders = plan.refundCount + (plan.refundCount === 1 ? ' order' : ' orders');
+        const confirmed = await window.adminConfirm({
+          title: 'Return held sales to the buyers',
+          message: 'This refunds ' + orders + ' bought from ' + name + ': ' + dollars(plan.refundCents) + ' goes back to the buyers\' cards, of '
+            + dollars(plan.orderTotalCents) + ' they paid (99% of each price and all of the sales tax, as with every refund). ' + name
+            + ' did not set up payouts within ' + plan.maxDays + (plan.maxDays === 1 ? ' day' : ' days') + ', so nothing was ever sent to them and nothing will be.'
+            + ' Each buyer is told why, ' + name + ' is told, and their priced products stay off sale until they set up payouts.'
+            + (plan.notRefundableCount ? ' ' + plan.notRefundableCount + ' already refunded in part is left alone.' : '')
+            + ' It is written to the admin log and cannot be undone.',
+          confirmLabel: 'Return ' + dollars(plan.refundCents),
+        });
+        if (confirmed) {
+          button.disabled = true;
+          const done = await call('/api/auth/admin-held-sales-return', {
+            method: 'POST', body: JSON.stringify({ sellerId: seller.sellerId, expectedCount: plan.refundCount, expectedRefundCents: plan.refundCents }),
+          });
+          const left = (done.heldReturn && done.heldReturn.refundCount) || 0;
+          message = dollars(done.refundedCents) + ' went back to the buyers of ' + done.refunded + (done.refunded === 1 ? ' order' : ' orders') + ' from ' + name + '.'
+            + (done.failed ? ' ' + done.failed + ' could not be refunded: ' + (done.firstError || 'no reason given') + '.' : '')
+            + (left ? ' ' + left + ' left: press Return to buyers again.' : '');
+        }
+      }
+    } catch (error) {
+      heldErr.hidden = false;
+      // 409: the figure moved, or the seller finished set-up meanwhile; nothing was returned on a figure nobody confirmed.
+      heldErr.textContent = error.message;
+    }
+    heldBusy = false;
+    const shownErr = heldErr.hidden ? '' : heldErr.textContent;
+    await Promise.all([loadHeld(), load()]);
+    if (shownErr) { heldErr.hidden = false; heldErr.textContent = shownErr; } // the reads clear the line, so the reason goes back after them
+    if (message && heldResult) { heldResult.hidden = false; heldResult.textContent = message; }
+  }
+
   refreshBtn.addEventListener('click', load);
+  refreshBtn.addEventListener('click', loadHeld);
   payBtn.addEventListener('click', payOut);
   // Read when the panel is first opened (admin-dashboard-1.js), like the other panels.
   window.__adminDashboardPanels = window.__adminDashboardPanels || {};
-  window.__adminDashboardPanels.payouts = load;
+  window.__adminDashboardPanels.payouts = () => { loadHeld(); return load(); };
 })();

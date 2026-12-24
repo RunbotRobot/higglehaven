@@ -7,7 +7,7 @@
 // Same trustTier client-side patch as nearby-chat-mute-and-report.test.mjs (no Didit key here), and the
 // same injected fake avatar as shop-other-avatar-animation.test.mjs. Read back through
 // window.__shopOtherAvatars[].hasSpeechCue.
-import { launchPage, chooseIdentity, finish, budClick, grantCardOnServer } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, budClick, grantCardOnServer, asksWhoIsNear } from './helpers.mjs';
 
 const LABEL = 'Nearby Chat Speech Cue Tester';
 const LANDLET_ID = 'nearby-chat-speech-cue-landlet';
@@ -34,7 +34,7 @@ async function patchTrustTierToIdVerified(route) {
 // /api/presence itself (not /api/presence/me, which the client also reads) is answered; everything the
 // client then does with the avatars is the real code.
 await page.route((url) => url.pathname === '/api/presence', async (route) => {
-  if (route.request().method() !== 'GET') return route.continue();
+  if (!asksWhoIsNear(route.request())) return route.continue(); // #5676: the GET poll, or a report that asks
   await route.fulfill({
     status: 200,
     contentType: 'application/json',

@@ -106,6 +106,8 @@ export function orbSpawnPoint(polygonJson, random = Math.random) {
 
 // #4387: how long a collected orb's id is still listed, so a client that missed a refresh or two still pops it.
 const COLLECTED_ORB_REPORT_WINDOW_MS = 15_000;
+// #5658: the most lándlets one orb request may name; more than a person can have in range (60 m on the ground).
+export const CREDIT_ORB_LANDLETS_PER_REQUEST = 40;
 
 function creditOrbFromRow(row) {
   return {
@@ -150,6 +152,37 @@ const CREDIT_ORB_COLLECT_PROXIMITY_RADIUS_M = 50;
 export async function handleCreditOrbs(request, db, route, url) {
   if (request.method === 'GET' && route.length === 1) {
     const landletId = url.searchParams.get('landletId');
+    // #5658: several lándlets in one request (`landletIds=a,b,c`), so a person with five greenbelt lándlets in range asks once per
+    // refresh, not five times (75 requests a minute standing still, measured, against 100,000 a day for everyone). Each orb carries
+    // its landletId, so the page sorts them back out; `collectedOrbIds` covers all the asked lándlets.
+    const landletIdsParam = url.searchParams.get('landletIds');
+    if (landletIdsParam !== null) {
+      const landletIds = [...new Set(landletIdsParam.split(',').map((id) => id.trim()).filter(Boolean))];
+      if (landletIds.length === 0 || landletIds.length > CREDIT_ORB_LANDLETS_PER_REQUEST || landletIds.some((id) => id.length > 200)) {
+        throw new HttpError(`landletIds is 1 to ${CREDIT_ORB_LANDLETS_PER_REQUEST} lándlet ids, separated by commas`, 400);
+      }
+      const placeholders = landletIds.map(() => '?').join(', ');
+      const since = new Date(Date.now() - COLLECTED_ORB_REPORT_WINDOW_MS).toISOString();
+      // #5672: `collectedOnly=1` answers with the ids collected a moment ago and nothing else. Uncollected orbs only pile up (one
+      // spawns every ten minutes and stays until collected), and the Shop's 4-second refresh re-read every one in range each time:
+      // about 390 rows a refresh for one person standing at the spawn, measured live. The page holds the orbs it loaded, so most
+      // refreshes only need to hear which were collected; it asks for the whole list about once a minute for anything else.
+      if (url.searchParams.get('collectedOnly') === '1') {
+        const { results: collectedNow } = await db.prepare(
+          `SELECT orb_id FROM credit_orbs WHERE landlet_id IN (${placeholders}) AND collected_at >= ?`,
+        ).bind(...landletIds, since).all();
+        return json({ collectedOrbIds: collectedNow.map((row) => row.orb_id) });
+      }
+      const [standing, collected] = await db.batch([
+        db.prepare(`
+          SELECT orb_id, landlet_id, x_m, y_m, z_m, spawned_at FROM credit_orbs
+          WHERE collected_at IS NULL AND landlet_id IN (${placeholders})
+          ORDER BY spawned_at
+        `).bind(...landletIds),
+        db.prepare(`SELECT orb_id FROM credit_orbs WHERE landlet_id IN (${placeholders}) AND collected_at >= ?`).bind(...landletIds, since),
+      ]);
+      return json({ orbs: standing.results.map(creditOrbFromRow), collectedOrbIds: collected.results.map((row) => row.orb_id) });
+    }
     const conditions = ['collected_at IS NULL'];
     const bindings = [];
     if (landletId !== null) {

@@ -41,6 +41,17 @@ import { mountLegalLinks } from '../ui/legalLinks.js';
 
 export async function requireLogin(view = 'signup', hint) {
   if (currentAuthUser) return currentAuthUser;
+  // #5655: when the start-up check could not be made, ask once more; if it still cannot be, say so instead of opening on Sign up
+  // (which reads as the account being gone). Try again in that panel asks again.
+  if (authCheckFailed) await refreshCurrentUser();
+  if (currentAuthUser) return currentAuthUser;
+  if (authCheckFailed) {
+    openAuthModal(view);
+    showAuthUnreachable();
+    const retried = await waitForAuthResult();
+    closeAuthModal();
+    return retried;
+  }
   openAuthModal(view);
   // openAuthModal itself clears any status text, so this has to come
   // after — a plain, neutral message (no error/success styling) saying
@@ -333,6 +344,8 @@ export async function requireVerification(user) {
 }
 
 export let currentAuthUser = null;
+// #5655: true when the last start-up sign-in check could not be made (a 5xx or no connection, not the 200 { user: null } that means signed out).
+let authCheckFailed = false;
 
 // #4577: a call answered "Not authenticated" while this page believed a person was signed in means the session
 // ended. Fold to signed-out and open the sign-in form with a plain sentence; signing back in closes it and the
@@ -399,6 +412,8 @@ const authForms = {
   reset: document.getElementById('auth-reset-form'),
 };
 const authStatusEl = document.getElementById('auth-status');
+const authUnreachableEl = document.getElementById('auth-unreachable');
+const authUnreachableRetryBtn = document.getElementById('auth-unreachable-retry-btn');
 const authAccountEmailEl = document.getElementById('auth-account-email');
 const authAccountSuspensionEl = document.getElementById('auth-account-suspension');
 const authAccountVerifiedEl = document.getElementById('auth-account-verified');
@@ -425,7 +440,30 @@ const AUTH_VIEW_TITLES = {
 // .auth-tab-btn targets it) — it's only ever entered programmatically, via
 // a password-reset email link (see the DOMContentLoaded handler below),
 // never something a user taps into on their own.
+// #5655: the door when the sign-in check could not be made: one plain sentence and Try again, no forms, no Sign up.
+function showAuthUnreachable() {
+  for (const form of Object.values(authForms)) form.hidden = true;
+  authTabsEl.hidden = true;
+  authUnreachableEl.hidden = false;
+  authModalTitle.textContent = "Can't reach higglehaven";
+  setAuthStatus('');
+}
+authUnreachableRetryBtn.addEventListener('click', async () => {
+  authUnreachableRetryBtn.disabled = true;
+  setAuthStatus('');
+  try {
+    await refreshCurrentUser();
+    if (currentAuthUser) { notifyAuthResult(currentAuthUser); return; }
+    if (authCheckFailed) { setAuthStatus("Still can't reach higglehaven. Try again in a moment.", 'error'); return; }
+    // The check was made and nobody is signed in: the ordinary door.
+    showAuthView('login');
+  } finally {
+    authUnreachableRetryBtn.disabled = false;
+  }
+});
+
 function showAuthView(view) {
+  authUnreachableEl.hidden = true;
   for (const [name, form] of Object.entries(authForms)) form.hidden = name !== view;
   for (const btn of authTabBtns) {
     btn.classList.toggle('active', btn.dataset.authView === view);
@@ -612,6 +650,7 @@ async function refreshCurrentUser() {
   // login/signup, or simply reopening this panel) corrects it either way.
   try {
     currentAuthUser = await fetchCurrentUser();
+    authCheckFailed = false;
     adoptAccountLoadingTips(currentAuthUser);
     adoptAccountFirstHints(currentAuthUser);
     // #4602: a signed-in person's shipping destination, so the world can dim what does not ship to them.
@@ -621,6 +660,7 @@ async function refreshCurrentUser() {
     if (currentAuthUser?.ageAttested && currentAuthUser.trustTier !== 'none' && pendingVerifyResolvers.length > 0) notifyVerifyResult(currentAuthUser);
   } catch (err) {
     console.warn('Could not refresh current user:', err);
+    authCheckFailed = true;
   }
   refreshAccountAuthUI();
   if (currentAuthUser?.suspension) {

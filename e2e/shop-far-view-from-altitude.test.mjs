@@ -86,15 +86,15 @@ let tileRequests = 0;
 // Phase 2 (after): the page is reloaded and the tiles carry the seeded world.
 let seeded = false;
 await page.route('**/api/far-placements*', async (route) => {
-  const match = /tile=(-?\d+),(-?\d+)/.exec(route.request().url());
-  const tileX = Number(match?.[1] ?? 0);
-  const tileY = Number(match?.[2] ?? 0);
+  // #5670: the Shop reads the tiles that are due together in one request (?tiles=x,y;x,y), and a single tile as ?tile=x,y.
+  const requested = new URL(route.request().url());
+  const bodyFor = (tileX, tileY) => encodeFarPlacements({ x: tileX, y: tileY, sizeM: TILE_M }, seeded ? rowsForTile(tileX, tileY) : []);
   tileRequests += 1;
-  await route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify(encodeFarPlacements({ x: tileX, y: tileY, sizeM: TILE_M }, seeded ? rowsForTile(tileX, tileY) : [])),
-  });
+  const list = requested.searchParams.get('tiles');
+  const body = list
+    ? { tiles: list.split(';').map((pair) => { const [x, y] = pair.split(',').map(Number); return bodyFor(x, y); }) }
+    : (() => { const [x, y] = (requested.searchParams.get('tile') || '0,0').split(',').map(Number); return bodyFor(x, y); })();
+  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 });
 
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });

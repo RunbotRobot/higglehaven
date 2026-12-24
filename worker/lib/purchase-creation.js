@@ -39,6 +39,7 @@ import { requireVerifiedSession, sha256Hex, builderHasActiveSuspension, suspende
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { stripeIsLive } from './fleet.js';
 import { sellerIsHeldEligible, canTakeHeldSale, heldShareCentsFor, heldShareStatement } from './held-sales.js'; // #5272
+import { heldMaxDays } from './held-sales-state.js'; // #5272: the longest hold, when one is set
 import { fireNotification } from './notifications.js';
 import { soldOutMessage, basketReceiptMessage } from './email-layout.js'; // #3877, #4981
 import { isUserSuspended } from './account-moderation.js';
@@ -283,7 +284,7 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
     if (user.is_fleet === 1 && stripeIsLive(env)) {
       throw new HttpError('Purchases are not available for this account while payments are live.', 403);
     }
-    if (!(await canTakeHeldSale(db, seller.seller_id, 1))) {
+    if (!(await canTakeHeldSale(db, seller.seller_id, 1, heldMaxDays(env)))) {
       throw new HttpError('This seller has reached the most they can sell before setting up payouts.', 403, { code: ERROR_CODES.HELD_CAP_REACHED });
     }
     return { instance, template, landlet, seller, paysWithCard: true, held: true };
@@ -688,7 +689,7 @@ async function createPurchaseCheckout(env, instance, template, landlet, seller, 
   // #5272 (second read of #5554): a bank payment has no order for days, so the caps below (counted from orders) would not bound how many are on
   // their way. A held sale is paid by card only until the held ledger also counts payments still arriving.
   if (held && method === 'bank') throw bankNotOfferedError();
-  if (held && !(await canTakeHeldSale(env.DB, seller.seller_id, heldShareCentsFor(amounts.totalCents, amounts.commissionCents)))) {
+  if (held && !(await canTakeHeldSale(env.DB, seller.seller_id, heldShareCentsFor(amounts.totalCents, amounts.commissionCents), heldMaxDays(env)))) {
     throw new HttpError('This seller has reached the most they can sell before setting up payouts.', 403, { code: ERROR_CODES.HELD_CAP_REACHED });
   }
   if (method === 'bank') {

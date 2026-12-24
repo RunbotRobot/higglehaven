@@ -21,7 +21,7 @@
 // - Messages are kept 30 days after the last one (THREAD_KEPT_MS, #3624), as one thread.
 import { json, HttpError } from './http.js';
 import { readJson, stringValue } from './validation.js';
-import { checkRateLimit } from './rate-limit.js';
+import { checkRateLimit, checkPollRateLimit } from './rate-limit.js';
 import { requireCurrentUser, userBlockExistsBetween, builderIdForUser, notBlockedEitherWayByUserSql } from './auth.js';
 import { fireNotification } from './notifications.js';
 import { hasPassedAdultGate } from './adult-gate.js';
@@ -34,7 +34,9 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 1000;
 const SHOPPER_SEND_RATE_LIMIT_MAX = 60;
 // The panel polls about every two seconds, like nearby chat.
 const SHOPPER_POLL_RATE_LIMIT_MAX = 600;
-// An assistant's idle loop polls often; it is one small read each time.
+// An assistant's idle loop polls often. #5661: the check is the one-row counter (checkPollRateLimit), not the event-row limiter,
+// which wrote a row per poll and counted every row of the last 15 minutes on each one (about 180 at the resting rate, 900 at one
+// poll a second): the largest read of an idle poll by far.
 const ASSISTANT_POLL_RATE_LIMIT_MAX = 3000;
 const ASSISTANT_REPLY_RATE_LIMIT_MAX = 120;
 // #3532: while this assistant has a conversation open, its idle loop is told to
@@ -43,6 +45,13 @@ const ASSISTANT_REPLY_RATE_LIMIT_MAX = 120;
 // conversation (which ends after CONVERSATION_IDLE_MS of silence), so the extra
 // writes the poll costs (its rate-limit row) are bounded to those minutes.
 export const OPEN_CONVERSATION_POLL_SECONDS = 1;
+// #5661: with nobody in the world and nothing waiting, an idle poll has nobody to answer, so the server asks the shift program to
+// poll this slowly instead of every 5 seconds (17,280 requests a day for one assistant, 17% of the free plan's 100,000 Worker
+// requests, before anyone arrives). It is a request, not an order: a program on an older copy ignores the field and keeps its own
+// rate, and an operator's own faster --poll is kept. "Somebody is in the world" is a recent avatar_presence row; a person in Build
+// or Sell reports none, so the first message of someone who walks up from there can wait up to this long for its first poll.
+export const QUIET_POLL_SECONDS = 10;
+export const WORLD_ACTIVE_MS = 5 * 60 * 1000;
 const ASSISTANT_ESCALATE_RATE_LIMIT_MAX = 10;
 // An assistant is on shift while its session checked in this recently. The
 // inbox poll refreshes it (at most once per ASSISTANT_SEEN_REFRESH_MS).
@@ -535,7 +544,7 @@ async function handleHeartbeat(request, db) {
 // ended without it.
 async function handleNext(request, db) {
   const user = await requireAssistant(request, db);
-  await checkRateLimit(db, `assistant-inbox-poll:${user.user_id}`, ASSISTANT_POLL_RATE_LIMIT_MAX);
+  await checkPollRateLimit(db, `assistant-inbox-poll:${user.user_id}`, ASSISTANT_POLL_RATE_LIMIT_MAX);
   await refreshSeen(db, user);
   await endIdleConversations(db, { assistantUserId: user.user_id });
 
@@ -653,7 +662,12 @@ async function handleNext(request, db) {
   // program ignores the field and keeps its own rate).
   const live = await db.prepare("SELECT 1 AS open FROM assistant_conversations WHERE assistant_user_id = ? AND status = 'open'")
     .bind(user.user_id).first();
-  return json(live ? { idle: true, pollAfterSeconds: OPEN_CONVERSATION_POLL_SECONDS } : { idle: true });
+  if (live) return json({ idle: true, pollAfterSeconds: OPEN_CONVERSATION_POLL_SECONDS });
+  // #5661: nobody in the world means nobody to answer, so ask for the slow rate. One read of a table with a row per person in the
+  // world (it stops at the first recent one); it is small today. If avatar_presence ever holds thousands of rows, give this a
+  // cheaper signal (a single counter row) rather than let every idle poll scan it.
+  const here = await db.prepare('SELECT 1 AS here FROM avatar_presence WHERE updated_at >= ? LIMIT 1').bind(isoAgo(WORLD_ACTIVE_MS)).first();
+  return json(here ? { idle: true } : { idle: true, quietPollSeconds: QUIET_POLL_SECONDS });
 }
 
 // Hands the oldest question in line to this assistant, atomically: the UPDATE

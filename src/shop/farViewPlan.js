@@ -17,11 +17,21 @@ export const FAR_VIEW_TILE_M = 512;
 // covers less than about one pixel and adds nothing to the picture.
 export const FAR_VIEW_MIN_PX = 1;
 
-// Caps for a phone-class device, in view at once. A far model is at most about
-// 200 triangles (src/modelTiers.js), so 2,000 instances at full size is the
-// triangle cap; most far models are smaller, so the instance cap binds only
-// for very small products. The smallest on screen are dropped first.
-export const FAR_VIEW_MAX_INSTANCES = 4000;
+// Caps for a phone-class device, in view at once. The triangle cap is the
+// phone-safety number: triangles are what the GPU pays for, and a far model is
+// at most about 200 of them (src/modelTiers.js), so 2,000 instances at full
+// size reach it. The instance cap only bounds the bookkeeping (one matrix an
+// instance) and binds for very small far models: a 34-triangle hull, the
+// brick's far version, reaches it long before the triangles do.
+// #5652: it was 4,000, and the fleet's own build is 3,945 instances of that
+// hull, which measured 134,000 to 141,000 triangles in one draw from 150 m
+// (live, phone profile, 2026-12-24). One more tower would have been dropped
+// from the far view with two thirds of the triangle cap unused, which
+// "Everything built is always shown as itself" says must not happen. At
+// 8,000 the same hull is 272,000 triangles, still under the triangle cap,
+// which is unchanged: the most a frame can be asked to draw has not moved.
+// The smallest on screen are dropped first.
+export const FAR_VIEW_MAX_INSTANCES = 8000;
 export const FAR_VIEW_MAX_TRIANGLES = 400_000;
 
 // How far out the far view reaches, from the avatar. The world is a few

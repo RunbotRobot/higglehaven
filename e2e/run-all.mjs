@@ -55,7 +55,7 @@ const PORT = process.env.E2E_PORT || '8787';
 // #2861: purchase-checkout-real-stripe.test.mjs added alongside
 // verify-card-real-stripe.test.mjs -- the other real-Stripe-Elements call
 // site #2859 asked for coverage of, see that file's own header comment.
-const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs', 'bank-payment-real-stripe.test.mjs', 'taxed-refund-real-stripe.test.mjs', 'tab-real-stripe.test.mjs', 'seller-payout-resubmit-real-stripe.test.mjs', 'seller-company-flagged-real-stripe.test.mjs', 'cart-avatar-real-stripe.test.mjs']);
+const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs', 'bank-payment-real-stripe.test.mjs', 'taxed-refund-real-stripe.test.mjs', 'tab-real-stripe.test.mjs', 'seller-payout-resubmit-real-stripe.test.mjs', 'seller-company-flagged-real-stripe.test.mjs', 'cart-avatar-real-stripe.test.mjs', 'held-sale-real-stripe.test.mjs']);
 function realStripeWranglerVars(testFile) {
   if (!REAL_STRIPE_TEST_FILES.has(testFile)) return [];
   const { E2E_STRIPE_SECRET_KEY, E2E_STRIPE_PUBLISHABLE_KEY } = process.env;
@@ -88,6 +88,13 @@ function salesTaxWranglerVars(testFile) {
 const TAB_TEST_FILES = new Set(['tab-real-stripe.test.mjs']);
 function tabWranglerVars(testFile) {
   return TAB_TEST_FILES.has(testFile) ? ['--var', 'TAB_PURCHASES_ENABLED:true'] : [];
+}
+// #5272: selling before payouts is built behind HELD_SALES_ENABLED, which is off on the live Worker until the owner's yes. The one file
+// that makes a held sale against Stripe's test mode gets the switch on its own throwaway server only (and only together with the
+// test-mode keys, which it skips without). Nothing here touches the live Worker's variable.
+const HELD_SALES_TEST_FILES = new Set(['held-sale-real-stripe.test.mjs']);
+function heldSalesWranglerVars(testFile) {
+  return HELD_SALES_TEST_FILES.has(testFile) ? ['--var', 'HELD_SALES_ENABLED:true'] : [];
 }
 // #3430: the one file that drives scripts/live-site.mjs through the real fleet
 // login (#3429) needs the fleet key set on its own wrangler dev; every other
@@ -341,7 +348,7 @@ async function runOneTest(testFile) {
   }
 
   const wranglerLogFilesBefore = listWranglerLogFiles();
-  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...paymentChoiceWranglerVars(testFile), ...salesTaxWranglerVars(testFile), ...tabWranglerVars(testFile), ...shippingWranglerVars()], {
+  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...paymentChoiceWranglerVars(testFile), ...heldSalesWranglerVars(testFile), ...salesTaxWranglerVars(testFile), ...tabWranglerVars(testFile), ...shippingWranglerVars()], {
     cwd: repoRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,

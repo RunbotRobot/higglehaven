@@ -16,7 +16,8 @@
 // is duplicated rather than imported, matching worker/lib/stripe.js's own
 // precedent (workerd requires every named export of the main Worker entry
 // module to be a function/class binding, not a plain const).
-import { heldTotalsFor } from './held-sales.js';
+import { heldTotalsFor, heldSellingStopped, sellerOnSaleAsHeld } from './held-sales.js';
+import { heldMaxDays } from './held-sales-state.js';
 import { payoutsRequiredToCharge } from './payouts-to-charge.js';
 import { keptGrossSql } from './kept-gross.js'; // #4997, shared since #5571
 import { json, HttpError, ERROR_CODES } from './http.js';
@@ -510,8 +511,19 @@ const PHYSICAL_GOOD_HOLD_DAYS = 7;
 // #4835: what a refused account or seller deletion says when sales are still unpaid. "Request a payout" alone could not
 // be followed by a seller whose money is only held (an unshipped order), so the message says what releases it, with the
 // hold length from the one constant above. `subject` is "your account" or "this seller".
-export function unpaidProceedsBlockMessage(subject) {
+// #5272: `heldForSetup`: the seller has sales held for them until their payout set-up is complete. "Cash out in Payouts" and "once the
+// buyer confirms delivery" are no help to them (they have no payouts yet), so the message says the two things that do lift it. It
+// starts with the same sentence, which isUnpaidProceedsBlock matches.
+export function unpaidProceedsBlockMessage(subject, { heldForSetup = false } = {}) {
+  if (heldForSetup) {
+    return `Cannot delete ${subject} while the money from a real-money sale is still unpaid. Money from sales made before payouts were set up is being held: set up payouts in Payouts to receive it, or refund those orders from Orders, then try again.`;
+  }
   return `Cannot delete ${subject} while the money from a real-money sale is still unpaid. Cash out what is available in Payouts first; money still held is released once the buyer confirms delivery, or ${PHYSICAL_GOOD_HOLD_DAYS} days after you mark the order shipped.`;
+}
+
+// Whether a seller has a share held until payout set-up (worker/lib/held-sales.js), for the message above.
+export async function sellerHasHeldShares(db, sellerId) {
+  return !!(await db.prepare("SELECT 1 AS ok FROM held_seller_shares WHERE seller_id = ? AND state = 'held' LIMIT 1").bind(sellerId).first());
 }
 
 // #4927: true for the refusal above, so a caller that only needs to know "held back by money" (the cron that closes a
@@ -749,11 +761,16 @@ export async function handleSellerPayouts(request, env, db) {
     const summary = await sellerPayoutSummaryJson(env, db, sessionSeller);
     // #5160: whether a priced product of this seller is "not on sale yet" for want of payouts, by the same rule the catalog reads
     // apply (onSaleCondition: the switch, an admin exempt, a complete account), so the price step can say so beside the field.
-    const payoutsNeededToCharge = payoutsRequiredToCharge(env) && !user.is_admin && sessionSeller.stripe_onboarding_status !== 'complete';
+    // #5272: with held sales on, a seller still setting up IS on sale (their share is held), so the note must not say otherwise; it comes
+    // back when a cap, the longest hold, a return or Stripe stopping the account has taken them off sale.
+    const payoutsNeededToCharge = payoutsRequiredToCharge(env) && !user.is_admin && sessionSeller.stripe_onboarding_status !== 'complete'
+      && !(await sellerOnSaleAsHeld(env, db, sessionSeller, heldMaxDays(env)));
     // #5272: what sales made before payouts were set up are holding for this seller (a count and a share in cents; both 0 when nothing is
     // held, which is always the case while HELD_SALES_ENABLED is off), so Sell can say "$X is waiting for you" beside the way to set up payouts.
     const heldWaiting = await heldTotalsFor(db, sessionSeller.seller_id);
-    return json({ ...summary, payoutsNeededToCharge, heldWaiting: { count: heldWaiting.heldCount, cents: heldWaiting.heldCents } });
+    // `stopped`: nothing more can be held for them (a cap, or their oldest held sale has passed the longest hold), so their priced products
+    // are "not on sale yet" again until payout set-up is complete; Sell says so beside the amount.
+    return json({ ...summary, payoutsNeededToCharge, heldWaiting: { count: heldWaiting.heldCount, cents: heldWaiting.heldCents, stopped: heldSellingStopped(heldWaiting, heldMaxDays(env)) } });
   }
 
   if (request.method === 'POST') {
