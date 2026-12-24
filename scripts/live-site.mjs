@@ -31,7 +31,7 @@
 //   dragitem:<n>:<dx>:<dy>                Build: select the n-th item, drag it dx,dy px, report where it stood before and after (#4198).
 //                                         n counts EVERY item on screen, other sessions' too: look first (a shot), and move only your own (#4489)
 //   drag:<x>:<y>:<dx>:<dy>                press at a point and drag dx,dy px with a real mouse (a ring, an arrow, an item's body); reports the selected item before and after (#4489)
-//   station:<dx>:<dy>:<yawDeg>            Shop: after tp:<landletId>, stand dx,dy metres from that lándlet's centre facing yawDeg (180 faces north), level (#5572)
+//   station:<dx>:<dy>:<yawDeg>            Shop: after tp:<landletId>, stand dx,dy metres from that lándlet's centre facing yawDeg (yaw 0 faces +y, 90 faces -x, 180 faces -y, 270 faces +x), level (#5572)
 //   nudge:<x|y|z>:<+|->                   Build, with an item selected: tap that arrowhead of the movement axes (the nudge, #4414) at the screen point the page
 //                                         reports for it, and say where the item stood before and after (the sign is the end of the axis in the gizmo's own frame)
 //   place:<tile>:<x>:<y>                  Build: open Add product, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
@@ -649,8 +649,7 @@ async function runStepAction(step, index) {
       return at;
     }
     case 'station': {
-      // #5572: stand on the ground at dx,dy metres from the centre of the lándlet the last tp:<id> named, facing yawDeg (180 faces north,
-      // as in live-frame-cost --stations), level, so a still can be taken at a chosen spot and heading. A lándlet's built things arrive
+      // #5572: stand on the ground at dx,dy metres from the centre of the lándlet the last tp:<id> named, facing yawDeg (0 faces +y, 90 -x, 180 -y, 270 +x, read off live stills), level, so a still can be taken at a chosen spot and heading. A lándlet's built things arrive
       // slowly after a teleport (the ring of #5583 was not drawn after 9 s), so follow it with wait:30000 or more before shot.
       if (!lastTpCentre) throw new Error('station: name a lándlet first with tp:<landletId>');
       const dx = Number(a); const dy = Number(b); const yaw = Number(step.args[2] ?? 0);
