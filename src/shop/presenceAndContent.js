@@ -103,6 +103,7 @@ import {
   animationForAvatar, locomotionStateFor,
 } from './otherAvatarModels.js';
 import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
+import { presencePollIntervalMs, SHOP_PRESENCE_POLL_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
   SHOP_BASE_LOAD_RADIUS_M, SHOP_BASE_UNLOAD_RADIUS_M, shopUnloadRadiusM, horizontalDistanceM, pickLandletsToLoad,
@@ -169,13 +170,11 @@ const SHOP_UNLOAD_RADIUS_M = SHOP_BASE_UNLOAD_RADIUS_M;
 // poll is independent of the report interval -- it only bounds how often
 // this client re-renders other avatars, not how often it writes its own.
 const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
-const SHOP_PRESENCE_POLL_INTERVAL_MS = 1000;
 // #5500: presence now runs off claimed lándlets too, so an area with nobody else in it (the common case on open ground) is read slowly: one
 // request in three seconds instead of one a second, which keeps a person standing alone well inside the free tier. Whoever arrives is
 // drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
 // #5659: the same on a claimed lándlet. It was left at one a second there, and a person alone at the spawn (a claimed lándlet) was
 // measured at about 37 polls a minute, each a Worker request and a row written, against 100,000 of each a day for everyone.
-const SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS = 3000;
 let shopPresenceQuietArea = null; // the area whose last answer was empty; else null
 // #2436: how many consecutive polls an avatar must be missing from before
 // pollNearbyPresenceIfNeeded actually despawns it -- see that function's
@@ -1293,7 +1292,10 @@ export async function pollNearbyPresenceIfNeeded(now) {
     despawnOtherShopAvatars();
     return;
   }
-  if (now - shopLastPresencePollAt < (shopPresenceQuietArea ? SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS : SHOP_PRESENCE_POLL_INTERVAL_MS)) return;
+  // #5659 follow-up: never slowly while landing. Where the avatar comes down is chosen from who is standing there (#2044), on the
+  // tick it lands, two seconds after the landing starts; a person alone and polling every three seconds could land on someone who
+  // arrived a moment before. So a landing is polled at the usual rate from its first frame, whatever the last answer said.
+  if (now - shopLastPresencePollAt < presencePollIntervalMs({ quietArea: shopPresenceQuietArea, flightState: shopFlightState })) return;
   shopLastPresencePollAt = now;
   const landletId = shopPresenceAreaId(); // #5500: the same area the report names, so a person sees whoever is in it
   if (!landletId) {
