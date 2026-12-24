@@ -42,6 +42,7 @@ export const STRIPE_JS_STUB = () => {
   window.Stripe = () => ({
     elements: () => ({ create: field, getElement: field }),
     confirmCardPayment: (secret) => window.__walkStripe('confirmCard', secret),
+    confirmCardSetup: (secret) => window.__walkStripe('confirmSetup', secret), // the tab's saved card (#5135)
     retrievePaymentIntent: (secret) => window.__walkStripe('retrieve', secret),
     collectBankAccountForPayment: (args) => window.__walkStripe('collectBank', args.clientSecret),
     confirmUsBankAccountPayment: (secret) => window.__walkStripe('confirmBank', secret),
@@ -63,6 +64,10 @@ export function stripeJsAnswers({ plan = { asked: [], webhooks: [], cardIntents:
       const pi = await call(`/settle/${id}`, { status: 'processing' });
       plan.webhooks.push(await deliver({ base, type: 'payment_intent.processing', object: pi }));
       return { paymentIntent: { id, status: 'processing' } };
+    }
+    if (op === 'confirmSetup') { // the card the fake saves is an ordinary one unless the walk said otherwise (POST /next-card on the control port)
+      const si = await call(`/setup/${id}`, {});
+      return { setupIntent: { id, status: si.status, payment_method: si.payment_method } };
     }
     if (op === 'confirmCard') {
       const pi = await call(`/settle/${id}`, { status: 'succeeded' });

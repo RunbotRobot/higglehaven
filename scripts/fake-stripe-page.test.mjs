@@ -34,6 +34,7 @@ describe('the page stub\'s answers, read from the fake', () => {
       if (path === '/state') out = fake.state;
       else if (path.startsWith('/pi/')) out = Object.assign(fake.state.intents[path.slice(4)], body);
       else if (path.startsWith('/settle/')) out = fake.settle(path.slice(8), body.status);
+      else if (path.startsWith('/setup/')) out = fake.saveCard(path.slice(7), Object.keys(body).length ? body : undefined);
       return { json: async () => out };
     };
   }
@@ -56,5 +57,18 @@ describe('the page stub\'s answers, read from the fake', () => {
     expect(plan.cardIntents).toEqual([card.id]);
     expect(plan.asked.map((a) => a.op)).toEqual(['collectBank', 'confirmBank', 'retrieve', 'confirmCard']);
     expect((await answer('nonsense', card.client_secret)).error.message).toContain('nonsense');
+  });
+
+  // #5135: the tab's saved card. The page's confirmCardSetup is answered by the fake saving a card on that set-up.
+  it('saves a card for the tab when the page confirms a card set-up', async () => {
+    const fake = createFakeStripe();
+    const [, customer] = fake.handle({ method: 'POST', path: 'customers', body: '' });
+    const [, si] = fake.handle({ method: 'POST', path: 'setup_intents', body: `customer=${customer.id}` });
+    const plan = { asked: [], webhooks: [], cardIntents: [] };
+    const answer = stripeJsAnswers({ plan, fetchFn: controlOver(fake) });
+    const { setupIntent } = await answer('confirmSetup', si.client_secret);
+    expect(setupIntent).toMatchObject({ id: si.id, status: 'succeeded' });
+    expect(fake.state.paymentMethods[setupIntent.payment_method]).toMatchObject({ customer: customer.id, refuses: null });
+    expect(plan.asked).toEqual([{ op: 'confirmSetup', id: si.id }]);
   });
 });
