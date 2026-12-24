@@ -97,8 +97,15 @@ process.on('uncaughtException', async (err) => { console.log(`FAIL: fake-stripe-
 process.on('unhandledRejection', async (err) => { console.log(`FAIL: fake-stripe-held-sale (${err?.stack || err})`); await end(1); });
 
 await waitUntil(async () => (await answers(`${control}/state`)) && (await answers(`${base}/api/basket-config`)), 'the faked world starting', 120000);
-const fakeState = async () => (await fetch(`${control}/state`)).json();
-const settle = async (id, status) => (await fetch(`${control}/settle/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }) })).json();
+// A control call is tried again on a dropped connection: this script blocks on local SQL for seconds at a time, and a connection that
+// went stale meanwhile must not fail the walk (the control server also closes each connection, so this is the second line).
+async function controlCall(pathAndQuery, init) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await (await fetch(`${control}${pathAndQuery}`, init)).json(); } catch (err) { if (attempt >= 3) throw err; await sleep(400); }
+  }
+}
+const fakeState = () => controlCall('/state');
+const settle = (id, status) => controlCall(`/settle/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }) });
 
 // 4. The seeded shopper, on a phone. The held product's card is like any other: Buy, and Add to cart, which works.
 browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {});
@@ -178,7 +185,16 @@ const sheet = await page.evaluate(() => ({ pay: document.getElementById('checkou
 check(/^Pay \$\d/.test(sheet.pay) && !sheet.bankDrawn, `the sheet asks for a card payment of the price (${JSON.stringify(sheet)})`);
 await page.locator('#checkout-pay-btn').click();
 await page.waitForSelector('#checkout-modal:not(.visible)', { state: 'attached', timeout: 60000 });
-await waitUntil(async () => localSql(`SELECT COUNT(*) AS n FROM purchases WHERE basket_order_id IS NULL AND template_id = '${planter.template_id}' AND buyer_user_id = (SELECT user_id FROM users WHERE email = 'shopper@e2e.test') AND payment_intent_id LIKE 'pi_walk_%'`)[0].n >= 1, 'the Buy\'s order', 30000);
+// The order is waited for through the shopper's own My purchases, not the local database: a local SQL read opens the same file the
+// server has open, and one that lands on a request of the page's makes the server answer that request 503 (seen once in CI), which the
+// page then logs. So nothing reads the database by hand until the page's errors have been judged.
+await waitUntil(async () => ((await (await context.request.get(`${base}/api/purchases/mine`)).json()).purchases || []).some((p) => p.productName === 'Terracotta Planter' && !p.basketOrderId), 'the Buy\'s order', 30000); // the seed's own planter order is a cart's
+for (const sel of ['#notice-modal-ok-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(sel); await page.waitForTimeout(300); }
+// The page's part ends here: the rest is the money, asked of the routes and the database directly. Its errors are judged now.
+const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[134]/.test(text));
+console.log('page errors:', errors.length ? errors : 'none');
+check(errors.length === 0, 'the page logged no errors');
+const errorsAtPagePartEnd = pageErrors.length; // the page stays open; what it logs from here on is printed at the end, by name, and not judged
 const [bought] = localSql(`SELECT purchase_id, payment_intent_id, total_cents, commission_cents FROM purchases WHERE basket_order_id IS NULL AND template_id = '${planter.template_id}' AND payment_intent_id LIKE 'pi_walk_%' ORDER BY created_at DESC LIMIT 1`);
 const boughtShare = bought.total_cents - bought.commission_cents;
 let state = await fakeState();
@@ -187,14 +203,6 @@ check(buyPayment?.status === 'succeeded' && !buyPayment.transfer_data?.destinati
 const boughtHeld = localSql(`SELECT amount_cents, state FROM held_seller_shares WHERE purchase_id = '${bought.purchase_id}'`);
 check(boughtHeld.length === 1 && boughtHeld[0].state === 'held' && boughtHeld[0].amount_cents === boughtShare, `its share is in the held ledger (${JSON.stringify(boughtHeld)}; expected ${boughtShare})`);
 check(Object.values(state.transfers).length === 0, 'and nothing was transferred');
-for (const sel of ['#notice-modal-ok-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(sel); await page.waitForTimeout(300); }
-// The page's part ends here: the rest is the money, asked of the routes directly, and the walk changes the local database by hand
-// further down, which a page still polling could meet as a busy database (one run saw a single 500 that way, route not captured).
-// Its errors are judged now.
-const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[134]/.test(text));
-console.log('page errors:', errors.length ? errors : 'none');
-check(errors.length === 0, 'the page logged no errors');
-const errorsAtPagePartEnd = pageErrors.length; // the page stays open; what it logs from here on is printed at the end, by name, and not judged
 
 // 5. One payment for the cart. The page's sheet is walked elsewhere (e2e/shop-basket*.test.mjs, cart-avatar-real-stripe); here the
 // checkout route is asked as the sheet asks it, and the fake settles the card payment and the signed event places the orders.

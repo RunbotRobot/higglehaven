@@ -76,7 +76,10 @@ async function main() {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString() || '{}') : {};
-    const send = (status, value) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value, null, 1)); };
+    // `connection: close`: a walk script often blocks for seconds between two control calls (a synchronous local SQL read), and a kept-alive
+    // socket this server has since closed is then reused by the script's next fetch, which fails ("fetch failed", 3 runs of 3 in CI on
+    // #5653). One connection a call costs nothing here.
+    const send = (status, value) => { response.writeHead(status, { 'content-type': 'application/json', connection: 'close' }); response.end(JSON.stringify(value, null, 1)); };
     const url = new URL(request.url, 'http://x');
     if (url.pathname === '/state') return send(200, state);
     if (url.pathname === '/fail-next' && request.method === 'POST') { state.failNext.push(body); return send(200, { ok: true }); }
