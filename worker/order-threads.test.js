@@ -1,7 +1,7 @@
 // #5600 (leaf 1 of #5596): the thread of an order between its buyer and its seller. Own file (own D1).
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { api, signupBuilder, signupSeller } from './test-helpers.js';
+import { api, signupBuilder, signupSeller, signupAdmin } from './test-helpers.js';
 
 let seller;
 let buyer;
@@ -357,7 +357,7 @@ describe('reporting and blocking from inside a thread (#5603)', () => {
     const row = await env.DB.prepare('SELECT * FROM order_message_reports WHERE report_id = ?').bind(filed.body.reportId).first();
     expect(row.thread_id).toBe(threadId);
     expect(row.message_id).toBe(ids[4]);
-    const copy = JSON.parse(row.copy);
+    const copy = JSON.parse(row.copy)[0].lines;
     // Three before and two after the reported line 5: lines 2..7 (six lines: the reported one and five around it).
     expect(copy.map((line) => line.text)).toEqual(['line 2', 'line 3', 'line 4', 'line 5', 'line 6', 'line 7']);
     expect(copy.filter((line) => line.reported).map((line) => line.text)).toEqual(['line 5']);
@@ -366,9 +366,16 @@ describe('reporting and blocking from inside a thread (#5603)', () => {
     expect(card.kind).toBe('order-message-report');
     expect(card.status).toBe('queued');
     expect(card.note).toContain('threatened me over a refund');
-    expect(card.note).toContain('>> ');
-    expect(card.note).toContain('line 5');
-    expect(card.note).not.toContain('line 9');
+    // The card is read by every coding session, so it holds no message text at all: only where a full admin reads the copy.
+    expect(card.note).not.toMatch(/line \d/);
+    expect(card.note).toContain(`/auth/admin-order-message-report?reportId=${filed.body.reportId}`);
+    const admin = await signupAdmin('ot-report-admin');
+    const seen = await api(`/auth/admin-order-message-report?reportId=${filed.body.reportId}`, admin.session());
+    expect(seen.response.status, JSON.stringify(seen.body)).toBe(200);
+    expect(seen.body.copies).toHaveLength(1);
+    expect(seen.body.copies[0].lines.map((line) => line.text)).toEqual(['line 2', 'line 3', 'line 4', 'line 5', 'line 6', 'line 7']);
+    expect((await api(`/auth/admin-order-message-report?reportId=${filed.body.reportId}`, buyer.session())).response.status).toBe(403);
+    expect((await api('/auth/admin-order-message-report?reportId=nope', admin.session())).response.status).toBe(404);
     // The reported person is not told: no notice, and the thread reads exactly as before.
     const sellerNotices = await api('/notifications', seller.session());
     expect(JSON.stringify(sellerNotices.body)).not.toMatch(/report|conduct/i);
@@ -380,7 +387,7 @@ describe('reporting and blocking from inside a thread (#5603)', () => {
     const filed = await report(seller, threadId, { messageId: ids[5] });
     await env.DB.prepare('UPDATE order_messages SET text = ? WHERE message_id = ?').bind('edited later', ids[5]).run();
     const row = await env.DB.prepare('SELECT copy FROM order_message_reports WHERE report_id = ?').bind(filed.body.reportId).first();
-    expect(JSON.parse(row.copy).find((line) => line.reported).text).toBe('line 6');
+    expect(JSON.parse(row.copy)[0].lines.find((line) => line.reported).text).toBe('line 6');
   });
 
   it('collapses a repeat into the same row and card, putting the new copy on the card', async () => {
@@ -389,11 +396,13 @@ describe('reporting and blocking from inside a thread (#5603)', () => {
     const second = await report(buyer, threadId, { messageId: ids[2], reason: 'again' });
     expect(second.response.status).toBe(201);
     expect(second.body.reportId).toBe(first.body.reportId);
-    const row = await env.DB.prepare('SELECT message_id FROM order_message_reports WHERE report_id = ?').bind(first.body.reportId).first();
+    const row = await env.DB.prepare('SELECT message_id, copy FROM order_message_reports WHERE report_id = ?').bind(first.body.reportId).first();
     expect(row.message_id).toBe(ids[0]);
+    // Each report adds its own copy to the row, oldest first; the card still holds no text.
+    expect(JSON.parse(row.copy).map((c) => c.messageId)).toEqual([ids[0], ids[2]]);
     const card = await env.DB.prepare('SELECT note FROM control_room_tasks WHERE task_id = ?').bind(first.body.reportId).first();
     expect(card.note).toContain('Repeat report from the same reporter');
-    expect(card.note).toContain('Copy from a new report');
+    expect(card.note).not.toMatch(/line \d/);
   });
 
   it('refuses a message the caller wrote, one from another thread, an unknown id, a long reason, a third person and a signed-out caller', async () => {

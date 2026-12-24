@@ -17,7 +17,7 @@
 import { json, HttpError } from './http.js';
 import { readJson, stringValue, queryLimit, encodeCursor, decodeCursor } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
-import { requireVerifiedSession } from './auth.js';
+import { requireVerifiedSession, requireAdmin } from './auth.js';
 import { blockUser } from './blocks.js';
 import { fileConductReport } from './social.js';
 
@@ -28,7 +28,6 @@ export const ORDER_THREAD_OPEN_RATE_LIMIT_MAX = 60;
 export const ORDER_THREAD_REPORT_RATE_LIMIT_MAX = 20;
 const REPORT_COPY_BEFORE = 3; // the reported message plus up to five around it: three before, two after
 const REPORT_COPY_AFTER = 2;
-const REPORT_CARD_LINE_MAX = 300; // one line of the copy as an admin's card shows it; the stored copy keeps the whole message
 export const ORDER_THREAD_CLOSE_AFTER_DAYS = 60; // the same window a bank payment can be taken back in
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -289,27 +288,28 @@ async function reportMessage(request, db, threadId) {
   }));
   const reportedRow = await db.prepare('SELECT username FROM users WHERE user_id = ?').bind(reportedUserId).first();
   const reportedName = reportedRow?.username || 'unknown';
-  const copyLines = copy.map((line) => {
-    const text = line.text.length > REPORT_CARD_LINE_MAX ? `${line.text.slice(0, REPORT_CARD_LINE_MAX)}…` : line.text;
-    return `${line.reported ? '>> ' : '   '}[${line.createdAt}] ${line.from === 'reporter' ? 'Reporter' : 'Reported'}: ${text}`;
-  });
   const now = isoNow();
   const reportId = `order-message-report-${crypto.randomUUID()}`;
+  // The Control Room card is read by every coding session, so it carries no message text: only the ids, the reason and where the copy is.
+  // An admin reads the copy through GET /api/auth/admin-order-message-report (full admin only, closed to the look-only role).
   const noteLines = [
     `Reported account: ${reportedUserId} — username "${reportedName}"`,
     ...(reason ? [`Reason: ${reason}`] : []),
-    'Reported from an order thread. Below is the copy the reporter made at the moment of the report: the reported message (>>) and the few around it. An admin reads only this copy, never the live thread.',
-    ...copyLines,
+    `Reported from an order thread (${thread.thread_id}). The report holds a copy of the reported message and the few around it, made by the reporter at the moment of the report. The card holds none of the text: a full admin reads the copy at GET /api/auth/admin-order-message-report?reportId=${reportId}. Nobody opens the live thread.`,
   ];
   const storedReportId = await fileConductReport(db, {
     table: 'order_message_reports', kind: 'order-message-report', reportId,
     reporterUserId: user.user_id, reportedUserId, reason,
     title: `Order message conduct report against "${reportedName}"`, noteLines, now,
-    repeatDetail: `Copy from a new report:\n${copyLines.join('\n')}`,
+    repeatDetail: `A new copy of ${copy.length} messages was added to the report (report id ${reportId})`,
   });
-  // The first report of a pair keeps its own full copy on the row; a repeat's copy is on the card.
-  await db.prepare('UPDATE order_message_reports SET thread_id = ?, message_id = ?, copy = ? WHERE report_id = ? AND copy IS NULL')
-    .bind(thread.thread_id, target.message_id, JSON.stringify(copy), storedReportId).run();
+  // Each report of a pair adds its own copy to the one row, oldest first: {madeAt, threadId, messageId, lines}.
+  const rowNow = await db.prepare('SELECT copy FROM order_message_reports WHERE report_id = ?').bind(storedReportId).first();
+  let copies = [];
+  try { copies = rowNow?.copy ? JSON.parse(rowNow.copy) : []; } catch { copies = []; }
+  copies.push({ madeAt: now, threadId: thread.thread_id, messageId: target.message_id, lines: copy });
+  await db.prepare('UPDATE order_message_reports SET thread_id = COALESCE(thread_id, ?), message_id = COALESCE(message_id, ?), copy = ? WHERE report_id = ?')
+    .bind(thread.thread_id, target.message_id, JSON.stringify(copies), storedReportId).run();
   return json({ reportId: storedReportId }, 201);
 }
 
@@ -332,4 +332,20 @@ export async function handleOrderThreads(request, db, route, url) {
   if (route.length === 3 && route[2] === 'report' && request.method === 'POST') return reportMessage(request, db, route[1]);
   if (route.length === 3 && route[2] === 'block' && request.method === 'POST') return blockOther(request, db, route[1]);
   return json({ error: 'Not found' }, 404);
+}
+
+// #5603: a full admin reads the copy a reporter made, and nothing else of the thread. Closed to the look-only role (requireAdmin) because
+// it is private message text; the Control Room card names this route and holds none of the words.
+export async function handleAdminOrderMessageReport(request, db, url) {
+  await requireAdmin(request, db);
+  if (request.method !== 'GET') throw new HttpError('Method not allowed', 405);
+  const reportId = stringValue(url.searchParams.get('reportId'), 'reportId');
+  const row = await db.prepare('SELECT * FROM order_message_reports WHERE report_id = ?').bind(reportId).first();
+  if (!row) throw new HttpError('Not found', 404);
+  let copies = [];
+  try { copies = row.copy ? JSON.parse(row.copy) : []; } catch { copies = []; }
+  return json({
+    reportId: row.report_id, reporterUserId: row.reporter_user_id, reportedUserId: row.reported_user_id, reason: row.reason,
+    createdAt: row.created_at, copies,
+  });
 }

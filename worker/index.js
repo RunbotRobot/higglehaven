@@ -204,7 +204,7 @@ import { sweepTabs } from './lib/tab-sweeps.js'; // #5135
 import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-payment-sweeps.js'; // #5140, #5141
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { sweepHeldShares } from './lib/held-sales-transfer.js'; // #5272
-import { handleOrderThreads } from './lib/order-threads.js'; // #5600
+import { handleOrderThreads, handleAdminOrderMessageReport } from './lib/order-threads.js'; // #5600
 import { handleBasketCheckout, handleBasketCheckoutCancel, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
 // #2533: the landlet core domain -- CRUD, draft/live state, versions, and
 // vertical levels -- extracted into worker/lib/land.js, see that module's
@@ -3467,6 +3467,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #4060: the admin dashboard's table of every user (capped, admin-only); sorting and filtering are in the page.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-users') {
     return handleAdminUsers(request, db);
+  }
+  // #5603: the copy a reporter made of an order message (full admin only: it is private message text).
+  if (route.length === 2 && route[1] === 'admin-order-message-report') {
+    return handleAdminOrderMessageReport(request, db, url);
   }
   // #5117: the owner's quarterly sales tax report (full admin only: it is financial).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-sales-tax-report') {
