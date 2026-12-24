@@ -481,8 +481,12 @@ shows under "My purchases".
   with "On your tab" and what they owe (see "Where are the things I bought, and how do I rate a seller?").
 - "Save a card for your tab first. You were not charged." or "This can't go on your tab right now. You were not charged.": the
   tab has no saved card, or cannot take another product just now (a tab whose card did not go through takes nothing new until
-  it is collected; "My purchases" says so under "On your tab"). "Your card didn't go through, so nothing was bought and you
-  were not charged. Check the saved card and try again." means the saved card was refused when the tab was collected.
+  it is collected; "My purchases" says so under "On your tab"). When the saved card is refused as the tab is collected,
+  the "Small purchases" window opens again and begins "Your saved card didn't go through, so nothing was bought and you were
+  not charged. Save another card to pay what is on your tab and buy this."; they tick the box, enter a different card and tap
+  "Save this card for my tab", and the purchase is tried once more with it. If that card is refused too, a notice reads "Your
+  card didn't go through, so nothing was bought and you were not charged. Tap Buy again to save a different card, or pay what
+  is on your tab with a cart paid by card." A saved card cannot be looked at or changed anywhere else.
 - "You already own this, so it was not bought again. You were not charged.": avatars and animations can only be bought
   once; it is in their purchases already.
 - "Your payment went through, but we couldn't finish your purchase yet. Tap "Finish purchase" to try again -- your card

@@ -15,11 +15,15 @@ export function tabOwedNote(state, minimumCents, formatCents) {
   const minimum = formatCents(minimumCents);
   if (state === 'charging') return 'Your card is being charged for this now.';
   if (state === 'failed') {
-    return `Your saved card did not go through for this. It is collected when you next pay for a cart by card, or with a small purchase that brings it to ${minimum}. `
+    return `Your saved card did not go through for this. It is collected when you next pay for a cart by card, or with a small purchase that brings it to ${minimum}, where you can save a different card. `
       + 'Until then nothing new can go on your tab.';
   }
   return `Nothing is charged yet. Your card is charged for this when your tab reaches ${minimum}, or when you next pay for a cart by card, whichever comes first.`;
 }
+
+// What the tab's window says first when it opens because the saved card refused the charge that collects the tab. Nothing was bought and
+// nothing was charged; the card saved here replaces the old one and the same Buy is then made again.
+export const TAB_CARD_REFUSED_LEAD = "Your saved card didn't go through, so nothing was bought and you were not charged. Save another card to pay what is on your tab and buy this.";
 
 export const TAB_AGREE_LABEL = 'I agree to put small purchases on a tab';
 export const TAB_SAVE_LABEL = 'Save this card for my tab';

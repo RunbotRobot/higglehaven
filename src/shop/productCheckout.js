@@ -719,6 +719,14 @@ export async function handleShopProductBuyClick() {
       const tabbed = await buyOnTab({
         buy: (taxZip) => purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, payOnTab: true, taxZip }),
         askZip: askForTaxZip,
+        // The saved card refused the charge that collects the tab: the tab's own window says so and takes another card, and the same Buy
+        // is made once more. A saved card cannot be looked at or changed anywhere else, so this is the way out of a card that keeps refusing.
+        askAnotherCard: async () => {
+          productCardBuyButton().disabled = false;
+          const card = await askForTabCard({ refused: true });
+          if (card.outcome !== 'cancelled') productCardBuyButton().disabled = true;
+          return card;
+        },
       });
       if (tabbed.outcome === 'cancelled') return;
       if (tabbed.outcome === 'bought') {
