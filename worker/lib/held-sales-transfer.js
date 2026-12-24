@@ -29,8 +29,16 @@ function stripeRefusedForGood(error) {
   return status >= 400 && status < 500 && status !== 409 && status !== 429;
 }
 
+// #5668: a refusal that does not clear (the destination cannot receive transfers) must not be asked for every ten minutes for ever.
+// The first tries are made as they come (the usual refusal is a balance that is short for a day or two); after this many refusals a
+// sale is tried once an hour, on the runs that fall in the first ten minutes of the hour. No new state: the count is already stored.
+export const HELD_TRANSFER_FAST_TRIES = 6;
+export function heldTransferTryDue(attempts, now = Date.now()) {
+  return attempts < HELD_TRANSFER_FAST_TRIES || new Date(now).getUTCMinutes() < 10;
+}
+
 // Pays what is owed to one seller. Returns { transferred, voided, error } (error: the first failure, the others are still tried).
-export async function transferHeldShares(env, db, sellerId) {
+export async function transferHeldShares(env, db, sellerId, now = Date.now()) {
   const result = { transferred: 0, voided: 0, error: null };
   let sentCents = 0; // what this run paid, for the one notice below
   if (!stripeConfigured(env)) return result;
@@ -58,11 +66,12 @@ export async function transferHeldShares(env, db, sellerId) {
         if (voided.meta.changes > 0) result.voided += 1;
         continue;
       }
+      const attempts = Number(row.held_transfer_attempts) || 0;
+      if (!heldTransferTryDue(attempts, now)) continue; // #5668: refused many times; its hourly try is not this run
       const group = `held-${row.held_purchase_id}`;
       // Stripe forgets an idempotency key after a day, so a Transfer already made for this sale (our write failed after it) is looked for first.
       const existing = await stripeRequest(env, 'GET', `transfers?transfer_group=${encodeURIComponent(group)}&limit=1`);
       const found = Array.isArray(existing?.data) ? existing.data[0] : null;
-      const attempts = Number(row.held_transfer_attempts) || 0;
       let transfer = found;
       if (!transfer) {
         try {
@@ -97,8 +106,8 @@ export async function transferHeldShares(env, db, sellerId) {
       // The row stopped being held between the read and the Transfer: a refund voided it, looked for a Transfer, found none and
       // reversed nothing, so the money just sent for a refunded sale is pulled back here. The key is the refund path's own, so
       // whichever side runs second is a no-op.
-      const now = await db.prepare('SELECT state FROM held_seller_shares WHERE purchase_id = ?').bind(row.held_purchase_id).first();
-      if (now?.state === HELD_STATES.VOIDED) {
+      const current = await db.prepare('SELECT state FROM held_seller_shares WHERE purchase_id = ?').bind(row.held_purchase_id).first();
+      if (current?.state === HELD_STATES.VOIDED) {
         await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transfer.id)}/reversals`, {
           amount: shareCents,
           metadata: { purchaseId: row.held_purchase_id },

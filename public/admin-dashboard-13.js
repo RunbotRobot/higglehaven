@@ -133,6 +133,11 @@
     if (s.payoutStatus === 'complete') parts.push('Being sent to them');
     if (s.pastLongestHold) parts.push('Not selling: past the longest hold of ' + held.maxDays + (held.maxDays === 1 ? ' day' : ' days'));
     if (s.atCap) parts.push('Not selling: at a cap');
+    // #5668: the late Transfer has been refused. The owner's page may name Stripe; the seller is never shown this.
+    if (s.refusedSales > 0) {
+      parts.push('Stripe has refused to send ' + (s.refusedSales === 1 ? '1 sale' : s.refusedSales + ' sales') + ' (most tries: ' + s.mostRefusals + ')'
+        + (s.refusalsSlowed ? '; it is now tried once an hour, and their Stripe account is where to look' : '; it is tried again every ten minutes'));
+    }
     return parts.length ? parts.join('. ') : 'Selling';
   }
   let heldToken = 0;

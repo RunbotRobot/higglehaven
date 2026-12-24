@@ -246,6 +246,8 @@ describe('the owner\'s list of money held for sellers (#5272)', () => {
     await addHeld('hsh-other-1', other.sellerId, HELD_CAP_CENTS, isoDaysAgo(10));
     await addHeld('hsh-other-paid', other.sellerId, 700, isoDaysAgo(90));
     await env.DB.prepare("UPDATE held_seller_shares SET state = 'transferred' WHERE purchase_id = 'hsh-other-paid'").run(); // not held any more: not listed
+    // #5668: Stripe has refused the late Transfer of one of the first seller's sales seven times.
+    await env.DB.prepare("UPDATE held_seller_shares SET transfer_attempts = 7 WHERE purchase_id = 'hsh-order-2'").run();
 
     env.HELD_SALES_ENABLED = 'true';
     env.HELD_MAX_DAYS = '30';
@@ -255,12 +257,13 @@ describe('the owner\'s list of money held for sellers (#5272)', () => {
     expect(heldSales.sellers.map((s) => s.sellerId)).toEqual([seller.sellerId, other.sellerId]);
     const [first, second] = heldSales.sellers;
     expect(first).toMatchObject({ payoutStatus: 'not_started', heldCount: 2, heldCents: 1470, oldestAgeDays: 40, atCap: false, pastLongestHold: true });
+    expect(first).toMatchObject({ refusedSales: 1, mostRefusals: 7, refusalsSlowed: true });
     expect(first.sellerName).toBeTruthy();
     expect(first.orders).toEqual([
       { purchaseId: 'hsh-order-1', productName: 'Thing listed', shareCents: 980, paidCents: 1065, heldAt: first.oldestHeldAt },
       { purchaseId: 'hsh-order-2', productName: null, shareCents: 490, paidCents: null, heldAt: first.orders[1].heldAt },
     ]);
-    expect(second).toMatchObject({ heldCount: 1, heldCents: HELD_CAP_CENTS, oldestAgeDays: 10, atCap: true, pastLongestHold: false });
+    expect(second).toMatchObject({ heldCount: 1, heldCents: HELD_CAP_CENTS, oldestAgeDays: 10, atCap: true, pastLongestHold: false, refusedSales: 0, mostRefusals: 0, refusalsSlowed: false });
     // Nothing personal about a buyer or a seller's email is in it.
     expect(JSON.stringify(heldSales)).not.toMatch(/@|email|buyer/i);
     // With the setting empty the same rows are past nothing.
