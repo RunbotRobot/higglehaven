@@ -69,6 +69,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createRotationRings } from './rotationRings.js';
 import { createCoalescingSaveQueue } from '../coalescingSaveQueue.js';
+import { instanceDiffersFromSnapshot } from './snapshotDiff.js'; // #5594
 import { landletLevelZRange } from '../../shared/level-range.js';
 import { landCapRoomM2, landCapShownRoomM2 } from '../../shared/level-cap.js';
 import { setBuildOutline, getBuildOutline, limitItemMove, limitItemPlacement, limitGroupOffset, itemLegalAt, pullGroupTowardCentre } from './outlineLimit.js';
@@ -2751,7 +2752,7 @@ function pushUndoSnapshot() {
 // Undoing a move/rotate is the common case and never touches this loop at
 // all: nothing was added or removed, so nothing here needs to change.
 async function restoreSnapshot(snapshot) {
-  const { deletedIds, updatedMeshes, createdMeshes } = await applySnapshotLocally(snapshot);
+  const { deletedIds, changedMeshes, createdMeshes } = await applySnapshotLocally(snapshot);
   updateSelectionUI();
   persistLayout();
   // A jump that touches many instances at once (e.g. undoing a big paste)
@@ -2760,7 +2761,9 @@ async function restoreSnapshot(snapshot) {
   // there's no ordering to get wrong running them together.
   await Promise.all([
     syncBatchDelete(deletedIds),
-    syncBatchUpdate(updatedMeshes, { gateHeld: true }),
+    // #5594: only what the jump changed. Every product on the lándlet used to be sent, a hundred to a request, with Undo and
+    // Redo greyed until the last request returned: seconds on a large lándlet, where a second tap on Undo did nothing.
+    syncBatchUpdate(changedMeshes, { gateHeld: true }),
     syncBatchCreate(createdMeshes),
   ]);
 }
@@ -2786,11 +2789,13 @@ async function applySnapshotLocally(snapshot) {
   if (deletedIds.length > 0) persistLayout();
   const currentById = new Map(productMeshes.map((mesh) => [mesh.userData.instanceId, mesh]));
   const updatedMeshes = [];
+  const changedMeshes = []; // #5594: the updated ones whose state the snapshot really changes (see snapshotDiff.js)
   const createdMeshes = [];
   const pendingCreates = [];
   for (const inst of snapshot) {
     let mesh = currentById.get(inst.instanceId);
     if (mesh) {
+      const differs = instanceDiffersFromSnapshot(instanceFromMesh(mesh), inst);
       mesh.position.set(inst.x, inst.y, inst.z);
       mesh.rotation.set(inst.rotationX, inst.rotationY, inst.rotationZ);
       mesh = await replaceMeshWithCrop(mesh, inst.crop);
@@ -2820,6 +2825,7 @@ async function applySnapshotLocally(snapshot) {
       syncBuildSignSurface(mesh); // #5026 leaf c: an undo across a sign flag adds or removes the writing
       mesh.userData.safePosition = mesh.position.clone();
       updatedMeshes.push(mesh);
+      if (differs) changedMeshes.push(mesh);
     } else {
       // #3427: built through the queue, a few ms per frame, so undoing the
       // delete of hundreds of items no longer holds the screen in one task.
@@ -2832,7 +2838,7 @@ async function applySnapshotLocally(snapshot) {
   for (const newMesh of await Promise.all(pendingCreates)) {
     if (newMesh) createdMeshes.push(newMesh);
   }
-  return { deletedIds, updatedMeshes, createdMeshes };
+  return { deletedIds, updatedMeshes, changedMeshes, createdMeshes };
 }
 
 async function undo() {
