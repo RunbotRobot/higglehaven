@@ -35,6 +35,12 @@ const SOURCE_RETRY_MS = 30000;
 // per tile, which the server edge-caches for 60 s, and what changed is replaced through the same plan and build
 // path as any other change (no flash: unchanged products keep their meshes).
 export const TILE_REFRESH_MS = 120000;
+// #5670: the rows the server reads for a heavy tile are the larger cost of standing still (a heavily built lándlet's tile reads thousands
+// of rows, and the same tile is read again every refresh). A tile whose last read came back identical to the one before is read again
+// less often, one more refresh interval each time it stays the same, up to this many intervals in all; a tile that changed starts again
+// at one interval. Walking brings fresh tiles on arrival, so only a person standing still sees the longer wait, for tiles that were not
+// changing. The way back is one constant: set it to 1 for the old fixed refresh.
+export const TILE_REFRESH_MAX_INTERVALS = 3;
 // #3396 ("moving, looking and drawing never wait on loading"): the far view is
 // the last thing the world does. It starts only after START_DELAY_MS since the
 // first call and once the world's work queue has been quiet for QUIET_MS, then
@@ -99,6 +105,9 @@ export function createFarView({
   // in the order asked, or throws for the whole group); a page that gives only fetchTile reads them one by one as before.
   // `entries` are { tile, record, refresh }: a refresh keeps its old answer in use until the new one arrives and, on a
   // failure, is retried after TILE_RETRY_MS like any other (#4147); a first read marks the tile failed.
+  // How long a ready tile is kept before it is read again: one refresh interval, plus one for each time in a row it came back the same.
+  const refreshIntervalOf = (record) => tileRefreshMs * (1 + (record.sameReads || 0));
+
   function readTiles(entries) {
     tilesInFlight += 1;
     for (const entry of entries) {
@@ -118,11 +127,15 @@ export function createFarView({
           try { landlets = decodeFarPlacementsPayload(result.payload); } catch { /* an unreadable answer is a failed read */ }
         }
         if (landlets) {
+          // Identical to the last read: wait one more interval next time; different (or a first read): start again at one.
+          const signature = JSON.stringify(result.payload);
+          record.sameReads = refresh && record.signature === signature ? Math.min(record.sameReads + 1, TILE_REFRESH_MAX_INTERVALS - 1) : 0;
+          record.signature = signature;
           record.landlets = landlets;
           record.readAt = now();
           if (!refresh) record.state = 'ready';
         } else if (refresh) {
-          record.readAt = now() - tileRefreshMs + TILE_RETRY_MS;
+          record.readAt = now() - refreshIntervalOf(record) + TILE_RETRY_MS;
         } else {
           record.state = 'failed';
           record.failedAt = now();
@@ -137,7 +150,7 @@ export function createFarView({
 
   function startTile(tile) {
     const key = farViewTileKey(tile);
-    const record = { state: 'loading', landlets: [], failedAt: 0, readAt: 0, refreshing: false };
+    const record = { state: 'loading', landlets: [], failedAt: 0, readAt: 0, refreshing: false, signature: null, sameReads: 0 };
     tiles.set(key, record);
     return { tile, record, refresh: false };
   }
@@ -301,7 +314,7 @@ export function createFarView({
       const record = tiles.get(key);
       if (!record) due.push({ tile, record: null, refresh: false });
       else if (record.state === 'failed' && t - record.failedAt > TILE_RETRY_MS) due.push({ tile, record, refresh: false, retry: true });
-      else if (record.state === 'ready' && !record.refreshing && t - record.readAt > tileRefreshMs) due.push({ tile, record, refresh: true });
+      else if (record.state === 'ready' && !record.refreshing && t - record.readAt > refreshIntervalOf(record)) due.push({ tile, record, refresh: true });
     }
     // One read at a time, a gap between reads; with fetchTiles a read carries up to MAX_TILES_PER_READ tiles.
     if (due.length > 0 && mayStart && tilesInFlight < MAX_TILE_FETCHES_IN_FLIGHT && t - lastTileStartAt >= TILE_FETCH_GAP_MS) {
