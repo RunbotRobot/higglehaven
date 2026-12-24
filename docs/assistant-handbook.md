@@ -1262,7 +1262,10 @@ lándlets are shown here.
    choose "Generate model" four pictures appear, labelled Front, Left, Back and Right, each with a slider
    to pick a better moment in your video. If two pictures look alike, a line under them names which
    (a plain, one-colour product often does) and you can carry on if they really are different
-   sides; "Make my model from these views" is what starts it, and "Choose another video" goes back. If you already have a model file,
+   sides; "Make my model from these views" is what starts it, and "Choose another video" goes back. No video? Tap
+   "Use pictures instead" under it and choose four or more photographs, one for each side of the product; the same
+   four views appear, each with a menu to pick which picture shows that side, and "Make my model from these views" stays
+   off until all four sides have a picture. "Choose other pictures" goes back. If you already have a model file,
    tap "Upload a model file I already have" under it, and choose the .glb or .fbx file with
    "Choose File" (up to 20MB). Tick "This is a digital good" only for things like an avatar or an
    art file that is delivered, not placed.
@@ -1294,7 +1297,7 @@ your "My products" list).
 
 **If something goes wrong:**
 - The window says "Name is required.", "Enter a price — use 0 for a free product.",
-  "Record a video first." or "Choose a .glb or .fbx file first." Fill in the one it names and
+  "Record a video first, or use pictures instead." or "Choose a .glb or .fbx file first." Fill in the one it names and
   tap the button again. The app checks the price on this first step, not later.
 - The line "Until your payouts are finished, this product is saved but not on sale yet. It goes on sale by
   itself once they are complete." is under the price: they have no complete payout account yet.
