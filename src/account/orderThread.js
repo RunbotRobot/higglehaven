@@ -4,7 +4,7 @@
 // when they lift, the closing date, a block that stays silent), so this draws what it answers and says its words.
 import { openLeaf, closeLeaf } from '../ui/bud.js';
 import {
-  openOrderThread, fetchOrderThreadMessages, sendOrderThreadMessage, markOrderThreadRead,
+  openOrderThread, fetchOrderThreadMessages, sendOrderThreadMessage, markOrderThreadRead, reportOrderThreadMessage, blockOrderThreadPerson,
 } from '../api.js';
 import { dateTimeText } from '../dateText.js';
 import {
@@ -46,7 +46,41 @@ export async function openOrderThreadLeaf(order, { back = null } = {}) {
     time.className = 'dm-row-time';
     time.textContent = dateTimeText(message.createdAt);
     row.append(text, time);
+    // #5603: a message the other person wrote can be reported. The control is a quiet text button under it, never drawn for one's own.
+    if (!message.fromMe && message.messageId) {
+      const report = document.createElement('button');
+      report.type = 'button';
+      report.className = 'order-thread-report';
+      report.textContent = 'Report';
+      report.setAttribute('aria-label', 'Report this message');
+      report.addEventListener('click', () => reportMessage(message, report));
+      row.appendChild(report);
+    }
     return row;
+  }
+
+  async function reportMessage(message, button) {
+    const { confirmDestructive } = await import('../ui/confirmModal.js');
+    const filed = await confirmDestructive({
+      title: 'Report this message?',
+      message: 'Our team will review this message and the few around it. The person is not told you reported it.',
+      confirmLabel: 'Report message',
+      onConfirm: async () => { await reportOrderThreadMessage(thread.threadId, message.messageId); },
+      successMessage: 'Reported. Thank you.',
+    });
+    if (filed) { button.textContent = 'Reported'; button.disabled = true; }
+  }
+
+  async function blockPerson(blockButton) {
+    const { confirmDestructive } = await import('../ui/confirmModal.js');
+    const blocked = await confirmDestructive({
+      title: 'Block this person?',
+      message: 'They will not be able to message you, and you will not see their messages from now on. They are not told. Your order and its refund are not affected.',
+      confirmLabel: 'Block',
+      onConfirm: async () => { await blockOrderThreadPerson(thread.threadId); },
+      successMessage: 'Blocked.',
+    });
+    if (blocked) { blockButton.textContent = 'Blocked'; blockButton.disabled = true; }
   }
 
   async function paint(body) {
@@ -150,7 +184,13 @@ export async function openOrderThreadLeaf(order, { back = null } = {}) {
       }
     });
 
-    body.replaceChildren(heading, status, older, empty, list, form);
+    // #5603: blocking sits quietly below the thread, a text button like the row's Report, not a control standing on the world.
+    const block = document.createElement('button');
+    block.type = 'button';
+    block.className = 'order-thread-block';
+    block.textContent = 'Block this person';
+    block.addEventListener('click', () => blockPerson(block));
+    body.replaceChildren(heading, status, older, empty, list, form, block);
     addBack(body);
     list.scrollTop = list.scrollHeight;
     // Opening a thread is reading it; the notice about it clears with that call.

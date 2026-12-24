@@ -39,6 +39,10 @@ await page.route('**/api/order-threads/t1/messages', async (route) => {
   }
   return json(route, { message: { messageId: 'm3', fromMe: true, text: body.text, createdAt: '2026-11-18T12:07:00Z', readAt: null } }, 201);
 });
+const reported = [];
+let blockCalls = 0;
+await page.route('**/api/order-threads/t1/report', (route) => { reported.push(route.request().postDataJSON()); return json(route, { reportId: 'r1' }, 201); });
+await page.route('**/api/order-threads/t1/block', (route) => { blockCalls += 1; return json(route, { blocked: true }, 201); });
 await page.route('**/api/order-threads/t1/read', (route) => { readCalls += 1; return json(route, { ok: true }); });
 
 async function openOrders() {
@@ -82,7 +86,21 @@ const fits = await page.locator('#bud-leaf-order-thread').evaluate((el) => {
 });
 console.log('Sent text', sent.map((s) => s.text), '; keys all valid (should be true):', sent.every((s) => /^[A-Za-z0-9_-]{8,100}$/.test(s.idempotencyKey)), '; box cleared (should be true):', cleared === '', '; leaf fits the screen (should be true):', fits);
 
-const pass = buttons === 1 && texts.join('|') === 'Is it <b>painted</b>? https://example.com|It ships tomorrow.' && asText === 0 && mine === 1
+// #5603: Report is offered only under the other person's message, and Block under the thread; each is confirmed in the in-app modal.
+const reportButtons = await page.locator('#bud-leaf-order-thread .order-thread-report').count();
+await page.click('#bud-leaf-order-thread .order-thread-report');
+await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
+await page.click('#confirm-modal-confirm-btn');
+await page.waitForFunction(() => document.querySelector('#bud-leaf-order-thread .order-thread-report')?.disabled === true, null, { timeout: 8000 });
+const reportedWords = await page.locator('#bud-leaf-order-thread .order-thread-report').innerText();
+await page.waitForSelector('#confirm-modal.visible', { state: 'hidden', timeout: 8000 }).catch(() => {});
+await page.click('#bud-leaf-order-thread .order-thread-block');
+await page.waitForSelector('#confirm-modal.visible', { timeout: 5000 });
+await page.click('#confirm-modal-confirm-btn');
+await page.waitForFunction(() => document.querySelector('#bud-leaf-order-thread .order-thread-block')?.disabled === true, null, { timeout: 8000 });
+console.log('Report buttons (should be 1, under the buyer\'s line only):', reportButtons, '; reported', reported, '; word', reportedWords, '; block calls (should be 1):', blockCalls);
+
+const pass = buttons === 1 && reportButtons === 1 && reported.length === 1 && reported[0].messageId === 'm1' && reportedWords === 'Reported' && blockCalls === 1 && texts.join('|') === 'Is it <b>painted</b>? https://example.com|It ships tomorrow.' && asText === 0 && mine === 1
   && /Garden Gnome/.test(heading) && readCalls >= 1 && refusal === 'The seller account is closed.' && stillThere === 'Thanks, one more question.' && formHidden
   && sent.length === 2 && sent[1].text === 'Second try.' && sent.every((s) => /^[A-Za-z0-9_-]{8,100}$/.test(s.idempotencyKey)) && cleared === '' && fits && errors.length === 0;
 await finish(browser, { pass, label: '#5602: an order\'s messages are a leaf, opened from Orders', errors });

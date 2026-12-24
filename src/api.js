@@ -1567,6 +1567,21 @@ export async function markOrderThreadRead(threadId) {
   await requestJson(`/order-threads/${encodeURIComponent(threadId)}/read`, { method: 'POST' });
 }
 
+// #5603: report a message the other person wrote in this thread (the server copies it and the few around it for an admin and
+// tells the other person nothing), and block them from inside the thread without the page being handed their account id.
+export async function reportOrderThreadMessage(threadId, messageId) {
+  const { reportId } = await requestJson(`/order-threads/${encodeURIComponent(threadId)}/report`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messageId }),
+  });
+  return reportId;
+}
+
+export async function blockOrderThreadPerson(threadId) {
+  await requestJson(`/order-threads/${encodeURIComponent(threadId)}/block`, { method: 'POST' });
+}
+
 // Landlet versions (see docs/API.md's "Landlet drafts"/"Landlet versions") —
 // snapshots of where a landlet's products are placed (position/rotation; the
 // products themselves stay live, so a seller's edit shows in a published
