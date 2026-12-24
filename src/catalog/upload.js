@@ -71,6 +71,7 @@ import { attachSellerReceivesLine } from './sellerReceives.js'; // #5142
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { VIDEO_VIEWS, VIEW_THUMB_SIDE, defaultViewTimes, timeAtFraction, viewsProblem, viewsWarning } from './videoViews.js'; // #5269 leaf 5
+import { picturesProblem, defaultPictureSlots, emptySlotProblem, pictureViewsWarning } from './pictureViews.js'; // #5677
 import { beginVideoAttempt, endVideoAttempt, noteVideoStep } from './videoAttemptSteps.js'; // #5398
 import { stretchFactors } from './sizeStretch.js'; // #5278
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
@@ -346,6 +347,9 @@ const uploadVideoInput = document.getElementById('upload-video-input');
 const uploadVideoRecordBtn = document.getElementById('upload-video-record-btn');
 const uploadVideoChosenEl = document.getElementById('upload-video-chosen');
 const uploadRetryVideoBtn = document.getElementById('upload-retry-video-btn');
+const uploadPicturesBtn = document.getElementById('upload-pictures-btn'); // #5677
+const uploadPicturesInput = document.getElementById('upload-pictures-input');
+const uploadPicturesChosenEl = document.getElementById('upload-pictures-chosen');
 const uploadStatusEl = document.getElementById('upload-status');
 const uploadGenWaitEl = document.getElementById('upload-generation-wait'); // #5269
 const uploadGenBarEl = document.getElementById('upload-generation-bar');
@@ -526,7 +530,41 @@ uploadVideoInput.addEventListener('change', () => {
   refreshUploadVideoRecordLabel();
   if (cancelVideoViews) cancelVideoViews(); // #5269: the four views were of the old video
   endVideoAttempt(); // #5398: another video is a new attempt (the old one, if it never sent, was left)
-  if (uploadVideoInput.files[0]) beginVideoAttempt();
+  if (uploadVideoInput.files[0]) {
+    clearUploadPictures(); // #5677: a video and pictures are one at a time
+    beginVideoAttempt();
+  }
+});
+
+// #5677: pictures instead of a video. Four or more photographs; they lead to the same check of the four views, and nothing is sent
+// or used up until the seller confirms it. A video and pictures are one at a time: choosing one clears the other.
+let uploadPictureFiles = [];
+function clearUploadPictures() {
+  uploadPictureFiles = [];
+  uploadPicturesInput.value = '';
+  uploadPicturesChosenEl.textContent = '';
+  uploadPicturesChosenEl.classList.remove('error');
+}
+uploadPicturesBtn.addEventListener('click', () => uploadPicturesInput.click());
+uploadPicturesInput.addEventListener('change', () => {
+  if (cancelVideoViews) cancelVideoViews(); // the four views were of the old choice
+  endVideoAttempt();
+  const files = Array.from(uploadPicturesInput.files || []);
+  if (files.length === 0) { clearUploadPictures(); return; }
+  const problem = picturesProblem(files);
+  if (problem) {
+    uploadPictureFiles = [];
+    uploadPicturesInput.value = '';
+    uploadPicturesChosenEl.textContent = problem; // stays until the seller chooses again (an error is never faded)
+    uploadPicturesChosenEl.classList.add('error');
+    return;
+  }
+  uploadPictureFiles = files;
+  uploadVideoInput.value = ''; // a video and pictures are one at a time
+  refreshUploadVideoRecordLabel();
+  uploadPicturesChosenEl.classList.remove('error');
+  uploadPicturesChosenEl.textContent = `${files.length} pictures ready`;
+  beginVideoAttempt();
 });
 
 // Switches step 'file' between its two mutually-exclusive input methods.
@@ -677,6 +715,7 @@ function openUploadModal() {
   resetUploadShipping();
   uploadFileInput.value = '';
   uploadVideoInput.value = '';
+  clearUploadPictures(); // #5677
   refreshUploadVideoRecordLabel();
   setUploadStatus('');
   uploadSubmitBtn.disabled = false;
@@ -1464,6 +1503,160 @@ async function confirmVideoViews(videoFile, myFlowToken) {
   }
 }
 
+// #5677: the same check of the four views, from pictures the seller chose. Each slot is filled from any chosen picture (a menu, where a
+// video has a slider); a slot with no picture stops the seller on this step and names the side; views that look alike only warn.
+// Resolves with the four JPEG blobs (in the order of VIDEO_VIEWS), or null when the seller goes back or the flow is dropped.
+async function confirmPictureViews(pictureFiles, myFlowToken) {
+  if (cancelVideoViews) cancelVideoViews();
+  let panel = null;
+  const bitmaps = [];
+  const cleanup = () => {
+    cancelVideoViews = null;
+    panel?.remove();
+    for (const bitmap of bitmaps) bitmap?.close?.();
+  };
+  try {
+    for (const file of pictureFiles) {
+      try {
+        bitmaps.push(await createImageBitmap(file));
+      } catch {
+        throw new Error(`Couldn't read ${file.name || 'one of the pictures'}. Choose JPEG, PNG or WebP pictures.`);
+      }
+    }
+    if (myFlowToken !== uploadFlowToken) { cleanup(); return null; }
+    const THUMB_W = 120;
+    const grey = document.createElement('canvas');
+    grey.width = VIEW_THUMB_SIDE;
+    grey.height = VIEW_THUMB_SIDE;
+    const greyCtx = grey.getContext('2d', { willReadFrequently: true });
+
+    panel = document.createElement('div');
+    panel.id = 'upload-video-views';
+    const heading = document.createElement('div');
+    heading.className = 'upload-video-views-title';
+    heading.textContent = 'Check the four views';
+    const intro = document.createElement('p');
+    intro.className = 'upload-video-views-intro';
+    intro.textContent = 'Each picture is one side of the product. Choose the picture that shows each side. Nothing is used up until you choose Make my model.';
+    const grid = document.createElement('div');
+    grid.className = 'upload-video-views-grid';
+    const note = document.createElement('p');
+    note.id = 'upload-video-views-note';
+    note.setAttribute('role', 'status');
+    const useBtn = document.createElement('button');
+    useBtn.type = 'button';
+    useBtn.id = 'upload-video-views-use';
+    useBtn.textContent = 'Make my model from these views';
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.id = 'upload-video-views-back';
+    backBtn.className = 'auth-link-btn';
+    backBtn.textContent = 'Choose other pictures';
+
+    const start = defaultPictureSlots(bitmaps.length);
+    const slots = VIDEO_VIEWS.map((view, i) => {
+      const figure = document.createElement('figure');
+      figure.className = 'upload-video-view';
+      figure.dataset.view = view.field;
+      const canvas = document.createElement('canvas');
+      canvas.width = THUMB_W;
+      canvas.height = THUMB_W;
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', `${view.label} view of your product`);
+      const caption = document.createElement('figcaption');
+      const name = document.createElement('strong');
+      name.textContent = view.label;
+      const hint = document.createElement('span');
+      hint.className = 'upload-video-view-hint';
+      hint.textContent = view.hint;
+      caption.append(name, hint);
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', `${view.label} view: the picture to use`);
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'Choose a picture';
+      select.appendChild(none);
+      pictureFiles.forEach((file, k) => {
+        const option = document.createElement('option');
+        option.value = String(k);
+        option.textContent = `Picture ${k + 1}`;
+        select.appendChild(option);
+      });
+      select.value = start[i] === null ? '' : String(start[i]);
+      figure.append(canvas, caption, select);
+      grid.appendChild(figure);
+      return { figure, canvas, select, thumb: null };
+    });
+    panel.append(heading, intro, grid, note, useBtn, backBtn);
+    uploadPicturesChosenEl.insertAdjacentElement('afterend', panel);
+    noteVideoStep('views_shown');
+
+    const pictureOf = (slot) => (slot.select.value === '' ? null : Number(slot.select.value));
+    const drawSlot = (slot) => {
+      const index = pictureOf(slot);
+      const ctx = slot.canvas.getContext('2d');
+      ctx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+      slot.thumb = null;
+      if (index === null) return;
+      const bitmap = bitmaps[index];
+      slot.canvas.height = Math.max(1, Math.round((THUMB_W * bitmap.height) / bitmap.width));
+      slot.canvas.getContext('2d').drawImage(bitmap, 0, 0, THUMB_W, slot.canvas.height);
+      try {
+        greyCtx.drawImage(bitmap, 0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE);
+        const data = greyCtx.getImageData(0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE).data;
+        const values = [];
+        for (let k = 0; k < VIEW_THUMB_SIDE * VIEW_THUMB_SIDE; k++) values.push(data[k * 4], data[k * 4 + 1], data[k * 4 + 2]);
+        slot.thumb = values;
+      } catch {
+        slot.thumb = null; // a browser that will not read pixels back: no sameness check, the seller still sees the views
+      }
+    };
+    const refresh = () => {
+      slots.forEach(drawSlot);
+      const problem = emptySlotProblem(slots.map(pictureOf));
+      const thumbs = slots.map((s) => s.thumb).filter(Boolean);
+      const warning = !problem && thumbs.length === slots.length ? pictureViewsWarning({ thumbs }) : null;
+      note.textContent = problem || warning?.text || '';
+      note.classList.toggle('error', Boolean(problem));
+      slots.forEach((s, k) => s.figure.classList.toggle('upload-video-view-alike', Boolean(warning?.views.includes(k))));
+      useBtn.disabled = Boolean(problem);
+    };
+    for (const slot of slots) slot.select.addEventListener('change', () => { noteVideoStep('view_changed'); refresh(); });
+    refresh();
+    setUploadStatus('');
+
+    return await new Promise((resolve) => {
+      cancelVideoViews = () => { cleanup(); resolve(null); };
+      backBtn.addEventListener('click', () => { cleanup(); resolve(null); });
+      useBtn.addEventListener('click', async () => {
+        useBtn.disabled = true;
+        try {
+          const frames = [];
+          for (const slot of slots) {
+            const bitmap = bitmaps[pictureOf(slot)];
+            const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height)); // keep each still well under the server's size limit
+            const full = document.createElement('canvas');
+            full.width = Math.max(1, Math.round(bitmap.width * scale));
+            full.height = Math.max(1, Math.round(bitmap.height * scale));
+            full.getContext('2d').drawImage(bitmap, 0, 0, full.width, full.height);
+            frames.push(await new Promise((done) => full.toBlob(done, 'image/jpeg', 0.92)));
+          }
+          cleanup();
+          resolve(frames);
+        } catch (err) {
+          console.warn('Could not read the chosen views:', err);
+          note.textContent = 'Couldn\'t read those pictures. Choose other pictures and try again.';
+          note.classList.add('error');
+          useBtn.disabled = false;
+        }
+      });
+    });
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+}
+
 // Once a job's modelUrl is ready it's an ordinary same-origin
 // /uploads/... URL (#1619's storeTripoModelOutput re-stores the
 // provider's output in the same R2 bucket/shape a direct upload uses,
@@ -1529,8 +1722,9 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
 }
 
 async function startVideoGeneration(videoFile, myFlowToken) {
-  setUploadStatus('Reading video…');
-  const frames = await confirmVideoViews(videoFile, myFlowToken); // #5269 leaf 5: the seller sees and can correct the four views first
+  const fromPictures = Array.isArray(videoFile); // #5677: an array is the pictures chosen instead of a video
+  setUploadStatus(fromPictures ? 'Reading pictures…' : 'Reading video…');
+  const frames = fromPictures ? await confirmPictureViews(videoFile, myFlowToken) : await confirmVideoViews(videoFile, myFlowToken); // #5269 leaf 5: the seller sees and can correct the four views first
   if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while the views were showing
   if (!frames) {
     // The seller went back (or chose another video): nothing was sent and nothing was used.
@@ -1558,9 +1752,9 @@ async function startVideoGeneration(videoFile, myFlowToken) {
 async function handleUploadVideoStep() {
   // #5414: making a model needs only the video. The name, price, shipping and the rest are asked for when the product is made
   // (handleUploadDimensionsStep), on the step that holds them, so a seller can see whether the model works before filling them in.
-  const videoFile = uploadVideoInput.files[0];
+  const videoFile = uploadVideoInput.files[0] || (uploadPictureFiles.length > 0 ? uploadPictureFiles : null); // #5677: or the pictures chosen instead
   if (!videoFile) {
-    setUploadStatus(uploadDeviceHasCamera ? 'Record a video first.' : 'Choose a video first.', true);
+    setUploadStatus(uploadDeviceHasCamera ? 'Record a video first, or use pictures instead.' : 'Choose a video first, or use pictures instead.', true);
     return;
   }
 

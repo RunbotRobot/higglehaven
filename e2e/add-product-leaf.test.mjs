@@ -64,7 +64,7 @@ check(await page.locator('#upload-video-section').isVisible() && !(await page.lo
 // #5414: making a model from a video needs only the video, so that is what is asked for first; the name, price and shipping are asked for
 // when the product is made. A model file the seller picks is asked for them on this step.
 await page.click('#upload-submit-btn');
-check(/^(Record|Choose) a video first\.$/.test(await status()), `a missing video is refused on the first step, not the name (${await status()})`);
+check(/^(Record|Choose) a video first, or use pictures instead\.$/.test(await status()), `a missing video is refused on the first step, not the name (${await status()})`);
 await page.click('#upload-mode-file-btn');
 await page.click('#upload-submit-btn');
 check((await status()) === 'Name is required.', `with a file to pick, an empty name is refused on the first step (${await status()})`);

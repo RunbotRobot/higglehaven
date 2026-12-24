@@ -531,6 +531,10 @@
             <button id="upload-video-record-btn" type="button">Record</button>
             <input id="upload-video-input" class="visually-hidden" type="file" accept="video/*" capture="environment" tabindex="-1" aria-label="Video of the object" />
             <div id="upload-video-chosen" role="status"></div>
+            <!-- #5677: pictures instead of a video: four or more photographs, which lead to the same check of the four views. -->
+            <button id="upload-pictures-btn" type="button" class="auth-link-btn">Use pictures instead</button>
+            <input id="upload-pictures-input" class="visually-hidden" type="file" accept="image/*" multiple tabindex="-1" aria-label="Pictures of the object" />
+            <div id="upload-pictures-chosen" role="status"></div>
             <button id="upload-mode-file-btn" type="button" class="auth-link-btn">Upload a model file I already have</button>
           </div>
           <div id="upload-file-field-row" class="field-with-tooltip" hidden>
