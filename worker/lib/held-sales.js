@@ -2,7 +2,7 @@
 // HELD_SALES_ENABLED is on (off by default, the owner's yes): the buyer is charged on the platform with nothing transferred, and the seller's
 // part is recorded here until they finish set-up and the late Transfer is made (a later leaf). The rules (caps, states) are in held-sales-state.js.
 import { stripeConfigured } from '../index.js';
-import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, canHoldAnother } from './held-sales-state.js';
+import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, canHoldAnother, holdExpired, heldAgeDays } from './held-sales-state.js';
 
 // What a held sale owes the seller: the whole charge on the goods and shipping less the commission, the same amount a normal sale's
 // transfer carries (`totalCents - commissionCents`; sales tax stays with the platform).
@@ -35,15 +35,24 @@ export async function wouldBeHeldSale(env, db, user, template) {
 
 export async function heldTotalsFor(db, sellerId) {
   const row = await db.prepare(
-    'SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM held_seller_shares WHERE seller_id = ? AND state = ?',
+    'SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents, MIN(created_at) AS oldest FROM held_seller_shares WHERE seller_id = ? AND state = ?',
   ).bind(sellerId, HELD_STATES.HELD).first();
-  return { heldCount: row?.n ?? 0, heldCents: row?.cents ?? 0 };
+  return { heldCount: row?.n ?? 0, heldCents: row?.cents ?? 0, oldestAt: row?.oldest ?? null };
 }
 
-// True when the seller can take one more held sale of `shareCents` (the caps of held-sales-state.js).
-export async function canTakeHeldSale(db, sellerId, shareCents) {
+// True when the seller can take one more held sale of `shareCents`: the caps of held-sales-state.js, and, when a longest hold is set
+// (`maxDays`, from heldMaxDays(env)), no held sale of theirs older than it.
+export async function canTakeHeldSale(db, sellerId, shareCents, maxDays = null) {
   const totals = await heldTotalsFor(db, sellerId);
+  if (totals.heldCount > 0 && holdExpired(heldAgeDays(totals.oldestAt), maxDays)) return false;
   return canHoldAnother({ ...totals, shareCents });
+}
+
+// Whether nothing more can be held for this seller right now, for what the seller is shown: a cap is reached (by the dollar figure, no
+// room for any further share) or their oldest held sale has passed the longest hold.
+export function heldSellingStopped(totals, maxDays = null) {
+  if (!(totals?.heldCount > 0)) return false;
+  return totals.heldCount >= HELD_CAP_SALES || totals.heldCents >= HELD_CAP_CENTS || holdExpired(heldAgeDays(totals.oldestAt), maxDays);
 }
 
 // The ledger row, written in the same batch as the order it belongs to so one cannot exist without the other. INSERT OR IGNORE on the
@@ -54,9 +63,16 @@ export function heldShareStatement(db, { purchaseId, sellerId, amountCents }) {
   ).bind(purchaseId, sellerId, amountCents);
 }
 
-// SQL: whether a seller aliased `sellerAlias` has reached a cap, so its products go back to "not on sale yet" ("Set up payouts to sell
-// more"). By the dollar figure it is "no room for any further share"; the exact refusal for one particular sale is `canTakeHeldSale`.
-export function heldCapReachedSql(sellerAlias) {
+// SQL: whether nothing more can be held for a seller aliased `sellerAlias`, so its products go back to "not on sale yet" ("Set up payouts
+// to sell more"): a cap is reached (by the dollar figure it is "no room for any further share"; the exact refusal for one particular sale
+// is `canTakeHeldSale`), or, when a longest hold is set, a held sale of theirs is older than it. `maxDays` is heldMaxDays(env): null or a
+// whole number, never text from a request, so it is safe to write into the statement.
+export function heldStoppedSql(sellerAlias, maxDays = null) {
+  const expired = Number.isInteger(maxDays) && maxDays > 0
+    ? `
+    OR EXISTS (SELECT 1 FROM held_seller_shares hs3 WHERE hs3.seller_id = ${sellerAlias}.seller_id AND hs3.state = 'held'
+      AND hs3.created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${maxDays} days'))`
+    : '';
   return `((SELECT COUNT(*) FROM held_seller_shares hs WHERE hs.seller_id = ${sellerAlias}.seller_id AND hs.state = 'held') >= ${HELD_CAP_SALES}
-    OR (SELECT COALESCE(SUM(hs2.amount_cents), 0) FROM held_seller_shares hs2 WHERE hs2.seller_id = ${sellerAlias}.seller_id AND hs2.state = 'held') >= ${HELD_CAP_CENTS})`;
+    OR (SELECT COALESCE(SUM(hs2.amount_cents), 0) FROM held_seller_shares hs2 WHERE hs2.seller_id = ${sellerAlias}.seller_id AND hs2.state = 'held') >= ${HELD_CAP_CENTS}${expired})`;
 }

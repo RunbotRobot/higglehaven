@@ -5,8 +5,14 @@
 // lose per person is capped and stated before anything is built"). Everything here is behind HELD_SALES_ENABLED, off.
 export const HELD_CAP_CENTS = 30000; // $300 held per seller
 export const HELD_CAP_SALES = 10; // and at most 10 held sales per seller
-// The longest a hold may last, in days. null: no automatic end (built, empty; the owner sets it).
-export const HELD_MAX_DAYS = null;
+// The longest a hold may last, in days: the Worker variable HELD_MAX_DAYS, a whole number from 1 to 9999. Absent or empty (as it ships;
+// it is not in wrangler.jsonc) means no automatic end. The owner sets it with the answer to the legal question on #5272. When a seller's
+// oldest held sale is older than this, their priced products are "not on sale yet" again, they are told once, and the admin list
+// offers the owner's own tap that returns the buyers' money (nothing is returned by a rule).
+export function heldMaxDays(env) {
+  const raw = typeof env?.HELD_MAX_DAYS === 'string' ? env.HELD_MAX_DAYS.trim() : '';
+  return /^[1-9]\d{0,3}$/.test(raw) ? Number(raw) : null;
+}
 // Notices go at the first held sale and at these ages (days) of the oldest held sale.
 export const HELD_REMINDER_DAYS = Object.freeze([0, 7, 30, 60]);
 
@@ -44,7 +50,15 @@ export function reminderDue(ageDays, lastSentDays) {
   return due;
 }
 
-// Whether the oldest held sale has passed the longest hold (never, while HELD_MAX_DAYS is empty).
-export function holdExpired(ageDays, maxDays = HELD_MAX_DAYS) {
-  return maxDays !== null && ageDays > maxDays;
+// Whether the oldest held sale has passed the longest hold (never, while the setting is empty). `ageDays` is not rounded: a sale is past
+// a 120-day hold from the moment it is older than 120 days, the same line `heldStoppedSql` draws in the database.
+export function holdExpired(ageDays, maxDays = null) {
+  return Number.isInteger(maxDays) && maxDays > 0 && Number.isFinite(ageDays) && ageDays > maxDays;
+}
+
+const DAY_MS = 86400000;
+// The age in days (not rounded) of a held share written at `createdAtIso`; 0 for a missing or unreadable time.
+export function heldAgeDays(createdAtIso, now = Date.now()) {
+  const at = Date.parse(createdAtIso || '');
+  return Number.isFinite(at) ? Math.max(0, (now - at) / DAY_MS) : 0;
 }

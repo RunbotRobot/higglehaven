@@ -216,6 +216,6 @@ describe('paying a held sale when payouts are complete (#5272)', () => {
     const notice = await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE 'Your payouts are set up, so %' ORDER BY rowid DESC LIMIT 1").bind(owner.builder_id).first();
     expect(notice?.message).toMatch(/is on its way to you\.$/);
     const after = await api('/sellers/me/payouts', seller.session());
-    expect(after.body.heldWaiting).toEqual({ count: 0, cents: 0 });
+    expect(after.body.heldWaiting).toEqual({ count: 0, cents: 0, stopped: false });
   });
 });

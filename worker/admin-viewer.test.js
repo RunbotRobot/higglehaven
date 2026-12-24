@@ -64,6 +64,7 @@ const VIEWER_CLOSED_READS = [
   '/admin-action-log', // the admin log
   '/auth/admin-purchase-disputes', // #4651: an order's seller, product and evidence state
   '/auth/admin-bank-returns', // #5141: returned bank payments and what was not recovered, which is orders and money
+  '/auth/admin-held-sales', // #5272: what is held for each seller who has not finished payout set-up, which is sellers' money
   '/auth/admin-sales-tax-report', // #5117: tax collected and refunded, which is financial
   '/auth/admin-order-message-report?reportId=x', // #5603: the copy a reporter made of private order messages
   '/auth/admin-sales-by-state', // #5117: sales count and dollars by state, which is financial

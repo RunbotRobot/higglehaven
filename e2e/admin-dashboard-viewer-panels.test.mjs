@@ -82,6 +82,7 @@ const pass = /most of what is here/.test(banner)
   && CLOSED.every((n) => sections[n].notShown && !sections[n].failed)
   && /Not shown to a look-only account/.test(modelsText) && /Used|used of/.test(modelsText)
   && /Not shown to a look-only account/.test(accountsText)
+  && sections.payouts.notShown // #5272: what is held for each seller is sellers' money; the payout figures above it are still read
   && rosterRows >= 1 && !rosterEmails.includes('@example.com') === true
   && blockedWrites.length === 0 && writeRequests.length === 0
   && Object.values(sections).reduce((sum, section) => sum + section.pressed, 0) >= 10 // the pressing really pressed things

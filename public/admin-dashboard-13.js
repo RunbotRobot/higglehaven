@@ -116,9 +116,70 @@
     if (refusal) showError(refusal); // load() clears the line, so the reason is shown after the new figure is in
   }
 
+  // #5272: money held for sellers who have not finished payout set-up (GET /api/auth/admin-held-sales), under the figures and read
+  // with them. It is sellers' money, so a look-only account is not shown it (admin-dashboard-0.js answers with the plain note,
+  // which is shown as the status and not as an error). Nothing here changes anything.
+  const heldRules = document.getElementById('heldSalesRulesLine');
+  const heldStatus = document.getElementById('heldSalesStatusLine');
+  const heldErr = document.getElementById('heldSalesErrLine');
+  const heldWrap = document.getElementById('heldSalesTableWrap');
+  const when = (iso) => {
+    const date = iso ? new Date(iso) : null;
+    return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : '';
+  };
+  const PAYOUT_WORDS = { not_started: 'Not started', pending: 'Being checked', requirements_due: 'More information needed', action_needed: 'Stopped by Stripe', complete: 'Complete' };
+  function heldStateText(s, held) {
+    const parts = [];
+    if (s.payoutStatus === 'complete') parts.push('Being sent to them');
+    if (s.pastLongestHold) parts.push('Not selling: past the longest hold of ' + held.maxDays + (held.maxDays === 1 ? ' day' : ' days'));
+    if (s.atCap) parts.push('Not selling: at a cap');
+    return parts.length ? parts.join('. ') : 'Selling';
+  }
+  let heldToken = 0;
+  async function loadHeld() {
+    if (!heldStatus || !heldWrap) return;
+    const mine = ++heldToken;
+    heldErr.hidden = true;
+    heldStatus.textContent = 'Loading…';
+    let held;
+    try {
+      held = (await call('/api/auth/admin-held-sales')).heldSales;
+    } catch (error) {
+      if (mine !== heldToken) return;
+      heldWrap.innerHTML = '';
+      heldRules.textContent = '';
+      if (error.message === window.__adminNotShown) { heldStatus.textContent = error.message; return; }
+      heldErr.hidden = false;
+      heldErr.textContent = error.message;
+      heldStatus.textContent = 'Failed to load.';
+      return;
+    }
+    if (mine !== heldToken) return;
+    heldRules.textContent = 'Selling before payout set-up is ' + (held.enabled ? 'on' : 'off') + '. For one seller at most '
+      + dollars(held.capCents) + ' and ' + held.capSales + ' sales are held (a first sale is taken whatever its size). The longest hold is '
+      + (held.maxDays ? held.maxDays + (held.maxDays === 1 ? ' day' : ' days') + ': past it a seller stops selling until they set up payouts.' : 'not set: a hold has no end by itself.');
+    const t = held.totals || {};
+    heldStatus.textContent = t.sales
+      ? dollars(t.cents) + ' held from ' + t.sales + (t.sales === 1 ? ' sale' : ' sales') + ' for ' + t.sellers + (t.sellers === 1 ? ' seller' : ' sellers')
+        + (t.sellers > held.shown ? ' · ' + held.shown + ' sellers shown' : '')
+      : 'Nothing is held for any seller.';
+    const sellers = held.sellers || [];
+    if (!sellers.length) { heldWrap.innerHTML = ''; return; }
+    heldWrap.innerHTML = '<table><thead><tr><th>Seller</th><th>Payout set-up</th><th>Sales held</th><th>Held</th><th>Oldest sale</th>'
+      + '<th>State</th><th>Orders (product, seller\'s part, held since, purchase id)</th></tr></thead><tbody>'
+      + sellers.map((s) => '<tr data-held-seller="' + escapeHtml(s.sellerId) + '"><td>' + escapeHtml(s.sellerName || 'Seller profile removed')
+        + (s.username ? ' (' + escapeHtml(s.username) + ')' : '') + '</td><td>' + escapeHtml(PAYOUT_WORDS[s.payoutStatus] || s.payoutStatus || '')
+        + '</td><td>' + escapeHtml(s.heldCount) + '</td><td>' + escapeHtml(dollars(s.heldCents)) + '</td><td>' + escapeHtml(when(s.oldestHeldAt))
+        + ' (' + escapeHtml(s.oldestAgeDays) + (s.oldestAgeDays === 1 ? ' day' : ' days') + ')</td><td>' + escapeHtml(heldStateText(s, held)) + '</td><td>'
+        + (s.orders || []).map((o) => escapeHtml((o.productName || 'A product') + ', ' + dollars(o.shareCents) + ', ' + when(o.heldAt) + ', ' + o.purchaseId)).join('<br>')
+        + '</td></tr>').join('')
+      + '</tbody></table>';
+  }
+
   refreshBtn.addEventListener('click', load);
+  refreshBtn.addEventListener('click', loadHeld);
   payBtn.addEventListener('click', payOut);
   // Read when the panel is first opened (admin-dashboard-1.js), like the other panels.
   window.__adminDashboardPanels = window.__adminDashboardPanels || {};
-  window.__adminDashboardPanels.payouts = load;
+  window.__adminDashboardPanels.payouts = () => { loadHeld(); return load(); };
 })();

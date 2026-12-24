@@ -30,6 +30,18 @@ await page.route('**/api/payouts', async (route) => {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ payout: overview }) });
 });
 
+// #5272: what is held for sellers, under the figures. Answered here with one seller past the longest hold and one at a cap.
+let heldSales = {
+  enabled: true, capCents: 30000, capSales: 10, maxDays: 120, totals: { sellers: 2, sales: 3, cents: 31470 }, shown: 2,
+  sellers: [
+    { sellerId: 's1', sellerName: 'Brick Yard', username: 'brickyard', payoutStatus: 'not_started', heldCount: 2, heldCents: 1470, oldestHeldAt: '2026-08-01T10:00:00.000Z', oldestAgeDays: 145, atCap: false, pastLongestHold: true,
+      orders: [{ purchaseId: 'purchase-a', productName: 'Red brick', shareCents: 980, paidCents: 1065, heldAt: '2026-08-01T10:00:00.000Z' }, { purchaseId: 'purchase-b', productName: null, shareCents: 490, paidCents: null, heldAt: '2026-12-20T10:00:00.000Z' }] },
+    { sellerId: 's2', sellerName: 'Lamp <b>Shop</b>', username: null, payoutStatus: 'requirements_due', heldCount: 1, heldCents: 30000, oldestHeldAt: '2026-12-14T10:00:00.000Z', oldestAgeDays: 10, atCap: true, pastLongestHold: false, orders: [] },
+  ],
+};
+let heldStatus = 200;
+await page.route('**/api/auth/admin-held-sales', (route) => route.fulfill({ status: heldStatus, contentType: 'application/json', body: JSON.stringify(heldStatus === 200 ? { heldSales } : { error: 'The list could not be read.' }) }));
+
 await page.goto(`${BASE_URL}/admin/dashboard`, { waitUntil: 'networkidle' });
 await page.click('button[data-panel="payouts"]');
 await page.waitForFunction(() => /Safe to pay out/.test(document.getElementById('payoutsStatusLine').textContent), null, { timeout: 10000 });
@@ -37,6 +49,35 @@ const figures = (await page.textContent('#payoutsFigures')).replace(/\s+/g, ' ')
 const noteHiddenWhenManual = await page.locator('#payoutsScheduleNote').isHidden();
 const enabled = await page.locator('#payoutsPayBtn').isEnabled();
 console.log('figures:', figures, '; schedule note hidden when Manual (should be true):', noteHiddenWhenManual, '; Pay out enabled (should be true):', enabled);
+
+// #5272: the held list is read with the panel.
+await page.waitForFunction(() => /held from/.test(document.getElementById('heldSalesStatusLine').textContent), null, { timeout: 10000 });
+const heldRules = await page.textContent('#heldSalesRulesLine');
+const heldStatusText = await page.textContent('#heldSalesStatusLine');
+const heldTable = (await page.textContent('#heldSalesTableWrap')).replace(/\s+/g, ' ');
+const heldMarkupSafe = await page.evaluate(() => !document.querySelector('#heldSalesTableWrap b'));
+console.log('held rules:', heldRules, '; held status:', heldStatusText, '; held table:', heldTable);
+const heldOk = /is on\./.test(heldRules) && /\$300\.00 and 10 sales/.test(heldRules) && /longest hold is 120 days/.test(heldRules)
+  && /\$314\.70 held from 3 sales for 2 sellers/.test(heldStatusText)
+  && /Brick Yard \(brickyard\)/.test(heldTable) && /Not started/.test(heldTable) && /145 days/.test(heldTable) && /Not selling: past the longest hold of 120 days/.test(heldTable)
+  && /Red brick, \$9\.80, /.test(heldTable) && /purchase-a/.test(heldTable) && /A product, \$4\.90, /.test(heldTable)
+  && /Lamp <b>Shop<\/b>/.test(heldTable) && /More information needed/.test(heldTable) && /Not selling: at a cap/.test(heldTable) && heldMarkupSafe;
+
+// Nothing held, the setting empty and the switch off: said in words, with no table.
+heldSales = { enabled: false, capCents: 30000, capSales: 10, maxDays: null, totals: { sellers: 0, sales: 0, cents: 0 }, shown: 0, sellers: [] };
+await page.click('#payoutsRefreshBtn');
+await page.waitForFunction(() => /Nothing is held for any seller\./.test(document.getElementById('heldSalesStatusLine').textContent), null, { timeout: 8000 });
+const heldEmptyRules = await page.textContent('#heldSalesRulesLine');
+const heldEmptyOk = /is off\./.test(heldEmptyRules) && /not set: a hold has no end by itself\./.test(heldEmptyRules) && (await page.textContent('#heldSalesTableWrap')) === '';
+// A read that fails says so, and the payout figures above still stand.
+heldStatus = 500;
+await page.click('#payoutsRefreshBtn');
+await page.waitForFunction(() => !document.getElementById('heldSalesErrLine').hidden, null, { timeout: 8000 });
+const heldFailOk = /could not be read/.test(await page.textContent('#heldSalesErrLine')) && /Safe to pay out/.test(await page.textContent('#payoutsStatusLine'));
+heldStatus = 200;
+await page.click('#payoutsRefreshBtn');
+await page.waitForFunction(() => document.getElementById('heldSalesErrLine').hidden, null, { timeout: 8000 });
+console.log('held list ok / empty ok / failure ok (should be true, true, true):', heldOk, heldEmptyOk, heldFailOk);
 
 // Cancel sends nothing.
 await page.click('#payoutsPayBtn');
@@ -86,5 +127,5 @@ const pass = /\$1,500\.00/.test(figures) && /\$400\.00/.test(figures) && /\$50\.
   && /\$1,050\.00/.test(dialogText) && /ending 6789/.test(dialogText) && /\$400\.00/.test(dialogText)
   && postsAfterCancel === 0 && posts.length === 2 && posts[0].expectedCents === 105000 && /\$1,050\.00 is on its way/.test(result)
   && /Nothing was paid out/.test(conflict) && /daily/.test(scheduleNote) && /Manual/.test(scheduleNote)
-  && disabledWhenUnknown && disabledWhenZero && errors.length === 0;
+  && disabledWhenUnknown && disabledWhenZero && heldOk && heldEmptyOk && heldFailOk && errors.length === 0;
 await finish(browser, { pass, label: '#5098: the admin Payouts panel shows the figures, confirms the amount and bank, and refuses to offer a payout it cannot stand behind', errors });
