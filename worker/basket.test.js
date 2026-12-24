@@ -222,7 +222,24 @@ describe('digital goods in the cart (#5256)', () => {
     expect(set.response.status).toBe(400);
     expect(set.body.error).toMatch(/bought once/i);
     expect((await api(`/basket/${avatar.first}`, person.session({ method: 'PATCH', body: JSON.stringify({ quantity: 1 }) }))).response.status).toBe(200);
-    expect((await api('/basket', person.session())).body.lines).toHaveLength(2);
+    const listed = (await api('/basket', person.session())).body.lines;
+    expect(listed).toHaveLength(2);
+    // The list says which lines have no quantity to change, so the leaf draws no stepper for them.
+    expect(listed.map((line) => line.onceOnly)).toEqual([true, true]);
+  });
+
+  it('marks only a digital line as bought once', async () => {
+    const person = await signupBuilder('basket-digital-mixed');
+    const avatar = await digital('dg-mixed', 'avatar');
+    await env.DB.prepare(`
+      INSERT INTO catalog_templates (template_id, name, category, subcategory, color, width_m, depth_m, height_m, price_cents)
+      VALUES ('tpl-dg-crate', 'Product crate', 'furniture', 'misc', '#aaaaaa', 1, 1, 1, 500)
+    `).run();
+    await env.DB.prepare("INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m) VALUES ('inst-dg-crate', 'basket-lot', 'tpl-dg-crate', 5, 1)").run();
+    expect((await add(person, 'inst-dg-crate')).response.status).toBe(201);
+    expect((await add(person, avatar.first)).response.status).toBe(201);
+    const lines = (await api('/basket', person.session())).body.lines;
+    expect(Object.fromEntries(lines.map((line) => [line.instanceId, line.onceOnly]))).toEqual({ 'inst-dg-crate': false, [avatar.first]: true });
   });
 
   it('refuses one the buyer already owns, as Buy does', async () => {

@@ -28,14 +28,16 @@ export function basketLineFromRow(row) {
 async function listFor(db, userId) {
   const { results } = await db.prepare(`
     SELECT b.instance_id, b.quantity, b.added_at, b.updated_at, pi.template_id, ct.name AS product_name,
-           ct.seller_id, s.label AS seller_name
+           ct.seller_id, s.label AS seller_name, ct.category
     FROM basket_lines b
     LEFT JOIN placed_instances pi ON pi.instance_id = b.instance_id
     LEFT JOIN catalog_templates ct ON ct.template_id = pi.template_id
     LEFT JOIN sellers s ON s.seller_id = ct.seller_id
     WHERE b.user_id = ? ORDER BY b.added_at ASC, b.instance_id
   `).bind(userId).all();
-  return results.map(basketLineFromRow);
+  // #5256: an avatar or an animation is bought once, so its line has no quantity to change. The leaf draws no stepper for it
+  // ("a control is not drawn for a person it can only refuse"); the routes below still refuse a quantity above one.
+  return results.map((row) => ({ ...basketLineFromRow(row), onceOnly: isOnceOnlyCategory(row.category) }));
 }
 
 function quantityOf(value, { required }) {

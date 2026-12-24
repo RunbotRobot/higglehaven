@@ -6658,7 +6658,7 @@ rate limit (60 per window).
 
 ### `GET /api/basket`
 
-`{ "lines": [{ "instanceId", "quantity", "addedAt", "updatedAt", "templateId", "productName", "sellerId", "sellerName" }], "maxLines": 20,
+`{ "lines": [{ "instanceId", "quantity", "addedAt", "updatedAt", "templateId", "productName", "sellerId", "sellerName", "onceOnly" }], "maxLines": 20,
 "maxQuantity": 1000 }`, oldest first. `templateId`, `productName`, `sellerId` and `sellerName` only name the line in a list (the leaf groups by seller);
 they are `null` when the item, its product or its seller is gone (the line is kept, never dropped silently).
 
@@ -6677,6 +6677,7 @@ for more), adding it again changes nothing, a second copy of the same product pl
 `409 { code: "already_in_cart", error: "This is already in your cart." }`, and one the buyer already owns answers
 `409 { code: "already_owned" }` as Buy does. The quote also marks a line of quantity above one, or a second line of the same product (rows
 an older cart could hold), `cannot_buy` with the same sentence, so the checkout (which prices through the quote) never charges for one twice.
+Each listed line carries `onceOnly` (`true` for an avatar or an animation): the leaf draws no quantity control for such a line, only Remove.
 
 ### `PATCH /api/basket/:instanceId`
 
