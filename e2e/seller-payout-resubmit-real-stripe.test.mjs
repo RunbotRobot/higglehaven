@@ -7,7 +7,8 @@
 //
 //   1. a seller's test account reaches "complete" (so its identity is verified);
 //   2. the same form, with Stripe's other documented test bank account, answers 200 and the account is still complete;
-//   3. Stripe itself now holds the new bank account (its last four digits), read with the test key.
+//   3. Stripe itself now holds the new bank account (its last four digits), read with the test key;
+//   4. (#5228) the bank-only route, which sends nothing about the person, changes it back and Stripe holds that.
 //
 // The values are Stripe Connect's documented test fixtures (https://docs.stripe.com/connect/testing), not a person's data.
 // No payment and no payout is made here. It runs only with the test-mode E2E_STRIPE_* keys (e2e/run-all.mjs's
@@ -171,14 +172,31 @@ const after = accountId && accepted ? await bankLast4AtStripe(accountId) : { sta
 const bankChanged = after.last4.includes(SECOND_BANK.slice(-4));
 console.log('Stripe holds the new bank account after the change (should be true):', bankChanged, after.status, JSON.stringify(after.last4));
 
+// 4. #5228 (leaf 5): only the bank account, through its own route, with nothing about the person sent. Back to the first test bank
+// account: 200, the account still complete, and Stripe holds it.
+let bankOnly = { status: 0, body: null };
+let bankOnlyHeld = { status: 0, last4: [] };
+if (accepted && stillComplete) {
+  bankOnly = await fetchJson(page, '/api/sellers/me/stripe-account/bank', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ externalAccount: { routingNumber: '110000000', accountNumber: FIRST_BANK } }),
+  });
+  console.log('only the bank account changed, by its own route (status should be 200):', bankOnly.status, bankOnly.body?.status ?? bankOnly.body?.error);
+  bankOnlyHeld = await bankLast4AtStripe(accountId);
+  console.log('Stripe holds the first bank account again (should be true):', bankOnlyHeld.last4.includes(FIRST_BANK.slice(-4)), bankOnlyHeld.status, JSON.stringify(bankOnlyHeld.last4));
+  if (bankOnly.status === 200 && bankOnly.body?.status !== 'complete') console.log(`NOTE: after the bank-only change the account read "${bankOnly.body?.status}"`);
+}
+const bankOnlyOk = bankOnly.status === 200 && bankOnly.body?.connected === true && bankOnlyHeld.last4.includes(FIRST_BANK.slice(-4));
+
 // The same 403s the other real-Stripe files filter: the adult gate answering the world's background reads until the card
 // step clears. And a re-send Stripe refused while the account was being checked answers 400 in the console.
 errors.splice(0, errors.length, ...errors.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 if (resendRefused) errors.splice(0, errors.length, ...errors.filter((e) => !/Failed to load resource: the server responded with a status of 400/.test(e)));
-const pass = created && complete && before.last4.includes(FIRST_BANK.slice(-4)) && accepted && stillComplete && bankChanged && errors.length === 0;
+const pass = created && complete && before.last4.includes(FIRST_BANK.slice(-4)) && accepted && stillComplete && bankChanged && bankOnlyOk && errors.length === 0;
 await page.close();
 await browser.close();
 console.log('page errors:', errors.length ? errors : 'none');
-const LINE = 'a seller Stripe has verified sends the payout form again with another bank account and it is saved';
+const LINE = 'a seller Stripe has verified sends the payout form again with another bank account and it is saved, and then changes only the bank account';
 console.log(pass ? `PASS: ${LINE}` : `FAIL: ${LINE}`);
 process.exit(pass ? 0 : 1);
