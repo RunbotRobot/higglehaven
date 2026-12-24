@@ -6,10 +6,11 @@
 // pause, and writes nothing anywhere. Products with no stored versions are listed apart (the viewer makes
 // those itself); a model this reader cannot parse (skinned, compressed) is listed as skipped.
 //
-//   NODE_USE_ENV_PROXY=1 node scripts/scan-model-tiers.mjs    # the live catalogue (from a fleet session the proxy adds the key node needs)
-//   node scripts/scan-model-tiers.mjs --url http://127.0.0.1:8787
+//   NODE_USE_ENV_PROXY=1 node scripts/scan-model-tiers.mjs --name higglehaven3   # the live catalogue, signed in as your own fleet account
+//   node scripts/scan-model-tiers.mjs --url http://127.0.0.1:8787 --login local --name looker
 //   node scripts/scan-model-tiers.mjs --json                  # machine-readable
 import { glbBatches } from './glb-batches-lib.mjs';
+import { createCatalogueSession } from './catalogue-session-lib.mjs';
 import { silhouetteFidelity, isFaithful, materialKindProblem } from '../src/tierFidelity.js';
 
 const args = process.argv.slice(2);
@@ -19,9 +20,11 @@ const asJson = args.includes('--json');
 const pauseMs = Number(valueOf('--pause-ms', 150));
 const MAX_BYTES = 12 * 1024 * 1024;
 
+// The catalogue is closed to a signed-out visitor (#5150): see scripts/catalogue-session-lib.mjs.
+const session = createCatalogueSession({ base, name: valueOf('--name', null), login: valueOf('--login', 'fleet'), label: 'scan-model-tiers' });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function getJson(path) {
-  const response = await fetch(base + path);
+  const response = await session.fetch(path);
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return response.json();
 }
@@ -29,7 +32,7 @@ const cache = new Map();
 async function loadModel(url) {
   if (cache.has(url)) return cache.get(url);
   await sleep(pauseMs);
-  const response = await fetch(base + url);
+  const response = await session.fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (bytes.length > MAX_BYTES) throw new Error(`${url}: ${bytes.length} bytes, over the scan limit`);
@@ -38,6 +41,7 @@ async function loadModel(url) {
   return parsed;
 }
 
+try { await session.signIn(); } catch (error) { console.error(error.message); process.exit(1); }
 const templates = [];
 let cursor = null;
 do {

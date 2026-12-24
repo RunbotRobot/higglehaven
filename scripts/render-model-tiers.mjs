@@ -8,7 +8,7 @@
 // end against its front) shows a shift from one axis that a distant wall of them, seen from the front, never does;
 // it is a diagnostic to point at the models worth a still, not a gate, and nothing stored or generated reads it.
 //
-//   NODE_USE_ENV_PROXY=1 node scripts/render-model-tiers.mjs [--url http://127.0.0.1:8787] [--json] [--mid-px 80] [--far-px 24]
+//   NODE_USE_ENV_PROXY=1 node scripts/render-model-tiers.mjs --name <your fleet account> [--url http://127.0.0.1:8787 --login local] [--json] [--mid-px 80] [--far-px 24]
 //       [--views] prints the figures of each of the six views, not only the worst; [--stills <dir>] writes one PNG per
 //       model, version and view (the full model on the left, its version on the right, enlarged without smoothing)
 //       so the call "can they be told apart" is made by looking; [--regenerate] builds mid and far in the browser from
@@ -18,6 +18,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createCatalogueSession } from './catalogue-session-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -34,10 +35,12 @@ const wallArg = valueOf('--wall', null);
 const wall = wallArg ? (() => { const [grid, gap = '0.1'] = wallArg.split(':'); const [cols, rows] = grid.split('x').map(Number); return { cols, rows, gap: Number(gap) }; })() : null;
 const SIZES = { mid: Number(valueOf('--mid-px', 80)), far: Number(valueOf('--far-px', 24)) };
 const LIMITS = { colourShift: 0.08, pixelDiff: 0.12 }; // a first reading of "cannot be told apart"; tune against the stills
+// The catalogue is closed to a signed-out visitor (#5150): see scripts/catalogue-session-lib.mjs.
+const session = createCatalogueSession({ base, name: valueOf('--name', null), login: valueOf('--login', 'fleet'), label: 'render-model-tiers' });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function getJson(url) {
-  const response = await fetch(base + url);
+  const response = await session.fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return response.json();
 }
@@ -45,13 +48,14 @@ const cache = new Map();
 async function loadBase64(url) {
   if (cache.has(url)) return cache.get(url);
   await sleep(150);
-  const response = await fetch(base + url);
+  const response = await session.fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   const text = Buffer.from(await response.arrayBuffer()).toString('base64');
   cache.set(url, text);
   return text;
 }
 
+try { await session.signIn(); } catch (error) { console.error(error.message); process.exit(1); }
 const templates = [];
 let cursor = null;
 do {
