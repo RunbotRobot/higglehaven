@@ -1174,7 +1174,8 @@
           </form>
 
           <form id="auth-signup-form" class="auth-form" hidden>
-            <label>Username<input type="text" id="auth-signup-username" required autocomplete="username" maxlength="40" /></label>
+            <!-- #5646: the rule is said on the field (owner, 2026-12-22: "said on the field"), the way the password's is. -->
+            <label>Username (letters and numbers only)<input type="text" id="auth-signup-username" required autocomplete="username" maxlength="40" /></label>
             <label>Email<input type="email" id="auth-signup-email" required autocomplete="email" /></label>
             <label>Password (8+ characters)
               <div class="auth-password-field">
@@ -1215,8 +1216,6 @@
             <label>New password (8+ characters)<input type="password" id="auth-reset-password" required autocomplete="new-password" minlength="8" /></label>
             <button type="submit">Reset password</button>
           </form>
-          <!-- A visitor who is not signed in can read what higglehaven is and who runs it: one plain link, under the forms, in the sign-in window (the static page public/about.html). -->
-          <p id="auth-about-link" class="legal-links"><a href="/about">About higglehaven</a></p>
         </div>
 
         <div id="auth-logged-in" hidden>
@@ -1334,6 +1333,9 @@
         </div>
 
         <div id="auth-status" role="status" aria-live="polite"></div>
+        <!-- A visitor who is not signed in can read what higglehaven is and who runs it: one plain link, under the forms, in the sign-in window (the static page public/about.html).
+             #5646: it sits after the status line, so a refusal ("Email is already registered") is read right under the button that caused it, not below this link. Hidden with the signed-out forms (CSS). -->
+        <p id="auth-about-link" class="legal-links"><a href="/about">About higglehaven</a></p>
       </div>
     </div>
     <div id="claim-modal" role="dialog" aria-modal="true" aria-labelledby="claim-modal-title" tabindex="-1">

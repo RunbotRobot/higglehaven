@@ -219,8 +219,8 @@ verifyContinueBtn.addEventListener('click', async () => {
 
   verifyContinueBtn.disabled = true;
   setVerifyStatus('Verifying…');
+  let setupIntentId = null;
   try {
-    let setupIntentId = null;
     if (!verifyStripeSetup?.simulated) {
       const result = await verifyStripeInstance.confirmCardSetup(verifyStripeSetup.clientSecret, {
         payment_method: { card: verifyCardElement },
@@ -238,9 +238,30 @@ verifyContinueBtn.addEventListener('click', async () => {
     notifyVerifyResult(user);
   } catch (err) {
     setVerifyStatus(err.message || 'Card verification failed.', 'error');
+    // #5646: a card that was saved and then not accepted here (a debit or prepaid card, or one already used for another account)
+    // has used up its set-up. A set-up is made for one card: the page went on confirming the next card on the same one, and on the
+    // faked walk that card was refused with "couldn't be verified" however good it was (what Stripe itself answers is recorded by
+    // e2e/verify-card-refusal-real-stripe.test.mjs; a fresh set-up is right either way). What the person just read stays.
+    if (setupIntentId) await renewVerifyCardSetup();
     verifyContinueBtn.disabled = false;
   }
 });
+
+// Fetches a fresh card set-up after one was used up, keeping the card field (cleared for the next card) and the message on screen.
+// If that cannot be done, the step is loaded afresh on the next press (Try again), as when the form fails to load (#4478).
+async function renewVerifyCardSetup() {
+  try {
+    const fresh = await cardSetupIntent();
+    if (fresh.simulated) throw new Error('no card set-up');
+    verifyStripeSetup = fresh;
+    verifyCardElement?.clear?.();
+  } catch {
+    if (verifyCardElement) { verifyCardElement.unmount(); verifyCardElement = null; }
+    verifyCardFormEl.hidden = true;
+    verifyContinueBtn.textContent = 'Try again';
+    verifyRetryLoad = true;
+  }
+}
 
 verifyLogoutBtn.addEventListener('click', async () => {
   verifyLogoutBtn.disabled = true;

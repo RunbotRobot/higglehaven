@@ -85,7 +85,7 @@ describe('the fake Stripe', () => {
     const [, held] = get(fake, `setup_intents/${si.id}`);
     expect(held.status).toBe('succeeded');
     const [, pm] = get(fake, `payment_methods/${held.payment_method}`);
-    expect(pm).toMatchObject({ type: 'card', customer: customer.id, card: { brand: 'visa', last4: '4242' } });
+    expect(pm).toMatchObject({ type: 'card', customer: customer.id, card: { brand: 'visa', last4: '4242', funding: 'credit' } });
 
     const [, pi] = post(fake, 'payment_intents', { amount: '61', customer: customer.id, payment_method: pm.id, confirm: 'false', transfer_group: 'bo_1' });
     expect(pi.status).toBe('requires_payment_method');
@@ -99,6 +99,36 @@ describe('the fake Stripe', () => {
     expect(post(fake, `payment_methods/${pm.id}/detach`, {})[1].customer).toBeNull();
     const [, later] = post(fake, 'payment_intents', { amount: '50', customer: customer.id, payment_method: pm.id, confirm: 'false' });
     expect(post(fake, `payment_intents/${later.id}/confirm`, { payment_method: pm.id, off_session: 'true' })[0]).toBe(400); // a detached card is nobody's
+  });
+
+  // #5646: the adult check at sign-up reads funding and fingerprint from the saved card.
+  it('saves a credit card with its own fingerprint by default; a walk can ask for a debit card, the same card twice, or a refusal', () => {
+    const fake = createFakeStripe();
+    const cardOn = (options) => {
+      const [, si] = post(fake, 'setup_intents', { 'payment_method_types[]': 'card', 'metadata[userId]': 'u1' });
+      const held = fake.saveCard(si.id, options);
+      return { held, pm: held.payment_method ? get(fake, `payment_methods/${held.payment_method}`)[1] : null };
+    };
+    const first = cardOn();
+    const second = cardOn();
+    expect(first.pm.card.funding).toBe('credit');
+    expect(first.pm.card.fingerprint).toBeTruthy();
+    expect(second.pm.card.fingerprint).not.toBe(first.pm.card.fingerprint); // two cards, two people
+    expect(cardOn({ funding: 'debit' }).pm.card.funding).toBe('debit');
+    expect(cardOn({ fingerprint: 'fp_same' }).pm.card.fingerprint).toBe('fp_same');
+    expect(cardOn({ fingerprint: 'fp_same' }).pm.card.fingerprint).toBe('fp_same');
+    const refused = cardOn({ declinedAtSetup: 'card_declined' });
+    expect(refused.pm).toBeNull();
+    expect(refused.held).toMatchObject({ status: 'requires_payment_method', payment_method: null, last_setup_error: { type: 'card_error', code: 'card_declined', decline_code: 'generic_decline' } });
+    // The same set-up, tried again with a good card, succeeds and drops the error.
+    expect(fake.saveCard(refused.held.id)).toMatchObject({ status: 'succeeded', last_setup_error: null });
+    // Once it has succeeded it takes no second card, as at Stripe; the card that was waiting is kept for the next set-up.
+    const pmBefore = fake.state.setupIntents[refused.held.id].payment_method;
+    fake.state.nextCard = { funding: 'debit' };
+    const again = fake.saveCard(refused.held.id);
+    expect(again.confirm_error).toMatchObject({ code: 'setup_intent_unexpected_state' });
+    expect(fake.state.setupIntents[refused.held.id].payment_method).toBe(pmBefore);
+    expect(fake.state.nextCard).toEqual({ funding: 'debit' });
   });
 
   it('refuses an off-session payment the way Stripe refuses a card, when the saved card is one that refuses', () => {

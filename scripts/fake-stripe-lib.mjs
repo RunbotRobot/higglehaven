@@ -183,15 +183,38 @@ export function createFakeStripe() {
   // SetupIntent succeeds. `refuses` ('card_declined' or 'authentication_required') makes it a card that saves and then refuses every
   // off-session payment, like Stripe's own test cards for that. With no options it takes what `state.nextCard` holds, once. Returns the
   // SetupIntent, or null if unknown.
+  // #5646: the adult check at sign-up reads the saved card's funding type and fingerprint (worker/lib/stripe.js handleConfirmCard), so the
+  // card carries both: a credit card by default (`funding`: 'credit' | 'debit' | 'prepaid'), and a fingerprint that is its own unless the
+  // walk names one (`fingerprint`, to save "the same card" on a second account). `declinedAtSetup` (a decline code such as
+  // 'card_declined') is a card the provider refuses outright: nothing is saved and the SetupIntent carries the error Stripe.js would return.
+  // The answer may carry `confirm_error`: what Stripe.js returns in place of a set-up when this confirm itself was not accepted.
   function saveCard(setupIntentId, options) {
     const si = state.setupIntents[setupIntentId];
     if (!si) return null;
+    // A set-up that already succeeded is not confirmed again here: the fake answers `setup_intent_unexpected_state` ("the SetupIntent's
+    // state was incompatible with the operation", the only code Stripe documents for it; its pages do not say what a second confirm
+    // gets, and e2e/verify-card-refusal-real-stripe.test.mjs records the real answer as a NOTE). The strict reading is the useful one
+    // for a walk: a page that wants a second card must fetch a second set-up (#5646). The next card stays for that one.
+    if (si.status === 'succeeded') {
+      return { ...si, confirm_error: { type: 'invalid_request_error', code: 'setup_intent_unexpected_state', message: 'You cannot confirm this SetupIntent because it has already succeeded after being previously confirmed.' } };
+    }
     const card = options ?? state.nextCard ?? {};
     if (!options) state.nextCard = null;
-    const pm = { id: id('pm'), object: 'payment_method', type: 'card', customer: si.customer, card: { brand: card.brand || 'visa', last4: card.last4 || (card.refuses ? '0341' : '4242') }, refuses: card.refuses || null };
+    if (card.declinedAtSetup) {
+      si.status = 'requires_payment_method';
+      si.last_setup_error = { type: 'card_error', code: 'card_declined', decline_code: card.declinedAtSetup === 'card_declined' ? 'generic_decline' : card.declinedAtSetup, message: 'Your card was declined.' };
+      return si;
+    }
+    const pmId = id('pm');
+    const pm = {
+      id: pmId, object: 'payment_method', type: 'card', customer: si.customer,
+      card: { brand: card.brand || 'visa', last4: card.last4 || (card.refuses ? '0341' : '4242'), funding: card.funding || 'credit', fingerprint: card.fingerprint || `fp_${pmId}` },
+      refuses: card.refuses || null,
+    };
     state.paymentMethods[pm.id] = pm;
     si.payment_method = pm.id;
     si.status = 'succeeded';
+    si.last_setup_error = null;
     return si;
   }
 

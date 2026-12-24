@@ -55,8 +55,14 @@ describe('what the page says', () => {
 
 describe('where a visitor finds it', () => {
   it('is linked from the sign-in window a signed-out visitor meets, outside the sign-up form', () => {
-    const logged = indexHtml.slice(indexHtml.indexOf('id="auth-logged-out"'), indexHtml.indexOf('id="auth-logged-in"'));
-    expect(logged).toContain('href="/about"');
+    // #5646: the link follows the window's status line (so a refusal is read under the button, not below the link), still inside
+    // the sign-in window and outside every form, and it is hidden with the signed-out forms.
+    const windowHtml = indexHtml.slice(indexHtml.indexOf('id="auth-modal"'), indexHtml.indexOf('id="auth-about-link"') + 200);
+    const afterStatus = windowHtml.slice(windowHtml.indexOf('id="auth-status"'));
+    expect(afterStatus).toContain('href="/about"');
+    expect(afterStatus).not.toContain('<form');
+    // A later sibling of the signed-out forms: the stylesheet hides it when they are hidden (e2e/fake-stripe-card-step.test.mjs reads that).
+    expect(indexHtml.indexOf('id="auth-logged-out"')).toBeLessThan(indexHtml.indexOf('id="auth-about-link"'));
   });
   it('opens in the same tab everywhere (#5101): the sign-in link, Help, and the way back', () => {
     const link = indexHtml.match(/<a [^>]*href="\/about"[^>]*>/)[0];

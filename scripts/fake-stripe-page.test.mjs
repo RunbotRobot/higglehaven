@@ -71,4 +71,16 @@ describe('the page stub\'s answers, read from the fake', () => {
     expect(fake.state.paymentMethods[setupIntent.payment_method]).toMatchObject({ customer: customer.id, refuses: null });
     expect(plan.asked).toEqual([{ op: 'confirmSetup', id: si.id }]);
   });
+
+  // #5646: a card the provider refuses at the card step comes back as Stripe.js returns it, an error and no set-up.
+  it('answers a refused card with the error, as Stripe.js does', async () => {
+    const fake = createFakeStripe();
+    const [, si] = fake.handle({ method: 'POST', path: 'setup_intents', body: 'payment_method_types[]=card' });
+    fake.state.nextCard = { declinedAtSetup: 'card_declined' };
+    const answer = stripeJsAnswers({ plan: { asked: [], webhooks: [], cardIntents: [] }, fetchFn: controlOver(fake) });
+    const refused = await answer('confirmSetup', si.client_secret);
+    expect(refused.setupIntent).toBeUndefined();
+    expect(refused.error).toMatchObject({ type: 'card_error', code: 'card_declined' });
+    expect((await answer('confirmSetup', si.client_secret)).setupIntent.status).toBe('succeeded'); // the next card is an ordinary one
+  });
 });
