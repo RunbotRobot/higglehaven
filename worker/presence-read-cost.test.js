@@ -67,3 +67,20 @@ describe('what a presence poll reads (#5659)', () => {
     expect(results.map((row) => row.detail).join(' ')).toContain('idx_users_username_nocase');
   });
 });
+
+// #5654: rows written have their own daily allowance (100,000), and a person alone polls and reports about twenty times a minute
+// each. This pins what one of each writes, so a change that adds a write to either is seen.
+describe('what a presence poll and a report write (#5654)', () => {
+  const written = (response) => Number(/d1written;dur=0;desc="(\d+) rows written"/.exec(response.headers.get('server-timing') || '')?.[1]);
+
+  it('a poll writes its rate-limit counter and nothing else; a report writes that and the person\'s own row', async () => {
+    const polled = await api('/presence', person.session({ headers: { 'x-server-timing': '1' } }));
+    expect(polled.response.status).toBe(200);
+    const reported = await api('/presence', person.session({ method: 'POST', headers: { 'x-server-timing': '1' }, body: JSON.stringify({ landletId: LANDLET, x: 1, y: 1, z: 0, heading: 0 }) }));
+    expect(reported.response.status).toBe(200);
+    // Measured: 2 for a poll (the counter and its index entry), 4 for a report (that and the presence row with its index entry).
+    // At twenty of each a minute that is 120 rows a minute for one person alone, so about fourteen person-hours a day of presence
+    // by itself use the day's 100,000.
+    expect([written(polled.response), written(reported.response)]).toEqual([2, 4]);
+  });
+});

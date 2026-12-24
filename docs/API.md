@@ -3145,8 +3145,11 @@ header of the form `d1;dur=<ms>;desc="<n> trips"`: how many D1 statements the
 request ran (a batch counts once) and the summed time spent waiting on them
 (statements run together add up to more than the request's own wall time). It
 changes nothing else about the response, and a request without the header gets
-no `Server-Timing` at all. `scripts/live-site.mjs --server-timing` sends it for
-the same-origin API calls and reports medians per timed route.
+no `Server-Timing` at all. Two more metrics follow the first: `d1rows` (rows the
+request read, #4542) and `d1written` (rows it wrote, #5654), each as
+`<name>;dur=0;desc="<n> rows read|written"`; both have a daily allowance on the
+free plan. `scripts/live-site.mjs --server-timing` sends it for the same-origin
+API calls and reports medians and totals per timed route.
 
 ### `GET /api/instances/:id/purchase-quote` (#3946)
 

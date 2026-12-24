@@ -584,7 +584,9 @@ export function parseServerTiming(value) {
   if (!match) return null;
   // #4542: the rows D1 read, when the worker says (a second metric, `d1rows`).
   const rows = /d1rows;dur=\d+(?:\.\d+)?;desc="(\d+) rows read"/.exec(value);
-  return { d1Ms: Number(match[1]), trips: Number(match[2]), ...(rows ? { rowsRead: Number(rows[1]) } : {}) };
+  // #5654: and the rows it wrote (a third metric, `d1written`), which have a daily allowance of their own.
+  const written = /d1written;dur=\d+(?:\.\d+)?;desc="(\d+) rows written"/.exec(value);
+  return { d1Ms: Number(match[1]), trips: Number(match[2]), ...(rows ? { rowsRead: Number(rows[1]) } : {}), ...(written ? { rowsWritten: Number(written[1]) } : {}) };
 }
 
 // One line per timed route: how many D1 trips and how long they took, as medians over the runs seen.
@@ -595,11 +597,15 @@ export function summariseServerTimings(samples) {
     return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   };
   const withRows = samples.filter((s) => typeof s.rowsRead === 'number');
+  const withWritten = samples.filter((s) => typeof s.rowsWritten === 'number');
   return {
     runs: samples.length,
     d1MsMedian: median(samples.map((s) => s.d1Ms)),
     tripsMedian: median(samples.map((s) => s.trips)),
     ...(withRows.length ? { rowsReadMedian: median(withRows.map((s) => s.rowsRead)) } : {}),
+    // #5654: the totals over the runs seen, which is what a daily allowance is spent in (a median times the runs is only near it).
+    ...(withRows.length ? { rowsReadTotal: withRows.reduce((sum, s) => sum + s.rowsRead, 0) } : {}),
+    ...(withWritten.length ? { rowsWrittenTotal: withWritten.reduce((sum, s) => sum + s.rowsWritten, 0) } : {}),
   };
 }
 
