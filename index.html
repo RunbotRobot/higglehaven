@@ -1156,6 +1156,10 @@
         <h2 id="auth-modal-title">Log in</h2>
 
         <div id="auth-logged-out">
+          <div id="auth-unreachable" hidden>
+            <p id="auth-unreachable-text">We couldn't reach higglehaven just now, so we can't tell whether you're signed in. Your account is fine.</p>
+            <button id="auth-unreachable-retry-btn" type="button">Try again</button>
+          </div>
           <div id="auth-tabs">
             <button class="settings-tab-btn auth-tab-btn active" type="button" data-auth-view="login">Log in</button>
             <button class="settings-tab-btn auth-tab-btn" type="button" data-auth-view="signup">Sign up</button>
