@@ -6,8 +6,8 @@
 //   2. Closing the sign-in window leaves the note and a "Sign in" button under it, which opens the window again (it was a dead end).
 //   3. A card the provider refuses, then a debit card, each say why in our words, and the world stays closed.
 //   4. A credit card typed after the debit one is accepted. Before the fix the page confirmed the second card on the set-up the
-//      first had used up; on this faked world (which takes one card per set-up) a person whose first try was a debit card could
-//      then not get in without a reload. What Stripe itself answers is recorded by e2e/verify-card-refusal-real-stripe.test.mjs.
+//      first had used up, which Stripe refuses (as this faked world does), so a person whose first try was a debit card could not
+//      get in without a reload. Stripe's own answer is asked and printed by e2e/verify-card-refusal-real-stripe.test.mjs.
 //   5. The same card on a second account is refused in plain words, and another card then gets that person in too.
 //   6. "Log out instead" on the step leaves the same note and button.
 //

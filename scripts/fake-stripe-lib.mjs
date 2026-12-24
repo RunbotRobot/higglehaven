@@ -191,10 +191,9 @@ export function createFakeStripe() {
   function saveCard(setupIntentId, options) {
     const si = state.setupIntents[setupIntentId];
     if (!si) return null;
-    // A set-up that already succeeded is not confirmed again here: the fake answers `setup_intent_unexpected_state` ("the SetupIntent's
-    // state was incompatible with the operation", the only code Stripe documents for it; its pages do not say what a second confirm
-    // gets, and e2e/verify-card-refusal-real-stripe.test.mjs records the real answer as a NOTE). The strict reading is the useful one
-    // for a walk: a page that wants a second card must fetch a second set-up (#5646). The next card stays for that one.
+    // A set-up that already succeeded is not confirmed again: Stripe answers 400 `setup_intent_unexpected_state` (its pages do not
+    // say so; its test mode does, asked by e2e/verify-card-refusal-real-stripe.test.mjs and printed there as a NOTE). So a page that
+    // wants a second card must fetch a second set-up (#5646). The next card stays for that one.
     if (si.status === 'succeeded') {
       return { ...si, confirm_error: { type: 'invalid_request_error', code: 'setup_intent_unexpected_state', message: 'You cannot confirm this SetupIntent because it has already succeeded after being previously confirmed.' } };
     }

@@ -19,6 +19,16 @@ if (!process.env.E2E_STRIPE_SECRET_KEY || !process.env.E2E_STRIPE_PUBLISHABLE_KE
 }
 
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
+// Stripe's own frames can log errors of their own: after several tries in a row Stripe.js loads its captcha provider inside its
+// frame, and in CI's browser that provider's request was blocked ("Access to XMLHttpRequest at 'https://api.hcaptcha.com/...' ...
+// blocked by CORS policy" and the browser's "Failed to load resource: net::ERR_FAILED" for it) in one run of three, with the card
+// still accepted. Those are not this page's errors. They are told apart by where they come from, counted, and said in a NOTE.
+const fromStripeFrames = [];
+const THIRD_PARTY = /^https:\/\/([a-z0-9-]+\.)*(hcaptcha\.com|stripe\.com|stripe\.network|stripecdn\.com)\//;
+page.on('console', (msg) => {
+  if (msg.type() !== 'error') return;
+  if (THIRD_PARTY.test(msg.location()?.url ?? '') || /https:\/\/([a-z0-9-]+\.)*hcaptcha\.com/.test(msg.text())) fromStripeFrames.push(msg.text());
+});
 
 await page.waitForSelector('#auth-modal.visible', { timeout: 8000 });
 await page.click('.auth-tab-btn[data-auth-view="signup"]');
@@ -104,7 +114,7 @@ if (stillOpen && continueEnabled) {
 }
 
 // What Stripe itself answers when a set-up that has succeeded is given a second card: its documentation does not say, and it is the
-// reason for the fresh set-up above. Asked of Stripe's test mode directly, with its own test payment methods and no card of anyone's;
+// reason for the fresh set-up above. First asked on 2026-12-24: 400 `setup_intent_unexpected_state`, in all three runs. Asked of Stripe's test mode directly, with its own test payment methods and no card of anyone's;
 // the answer is a NOTE in the log (shown on a passing run too), not part of the verdict. Only ever a test-mode key.
 const probeKey = process.env.E2E_STRIPE_SECRET_KEY;
 if (/^(sk|rk)_test_/.test(probeKey)) {
@@ -124,7 +134,10 @@ if (/^(sk|rk)_test_/.test(probeKey)) {
 // Stripe answers the declined confirmation with a 402, which the browser logs as a failed resource;
 // that one line is the refusal itself. Our own server's refusal of the debit card is a 400, the second line this file causes.
 // Until the card step is cleared the adult gate answers the world's background reads with a 403. No other page error is allowed.
-const unexpectedErrors = errors.filter((e) => !/status of 40[023]/.test(String(e)));
+const ours = [...errors];
+for (const text of fromStripeFrames) { const at = ours.indexOf(text); if (at >= 0) ours.splice(at, 1); }
+if (fromStripeFrames.length > 0) console.log(`NOTE: Stripe's own frames logged ${fromStripeFrames.length} error(s) of their own (${fromStripeFrames.map((t) => t.slice(0, 60)).join(' | ')}); not counted against the page`);
+const unexpectedErrors = ours.filter((e) => !/status of 40[023]/.test(String(e)));
 
 const pass = reportResponse.ok()
   && status.isError

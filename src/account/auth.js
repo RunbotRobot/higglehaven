@@ -239,9 +239,9 @@ verifyContinueBtn.addEventListener('click', async () => {
   } catch (err) {
     setVerifyStatus(err.message || 'Card verification failed.', 'error');
     // #5646: a card that was saved and then not accepted here (a debit or prepaid card, or one already used for another account)
-    // has used up its set-up. A set-up is made for one card: the page went on confirming the next card on the same one, and on the
-    // faked walk that card was refused with "couldn't be verified" however good it was (what Stripe itself answers is recorded by
-    // e2e/verify-card-refusal-real-stripe.test.mjs; a fresh set-up is right either way). What the person just read stays.
+    // has used up its set-up. Stripe takes one card per set-up (a second confirm answers `setup_intent_unexpected_state`; asked of
+    // its test mode by e2e/verify-card-refusal-real-stripe.test.mjs), so the next card a person typed was refused with "couldn't
+    // be verified" however good it was, until they reloaded. A fresh set-up is fetched; what the person just read stays.
     if (setupIntentId) await renewVerifyCardSetup();
     verifyContinueBtn.disabled = false;
   }
