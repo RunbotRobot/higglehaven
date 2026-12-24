@@ -56,7 +56,7 @@ const whileOpen = await buttons();
 console.log('the form (two fields, one sentence):', JSON.stringify(open.labels), open.inputs, '; buttons while it is open:', whileOpen);
 const formOk = open.inputs === 2 && open.labels.join() === 'Legal name,EIN (tax number)'
   && open.text.includes('Only the business name and EIN change. Type the name exactly as it reads on the IRS letter that gave the EIN.')
-  && !whileOpen.includes('Change payout details') && !whileOpen.includes('Change bank account') && whileOpen.includes('Send to Stripe') && whileOpen.includes('Cancel');
+  && !whileOpen.includes('Change payout details') && !whileOpen.includes('Change bank account') && whileOpen.includes('Save name and EIN') && whileOpen.includes('Cancel');
 
 // The page's own check, on the field that is wrong, before anything is sent.
 const submit = page.locator(`${leaf} .payout-business-only button[type="submit"]`);
@@ -90,7 +90,7 @@ console.log('sent:', JSON.stringify(Object.keys(sent)), JSON.stringify(Object.ke
 console.log('the flagged account reads Stripe\'s reason in plain words (should be true):', afterText.includes(EIN_LINE), '; a requirement name on the page (should be false):', /company\.tax_id|person_abc/.test(afterText));
 const savedOk = posted.length === 2 && JSON.stringify(Object.keys(sent)) === '["company"]' && JSON.stringify(Object.keys(sent.company)) === '["legalName","taxId"]'
   && sent.company.legalName === 'Example Works LLC' && sent.company.taxId === '12-3456789'
-  && after.includes('Continue with Stripe') && after.includes(SHORT) && after.includes('Change payout details') && after.includes('Change bank account') && !after.includes('Send to Stripe')
+  && after.includes('Continue with Stripe') && after.includes(SHORT) && after.includes('Change payout details') && after.includes('Change bank account') && !after.includes('Save name and EIN')
   && afterText.includes(EIN_LINE) && !/company\.tax_id|person_abc/.test(afterText);
 
 // Cancel puts the buttons back and sends nothing.
@@ -99,7 +99,7 @@ await page.waitForSelector(`${leaf} .payout-business-only:not([hidden])`, { time
 await page.locator(`${leaf} .payout-business-only button`, { hasText: 'Cancel' }).click();
 const cancelled = await buttons();
 console.log('after Cancel:', cancelled, '; sent in all (should be 2):', posted.length);
-const cancelOk = cancelled.includes(SHORT) && cancelled.includes('Change payout details') && cancelled.includes('Change bank account') && !cancelled.includes('Send to Stripe') && posted.length === 2;
+const cancelOk = cancelled.includes(SHORT) && cancelled.includes('Change payout details') && cancelled.includes('Change bank account') && !cancelled.includes('Save name and EIN') && posted.length === 2;
 
 await finish(browser, {
   pass: offered && formOk && checkedOk && refusedOk && savedOk && cancelOk && errors.filter((e) => !/status of 400/.test(e)).length === 0,

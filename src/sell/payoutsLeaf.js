@@ -111,7 +111,7 @@ export function buildBusinessOnlyForm({ correct, onSaved, onCancel }) {
   const actions = el('div', 'payout-actions');
   const cancel = el('button', 'payout-btn', 'Cancel');
   cancel.type = 'button';
-  const save = el('button', 'payout-btn payout-primary', 'Send to Stripe');
+  const save = el('button', 'payout-btn payout-primary', 'Save name and EIN');
   save.type = 'submit';
   actions.append(cancel, save);
   form.append(name.wrap, taxId.wrap, note, actions);
