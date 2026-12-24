@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchPage, chooseIdentity, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, asksWhoIsNear } from './helpers.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RIGGED_GLB = fs.readFileSync(path.join(REPO_ROOT, 'e2e', 'fixtures', 'test-rigged-avatar.glb'));
@@ -88,7 +88,7 @@ let walkerOn = false;
 let engagedForB = false; // #4960
 let walkerX = 3;
 await pageA.route('**/api/presence*', async (route) => {
-  if (route.request().method() !== 'GET') return route.continue();
+  if (!asksWhoIsNear(route.request())) return route.continue(); // #5676: the GET poll, or a report that asks
   const res = await route.fetch();
   const body = await res.json();
   body.avatars = (body.avatars ?? []).map((a) => (a.builderId === builderB.builderId

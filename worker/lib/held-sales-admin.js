@@ -11,6 +11,7 @@ import { json } from './http.js';
 import { requireAdmin } from './auth.js';
 import { HELD_CAP_CENTS, HELD_CAP_SALES, HELD_STATES, heldSalesEnabled, heldMaxDays, holdExpired, heldAgeDays } from './held-sales-state.js';
 import { heldReturnRefusal } from './held-sales-return.js';
+import { HELD_TRANSFER_FAST_TRIES } from './held-sales-transfer.js';
 
 // Built for today's size ("An admin tool is built for today's size, and says when that stops being true"): every seller with money held,
 // up to this many, each with at most HELD_CAP_SALES orders. Past it the answer says how many are not shown, and this needs paging.
@@ -24,7 +25,8 @@ export async function heldSalesOverview(env, db, now = Date.now()) {
   `).first();
   const { results: sellerRows } = await db.prepare(`
     SELECT h.seller_id, s.user_id, s.label, s.stripe_onboarding_status, u.username,
-      COUNT(*) AS n, COALESCE(SUM(h.amount_cents), 0) AS cents, MIN(h.created_at) AS oldest, hr.returned_at AS return_started_at
+      COUNT(*) AS n, COALESCE(SUM(h.amount_cents), 0) AS cents, MIN(h.created_at) AS oldest, hr.returned_at AS return_started_at,
+      COALESCE(SUM(h.transfer_attempts > 0), 0) AS refused_sales, COALESCE(MAX(h.transfer_attempts), 0) AS most_refusals
     FROM held_seller_shares h LEFT JOIN sellers s ON s.seller_id = h.seller_id LEFT JOIN users u ON u.user_id = s.user_id
       LEFT JOIN held_returned_sellers hr ON hr.seller_id = h.seller_id
     WHERE h.state = '${HELD_STATES.HELD}'
@@ -73,6 +75,11 @@ export async function heldSalesOverview(env, db, now = Date.now()) {
         oldestAgeDays: Math.floor(ageDays),
         atCap: row.n >= HELD_CAP_SALES || row.cents >= HELD_CAP_CENTS,
         pastLongestHold: holdExpired(ageDays, maxDays),
+        // #5668: sales whose late Transfer Stripe has refused, and the most refusals any one of them has had. A day or two of these is
+        // a balance still clearing; many is a refusal that will not clear by itself (HELD_TRANSFER_FAST_TRIES: then tried hourly).
+        refusedSales: row.refused_sales,
+        mostRefusals: row.most_refusals,
+        refusalsSlowed: row.most_refusals >= HELD_TRANSFER_FAST_TRIES,
         // The owner's return action: started for this seller already, and whether it would be accepted now.
         returnStarted: !!row.return_started_at,
         canReturn: heldReturnRefusal({ maxDays, totals: { heldCount: row.n, heldCents: row.cents, oldestAt: row.oldest }, payoutStatus: row.stripe_onboarding_status ?? null, started: !!row.return_started_at, now }) === null,

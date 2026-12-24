@@ -3,7 +3,9 @@
 // surfaced a misleading "couldn't save moved item(s) ... may not survive a
 // reload" error. Now the rejected save reconciles with the server: the
 // phantom product leaves the scene, the Removed products button appears without
-// a reload, and the message says what actually happened.
+// a reload, and the message says what actually happened. (#5594: the save that
+// finds it is the next save of that product; an Undo of something else no
+// longer re-saves it, and says nothing.)
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,7 +120,17 @@ if (suspend.response.status !== 200) {
   throw new Error(`suspend-account failed (${suspend.response.status}): ${JSON.stringify(suspend.body)}`);
 }
 
+// #5594: Undo saves only what it changes now, so bringing the tree back no longer sends the phantom product along, and with it
+// goes the misleading error this test was written about: the Undo is still tapped here, and must say nothing. The save that
+// finds the product gone is the tab's next save of that product itself (what moving it sends), driven through the same hook
+// the stale-tab tests use.
 await budClick(page, '#undo-btn');
+await page.waitForTimeout(1500);
+const alertsAfterUndo = await page.evaluate(() => window.__alerts.slice());
+console.log('notices after the Undo alone (should be none):', JSON.stringify(alertsAfterUndo));
+await page.evaluate(() => window.__testSyncBatchUpdate(
+  window.__testProductScreenPositions().map((p) => p.instanceId).filter((id) => id.startsWith('open-tab-suspension-instance-')),
+));
 await page.waitForFunction(() => window.__alerts.length > 0 || document.getElementById('pending-restoration-btn')?.hidden === false, null, { timeout: 10000 }).catch(() => {});
 await page.waitForTimeout(1500);
 
@@ -137,6 +149,7 @@ const pass = placeRes.status === 201
   && productStillShownBefore === 1
   && suspend.body.instancesRemoved === 1
   && phantomsAfter === 0
+  && alertsAfterUndo.length === 0
   && buttonShown
   && !misleading
   && explained

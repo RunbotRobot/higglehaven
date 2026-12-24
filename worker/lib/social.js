@@ -285,6 +285,52 @@ function currentLandletIdFromRow(ownPresence) {
   return ownPresence && ownPresence.updated_at >= staleBefore ? ownPresence.landlet_id : null;
 }
 
+// Who is near the caller, as GET /api/presence answers it. #5676: its own function, because a report that asks
+// (`"nearby": true` on the POST below) answers with the same list from the same code. `landletId` is always the caller's own
+// last-reported area, never something a client names (#2269).
+async function nearbyAvatarsFor(db, sessionBuilder, landletId) {
+  const staleBefore = new Date(Date.now() - PRESENCE_STALE_AFTER_MS).toISOString();
+  // #5500: on open ground the read covers the cell and its eight neighbours, so two people either side of a cell edge see each other.
+  const readAreaIds = presenceReadAreaIds(landletId);
+  // #3147: presence is stored against the account; the wire still names
+  // each person by their CURRENT builder profile, so the join supplies it
+  // (and a person with no builder profile right now has nothing to render,
+  // which is what the old ON DELETE CASCADE on a profile reset did too).
+  // #3464: the on-shift assistants are read alongside this query, not after
+  // it (their lookup never needed these rows, only the exclusion below does,
+  // and that is applied here in memory), so the two D1 round trips overlap.
+  const [{ results }, shiftCandidates] = await Promise.all([
+    db.prepare(`
+      SELECT avatar_presence.*, builders.builder_id AS builder_id,
+        users.is_fleet AS is_fleet, users.username AS fleet_username
+      FROM avatar_presence
+      JOIN builders ON builders.user_id = avatar_presence.user_id
+      JOIN users ON users.user_id = avatar_presence.user_id
+      WHERE avatar_presence.landlet_id IN (${readAreaIds.map(() => '?').join(',')}) AND avatar_presence.user_id != ? AND avatar_presence.updated_at >= ?
+        AND ${notBlockedEitherWayByUserSql('?', 'avatar_presence.user_id')}
+      ORDER BY avatar_presence.updated_at DESC LIMIT ${PRESENCE_NEARBY_LIMIT}
+    `).bind(...readAreaIds, sessionBuilder.user_id, staleBefore, sessionBuilder.user_id).all(),
+    onShiftAssistantRowsFor(db, landletId, [sessionBuilder.user_id]),
+  ]);
+  // #2043: docs/SPEC.md's "Flying avatars are invisible to other users" --
+  // the client is the one actually hiding the mesh, but a flying avatar's
+  // position is still withheld here too, not just left to the renderer's
+  // own discretion to respect. Never withhold the caller's own row from
+  // themselves (irrelevant here, this query already excludes user_id =
+  // self) or from GET .../me (that endpoint is "where was I," unaffected).
+  // #3449: assistants on shift stand on public land and report no position of
+  // their own; the server places them (assistant-shift.js).
+  const reportedIds = new Set(results.map((row) => row.user_id));
+  const shiftRows = shiftCandidates.filter((row) => !reportedIds.has(row.user_id));
+  const visible = [...results, ...shiftRows].filter((row) => !row.flying);
+  const visibleIds = visible.map((row) => row.builder_id);
+  const [equipped, animations] = await Promise.all([
+    equippedAvatarsByBuilder(db, visibleIds),
+    equippedAnimationsByBuilder(db, visibleIds),
+  ]);
+  return visible.map((row) => ({ ...avatarPresenceFromRow(row), equippedAvatar: equipped.get(row.builder_id) ?? null, equippedAnimation: animations.get(row.builder_id) ?? null }));
+}
+
 // #3597 piece 3 (AGENTS.md, "The fleet has a lándlet of its own in the live world and may use it
 // freely; it is never used to steer people"): "Go to Last Location" is the caller's own last position only; nothing here suggests anyone else's lándlet. Never add a branch that favours the
 // fleet's lot here; scripts/fleet-lot-never-steers.test.mjs pins it.
@@ -313,7 +359,6 @@ export async function handlePresence(request, db, route, url) {
       db.prepare('SELECT landlet_id, updated_at FROM avatar_presence WHERE user_id = ?').bind(sessionBuilder.user_id),
     ]);
     pollRateLimitRefusal(limitInsert, PRESENCE_NEARBY_RATE_LIMIT_MAX);
-    const staleBefore = new Date(Date.now() - PRESENCE_STALE_AFTER_MS).toISOString();
     // #2269: a client-supplied `landletId` query param used to be trusted
     // outright -- any verified account could enumerate landlet ids via the
     // public GET /api/landlets and then poll this endpoint for any of
@@ -329,47 +374,7 @@ export async function handlePresence(request, db, route, url) {
     if (landletId === null) {
       return json({ avatars: [] });
     }
-    // #5500: on open ground the read covers the cell and its eight neighbours, so two people either side of a cell edge see each other.
-    const readAreaIds = presenceReadAreaIds(landletId);
-    // #3147: presence is stored against the account; the wire still names
-    // each person by their CURRENT builder profile, so the join supplies it
-    // (and a person with no builder profile right now has nothing to render,
-    // which is what the old ON DELETE CASCADE on a profile reset did too).
-    // #3464: the on-shift assistants are read alongside this query, not after
-    // it (their lookup never needed these rows, only the exclusion below does,
-    // and that is applied here in memory), so the two D1 round trips overlap.
-    const [{ results }, shiftCandidates] = await Promise.all([
-      db.prepare(`
-        SELECT avatar_presence.*, builders.builder_id AS builder_id,
-          users.is_fleet AS is_fleet, users.username AS fleet_username
-        FROM avatar_presence
-        JOIN builders ON builders.user_id = avatar_presence.user_id
-        JOIN users ON users.user_id = avatar_presence.user_id
-        WHERE avatar_presence.landlet_id IN (${readAreaIds.map(() => '?').join(',')}) AND avatar_presence.user_id != ? AND avatar_presence.updated_at >= ?
-          AND ${notBlockedEitherWayByUserSql('?', 'avatar_presence.user_id')}
-        ORDER BY avatar_presence.updated_at DESC LIMIT ${PRESENCE_NEARBY_LIMIT}
-      `).bind(...readAreaIds, sessionBuilder.user_id, staleBefore, sessionBuilder.user_id).all(),
-      onShiftAssistantRowsFor(db, landletId, [sessionBuilder.user_id]),
-    ]);
-    // #2043: docs/SPEC.md's "Flying avatars are invisible to other users" --
-    // the client is the one actually hiding the mesh, but a flying avatar's
-    // position is still withheld here too, not just left to the renderer's
-    // own discretion to respect. Never withhold the caller's own row from
-    // themselves (irrelevant here, this query already excludes user_id =
-    // self) or from GET .../me (that endpoint is "where was I," unaffected).
-    // #3449: assistants on shift stand on public land and report no position of
-    // their own; the server places them (assistant-shift.js).
-    const reportedIds = new Set(results.map((row) => row.user_id));
-    const shiftRows = shiftCandidates.filter((row) => !reportedIds.has(row.user_id));
-    const visible = [...results, ...shiftRows].filter((row) => !row.flying);
-    const visibleIds = visible.map((row) => row.builder_id);
-    const [equipped, animations] = await Promise.all([
-      equippedAvatarsByBuilder(db, visibleIds),
-      equippedAnimationsByBuilder(db, visibleIds),
-    ]);
-    return json({
-      avatars: visible.map((row) => ({ ...avatarPresenceFromRow(row), equippedAvatar: equipped.get(row.builder_id) ?? null, equippedAnimation: animations.get(row.builder_id) ?? null })),
-    });
+    return json({ avatars: await nearbyAvatarsFor(db, sessionBuilder, landletId) });
   }
 
   // #1098: upserts the caller's own live position into avatar_presence
@@ -413,15 +418,28 @@ export async function handlePresence(request, db, route, url) {
     // instead of three. When it returns no row the guard refused it (or the
     // account vanished); the follow-up below only runs on that rare path and
     // raises the same "Lándlet not found" error requireLandlet always did.
-    const { results: written } = await db.prepare(`
-      INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, engaged, updated_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE ?2 IS NULL OR ?10 = 1 OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2)
-      ON CONFLICT(user_id) DO UPDATE SET
-        landlet_id = excluded.landlet_id, x = excluded.x, y = excluded.y, z = excluded.z,
-        heading = excluded.heading, flying = excluded.flying, afk = excluded.afk, engaged = excluded.engaged, updated_at = excluded.updated_at
+    const reportBinds = [sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0, engaged ? 1 : 0, isPresenceCellId(landletId) ? 1 : 0];
+    // #5674: nearly every report comes from the lándlet the last one came from. D1 counts an index entry as a row written
+    // whenever an indexed column is in the SET list, changed or not, so that common report is an UPDATE that does not name
+    // landlet_id: one row written, where the upsert below costs two. The same existence guard rides on it. No row back means
+    // a first report, a change of lándlet, or a refusal, and the upsert below settles which, exactly as it always did.
+    let { results: written } = await db.prepare(`
+      UPDATE avatar_presence SET x = ?3, y = ?4, z = ?5, heading = ?6, flying = ?7, afk = ?8, engaged = ?9,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE user_id = ?1 AND landlet_id IS ?2 AND (?2 IS NULL OR ?10 = 1 OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2))
       RETURNING *
-    `).bind(sessionBuilder.user_id, landletId, x, y, z, heading, flying ? 1 : 0, afk ? 1 : 0, engaged ? 1 : 0, isPresenceCellId(landletId) ? 1 : 0).all();
+    `).bind(...reportBinds).all();
+    if (written.length === 0) {
+      ({ results: written } = await db.prepare(`
+        INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, engaged, updated_at)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE ?2 IS NULL OR ?10 = 1 OR EXISTS (SELECT 1 FROM landlets WHERE landlet_id = ?2)
+        ON CONFLICT(user_id) DO UPDATE SET
+          landlet_id = excluded.landlet_id, x = excluded.x, y = excluded.y, z = excluded.z,
+          heading = excluded.heading, flying = excluded.flying, afk = excluded.afk, engaged = excluded.engaged, updated_at = excluded.updated_at
+        RETURNING *
+      `).bind(...reportBinds).all());
+    }
     const row = written[0];
     if (!row && landletId !== null) await requireLandlet(db, landletId);
     // #2492: not found here means a concurrent account deletion (which now
@@ -431,7 +449,13 @@ export async function handlePresence(request, db, route, url) {
     // race shape #2334/#2354/#2391/#2428/#2429 already fixed elsewhere, not
     // an uncaught null-dereference crash.
     if (!row) return json({ error: 'Your account was deleted concurrently. Sign in again' }, 404);
+    // #5676: a person alone asks who is near in the same request (`"nearby": true`), where the page used to send a GET
+    // beside every report only to be told nobody was. The answer is the GET's, for the area this report just named.
+    const nearby = input.nearby === true && row.landlet_id !== null
+      ? { avatars: await nearbyAvatarsFor(db, sessionBuilder, row.landlet_id) }
+      : (input.nearby === true ? { avatars: [] } : {});
     return json({
+      ...nearby,
       presence: {
         userId: row.user_id,
         landletId: row.landlet_id,

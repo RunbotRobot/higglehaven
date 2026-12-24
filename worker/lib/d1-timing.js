@@ -11,14 +11,19 @@
 const NATIVE = Symbol('native statement');
 
 export function createD1Timing() {
-  const stats = { ms: 0, trips: 0, rowsRead: 0 };
+  const stats = { ms: 0, trips: 0, rowsRead: 0, rowsWritten: 0 };
 
   // #4542: rows read is what the free tier counts and what grows with the world, so it is
   // summed from the `meta.rows_read` D1 returns with each statement's answer (a batch answers
   // with one result per statement).
   function addRows(result) {
     if (Array.isArray(result)) result.forEach(addRows);
-    else if (typeof result?.meta?.rows_read === 'number') stats.rowsRead += result.meta.rows_read;
+    else {
+      if (typeof result?.meta?.rows_read === 'number') stats.rowsRead += result.meta.rows_read;
+      // #5654: rows written have a daily allowance of their own on the free plan (100,000), and every poll's rate-limit counter
+      // and every presence report writes, so a walk has to be able to see them too.
+      if (typeof result?.meta?.rows_written === 'number') stats.rowsWritten += result.meta.rows_written;
+    }
     return result;
   }
 
@@ -78,7 +83,8 @@ export function createD1Timing() {
     wrap: wrapDatabase,
     header() {
       // #4542: a second metric beside the first, so a reader of the older one is unchanged.
-      return `d1;dur=${stats.ms};desc="${stats.trips} trip${stats.trips === 1 ? '' : 's'}", d1rows;dur=0;desc="${stats.rowsRead} rows read"`;
+      // #5654: a third metric, rows written, after the two a reader of the older ones already knows.
+      return `d1;dur=${stats.ms};desc="${stats.trips} trip${stats.trips === 1 ? '' : 's'}", d1rows;dur=0;desc="${stats.rowsRead} rows read", d1written;dur=0;desc="${stats.rowsWritten} rows written"`;
     },
     stats,
   };

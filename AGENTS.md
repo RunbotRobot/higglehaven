@@ -169,7 +169,7 @@ Rules of conduct on the live site:
 - A live look costs what a person costs (#5654, measured 2026-12-24): about 170 to 200 Worker requests a minute in Shop, against
   100,000 a day for everyone on the site, the assistants and the Control Room included; past that the site does not open until
   midnight UTC. Keep a look as short as it needs to be, put what you need into one run, and use a local world for anything that
-  does not need the live site. `--server-timing --timing /api/` on a run reports its own requests and rows read by route.
+  does not need the live site. `--server-timing --timing /api/` on a run reports its own requests and the rows it read and wrote by route (medians and totals).
 - Clean up what you place anywhere other than the fleet's own landlet.
 - Building on the fleet's lándlet, where up to twelve sessions share one
   account (`higglehaven0`) and no session can see another's work in

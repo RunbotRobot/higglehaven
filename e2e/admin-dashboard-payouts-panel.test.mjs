@@ -36,7 +36,7 @@ let heldSales = {
   sellers: [
     { sellerId: 's1', sellerName: 'Brick Yard', username: 'brickyard', payoutStatus: 'not_started', heldCount: 2, heldCents: 1470, oldestHeldAt: '2026-08-01T10:00:00.000Z', oldestAgeDays: 145, atCap: false, pastLongestHold: true, canReturn: true, returnStarted: false,
       orders: [{ purchaseId: 'purchase-a', productName: 'Red brick', shareCents: 980, paidCents: 1065, heldAt: '2026-08-01T10:00:00.000Z' }, { purchaseId: 'purchase-b', productName: null, shareCents: 490, paidCents: null, heldAt: '2026-12-20T10:00:00.000Z' }] },
-    { sellerId: 's2', sellerName: 'Lamp <b>Shop</b>', username: null, payoutStatus: 'requirements_due', heldCount: 1, heldCents: 30000, oldestHeldAt: '2026-12-14T10:00:00.000Z', oldestAgeDays: 10, atCap: true, pastLongestHold: false, canReturn: false, returnStarted: false, orders: [] },
+    { sellerId: 's2', sellerName: 'Lamp <b>Shop</b>', username: null, payoutStatus: 'requirements_due', refusedSales: 1, mostRefusals: 7, refusalsSlowed: true, heldCount: 1, heldCents: 30000, oldestHeldAt: '2026-12-14T10:00:00.000Z', oldestAgeDays: 10, atCap: true, pastLongestHold: false, canReturn: false, returnStarted: false, orders: [] },
   ],
 };
 let heldStatus = 200;
@@ -76,7 +76,9 @@ const heldOk = /is on\./.test(heldRules) && /\$300\.00 and 10 sales/.test(heldRu
   && /\$314\.70 held from 3 sales for 2 sellers/.test(heldStatusText)
   && /Brick Yard \(brickyard\)/.test(heldTable) && /Not started/.test(heldTable) && /145 days/.test(heldTable) && /Not selling: past the longest hold of 120 days/.test(heldTable)
   && /Red brick, \$9\.80, /.test(heldTable) && /purchase-a/.test(heldTable) && /A product, \$4\.90, /.test(heldTable)
-  && /Lamp <b>Shop<\/b>/.test(heldTable) && /More information needed/.test(heldTable) && /Not selling: at a cap/.test(heldTable) && heldMarkupSafe;
+  && /Lamp <b>Shop<\/b>/.test(heldTable) && /More information needed/.test(heldTable) && /Not selling: at a cap/.test(heldTable) && heldMarkupSafe
+  // #5668: a sale Stripe keeps refusing to send is said on the seller's row, with how it is being retried.
+  && /Stripe has refused to send 1 sale \(most tries: 7\); it is now tried once an hour/.test(heldTable);
 
 // #5272: Return to buyers is drawn only on the row the server says can be returned. Cancel sends nothing; confirm sends what was shown.
 const shotDir = process.env.E2E_SHOT_DIR; // stills for a person to look at, when asked for

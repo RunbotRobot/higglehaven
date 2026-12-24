@@ -78,7 +78,7 @@ import { isNetworkError } from '../build/scene.js';
 import { currentAuthUser } from '../account/auth.js';
 import {
   fetchLandlet, fetchLandletVersion, fetchInstances, fetchAllLandlets,
-  fetchFarPlacements, fetchFarPlacementsBatch, fetchCreditOrbs, fetchCreditOrbsForLandlets, CREDIT_ORB_LANDLETS_PER_REQUEST, fetchCreditOrbStanding, collectCreditOrb, reportPresence, fetchNearbyPresence, fetchMyBuilder,
+  fetchFarPlacements, fetchFarPlacementsBatch, fetchCreditOrbs, fetchCreditOrbsForLandlets, CREDIT_ORB_LANDLETS_PER_REQUEST, fetchCreditOrbStanding, collectCreditOrb, reportPresence, reportPresenceAskingNearby, fetchNearbyPresence, fetchMyBuilder,
 } from '../api.js';
 import { creditOrbAboutText, creditOrbBalanceWord, creditOrbCollectedText } from './creditOrbInfo.js';
 import { noteOrbLoadFailed, orbLoadDue } from './orbLoadRetry.js';
@@ -103,6 +103,7 @@ import {
   animationForAvatar, locomotionStateFor,
 } from './otherAvatarModels.js';
 import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
+import { presencePollIntervalMs, reportAsksWhoIsNear, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
   SHOP_BASE_LOAD_RADIUS_M, SHOP_BASE_UNLOAD_RADIUS_M, shopUnloadRadiusM, horizontalDistanceM, pickLandletsToLoad,
@@ -169,13 +170,11 @@ const SHOP_UNLOAD_RADIUS_M = SHOP_BASE_UNLOAD_RADIUS_M;
 // poll is independent of the report interval -- it only bounds how often
 // this client re-renders other avatars, not how often it writes its own.
 const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
-const SHOP_PRESENCE_POLL_INTERVAL_MS = 1000;
 // #5500: presence now runs off claimed lándlets too, so an area with nobody else in it (the common case on open ground) is read slowly: one
 // request in three seconds instead of one a second, which keeps a person standing alone well inside the free tier. Whoever arrives is
 // drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
 // #5659: the same on a claimed lándlet. It was left at one a second there, and a person alone at the spawn (a claimed lándlet) was
 // measured at about 37 polls a minute, each a Worker request and a row written, against 100,000 of each a day for everyone.
-const SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS = 3000;
 let shopPresenceQuietArea = null; // the area whose last answer was empty; else null
 // #2436: how many consecutive polls an avatar must be missing from before
 // pollNearbyPresenceIfNeeded actually despawns it -- see that function's
@@ -431,8 +430,13 @@ export function updateShopProximity() {
   // #4387: an orb someone else collects while I am here is told to me, so I see the same pop. #5658: one request for every
   // lándlet whose orbs are loaded, not one each.
   if (orbRefreshEntries.length > 0 && !document.hidden && performance.now() >= shopOrbsRefreshAt) {
-    shopOrbsRefreshAt = performance.now() + CREDIT_ORB_REFRESH_INTERVAL_MS;
-    refreshCreditOrbsForLandlets(orbRefreshEntries);
+    const orbsNow = performance.now();
+    // #5654: more slowly while nobody is near (the presence poll's own last answer); see presencePollRate.js.
+    shopOrbsRefreshAt = orbsNow + creditOrbRefreshIntervalMs({ quietArea: shopPresenceQuietArea });
+    // #5672: most refreshes ask only which orbs were collected; the whole list is asked for once a minute.
+    const full = orbsNow >= shopOrbsFullRefreshAt;
+    if (full) shopOrbsFullRefreshAt = orbsNow + CREDIT_ORB_FULL_REFRESH_INTERVAL_MS;
+    refreshCreditOrbsForLandlets(orbRefreshEntries, full);
   }
   // Unloads above already ran, so loadedCount is what remains loaded.
   for (const { entry, distance } of pickLandletsToLoad(loadCandidates, loadedCount, shopFlightAltitudeM)) {
@@ -1267,6 +1271,16 @@ export function reportOwnPresenceIfNeeded(now) {
   shopLastReportedFlying = flying;
   shopLastReportedAfk = afk;
   shopLastReportedEngaged = engaged;
+  // #5676: alone, the report asks who is near too, and the poll below is not sent (its clock is moved on here; the report runs
+  // first in a frame). The answer goes through the same code as a poll's, under the same order guard.
+  if (reportAsksWhoIsNear({ quietArea: shopPresenceQuietArea, flightState: shopFlightState, areaId: landletId })) {
+    shopLastPresencePollAt = now;
+    const askToken = ++presencePollToken;
+    reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged })
+      .then((avatars) => { if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now); })
+      .catch(() => {});
+    return;
+  }
   reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }).catch(() => {});
 }
 
@@ -1294,7 +1308,10 @@ export async function pollNearbyPresenceIfNeeded(now) {
     despawnOtherShopAvatars();
     return;
   }
-  if (now - shopLastPresencePollAt < (shopPresenceQuietArea ? SHOP_PRESENCE_QUIET_POLL_INTERVAL_MS : SHOP_PRESENCE_POLL_INTERVAL_MS)) return;
+  // #5659 follow-up: never slowly while landing. Where the avatar comes down is chosen from who is standing there (#2044), on the
+  // tick it lands, two seconds after the landing starts; a person alone and polling every three seconds could land on someone who
+  // arrived a moment before. So a landing is polled at the usual rate from its first frame, whatever the last answer said.
+  if (now - shopLastPresencePollAt < presencePollIntervalMs({ quietArea: shopPresenceQuietArea, flightState: shopFlightState })) return;
   shopLastPresencePollAt = now;
   const landletId = shopPresenceAreaId(); // #5500: the same area the report names, so a person sees whoever is in it
   if (!landletId) {
@@ -1315,13 +1332,19 @@ export async function pollNearbyPresenceIfNeeded(now) {
   } catch {
     return; // best-effort -- try again next poll tick, same as a dropped report
   }
+  applyNearbyAnswer(avatars, myPresencePollToken, landletId, now);
+}
+
+// What an answer to "who is near" does to the scene, whether it came from the poll above or from a report that asked (#5676).
+// `token` is the order the question was asked in; `landletId` the area it was asked about.
+function applyNearbyAnswer(avatars, token, landletId, now) {
   // #3349: drop only a response OLDER than one already applied. The old test
   // (`!== presencePollToken`) dropped every response while a newer poll had
   // merely been *issued*, so whenever GET latency exceeded the 1 s poll
   // interval each response was discarded as stale and nothing was ever
   // applied (a livelock; seen as the flaky background-tab despawn e2e).
-  if (myPresencePollToken < presenceAppliedToken) return;
-  presenceAppliedToken = myPresencePollToken;
+  if (token < presenceAppliedToken) return;
+  presenceAppliedToken = token;
   const seenBuilderIds = new Set();
   for (const avatar of avatars) {
     seenBuilderIds.add(avatar.builderId);
@@ -2542,26 +2565,28 @@ async function loadCreditOrbsForLandlet(entry, myToken) {
   }
 }
 
-// #4387 ("One event in the world looks the same to everyone who sees it"): how often a landlet whose orbs are
-// loaded asks again which of them are gone. One small unauthenticated read each time; no tighter than the
-// person-to-person presence poll's own cadence would justify, so an onlooker's pop can trail the collector's by
-// up to this long (stated on the issue), and nothing is polled faster to close that gap.
-const CREDIT_ORB_REFRESH_INTERVAL_MS = 4000;
-
+// #4387 ("One event in the world looks the same to everyone who sees it"): a lándlet whose orbs are loaded asks again which
+// of them are gone, so an onlooker's pop can trail the collector's by one refresh. The rates are in presencePollRate.js.
 let shopOrbsRefreshAt = 0; // #5658: one clock for all loaded lándlets (it was one per lándlet, so one request per lándlet)
+// #5672: an orb someone collects must pop for an onlooker within seconds, and that needs only the ids collected a moment ago.
+// The whole list (which re-reads every uncollected orb in range, and they only pile up) is asked for once a minute, for an orb
+// that is gone for any other reason; a claimed lándlet's orbs already leave when its record changes. The first refresh after
+// the orbs load is a collected-only one: the load itself was the whole list.
+let shopOrbsFullRefreshAt = performance.now() + CREDIT_ORB_FULL_REFRESH_INTERVAL_MS;
 
-async function refreshCreditOrbsForLandlets(entries) {
+async function refreshCreditOrbsForLandlets(entries, full) {
   // The token each lándlet's orbs had when asked: one unloaded or reloaded meanwhile is left alone.
   const asked = entries.map((entry) => ({ entry, token: entry.orbLoadToken }));
   for (let start = 0; start < asked.length; start += CREDIT_ORB_LANDLETS_PER_REQUEST) {
     const slice = asked.slice(start, start + CREDIT_ORB_LANDLETS_PER_REQUEST);
     let reply;
     try {
-      reply = await fetchCreditOrbsForLandlets(slice.map(({ entry }) => entry.record.landletId));
+      reply = await fetchCreditOrbsForLandlets(slice.map(({ entry }) => entry.record.landletId), { collectedOnly: !full });
     } catch {
       continue; // best effort: asked again after the next interval
     }
-    const stillThere = new Set(reply.orbs.map((orb) => orb.orbId));
+    // null: this answer names only what was collected, so an orb it does not mention is not thereby gone.
+    const stillThere = reply.orbs ? new Set(reply.orbs.map((orb) => orb.orbId)) : null;
     const collected = new Set(reply.collectedOrbIds);
     for (const { entry, token } of slice) {
       if (token === entry.orbLoadToken) applyCreditOrbRefresh(entry, stillThere, collected);
@@ -2571,7 +2596,8 @@ async function refreshCreditOrbsForLandlets(entries) {
 
 function applyCreditOrbRefresh(entry, stillThere, collected) {
   for (const orb of [...shopCreditOrbs]) {
-    if (orb.group !== entry.group || orb.collecting || stillThere.has(orb.orbId)) continue; // mine, or still standing
+    if (orb.group !== entry.group || orb.collecting) continue; // another lándlet's, or mine in the act of collecting
+    if (stillThere ? stillThere.has(orb.orbId) : !collected.has(orb.orbId)) continue; // still standing, as far as this answer says
     if (collected.has(orb.orbId)) {
       // Someone collected it: the pop the collector saw, at the orb's place; no balance text (that is theirs).
       if (!otherAvatarReducedMotion()) spawnCreditOrbPopEffect(orb);

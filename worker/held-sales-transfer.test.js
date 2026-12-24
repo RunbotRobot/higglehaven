@@ -5,7 +5,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupBuilder, signupSeller } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
-import { transferHeldShares, sweepHeldShares, releaseHeldSharesNowComplete } from './lib/held-sales-transfer.js';
+import { transferHeldShares, sweepHeldShares, releaseHeldSharesNowComplete, heldTransferTryDue, HELD_TRANSFER_FAST_TRIES } from './lib/held-sales-transfer.js';
 import { unpaidSellerPurchases } from './lib/seller-payouts-tax.js';
 
 let seller;
@@ -278,5 +278,38 @@ describe('paying a held sale when payouts are complete (#5272)', () => {
       globalThis.fetch = originalFetch;
       env.STRIPE_SECRET_KEY = undefined;
     }
+  });
+
+  // #5668: a refusal that does not clear is not asked for every ten minutes for ever.
+  it('tries a sale refused six times once an hour, and still voids it at any time if it is refunded', async () => {
+    expect(heldTransferTryDue(HELD_TRANSFER_FAST_TRIES - 1, Date.parse('2026-12-24T10:30:00Z'))).toBe(true);
+    expect(heldTransferTryDue(HELD_TRANSFER_FAST_TRIES, Date.parse('2026-12-24T10:30:00Z'))).toBe(false);
+    expect(heldTransferTryDue(HELD_TRANSFER_FAST_TRIES, Date.parse('2026-12-24T11:09:59Z'))).toBe(true);
+
+    const id = await heldSale(1500);
+    await completeAccount();
+    await env.DB.prepare('UPDATE held_seller_shares SET transfer_attempts = ? WHERE purchase_id = ?').bind(HELD_TRANSFER_FAST_TRIES, id).run();
+    // Half past the hour: Stripe is not asked at all, and the sale stays held.
+    const quiet = await withStripe(async () => {
+      expect(await transferHeldShares(env, env.DB, seller.sellerId, Date.parse('2026-12-24T10:30:00Z'))).toMatchObject({ transferred: 0, error: null });
+    });
+    expect(quiet).toEqual([]);
+    expect((await heldRow(id)).state).toBe('held');
+    // The first minutes of the hour: tried, under the key its count gives, and paid.
+    const tried = await withStripe(async () => {
+      expect(await transferHeldShares(env, env.DB, seller.sellerId, Date.parse('2026-12-24T11:05:00Z'))).toMatchObject({ transferred: 1, error: null });
+    });
+    expect(tried.filter((c) => c.method === 'POST').map((c) => c.key)).toEqual([`held-transfer:${id}:${HELD_TRANSFER_FAST_TRIES}`]);
+    expect((await heldRow(id)).state).toBe('transferred');
+
+    // A refunded sale is voided whatever the hour: the wait is only for asking Stripe.
+    const refunded = await heldSale(1500);
+    await completeAccount();
+    await env.DB.prepare('UPDATE held_seller_shares SET transfer_attempts = ? WHERE purchase_id = ?').bind(HELD_TRANSFER_FAST_TRIES + 3, refunded).run();
+    await env.DB.prepare("UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE purchase_id = ?").bind(refunded).run();
+    await withStripe(async () => {
+      expect(await transferHeldShares(env, env.DB, seller.sellerId, Date.parse('2026-12-24T10:30:00Z'))).toMatchObject({ voided: 1 });
+    });
+    expect((await heldRow(refunded)).state).toBe('voided');
   });
 });

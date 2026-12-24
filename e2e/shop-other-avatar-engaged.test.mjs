@@ -9,7 +9,7 @@
 // Same page.route presence rewriting as shop-other-avatar-builtin-motion.test.mjs; read back through
 // window.__testShopOtherAvatarPoses()[].motion (same order as window.__shopOtherAvatars): awayBlend and the
 // pose actually written onto the body this frame.
-import { launchPage, chooseIdentity, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, asksWhoIsNear } from './helpers.mjs';
 
 const LABEL = 'Engaged Pose Builder';
 const LANDLET_ID = 'engaged-pose-landlet';
@@ -40,7 +40,7 @@ await page.waitForTimeout(3000);
 // Two fake people standing still near the shopper: one away (until the test says they are back), one not.
 let engagedNow = true;
 await page.route('**/api/presence*', async (route) => {
-  if (route.request().method() !== 'GET') return route.continue();
+  if (!asksWhoIsNear(route.request())) return route.continue(); // #5676: the GET poll, or a report that asks
   const res = await route.fetch().catch(() => null); // a poll can be in flight when the page closes
   if (!res) return;
   const body = await res.json();

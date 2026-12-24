@@ -1370,9 +1370,9 @@
       "tbl": "auctions",
       "sql": "CREATE INDEX idx_auctions_status_listing ON auctions(status, created_at, auction_id)"
     },
-    "index:idx_avatar_presence_landlet_id": {
+    "index:idx_avatar_presence_landlet": {
       "tbl": "avatar_presence",
-      "sql": "CREATE INDEX idx_avatar_presence_landlet_id ON avatar_presence(landlet_id, updated_at)"
+      "sql": "CREATE INDEX idx_avatar_presence_landlet ON avatar_presence(landlet_id)"
     },
     "index:idx_bank_early_grants_open": {
       "tbl": "bank_early_grants",
@@ -1873,10 +1873,6 @@
     "index:idx_purchases_template_id": {
       "tbl": "purchases",
       "sql": "CREATE INDEX idx_purchases_template_id ON purchases(template_id, created_at)"
-    },
-    "index:idx_rate_limit_counters_window": {
-      "tbl": "rate_limit_counters",
-      "sql": "CREATE INDEX idx_rate_limit_counters_window ON rate_limit_counters (window_start)"
     },
     "index:idx_rate_limit_events_bucket_created": {
       "tbl": "rate_limit_events",

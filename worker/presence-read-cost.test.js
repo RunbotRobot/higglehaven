@@ -67,3 +67,63 @@ describe('what a presence poll reads (#5659)', () => {
     expect(results.map((row) => row.detail).join(' ')).toContain('idx_users_username_nocase');
   });
 });
+
+// #5654, #5674: rows written have their own daily allowance (100,000), and a person alone polls and reports about twenty times a
+// minute each. D1 counts an index entry as a row written whenever an indexed column is in the SET list, changed or not; both
+// calls used to rewrite one on every call (2 rows a poll, 4 a report). This pins what one of each writes now.
+describe('what a presence poll and a report write (#5654, #5674)', () => {
+  const written = (response) => Number(/d1written;dur=0;desc="(\d+) rows written"/.exec(response.headers.get('server-timing') || '')?.[1]);
+  const report = (landletId, x = 1) => api('/presence', person.session({ method: 'POST', headers: { 'x-server-timing': '1' }, body: JSON.stringify({ landletId, x, y: 1, z: 0, heading: 0 }) }));
+
+  it('a poll writes one row, its rate-limit count; a report from the same lándlet writes that and the person\'s own row', async () => {
+    const polled = await api('/presence', person.session({ headers: { 'x-server-timing': '1' } }));
+    expect(polled.response.status).toBe(200);
+    const reported = await report(LANDLET);
+    expect(reported.response.status).toBe(200);
+    expect(reported.body.presence).toMatchObject({ landletId: LANDLET, x: 1 });
+    // At twenty of each a minute that is 60 rows a minute for one person alone (it was 120).
+    expect([written(polled.response), written(reported.response)]).toEqual([1, 2]);
+  });
+
+  it('a report from somewhere new still lands, and costs the index entry once', async () => {
+    const moved = await report('cell:3:4', 7);
+    expect(moved.response.status).toBe(200);
+    expect(moved.body.presence).toMatchObject({ landletId: 'cell:3:4', x: 7 });
+    expect(written(moved.response)).toBe(3); // the count, the row, and the lándlet index entry
+    const again = await report('cell:3:4', 8);
+    expect(again.body.presence).toMatchObject({ landletId: 'cell:3:4', x: 8 });
+    expect(written(again.response)).toBe(2);
+    // A lándlet that does not exist is refused exactly as before, and the row is left where it was.
+    const bogus = await report('no-such-landlet-5674');
+    expect(bogus.response.status).toBe(404);
+    const mine = await api('/presence/me', person.session());
+    expect(mine.body.presence).toMatchObject({ landletId: 'cell:3:4', x: 8 });
+    expect((await report(LANDLET)).response.status).toBe(200); // back on the lándlet for anything that follows
+  });
+
+  // #5676: a person alone asks who is near in the report itself, so the page sends one request where it sent two.
+  it('a report that asks who is near answers with the poll\'s own list, and writes what a plain report writes', async () => {
+    const ask = (landletId) => api('/presence', person.session({ method: 'POST', headers: { 'x-server-timing': '1' }, body: JSON.stringify({ landletId, x: 1, y: 1, z: 0, heading: 0, nearby: true }) }));
+    const polled = await api('/presence', person.session());
+    expect(polled.body.avatars.length).toBeGreaterThan(0); // the assistant on shift stands on this lándlet
+    const asked = await ask(LANDLET);
+    expect(asked.response.status).toBe(200);
+    expect(asked.body.presence).toMatchObject({ landletId: LANDLET, x: 1 });
+    expect(asked.body.avatars).toEqual(polled.body.avatars);
+    expect(written(asked.response)).toBe(2); // the report's count and the person's row; the poll's own count is not spent
+    // A plain report carries no list, and a report from nowhere that asks is told nobody.
+    expect((await report(LANDLET)).body.avatars).toBeUndefined();
+    const nowhere = await ask(null);
+    expect(nowhere.body.avatars).toEqual([]);
+    expect((await report(LANDLET)).response.status).toBe(200);
+  });
+
+  it('the nearby read still finds a person on the same lándlet, through the narrower index', async () => {
+    const { results } = await env.DB.prepare(
+      "EXPLAIN QUERY PLAN SELECT user_id FROM avatar_presence WHERE landlet_id IN (?1) AND user_id != ?2 AND updated_at >= ?3 ORDER BY updated_at DESC LIMIT 200",
+    ).bind(LANDLET, 'x', '2026-01-01').all();
+    expect(results.map((row) => row.detail).join(' ')).toContain('idx_avatar_presence_landlet');
+    const indexes = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('avatar_presence', 'rate_limit_counters')").all();
+    expect(indexes.results.map((row) => row.name).filter((name) => !name.startsWith('sqlite_')).sort()).toEqual(['idx_avatar_presence_landlet']);
+  });
+});

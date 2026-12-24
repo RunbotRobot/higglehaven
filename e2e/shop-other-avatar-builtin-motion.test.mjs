@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchPage, chooseIdentity, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, asksWhoIsNear } from './helpers.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RIGGED_GLB = fs.readFileSync(path.join(REPO_ROOT, 'e2e', 'fixtures', 'test-rigged-avatar.glb'));
@@ -66,7 +66,7 @@ await page.route('**/models/rigged-avatar.glb', (route) => route.fulfill({ statu
 // "walkers" alternate between two spots 3 m apart on each poll.
 let poll = 0;
 await page.route('**/api/presence*', async (route) => {
-  if (route.request().method() !== 'GET') return route.continue();
+  if (!asksWhoIsNear(route.request())) return route.continue(); // #5676: the GET poll, or a report that asks
   // A poll can be in flight when the test ends and the page closes; that is not a failure.
   const res = await route.fetch().catch(() => null);
   if (!res) return;

@@ -125,6 +125,8 @@ export function rateLimitWindowStart(now = Date.now()) {
 }
 
 // `changes` is 0 exactly when the bucket is at its limit in this window.
+// #5674: this sets window_start on every call, and D1 counts an index entry as a row written whenever an indexed column is in
+// the SET list, changed or not. So rate_limit_counters carries no index but its key (migrations/0304): one row a call.
 export function pollRateLimitStatement(db, bucketKey, maxAttempts) {
   const windowStart = rateLimitWindowStart();
   return db.prepare(`

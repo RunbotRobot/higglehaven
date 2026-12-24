@@ -63,6 +63,17 @@ describe('GET /api/credit-orbs?landletIds= (#5658)', () => {
     expect(stats.rowsRead).toBeLessThan(80); // the two lándlets' 32 rows, read by two statements; never the 203 in the world
   });
 
+  // #5672: most refreshes only need to hear what was collected, and that must not re-read the orbs still standing.
+  it('with collectedOnly answers only the ids collected a moment ago, and reads next to nothing', async () => {
+    const timing = createD1Timing();
+    const url = new URL('https://example.test/api/credit-orbs?landletIds=read-cost-landlet,other-landlet-0&collectedOnly=1');
+    const response = await handleCreditOrbs(new Request(url), timing.wrap(env.DB), ['credit-orbs'], url);
+    const body = await response.json();
+    expect(body).toEqual({ collectedOrbIds: ['other-0'] }); // collected in the test above; no list of standing orbs at all
+    expect(timing.stats.trips).toBe(1);
+    expect(timing.stats.rowsRead).toBeLessThan(6); // the one collected row and its index entry; the 31 standing orbs are not read
+  });
+
   it('refuses no ids, and more ids than one request may name', async () => {
     const url = (ids) => new URL(`https://example.test/api/credit-orbs?landletIds=${ids}`);
     await expect(handleCreditOrbs(new Request(url(',')), env.DB, ['credit-orbs'], url(','))).rejects.toMatchObject({ status: 400 });

@@ -4,7 +4,7 @@
 // (a failure is not a stand-in), and someone who wears nothing is the default body at once. The
 // presence reply is rewritten to say who wears what, and the model file is held by a route, so the
 // time between "arrived" and "body ready" is the test's to stretch.
-import { launchPage, chooseIdentity, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, finish, asksWhoIsNear } from './helpers.mjs';
 
 const LABEL = 'Fog While Model Loads Tester';
 const LANDLET_ID = 'fog-wait-avatar-landlet';
@@ -41,7 +41,7 @@ await page.route('**/models/crate.glb', async (route) => {
 
 let avatars = [];
 await page.route('**/api/presence*', async (route) => {
-  if (route.request().method() !== 'GET') return route.continue();
+  if (!asksWhoIsNear(route.request())) return route.continue(); // #5676: the GET poll, or a report that asks
   const res = await route.fetch();
   const body = await res.json();
   body.avatars = [...(body.avatars ?? []), ...avatars];
