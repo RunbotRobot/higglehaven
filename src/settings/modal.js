@@ -552,6 +552,7 @@ const IDENTITY_FIELD_COPY = {
   Builder: {
     label: 'Username',
     renamePrompt: 'Change your username',
+    renameFieldLabel: 'Username (letters and numbers only)', // #5646: the rule is said on the field, as at sign-up
     loadError: 'Couldn\'t load your username.',
     resetDone: 'Reset — a fresh profile was created.',
   },
@@ -635,7 +636,7 @@ export async function renderIdentityField(kind, { fetchProfile, idKey, renamePro
   renameBtn.addEventListener('click', async () => {
     // #3359: the shared in-app name modal instead of window.prompt() (see the
     // land rename in src/account/menu.js); its input is maxlength 100.
-    const result = await promptBundleName({ title: copy.renamePrompt, initialName: profile.label });
+    const result = await promptBundleName({ title: copy.renamePrompt, initialName: profile.label, ...(copy.renameFieldLabel ? { fieldLabel: copy.renameFieldLabel } : {}) });
     if (!result || result.name === profile.label) return;
     const next = result.name;
     status.textContent = '';

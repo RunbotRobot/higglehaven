@@ -37,6 +37,7 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   sold_out: 'That sold out before you could buy it. You were not charged.',
   seller_not_ready: "That product can't be bought yet: its seller is still getting set up to take payments. You were not charged.",
   held_cap_reached: "This seller has sold as much as they can until they set up payouts. You were not charged. Try another product.",
+  held_not_in_cart: "This product is bought on its own for now. Use Buy on the product.", // #5272: the cart does not carry it
   already_owned: 'You already own this, so it was not bought again. You were not charged.',
   not_for_sale: "That product isn't for sale right now. You were not charged. Try another product.",
   // #4289: finalising a purchase before the card payment succeeded; the wording says whether the card was charged.

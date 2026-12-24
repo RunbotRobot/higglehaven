@@ -67,6 +67,8 @@ export function stripeJsAnswers({ plan = { asked: [], webhooks: [], cardIntents:
     }
     if (op === 'confirmSetup') { // the card the fake saves is an ordinary one unless the walk said otherwise (POST /next-card on the control port)
       const si = await call(`/setup/${id}`, {});
+      if (si.confirm_error) return { error: si.confirm_error }; // a set-up that had already succeeded cannot take a second card (#5646)
+      if (si.status !== 'succeeded' && si.last_setup_error) return { error: si.last_setup_error }; // a card the provider refused (#5646), as Stripe.js answers it
       return { setupIntent: { id, status: si.status, payment_method: si.payment_method } };
     }
     if (op === 'confirmCard') {

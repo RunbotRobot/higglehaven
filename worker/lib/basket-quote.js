@@ -7,6 +7,7 @@
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
+import { HELD_NOT_IN_CART_MESSAGE } from './held-sales.js'; // #5272
 import { resolvePurchaseTarget, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, paymentChoiceEnabled } from './purchase-creation.js';
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
@@ -85,6 +86,10 @@ export function basketShippingShares(lines) {
   return shares;
 }
 
+async function isHeldOnly(env, db, user, instanceId) {
+  try { return (await resolvePurchaseTarget(env, db, user, instanceId, null, { allowHeld: true })).held === true; } catch { return false; }
+}
+
 // What a refusal from the shared purchase checks means for one line of a basket.
 function statusFor(error) {
   if (error.status === 404) return 'item_gone';
@@ -121,6 +126,12 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
       resolved.push({ base, template, paysWithCard, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
+      // #5272: a product that would be a held sale (the switch is on, its seller has no payout account) is refused here as the seller not being ready;
+      // say what works instead: Buy, on its own.
+      if (error.code === ERROR_CODES.SELLER_NOT_READY && await isHeldOnly(env, db, user, line.instance_id)) {
+        resolved.push({ base, error: new HttpError(HELD_NOT_IN_CART_MESSAGE, 409, { code: ERROR_CODES.HELD_NOT_IN_CART }) });
+        continue;
+      }
       resolved.push({ base, error });
     }
   }

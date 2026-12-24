@@ -60,21 +60,21 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 1. Tap the round higglehaven logo at the top left (the head of the flower; the word Menu sits beside it until it has been opened once). Tap the Settings petal; at the top of Settings, the first row says "Log in / Sign up" when nobody is signed in; tap it.
 2. Tap the "Sign up" tab.
-3. Fill in "Username" (the name other people see; letters and numbers only, so "AdaBuilder": no spaces, dots, dashes or @), "Email" and "Password (8+ characters)".
+3. Fill in "Username (letters and numbers only)" (the name other people see, so "AdaBuilder": no spaces, dots, dashes or @), "Email" and "Password (8+ characters)".
 4. Tick "I confirm I am at least 18 years old". Nobody under 18 can have an account.
 5. Tap "Sign up".
 
-**You will see:** the window closes, and the account row at the top of Settings now shows the person's username instead of "Log in / Sign up". Tapping it opens their account. A verification email is sent to the address they gave.
+**You will see:** the window closes and a "Verify to continue" screen opens: using higglehaven needs proof of being 18 or older, a credit card or a government ID (the entry on verifying, below, covers it). Once that is done the world opens, and the account row at the top of Settings shows the person's username instead of "Log in / Sign up". A verification email is also sent to the address they gave.
 
 **If something goes wrong:**
 - The app says "Account created, but the verification email failed to send": the account exists; in their account panel, "Resend verification email" sends it again.
 - The app says what is wrong with a field: read it out and fix that field. The sentences are "Enter an email address like name@example.com.", "Use at least 8 characters for your password.", "Enter a name.", "A name can't have spaces. Try AdaBuilder or Benjamin_Chae." and, when a name or an email is already in use, that it is already taken or registered.
-- Signing up is enough for shopping. The first time they go into Build or Sell, a "Verify to continue" screen asks for more; the next entry covers it.
+- They closed the sign-in window, or tapped "Log out instead" on the "Verify to continue" screen: the world stays empty with the note "Sign in and complete age verification to continue." and a "Sign in" button under it, which opens the sign-in window again.
 - Nothing happens, or the screen looks different from this: ask what they see, and offer to pass it to the team.
 
 ```controls any
 #auth-tabs [data-auth-view="signup"] | Sign up
-#auth-signup-form label:nth-of-type(1) | Username
+#auth-signup-form label:nth-of-type(1) | Username (letters and numbers only)
 #auth-signup-form label:nth-of-type(2) | Email
 #auth-signup-form label:nth-of-type(3) | Password (8+ characters)
 #auth-signup-form .auth-checkbox-label | I confirm I am at least 18 years old

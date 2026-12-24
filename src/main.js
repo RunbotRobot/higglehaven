@@ -2158,6 +2158,7 @@ const SIGNED_OUT_HIDDEN_ACCOUNT_ROW_IDS = ['notifications-btn', 'friends-btn'];
 // modal it expected gone had already reopened by the time it checked).
 // Landing on this same inert end state instead means declining anywhere
 // always reads the same way, with no redundant second prompt.
+const SHOP_ACCESS_GATE_TEXT = 'Sign in and complete age verification to continue.';
 export function showShopAccessGate() {
   for (const id of [...SHOP_HIDDEN_BUILDER_UI_IDS, ...SIGNED_OUT_HIDDEN_ACCOUNT_ROW_IDS]) {
     const el = document.getElementById(id);
@@ -2165,7 +2166,44 @@ export function showShopAccessGate() {
   }
   controls.enabled = false;
   shopStatusEl.classList.add('visible');
-  shopStatusEl.textContent = 'Sign in and complete age verification to continue.';
+  shopStatusEl.textContent = SHOP_ACCESS_GATE_TEXT;
+  showShopAccessDoor();
+}
+
+// #5646: the note above told a person to sign in and gave them no way to: after closing the sign-in window, or "Log out instead" on
+// the age step, the world was empty and nothing on it opened sign-in again. "Sign in" sits under the note and starts the page afresh,
+// which brings back whichever step is next for them (the sign-in window, or the age step) in the mode the address names. It goes when
+// the note does.
+let shopAccessDoor = null;
+function showShopAccessDoor() {
+  if (shopAccessDoor) return;
+  const door = document.createElement('button');
+  door.type = 'button';
+  door.id = 'shop-access-door';
+  door.className = 'shop-ui visible';
+  door.textContent = 'Sign in';
+  const place = () => {
+    const rect = shopStatusEl.getBoundingClientRect();
+    door.style.top = `${Math.round(rect.bottom + 8)}px`;
+    door.style.left = `${Math.round(rect.left)}px`;
+  };
+  const gone = () => {
+    if (shopStatusEl.textContent === SHOP_ACCESS_GATE_TEXT && shopStatusEl.classList.contains('visible')) return;
+    watcher.disconnect();
+    window.removeEventListener('resize', place);
+    door.remove();
+    shopAccessDoor = null;
+  };
+  const watcher = new MutationObserver(gone);
+  watcher.observe(shopStatusEl, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('resize', place);
+  door.addEventListener('click', () => {
+    door.disabled = true; // answered at once: the page is starting again
+    window.location.reload();
+  });
+  document.body.appendChild(door);
+  shopAccessDoor = door;
+  place();
 }
 
 // #2629: moved to src/shop/mode.js (last leaf of #2563) -- see that

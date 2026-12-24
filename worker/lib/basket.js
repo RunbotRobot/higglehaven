@@ -6,6 +6,7 @@ import { readJson } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
 import { requireCurrentUser } from './auth.js';
 import { PURCHASE_MAX_QUANTITY } from './purchase-creation.js';
+import { wouldBeHeldSale, HELD_NOT_IN_CART_MESSAGE } from './held-sales.js'; // #5272
 
 export const MAX_BASKET_LINES = 20;
 const BASKET_MUTATE_RATE_LIMIT_MAX = 60;
@@ -55,7 +56,7 @@ function quantityOf(value, { required }) {
 // reads "sold out". Returns what the digital-good rules below need.
 async function assertForSale(db, instanceId) {
   const row = await db.prepare(`
-    SELECT ct.template_id, ct.category, ct.price_cents, ct.is_test_model, ct.delisted_at, ct.flagged_hidden_at
+    SELECT ct.template_id, ct.seller_id, ct.category, ct.price_cents, ct.is_test_model, ct.delisted_at, ct.flagged_hidden_at
     FROM placed_instances pi JOIN catalog_templates ct ON ct.template_id = pi.template_id
     WHERE pi.instance_id = ?
   `).bind(instanceId).first();
@@ -92,7 +93,7 @@ export async function assertDigitalNotOwned(db, user, template) {
 }
 
 // GET/POST /api/basket, PATCH/DELETE /api/basket/:instanceId.
-export async function handleBasket(request, db, route) {
+export async function handleBasket(request, db, route, env = null) {
   const user = await requireCurrentUser(request, db);
 
   if (request.method === 'GET' && route.length === 1) {
@@ -105,6 +106,8 @@ export async function handleBasket(request, db, route) {
     if (typeof input?.instanceId !== 'string' || !input.instanceId) throw new HttpError('A product is required', 400, { field: 'instanceId' });
     const quantity = quantityOf(input.quantity, { required: false });
     const template = await assertForSale(db, input.instanceId);
+    // #5272: a product sold as a held sale (its seller has no payout account yet, the switch is on) is bought with Buy; the cart does not carry it.
+    if (env && await wouldBeHeldSale(env, db, user, template)) throw new HttpError(HELD_NOT_IN_CART_MESSAGE, 409, { code: ERROR_CODES.HELD_NOT_IN_CART });
     const once = isOnceOnlyCategory(template.category);
     if (once) await assertDigitalCanJoinCart(db, user, template, input.instanceId, quantity);
     // One statement decides both "a new line, under the cap" and "this item is already a line, so add to it", so
