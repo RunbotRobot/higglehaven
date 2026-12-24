@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createFarView, FAR_FADE_MS, TILE_REFRESH_MS } from './farView.js';
+import { createFarView, FAR_FADE_MS, TILE_REFRESH_MS, TILE_REFRESH_MAX_INTERVALS } from './farView.js';
 import { createFrameBudgetQueue } from '../world/frameBudgetQueue.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -77,6 +77,30 @@ describe('createFarView reads tiles together (#5670)', () => {
     view.update();
     await flush(); await flush();
     expect(batches.length).toBe(before + 2);
+  });
+});
+
+describe('createFarView backs off a tile that keeps coming back the same (#5670)', () => {
+  it('waits one more refresh interval each time a tile is unchanged, up to the cap, and starts again when it changes', async () => {
+    const payloads = { '0,0': payload };
+    const { view, batches, advance, settle } = setup({ payloads, batch: true });
+    await settle();
+    const roundsAfter = async (ms) => { advance(ms); view.update(); await flush(); await flush(); return batches.length; };
+    const first = batches.length;
+    // First refresh is one interval after the first read.
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 1);
+    // The same again: the next one waits two intervals, so one interval later nothing is asked.
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 1);
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 2);
+    // Then three intervals (the cap), and it does not grow past that.
+    expect(TILE_REFRESH_MAX_INTERVALS).toBe(3);
+    expect(await roundsAfter(2 * TILE_REFRESH_MS + 1000)).toBe(first + 2);
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 3);
+    expect(await roundsAfter(3 * TILE_REFRESH_MS + 1000)).toBe(first + 4);
+    // A change starts it again at one interval.
+    payloads['0,0'] = { templates: ['tpl'], landlets: [payload.landlets[1]] };
+    expect(await roundsAfter(3 * TILE_REFRESH_MS + 1000)).toBe(first + 5);
+    expect(await roundsAfter(TILE_REFRESH_MS + 1000)).toBe(first + 6);
   });
 });
 
