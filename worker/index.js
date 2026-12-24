@@ -938,7 +938,7 @@ async function handleApi(request, env, url, ctx) {
     return handleBasketPayWays(request, env); // #5140, behind PAYMENT_CHOICE_ENABLED (and cart checkout)
   }
   if (route[0] === 'basket') {
-    return handleBasket(request, env.DB, route);
+    return handleBasket(request, env.DB, route, env);
   }
 
   // #2779 (sub-issue of #2777): proximity text chat.
