@@ -109,7 +109,7 @@ and uses a home-wifi phone connection (40 ms, 20/5 Mbps), and the report's `prof
 far faster than a phone's and its GPU side (software GL) far slower, so under `--phone` trust long
 tasks, the longest script task and request timings; do not trust frame time or anything GPU-bound;
 for the GPU use triangles and draw calls per frame (`live-frame-cost.mjs`), which hold on any
-machine. A figure without its profile named says little about the owner's phone.
+machine. A figure without its profile named says little about the owner's phone. `live-frame-cost.mjs --mode build` selects everything, moves it and undoes the move only against a local server (#5692: on a real lándlet that wrote every product back twice, and moved other sessions' products under them); on the live site it measures entering, the settled view and orbiting, and changes nothing.
 
 **A seeded local world (#3930).** `npm run seed:local-world` fills a local `wrangler dev` (with
 `.dev.vars` holding `ADMIN_BOOTSTRAP_SECRET=local-dev-admin-secret`, the e2e fixture) so looks that
