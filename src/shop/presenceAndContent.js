@@ -1284,7 +1284,12 @@ export function reportOwnPresenceIfNeeded(now) {
     shopLastPresencePollAt = now;
     const askToken = ++presencePollToken;
     reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged })
-      .then((avatars) => { if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now); })
+      .then((avatars) => {
+        if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now);
+        // A server that does not know the question (an older Worker behind a newer page, after a rollback) answers without
+        // a list: stop relying on the report and let the poll ask, or nobody who arrives would ever be seen.
+        else shopPresenceQuietArea = null;
+      })
       .catch(() => {});
     return;
   }
