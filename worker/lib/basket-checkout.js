@@ -472,7 +472,11 @@ export async function transferSellerShares(env, order, paymentIntent) {
       metadata: { basketOrderId: order.basket_order_id, sellerId },
     }, `basket-transfer:${order.basket_order_id}:${sellerId}:${rows.map((r) => r.basket_line_no).join('-')}`);
     await db.prepare(
-      `UPDATE purchases SET stripe_transfer_id = ? WHERE basket_order_id = ? AND seller_id = ? AND stripe_transfer_id IS NULL AND refunded_at IS NULL`,
+      // #5272 (second read of #5653): never a held line. If one cart ever holds a held line and an ordinary line of the same seller
+      // (their set-up completing between two lines being priced), this Transfer is the ordinary line's alone, and stamping its id on
+      // the held line would send that line's later refund to the wrong Transfer.
+      `UPDATE purchases SET stripe_transfer_id = ? WHERE basket_order_id = ? AND seller_id = ? AND stripe_transfer_id IS NULL AND refunded_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = purchases.purchase_id)`,
     ).bind(transfer.id, order.basket_order_id, sellerId).run();
     } catch (error) {
       console.error('basket: paying a seller failed, the others are still paid', order.basket_order_id, sellerId, error);

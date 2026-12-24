@@ -195,6 +195,37 @@ describe('a held product in the cart (#5272)', () => {
     });
   });
 
+  it('one cart with a held line and an ordinary line of the same seller: the Transfer and its id are the ordinary line\'s alone', async () => {
+    const seller = await signupSeller('hsk-mixed');
+    const buyer = await signupBuilder('hsk-buyer-mixed');
+    const first = await product(seller, 1000);
+    const second = await product(seller, 600);
+    await add(buyer, first.instanceId);
+    await add(buyer, second.instanceId);
+    await withSwitches({}, async (stripe) => {
+      const started = await checkout(buyer);
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      // The case as it would arise: the seller's set-up completed between the two lines being priced, so the order holds one of each.
+      await env.DB.prepare('UPDATE basket_order_lines SET held = 0 WHERE basket_order_id = ? AND line_no = 2').bind(started.body.basketOrderId).run();
+      await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_hsk-mixed', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?").bind(new Date().toISOString(), seller.sellerId).run();
+      await finalizeSucceededPaymentIntent(env, { id: started.body.paymentIntentId, status: 'succeeded', amount: started.body.totalCents, latest_charge: 'ch_mixed', metadata: { basketOrderId: started.body.basketOrderId } });
+      const { results: rows } = await env.DB.prepare('SELECT * FROM purchases WHERE basket_order_id = ? ORDER BY basket_line_no').bind(started.body.basketOrderId).all();
+      const sent = stripe.posts('transfers');
+      expect(sent).toHaveLength(1);
+      expect(sent[0].body.get('amount')).toBe('588'); // the $6.00 line less its 2%, not both lines
+      expect(rows[1].stripe_transfer_id).toBeTruthy();
+      expect(rows[0].stripe_transfer_id).toBeNull(); // the held line carries no Transfer until its own late one
+      expect((await heldRow(rows[0].purchase_id)).state).toBe('held');
+      // The late Transfer then pays the held line, and a refund of it pulls back that Transfer, not the cart's.
+      await transferHeldShares(env, env.DB, seller.sellerId);
+      const late = [...stripe.transfers.values()].find((t) => t.transfer_group === `held-${rows[0].purchase_id}`);
+      expect(late?.amount).toBe(980);
+      await finalizeRefundReversal(env, await orderRow(rows[0].purchase_id));
+      expect(late.reversals.map((r) => r.amount)).toEqual([980]);
+      expect([...stripe.transfers.values()].find((t) => t.transfer_group === started.body.basketOrderId).reversals).toEqual([]);
+    });
+  });
+
   it('refunded while held: the buyer is refunded for the line, the share is voided, nothing is reversed and no Transfer ever goes', async () => {
     const heldSeller = await signupSeller('hsk-held-3');
     const ordinary = await paidSeller('hsk-paid-3');
