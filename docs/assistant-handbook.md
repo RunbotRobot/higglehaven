@@ -68,7 +68,7 @@ touches one ends by sending the assistant to the runbook's hand-off.
 
 **If something goes wrong:**
 - The app says "Account created, but the verification email failed to send": the account exists; in their account panel, "Resend verification email" sends it again.
-- The app says what is wrong with a field: read it out and fix that field. The sentences are "Enter an email address like name@example.com.", "Use at least 8 characters for your password.", "Enter a name.", "A name can't have spaces. Try AdaBuilder or Benjamin_Chae." and, when a name or an email is already in use, that it is already taken or registered.
+- The app says what is wrong with a field: read it out and fix that field. The sentences are "Enter an email address like name@example.com.", "Use at least 8 characters for your password.", "Enter a name.", "Letters and numbers only: no spaces, dots, dashes or @. Try AdaBuilder." (a name with an underscore or an accented letter is refused with the same sentence) and, when a name or an email is already in use, that it is already taken or registered.
 - They closed the sign-in window, or tapped "Log out instead" on the "Verify to continue" screen: the world stays empty with the note "Sign in and complete age verification to continue." and a "Sign in" button under it, which opens the sign-in window again.
 - Nothing happens, or the screen looks different from this: ask what they see, and offer to pass it to the team.
 
