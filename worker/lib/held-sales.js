@@ -17,6 +17,10 @@ export async function sellerIsHeldEligible(env, db, { user, template, seller }) 
   if (!heldSalesEnabled(env)) return false;
   if (!seller || !template?.seller_id || !(template.price_cents > 0)) return false;
   if (seller.stripe_onboarding_status === 'complete' || user?.is_admin) return false;
+  // A held sale is for a seller who is still setting up. An account Stripe has stopped (`action_needed`: Stripe gave a reason for
+  // disabling it, which covers an account it rejected) is not sold from, exactly as before held sales existed: money held for an
+  // account Stripe will not pay could never be sent. What was already held for them stays held and is paid if they are cleared.
+  if (seller.stripe_onboarding_status === 'action_needed') return false;
   const row = await db.prepare('SELECT is_admin FROM users WHERE user_id = ?').bind(seller.user_id).first();
   if (row && row.is_admin === 1) return false;
   // The owner returned this seller's held sales to the buyers (held-sales-return.js): no second round until payout set-up is complete.
@@ -88,5 +92,6 @@ export function heldStoppedSql(sellerAlias, maxDays = null) {
     : '';
   return `((SELECT COUNT(*) FROM held_seller_shares hs WHERE hs.seller_id = ${sellerAlias}.seller_id AND hs.state = 'held') >= ${HELD_CAP_SALES}
     OR (SELECT COALESCE(SUM(hs2.amount_cents), 0) FROM held_seller_shares hs2 WHERE hs2.seller_id = ${sellerAlias}.seller_id AND hs2.state = 'held') >= ${HELD_CAP_CENTS}${expired}
-    OR EXISTS (SELECT 1 FROM held_returned_sellers hr WHERE hr.seller_id = ${sellerAlias}.seller_id))`;
+    OR EXISTS (SELECT 1 FROM held_returned_sellers hr WHERE hr.seller_id = ${sellerAlias}.seller_id)
+    OR ${sellerAlias}.stripe_onboarding_status = 'action_needed')`; // an account Stripe has stopped is not sold from (sellerIsHeldEligible)
 }

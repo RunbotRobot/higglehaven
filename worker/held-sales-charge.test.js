@@ -184,6 +184,28 @@ describe('selling before payouts are set up (#5272)', () => {
     }
   });
 
+  it('does not sell as held from a seller whose account Stripe has stopped: not on sale, and Buy is refused as before held sales', async () => {
+    const instanceId = await product('stopped', 1000);
+    const buyer = await signupBuilder('hsc-buyer-stopped');
+    const rows = [{ seller_id: seller.sellerId, price_cents: 1000, template_id: 'hsc-template-stopped' }];
+    await env.DB.prepare('DELETE FROM held_seller_shares WHERE seller_id = ?').bind(seller.sellerId).run();
+    try {
+      for (const status of ['not_started', 'pending', 'requirements_due']) { // still setting up: sold as held
+        await env.DB.prepare('UPDATE sellers SET stripe_onboarding_status = ? WHERE seller_id = ?').bind(status, seller.sellerId).run();
+        expect([...(await notOnSaleTemplateIds(env.DB, rows, { HELD_SALES_ENABLED: 'true' }))], status).toEqual([]);
+      }
+      await env.DB.prepare("UPDATE sellers SET stripe_onboarding_status = 'action_needed' WHERE seller_id = ?").bind(seller.sellerId).run();
+      expect([...(await notOnSaleTemplateIds(env.DB, rows, { HELD_SALES_ENABLED: 'true' }))]).toEqual(['hsc-template-stopped']);
+      const { res, sent } = await buy(instanceId, buyer, 'pi_hsc_stopped');
+      expect(res.response.status).toBe(403);
+      expect(res.body.code).toBe('seller_not_ready');
+      expect(sent).toBeNull();
+      expect(await heldRows()).toEqual([]);
+    } finally {
+      await env.DB.prepare("UPDATE sellers SET stripe_onboarding_status = 'not_started' WHERE seller_id = ?").bind(seller.sellerId).run();
+    }
+  });
+
   it('leaves an admin buyer on the no-card test path it always had', async () => {
     const instanceId = await product('admin', 1000);
     const admin = await signupAdmin('hsc-buyer-admin');
