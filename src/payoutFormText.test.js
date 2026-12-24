@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { plainPayoutMessage, firstBlankFieldMessage } from './payoutFormText.js';
+import { plainPayoutMessage, firstBlankFieldMessage, bankNumbersMessage } from './payoutFormText.js';
 
 describe('payout form text (#4339)', () => {
   it('names the form label, not the API field', () => {
@@ -16,5 +16,16 @@ describe('payout form text (#4339)', () => {
     const specs = [['a', 'First name'], ['b', 'Last name']];
     expect(firstBlankFieldMessage(specs, { a: 'x', b: ' ' })).toBe('Last name is required.');
     expect(firstBlankFieldMessage(specs, { a: 'x', b: 'y' })).toBeNull();
+  });
+});
+
+describe('Change bank account (#5228)', () => {
+  it('asks for a nine-digit routing number and a 4 to 17 digit account number, spaces and dashes aside', () => {
+    expect(bankNumbersMessage('', '')).toBe('The routing number is nine digits.');
+    expect(bankNumbersMessage('11000000', '000123456789')).toBe('The routing number is nine digits.');
+    expect(bankNumbersMessage('110000000', '12')).toBe('The account number is 4 to 17 digits.');
+    expect(bankNumbersMessage('110000000', '12345678901234567890')).toBe('The account number is 4 to 17 digits.');
+    expect(bankNumbersMessage('110 000 000', '0001-2345-6789')).toBeNull();
+    expect(bankNumbersMessage('110000000', '000123456789')).toBeNull();
   });
 });

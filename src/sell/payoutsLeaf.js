@@ -22,9 +22,9 @@ import { attachDobAutoAdvance } from '../ui/dobField.js';
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { openLeaf } from '../ui/bud.js';
-import { firstBlankFieldMessage, plainPayoutMessage } from '../payoutFormText.js';
+import { firstBlankFieldMessage, plainPayoutMessage, bankNumbersMessage, BANK_ONLY_WHY, BANK_ONLY_WORKING_LINE } from '../payoutFormText.js';
 import {
-  fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout,
+  fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, changeSellerBankAccount,
 } from '../api.js';
 import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
@@ -42,6 +42,52 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+// #5228 (leaf 5): "Change bank account", for a payout account that already exists. Two fields and one sentence saying nothing else
+// changes; the whole form ("Change payout details") stays for everything else. `change({ routingNumber, accountNumber })` makes the
+// request (the seller's or the builder's), `onSaved` redraws with the answer, `onCancel` puts the two buttons back. Exported for Build's
+// redeem panel, which offers the same thing ("Parity across sibling surfaces").
+export function buildBankOnlyForm({ change, onSaved, onCancel }) {
+  const form = el('form', 'payout-form payout-bank-only');
+  form.noValidate = true;
+  form.append(el('h3', 'payout-step-title', 'Change bank account'), el('p', 'payout-why', BANK_ONLY_WHY));
+  const routing = field('Routing number', 'text', { inputMode: 'numeric' });
+  const number = field('Account number', 'text', { inputMode: 'numeric' });
+  routing.input.autocomplete = 'off';
+  number.input.autocomplete = 'off';
+  const note = el('div', 'payout-note');
+  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
+  const actions = el('div', 'payout-actions');
+  const cancel = el('button', 'payout-btn', 'Cancel');
+  cancel.type = 'button';
+  const save = el('button', 'payout-btn payout-primary', 'Save bank account');
+  save.type = 'submit';
+  actions.append(cancel, save);
+  form.append(routing.wrap, number.wrap, note, actions);
+  const say = (text) => { note.textContent = text; note.classList.toggle('error', Boolean(text)); };
+  cancel.addEventListener('click', () => { say(''); routing.input.value = ''; number.input.value = ''; onCancel(); });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const wrong = bankNumbersMessage(routing.input.value, number.input.value);
+    if (wrong) { say(wrong); (wrong.startsWith('The routing') ? routing.input : number.input).focus({ preventScroll: true }); return; }
+    say('');
+    save.disabled = true;
+    cancel.disabled = true;
+    const stopWorking = startWorking(form, BANK_ONLY_WORKING_LINE, { after: note });
+    try {
+      const fresh = await change({ routingNumber: routing.input.value, accountNumber: number.input.value });
+      stopWorking();
+      onSaved(fresh);
+    } catch (error) {
+      stopWorking();
+      save.disabled = false;
+      cancel.disabled = false;
+      say(plainPayoutMessage(error?.message) || 'The bank account could not be changed just now. Nothing was changed. Try again in a moment.');
+    }
+  });
+  return form;
 }
 
 export function describePayoutStatus(account) {
@@ -565,6 +611,32 @@ async function renderPayouts(body, known = null) {
     form.querySelector('input')?.focus({ preventScroll: true });
   });
   body.append(open, form);
+
+  // #5228 (leaf 5): an account that exists can have only its bank account changed, without retyping who it belongs to.
+  if (account.configured && account.connected) {
+    const openBank = el('button', 'payout-btn payout-open payout-quiet', 'Change bank account');
+    openBank.type = 'button';
+    openBank.setAttribute('aria-expanded', 'false');
+    const bankForm = buildBankOnlyForm({
+      change: changeSellerBankAccount,
+      onSaved: (fresh) => {
+        if (stale()) return;
+        // The leaf is redrawn with the status Stripe just gave, and says once that the change was made (the result of the person's own action).
+        void renderPayouts(body, fresh).then(() => showInlineActionStatus(body, 'Your bank account was changed.', { error: false }));
+      },
+      onCancel: () => { bankForm.hidden = true; openBank.hidden = false; open.hidden = false; openBank.setAttribute('aria-expanded', 'false'); openBank.focus({ preventScroll: true }); },
+    });
+    bankForm.hidden = true;
+    openBank.addEventListener('click', () => {
+      bankForm.hidden = false;
+      openBank.hidden = true;
+      open.hidden = true;
+      openBank.setAttribute('aria-expanded', 'true');
+      bankForm.querySelector('input')?.focus({ preventScroll: true });
+    });
+    open.addEventListener('click', () => { openBank.hidden = true; });
+    body.append(openBank, bankForm);
+  }
 
   // #5228: while Stripe is still checking, ask again a few times and show the answer when it has one. A form the person
   // has opened is never redrawn under them: only the status line and the Stripe step change then.

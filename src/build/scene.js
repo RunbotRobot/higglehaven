@@ -55,6 +55,7 @@
 // renderBuildSettingsSection() rather than reaching into this module's own
 // state directly.
 import { startWorking, PAYOUT_WORKING_LINE } from '../ui/workingState.js';
+import { bankNumbersMessage, BANK_ONLY_WHY, BANK_ONLY_WORKING_LINE } from '../payoutFormText.js'; // #5228
 import { attachPhoneFormat, phoneToSend } from '../ui/phoneField.js';
 import { fixCountryToUnitedStates } from '../ui/countryField.js';
 import { attachSsnLast4 } from '../ui/ssnField.js';
@@ -77,7 +78,7 @@ import {
   fetchLandlets, fetchLandlet, fetchLandletLevels, addLandletLevel, deleteLandletLevel,
   groupInstancesRemote, ungroupInstancesRemote,
   fetchMyBuilder, renameBuilder, deleteBuilder,
-  fetchBuilderRedeemStatus, submitBuilderStripeAccount, redeemHiggles, refreshBuilderStripeAccount,
+  fetchBuilderRedeemStatus, submitBuilderStripeAccount, redeemHiggles, refreshBuilderStripeAccount, changeBuilderBankAccount,
   fetchAllLandlets, startAuction, fetchAuctions, fetchAllAuctions, fetchAuction,
   fetchAuctionBids, fetchBuildersByIds, placeBid, resolveAuctionNow,
   fetchLowStock, fetchSoldOutMarkers, dismissSoldOutMarker,
@@ -6670,6 +6671,96 @@ async function renderRedeemHigglesField() {
   });
 
   formField.appendChild(form);
+
+  // #5228 (leaf 5; parity with Sell's Payouts leaf): a payout account that exists can have only its bank account changed, without
+  // retyping who it belongs to. Two fields and one sentence; the page checks the numbers with the server's own sentences, a refusal is
+  // shown as the server says it with what was typed kept, and on success the section is redrawn and says once that the change was made.
+  if (redeemStatus.connected) {
+    const bankOpen = document.createElement('button');
+    bankOpen.type = 'button';
+    bankOpen.className = 'version-action-btn';
+    bankOpen.textContent = 'Change bank account';
+    bankOpen.setAttribute('aria-expanded', 'false');
+    const bankForm = document.createElement('div');
+    bankForm.className = 'stripe-onboarding-form stripe-bank-only-form';
+    bankForm.hidden = true;
+    const bankWhy = document.createElement('div');
+    bankWhy.className = 'settings-empty-note';
+    bankWhy.textContent = BANK_ONLY_WHY;
+    bankForm.appendChild(bankWhy);
+    const bankInputs = {};
+    for (const [key, fieldLabel] of [['routingNumber', 'Routing number'], ['accountNumber', 'Account number']]) {
+      const label = document.createElement('label');
+      label.textContent = fieldLabel;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'numeric';
+      input.autocomplete = 'off';
+      label.appendChild(input);
+      bankForm.appendChild(label);
+      bankInputs[key] = input;
+    }
+    const bankSave = document.createElement('button');
+    bankSave.type = 'button';
+    bankSave.className = 'version-action-btn';
+    bankSave.textContent = 'Save bank account';
+    const bankCancel = document.createElement('button');
+    bankCancel.type = 'button';
+    bankCancel.className = 'version-action-btn';
+    bankCancel.textContent = 'Cancel';
+    const bankStatus = document.createElement('div');
+    bankStatus.className = 'settings-empty-note';
+    bankStatus.setAttribute('role', 'status');
+    bankStatus.setAttribute('aria-live', 'polite');
+    bankForm.append(bankSave, bankCancel, bankStatus);
+    const sayBank = (text, isError = true) => { bankStatus.textContent = text; bankStatus.classList.toggle('error', Boolean(text) && isError); };
+    bankOpen.addEventListener('click', () => {
+      bankForm.hidden = false;
+      bankOpen.hidden = true;
+      bankOpen.setAttribute('aria-expanded', 'true');
+      bankInputs.routingNumber.focus({ preventScroll: true });
+    });
+    bankCancel.addEventListener('click', () => {
+      sayBank('');
+      bankInputs.routingNumber.value = '';
+      bankInputs.accountNumber.value = '';
+      bankForm.hidden = true;
+      bankOpen.hidden = false;
+      bankOpen.setAttribute('aria-expanded', 'false');
+      bankOpen.focus({ preventScroll: true });
+    });
+    bankSave.addEventListener('click', async () => {
+      const wrong = bankNumbersMessage(bankInputs.routingNumber.value, bankInputs.accountNumber.value);
+      if (wrong) { sayBank(wrong); (wrong.startsWith('The routing') ? bankInputs.routingNumber : bankInputs.accountNumber).focus({ preventScroll: true }); return; }
+      sayBank('');
+      bankSave.disabled = true;
+      bankCancel.disabled = true;
+      const stopWorking = startWorking(bankForm, BANK_ONLY_WORKING_LINE, { after: bankStatus });
+      try {
+        const updated = await changeBuilderBankAccount({ routingNumber: bankInputs.routingNumber.value, accountNumber: bankInputs.accountNumber.value });
+        stopWorking();
+        redeemStatus = { ...redeemStatus, ...updated };
+        bankInputs.routingNumber.value = '';
+        bankInputs.accountNumber.value = '';
+        bankForm.hidden = true;
+        bankOpen.hidden = false;
+        bankOpen.setAttribute('aria-expanded', 'false');
+        refreshStatusNote();
+        bankChanged.textContent = 'Your bank account was changed.';
+      } catch (err) {
+        stopWorking();
+        sayBank(err.message || 'The bank account could not be changed just now. Nothing was changed. Try again in a moment.');
+      } finally {
+        bankSave.disabled = false;
+        bankCancel.disabled = false;
+      }
+    });
+    const bankChanged = document.createElement('div');
+    bankChanged.className = 'settings-empty-note';
+    bankChanged.setAttribute('role', 'status');
+    bankChanged.setAttribute('aria-live', 'polite');
+    formField.append(bankOpen, bankChanged, bankForm);
+  }
 
   // #5492 (parity with the seller leaf's Cash out): Redeem is drawn only for a payout account that can be paid into. The server refuses
   // a redemption for any other account, so for anyone else it is a control that can only refuse ("a control is not drawn for a

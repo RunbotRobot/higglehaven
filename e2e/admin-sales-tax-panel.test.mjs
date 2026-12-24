@@ -86,5 +86,18 @@ const silentOk = silentLine === 'The state did not answer from here: it did not 
 const anonCheck = await fetch(`${BASE_URL}/api/auth/admin-sales-tax-state-check`);
 console.log('signed-out is refused on the check (401):', anonCheck.status === 401);
 
-const pass = answeredOk && silentOk && anonCheck.status === 401 && anon.status === 401 && anonState.status === 401 && requested.length >= 2 && quarters.length === 8 && taxCells.length === 3 && stateCells.length === 3;
+// A look-only account: the reports are financial and are not shown to it, said in the dashboard's own words, with no request made
+// for either; "Ask the state now" stays open to it. (The role is what the page is told; the server's own refusal is unit-tested.)
+await page.route('**/api/auth/admin-role', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ role: 'viewer' }) }));
+const requestedBefore = requested.length;
+await page.reload({ waitUntil: 'networkidle' });
+await page.click('button[data-panel="sales-tax"]');
+await page.waitForFunction(() => /look-only/.test(document.getElementById('salesTaxStatusLine').textContent), null, { timeout: 15000 });
+const viewerLine = (await page.textContent('#salesTaxStatusLine')).trim();
+const viewerAsked = requested.length - requestedBefore;
+const viewerButton = await page.locator('#salesTaxStateCheckBtn').isEnabled();
+console.log('a look-only account is told the reports are not shown to it:', viewerLine, '; report requests made (should be 0):', viewerAsked, '; Ask the state now enabled (should be true):', viewerButton);
+const viewerOk = viewerLine === 'Not shown to a look-only account.' && viewerAsked === 0 && viewerButton;
+
+const pass = viewerOk && answeredOk && silentOk && anonCheck.status === 401 && anon.status === 401 && anonState.status === 401 && requested.length >= 2 && quarters.length === 8 && taxCells.length === 3 && stateCells.length === 3;
 await finish(browser, { pass, label: 'Admin Sales tax panel (#5117, #5617): both reports draw, each with a CSV link, the quarter can be changed, a failure is said, the state check reads as a sentence', errors });

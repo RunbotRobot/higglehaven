@@ -2419,6 +2419,22 @@ best-effort: if Stripe cannot be reached the stored status is returned
 unchanged rather than an error. The client sends it once after Stripe sends
 the person back (the `?stripe=return` marker on the return URL).
 
+### `POST /api/sellers/me/stripe-account/bank`
+### `POST /api/builders/me/stripe-account/bank`
+
+#5228 (leaf 5): changes only the bank account a payout goes to, for an account that already exists. Body
+`{ externalAccount: { routingNumber, accountNumber } }` (spaces and dashes are dropped; a routing number is nine digits, an account
+number 4 to 17). The Worker sends Stripe one account update carrying the bank account and nothing else: the country and currency are
+read from the account at Stripe, nothing about the person is sent, and the numbers are neither stored nor logged. Answers the same
+payout status as `GET .../stripe-account`, re-read from Stripe after the change.
+
+- `401` signed out; `400` for a number of the wrong shape, said plainly ("The routing number is nine digits.").
+- `409` when there is no payout account yet ("Set up your payout account first; then its bank account can be changed here."); Stripe
+  is not asked.
+- `400` "Stripe could not accept that bank account. Check the routing number and the account number and try again." when Stripe
+  refuses what was typed; Stripe's own sentence goes to nobody.
+- `503` while Stripe is not configured; `429` on the full form's own allowance (20 per 15 minutes for the account).
+
 ### `POST /api/sellers/me/stripe-onboarding-link` (and `/api/builders/me/...`)
 
 #2928, "hand off". Returns `{ "url": "https://connect.stripe.com/...",

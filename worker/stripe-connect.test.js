@@ -1473,3 +1473,81 @@ describe('In-app Stripe onboarding stamps the account.updated ordering floor (#3
     expect(kept.floor).toBe(ahead);
   });
 });
+
+// #5228 (leaf 5): only the bank account of a payout account that already exists.
+describe('Changing only the payout bank account (#5228)', () => {
+  // Stripe stand-in: the account read answers country and currency; the update answers ok or refuses.
+  async function withStripe(run, { refuse = null } = {}) {
+    const originalFetch = globalThis.fetch;
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    const calls = [];
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!url.startsWith('https://api.stripe.com/')) return originalFetch(input, init);
+      const method = init?.method || 'GET';
+      calls.push({ url, method, body: init?.body ? String(init.body) : '' });
+      if (method === 'POST' && refuse) return new Response(JSON.stringify({ error: { message: refuse, type: 'invalid_request_error', code: 'routing_number_invalid' } }), { status: 400 });
+      return new Response(JSON.stringify({ id: 'acct_bank_test', country: 'US', default_currency: 'usd', requirements: { currently_due: [] }, charges_enabled: true, payouts_enabled: true, capabilities: { transfers: 'active' } }), { status: 200 });
+    };
+    try { return { out: await run(), calls }; } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
+  }
+  const bank = (overrides = {}) => JSON.stringify({ externalAccount: { routingNumber: '110000000', accountNumber: '000111111116', ...overrides } });
+
+  it('needs a session, a nine-digit routing number and an account number, before anything else', async () => {
+    expect((await api('/sellers/me/stripe-account/bank', { method: 'POST', body: bank() })).response.status).toBe(401);
+    const seller = await signupSeller('bank-validate');
+    for (const [body, said] of [
+      [bank({ routingNumber: '1100' }), 'The routing number is nine digits.'],
+      [bank({ accountNumber: '12' }), 'The account number is 4 to 17 digits.'],
+      [JSON.stringify({}), 'The routing number is nine digits.'],
+    ]) {
+      const refused = await api('/sellers/me/stripe-account/bank', seller.session({ method: 'POST', body }));
+      expect(refused.response.status).toBe(400);
+      expect(refused.body.error).toBe(said);
+    }
+    expect((await api('/sellers/me/stripe-account/bank', seller.session())).response.status).toBe(404); // POST only
+  });
+
+  it('answers 409 for someone with no payout account yet, and asks Stripe nothing', async () => {
+    const seller = await signupSeller('bank-none');
+    const { out, calls } = await withStripe(() => api('/sellers/me/stripe-account/bank', seller.session({ method: 'POST', body: bank() })));
+    expect(out.response.status).toBe(409);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('sends Stripe the bank account and nothing about the person, then answers the payout status; nothing of the numbers is stored', async () => {
+    const seller = await signupSeller('bank-change');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_bank_test', stripe_onboarding_status = 'pending' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const { out, calls } = await withStripe(() => api('/sellers/me/stripe-account/bank', seller.session({ method: 'POST', body: bank({ routingNumber: '110 000 000', accountNumber: '0001-1111-1116' }) })));
+    expect(out.response.status, JSON.stringify(out.body)).toBe(200);
+    expect(out.body).toMatchObject({ connected: true, status: 'complete' });
+    const update = calls.find((c) => c.method === 'POST');
+    expect(update.url).toBe('https://api.stripe.com/v1/accounts/acct_bank_test');
+    const sent = new URLSearchParams(update.body);
+    expect(Object.fromEntries(sent)).toEqual({
+      'external_account[object]': 'bank_account', 'external_account[country]': 'US', 'external_account[currency]': 'usd',
+      'external_account[routing_number]': '110000000', 'external_account[account_number]': '000111111116',
+    });
+    const row = await env.DB.prepare('SELECT * FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first();
+    expect(row.stripe_onboarding_status).toBe('complete');
+    expect(JSON.stringify(row)).not.toContain('000111111116');
+    expect(JSON.stringify(out.body)).not.toContain('1116');
+  });
+
+  it("says a refusal in our words, never Stripe's", async () => {
+    const seller = await signupSeller('bank-refused');
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_bank_test', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
+    const { out } = await withStripe(() => api('/sellers/me/stripe-account/bank', seller.session({ method: 'POST', body: bank() })), { refuse: 'Routing number 110000000 is not valid (external_account.routing_number).' });
+    expect(out.response.status).toBe(400);
+    expect(out.body.error).toBe('Stripe could not accept that bank account. Check the routing number and the account number and try again.');
+  });
+
+  it('is the same for a builder, on the builder\'s own account', async () => {
+    const builder = await signupBuilder('bank-builder');
+    await env.DB.prepare("UPDATE builders SET stripe_account_id = 'acct_bank_test', stripe_onboarding_status = 'complete' WHERE builder_id = ?").bind(builder.builderId).run();
+    const { out, calls } = await withStripe(() => api('/builders/me/stripe-account/bank', builder.session({ method: 'POST', body: bank() })));
+    expect(out.response.status, JSON.stringify(out.body)).toBe(200);
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    expect(out.body.connected).toBe(true);
+  });
+});

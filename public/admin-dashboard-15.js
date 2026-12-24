@@ -76,6 +76,17 @@
     const mine = ++token;
     const quarter = quarterSelect.value;
     errLine.hidden = true;
+    // The report and the sales by state are financial, so they are for a full admin; a look-only account is told so in the dashboard's
+    // own words, without a request the server would refuse (it had read "Failed to load. Admin access required", a fault's words for
+    // something that is not a fault). "Ask the state now" below is open to both.
+    if ((await window.__adminRole) === 'viewer') {
+      if (mine !== token) return;
+      statusLine.textContent = window.__adminNotShown;
+      taxWrap.innerHTML = '';
+      stateWrap.innerHTML = '';
+      stateYearWrap.innerHTML = '';
+      return;
+    }
     statusLine.textContent = 'Loading…';
     taxCsv.href = '/api/auth/admin-sales-tax-report?quarter=' + encodeURIComponent(quarter) + '&format=csv';
     stateCsv.href = '/api/auth/admin-sales-by-state?format=csv';
