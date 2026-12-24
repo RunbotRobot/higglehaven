@@ -68,6 +68,40 @@ check(removals.length === 3 && removals.every((save) => save.carried === 1), `th
 check(creations.length === 3 && creations.every((save) => save.carried === 1), `three creations of one product each (${JSON.stringify(creations)})`);
 console.log('NOTE: saves sent by three Undos and three Redos:', JSON.stringify(saves));
 
+// ---- Three quick taps, on a slow connection: none is lost ----
+// Every save now takes 700 ms to reach the server. The buttons used to be greyed for the length of a save, and a greyed button
+// takes no tap, so three taps a fifth of a second apart undid one step. Now a tap that arrives during a save waits its turn, and
+// the taps that arrived meanwhile are taken in one jump. The taps are raw touches on the button's own place, not Playwright's
+// click, which would politely wait for the button to be lit.
+await page.route('**/api/instances/batch', async (route) => {
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  await route.continue().catch(() => {});
+});
+const centreOf = (selector) => page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, selector);
+const tapThrice = async (selector) => {
+  const at = await centreOf(selector);
+  for (let i = 0; i < 3; i += 1) {
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(200);
+  }
+};
+saves.length = 0;
+await tapThrice('#undo-btn');
+const allBack = await page.waitForFunction(() => window.__testProductScreenPositions().length === 0, null, { timeout: 8000 }).then(() => true).catch(() => false);
+check(allBack, `three quick taps on Undo take all three placements back (${await placedCount()} left)`);
+await page.waitForFunction(() => document.getElementById('undo-btn').disabled && !document.getElementById('redo-btn').disabled, null, { timeout: 8000 }).catch(() => {});
+check(JSON.stringify(await undoState()) === JSON.stringify({ undo: false, redo: true }), `then Undo is greyed and Redo lit (${JSON.stringify(await undoState())})`);
+await page.waitForTimeout(2500); // the delayed saves have landed
+const quickRemovals = saves.filter((save) => save.method === 'DELETE');
+check(quickRemovals.reduce((sum, save) => sum + save.carried, 0) === 3 && quickRemovals.length <= 2, `the three removals went in at most two saves: the first tap's, then the two that waited as one (${JSON.stringify(quickRemovals)})`);
+
+await tapThrice('#redo-btn');
+const allAgain = await page.waitForFunction(() => window.__testProductScreenPositions().length === 3, null, { timeout: 8000 }).then(() => true).catch(() => false);
+check(allAgain, `three quick taps on Redo put all three back (${await placedCount()} placed)`);
+await page.waitForTimeout(3000);
+await page.unroute('**/api/instances/batch');
+console.log('NOTE: saves sent by three quick Undos and three quick Redos on a slow connection:', JSON.stringify(saves));
+
 // The server holds what the page shows: asked directly, as the page would ask on its next load.
 const stored = await page.evaluate(async () => {
   const getJson = async (path) => (await fetch(path, { credentials: 'same-origin' })).json();

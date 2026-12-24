@@ -70,6 +70,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createRotationRings } from './rotationRings.js';
 import { createCoalescingSaveQueue } from '../coalescingSaveQueue.js';
 import { instanceDiffersFromSnapshot } from './snapshotDiff.js'; // #5594
+import { foldHistorySteps, projectedHistory } from './historySteps.js'; // #5594
 import { landletLevelZRange } from '../../shared/level-range.js';
 import { landCapRoomM2, landCapShownRoomM2 } from '../../shared/level-cap.js';
 import { setBuildOutline, getBuildOutline, limitItemMove, limitItemPlacement, limitGroupOffset, itemLegalAt, pullGroupTowardCentre } from './outlineLimit.js';
@@ -2672,6 +2673,9 @@ levelRemoveBtn.addEventListener('click', async () => {
 const undoStack = [];
 const redoStack = [];
 const UNDO_HISTORY_LIMIT = 50;
+// #5594: Undo and Redo taps waiting their turn, and whether one of ours holds the scene (see runHistoryQueue).
+const historyQueue = [];
+let historyRunning = false;
 // #5594: where the history was cleared, or a step was not pushed, so a report names the step that went missing (see undoHistoryLog.js).
 const undoHistoryLog = createUndoHistoryLog();
 function clearUndoHistory(reason) {
@@ -2727,8 +2731,12 @@ function endSceneMutation() {
 }
 
 function updateUndoRedoButtons() {
-  undoBtn.disabled = sceneMutationBusy || undoStack.length === 0;
-  redoBtn.disabled = sceneMutationBusy || redoStack.length === 0;
+  // #5594: while an Undo or Redo of ours holds the scene both stay lit (a tap then joins the queue, see queueHistoryStep); any
+  // other edit holding it greys them, as before. What is left counts the taps already waiting.
+  const blocked = sceneMutationBusy && !historyRunning;
+  const left = projectedHistory(historyQueue, undoStack.length, redoStack.length);
+  undoBtn.disabled = blocked || left.undo === 0;
+  redoBtn.disabled = blocked || left.redo === 0;
   // #4411: both stay drawn (greyed when there is nothing to do), as a standing row in Build.
 }
 
@@ -2841,33 +2849,46 @@ async function applySnapshotLocally(snapshot) {
   return { deletedIds, updatedMeshes, changedMeshes, createdMeshes };
 }
 
-async function undo() {
-  if (undoStack.length === 0 || !beginSceneMutation()) return;
-  let done = false;
+// #5594: Undo and Redo taps are taken in turn and never dropped. A tap that arrives while an earlier one is still being saved
+// (the scene gate is held for the length of that save) joins historyQueue; when the save returns, every tap that arrived
+// meanwhile is folded into one jump (historySteps.js) and the scene is restored and saved once. The save still finishes before
+// the next jump starts, so removals, creations and updates reach the server in the order they happened.
+async function runHistoryQueue() {
+  historyRunning = true;
+  if (!beginSceneMutation()) {
+    // Another edit holds the scene (a paste, a trim, a placement): the tap does nothing, as it always did.
+    historyRunning = false;
+    historyQueue.length = 0;
+    updateUndoRedoButtons();
+    return;
+  }
+  let lastKind = null;
   try {
-    const previous = undoStack.pop();
-    redoStack.push(captureSnapshot());
-    await restoreSnapshot(previous);
-    done = true;
+    while (historyQueue.length > 0) {
+      const { target, lastKind: kind } = foldHistorySteps(historyQueue, undoStack, redoStack, captureSnapshot());
+      if (!target) break;
+      updateUndoRedoButtons();
+      await restoreSnapshot(target);
+      lastKind = kind;
+    }
   } finally {
+    historyRunning = false;
+    historyQueue.length = 0;
     endSceneMutation();
   }
-  if (done) announceBuild('Undone.'); // #4574: the live region was left on the last nudge sentence
+  if (lastKind) announceBuild(lastKind === 'undo' ? 'Undone.' : 'Redone.'); // #4574: the live region was left on the last nudge sentence
 }
 
-async function redo() {
-  if (redoStack.length === 0 || !beginSceneMutation()) return;
-  let done = false;
-  try {
-    const next = redoStack.pop();
-    undoStack.push(captureSnapshot());
-    await restoreSnapshot(next);
-    done = true;
-  } finally {
-    endSceneMutation();
-  }
-  if (done) announceBuild('Redone.');
+function queueHistoryStep(kind) {
+  const left = projectedHistory(historyQueue, undoStack.length, redoStack.length);
+  if ((kind === 'undo' ? left.undo : left.redo) === 0) return;
+  if (sceneMutationBusy && !historyRunning) return;
+  historyQueue.push(kind);
+  updateUndoRedoButtons();
+  if (!historyRunning) runHistoryQueue();
 }
+const undo = () => queueHistoryStep('undo');
+const redo = () => queueHistoryStep('redo');
 
 undoBtn.addEventListener('click', undo);
 redoBtn.addEventListener('click', redo);
