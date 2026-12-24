@@ -62,7 +62,7 @@ import { createArrivalRun, aliveArrivalFogCount } from './arrivalRun.js';
 import { createTierCrossfades, TIER_CROSSFADE_MS } from './tierCrossfade.js';
 import { createBatchCrossfades, BATCH_WAITING, BATCH_CROSSFADE_MS } from './batchCrossfade.js';
 import { fadeStretch } from './fadeStretch.js'; // #5251: ?fadeSlow=N runs every version fade N times slower, for stills
-import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
+import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, modelReadyFor, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
 import { groupPlacements, placementTopZ } from './instanceBatching.js';
 import { allocateInstancedBatch, fillInstancedBatch } from './instancedBatches.js';
 import { startSlice } from './sliceBudget.js';
@@ -2027,15 +2027,19 @@ async function loadShopLandletInstances(entry, myToken) {
   // mesh each; everything else is built one by one as before.
   const { batches, singles } = groupPlacements(instances, findTemplate);
   const batchCounter = (entry.batchBuildCounter ??= { n: 0 }); // #4483: counted from the moment a build is queued
-  for (const members of batches.values()) {
-    const priority = Math.min(...members.map((instance) => instanceLoadPriority(entry, instance)));
+  // Nearest first, so the downloads their units wait for are asked for in that order (#5685).
+  const prioritised = [...batches.values()]
+    .map((members) => ({ members, priority: Math.min(...members.map((instance) => instanceLoadPriority(entry, instance))) }))
+    .sort((a, b) => a.priority - b.priority);
+  for (const { members, priority } of prioritised) {
     batchCounter.n += 1;
-    worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, myToken, group, run, null, batchCounter, priority), { group, priority });
+    worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, myToken, group, run, null, batchCounter, priority), { group, priority, ready: modelReadyFor(members[0]) });
   }
-  for (const instance of singles) {
+  for (const instance of [...singles].sort((a, b) => instanceLoadPriority(entry, a) - instanceLoadPriority(entry, b))) {
     worldWorkQueue.enqueue(() => buildAndAttachInstance(entry, instance, myToken, run), {
       group,
       priority: instanceLoadPriority(entry, instance),
+      ready: modelReadyFor(instance),
     });
   }
 }
@@ -2146,12 +2150,13 @@ async function applyShopVersionChange(entry) {
       for (const members of batches.values()) {
         const priority = Math.min(...members.map((instance) => instanceLoadPriority(entry, instance)));
         batchCounter.n += 1;
-        worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, token, group, run, run, batchCounter, priority), { group, priority });
+        worldWorkQueue.enqueue(() => buildAndAttachBatch(entry, members, token, group, run, run, batchCounter, priority), { group, priority, ready: modelReadyFor(members[0]) });
       }
       for (const instance of singles) {
         worldWorkQueue.enqueue(() => buildAndAttachInstance(entry, instance, token, run, run), {
           group,
           priority: instanceLoadPriority(entry, instance),
+          ready: modelReadyFor(instance),
         });
       }
     }
@@ -2411,6 +2416,7 @@ async function buildAndAttachBatch(entry, members, myToken, group, run, solidAft
       worldWorkQueue.enqueue(() => buildAndAttachInstance(entry, instance, myToken, run, solidAfter), {
         group,
         priority: instanceLoadPriority(entry, instance),
+        ready: modelReadyFor(instance),
       });
     }
     done();

@@ -224,6 +224,41 @@ function loadModelScene(url) {
   return loadModelGltf(url).then((gltf) => gltf.scene);
 }
 
+// #5685: a promise that settles once the model an instance will be built from has been fetched and read (the same cached
+// load the build uses), or null when there is nothing to wait for (flooring, a cropped model, a template with no file).
+// It never rejects: a download that failed is the build's own to retry and to report. The world queue holds a unit back
+// until this settles, so one slow download no longer keeps every unit behind it from running.
+export function modelReadyFor(instance) {
+  const template = findTemplate(instance.templateId);
+  if (!template?.modelUrl || isFlooringTemplate(template) || extensibleAxes(template)) return null;
+  return prefetchModelScene(template.modelUrl);
+}
+
+// Downloads for units held back by modelReadyFor go a few at a time, in the order they were asked for (callers ask nearest
+// first), so a big lándlet does not start hundreds of requests at once and a far model does not pass a near one.
+const PREFETCH_PARALLEL = 6;
+let prefetchActive = 0;
+const prefetchLine = [];
+const prefetchByUrl = new Map(); // modelUrl -> the one promise every unit of that model waits on
+function prefetchModelScene(url) {
+  if (prefetchByUrl.has(url)) return prefetchByUrl.get(url);
+  const promise = new Promise((resolve) => {
+    const start = () => {
+      prefetchActive += 1;
+      loadModelScene(url).then(() => {}, () => {}).then(() => {
+        prefetchActive -= 1;
+        prefetchByUrl.delete(url);
+        prefetchLine.shift()?.();
+        resolve();
+      });
+    };
+    if (prefetchActive < PREFETCH_PARALLEL) start();
+    else prefetchLine.push(start);
+  });
+  prefetchByUrl.set(url, promise);
+  return promise;
+}
+
 // #4602: a placement of a physical product carries the ship dim of its own template (an avatar, an animation or a
 // digital good never does). Keyed by template, not by model file: a duplicated product shares its file and may ship
 // to different places. The numbers are brought up to date when the catalog array is replaced.
