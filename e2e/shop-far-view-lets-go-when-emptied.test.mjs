@@ -29,15 +29,18 @@ await page.addInitScript((ms) => { window.__testFarTileRefreshMs = ms; }, REFRES
 let emptied = false;
 let tileRequests = 0;
 await page.route('**/api/far-placements*', async (route) => {
-  const match = /tile=(-?\d+),(-?\d+)/.exec(route.request().url());
-  const tileX = Number(match?.[1] ?? 0);
-  const tileY = Number(match?.[2] ?? 0);
+  // #5670: the Shop reads the tiles that are due together in one request (?tiles=x,y;x,y), and a single tile as ?tile=x,y.
+  const requested = new URL(route.request().url());
+  const bodyFor = (tileX, tileY) => {
+    const here = Math.floor(landlet.cx / TILE_M) === tileX && Math.floor(landlet.cy / TILE_M) === tileY;
+    return encodeFarPlacements({ x: tileX, y: tileY, sizeM: TILE_M }, here && !emptied ? rows : []);
+  };
   tileRequests += 1;
-  const here = Math.floor(landlet.cx / TILE_M) === tileX && Math.floor(landlet.cy / TILE_M) === tileY;
-  await route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify(encodeFarPlacements({ x: tileX, y: tileY, sizeM: TILE_M }, here && !emptied ? rows : [])),
-  });
+  const list = requested.searchParams.get('tiles');
+  const body = list
+    ? { tiles: list.split(';').map((pair) => { const [x, y] = pair.split(',').map(Number); return bodyFor(x, y); }) }
+    : (() => { const [x, y] = (requested.searchParams.get('tile') || '0,0').split(',').map(Number); return bodyFor(x, y); })();
+  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 });
 
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });

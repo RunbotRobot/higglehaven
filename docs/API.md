@@ -5103,6 +5103,13 @@ show within the TTL. A Shop that is open reads each tile in range again every tw
 minutes (src/shop/farView.js `TILE_REFRESH_MS`), so an emptied landlet leaves its
 far view without a reload.
 
+**Several tiles in one request (#5670).** `GET /api/far-placements?tiles=x,y;x,y;...` (1 to 16 tiles, whole-number indices
+separated by `;`) answers `{ tiles: [body, ...] }`, one body per tile in the order asked, each exactly what the single read
+above answers and from the same edge cache entry (a tile is read from D1 only when its entry is missing, and tiles are read one
+after another). `400` for none, more than 16, a malformed tile or an out-of-world one. `x-far-placements-cache` is `hit` when
+every tile came from the cache and `miss:N` for N built. The Shop asks for the tiles that are due together in one request, so a
+refresh round or an arrival is a few requests, not one per tile.
+
 Decisions recorded for this read (#3417):
 
 - **Freshness.** Draft edits (and restoring an archived version or a draft) are

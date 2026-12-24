@@ -78,7 +78,7 @@ import { isNetworkError } from '../build/scene.js';
 import { currentAuthUser } from '../account/auth.js';
 import {
   fetchLandlet, fetchLandletVersion, fetchInstances, fetchAllLandlets,
-  fetchFarPlacements, fetchCreditOrbs, fetchCreditOrbsForLandlets, CREDIT_ORB_LANDLETS_PER_REQUEST, fetchCreditOrbStanding, collectCreditOrb, reportPresence, reportPresenceAskingNearby, fetchNearbyPresence, fetchMyBuilder,
+  fetchFarPlacements, fetchFarPlacementsBatch, fetchCreditOrbs, fetchCreditOrbsForLandlets, CREDIT_ORB_LANDLETS_PER_REQUEST, fetchCreditOrbStanding, collectCreditOrb, reportPresence, reportPresenceAskingNearby, fetchNearbyPresence, fetchMyBuilder,
 } from '../api.js';
 import { creditOrbAboutText, creditOrbBalanceWord, creditOrbCollectedText } from './creditOrbInfo.js';
 import { noteOrbLoadFailed, orbLoadDue } from './orbLoadRetry.js';
@@ -465,6 +465,7 @@ function updateFarView() {
       // e2e only (#4147): a test sets this before the page loads so a refresh does not take two minutes.
       tileRefreshMs: typeof window.__testFarTileRefreshMs === 'number' ? window.__testFarTileRefreshMs : undefined,
       fetchTile: fetchFarPlacements,
+      fetchTiles: fetchFarPlacementsBatch, // #5670
       loadSource: async (templateId) => {
         const template = findTemplate(templateId);
         const source = template ? await loadFarViewSource(template) : null;

@@ -5,15 +5,17 @@ import { createFrameBudgetQueue } from '../world/frameBudgetQueue.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup({ loaded = new Set(), payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride } = {}) {
+function setup({ loaded = new Set(), payloads, reducedMotion = true, createDissolve, fetchOverride, loadSourceOverride, batch = false, batchOverride } = {}) {
   let clock = 0;
   const queue = createFrameBudgetQueue({ now: () => clock, schedule: () => {} });
   const root = new THREE.Group();
   const fetched = [];
+  const batches = [];
   const disposed = [];
   const view = createFarView({
     queue, root,
     fetchTile: async (x, y) => { fetched.push(`${x},${y}`); fetchOverride?.(`${x},${y}`); return payloads[`${x},${y}`] ?? { templates: [], landlets: [] }; },
+    ...(batch ? { fetchTiles: async (tiles) => { const keys = tiles.map((t) => `${t.x},${t.y}`); batches.push(keys); batchOverride?.(keys); return keys.map((k) => payloads[k] ?? { templates: [], landlets: [] }); } } : {}),
     loadSource: async (id) => {
       // the override may throw, or answer 'none' (the loader's own "no far model" answer, null)
       if (loadSourceOverride?.(id) === 'none') return null;
@@ -35,13 +37,48 @@ function setup({ loaded = new Set(), payloads, reducedMotion = true, createDisso
   });
   const advance = (ms) => { clock += ms; };
   const settle = async () => { for (let i = 0; i < 14; i += 1) { advance(1000); view.update(); await flush(); await flush(); } await queue.drain(); };
-  return { view, queue, root, fetched, disposed, advance, settle };
+  return { view, queue, root, fetched, batches, disposed, advance, settle };
 }
 
 const payload = { templates: ['tpl'], landlets: [
   { id: 'near', cx: 300, cy: 0, items: [[0, 0, 0, 1, 0, 0, 0, 1], [0, 5, 0, 1, 0, 0, 0, 1]] },
   { id: 'loaded', cx: 100, cy: 0, items: [[0, 0, 0, 1, 0, 0, 0, 1]] },
 ] };
+
+describe('createFarView reads tiles together (#5670)', () => {
+  it('reads the tiles in range in a few requests, not one each, and a refresh round is one request', async () => {
+    const { view, fetched, batches, advance, settle } = setup({ payloads: { '0,0': payload }, batch: true });
+    await settle();
+    expect(fetched).toHaveLength(0);
+    const first = batches.length;
+    expect(first).toBeGreaterThan(0);
+    expect(batches.flat().filter((k) => k === '0,0')).toHaveLength(1);
+    const tilesRead = batches.flat().length;
+    expect(tilesRead / first).toBeGreaterThan(1);
+    advance(TILE_REFRESH_MS + 1000);
+    view.update();
+    await flush(); await flush();
+    expect(batches.length).toBe(first + 1);
+    expect(batches[batches.length - 1].length).toBe(tilesRead);
+  });
+
+  it('keeps what it drew when a batched refresh fails, and asks again after the retry wait', async () => {
+    let fail = false;
+    const { view, batches, advance, settle } = setup({ payloads: { '0,0': payload }, batch: true, batchOverride: () => { if (fail) throw new Error('offline'); } });
+    await settle();
+    const before = batches.length;
+    fail = true;
+    advance(TILE_REFRESH_MS + 1000);
+    view.update();
+    await flush(); await flush();
+    expect(batches.length).toBe(before + 1);
+    fail = false;
+    advance(40000);
+    view.update();
+    await flush(); await flush();
+    expect(batches.length).toBe(before + 2);
+  });
+});
 
 describe('createFarView (#3478)', () => {
   it('reads each tile once, loads each product once, and draws one instanced mesh per part', async () => {
