@@ -134,6 +134,16 @@ console.log('the seller has no payout account yet (should be true):', noAccountY
 const { browser, page, errors } = await launchPage({ promptAnswer: BUYER_LABEL });
 await signUpAndVerifyWithRealCard(page, BUYER_LABEL, '5555555555554444');
 
+// The platform's available TEST balance has to cover the late Transfer. The sale itself adds less than the seller's part to it (Stripe
+// takes its own fee from the charge, which is more than the commission: #5126), and this test account's balance is whatever other runs
+// left. So the balance is topped up first the way Stripe documents for test mode: a payment on the platform with the test method whose
+// money is available at once. This is the test's own Stripe call, like the card confirmation below; the app has no route for it.
+const topUp = await stripe('POST', 'payment_intents', {
+  amount: '2000', currency: 'usd', payment_method: 'pm_card_bypassPending', confirm: 'true',
+  'automatic_payment_methods[enabled]': 'true', 'automatic_payment_methods[allow_redirects]': 'never', description: 'e2e held-sale: test balance top-up',
+});
+console.log('test balance top-up (should be succeeded):', topUp.body?.status, topUp.body?.error?.message || '');
+
 // 1. Buy: one charge on the platform, marked held; a ledger row; nothing transferred.
 const platformBefore = await balanceOf();
 const quote = await fetchJson(page, `/api/instances/${CRATE.instanceId}/purchase-quote`);
