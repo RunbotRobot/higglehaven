@@ -539,8 +539,22 @@ uploadVideoInput.addEventListener('change', () => {
 // #5677: pictures instead of a video. Four or more photographs; they lead to the same check of the four views, and nothing is sent
 // or used up until the seller confirms it. A video and pictures are one at a time: choosing one clears the other.
 let uploadPictureFiles = [];
+// #5677 (walked on a phone): once pictures are chosen the step must not keep telling the seller to walk a lap with a video. The title and
+// the instruction follow what was chosen, and go back to the video wording when pictures are cleared or a video is chosen.
+const uploadVideoTitleEl = document.getElementById('upload-video-title');
+const uploadVideoIntroEl = document.getElementById('upload-video-intro');
+const VIDEO_TITLE_TEXT = uploadVideoTitleEl.textContent;
+const VIDEO_INTRO_TEXT = uploadVideoIntroEl.textContent;
+const PICTURES_TITLE_TEXT = 'Make a model from pictures';
+const PICTURES_INTRO_TEXT = 'Four or more pictures of the product against a plain background: its front, its left side, its back and its right side. You check which picture is which before anything is used up.';
+function refreshUploadMethodWording() {
+  const pictures = uploadPictureFiles.length > 0;
+  uploadVideoTitleEl.textContent = pictures ? PICTURES_TITLE_TEXT : VIDEO_TITLE_TEXT;
+  uploadVideoIntroEl.textContent = pictures ? PICTURES_INTRO_TEXT : VIDEO_INTRO_TEXT;
+}
 function clearUploadPictures() {
   uploadPictureFiles = [];
+  refreshUploadMethodWording();
   uploadPicturesInput.value = '';
   uploadPicturesChosenEl.textContent = '';
   uploadPicturesChosenEl.classList.remove('error');
@@ -564,6 +578,7 @@ uploadPicturesInput.addEventListener('change', () => {
   refreshUploadVideoRecordLabel();
   uploadPicturesChosenEl.classList.remove('error');
   uploadPicturesChosenEl.textContent = `${files.length} pictures ready`;
+  refreshUploadMethodWording();
   beginVideoAttempt();
 });
 
