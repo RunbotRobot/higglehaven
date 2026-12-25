@@ -81,6 +81,18 @@ async function settle(predicate, label) {
 await page.waitForFunction(() => window.__testBuildArrivingCount() === 0, null, { timeout: 30000 });
 await tick();
 
+// #5721: inside the ring a product asks for its full model only when it is big enough on screen (80 px), so the
+// builder is brought in close to the wall first, as a builder at work is: the camera goes in until the bricks near
+// the point looked at are well over that size (about 7 m from it), the keys being the ones of #4159.
+await page.keyboard.down('PageUp');
+for (let i = 0; i < 60; i++) {
+  const pose = await page.evaluate(() => window.__testBuildCameraPose());
+  if (Math.hypot(pose.camera.x - pose.target.x, pose.camera.y - pose.target.y, pose.camera.z - pose.target.z) <= 7) break;
+  await page.waitForTimeout(150);
+}
+await page.keyboard.up('PageUp');
+await tick();
+
 await page.evaluate(() => window.__testSetBuildImplicitLodSets(false));
 await settle((c) => c.full >= 1 && c.mid + c.far >= 1, 'the wall splits when each placement is judged alone');
 console.log('orbit target and wall: the first ' + (await tiers()).filter((t) => t === 'full').length + ' of ' + COUNT + ' are inside the ring');
