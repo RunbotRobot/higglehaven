@@ -82,19 +82,19 @@ await page.waitForFunction(() => window.__testBuildArrivingCount() === 0, null, 
 await tick();
 
 // #5721: inside the ring a product asks for its full model only when it is big enough on screen (80 px), so the
-// builder is brought in close to the wall first, as a builder at work is: the camera goes in until the bricks near
-// the point looked at are well over that size (about 9 m from it: the bricks beside it are over 80 px, those at the wall's ends under), the keys being the ones of #4159.
-await page.keyboard.down('PageUp');
-for (let i = 0; i < 300; i++) {
-  const pose = await page.evaluate(() => window.__testBuildCameraPose());
-  if (Math.hypot(pose.camera.x - pose.target.x, pose.camera.y - pose.target.y, pose.camera.z - pose.target.z) <= 9) break;
-  await page.waitForTimeout(30);
-}
-await page.keyboard.up('PageUp');
-await tick();
-console.log('camera after zoom:', JSON.stringify(await page.evaluate(() => window.__testBuildCameraPose())), JSON.stringify((await page.evaluate(() => window.__testProductScreenPositions())).slice(0, 2)), JSON.stringify((await page.evaluate(() => window.__testProductScreenPositions())).slice(17, 18)));
-
+// builder is brought in toward the wall, as a builder at work is, until the bricks nearest the point looked at are
+// big and the far end of the wall is not: the camera is moved in with Page Up (#4159) a pulse at a time, judged
+// one by one after each, and stops as soon as the wall is on more than one version.
 await page.evaluate(() => window.__testSetBuildImplicitLodSets(false));
+for (let i = 0; i < 80; i++) {
+  await tick();
+  if (new Set(await tiers()).size > 1) break;
+  await page.keyboard.down('PageUp');
+  await page.waitForTimeout(60);
+  await page.keyboard.up('PageUp');
+  await page.waitForTimeout(150);
+}
+
 await settle((c) => c.full >= 1 && c.mid + c.far >= 1, 'the wall splits when each placement is judged alone');
 console.log('orbit target and wall: the first ' + (await tiers()).filter((t) => t === 'full').length + ' of ' + COUNT + ' are inside the ring');
 const alone = new Set(await tiers());
