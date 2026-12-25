@@ -3438,7 +3438,8 @@
       }
       /* #3940: the wizard's fields are the one field look (DESIGN.md, "Inside a leaf"): 16px text so a
          phone does not zoom on focus, and a 44px target. */
-      #upload-modal-content input[type='text'] {
+      #upload-modal-content input[type='text'],
+      #upload-modal-content textarea {
         min-height: 44px;
         box-sizing: border-box;
         padding: var(--space-sm) var(--space-md);
@@ -3447,6 +3448,37 @@
         background: rgb(var(--ink-rgb) / var(--alpha-faint));
         color: var(--pill-text);
         font: var(--text-lg)/var(--leading-normal) var(--font-sans);
+      }
+      /* #5258: the seller's description and detail rows: a textarea that grows with the field look, and rows of name, value and Remove. */
+      #upload-modal-content textarea {
+        resize: vertical;
+        min-height: 88px;
+      }
+      .product-text-fields {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-sm);
+      }
+      .product-text-rows {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-sm);
+      }
+      .product-text-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+        gap: var(--space-xs);
+        align-items: center;
+      }
+      .product-text-row input[type='text'] {
+        min-width: 0;
+        width: 100%;
+      }
+      .product-text-fields .field-hint {
+        margin: 0;
+      }
+      .product-text-fields button {
+        min-height: 44px;
       }
       /* #3940: the file picker's own button (the browser's grey "Choose File") is the quiet button
          (DESIGN.md, "Inside a leaf"): the line at --alpha-line, ink text, 44px to hit. */

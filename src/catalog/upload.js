@@ -52,6 +52,7 @@ import {
 } from '../api.js';
 import { showNotice } from '../ui/noticeModal.js';
 import { mountUploadPhotos } from './uploadPhotos.js';
+import { buildProductTextFields } from './productTextFields.js'; // #5258
 import {
   sellerModalEl, closeSellerModal, renderActiveSellerView,
   hasDuplicateProductName, AXIS_ARROW_COLORS,
@@ -165,6 +166,14 @@ function refreshClipRolePicker() {
   });
 }
 const uploadNameInput = document.getElementById('upload-name');
+// #5258: the seller's description and detail rows, under the name; kept in metadata, checked on the step that holds them.
+const uploadProductText = buildProductTextFields();
+document.getElementById('upload-product-text').appendChild(uploadProductText.el);
+function uploadProductTextProblem() {
+  const { problem } = uploadProductText.read();
+  if (problem) uploadProductText.descriptionInput.focus();
+  return problem;
+}
 const uploadPriceInput = document.getElementById('upload-price');
 // #5160: charging needs payouts; the sentence and the way to Payouts sit beside the price field once it holds a price above 0.
 const uploadPayoutsNote = attachPayoutsToChargeNote(uploadPriceInput, uploadPriceInput.closest('label') || uploadPriceInput);
@@ -719,6 +728,7 @@ let uploadOpenedOverSeller = false;
 function openUploadModal() {
   closeCatalogPicker();
   uploadNameInput.value = '';
+  uploadProductText.reset();
   uploadPriceInput.value = '';
   refreshUploadPriceReceives(); // an emptied field says nothing
   forgetPayoutsToChargeAnswer();
@@ -1131,6 +1141,8 @@ async function handleUploadFileStep(options) {
       return;
     }
     if (validateUploadPrice() === null) return;
+    const textProblem = uploadProductTextProblem();
+    if (textProblem) { setUploadStatus(textProblem, true); return; }
     const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
     if (shippingProblem) {
       setUploadStatus(shippingProblem, true);
@@ -1820,6 +1832,8 @@ async function videoProductDetailsProblem() {
   };
   if (!name) return show('Name is required.', uploadNameInput);
   if (validateUploadPrice() === null) { showProductDetailsOnSizeStep(); return true; }
+  const textProblem = uploadProductTextProblem();
+  if (textProblem) return show(textProblem, null);
   const shippingProblem = uploadShippingProblem() ?? uploadDigitalGoodProblem();
   if (shippingProblem) { showProductDetailsOnSizeStep(); setUploadStatus(shippingProblem, true); return true; }
   if (!(await confirmDuplicateProductName(name))) return true;
@@ -1892,7 +1906,7 @@ async function handleUploadDimensionsStep() {
     // just a defensive fallback, not the primary path to one.
     const uploaderSellerId = await ensureSellerIdentity();
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while resolving the seller identity
-    const metadata = {};
+    const metadata = { ...uploadProductText.read().metadata }; // #5258
     if (uploadOrientation && uploadOrientation.rotationX !== 0) metadata.orientation = uploadOrientation; // #5027: how the seller stood it
     if (uploadDigitalGoodCheckbox.checked) {
       metadata.digitalGoodDisclaimer = uploadDigitalGoodDisclaimerSelect.value;
