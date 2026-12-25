@@ -32,6 +32,13 @@ import { encodeFarPlacements } from './far-placements-encoding.js';
 
 export const FAR_PLACEMENT_TILE_M = 512;
 export const FAR_PLACEMENT_CACHE_TTL_S = 60;
+// #5654: a tile that draws any lándlet from its draft (one never published) is kept longer. A draft has no id to key a copy by
+// (it changes in place and its writes do not drop the tile), so each build reads every placed copy again, about two rows a
+// copy: 3,420 rows for one lándlet of 1,658 products on 2026-12-25. An open Shop asks for a tile every two minutes, so with a
+// minute's cache nearly every ask was a build; with five minutes the asks of everyone in a data centre share one. The price is
+// the draft's far view lagging a builder's edits by up to this long (nobody sees another builder's draft up close, and a
+// published lándlet is not affected: its tile keeps the minute).
+export const FAR_PLACEMENT_DRAFT_CACHE_TTL_S = 5 * 60;
 // A world radius of 20,000 m (the e2e "large world") is about 80 tiles each way.
 const MAX_TILE_INDEX = 1000;
 
@@ -230,9 +237,10 @@ async function loadTileRows(db, tile, env) {
   }
   groups.sort((a, b) => (a.landletId < b.landletId ? -1 : a.landletId > b.landletId ? 1 : 0));
   const rows = groups.flatMap((entry) => entry.rows);
-  if (rows.length === 0) return rows;
+  const fromDraft = draftRows.length > 0;
+  if (rows.length === 0) return { rows, fromDraft };
   const visible = await visibleTemplateIds(db, [...new Set(rows.map((row) => row.template_id))], env);
-  return rows.filter((row) => visible.has(row.template_id));
+  return { rows: rows.filter((row) => visible.has(row.template_id)), fromDraft };
 }
 
 function parseTile(url) {
@@ -268,16 +276,18 @@ function parseTiles(url) {
   });
 }
 
+const tileTtlSeconds = (fromDraft) => (fromDraft ? FAR_PLACEMENT_DRAFT_CACHE_TTL_S : FAR_PLACEMENT_CACHE_TTL_S);
+
 // One tile's body, from the edge cache or built and cached (the same path for a single read and a batch).
 async function readTileBody(db, tile, env) {
   const cache = caches.default;
   const key = cacheKeyFor(tile.x, tile.y);
   const cached = await cache.match(key);
   if (cached) return { body: await cached.json(), state: 'hit' };
-  const rows = await loadTileRows(db, tile, env);
+  const { rows, fromDraft } = await loadTileRows(db, tile, env);
   const body = encodeFarPlacements({ x: tile.x, y: tile.y, sizeM: FAR_PLACEMENT_TILE_M }, rows);
   const response = json(body);
-  response.headers.set('cache-control', `public, max-age=${FAR_PLACEMENT_CACHE_TTL_S}`);
+  response.headers.set('cache-control', `public, max-age=${tileTtlSeconds(fromDraft)}`);
   try {
     await cache.put(key, response.clone());
   } catch {
@@ -310,10 +320,10 @@ export async function handleFarPlacements(request, db, url, env) {
   const cached = await cache.match(key);
   if (cached) return withCacheHeader(cached, 'hit');
 
-  const rows = await loadTileRows(db, tile, env);
+  const { rows, fromDraft } = await loadTileRows(db, tile, env);
   const body = encodeFarPlacements({ x: tile.x, y: tile.y, sizeM: FAR_PLACEMENT_TILE_M }, rows);
   const response = json(body);
-  response.headers.set('cache-control', `public, max-age=${FAR_PLACEMENT_CACHE_TTL_S}`);
+  response.headers.set('cache-control', `public, max-age=${tileTtlSeconds(fromDraft)}`);
   try {
     await cache.put(key, response.clone());
   } catch {

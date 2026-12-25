@@ -5097,7 +5097,7 @@ scale, crop?], ...] }] }`; positions are landlet-local (add `cx`, `cy`), and
 `crop` appears only when set. Published versions are used, falling back to the
 draft; suspended builders' landlets and delisted or suspended-seller products
 are left out. `400` for a malformed or out-of-world tile. Cached at the edge
-for 60 s (`x-far-placements-cache: hit|miss`); activating a landlet version,
+for 60 s, or for 5 minutes when the tile draws any lándlet from its draft (one never published, #5654: a draft has no id to key a copy by, so every build reads each placed copy again) (`x-far-placements-cache: hit|miss`); activating a landlet version,
 Make greenbelt, admin reassign-owner, builder or account deletion, an auction
 resolving, an account suspension and its lifting, a seller's placements removed at
 suspension or closure, a delisted product and a flagged product's placements

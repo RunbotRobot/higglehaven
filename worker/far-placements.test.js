@@ -8,7 +8,9 @@ import {
   api, signupAdmin, signupBuilder, signupSeller, createGreenbeltLandletAs,
 } from './test-helpers.js';
 import { decodeFarPlacements } from './lib/far-placements-encoding.js';
-import { FAR_PLACEMENT_TILE_M, farPlacementCentersForTemplates, invalidateFarPlacementCenters } from './lib/far-placements.js';
+import {
+  FAR_PLACEMENT_TILE_M, FAR_PLACEMENT_CACHE_TTL_S, FAR_PLACEMENT_DRAFT_CACHE_TTL_S, farPlacementCentersForTemplates, invalidateFarPlacementCenters,
+} from './lib/far-placements.js';
 
 let adminSession;
 
@@ -462,5 +464,47 @@ describe('far placements are dropped when a lándlet is emptied (#4147)', () => 
     } finally {
       env.PAYOUTS_REQUIRED_TO_CHARGE = 'false';
     }
+  });
+});
+
+describe('a tile drawn from a draft is kept longer than one drawn from a published version (#5654)', () => {
+  it('says five minutes for a lándlet never published, a minute once it has a version, and the same in a batch', async () => {
+    expect(FAR_PLACEMENT_DRAFT_CACHE_TTL_S).toBeGreaterThan(FAR_PLACEMENT_CACHE_TTL_S);
+    const draftTile = freshTile();
+    const seller = await signupSeller('far-ttl-seller');
+    const builder = await signupAdmin('far-ttl-builder');
+    await createTemplate('far-ttl-template', seller);
+    await setupLandlet('far-ttl-draft-landlet', draftTile.center, builder);
+    await place(builder, 'far-ttl-draft-landlet', 'far-ttl-template');
+    const draftRead = await readTile(draftTile);
+    expect(draftRead.response.headers.get('x-far-placements-cache')).toBe('miss');
+    expect(draftRead.response.headers.get('cache-control')).toBe(`public, max-age=${FAR_PLACEMENT_DRAFT_CACHE_TTL_S}`);
+    expect(draftRead.body.landlets[0].items).toHaveLength(1);
+
+    // The same tile asked for in a batch is built by the same path and kept as long.
+    const batchTile = freshTile();
+    const batchBuilder = await signupAdmin('far-ttl-batch-builder');
+    await setupLandlet('far-ttl-batch-landlet', batchTile.center, batchBuilder);
+    await place(batchBuilder, 'far-ttl-batch-landlet', 'far-ttl-template');
+    const batch = await api(`/far-placements?tiles=${batchTile.x},${batchTile.y}`);
+    expect(batch.response.status).toBe(200);
+    const single = await readTile(batchTile);
+    expect(single.response.headers.get('x-far-placements-cache')).toBe('hit');
+    expect(single.response.headers.get('cache-control')).toBe(`public, max-age=${FAR_PLACEMENT_DRAFT_CACHE_TTL_S}`);
+
+    // A tile with no draft in it keeps the minute (an empty tile, and a lándlet that has been published).
+    const emptyRead = await readTile(freshTile());
+    expect(emptyRead.response.headers.get('cache-control')).toBe(`public, max-age=${FAR_PLACEMENT_CACHE_TTL_S}`);
+    const pubTile = freshTile();
+    const pubBuilder = await signupAdmin('far-ttl-pub-builder');
+    await setupLandlet('far-ttl-pub-landlet', pubTile.center, pubBuilder);
+    await place(pubBuilder, 'far-ttl-pub-landlet', 'far-ttl-template');
+    const saved = await api('/landlets/far-ttl-pub-landlet/versions', pubBuilder.session({ method: 'POST', body: JSON.stringify({ name: 'v1' }) }));
+    expect(saved.response.status).toBe(201);
+    const activated = await api(`/landlets/far-ttl-pub-landlet/versions/${saved.body.version.versionId}/activate`, pubBuilder.session({ method: 'POST' }));
+    expect(activated.response.status).toBe(200);
+    const pubRead = await readTile(pubTile);
+    expect(pubRead.response.headers.get('cache-control')).toBe(`public, max-age=${FAR_PLACEMENT_CACHE_TTL_S}`);
+    expect(pubRead.body.landlets[0].items).toHaveLength(1);
   });
 });
