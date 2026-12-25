@@ -1,6 +1,6 @@
 // #4414 (the owner: "Let's move the nudge to the arrow on the movement axes. When you tap the arrow, it does the nudge
 // in that direction"): a tap on the arrow at either end of a movement axis moves the selection one step that way, for
-// one item, from two camera angles (the bundle is e2e/bundle-axis-arrow-tap-nudge); a drag from the same arrow is still the axis move; one Undo takes
+// one item, from two camera angles (the bundle is e2e/bundle-axis-arrow-tap-nudge); a drag from the same arrow is still the axis move, and so is a press held over 350 ms (#5741); one Undo takes
 // a tap back; and the card carries no Nudge pad. 390x844.
 import { launchPage, chooseIdentity, claimLandlet, finish, budClick } from './helpers.mjs';
 
@@ -85,6 +85,20 @@ check(Math.hypot(undone.x - beforeUndo.x, undone.y - beforeUndo.y, undone.z - be
   await page.waitForTimeout(500);
   const after = (await positions())[0];
   check(Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) > 0.2, `a drag from an arrow moves it well past one step (${Math.hypot(after.x - before.x, after.y - before.y).toFixed(2)} m)`);
+}
+
+// #5741 (owner report: a brick jumped as the finger lifted from an arrow after lining it up): a press held over 350 ms is a drag, so
+// nothing is nudged and nothing is put back; a press held still for 800 ms leaves the product exactly where it was.
+{
+  const before = (await positions())[0];
+  const arrow = (await arrows()).find((p) => p.axis === 'X' && p.sign === 1);
+  await page.mouse.move(arrow.x, arrow.y);
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const after = (await positions())[0];
+  check(Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) < 1e-6, `a press held still on an arrow for 800 ms leaves the product where it was (${JSON.stringify(after)} vs ${JSON.stringify(before)})`);
 }
 
 // The same taps from another camera angle: the arrow's own direction, not a fixed word.

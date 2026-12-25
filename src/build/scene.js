@@ -145,6 +145,7 @@ import {
 } from '../stripeStep.js';
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import { alignedXY } from './alignmentPolicy.js'; // #5556
+import { isArrowTap } from './axisTap.js'; // #5741
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
@@ -3242,9 +3243,8 @@ export function nudgeSelectedItem(direction) {
 // #4414 (the owner: "Let's move the nudge to the arrow on the movement axes. When you tap the arrow, it does the nudge
 // in that direction"): a tap on the arrow at either end of a movement axis moves the selection one step that way
 // (the step from nudgeStepMeters, the limits of any move); a drag from the same arrow is the axis move. They are told
-// apart by how far the finger travelled, not by how long it stayed (a slow tap is still a tap). The direction is the
+// apart by src/build/axisTap.js (#5741): a tap is short and still, anything else is a drag and stays where it was left. The direction is the
 // arrow's own, read from the arrow nearest the press, so it is right from any camera angle and for a bundle.
-const AXIS_TAP_MAX_TRAVEL_PX = 8;
 let axisPress = null;
 let axisTapAt = 0;
 // The 'click' that follows a tap on an arrow would read as a tap on empty ground and deselect the item (src/main.js
@@ -3271,7 +3271,11 @@ function arrowDirection(axisName, clientX, clientY) {
   return best ? best.world.sub(centreWorld).normalize() : null;
 }
 renderer.domElement.addEventListener('pointerdown', (event) => {
-  axisPress = { x: event.clientX, y: event.clientY, armed: false, axis: null, object: null, start: null };
+  axisPress = { x: event.clientX, y: event.clientY, at: performance.now(), maxTravel: 0, armed: false, axis: null, object: null, start: null };
+}, { capture: true });
+// #5741: the greatest distance the finger went from where it went down, not where it ended.
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (axisPress) axisPress.maxTravel = Math.max(axisPress.maxTravel, Math.hypot(event.clientX - axisPress.x, event.clientY - axisPress.y));
 }, { capture: true });
 translateControls.addEventListener('dragging-changed', (event) => {
   if (!event.value || !axisPress) return;
@@ -3285,12 +3289,13 @@ renderer.domElement.addEventListener('pointerup', (event) => {
   const press = axisPress;
   axisPress = null;
   if (!press?.armed || !translateControls.dragging || translateControls.object !== press.object) return;
-  if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > AXIS_TAP_MAX_TRAVEL_PX) return;
+  if (!editingGroupId) axisTapAt = performance.now(); // the click that follows a press on an arrow is the arrow's, tap or drag, never a tap on the ground (#5741: a held still press deselected the product); while a bundle is edited the click goes through, below
+  const travel = Math.max(press.maxTravel, Math.hypot(event.clientX - press.x, event.clientY - press.y));
+  if (!isArrowTap({ maxTravelPx: travel, heldMs: performance.now() - press.at })) return; // a drag: it stays where it was left (#5741)
   // While a bundle's members are being edited a tap on one of them selects it, even where an arrow's tip lies over it:
   // the members are the target there, so the click goes through as it always has.
   if (editingGroupId) return;
   const direction = arrowDirection(press.axis, press.x, press.y);
-  axisTapAt = performance.now(); // the click that follows this lift is the arrow's, not a tap on the ground (src/main.js)
   // A tap: the press already pushed the undo step of a drag; the nudge makes its own, so that one is dropped...
   if (dragBeforeSnapshot && undoStack.at(-1) === dragBeforeSnapshot) { undoStack.pop(); updateUndoRedoButtons(); }
   // ...and the little the finger dragged before it lifted is given back, so the drag that ends now changes nothing.
