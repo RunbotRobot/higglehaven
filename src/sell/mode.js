@@ -64,6 +64,7 @@ import { ensureSellerIdentity } from '../account/identity.js';
 import { refreshNotificationsBadge } from '../account/menu.js';
 import { formatSize, fromDisplayLength, toDisplayLength, unitSuffix } from '../settings.js';
 import { attachLengthField } from '../ui/lengthField.js';
+import { buildProductTextFields } from '../catalog/productTextFields.js'; // #5258
 import { rescaleModelFile } from '../modelOptimizer.js';
 import { stretchFactors } from '../catalog/sizeStretch.js'; // #5278
 import {
@@ -460,6 +461,7 @@ async function showAxisPreview(template, container, highlightAxes) {
 // #424 was added to prevent. Keyed by templateId (not a single flag) since
 // a save against one product must never block a save against another.
 const metadataSaveBusyByTemplateId = new Map();
+let sellerRowTextCount = 0; // #5258: a number for each row's description fields, so their ids never repeat
 
 // A row's own metadataSaveButtons closure array (see inside the loop below)
 // only ever points at whichever DOM nodes existed at the moment it was
@@ -520,6 +522,29 @@ export async function saveSellerOrientation(template, orientation) {
     catalogThumbnailCache.delete(template.templateId);
     catalogThumbnailEmbeddingCache.delete(template.templateId);
     persistCatalogThumbnail(template).then(() => buildCatalogPickerButtons());
+    return { saved: true };
+  } catch (err) {
+    return { error: err.message || 'Couldn\'t save.' };
+  } finally {
+    metadataSaveBusyByTemplateId.delete(template.templateId);
+    syncMetadataSaveButtonsDisabled(template.templateId);
+  }
+}
+
+// #5258: the seller's description and detail rows, from the showroom card. `text` is what readProductText (src/catalog/productTextFields.js)
+// returned: { description?, specs? }. A metadata save replaces the whole metadata, so the product's other settings are carried over and only
+// these two keys change (an empty description and no rows remove them). Same busy guard as every other save on the product.
+// Returns { saved: true }, { noChange: true }, { busy: true } or { error }.
+export async function saveSellerProductText(template, text) {
+  if (metadataSaveBusyByTemplateId.get(template.templateId) === true) return { busy: true };
+  const { description: _oldDescription, specs: _oldSpecs, ...rest } = template.metadata || {};
+  const metadata = { ...rest, ...(text.description ? { description: text.description } : {}), ...(text.specs?.length ? { specs: text.specs } : {}) };
+  if (JSON.stringify(metadata) === JSON.stringify(template.metadata || {})) return { noChange: true };
+  metadataSaveBusyByTemplateId.set(template.templateId, true);
+  syncMetadataSaveButtonsDisabled(template.templateId);
+  try {
+    const updated = await updateCatalogTemplate(template.templateId, { metadata });
+    Object.assign(template, updated);
     return { saved: true };
   } catch (err) {
     return { error: err.message || 'Couldn\'t save.' };
@@ -1461,6 +1486,50 @@ function renderSellerList() {
       pricePanel.hidden = !pricePanel.hidden;
       priceToggle.textContent = `Edit price ${pricePanel.hidden ? '▾' : '▴'}`;
       if (!pricePanel.hidden) { fillPriceInput(); refreshPriceReceives(); }
+    });
+
+    // #5258: Edit description: what the seller says about the product (a description and their own detail rows), the same fields Add a
+    // product has, saved on their own button like the price. Closed to start with.
+    const describeToggle = document.createElement('button');
+    describeToggle.className = 'seller-extensibility-toggle seller-describe-toggle';
+    describeToggle.type = 'button';
+    describeToggle.textContent = 'Edit description ▾';
+    details.appendChild(describeToggle);
+    const describePanel = document.createElement('div');
+    describePanel.className = 'seller-describe-panel';
+    describePanel.hidden = true;
+    details.appendChild(describePanel);
+    const rowText = buildProductTextFields({ idPrefix: `seller-row-text-${++sellerRowTextCount}` });
+    describePanel.appendChild(rowText.el);
+    const describeStatus = sellerStatusLine('seller-describe-status');
+    const describeSaveBtn = document.createElement('button');
+    describeSaveBtn.className = 'seller-describe-save-btn metadata-save-btn';
+    describeSaveBtn.type = 'button';
+    describeSaveBtn.textContent = 'Save description';
+    metadataSaveButtons.push(describeSaveBtn);
+    describeSaveBtn.addEventListener('click', async () => {
+      if (isMetadataSaveBusy()) return;
+      describeStatus.textContent = '';
+      describeStatus.classList.remove('error');
+      const { metadata, problem } = rowText.read();
+      if (problem) { describeStatus.textContent = problem; describeStatus.classList.add('error'); return; }
+      const out = await saveSellerProductText(template, metadata);
+      if (out.busy) return;
+      if (out.error) {
+        describeStatus.textContent = out.error;
+        describeStatus.classList.add('error');
+      } else if (out.noChange) {
+        describeStatus.textContent = 'No change.';
+      } else if (out.saved) {
+        describeStatus.textContent = 'Saved.';
+      }
+    });
+    describePanel.appendChild(describeSaveBtn);
+    describePanel.appendChild(describeStatus);
+    describeToggle.addEventListener('click', () => {
+      describePanel.hidden = !describePanel.hidden;
+      describeToggle.textContent = `Edit description ${describePanel.hidden ? '▾' : '▴'}`;
+      if (!describePanel.hidden) rowText.load(template.metadata);
     });
 
     // General-purpose look-it-over view by default (no axis arrows) — see
