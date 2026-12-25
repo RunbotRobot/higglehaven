@@ -69,7 +69,7 @@ import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
 import { advanceBatchEnclosure, MIN_ENCLOSURE_BATCH, ENCLOSURE_SLICE_MS } from './enclosedBatch.js';
 import { createFarView } from './farView.js';
-import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, setApparentPx, TIER_FULL, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
+import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
 import { pickAvatarClips } from '../avatarClipNames.js';
@@ -690,13 +690,11 @@ function fullTrianglesOf(object) {
 // #3920: the full-detail triangle budget; e2e-only hook to lower it so a small test scene can exceed it.
 let fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES;
 window.__testSetShopFullTriangleCap = (triangles) => { fullTriangleCap = triangles ?? MAX_FULL_DETAIL_TRIANGLES; };
-// #5738: the middle version's triangle budget (MAX_MID_DETAIL_TRIANGLES when on). It is built and OFF: on the fleet's
-// build the nearest 225 bricks take the full budget and the next 750 or so the middle one, so from inside the pavilion
-// everything past about 3 m would be drawn from the far version, and whether that can be told from the middle version
-// at that size has to be read from stills of the real brick first ("A change of version is never something a person
-// can see"). The hook sets it for one page, so stills with and without it can be taken from the same spot on the live
-// site; SHOP_MID_TRIANGLE_BUDGET is the one line that switches it on for everyone.
-const SHOP_MID_TRIANGLE_BUDGET = Infinity;
+// #5738: the middle version's triangle budget. On since the stills from the fleet's build (2026-12-25): standing in
+// its court a frame went from 6.6 million triangles to 2.4 million, and what steps down to the far version (from about
+// 3 m out in the densest spot) keeps its shape and colour and loses its surface shading. To undo, set this to
+// Infinity. The hook sets it for one page, for a still or a figure with and without it from the same spot.
+const SHOP_MID_TRIANGLE_BUDGET = MAX_MID_DETAIL_TRIANGLES;
 let midTriangleCap = SHOP_MID_TRIANGLE_BUDGET;
 window.__testSetShopMidTriangleCap = (triangles) => { midTriangleCap = triangles ?? SHOP_MID_TRIANGLE_BUDGET; };
 
