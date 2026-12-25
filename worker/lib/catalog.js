@@ -34,6 +34,7 @@
 // export of the main Worker entry module (worker/index.js) to be a
 // function/class binding, not a plain const.
 import { assertNotProhibitedContent } from './prohibited-content.js';
+import { cleanProductText, descriptionProblem, specsProblem } from '../../shared/product-text.js';
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { isValidStockQuantity, stockLimitMessage } from '../stockLimit.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -90,6 +91,13 @@ const DIGITAL_GOOD_DISCLAIMER_TEXT = {
 // paragraph exempts digital goods *from*, not something they're already
 // covered by: a disclaimer alone was silently sufficient to list a digital
 // good with zero visual representation, satisfying only condition (b).
+// #5258: a seller's description and detail rows (shared/product-text.js holds the limits; the wizard says the same
+// sentences before sending). Stored in metadata, so a save that carries metadata carries them.
+function assertValidProductText(metadata) {
+  const problem = descriptionProblem(metadata.description) || specsProblem(metadata.specs);
+  if (problem) throw new HttpError(problem, 400);
+}
+
 function assertValidDigitalGoodDisclaimer(metadata, modelUrl) {
   if (metadata.digitalGoodDisclaimer === undefined) return;
   if (!DIGITAL_GOOD_DISCLAIMER_TEXT[metadata.digitalGoodDisclaimer]) {
@@ -356,6 +364,8 @@ function validateTemplate(input, fallbackId) {
   JSON.stringify(template.metadata);
   assertNotProhibitedContent(template);
   assertValidDigitalGoodDisclaimer(template.metadata, template.modelUrl);
+  assertValidProductText(template.metadata);
+  template.metadata = cleanProductText(template.metadata);
   assertValidNoReturns(template.metadata);
   assertValidDomesticOnly(template.metadata);
   assertValidShippingZones(template.metadata);
