@@ -51,7 +51,9 @@ async function createTemplate(fields) {
   if (res.status !== 200 && res.status !== 201) throw new Error(`catalog template create failed (${res.status}): ${JSON.stringify(body)}`);
   return body.template.templateId;
 }
-const forSaleTemplate = await createTemplate({ name: 'Card Crate', priceCents: 0 });
+// #5258: the first product also has a description (four lines, so the card's two-line cut shows) and two detail rows of its seller's own.
+const DESCRIPTION = 'Line one of the description.\nLine two of the description.\nLine three of the description.\nLine four of the description.';
+const forSaleTemplate = await createTemplate({ name: 'Card Crate', priceCents: 0, metadata: { description: DESCRIPTION, specs: [{ label: 'Material', value: 'oak' }, { label: 'Voltage', value: '120 V' }] } });
 const soldOutTemplate = await createTemplate({ name: 'Card Crate Plain', priceCents: 0 });
 
 // #5286: the first product has two of its seller's photos, added through the real route; the second has none.
@@ -158,7 +160,19 @@ check(!(await cardOpen()), 'no card is open before a tap');
 await page.mouse.click(aPoint.x, aPoint.y);
 await page.waitForFunction(() => document.getElementById('product-card').dataset.state === 'open', null, { timeout: 8000 });
 check(await page.locator('#product-card-photos').isHidden(), 'no photos are shown before More is opened');
+// #5258: the card itself shows the description cut to two lines; the whole of it and the detail rows are behind More.
+const cardDescription = await page.evaluate(() => {
+  const el = document.getElementById('product-card-description');
+  return { text: el.textContent, clipped: el.scrollHeight > el.clientHeight + 1, lineHeight: parseFloat(getComputedStyle(el).lineHeight) || 0, height: el.clientHeight };
+});
+check(cardDescription.text === DESCRIPTION, 'the card carries the seller\'s description');
+check(cardDescription.clipped, 'the card cuts a long description (the rest is behind More)');
+check(await page.locator('#product-card-details').isHidden(), 'the whole description and the detail rows are behind More');
 await page.click('#product-card-more-btn');
+await page.waitForSelector('#product-card-details:not([hidden])', { timeout: 8000 });
+check((await page.textContent('#product-card-description-full')) === DESCRIPTION, 'More shows the whole description');
+const specTexts = await page.locator('#product-card-specs').evaluate((el) => [...el.children].map((c) => c.textContent));
+check(JSON.stringify(specTexts) === JSON.stringify(['Material', 'oak', 'Voltage', '120 V']), `More lists the seller's own detail rows (${JSON.stringify(specTexts)})`);
 await page.waitForSelector('#product-card-photos:not([hidden])', { timeout: 8000 });
 check((await page.textContent('#product-card-photos-label')).trim() === 'Photos from the seller', 'the block says whose photos these are');
 check(await page.locator('#product-card-photos-list .product-card-photo').count() === 2, 'both photos are listed');
@@ -185,5 +199,7 @@ await page.waitForFunction(() => document.getElementById('product-card').dataset
 await page.click('#product-card-more-btn');
 await page.waitForTimeout(800);
 check(await page.locator('#product-card-photos').isHidden(), 'a product with no photos shows no photo block');
+check(await page.locator('#product-card-details').isHidden(), 'a product with no description and no rows shows no details block (#5258)');
+check((await page.textContent('#product-card-description')) === '', 'and no description line on the card (#5258)');
 
-await finish(browser, { pass, label: "A product's card shows the seller's own photos behind More, large on a tap (#5286)", errors });
+await finish(browser, { pass, label: "A product's card shows the seller's own photos behind More, large on a tap (#5286), and the seller's description and detail rows (#5258)", errors });
