@@ -79,7 +79,7 @@ check(Boolean(sway?.instance_id && walker?.instance_id), `the seeded avatar and 
 // 3. The same world again, faked, with the tab switched on for this process.
 const WALK_VARS = JSON.stringify({
   STRIPE_SECRET_KEY: 'sk_test_local_fake', STRIPE_PUBLISHABLE_KEY: 'pk_test_local_fake', STRIPE_WEBHOOK_SECRET: WALK_WEBHOOK_SECRET,
-  TAB_PURCHASES_ENABLED: 'true', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
+  TAB_PURCHASES_ENABLED: 'true', PAYMENT_CHOICE_ENABLED: 'false', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
 });
 const server = spawn('node', ['scripts/local-fake-stripe.mjs'], { cwd: root, env: { ...process.env, WALK_PORT: port, WALK_CONTROL_PORT: controlPort, WALK_VARS }, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
