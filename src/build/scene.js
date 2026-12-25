@@ -5728,6 +5728,7 @@ function addEverythingInBrushAtClientPos(x, y) {
 // #3101: drives the real syncBatchUpdate (what a group move or Undo/Redo calls)
 // for the named instances, so a test can exercise a stale tab's save without
 // having to mouse-drag the 3D gizmo. Same "inert unless a test calls it" convention.
+window.__testSyncsInFlight = () => syncsInFlight; // e2e: saves to the server that have not returned yet
 window.__testSyncBatchUpdate = (instanceIds) => syncBatchUpdate(
   productMeshes.filter((mesh) => instanceIds.includes(mesh.userData.instanceId)),
 );
