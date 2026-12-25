@@ -92,6 +92,7 @@ for (let i = 0; i < 300; i++) {
 }
 await page.keyboard.up('PageUp');
 await tick();
+console.log('camera after zoom:', JSON.stringify(await page.evaluate(() => window.__testBuildCameraPose())), JSON.stringify((await page.evaluate(() => window.__testProductScreenPositions())).slice(0, 2)), JSON.stringify((await page.evaluate(() => window.__testProductScreenPositions())).slice(17, 18)));
 
 await page.evaluate(() => window.__testSetBuildImplicitLodSets(false));
 await settle((c) => c.full >= 1 && c.mid + c.far >= 1, 'the wall splits when each placement is judged alone');
