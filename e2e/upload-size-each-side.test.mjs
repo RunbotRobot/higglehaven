@@ -24,6 +24,8 @@ await page.waitForTimeout(300);
 
 await openAddProductLeaf(page);
 await page.waitForSelector('#upload-modal.visible', { timeout: 10000 });
+// #5719: the checkbox belongs to the Dimensions step; before a model is read there are no sides to set, so it is not shown.
+check(!(await page.locator('#upload-dimensions-unlock').isVisible()), 'before a model is read the "Set each side separately" checkbox is not shown');
 await page.fill('#upload-name', PRODUCT);
 await page.fill('#upload-price', '0');
 await page.setInputFiles('#upload-file-input', CRATE_MODEL_PATH);

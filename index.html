@@ -601,12 +601,12 @@
             <span>Height (Z)</span>
             <input class="upload-dimension-input" data-axis="z" type="number" step="0.01" min="0.01" /><span class="upload-dimension-unit">m</span>
           </label>
+          <!-- #5278: off, typing one side moves the other two (the model keeps its shape); on, each side is typed on its own and the model is stretched to fit. Inside this step (#5719): it governs the fields above and is hidden with them. -->
+          <label id="upload-dimensions-unlock-row" class="upload-dimensions-unlock">
+            <input id="upload-dimensions-unlock" type="checkbox" />
+            <span>Set each side separately</span>
+          </label>
         </div>
-        <!-- #5278: off, typing one side moves the other two (the model keeps its shape); on, each side is typed on its own and the model is stretched to fit. -->
-        <label id="upload-dimensions-unlock-row" class="upload-dimensions-unlock">
-          <input id="upload-dimensions-unlock" type="checkbox" />
-          <span>Set each side separately</span>
-        </label>
         <!-- #5286: the seller's own photos of the product, shown to shoppers beside the model. Views from a video start here; any can be removed. -->
         <div id="upload-photos" class="seller-photos">
           <div class="upload-photos-title">Photos shoppers will see (optional, up to 8)</div>
