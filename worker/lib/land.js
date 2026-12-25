@@ -34,7 +34,7 @@
 // requires every named export of the main Worker entry module to be a
 // function/class binding, so none of them can be exported from there as a
 // plain const (confirmed the hard way for D1_MAX_BOUND_PARAMETERS in #2535).
-import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
+import { json, HttpError, clientIp, ERROR_CODES, JSON_HEADERS } from './http.js';
 import { landletLevelZRange } from '../../shared/level-range.js';
 import { levelFitsCap, LAND_CAP_DISPLAY_ROUNDING_BUFFER_M2 } from '../../shared/level-cap.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -104,6 +104,8 @@ const MIN_LEVEL_FOOTPRINT_M2 = 10;
 // version_instances snapshot, so an unthrottled caller could grow storage
 // without bound.
 const LANDLET_VERSION_RATE_LIMIT_MAX = 20;
+// #5654: how long a version's answer is kept at the edge (see the GET in handleLandletVersions).
+export const LANDLET_VERSION_CACHE_TTL_S = 24 * 60 * 60;
 
 // #794: removing a level with out-of-range instances snapshots them into a
 // brand-new, permanent saved_level_layouts/saved_layout_instances row pair
@@ -291,12 +293,37 @@ export async function handleLandletVersions(request, db, route, url) {
   }
 
   if (request.method === 'GET' && route.length === 4) {
+    // #5654: a version never changes once it exists (its row is never updated and its placements are only ever added
+    // with it; a product a version names is delisted, never deleted), and this is what Shop reads for every published
+    // lándlet in range on every arrival: 7,914 rows for the fleet's lándlet of 5,450 products, the largest single read
+    // of a visit. So the answer is kept in the edge cache under the version's id, as the text that was sent, and a
+    // later read costs the one row that says the version still exists (a released lándlet's versions are deleted, and
+    // must answer 404 at once).
+    const exists = await db.prepare('SELECT 1 AS found FROM landlet_versions WHERE landlet_id = ? AND version_id = ?')
+      .bind(landletId, route[3]).first();
+    if (!exists) return json({ error: 'Lándlet version not found' }, 404);
+    const cacheKey = new Request(`https://landlet-version.cache.invalid/${encodeURIComponent(landletId)}/${encodeURIComponent(route[3])}`);
+    try {
+      const kept = await caches.default.match(cacheKey);
+      if (kept) return new Response(kept.body, { status: 200, headers: JSON_HEADERS });
+    } catch {
+      // an unavailable cache only costs this read the query below
+    }
     const version = await getVersion(db, landletId, route[3]);
     if (!version) return json({ error: 'Lándlet version not found' }, 404);
     const { results } = await db.prepare(`
       SELECT * FROM version_instances WHERE version_id = ? ORDER BY source_instance_id
     `).bind(route[3]).all();
-    return json({ version: { ...version, instances: results.map(versionInstanceFromRow) } });
+    const response = json({ version: { ...version, instances: results.map(versionInstanceFromRow) } });
+    try {
+      const keep = response.clone();
+      await caches.default.put(cacheKey, new Response(keep.body, {
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': `public, max-age=${LANDLET_VERSION_CACHE_TTL_S}` },
+      }));
+    } catch {
+      // as above
+    }
+    return response;
   }
 
   if (request.method === 'POST' && route.length === 5 && route[4] === 'activate') {

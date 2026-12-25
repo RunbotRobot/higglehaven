@@ -5679,6 +5679,12 @@ archived-version mirror `0140` established for a reclaimed landlet, now
 remember which instances were grouped together at save time, instead of
 every restore silently ungrouping everything (#2968).
 
+**Kept at the edge (#5654).** A version never changes once it exists (its row is never updated, its placements are only added
+with it, and a product a version names is delisted, never deleted), and Shop reads this for every published lándlet in range on
+every arrival. The answer is kept in the edge cache under the lándlet's and the version's id for a day, as the text that was
+sent. A later read costs one row, the check that the version still exists, so a deleted version (a released lándlet) answers
+`404` at once. Measured in `worker/landlet-version-read-cost.test.js`: 300 placements read 602 rows the first time and 1 after.
+
 ### `POST /api/landlets/:landletId/versions/:versionId/activate`
 
 Requires a session logged in as the landlet's owner (`403` otherwise).
