@@ -74,6 +74,44 @@ await page.waitForTimeout(900);
 const undone = (await positions())[0];
 check(Math.hypot(undone.x - beforeUndo.x, undone.y - beforeUndo.y, undone.z - beforeUndo.z) < 0.011 && Math.hypot(tapped.x - beforeUndo.x, tapped.y - beforeUndo.y) > 0.05, 'one Undo takes a tap back to where it stood');
 
+// #5741: a press that is held is a drag, not a tap: held still for 800 ms on an arrow, the product stays exactly where it
+// stood (it used to be thrown back and replaced by one step on lifting), and a press that only moved a few pixels and
+// came back after the tap time is not a nudge either.
+{
+  const arrow = (await arrows()).find((p) => p.axis === 'Y' && p.sign === 1);
+  const points = await arrows();
+  const cx = points.reduce((a, p) => a + p.x, 0) / points.length;
+  const cy = points.reduce((a, p) => a + p.y, 0) / points.length;
+  const ox = arrow.x - cx; const oy = arrow.y - cy; const ol = Math.hypot(ox, oy) || 1;
+  let aim = null;
+  for (let k = -6; k <= 14 && !aim; k++) {
+    const x = Math.round(arrow.x + (ox / ol) * k * 2); const y = Math.round(arrow.y + (oy / ol) * k * 2);
+    const hit = await page.evaluate(([a, b]) => window.__testHandleAt(a, b), [x, y]);
+    if (hit.arrow === 'Y' && !hit.ring) aim = { x, y };
+  }
+  check(Boolean(aim), 'an arrow to hold is there');
+  if (aim) {
+    const before = (await positions())[0];
+    await page.mouse.move(aim.x, aim.y);
+    await page.mouse.down();
+    await page.waitForTimeout(800);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const held = (await positions())[0];
+    check(Math.hypot(held.x - before.x, held.y - before.y, held.z - before.z) < 0.003, `an arrow held still for 800 ms leaves the product where it stood (${Math.hypot(held.x - before.x, held.y - before.y, held.z - before.z).toFixed(4)} m)`);
+    const before2 = (await positions())[0];
+    await page.mouse.move(aim.x, aim.y);
+    await page.mouse.down();
+    await page.mouse.move(aim.x + 4, aim.y + 3, { steps: 3 });
+    await page.mouse.move(aim.x, aim.y, { steps: 3 });
+    await page.waitForTimeout(500);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const adjusted = (await positions())[0];
+    check(Math.hypot(adjusted.x - before2.x, adjusted.y - before2.y, adjusted.z - before2.z) < STEP * 0.8, `a slow adjustment that came back is not turned into a step (${Math.hypot(adjusted.x - before2.x, adjusted.y - before2.y, adjusted.z - before2.z).toFixed(4)} m)`);
+  }
+}
+
 // A drag from the same arrow is still the axis move (not a nudge).
 {
   const before = (await positions())[0];

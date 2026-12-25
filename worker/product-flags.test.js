@@ -70,6 +70,23 @@ describe('Counterfeit-flag endpoint and admin review queue (#2017)', () => {
     expect(await isAutoHidden('flag-single-template')).toBe(false);
   });
 
+  it('carries the seller\'s description and detail rows on the admin queue row (#5258)', async () => {
+    await createTemplate('flag-text-template', undefined, { metadata: { description: 'Genuine brand-name speaker.', specs: [{ label: 'Brand', value: 'Acme' }] } });
+    const flagger = await signupBuilder('flag-text-builder');
+    const result = await api('/catalog/flag-text-template/flags', flagger.session({ method: 'POST', body: JSON.stringify({}) }));
+    expect(result.response.status).toBe(201);
+    const entry = await adminQueueEntry('flag-text-template');
+    expect(entry.description).toBe('Genuine brand-name speaker.');
+    expect(entry.specs).toEqual([{ label: 'Brand', value: 'Acme' }]);
+    expect(entry.metadataJson).toBeUndefined();
+    await createTemplate('flag-no-text-template');
+    const other = await signupBuilder('flag-no-text-builder');
+    await api('/catalog/flag-no-text-template/flags', other.session({ method: 'POST', body: JSON.stringify({}) }));
+    const plain = await adminQueueEntry('flag-no-text-template');
+    expect(plain.description).toBe('');
+    expect(plain.specs).toEqual([]);
+  });
+
   it('rejects a second flag from the same builder on the same listing', async () => {
     await createTemplate('flag-dup-template');
     const flagger = await signupBuilder('flag-dup-builder');

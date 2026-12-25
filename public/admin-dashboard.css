@@ -228,6 +228,7 @@ body.viewer-mode #modelsErr, body.viewer-mode #ncmecReportsListErr, body.viewer-
 .viewer-banner { background: #fff6d6; border: 1px solid #e0cf8a; border-radius: 6px; color: #3d3410; font-size: 13px; margin: 0 0 16px; padding: 8px 12px; }
 
 /* #4708: what a flagger typed, under the listing name in the flags queue. */
+.flag-description { margin-top: 4px; font-size: 0.85em; white-space: pre-wrap; overflow-wrap: anywhere; } /* #5258: what the seller wrote, for the reviewer */
 .flag-reason { margin-top: 4px; font-size: 0.85em; font-style: italic; color: var(--muted, #5b6b5b); }
 
 /* #5287: a column heading a screen reader reads and the page does not draw. */
