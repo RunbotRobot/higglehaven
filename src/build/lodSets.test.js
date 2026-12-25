@@ -496,3 +496,19 @@ describe('The mid version is capped by triangles, a set at a time (#5692)', () =
     expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['mid']]);
   });
 });
+
+describe('Inside the ring a product asks for its full model only when it is big enough on screen (#5721)', () => {
+  it('spends no full-detail budget in the ring on bricks that are small on screen, and does when they are big', () => {
+    // 500 bricks: a set too costly to judge whole (src/shop/lodTier.js SET_WHOLE_JUDGEMENT_MAX_TRIANGLES), so its bricks
+    // are judged by their own size, and every one of them is inside the ring round the point looked at.
+    const objects = wall('brick', 25, 20, { x0: 0, y: 0 });
+    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(12, 0, 10) });
+    lod.setFullTriangleCap(300_000); // the wall does not fit whole at full detail, so the ring's bricks are protected one by one
+    look(0, -35, 17); // each brick is a few tens of pixels across
+    tick(40);
+    expect([...tiersOf(objects)]).toEqual(['mid']);
+    look(0, -6, 3); // close in to work: each brick is big
+    tick(40);
+    expect(tiersOf(objects).has('full')).toBe(true);
+  });
+});

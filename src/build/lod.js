@@ -302,7 +302,11 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       signatureHash = Math.imul(signatureHash ^ Math.round(scratchPosition.z * 100), 0x01000193);
       signatureHash = Math.imul(signatureHash ^ Math.round(radiusM * 100), 0x01000193);
       signatureHash = Math.imul(signatureHash ^ setKeyHashOf(data), 0x01000193);
-      const own = (protectNear && near) || selectedItem;
+      // #5721: inside the ring a product asks for its full model only when it is big enough on screen to need it
+      // (the sizes every other product goes by, LOD_MID_ENTER_PX with the same hysteresis); smaller, it is judged like
+      // the rest and takes the mid version. From the view Build opens in the ring's bricks are about 20 px across and
+      // spent the whole 1.2 million full-detail budget; zoomed in to work they are well over 80 px and nothing changes.
+      const own = (protectNear && near && nextTier(data.lodTier, px) === TIER_FULL) || selectedItem;
       const fullTriangles = fullTrianglesOf(object);
       items.push({
         px,
