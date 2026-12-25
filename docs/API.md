@@ -10824,7 +10824,9 @@ flagged first (capped at 200):
 ```
 
 `reasons` (#4708) is up to five of the most recent non-empty reasons flaggers typed (each at most 280 characters), so an
-admin reads why before approving; empty when none was given.
+admin reads why before approving; empty when none was given. `description` and `specs` (#5258) are what the seller wrote about the
+product (the description text, and the detail rows as `{ label, value }`), read from the listing's own metadata, so a reviewer
+sees the words a flag is often about; `""` and `[]` when the seller wrote none.
 
 `worker/product-flags.test.js` covers both endpoints: auth/admin
 requirements, the duplicate-flagger `409`, the auto-hide threshold firing

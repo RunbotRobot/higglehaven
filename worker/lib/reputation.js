@@ -929,6 +929,7 @@ export async function handleProductFlagsList(request, db, url) {
       pf.template_id AS templateId,
       ct.name AS templateName,
       ct.seller_id AS sellerId,
+      ct.metadata_json AS metadataJson,
       COUNT(*) AS pendingCount,
       COALESCE(SUM(pf.weight), 0) AS pendingWeight,
       MIN(pf.created_at) AS firstFlaggedAt,
@@ -963,7 +964,19 @@ export async function handleProductFlagsList(request, db, url) {
     const list = reasonsByTemplate.get(templateId) ?? [];
     if (list.length < 5) { list.push(reason); reasonsByTemplate.set(templateId, list); }
   }
-  return json({ listings: results.map((row) => ({ ...row, reasons: reasonsByTemplate.get(row.templateId) ?? [] })), totalCount: total.count });
+  // #5258: what the seller wrote about the product (the description and the detail rows) is what a flag is often about, so the row
+  // carries both, read from the listing's own metadata; an unreadable metadata column reads as none.
+  const listings = results.map(({ metadataJson, ...row }) => {
+    let metadata = {};
+    try { metadata = JSON.parse(metadataJson ?? '{}') ?? {}; } catch { metadata = {}; }
+    return {
+      ...row,
+      reasons: reasonsByTemplate.get(row.templateId) ?? [],
+      description: typeof metadata.description === 'string' ? metadata.description : '',
+      specs: Array.isArray(metadata.specs) ? metadata.specs.map(({ label, value }) => ({ label: String(label ?? ''), value: String(value ?? '') })) : [],
+    };
+  });
+  return json({ listings, totalCount: total.count });
 }
 
 // Issue #1096 (owner decision via Control Room, 2026-10-01): distinct from
