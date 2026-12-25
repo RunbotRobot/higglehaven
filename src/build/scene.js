@@ -145,6 +145,7 @@ import {
 } from '../stripeStep.js';
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import { alignedXY } from './alignmentPolicy.js'; // #5556
+import { startAxisPress, noteAxisPress, isArrowTap } from './axisTap.js'; // #5741
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
@@ -3242,10 +3243,9 @@ export function nudgeSelectedItem(direction) {
 // #4414 (the owner: "Let's move the nudge to the arrow on the movement axes. When you tap the arrow, it does the nudge
 // in that direction"): a tap on the arrow at either end of a movement axis moves the selection one step that way
 // (the step from nudgeStepMeters, the limits of any move); a drag from the same arrow is the axis move. They are told
-// apart by how far the finger travelled, not by how long it stayed (a slow tap is still a tap). The direction is the
+// apart, since #5741, by a press that was short and never moved far (src/build/axisTap.js); a held or adjusted press is a drag. The direction is the
 // arrow's own, read from the arrow nearest the press, so it is right from any camera angle and for a bundle.
-const AXIS_TAP_MAX_TRAVEL_PX = 8;
-let axisPress = null;
+let axisPress = null; // #5741: the press so far (src/build/axisTap.js)
 let axisTapAt = 0;
 // The 'click' that follows a tap on an arrow would read as a tap on empty ground and deselect the item (src/main.js
 // asks); true once for the click that follows the lift of an arrow tap.
@@ -3271,8 +3271,9 @@ function arrowDirection(axisName, clientX, clientY) {
   return best ? best.world.sub(centreWorld).normalize() : null;
 }
 renderer.domElement.addEventListener('pointerdown', (event) => {
-  axisPress = { x: event.clientX, y: event.clientY, armed: false, axis: null, object: null, start: null };
+  axisPress = { ...startAxisPress(event.clientX, event.clientY, performance.now()), armed: false, axis: null, object: null, start: null };
 }, { capture: true });
+renderer.domElement.addEventListener('pointermove', (event) => { if (axisPress) noteAxisPress(axisPress, event.clientX, event.clientY); }, { capture: true });
 translateControls.addEventListener('dragging-changed', (event) => {
   if (!event.value || !axisPress) return;
   const object = translateControls.object;
@@ -3285,7 +3286,10 @@ renderer.domElement.addEventListener('pointerup', (event) => {
   const press = axisPress;
   axisPress = null;
   if (!press?.armed || !translateControls.dragging || translateControls.object !== press.object) return;
-  if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > AXIS_TAP_MAX_TRAVEL_PX) return;
+  // #5741: the click that follows the lift belongs to the arrow whether the press was a tap or a held or adjusted drag; a
+  // still, held press is not a tap any more, and its click would otherwise read as a tap on empty ground and deselect.
+  axisTapAt = performance.now();
+  if (!isArrowTap(press, event.clientX, event.clientY, performance.now())) return;
   // While a bundle's members are being edited a tap on one of them selects it, even where an arrow's tip lies over it:
   // the members are the target there, so the click goes through as it always has.
   if (editingGroupId) return;
