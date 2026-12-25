@@ -109,6 +109,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   const items = [];
   const objects = [];
   const flips = [];
+  const firstFlips = []; // #5692: products taking their first version after being drawn while it loaded
   const attachQueue = [];
   // #4115: the sets of items that change version as one. They are worked out again only once the layout
   // has stood still for a tick (a drag changes it every tick, and the items being dragged are selected
@@ -462,6 +463,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     }
     applyHoldBack(objects, items, tiers, now);
     flips.length = 0;
+    firstFlips.length = 0;
     // A set whose members are not all ready to change (a versions still loading) waits, so it never shows two
     // versions for as long as that takes.
     const blocked = new Set();
@@ -482,13 +484,25 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       // waiting with it meant standing at full detail until the last of them arrived: on the fleet's lándlet the way in
       // drew up to 29 million triangles a frame for half a minute (measured live), because what is ready no longer counts
       // against the way in's budget and the next 1.2 million triangles were let in behind it.
-      const firstVersion = object.userData.lodDrawnWaiting === true;
-      if (object.userData.lodSetId !== undefined && !items[i].selected && blocked.has(object.userData.lodSetId) && !firstVersion) continue;
+      // They are taken apart from the other changes: a pass that is out of its slice stops between sets, and on a heavy
+      // way in every pass is out of its slice, so only the first set's ready products were served and the rest stood at
+      // full (the fleet's lándlet, eight sets: still 21.8 million triangles at the peak after the first fix).
+      if (object.userData.lodDrawnWaiting === true) { firstFlips.push(i); continue; }
+      if (object.userData.lodSetId !== undefined && !items[i].selected && blocked.has(object.userData.lodSetId)) continue;
       flips.push(i);
     }
     // The biggest on screen first, a set's members together. A set changes in one pass, whole, even if that
     // runs past the slice (flipping a member is a visibility toggle, measured at well under a millisecond per
     // hundred), because a half-changed set is the edge this exists to remove; the slice is checked between sets.
+    // First versions are not rationed by the slice: each is a visibility toggle, and leaving one for a later pass costs a
+    // full model drawn every frame until then.
+    for (const i of firstFlips) {
+      const object = objects[i];
+      object.userData.lodApplied = tiers[i];
+      object.userData.lodDrawnWaiting = false;
+      setInstanceLodState(object, tiers[i]);
+      window.__buildLodFlipCount = (window.__buildLodFlipCount ?? 0) + 1;
+    }
     flips.sort((a, b) => (items[b].px - items[a].px)
       || ((objects[a].userData.lodSetId ?? '') < (objects[b].userData.lodSetId ?? '') ? -1 : (objects[a].userData.lodSetId ?? '') > (objects[b].userData.lodSetId ?? '') ? 1 : 0)
       || (items[a].dist - items[b].dist));
