@@ -3286,15 +3286,15 @@ renderer.domElement.addEventListener('pointerup', (event) => {
   const press = axisPress;
   axisPress = null;
   if (!press?.armed || !translateControls.dragging || translateControls.object !== press.object) return;
-  // #5741: the click that follows the lift belongs to the arrow whether the press was a tap or a held or adjusted drag; a
-  // still, held press is not a tap any more, and its click would otherwise read as a tap on empty ground and deselect.
-  axisTapAt = performance.now();
-  if (!isArrowTap(press, event.clientX, event.clientY, performance.now())) return;
+  const tap = isArrowTap(press, event.clientX, event.clientY, performance.now());
   // While a bundle's members are being edited a tap on one of them selects it, even where an arrow's tip lies over it:
   // the members are the target there, so the click goes through as it always has.
   if (editingGroupId) return;
+  // #5741: the click that follows the lift belongs to the arrow whether the press was a tap or a held or adjusted drag; a
+  // still, held press is not a tap any more, and its click would otherwise read as a tap on empty ground and deselect.
+  axisTapAt = performance.now();
+  if (!tap) return;
   const direction = arrowDirection(press.axis, press.x, press.y);
-  axisTapAt = performance.now(); // the click that follows this lift is the arrow's, not a tap on the ground (src/main.js)
   // A tap: the press already pushed the undo step of a drag; the nudge makes its own, so that one is dropped...
   if (dragBeforeSnapshot && undoStack.at(-1) === dragBeforeSnapshot) { undoStack.pop(); updateUndoRedoButtons(); }
   // ...and the little the finger dragged before it lifted is given back, so the drag that ends now changes nothing.
