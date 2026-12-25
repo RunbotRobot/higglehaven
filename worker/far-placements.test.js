@@ -310,6 +310,34 @@ describe('a published lándlet is not read again when its tile is built again (#
   });
 });
 
+describe('a permanently closed seller (#3057, #5670)', () => {
+  it('leaves their products out of a draft and of a published version', async () => {
+    const tile = freshTile();
+    const kept = await signupSeller('far-closed-kept-seller');
+    const closing = await signupSeller('far-closed-gone-seller');
+    const drafter = await signupAdmin('far-closed-drafter');
+    const publisher = await signupAdmin('far-closed-publisher');
+    await createTemplate('far-closed-kept', kept);
+    await createTemplate('far-closed-gone', closing);
+    await setupLandlet('far-closed-draft', tile.center, drafter);
+    await setupLandlet('far-closed-published', { x: tile.center.x + 60, y: tile.center.y }, publisher);
+    for (const [builder, landletId] of [[drafter, 'far-closed-draft'], [publisher, 'far-closed-published']]) {
+      await place(builder, landletId, 'far-closed-kept');
+      await place(builder, landletId, 'far-closed-gone', { x: 2 });
+    }
+    const versioned = await api('/landlets/far-closed-published/versions', publisher.session({ method: 'POST', body: JSON.stringify({ name: 'v1' }) }));
+    expect(versioned.response.status).toBe(201);
+    expect((await api(`/landlets/far-closed-published/versions/${versioned.body.version.versionId}/activate`, publisher.session({ method: 'POST' }))).response.status).toBe(200);
+    expect(decodeFarPlacements((await readTile(tile)).body).landlets.map((landlet) => landlet.items.length)).toEqual([2, 2]);
+
+    // The closed list is what the read checks (the seller's own row is gone by then; here it is only listed).
+    await env.DB.prepare('INSERT INTO closed_sellers (seller_id, user_id) VALUES (?, ?)').bind(closing.sellerId, 'far-closed-user').run();
+    await invalidateFarPlacementCenters([{ center_x_m: tile.center.x, center_y_m: tile.center.y }]);
+    const after = decodeFarPlacements((await readTile(tile)).body);
+    expect(after.landlets.map((landlet) => landlet.items.map((item) => item.templateId))).toEqual([['far-closed-kept'], ['far-closed-kept']]);
+  });
+});
+
 describe('a tile with more products than one visibility query takes (#5670)', () => {
   it('draws every visible product and leaves out the delisted ones, whichever query they fall in', async () => {
     const tile = freshTile();
