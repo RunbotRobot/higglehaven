@@ -9,6 +9,7 @@
 //   node scripts/live-frame-cost.mjs --name higglehaven10 --phone --card   (#5495: Shop, standing still: the frames with no product card open, then with the nearest product's card open and its own view turning; what the view adds is the difference)
 //   node scripts/live-frame-cost.mjs --name higglehaven10 --phone --tp central-mosaic-002 --seconds 12   (#5018: stand over a lándlet, fly, and print each second of the arrival)
 //   node scripts/live-frame-cost.mjs --url http://127.0.0.1:8787 --email <seeded account> --mode build [--batching off]
+//   node scripts/live-frame-cost.mjs --url http://127.0.0.1:8787 --email <seeded account> --at starter-landlet --descend 66,22   (#5251: what a change of model version costs: sink over a lándlet and climb back, one line per change)
 //
 // #3929: --mode build opens Build instead of Shop and reports a table per phase (entering, standing
 // still, orbiting, selecting everything and, on a local server only (#5692), moving it and undoing the move), against a lándlet seeded by
@@ -41,6 +42,8 @@ const phone = args.includes('--phone');
 const maxTriangles = flag('--max-triangles', null);
 const cardMode = args.includes('--card'); // #5495
 const stationsArg = flag('--stations', null); // #5577: Shop, on the ground at fixed spots round a lándlet: --stations "x,y,yawDeg;x,y,yawDeg" with --tp <landletId> or --at <landletId>
+const descendArg = flag('--descend', null); // #5251: Shop, above a lándlet: --descend "66,22[,3]" sinks from 66 m to 22 m (at 3 m/s) and climbs back, with --at <landletId>
+const fadeSlow = flag('--fade-slow', null); // #5251: opens Shop with ?fadeSlow=N, every version fade N times slower (1 to 30), for stills
 const tpLandlet = flag('--tp', null); // #5018: Shop only: stand the avatar at the middle of this lándlet and take off, then report each second
 if (maxTriangles !== null && !(Number(maxTriangles) > 0)) { console.error('live-frame-cost: --max-triangles needs a number above zero'); process.exit(1); }
 
@@ -137,7 +140,7 @@ const summarise = (label, frames) => {
   return `${label}: ${frames.length} frames, longest ${longest} ms, most draws ${Math.max(...frames.map((f) => f.draws))}, most triangles ${worst.triangles}, biggest draw ${worst.biggestDraw}`;
 };
 const enteredAt = Date.now();
-await page.goto(base, { waitUntil: 'domcontentloaded' });
+await page.goto(fadeSlow ? `${base}${base.includes('?') ? '&' : '/?'}fadeSlow=${encodeURIComponent(fadeSlow)}` : base, { waitUntil: 'domcontentloaded' });
 if (mode === 'build') {
   // Build is ready when every placement of the seeded lándlet has a mesh.
   await page.waitForFunction(() => (window.__testProductPositions?.().length ?? 0) > 100, null, { timeout: 180000 });
@@ -197,6 +200,7 @@ if (mode === 'shop' && tpLandlet) {
     if (!res.ok) return { error: `GET /api/landlets/${landletId} answered ${res.status}` };
     const body = await res.json();
     const landlet = body.landlet || body;
+    window.__testEndShopSpawnOrbit?.(); // #5251: or the arrival orbit undoes the teleport a frame later
     window.__testTeleportShopAvatar?.(landlet.center.x, landlet.center.y, 0);
     window.__testForceShopProximityCheck?.();
     return { x: landlet.center.x, y: landlet.center.y };
@@ -244,6 +248,83 @@ if (mode === 'shop' && tpLandlet) {
     for (const f of frames) { t += f.ms; if (Math.floor(t / 1000) !== second) { flush(); bucket = []; second = Math.floor(t / 1000); } bucket.push(f); }
     flush();
   }
+} else if (mode === 'shop' && descendArg) {
+  // #5251: what a change of model version costs a frame. The avatar is held above the middle of a lándlet looking down, the way
+  // every arrival comes in, and sunk from the first height to the second at a steady speed, then raised back; a line is printed
+  // whenever the versions shown change or a fade is running: placements on each version, fades running and started, the extra
+  // triangles the fades hold, and the most triangles and draw calls any frame asked for since the line before. Height is how
+  // a small local world crosses the far and middle sizes at all: on the ground the camera cannot get far enough from a wall
+  // (the walkable world is a few tens of metres), which is why six tries at a ground walk never caught a fade. Triangles and
+  // draw calls hold on any machine; milliseconds do not. With --fade-slow N and --shot-dir, a still is saved while a fade runs.
+  await page.waitForSelector('body.shop-ready', { timeout: 90000 });
+  const atId = flag('--at', tpLandlet);
+  if (!atId) { console.error('live-frame-cost: --descend needs --at <landletId>'); await browser.close(); process.exit(1); }
+  const [fromM, toM, speedMS = 3] = descendArg.split(',').map(Number);
+  if (!(fromM > 0) || !(toM > 0) || !(speedMS > 0)) { console.error('live-frame-cost: --descend "<from>,<to>[,<metres a second>]" in metres above the ground'); await browser.close(); process.exit(1); }
+  const centre = await page.evaluate(async (landletId) => {
+    const res = await fetch(`/api/landlets/${encodeURIComponent(landletId)}`, { credentials: 'include' });
+    if (!res.ok) return { error: `GET /api/landlets/${landletId} answered ${res.status}` };
+    const body = await res.json();
+    return (body.landlet || body).center;
+  }, atId);
+  if (centre.error) { console.error(`live-frame-cost: ${centre.error}`); await browser.close(); process.exit(1); }
+  const hold = (heightM) => page.evaluate(([cx, cy, h]) => {
+    window.__testEndShopSpawnOrbit?.();
+    window.__testTeleportShopAvatar(cx, cy, h);
+    window.__testSetShopYaw?.(0);
+    window.__testSetShopPitch?.(-1.2);
+  }, [centre.x, centre.y, heightM]);
+  const read = () => answer(page.evaluate(() => {
+    const frames = window.__frameCost.frames.splice(0);
+    const fades = window.__testShopBatchCrossfades?.() ?? {};
+    return {
+      versions: window.__testShopBatchTierCounts?.() ?? null,
+      fadesRunning: fades.inFlight ?? 0, fadesStarted: fades.started ?? 0, fadeTriangles: fades.triangles ?? 0, hardSwaps: fades.hardSwaps ?? 0,
+      mostTriangles: frames.reduce((most, f) => Math.max(most, f.triangles), 0), mostDraws: frames.reduce((most, f) => Math.max(most, f.draws), 0),
+    };
+  }));
+  await hold(fromM);
+  await page.evaluate(() => window.__testForceShopProximityCheck?.());
+  const settleSeconds = Number(flag('--settle', 20));
+  await page.waitForTimeout(settleSeconds * 1000);
+  await read();
+  await page.waitForTimeout(1500);
+  const settledAt = async (label) => { const r = await read(); console.log(`${label}: versions ${JSON.stringify(r?.versions)}, ${r?.mostTriangles} triangles, ${r?.mostDraws} draws a frame`); return r; };
+  const top = await settledAt(`settled at ${fromM} m`);
+  let shots = 0;
+  const leg = async (a, b, label) => {
+    const direction = Math.sign(b - a);
+    const started = Date.now();
+    let height = a; let previous = ''; let peak = 0; let fadesAtStart = null; let hard = 0;
+    const line = async (heightLabel) => {
+      const r = await read();
+      if (!r) { console.log(`${label} ${heightLabel}: the page did not answer`); return false; }
+      fadesAtStart ??= r.fadesStarted;
+      peak = Math.max(peak, r.mostTriangles); hard = r.hardSwaps;
+      const key = JSON.stringify([r.versions, r.fadesRunning, r.fadesStarted]);
+      if (key !== previous || r.fadesRunning > 0) console.log(`  ${label} ${heightLabel}: versions ${JSON.stringify(r.versions)}, fades running ${r.fadesRunning} (started ${r.fadesStarted - fadesAtStart}), ${r.fadeTriangles} triangles held by fades, most triangles ${r.mostTriangles}, most draws ${r.mostDraws}`);
+      if (shotDir && r.fadesRunning > 0 && shots < 40) { shots += 1; await page.screenshot({ path: `${shotDir}/descend-${label}-${String(shots).padStart(2, '0')}.png` }); }
+      previous = key;
+      return r.fadesRunning > 0;
+    };
+    while (height !== b) {
+      height = a + direction * speedMS * ((Date.now() - started) / 1000);
+      height = direction > 0 ? Math.min(height, b) : Math.max(height, b);
+      await hold(height);
+      await page.waitForTimeout(150);
+      await line(`${height.toFixed(1)} m`);
+    }
+    // A fade started near the end of the leg runs on; read until none is running (or 20 s).
+    for (let i = 0; i < 40; i++) { await page.waitForTimeout(500); if (!(await line(`${b} m, holding`)) && i >= 3) break; }
+    console.log(`${label}: most triangles in any frame ${peak}, hard swaps so far ${hard}`);
+    return peak;
+  };
+  const downPeak = await leg(fromM, toM, 'sinking');
+  const bottom = await settledAt(`settled at ${toM} m`);
+  const upPeak = await leg(toM, fromM, 'rising');
+  await settledAt(`settled at ${fromM} m again`);
+  const settledMost = Math.max(top?.mostTriangles ?? 0, bottom?.mostTriangles ?? 0);
+  console.log(`A change of version: the most any frame asked for was ${Math.max(downPeak, upPeak)} triangles, against ${settledMost} for the heavier of the two settled views (${settledMost ? (Math.max(downPeak, upPeak) / settledMost).toFixed(2) : '?'} times).`);
 } else if (mode === 'shop' && stationsArg) {
   // #5577: what a built thing costs a frame from fixed spots on the ground: near it, then 40 and 80 m away. Each station is
   // `x,y,yawDeg` in metres from the lándlet's centre (--at <landletId>); the avatar is stood there, turned to the heading, left to
@@ -266,6 +347,9 @@ if (mode === 'shop' && tpLandlet) {
   for (const spec of stationsArg.split(';')) {
     const [x, y, yawDeg = 0] = spec.split(',').map(Number);
     await page.evaluate(([cx, cy, dx, dy, yaw]) => {
+      // #5251: while the arrival orbit runs it writes the avatar's place every frame from the heading, so without this every
+      // station was read from the orbit circle round the world's centre, not from the spot asked for.
+      window.__testEndShopSpawnOrbit?.();
       window.__testTeleportShopAvatar(cx + dx, cy + dy, 0);
       window.__testSetShopYaw?.((yaw * Math.PI) / 180);
       window.__testSetShopPitch?.(0);

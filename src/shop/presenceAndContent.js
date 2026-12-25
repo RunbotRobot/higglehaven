@@ -69,7 +69,7 @@ import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
 import { advanceBatchEnclosure, MIN_ENCLOSURE_BATCH, ENCLOSURE_SLICE_MS } from './enclosedBatch.js';
 import { createFarView } from './farView.js';
-import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, setApparentPx, TIER_FULL, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
+import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, setApparentPx, TIER_FULL, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
 import { pickAvatarClips } from '../avatarClipNames.js';
@@ -783,10 +783,10 @@ function updateInstanceLodTiers() {
       set.shownMember = undefined; // #4365: the set's current version is read from its first member that is drawn
       for (const member of set.members) {
         if (!set.shownMember && member.userData.batchTier !== 'hidden') set.shownMember = member;
-        if (!set.near && isNearFullDetail(horizontalDistanceM(
+        if (!set.near && isNearFullDetail(distanceFromAvatarM(horizontalDistanceM(
           entry.group.position.x + member.position.x, entry.group.position.y + member.position.y,
           shopAvatarPosition.x, shopAvatarPosition.y,
-        ), wasNear)) set.near = true;
+        ), entry.group.position.z + member.position.z - shopAvatarPosition.z), wasNear)) set.near = true;
         const mx = entry.group.position.x + member.position.x - camera.position.x;
         const my = entry.group.position.y + member.position.y - camera.position.y;
         const mz = entry.group.position.z + member.position.z - camera.position.z;
@@ -815,7 +815,10 @@ function updateInstanceLodTiers() {
         entry.group.position.x + object.position.x, entry.group.position.y + object.position.y,
         shopAvatarPosition.x, shopAvatarPosition.y,
       );
-      const nearAvatar = set ? set.near : isNearFullDetail(ownDistanceM, object.userData.lodNear === true);
+      // #5251: height counts (someone flying far above a thing is not beside it); the budget still ranks by ground distance.
+      const nearAvatar = set ? set.near : isNearFullDetail(
+        distanceFromAvatarM(ownDistanceM, entry.group.position.z + object.position.z - shopAvatarPosition.z), object.userData.lodNear === true,
+      );
       if (!set) object.userData.lodNear = nearAvatar;
       // A set's current tier is its first member's, so the hysteresis band
       // applies to the set as a whole rather than to each member's own state;
@@ -2183,7 +2186,7 @@ function initialBatchItem(entry, handle, fullTriangles) {
     entry.group.position.x + handle.position.x, entry.group.position.y + handle.position.y,
     shopAvatarPosition.x, shopAvatarPosition.y,
   );
-  const nearAvatar = isNearFullDetail(dist);
+  const nearAvatar = isNearFullDetail(distanceFromAvatarM(dist, entry.group.position.z + handle.position.z - shopAvatarPosition.z)); // #5251
   const px = lodApparentPx(entry, handle);
   return { px, protected: nearAvatar, wanted: nearAvatar ? TIER_FULL : nextTier(null, px), tris: fullTriangles, dist };
 }

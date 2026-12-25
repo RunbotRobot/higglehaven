@@ -80,6 +80,16 @@ export function isNearFullDetail(groundDistanceM, wasNear = false) {
   return groundDistanceM <= (wasNear ? NEAR_FULL_DETAIL_EXIT_M : NEAR_FULL_DETAIL_M);
 }
 
+// #5251: how far a thing is from the avatar for the protection above, in Shop, where a person flies. Along the ground
+// alone, someone 80 m up (every arrival starts there) was "beside" whatever stood under them: an 829-brick wall 8 px
+// tall on screen was asked for at full detail, 234 bricks drawn from the real model and the rest held at the middle
+// version by the triangle budget (1.96 million triangles where the far versions are a tenth of that), and the wall then
+// changed version on the way down for no reason a person could see. Height counts like any other distance. On the
+// ground the two are the same, so nothing changes for a person standing beside a wall.
+export function distanceFromAvatarM(groundDistanceM, heightM) {
+  return Math.hypot(groundDistanceM, heightM);
+}
+
 // The item's diameter on screen in CSS pixels: a sphere of `radiusM` at
 // `distanceM`, seen through a vertical field of view of `fovDeg` on a viewport
 // `viewportHeightPx` tall. Distance is floored so an item the camera is inside

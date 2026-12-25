@@ -627,7 +627,7 @@ async function runStepAction(step, index) {
       await waitForAppOpen();
       if (typeof a === 'number') {
         // #5500: tp:<x>:<y> stands the avatar at a point on open ground (greenbelt has no lándlet to name), so two accounts can meet there.
-        await page.evaluate(([x, y]) => { window.__testTeleportShopAvatar?.(x, y, 0); window.__testForceShopProximityCheck?.(); }, [a, b]);
+        await page.evaluate(([x, y]) => { window.__testEndShopSpawnOrbit?.(); window.__testTeleportShopAvatar?.(x, y, 0); window.__testForceShopProximityCheck?.(); }, [a, b]);
         await page.waitForTimeout(1500);
         return { x: a, y: b };
       }
@@ -639,6 +639,8 @@ async function runStepAction(step, index) {
         const x = landlet.center?.x;
         const y = landlet.center?.y;
         if (typeof x !== 'number' || typeof y !== 'number') return { error: 'the lándlet has no centre; the answer has: ' + Object.keys(landlet).join(', ') };
+        // #5251: the arrival orbit writes the avatar's place every frame; end it, or the teleport is undone a frame later.
+        window.__testEndShopSpawnOrbit?.();
         window.__testTeleportShopAvatar?.(x, y, 0);
         window.__testForceShopProximityCheck?.();
         return { x, y };
@@ -655,6 +657,7 @@ async function runStepAction(step, index) {
       const dx = Number(a); const dy = Number(b); const yaw = Number(step.args[2] ?? 0);
       if (![dx, dy, yaw].every(Number.isFinite)) throw new Error('step "station:<dx>:<dy>:<yawDeg>": three numbers');
       await page.evaluate(([cx, cy, ex, ey, deg]) => {
+        window.__testEndShopSpawnOrbit?.();
         window.__testTeleportShopAvatar?.(cx + ex, cy + ey, 0);
         window.__testSetShopYaw?.((deg * Math.PI) / 180);
         window.__testSetShopPitch?.(0);

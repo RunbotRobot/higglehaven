@@ -2,7 +2,7 @@
 // hysteresis, and the budget.
 import { describe, expect, it } from 'vitest';
 import {
-  apparentSizePx, nextTier, nextSetTier, versionOverdue, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, NEAR_FULL_DETAIL_M,
+  apparentSizePx, nextTier, nextSetTier, versionOverdue, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M,
   LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, LOD_FAR_ENTER_PX, LOD_FAR_EXIT_PX, MAX_FULL_DETAIL_ITEMS, MAX_MID_DETAIL_ITEMS,
   TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations,
 } from './lodTier.js';
@@ -178,6 +178,20 @@ describe('the protected radius around the avatar (#3443)', () => {
     expect(isNearFullDetail(0)).toBe(true);
     expect(isNearFullDetail(NEAR_FULL_DETAIL_M)).toBe(true);
     expect(isNearFullDetail(NEAR_FULL_DETAIL_M + 0.01)).toBe(false);
+  });
+
+  it('counts height like any other distance: a person flying far above a thing is not beside it (#5251)', () => {
+    // On the ground the two distances are the same, so nothing changes for someone standing beside a wall.
+    expect(distanceFromAvatarM(8, 0)).toBe(8);
+    expect(isNearFullDetail(distanceFromAvatarM(8, 0))).toBe(true);
+    // Straight above it at the height every arrival starts from: 80 m away, not 0.
+    expect(distanceFromAvatarM(0, -80)).toBe(80);
+    expect(isNearFullDetail(distanceFromAvatarM(0, -80))).toBe(false);
+    // Hovering a few metres over a wall is still beside it; the same band holds on the way up (10 m in, 13 m out).
+    expect(isNearFullDetail(distanceFromAvatarM(3, 6))).toBe(true);
+    expect(isNearFullDetail(distanceFromAvatarM(3, 12), true)).toBe(true);
+    expect(isNearFullDetail(distanceFromAvatarM(3, 12), false)).toBe(false);
+    expect(isNearFullDetail(distanceFromAvatarM(3, 13), true)).toBe(false);
   });
 
   it('a brick 10 m away would otherwise be inside the swap band, which is why it is protected', () => {
