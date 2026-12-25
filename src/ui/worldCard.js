@@ -68,6 +68,11 @@ export function createWorldCard(cardEl) {
   // #5023: a shortened card scrolls inside; its cut edge fades while there is more (and the region is reachable by keyboard).
   watchScrollFade(cardEl);
 
+  // #5693: the card's size is measured again whenever it changes, whoever changed it. The callers mark it by hand where they know
+  // the content changed, and missed one that came later (the turning picture arriving): the card grew to 286 px while it was still
+  // placed as the shorter one, and its bottom row ran off the screen.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { sizeDirty = true; }).observe(cardEl);
+
   cardEl.addEventListener('animationend', (event) => {
     if (event.target === cardEl && cardEl.dataset.state === 'blooming') setBloomState('open');
   });

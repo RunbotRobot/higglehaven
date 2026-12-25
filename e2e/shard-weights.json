@@ -135,6 +135,7 @@
   "build-terrain-elevation-consistency.test.mjs": 17338,
   "build-toolbar-stable-when-sign-toggles.test.mjs": 14671,
   "build-two-tabs-reconcile.test.mjs": 68308,
+  "build-undo-after-delete-waits-for-saves.test.mjs": 60000,
   "build-undo-large-delete-frame-budget.test.mjs": 200873,
   "build-unusable-controls-hidden.test.mjs": 16357,
   "bundle-axis-arrow-tap-nudge.test.mjs": 24290,

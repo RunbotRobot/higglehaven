@@ -240,3 +240,52 @@ describe('createArrivalRun: arrived() is the real content being on screen (#5678
     expect(disposed.arrived()).toBe(true); // a run that was replaced holds nothing back
   });
 });
+
+// #5678: the far view covers an arriving lándlet product by product, so it has to know which products still have an item
+// that is not fully on screen. Bricks that are drawn must not stay hidden under their simpler copies while one slow avatar loads.
+describe('createArrivalRun: which products are still to come (#5678)', () => {
+  const lot = [
+    { instanceId: 'b0', templateId: 'brick', x: 0, y: 0, z: 0.5, groupId: 'wall' },
+    { instanceId: 'b1', templateId: 'brick', x: 0.5, y: 0, z: 0.5, groupId: 'wall' },
+    { instanceId: 'a0', templateId: 'avatar', x: 40, y: 40, z: 0.5 },
+  ];
+
+  it('a product is still arriving until its items have reported and their cluster has resolved out of its fog', () => {
+    const { run, advance } = setup(lot);
+    expect([...run.templatesStillArriving()].sort()).toEqual(['avatar', 'brick']);
+    run.itemReady('b0', {});
+    run.itemReady('b1', {});
+    expect(run.templatesStillArriving().has('brick')).toBe(true); // in, but still at the start of its dissolve
+    advance(60000);
+    run.update();
+    expect([...run.templatesStillArriving()]).toEqual(['avatar']); // the bricks are drawn; the avatar is still loading
+    expect(run.arrived()).toBe(false);
+    run.itemReady('a0', {}); // late: its cluster had hit the wait cap and is resolving, so it dissolves in with it
+    expect([...run.templatesStillArriving()]).toEqual(['avatar']);
+    advance(ARRIVAL_RESOLVE_S * 1000 + 100);
+    run.update();
+    expect([...run.templatesStillArriving()]).toEqual([]);
+    expect(run.arrived()).toBe(true);
+    // One that reports after its cluster has finished altogether is drawn at once, plainly (#4250), and counts at once.
+    const late = setup(lot);
+    late.advance((ARRIVAL_MAX_WAIT_S + 1) * 1000);
+    late.run.update();
+    late.advance(ARRIVAL_RESOLVE_S * 1000 + 100);
+    late.run.update();
+    late.run.itemReady('a0', {});
+    expect([...late.run.templatesStillArriving()]).toEqual(['brick']);
+  });
+
+  it('a product that will never be drawn stops counting when it says so, and a replaced run has nothing to come', () => {
+    const { run, advance } = setup(lot);
+    advance((ARRIVAL_MAX_WAIT_S + 1) * 1000);
+    run.update();
+    advance(ARRIVAL_RESOLVE_S * 1000 + 100);
+    run.update(); // every cluster force-finished with nothing in
+    expect([...run.templatesStillArriving()].sort()).toEqual(['avatar', 'brick']);
+    run.itemSettled('a0');
+    expect([...run.templatesStillArriving()]).toEqual(['brick']);
+    run.dispose();
+    expect([...run.templatesStillArriving()]).toEqual([]);
+  });
+});

@@ -72,6 +72,7 @@ export function createArrivalRun({
       // Rotation is not known here, so use the footprint's half diagonal.
       halfWidth: 0.5 * Math.hypot(width, depth),
       halfDepth: 0.5 * Math.hypot(width, depth),
+      templateId: instance.templateId, // #5678: so the run can say which products are still to come
       groupId: instance.groupId ?? undefined,
       bundleId: instance.bundleId ?? undefined,
       zMin: z - height / 2,
@@ -146,7 +147,10 @@ export function createArrivalRun({
     // itemReady (a model that took longer than ARRIVAL_MAX_WAIT_S) found the
     // finished state, made a dissolve at level 0 that update() and dispose()
     // never walk again, and the item stayed undrawn for good.
-    for (const id of state.ids) stateById.delete(id);
+    for (const id of state.ids) {
+      stateById.delete(id);
+      if (!outstanding.has(id)) markShown(id); // one still being built (a force-finished cluster) is shown when it reports
+    }
     finished += 1;
   }
 
@@ -155,6 +159,14 @@ export function createArrivalRun({
   // on a slow device that was a whole large lándlet. Anything that asks "is the real content drawn" (the far view, which hides
   // its own copies at that moment) asks arrived() instead.
   const outstanding = new Set(items.map((item) => item.id));
+  // #5678: every item whose real version is not yet fully on screen: it has not reported, or it has and its cluster is still
+  // resolving out of its fog. The far view draws its own copy of a product on this lándlet for exactly as long as one of that
+  // product's items is in here, so the bricks' far copies go when the bricks are drawn and not when the slowest avatar is.
+  const notShown = new Set(outstanding);
+  let stillArriving = null; // cache of templatesStillArriving(), dropped whenever notShown changes
+  function markShown(id) {
+    if (notShown.delete(id)) stillArriving = null;
+  }
 
   function markSettled(id) {
     const state = stateById.get(id);
@@ -169,7 +181,7 @@ export function createArrivalRun({
       if (disposed) return;
       outstanding.delete(id);
       const state = stateById.get(id);
-      if (!state) return;
+      if (!state) { markShown(id); return; } // its cluster finished long ago: it is drawn at once, plainly (#4250)
       const dissolve = effects.createDissolve(object);
       state.dissolves.push(dissolve);
       dissolve.setLevel(0);
@@ -178,6 +190,7 @@ export function createArrivalRun({
     itemSettled(id) {
       if (disposed) return;
       outstanding.delete(id);
+      if (!stateById.has(id)) markShown(id);
       markSettled(id);
     },
     update() {
@@ -201,6 +214,15 @@ export function createArrivalRun({
     // settled(), a cluster that was force-finished while its items were still being built does not count.
     arrived() {
       return disposed || (states.length === 0 && outstanding.size === 0);
+    },
+    // #5678: the products that still have an item not fully on screen (a Set of template ids; empty once arrived()).
+    templatesStillArriving() {
+      if (disposed) return new Set();
+      if (!stillArriving) {
+        stillArriving = new Set();
+        for (const id of notShown) stillArriving.add(byId.get(id)?.templateId);
+      }
+      return stillArriving;
     },
     // Releases every fog and puts every original material back. Safe to call
     // twice, and after items have arrived.

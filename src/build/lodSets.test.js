@@ -265,7 +265,7 @@ describe('Build judges a wall as one set (#4115)', () => {
   it('keeps a brick just outside the ring full where the budget has room, and drops only the far part', () => {
     // A line of 40 bricks, the target at x=5: the ring covers x up to about 15, a brick at 17 is just outside it.
     const objects = Array.from({ length: 40 }, (_, i) => brick('brick', i, 0, 0));
-    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(5, 0, 0) });
+    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(5, -300, 0) });
     lod.setFullTriangleCap(40_000); // the 48k wall does not fit whole; 33 bricks do
     look(5, -6, 3);
     tick(4);
@@ -429,5 +429,70 @@ describe('Build judges a wall as one set (#4115)', () => {
     for (const object of objects) expect(object.userData.groupId).toBeUndefined();
     expect(objects.map((object) => object.userData.instanceId)).toEqual(ids);
     expect(objects.every((object) => object.parent !== null)).toBe(true);
+  });
+});
+
+describe('The ring round the point looked at protects only what is big enough to tell apart (#5692)', () => {
+  // One-metre bricks (radius about 0.87 m) on a 60 degree camera and an 844 px view: about 1,270 px at one metre,
+  // so 14 px at about 90 m and 10 px at about 127 m.
+  it('lets a wall beside the point looked at take the far version once its bricks are under 10 px', () => {
+    const objects = wall('brick', 20, 20);
+    const { look, tick } = setup(objects, { target: new THREE.Vector3(2, 0, 0) });
+    look(2, -300, 150); // every brick about 4 px
+    tick(4);
+    expect(tiersOf(objects)).toEqual(new Set(['far']));
+  });
+
+  it('protects it again once the camera is near enough for the bricks to be 14 px, and keeps it down to 10', () => {
+    const objects = wall('brick', 6, 6); // 36 bricks: fits the full budget whole (and, a small set, is judged by its whole size)
+    const { look, tick } = setup(objects, { target: new THREE.Vector3(2, 0, 0) });
+    look(2, -300, 150);
+    tick(4);
+    expect(tiersOf(objects).has('full')).toBe(false);
+    look(2, -100, 20); // about 12 px: between the two sizes, and not protected before, so not yet
+    tick(4);
+    expect(tiersOf(objects).has('full')).toBe(false);
+    look(2, -60, 20); // about 20 px
+    tick(4);
+    expect(tiersOf(objects)).toEqual(new Set(['full']));
+    look(2, -100, 20); // back to about 12 px: protected before, so it stays
+    tick(4);
+    expect(tiersOf(objects)).toEqual(new Set(['full']));
+    look(2, -300, 150);
+    tick(4);
+    expect(tiersOf(objects).has('full')).toBe(false);
+  });
+
+  it('does not count the small far side of the ring as protected when the mid version is capped', () => {
+    // Two walls inside the ring, seen from far: neither is protected, so the cap sends the farther one to far whole.
+    const a = wall('brick', 10, 10, { x0: -5, y: 0 });
+    const b = wall('brick', 10, 10, { x0: -5, y: 8 });
+    const objects = [...a, ...b];
+    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(0, -1, 0) });
+    look(0, -100, 30); // about 12 px: mid by size, the ring does not hold them
+    tick(4);
+    expect([[...tiersOf(a)], [...tiersOf(b)]]).toEqual([['mid'], ['mid']]);
+    lod.setMidTriangleCap(50_000); // fits one wall's mid triangles
+    tick(4);
+    expect([[...tiersOf(a)], [...tiersOf(b)]]).toEqual([['mid'], ['far']]);
+  });
+});
+
+describe('The mid version is capped by triangles, a set at a time (#5692)', () => {
+  it('sends the farther of two walls to far whole when both do not fit, and keeps both when they do', () => {
+    const near = wall('brick', 10, 10, { x0: 0, y: 0 });
+    const farWall = wall('brick', 10, 10, { x0: 0, y: 60 });
+    const objects = [...near, ...farWall];
+    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(5, -300, 0) });
+    look(0, -120, 60);
+    tick(4);
+    expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['mid']]);
+    // Each wall is 100 bricks of 1,200 triangles; a cap that fits one wall's mid triangles only:
+    lod.setMidTriangleCap(50_000);
+    tick(4);
+    expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['far']]);
+    lod.setMidTriangleCap(1_000_000);
+    tick(4);
+    expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['mid']]);
   });
 });

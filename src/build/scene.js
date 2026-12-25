@@ -2349,6 +2349,7 @@ const selectionActionStatusEl = document.getElementById('selection-action-status
 const selectionActionStatusTextEl = document.getElementById('selection-action-status-text');
 const selectionActionStatusDismissBtn = document.getElementById('selection-action-status-dismiss');
 const GROUP_SAVE_WAIT_MS = 10000;
+const RESTORE_SAVE_WAIT_MS = 60000; // #5707: how long an Undo/Redo that re-creates products waits for earlier saves before sending its own
 // #3302 -- added so a feedback report sent from Build carries the last
 // refusal/result text the person saw (the owner's Group refusal was gone
 // before it could be reported); the ring-buffer sampler reads it.
@@ -2763,6 +2764,11 @@ async function restoreSnapshot(snapshot) {
   const { deletedIds, changedMeshes, createdMeshes } = await applySnapshotLocally(snapshot);
   updateSelectionUI();
   persistLayout();
+  // #5707: the scene has changed at once; only the requests queue. An Undo straight after a large Delete re-creates products with the same ids
+  // while the removals are still going out a hundred to a request, and a creation that overtook its own removal would be refused as already
+  // existing, then the removal would land: products gone from the server but standing in the scene, lost on the next reload. So the creations
+  // wait for the saves already in flight (the same wait Bundle uses). If they take too long the creations go anyway, as they always did.
+  if (createdMeshes.length > 0) await waitForSyncsToSettle(RESTORE_SAVE_WAIT_MS);
   // A jump that touches many instances at once (e.g. undoing a big paste)
   // is exactly the case syncBatchCreate/Update/Delete exist for — see their
   // doc comment. The three don't overlap (disjoint instance IDs), so
@@ -5722,6 +5728,7 @@ function addEverythingInBrushAtClientPos(x, y) {
 // #3101: drives the real syncBatchUpdate (what a group move or Undo/Redo calls)
 // for the named instances, so a test can exercise a stale tab's save without
 // having to mouse-drag the 3D gizmo. Same "inert unless a test calls it" convention.
+window.__testSyncsInFlight = () => syncsInFlight; // e2e: saves to the server that have not returned yet
 window.__testSyncBatchUpdate = (instanceIds) => syncBatchUpdate(
   productMeshes.filter((mesh) => instanceIds.includes(mesh.userData.instanceId)),
 );

@@ -491,6 +491,8 @@ function updateFarView() {
         for (const [id, entry] of shopLandlets) if (entry.loaded && !entry.arrivalRun?.arrived()) ids.add(id);
         return ids;
       },
+      // #5678: of such a lándlet, the products whose real items are not on screen yet; null until its list is in.
+      arrivingTemplatesOf: (landletId) => shopLandlets.get(landletId)?.arrivalRun?.templatesStillArriving() ?? null,
       getCamera: () => camera.position,
       getView: () => ({ fovDeg: camera.fov, viewportHeightPx: window.innerHeight }),
     });
