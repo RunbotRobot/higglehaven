@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import {
   apparentSizePx, nextTier, nextSetTier, budgetedTiers, isNearFullDetail, TIER_FULL, TIER_MID, TIER_FAR,
-  MAX_FULL_DETAIL_TRIANGLES, countModelTriangles, holdBackUnready, LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX,
+  MAX_FULL_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO, countModelTriangles, holdBackUnready, LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX,
 } from '../shop/lodTier.js';
 import { startLodSetsJob, stepLodSetsJob } from '../shop/lodSets.js';
 import { attachInstanceTiers, setInstanceLodState, setLodChildHitTestable, loadTierScenes, extensibleAxes, meshDimensions } from '../world/models.js';
@@ -54,7 +54,7 @@ const scratchSetPosition = new THREE.Vector3();
 // (MAX_MID_DETAIL_ITEMS) let a 4,000-brick wall, whose members all share one size on screen and so tie at the
 // cut, stay mid whole: about 6 million triangles settled. A brick's mid version is about 0.27 of its full one.
 export const BUILD_MID_TRIANGLE_CAP = 1_200_000;
-export const MID_TRIANGLE_RATIO = 0.3;
+export { MID_TRIANGLE_RATIO }; // one estimate for Shop and Build (src/shop/lodTier.js, #5738)
 const SET_OVERFLOW_TOLERANCE = 0.1; // #4115: see the set pass in update()
 const TIER_COST = { [TIER_FULL]: 0, [TIER_MID]: 1, [TIER_FAR]: 2 };
 
