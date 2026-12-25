@@ -88,18 +88,6 @@ function radiusOf(object) {
   return radiusM;
 }
 
-// #5692: the mid version's triangles, 0 until it has attached (an item without it is not counted against the mid budget).
-function midTrianglesOf(object) {
-  const mid = object.userData.lodTiers?.mid;
-  if (!mid) return 0;
-  let triangles = object.userData.lodMidTris;
-  if (triangles === undefined) {
-    triangles = countModelTriangles(mid, new Set());
-    object.userData.lodMidTris = triangles;
-  }
-  return triangles;
-}
-
 function fullTrianglesOf(object) {
   let triangles = object.userData.lodFullTris;
   if (triangles === undefined) {
@@ -235,6 +223,18 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     }
   }
 
+  // #5692: why each item ended where it did in the last pass and what the mid cap below saw, for counts(): the live
+  // settled figure did not move after the first mid budget went in, and a reader needs to tell "the cap saw nothing" from
+  // "it cut and something put it back".
+  const budgetReasons = [];
+  let lastReasons = null;
+  let lastMidCap = null;
+  function tallyBudget(listed, reasons) {
+    const byReason = {};
+    for (let i = 0; i < listed.length; i++) byReason[reasons[i]] = (byReason[reasons[i]] ?? 0) + 1;
+    lastReasons = byReason;
+  }
+
   // #5692: of the groups (a set, or an item on its own) that end up mid, the nearest keep it while their mid
   // triangles fit BUILD_MID_TRIANGLE_CAP; the rest take the far version whole. A group already mid keeps its
   // place within a tenth over, so a marginal change does not flip a wall.
@@ -251,11 +251,18 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       if ((objs[i].userData.lodApplied ?? TIER_FULL) !== TIER_MID) g.wasMid = false;
     }
     let used = 0;
+    let cutGroups = 0;
+    let cutItems = 0;
+    let candidateTriangles = 0;
+    for (const g of groups.values()) candidateTriangles += g.tris;
     for (const g of [...groups.values()].sort((a, b) => a.dist - b.dist)) {
       const room = midTriangleCap * (g.wasMid ? 1 + SET_OVERFLOW_TOLERANCE : 1);
       if (used + g.tris <= room) { used += g.tris; continue; }
       for (const i of g.members) tiers[i] = TIER_FAR;
+      cutGroups += 1;
+      cutItems += g.members.length;
     }
+    lastMidCap = { cap: midTriangleCap, groups: groups.size, candidateTriangles: Math.round(candidateTriangles), keptTriangles: Math.round(used), cutGroups, cutItems };
   }
 
   function update(now = performance.now(), force = false) {
@@ -302,7 +309,6 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
         selected: selectedItem,
         wanted: own ? TIER_FULL : nextTier(data.lodTier, px),
         tris: fullTriangles,
-        midTris: midTrianglesOf(object),
         dist: groundDistanceM,
         current: data.lodApplied ?? TIER_FULL,
       });
@@ -417,7 +423,8 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     for (let i = 0; i < items.length; i++) {
       if (items[i].selected || accs.get(objects[i].userData.lodSetId)?.whole) items[i].dist -= 1e6;
     }
-    const tiers = budgetedTiers(items, undefined, undefined, fullTriangleCap);
+    const tiers = budgetedTiers(items, undefined, undefined, fullTriangleCap, budgetReasons);
+    tallyBudget(items, budgetReasons);
     for (let i = 0; i < items.length; i++) {
       if (items[i].selected || accs.get(objects[i].userData.lodSetId)?.whole) items[i].dist += 1e6;
     }
@@ -501,7 +508,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
 
   // How many items are drawn in each version now (only items that have versions attached).
   function counts() {
-    const out = { full: 0, mid: 0, far: 0, withoutVersions: 0, held: 0 };
+    const out = { full: 0, mid: 0, far: 0, withoutVersions: 0, held: 0, budget: { byReason: lastReasons, midCap: lastMidCap } };
     for (const object of getMeshes()) {
       if (object.userData.lodHeld) out.held += 1;
       if (object.userData.lodTiersState !== 'ready') { out.withoutVersions += 1; continue; }
