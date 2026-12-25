@@ -100,13 +100,23 @@ console.log(`queue pacing during the undo: ${rebuildUnits} units over ${rebuildT
 // the same 29 again, re-created, on its last (858 for 829; PR #5706's run, both attempts).
 await page.waitForFunction(() => window.__testSyncsInFlight() === 0, null, { timeout: 90000 });
 await page.waitForTimeout(500);
+// #5707: the undo's creations wait for the delete's removals, so the count can still be moving when the
+// saves in flight read zero for an instant; poll until the server converges.
+async function countOnServer() {
+  let n = 0;
+  let cursor = null;
+  for (let guard = 0; guard < 30; guard++) {
+    const { body } = await pageFetchJson(`/api/instances?landletId=${encodeURIComponent(landletId)}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    n += body.instances.length;
+    cursor = body.nextCursor || null;
+    if (!cursor) break;
+  }
+  return n;
+}
 let serverCount = 0;
-let cursor = null;
-for (let guard = 0; guard < 30; guard++) {
-  const { body } = await pageFetchJson(`/api/instances?landletId=${encodeURIComponent(landletId)}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-  serverCount += body.instances.length;
-  cursor = body.nextCursor || null;
-  if (!cursor) break;
+for (let tries = 0; tries < 40 && serverCount !== COUNT; tries++) {
+  await page.waitForTimeout(1500);
+  serverCount = await countOnServer();
 }
 console.log('instances on the server after undo (should be 829):', serverCount);
 
