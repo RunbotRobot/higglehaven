@@ -896,6 +896,21 @@ async function runStepAction(step, index) {
     case 'wait':
       await page.waitForTimeout(a);
       return null;
+    case 'focus':
+      // #5685 follow-up, area 13: where keyboard focus stands now (what it is, its accessible name, whether it shows a ring), so a
+      // run of `key:Tab` steps reads as the order a keyboard user meets the page in.
+      return page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return { tag: 'body' };
+        const style = getComputedStyle(el);
+        const box = el.getBoundingClientRect();
+        return {
+          tag: el.tagName.toLowerCase(), id: el.id || undefined, role: el.getAttribute('role') || undefined,
+          name: el.getAttribute('aria-label') || (el.textContent || '').trim().slice(0, 60) || el.getAttribute('title') || '',
+          ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 || style.boxShadow !== 'none',
+          inView: box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth && box.width > 0,
+        };
+      });
     case 'probe': {
       // #5685: once a second for <seconds>, the far view's counts and how the work queue is pacing, so the arrival of a
       // large lándlet's real content (after tp:) reads as a series: when the far models stand in and when they are replaced.
@@ -1163,7 +1178,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;
