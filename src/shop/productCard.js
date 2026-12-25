@@ -47,6 +47,7 @@ import { loadShippingDestination, doesNotShipToMe, onShippingDestinationChange }
 import { loadOwnedProducts, isOwnedProduct } from './ownedProducts.js';
 import { loadUnratedOrders, hasUnratedOrder } from './unratedOrders.js';
 import { clearCardPhotos, showCardPhotos } from './productPhotos.js'; // #5286
+import { fillSellerText } from './sellerText.js'; // #5258
 
 const cardEl = document.getElementById('product-card');
 const nameEl = document.getElementById('product-card-name');
@@ -158,23 +159,10 @@ export function refreshRatedOrders() {
   else loadUnratedOrders({ force: true });
 }
 
-// #5258: what the seller wrote. The first two lines show on the card itself (cut by the stylesheet); More shows all of it and the detail rows.
-// Plain text only: set as text, never as markup, and a web address stays text.
-function fillSellerText(template) {
-  const text = typeof template?.metadata?.description === 'string' ? template.metadata.description : '';
-  const rows = Array.isArray(template?.metadata?.specs) ? template.metadata.specs : [];
-  descriptionEl.textContent = text;
-  descriptionFullEl.textContent = text;
-  descriptionFullEl.hidden = !text;
-  specsEl.replaceChildren(...rows.flatMap((row) => {
-    const term = document.createElement('dt');
-    term.textContent = String(row.label ?? '');
-    const value = document.createElement('dd');
-    value.textContent = String(row.value ?? '');
-    return [term, value];
-  }));
-  specsEl.hidden = rows.length === 0;
-  detailsEl.hidden = !text && rows.length === 0;
+// #5258: what the seller wrote (src/shop/sellerText.js). The first two lines show on the card itself (cut by the stylesheet); More shows
+// all of it and the detail rows.
+function fillSellerTextOnCard(template) {
+  fillSellerText({ description: descriptionEl, full: descriptionFullEl, specs: specsEl, details: detailsEl }, template);
 }
 
 function fillCard(review) {
@@ -184,7 +172,7 @@ function fillCard(review) {
   fillSellerLine(review);
   refreshOwnedState(review);
   notesEl.textContent = notes.map((note) => `(${note})`).join(' ');
-  fillSellerText(review.mesh.userData.template);
+  fillSellerTextOnCard(review.mesh.userData.template);
   cardEl.setAttribute('aria-label', name);
   viewCanvas.setAttribute('aria-label', `Turning view of ${name}. Swipe it, or press the left or right arrow key on the card, to turn it.`); // #5495
   // #3824: the Buy button names what it buys and for how much; the visible word "Buy" stays first.

@@ -69,7 +69,7 @@ import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
 import { advanceBatchEnclosure, MIN_ENCLOSURE_BATCH, ENCLOSURE_SLICE_MS } from './enclosedBatch.js';
 import { createFarView } from './farView.js';
-import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, setApparentPx, TIER_FULL, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
+import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, setApparentPx, TIER_FULL, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
 import { pickAvatarClips } from '../avatarClipNames.js';
@@ -690,6 +690,15 @@ function fullTrianglesOf(object) {
 // #3920: the full-detail triangle budget; e2e-only hook to lower it so a small test scene can exceed it.
 let fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES;
 window.__testSetShopFullTriangleCap = (triangles) => { fullTriangleCap = triangles ?? MAX_FULL_DETAIL_TRIANGLES; };
+// #5738: the middle version's triangle budget (MAX_MID_DETAIL_TRIANGLES when on). It is built and OFF: on the fleet's
+// build the nearest 225 bricks take the full budget and the next 750 or so the middle one, so from inside the pavilion
+// everything past about 3 m would be drawn from the far version, and whether that can be told from the middle version
+// at that size has to be read from stills of the real brick first ("A change of version is never something a person
+// can see"). The hook sets it for one page, so stills with and without it can be taken from the same spot on the live
+// site; SHOP_MID_TRIANGLE_BUDGET is the one line that switches it on for everyone.
+const SHOP_MID_TRIANGLE_BUDGET = Infinity;
+let midTriangleCap = SHOP_MID_TRIANGLE_BUDGET;
+window.__testSetShopMidTriangleCap = (triangles) => { midTriangleCap = triangles ?? SHOP_MID_TRIANGLE_BUDGET; };
 
 // #4113: the read-out the issue asked for first: per set (and per item not in one), the version shown and
 // why, as of the last tick. e2e/console only; it costs nothing until it is asked for once.
@@ -783,10 +792,10 @@ function updateInstanceLodTiers() {
       set.shownMember = undefined; // #4365: the set's current version is read from its first member that is drawn
       for (const member of set.members) {
         if (!set.shownMember && member.userData.batchTier !== 'hidden') set.shownMember = member;
-        if (!set.near && isNearFullDetail(horizontalDistanceM(
+        if (!set.near && isNearFullDetail(distanceFromAvatarM(horizontalDistanceM(
           entry.group.position.x + member.position.x, entry.group.position.y + member.position.y,
           shopAvatarPosition.x, shopAvatarPosition.y,
-        ), wasNear)) set.near = true;
+        ), entry.group.position.z + member.position.z - shopAvatarPosition.z), wasNear)) set.near = true;
         const mx = entry.group.position.x + member.position.x - camera.position.x;
         const my = entry.group.position.y + member.position.y - camera.position.y;
         const mz = entry.group.position.z + member.position.z - camera.position.z;
@@ -815,7 +824,10 @@ function updateInstanceLodTiers() {
         entry.group.position.x + object.position.x, entry.group.position.y + object.position.y,
         shopAvatarPosition.x, shopAvatarPosition.y,
       );
-      const nearAvatar = set ? set.near : isNearFullDetail(ownDistanceM, object.userData.lodNear === true);
+      // #5251: height counts (someone flying far above a thing is not beside it); the budget still ranks by ground distance.
+      const nearAvatar = set ? set.near : isNearFullDetail(
+        distanceFromAvatarM(ownDistanceM, entry.group.position.z + object.position.z - shopAvatarPosition.z), object.userData.lodNear === true,
+      );
       if (!set) object.userData.lodNear = nearAvatar;
       // A set's current tier is its first member's, so the hysteresis band
       // applies to the set as a whole rather than to each member's own state;
@@ -830,12 +842,13 @@ function updateInstanceLodTiers() {
         dist: ownDistanceM,
         current: object.userData.lodApplied,
         held,
+        group: set, // #5738: a set not beside the avatar keeps or leaves the middle version whole
       });
       lodObjectsScratch.push({ entry, object });
     }
   }
   const reasons = tierReadoutOn ? [] : null;
-  const tiers = budgetedTiers(lodItemsScratch, undefined, undefined, fullTriangleCap, reasons);
+  const tiers = budgetedTiers(lodItemsScratch, undefined, undefined, fullTriangleCap, reasons, midTriangleCap);
   // #4189: a held item (no finished set job has looked at it) keeps its version, whatever the budget says.
   for (let i = 0; i < lodItemsScratch.length; i++) {
     if (lodItemsScratch[i].held) tiers[i] = lodObjectsScratch[i].object.userData.lodTier ?? TIER_FULL;
@@ -2183,7 +2196,7 @@ function initialBatchItem(entry, handle, fullTriangles) {
     entry.group.position.x + handle.position.x, entry.group.position.y + handle.position.y,
     shopAvatarPosition.x, shopAvatarPosition.y,
   );
-  const nearAvatar = isNearFullDetail(dist);
+  const nearAvatar = isNearFullDetail(distanceFromAvatarM(dist, entry.group.position.z + handle.position.z - shopAvatarPosition.z)); // #5251
   const px = lodApparentPx(entry, handle);
   return { px, protected: nearAvatar, wanted: nearAvatar ? TIER_FULL : nextTier(null, px), tris: fullTriangles, dist };
 }
@@ -2230,7 +2243,7 @@ const BATCH_STAGES = {
   initialSort(job) {
     // #3920: the same budget as every later tick (only this batch's own placements are known here; the next tick
     // reconciles with the rest of the world).
-    job.initialTiers = budgetedTiers(job.items, undefined, undefined, fullTriangleCap);
+    job.initialTiers = budgetedTiers(job.items, undefined, undefined, fullTriangleCap, null, midTriangleCap);
     job.items = null;
     return 'tierSources';
   },

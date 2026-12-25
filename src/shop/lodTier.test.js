@@ -2,7 +2,7 @@
 // hysteresis, and the budget.
 import { describe, expect, it } from 'vitest';
 import {
-  apparentSizePx, nextTier, nextSetTier, versionOverdue, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, NEAR_FULL_DETAIL_M,
+  apparentSizePx, nextTier, nextSetTier, versionOverdue, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M, MAX_MID_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO,
   LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, LOD_FAR_ENTER_PX, LOD_FAR_EXIT_PX, MAX_FULL_DETAIL_ITEMS, MAX_MID_DETAIL_ITEMS,
   TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations,
 } from './lodTier.js';
@@ -178,6 +178,20 @@ describe('the protected radius around the avatar (#3443)', () => {
     expect(isNearFullDetail(0)).toBe(true);
     expect(isNearFullDetail(NEAR_FULL_DETAIL_M)).toBe(true);
     expect(isNearFullDetail(NEAR_FULL_DETAIL_M + 0.01)).toBe(false);
+  });
+
+  it('counts height like any other distance: a person flying far above a thing is not beside it (#5251)', () => {
+    // On the ground the two distances are the same, so nothing changes for someone standing beside a wall.
+    expect(distanceFromAvatarM(8, 0)).toBe(8);
+    expect(isNearFullDetail(distanceFromAvatarM(8, 0))).toBe(true);
+    // Straight above it at the height every arrival starts from: 80 m away, not 0.
+    expect(distanceFromAvatarM(0, -80)).toBe(80);
+    expect(isNearFullDetail(distanceFromAvatarM(0, -80))).toBe(false);
+    // Hovering a few metres over a wall is still beside it; the same band holds on the way up (10 m in, 13 m out).
+    expect(isNearFullDetail(distanceFromAvatarM(3, 6))).toBe(true);
+    expect(isNearFullDetail(distanceFromAvatarM(3, 12), true)).toBe(true);
+    expect(isNearFullDetail(distanceFromAvatarM(3, 12), false)).toBe(false);
+    expect(isNearFullDetail(distanceFromAvatarM(3, 13), true)).toBe(false);
   });
 
   it('a brick 10 m away would otherwise be inside the swap band, which is why it is protected', () => {
@@ -415,5 +429,70 @@ describe('versionOverdue (#4113)', () => {
     expect(versionOverdue('full', 'mid', 1, true)).toBe(false);
     expect(versionOverdue('mid', 'far', 1, true)).toBe(false);
     expect(versionOverdue('far', 'far', 500, true)).toBe(false);
+  });
+});
+
+describe('the middle version has a triangle budget (#5738)', () => {
+  const BRICK = 5320; // the live brick; its middle version is counted as MID_TRIANGLE_RATIO of this
+  const midTriangles = (tiers) => tiers.filter((t) => t === TIER_MID).length * BRICK * MID_TRIANGLE_RATIO;
+  const budget = (items, reasons = null) => budgetedTiers(items, undefined, undefined, undefined, reasons, MAX_MID_DETAIL_TRIANGLES);
+
+  it('standing inside a 3,942-brick build: the nearest are full, the next are middle within the budget, the rest far', () => {
+    // Every set is beside the avatar, so every brick is protected and asks for its full model (the live court).
+    const items = Array.from({ length: 3942 }, (_, i) => ({ px: 100, wanted: TIER_FULL, protected: true, tris: BRICK, dist: 1 + i * 0.006 }));
+    const before = budgetedTiers(items);
+    expect(before.filter((t) => t === TIER_MID).length).toBe(3942 - 225); // what Shop drew: 3,717 middle versions, 5.9 M by this estimate
+    const tiers = budget(items);
+    expect(tiers.filter((t) => t === TIER_FULL).length).toBe(225);
+    expect(midTriangles(tiers)).toBeLessThanOrEqual(MAX_MID_DETAIL_TRIANGLES);
+    expect(midTriangles(tiers)).toBeGreaterThan(MAX_MID_DETAIL_TRIANGLES - BRICK);
+    // In order of distance: full, then middle, then far, with no better version beyond a worse one.
+    const rank = { [TIER_FULL]: 2, [TIER_MID]: 1, [TIER_FAR]: 0 };
+    for (let i = 1; i < tiers.length; i++) expect(rank[tiers[i]]).toBeLessThanOrEqual(rank[tiers[i - 1]]);
+  });
+
+  it('a set away from the avatar is kept or cut whole, nearest set first, even though its members tie on size', () => {
+    const wall = (group, count, dist) => Array.from({ length: count }, () => ({ px: 20, wanted: TIER_MID, protected: false, tris: BRICK, dist, group }));
+    const items = [...wall('near', 400, 15), ...wall('far', 2000, 25), ...wall('farther', 300, 40)];
+    const tiers = budget(items);
+    expect(new Set(tiers.slice(0, 400))).toEqual(new Set([TIER_MID]));
+    expect(new Set(tiers.slice(400, 2400))).toEqual(new Set([TIER_FAR])); // 2,000 middle versions do not fit: the whole set steps down
+    expect(new Set(tiers.slice(2400))).toEqual(new Set([TIER_MID])); // a small one beyond it still fits
+  });
+
+  it('a set already on its middle version keeps it a little over the budget, and one arriving does not get that margin', () => {
+    const count = Math.ceil((MAX_MID_DETAIL_TRIANGLES * 1.05) / (BRICK * MID_TRIANGLE_RATIO));
+    const wall = (current) => Array.from({ length: count }, () => ({ px: 20, wanted: TIER_MID, protected: false, tris: BRICK, dist: 20, group: 'wall', current }));
+    expect(new Set(budget(wall(TIER_MID)))).toEqual(new Set([TIER_MID]));
+    expect(new Set(budget(wall(TIER_FAR)))).toEqual(new Set([TIER_FAR]));
+  });
+
+  it('beside the avatar the line between middle and far does not move for a step', () => {
+    const count = Math.floor(MAX_MID_DETAIL_TRIANGLES / (BRICK * MID_TRIANGLE_RATIO));
+    // Exactly the budget of bricks already on the middle version at 12 m, and as many on the far version a metre nearer.
+    // (The 225 nearest of all use up the full budget, as they do in the court.)
+    const items = [
+      ...Array.from({ length: 225 }, () => ({ px: 60, wanted: TIER_FULL, protected: true, tris: BRICK, dist: 2, current: TIER_FULL })),
+      ...Array.from({ length: count }, () => ({ px: 60, wanted: TIER_FULL, protected: true, tris: BRICK, dist: 12, current: TIER_MID })),
+      ...Array.from({ length: count }, () => ({ px: 60, wanted: TIER_FULL, protected: true, tris: BRICK, dist: 11, current: TIER_FAR })),
+    ];
+    const tiers = budget(items);
+    expect(new Set(tiers.slice(0, 225))).toEqual(new Set([TIER_FULL]));
+    expect(new Set(tiers.slice(225, 225 + count))).toEqual(new Set([TIER_MID]));
+    expect(new Set(tiers.slice(225 + count))).toEqual(new Set([TIER_FAR]));
+  });
+
+  it('says why, leaves what it cannot count alone, and does nothing unless a budget is given', () => {
+    const items = [
+      ...Array.from({ length: 1000 }, (_, i) => ({ px: 30, wanted: TIER_MID, protected: false, tris: BRICK, dist: 5 + i * 0.01 })),
+      { px: 30, wanted: TIER_MID, protected: false, tris: 0, dist: 500 },
+    ];
+    const reasons = [];
+    const tiers = budget(items, reasons);
+    expect(tiers[1000]).toBe(TIER_MID); // unknown triangle count: not counted, not cut
+    expect(tiers[999]).toBe(TIER_FAR);
+    expect(reasons[999]).toBe('mid triangle budget');
+    expect(reasons[0]).toBe('size');
+    expect(new Set(budgetedTiers(items))).toEqual(new Set([TIER_MID])); // Build calls it without one and has its own (#5701)
   });
 });

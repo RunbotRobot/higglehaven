@@ -4463,10 +4463,21 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
   // they SELL. No embedding, moderation flag or test-model marker.
   const listingRows = sellerId ? (await db.prepare(`
     SELECT template_id, product_id, name, category, subcategory, color, width_m, depth_m, height_m,
-           price_cents, stock_quantity, model_url, image_url, delisted_at, created_at, updated_at
+           price_cents, stock_quantity, model_url, image_url, delisted_at, created_at, updated_at, metadata_json
     FROM catalog_templates WHERE seller_id = ? ORDER BY created_at DESC
   `).bind(sellerId).all()).results : [];
+  // #5258: what the seller wrote about a product (a description and their own detail rows) is theirs, so it goes with the rest of the listing.
+  const sellerText = (row) => {
+    try {
+      const metadata = JSON.parse(row.metadata_json || '{}');
+      return {
+        description: typeof metadata.description === 'string' ? metadata.description : '',
+        specs: Array.isArray(metadata.specs) ? metadata.specs.map((r) => ({ label: String(r?.label ?? ''), value: String(r?.value ?? '') })) : [],
+      };
+    } catch { return { description: '', specs: [] }; }
+  };
   const listings = listingRows.map((row) => ({
+    ...sellerText(row),
     templateId: row.template_id,
     productId: row.product_id,
     name: row.name,

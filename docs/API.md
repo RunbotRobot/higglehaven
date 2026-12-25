@@ -868,7 +868,8 @@ earnings held back: `amountCents`, `releaseAt`, `releasedAt`, `revokedAt`),
 without internal resolution fields.
 
 `commerce.listings` is a seller's own listings (what they put up for sale: name,
-category, dimensions, `priceCents`, `stockQuantity`, `delistedAt`, model and image links;
+category, dimensions, `priceCents`, `stockQuantity`, `delistedAt`, model and image links, and the
+seller's own `description` and `specs` (label and value rows, #5258);
 not embeddings or moderation fields), and `commerce.creditOrbsCollected` the orbs a builder
 collected, `commerce.suspendedPlacements` what a suspension took down from the builder's
 lándlets (kept so they are never left wondering what stood there), and
