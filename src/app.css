@@ -7548,6 +7548,7 @@
       #product-card-price:empty,
       #product-card-seller:empty,
       #product-card-notes:empty,
+      #product-card-description:empty,
       #product-card-state:empty {
         display: none;
       }
@@ -7555,6 +7556,40 @@
       #product-card-state {
         font-size: var(--text-sm);
         color: var(--pill-text-soft);
+      }
+      /* #5258: the seller's description: two lines on the card, all of it (and the detail rows) behind More. Selectable text. */
+      #product-card-description {
+        font-size: var(--text-sm);
+        color: var(--pill-text);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+      #product-card-description-full {
+        font-size: var(--text-sm);
+        color: var(--pill-text);
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+      #product-card-specs {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: var(--space-2xs) var(--space-md);
+        margin: var(--space-xs) 0 0;
+        font-size: var(--text-sm);
+        user-select: text;
+      }
+      #product-card-specs dt {
+        color: var(--pill-text-soft);
+      }
+      #product-card-specs dd {
+        margin: 0;
+        overflow-wrap: anywhere;
       }
       /* Buy, More and Add to cart stay in reach: on a card shortened to sit clear of a large product (it scrolls inside) the foot
          sticks to the card's bottom edge, so the shopper never has to find them under the fade. */
