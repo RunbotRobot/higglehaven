@@ -94,15 +94,24 @@ console.log(`items after undo (should be ${COUNT}), ms until all were back:`, re
 console.log(`longest gap between drawn frames: idle with 829 items ${Math.round(idleGapMs)} ms, while undo rebuilt them ${Math.round(longestGapMs)} ms (may add at most ${EXTRA_GAP_CEILING_MS}):`);
 console.log(`queue pacing during the undo: ${rebuildUnits} units over ${rebuildTicks} frames (at least ${MIN_QUEUE_TICKS}), longest tick ${Math.round(statsAfter.longestTickMs)} ms (at most ${MAX_TICK_MS}):`);
 
-// And the server agrees: a restore re-creates everything there too.
-await page.waitForTimeout(3000);
+// And the server agrees: a restore re-creates everything there too. #5707: the
+// re-create waits for the earlier delete saves to finish, so poll until the
+// server converges instead of reading it after a fixed pause.
+async function countOnServer() {
+  let n = 0;
+  let cursor = null;
+  for (let guard = 0; guard < 30; guard++) {
+    const { body } = await pageFetchJson(`/api/instances?landletId=${encodeURIComponent(landletId)}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    n += body.instances.length;
+    cursor = body.nextCursor || null;
+    if (!cursor) break;
+  }
+  return n;
+}
 let serverCount = 0;
-let cursor = null;
-for (let guard = 0; guard < 30; guard++) {
-  const { body } = await pageFetchJson(`/api/instances?landletId=${encodeURIComponent(landletId)}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-  serverCount += body.instances.length;
-  cursor = body.nextCursor || null;
-  if (!cursor) break;
+for (let tries = 0; tries < 40 && serverCount !== COUNT; tries++) {
+  await page.waitForTimeout(1500);
+  serverCount = await countOnServer();
 }
 console.log('instances on the server after undo (should be 829):', serverCount);
 
