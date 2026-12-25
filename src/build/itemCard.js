@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { createWorldCard } from '../ui/worldCard.js';
 import { createCardPhotos } from '../shop/productPhotos.js'; // #5286
 import { createCardView } from '../shop/cardView.js'; // #5495: the same turning view as the Shop card
+import { fillSellerText } from '../shop/sellerText.js'; // #5258
 import { renderer } from '../world/scene.js';
 import { createMeshForInstance, disposeObject } from '../world/models.js';
 import { placementRotation } from './placementRotation.js';
@@ -23,6 +24,8 @@ function showPhotosIfOpen() {
   if (!wanted || moreEl.hidden) return;
   photos.show(wanted.templateId, wanted.name, () => photoProduct === wanted && !moreEl.hidden).then((shown) => { if (shown) card.markDirty(); });
 }
+// #5258: the seller's description and detail rows for one placed product, behind More (this card is small and must stay clear of the handles).
+const sellerTextEls = { full: document.getElementById('item-card-description-full'), specs: document.getElementById('item-card-specs'), details: document.getElementById('item-card-details') };
 const closeBtn = document.getElementById('item-card-close-btn');
 const card = createWorldCard(cardEl);
 // #5495 (parity with the Shop card): one selected product shows its own turning view at the top of the card; a bundle or several do not.
@@ -108,6 +111,8 @@ closeBtn.addEventListener('click', () => onClose());
 // shrinks to its title and lets every tap through to the world.
 export function showItemCard(title, { passThrough = false, photoTemplate = null, viewTemplate = null } = {}) {
   syncCardView(passThrough ? null : viewTemplate);
+  fillSellerText(sellerTextEls, passThrough ? null : viewTemplate);
+  card.markDirty();
   const nextPhotoProduct = photoTemplate ? { templateId: photoTemplate.templateId, name: photoTemplate.name } : null;
   if ((photoProduct?.templateId ?? null) !== (nextPhotoProduct?.templateId ?? null)) {
     photoProduct = nextPhotoProduct;
@@ -138,6 +143,7 @@ export function hideItemCard() {
   unhostBrush();
   nameEl.textContent = '';
   photoProduct = null;
+  fillSellerText(sellerTextEls, null);
   syncCardView(null);
   photos.clear();
   moreEl.hidden = true;

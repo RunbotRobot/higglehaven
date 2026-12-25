@@ -7593,14 +7593,16 @@
         overflow-wrap: anywhere;
         user-select: text;
       }
-      #product-card-description-full {
+      #product-card-description-full,
+      #item-card-description-full {
         font-size: var(--text-sm);
         color: var(--pill-text);
         white-space: pre-line;
         overflow-wrap: anywhere;
         user-select: text;
       }
-      #product-card-specs {
+      #product-card-specs,
+      #item-card-specs {
         display: grid;
         grid-template-columns: auto 1fr;
         gap: var(--space-2xs) var(--space-md);
@@ -7608,10 +7610,12 @@
         font-size: var(--text-sm);
         user-select: text;
       }
-      #product-card-specs dt {
+      #product-card-specs dt,
+      #item-card-specs dt {
         color: var(--pill-text-soft);
       }
-      #product-card-specs dd {
+      #product-card-specs dd,
+      #item-card-specs dd {
         margin: 0;
         overflow-wrap: anywhere;
       }
