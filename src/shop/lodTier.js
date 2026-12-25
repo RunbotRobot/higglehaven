@@ -232,6 +232,10 @@ function applyFullTriangleBudget(items, tiers, cap) {
 // end and the line does not flicker as they move a step. Anything else that carries a `group` (the set it changes
 // detail with) is kept or cut whole, at the distance of its nearest member, and a group already on the middle version
 // keeps it within MID_SET_TOLERANCE over. Items whose triangle count is unknown (0 or absent) are not counted or cut.
+// A thing on its own (no set, not beside the avatar) is served before any of those, nearest first: its size on screen
+// asked for the middle version, and the thousands of copies this budget exists for always stand in sets (#4063) or
+// beside the avatar. On the fleet's build a statue 33 m off, 40 px tall, went grey because the bricks nearer than it had
+// used the budget up; MAX_MID_DETAIL_ITEMS still bounds how many such things there can be.
 function applyMidTriangleBudget(items, tiers, cap) {
   const units = [];
   const groups = new Map();
@@ -243,7 +247,7 @@ function applyMidTriangleBudget(items, tiers, cap) {
     const dist = item.dist ?? Infinity;
     const isMid = item.current === TIER_MID;
     if (item.protected || item.group === undefined) {
-      units.push({ members: [index], tris, dist: dist - (isMid ? FULL_TRIANGLE_HYSTERESIS_M : 0), room: cap });
+      units.push({ members: [index], tris, dist: dist - (isMid ? FULL_TRIANGLE_HYSTERESIS_M : 0), room: cap, alone: !item.protected });
       return;
     }
     let unit = groups.get(item.group);
@@ -254,7 +258,7 @@ function applyMidTriangleBudget(items, tiers, cap) {
     if (!isMid) unit.allMid = false;
   });
   if (total <= cap) return;
-  units.sort((a, b) => a.dist - b.dist);
+  units.sort((a, b) => (a.alone === b.alone ? a.dist - b.dist : a.alone ? -1 : 1));
   let used = 0;
   for (const unit of units) {
     const room = unit.room ?? (unit.allMid ? cap * (1 + MID_SET_TOLERANCE) : cap);
