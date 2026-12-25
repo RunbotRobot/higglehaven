@@ -50,7 +50,8 @@ async function createTemplate(fields) {
   if (res.status !== 200 && res.status !== 201) throw new Error(`catalog template create failed (${res.status}): ${JSON.stringify(body)}`);
   return body.template.templateId;
 }
-const forSaleTemplate = await createTemplate({ name: 'Card Crate', priceCents: 0 });
+// #5258: the first product also carries its seller's description and detail rows.
+const forSaleTemplate = await createTemplate({ name: 'Card Crate', priceCents: 0, metadata: { description: 'A sturdy crate.\nMade to order.', specs: [{ label: 'Material', value: 'pine' }] } });
 const soldOutTemplate = await createTemplate({ name: 'Card Crate Plain', priceCents: 0 });
 
 // #5286: the first product has two of its seller's photos, added through the real route; the second has none.
@@ -83,6 +84,10 @@ check(await page.locator('#item-card-photos').isHidden(), 'no photos are shown b
 if (await page.locator('#item-card-more').isHidden()) await page.click('#item-card-more-btn');
 await page.waitForSelector('#item-card-photos:not([hidden])', { timeout: 8000 });
 check((await page.locator('#item-card-photos .item-card-block-title').textContent()).trim() === 'Photos from the seller', 'the block says whose photos these are');
+// #5258: the same More shows what the seller wrote about it.
+check(await page.locator('#item-card-details').isVisible(), "More shows the seller's description and detail rows (#5258)");
+check((await page.textContent('#item-card-description-full')) === 'A sturdy crate.\nMade to order.', 'the whole description is there (#5258)');
+check(JSON.stringify(await page.locator('#item-card-specs').evaluate((el) => [...el.children].map((c) => c.textContent))) === JSON.stringify(['Material', 'pine']), 'and the detail rows (#5258)');
 check(await page.locator('#item-card-photos-list .product-card-photo').count() === 2, 'both photos are listed');
 await page.locator('#item-card-photos-list .product-card-photo').first().click();
 await page.waitForSelector('#product-photo-viewer:not([hidden])', { timeout: 5000 });
@@ -98,5 +103,6 @@ await page.waitForSelector('#item-card:not([hidden])', { timeout: 8000 });
 if (await page.locator('#item-card-more').isHidden()) await page.click('#item-card-more-btn');
 await page.waitForTimeout(800);
 check(await page.locator('#item-card-photos').isHidden(), 'a product with no seller and no photos shows no block');
+check(await page.locator('#item-card-details').isHidden(), 'and no description block (#5258)');
 
 await finish(browser, { pass, label: "Build's card of a placed product shows the seller's own photos behind More (#5286)", errors });
