@@ -468,8 +468,15 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       const tier = tiers[i];
       object.userData.lodTier = judged[i];
       if (judged[i] !== TIER_FULL && object.userData.lodTiersState === undefined) requestTiers(object);
-      if (object.userData.lodTiersState !== 'ready' || tier === (object.userData.lodApplied ?? TIER_FULL)) continue;
-      if (object.userData.lodSetId !== undefined && !items[i].selected && blocked.has(object.userData.lodSetId)) continue;
+      if (object.userData.lodTiersState !== 'ready') continue;
+      if (tier === (object.userData.lodApplied ?? TIER_FULL)) { if (judged[i] === tier) object.userData.lodDrawnWaiting = false; continue; } // (kept by the #4208 hold: not yet its version)
+      // #5692: a product drawn from its own model while its versions loaded takes its version as soon as they are there,
+      // as one that waited undrawn does when it is let in. Its set is still waiting for the other members' versions, and
+      // waiting with it meant standing at full detail until the last of them arrived: on the fleet's lándlet the way in
+      // drew up to 29 million triangles a frame for half a minute (measured live), because what is ready no longer counts
+      // against the way in's budget and the next 1.2 million triangles were let in behind it.
+      const firstVersion = object.userData.lodDrawnWaiting === true;
+      if (object.userData.lodSetId !== undefined && !items[i].selected && blocked.has(object.userData.lodSetId) && !firstVersion) continue;
       flips.push(i);
     }
     // The biggest on screen first, a set's members together. A set changes in one pass, whole, even if that
@@ -482,6 +489,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       const i = flips[k];
       const object = objects[i];
       object.userData.lodApplied = tiers[i];
+      object.userData.lodDrawnWaiting = false;
       setInstanceLodState(object, tiers[i]);
       window.__buildLodFlipCount = (window.__buildLodFlipCount ?? 0) + 1; // e2e counts tier changes
       const setId = object.userData.lodSetId;
