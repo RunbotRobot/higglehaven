@@ -293,10 +293,27 @@ export async function handleLandletVersions(request, db, route, url) {
   if (request.method === 'GET' && route.length === 4) {
     const version = await getVersion(db, landletId, route[3]);
     if (!version) return json({ error: 'Lándlet version not found' }, 404);
-    const { results } = await db.prepare(`
-      SELECT * FROM version_instances WHERE version_id = ? ORDER BY source_instance_id
-    `).bind(route[3]).all();
-    return json({ version: { ...version, instances: results.map(versionInstanceFromRow) } });
+    // #5692/#5654: a version's instances never change once it exists (a version is only ever added or deleted whole),
+    // and the fleet's lot reads 7,914 rows each time a person arrives. They are kept in the edge cache under the
+    // version's id; the row above (one read) is still checked every time, so a deleted version answers 404 at once
+    // and the cache only ever holds what a live version's own instances were.
+    const cacheKey = new Request(`https://landlet-version-instances.cache.invalid/${encodeURIComponent(route[3])}`);
+    let instances = null;
+    try {
+      const cached = await caches.default.match(cacheKey);
+      const parsed = cached ? await cached.json().catch(() => null) : null;
+      if (Array.isArray(parsed)) instances = parsed;
+    } catch { instances = null; }
+    if (instances === null) {
+      const { results } = await db.prepare(`
+        SELECT * FROM version_instances WHERE version_id = ? ORDER BY source_instance_id
+      `).bind(route[3]).all();
+      instances = results.map(versionInstanceFromRow);
+      const stored = json(instances);
+      stored.headers.set('cache-control', 'public, max-age=3600');
+      try { await caches.default.put(cacheKey, stored); } catch { /* an unavailable cache only costs the next read a query */ }
+    }
+    return json({ version: { ...version, instances } });
   }
 
   if (request.method === 'POST' && route.length === 5 && route[4] === 'activate') {

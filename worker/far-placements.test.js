@@ -463,4 +463,23 @@ describe('far placements are dropped when a lándlet is emptied (#4147)', () => 
       env.PAYOUTS_REQUIRED_TO_CHARGE = 'false';
     }
   });
+
+  it("keeps a published version's instances for the next read of the version itself (#5692)", async () => {
+    const tile = freshTile();
+    const seller = await signupSeller('ver-cache-seller');
+    const builder = await signupAdmin('ver-cache-builder');
+    await createTemplate('ver-cache-template', seller);
+    await setupLandlet('ver-cache-landlet', tile.center, builder);
+    await place(builder, 'ver-cache-landlet', 'ver-cache-template');
+    const versioned = await api('/landlets/ver-cache-landlet/versions', builder.session({ method: 'POST', body: JSON.stringify({ name: 'v1' }) }));
+    const versionId = versioned.body.version.versionId;
+    const first = await api(`/landlets/ver-cache-landlet/versions/${versionId}`);
+    expect(first.body.version.instances).toHaveLength(1);
+    await env.DB.prepare('DELETE FROM version_instances WHERE version_id = ?').bind(versionId).run();
+    const second = await api(`/landlets/ver-cache-landlet/versions/${versionId}`);
+    expect(second.body.version.instances).toEqual(first.body.version.instances);
+    // The version row itself is still read each time: a deleted version is gone at once.
+    await env.DB.prepare('DELETE FROM landlet_versions WHERE version_id = ?').bind(versionId).run();
+    expect((await api(`/landlets/ver-cache-landlet/versions/${versionId}`)).response.status).toBe(404);
+  });
 });
