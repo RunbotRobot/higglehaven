@@ -12,8 +12,8 @@ describe('My products status lines', () => {
     expect(helper.slice(0, 400)).toContain("setAttribute('role', 'status')");
     expect(helper.slice(0, 400)).toContain("setAttribute('aria-live', 'polite')");
   });
-  it('is used by the seven edit panels', () => {
+  it('is used by the eight edit panels (#5258 added Edit description)', () => {
     const uses = source.match(/= sellerStatusLine\('seller-[a-z-]+-status'\)/g) || [];
-    expect(uses).toHaveLength(7);
+    expect(uses).toHaveLength(8);
   });
 });
