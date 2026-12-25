@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import {
   apparentSizePx, nextTier, nextSetTier, budgetedTiers, isNearFullDetail, TIER_FULL, TIER_MID, TIER_FAR,
-  MAX_FULL_DETAIL_TRIANGLES, countModelTriangles, holdBackUnready, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX,
+  MAX_FULL_DETAIL_TRIANGLES, countModelTriangles, holdBackUnready, LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX,
 } from '../shop/lodTier.js';
 import { startLodSetsJob, stepLodSetsJob } from '../shop/lodSets.js';
 import { attachInstanceTiers, setInstanceLodState, setLodChildHitTestable, loadTierScenes, extensibleAxes, meshDimensions } from '../world/models.js';
@@ -242,7 +242,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   function capMidTriangles(list, objs, tiers) {
     const groups = new Map();
     for (let i = 0; i < list.length; i++) {
-      if (tiers[i] !== TIER_MID || list[i].selected || list[i].protected) continue;
+      if (tiers[i] !== TIER_MID || list[i].selected || list[i].protected || list[i].ring) continue; // the ring is outside the mid cap (#5721)
       const key = objs[i].userData.lodSetId ?? `i${i}`;
       let g = groups.get(key);
       if (!g) { g = { members: [], tris: 0, dist: Infinity, wasMid: true }; groups.set(key, g); }
@@ -302,13 +302,24 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       signatureHash = Math.imul(signatureHash ^ Math.round(scratchPosition.z * 100), 0x01000193);
       signatureHash = Math.imul(signatureHash ^ Math.round(radiusM * 100), 0x01000193);
       signatureHash = Math.imul(signatureHash ^ setKeyHashOf(data), 0x01000193);
-      const own = (protectNear && near) || selectedItem;
+      // #5721: the ring spends the full-detail budget only on what is big enough on screen to need the full model, the
+      // sizes at which a product leaves its mid version everywhere else (80 px in, 110 px out). From the opening view the
+      // ring held about 234 bricks of 20 px, 1.2 of the 3.0 million triangles settled, on a version no one can tell from
+      // the mid one at that size. A ring product that is smaller is no longer protected: it is judged like the rest (alone,
+      // or by its set), so it takes the mid version, where its set does, instead of the full one. It stays outside the
+      // mid caps (the ring is where the builder works, so it is never cut to far above LOD_SET_FAR_EXIT_PX), and is
+      // protected again the moment it is big enough.
+      const needsFull = px >= (data.lodNearFull === true ? LOD_MID_ENTER_PX : LOD_MID_EXIT_PX);
+      data.lodNearFull = needsFull;
+      const ring = protectNear && near && !selectedItem;
+      const own = (protectNear && near && needsFull) || selectedItem;
       const fullTriangles = fullTrianglesOf(object);
       items.push({
         px,
         protected: own,
         selected: selectedItem,
-        wanted: own ? TIER_FULL : nextTier(data.lodTier, px),
+        ring: ring && !own, // in the ring but too small on screen to need the full model: judged like the rest, outside the mid caps
+        wanted: own ? TIER_FULL : (ring ? nextSetTier(data.lodTier, px) : nextTier(data.lodTier, px)),
         tris: fullTriangles,
         dist: groundDistanceM,
         current: data.lodApplied ?? TIER_FULL,
@@ -412,7 +423,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       for (const index of acc.members) {
         const entry = items[index];
         entry.px = acc.px;
-        if (acc.whole) entry.protected = true;
+        if (acc.whole) { entry.protected = true; entry.ring = false; }
         entry.wanted = entry.protected ? TIER_FULL : nextSetTier(acc.currentTier, acc.px) // #4113: a set takes the far version only where its parts are tiny, as in Shop;
         objects[index].userData.lodProtected = entry.protected; // not set aside for batching: only selected ones are
       }
@@ -440,13 +451,13 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       let cutTriangles = 0;
       for (const index of acc.members) {
         const item = items[index];
-        if (item.selected || item.protected || tiers[index] === TIER_FULL) continue;
+        if (item.selected || item.protected || item.ring || tiers[index] === TIER_FULL) continue;
         if (TIER_COST[tiers[index]] > TIER_COST[tier]) tier = tiers[index];
         cutTriangles += item.tris;
       }
       if (acc.currentTier === TIER_FULL && cutTriangles <= acc.triangles * SET_OVERFLOW_TOLERANCE) tier = TIER_FULL;
       for (const index of acc.members) {
-        if (!items[index].selected && !items[index].protected && tiers[index] !== TIER_FULL) tiers[index] = tier;
+        if (!items[index].selected && !items[index].protected && !items[index].ring && tiers[index] !== TIER_FULL) tiers[index] = tier;
       }
     }
     capMidTriangles(items, objects, tiers);

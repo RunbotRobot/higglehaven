@@ -231,6 +231,19 @@ describe('Build judges a wall as one set (#4115)', () => {
     expect(Math.max(...full.map((object) => Math.hypot(object.position.x - 2, object.position.y)))).toBeLessThan(Math.min(...dropped.map((object) => Math.hypot(object.position.x - 2, object.position.y))) + 0.01);
   });
 
+  it('does not protect ring bricks that are too small on screen to need the full model (#5721)', () => {
+    const objects = wall('brick', 40, 40); // 1,600 bricks, far past the cap whole
+    const { lod, look, tick } = setup(objects, { target: new THREE.Vector3(20, 0, 20) });
+    lod.setFullTriangleCap(300_000); // room for 250 bricks
+    look(20, -40, 20); // about 40 m out: a brick is a few tens of pixels
+    tick(12);
+    // before, the 250 or so bricks of the ring round the target were drawn in full whatever their size on screen
+    expect(objects.filter((object) => tierOf(object) === 'full').length).toBe(0);
+    look(20, -6, 20); // close enough that bricks need the full model
+    tick(4);
+    expect(objects.filter((object) => tierOf(object) === 'full').length).toBeGreaterThan(0);
+  });
+
   it('holds several near sets whole together only while they fit the budget, nearest first', () => {
     const a = wall('brick', 6, 6); // 36 bricks, 43k triangles
     const b = wall('stone', 6, 6, { x0: 20 }); // outside the 13 m ring
