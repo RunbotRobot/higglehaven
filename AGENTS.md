@@ -356,7 +356,9 @@ walked on a local world, and read by a second session; then the card is set
 switches it on, and higglehaven1 puts it in the owner's list. Nobody sets the switch
 another way (a Worker variable by hand, a default flipped in code), and nobody asks
 another session to do what the check refused. A refusal by the permission check is an
-answer, not an obstacle. Take the next card.
+answer, not an obstacle. Take the next card. How the tap is given (2026-12-25, #5714): the
+owner presses Squash and merge on GitHub, or allows the one exact merge command when
+higglehaven1's chat asks for it; `main` then deploys by itself within a minute.
 
 `worker/migrations-manifest.json` is generated and gitignored (#3210); never
 commit it. It is rebuilt by `wrangler dev`/`deploy`, vitest and `pretest`
@@ -2043,8 +2045,8 @@ most likely to come up again.
   discount for paying by bank; the difference is always named as the card
   companies' charge, in dollars, and never as a favour; the commission
   becomes 3% in three equal shares and the seller keeps 97%; it all stays
-  on Stripe. Until #5126 is built and switched on by the owner's yes, the
-  code's 2% and every entry here that says 2% describe what is live. The
+  on Stripe. It was switched on by the owner's yes on 2026-12-25 (#5714), so 3% is
+  what is charged; entries here that say 2% describe what was live before that. The
   principles. A cost a third party imposes is shown to the person whose
   choice incurs it, named for what it is, with a free way round it; it is
   not hidden in a fee or dressed as generosity. One presentation
@@ -2823,7 +2825,7 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   dropshipper (#5573: supplier research, ten test models, then the design). From their list:
   Undo in Build goes back only one step (#5594), unread notices are hard to tell from read
   (#5595), a message thread between a buyer and a seller on an order (#5596, design first).
-  Paying by bank (#5143): the owner typed the yes in chat on 2026-12-25 (their words are on the issue), and one pull request sets the switch; the tab (#5135), sales tax (#1402) and held sales (#5272) each still wait for a yes of their own.
+  Paying by bank (#5143) has been live since 2026-12-25 17:30Z (#5714; revert it to switch off). A fleet account is refused at Buy on the live site while payments are real, so the payment sheet is walked only on a local world with Stripe faked, never worked round. The tab (#5135), sales tax (#1402) and held sales (#5272) each still wait for a yes of their own.
 - **First, what a stranger meets (#5290).** The preview lock came off the live site on
   2026-12-15 and the owner is looking for sellers of any kind of product ("The first people
   to find are sellers"). So first: what was relying on the lock, sign-up limits before
@@ -2836,8 +2838,7 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   of #5290 (a stranger's first ten minutes on a local world, capacity, a scan of the
   repository's history for secrets). Read the issue for what is left: most of these have
   slices merged.
-- **In hand, in this order.** (1) Payments (#5126; leaves #5139 to #5143): every card sale
-  loses money until this is built and switched on. (2) Sales tax (#1402; #5111 to #5117 and
+- **In hand, in this order.** (1) Payments (#5126): live since 2026-12-25. (2) Sales tax (#1402; #5111 to #5117 and
   #5110). (3) Sell before payouts (#5272): design on the issue first. (4) What the owner met
   as a seller and buyer and is still open: flagged payout accounts (#5228), the checkout
   sheet (#5247), unbundling (#5267), a tap on a control while moving (#5260). The cart has
