@@ -74,7 +74,7 @@
     }
     const rows = listings.map((l) => `
       <tr data-template-id="${escapeHtml(l.templateId)}">
-        <td>${escapeHtml(l.templateName)}${(l.reasons || []).map((reason) => `<div class="flag-reason">${escapeHtml(reason)}</div>`).join('')}</td>
+        <td>${escapeHtml(l.templateName)}${(l.reasons || []).map((reason) => `<div class="flag-reason">${escapeHtml(reason)}</div>`).join('')}${l.description ? `<div class="flag-description">${escapeHtml(l.description)}</div>` : ''}${(l.specs || []).map((row) => `<div class="flag-description"><strong>${escapeHtml(row.label)}:</strong> ${escapeHtml(row.value)}</div>`).join('')}</td>
         <td>${escapeHtml(l.templateId)}</td>
         <td>${escapeHtml(l.sellerId)}</td>
         <td>${l.pendingCount}</td>
