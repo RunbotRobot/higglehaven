@@ -366,7 +366,7 @@ if (mode === 'shop' && tpLandlet) {
   } else {
     console.log('  not on a live site: moving the selection and undoing it (they write every product back; run them on a local server)');
   }
-  console.log(`  after the undo: items by version ${JSON.stringify(await answer(page.evaluate(() => window.__testBuildLodCounts?.() ?? null)))}, batches ${JSON.stringify(await answer(page.evaluate(() => window.__testBuildBatchCounts?.() ?? null)))}, meshes ${await answer(page.evaluate(() => window.__testProductPositions?.().length ?? null))}`);
+  console.log(`  ${isLocal ? 'after the undo' : 'with everything selected'}: items by version ${JSON.stringify(await answer(page.evaluate(() => window.__testBuildLodCounts?.() ?? null)))}, batches ${JSON.stringify(await answer(page.evaluate(() => window.__testBuildBatchCounts?.() ?? null)))}, meshes ${await answer(page.evaluate(() => window.__testProductPositions?.().length ?? null))}`);
 }
   await phase(mode === 'build' ? 'orbiting, everything selected' : 'orbiting (a drag across the view)', async () => {
     await page.mouse.move(195, 300);
