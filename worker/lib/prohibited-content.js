@@ -22,8 +22,10 @@ const PROHIBITED_CONTENT_PHRASES = [
 ];
 
 export function assertNotProhibitedContent(template, noun = 'listing') {
-  const haystack = [template.name, template.category, template.subcategory]
-    .filter(Boolean).join(' ').toLowerCase();
+  // #5258: what a seller wrote about the product is part of the listing, so the same phrases apply to it.
+  const specs = Array.isArray(template.metadata?.specs) ? template.metadata.specs.map((row) => `${row?.label} ${row?.value}`) : [];
+  const haystack = [template.name, template.category, template.subcategory, template.metadata?.description, ...specs]
+    .filter((part) => typeof part === 'string' && part).join(' ').toLowerCase();
   const match = PROHIBITED_CONTENT_PHRASES.find((phrase) => haystack.includes(phrase));
   if (match) {
     throw new HttpError(`This ${noun} appears to violate higglehaven's prohibited-categories policy (matched "${match}")`, 400);

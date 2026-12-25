@@ -3582,6 +3582,14 @@ sale by itself the moment the account is complete: it is left out of `GET /api/c
 `PAYOUTS_REQUIRED_TO_CHARGE` is the string `false`, which the vitest bindings and `e2e/run-all.mjs` set for the fixtures that price
 products for unpaid sellers.
 
+**A seller's description and detail rows (#5258, leaf 1).** A product's `metadata` may carry `description` (plain text, up to 2,000 characters,
+line breaks kept) and `specs` (up to 20 rows of `{ label, value }`, a label up to 40 characters and a value up to 120, both typed by the seller: the
+platform keeps no list of labels). `POST /api/catalog`, the batch routes and `PATCH /api/catalog/:templateId` (a metadata save replaces the whole
+`metadata`, as ever) refuse a longer description, more rows, a row with an empty or too-long label or value, or a wrong type with `400` and a sentence
+that says the limit (`The description can be at most 2,000 characters. This one is 2,001.`). What is kept is trimmed; an empty description or an empty
+list keeps nothing. The listing rules read them too: the prohibited-categories phrases are checked against the description and every row. The limits are
+one definition, `shared/product-text.js`. The wizard, My products, the card and the order's own copy are later leaves of #5258.
+
 ### `POST /api/catalog`
 
 **Seller-less products (#4287).** A create with no `sellerId` (a system or placeholder product) needs an **admin session** on a
@@ -5097,7 +5105,7 @@ scale, crop?], ...] }] }`; positions are landlet-local (add `cx`, `cy`), and
 `crop` appears only when set. Published versions are used, falling back to the
 draft; suspended builders' landlets and delisted or suspended-seller products
 are left out. `400` for a malformed or out-of-world tile. Cached at the edge
-for 60 s (`x-far-placements-cache: hit|miss`); activating a landlet version,
+for 60 s, or for 5 minutes when the tile draws any lándlet from its draft (one never published, #5654: a draft has no id to key a copy by, so every build reads each placed copy again) (`x-far-placements-cache: hit|miss`); activating a landlet version,
 Make greenbelt, admin reassign-owner, builder or account deletion, an auction
 resolving, an account suspension and its lifting, a seller's placements removed at
 suspension or closure, a delisted product and a flagged product's placements
