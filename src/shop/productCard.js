@@ -34,6 +34,7 @@ import { turnViewToward } from './viewTurn.js';
 import { productCardState, sellerLine, isSceneryProduct } from './productCardLayout.js';
 import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket } from './basketLeaf.js';
+import { BUD_PANEL_OPENED } from '../ui/budPanels.js';
 import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
 import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
 import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview, getPurchasePriceForMe } from '../api.js';
@@ -260,6 +261,9 @@ export function closeProductCard() {
   justBoughtReview = null;
   card.close();
 }
+
+// A panel opened from the flower stands alone on the world: an open card goes (see budPanels.js).
+document.addEventListener(BUD_PANEL_OPENED, () => { setShopTappedProduct(null); closeProductCard(); });
 
 // #3824: the key way to a product. Opens the card of the next nearest product (or the previous with
 // `direction` -1), says its name and place in the list in a polite live region, and puts keyboard

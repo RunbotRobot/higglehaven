@@ -25,3 +25,13 @@ describe('one bud panel at a time (#3843)', () => {
     );
   });
 });
+
+describe('a bud panel opening is announced so an open product card can go', () => {
+  it('names the panels and the event', async () => {
+    const { isBudPanel, BUD_PANEL_OPENED } = await import('./budPanels.js');
+    expect(BUD_PANEL_OPENED).toBe('bud-panel-opened');
+    expect(isBudPanel(el('notifications-modal'))).toBe(true);
+    expect(isBudPanel(el('dm-modal'))).toBe(false);
+    expect(isBudPanel(null)).toBe(false);
+  });
+});
