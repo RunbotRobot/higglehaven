@@ -95,6 +95,7 @@ import { handleAdminUsers } from './lib/admin-users-table.js';
 import { handleAdminSalesTaxReport } from './lib/admin-sales-tax-report.js'; // #5117
 import { handleAdminSalesTaxStateCheck } from './lib/sales-tax-state-check.js'; // #5617
 import { handleAdminSalesByState } from './lib/admin-sales-by-state.js'; // #5117
+import { checkStateSalesTaxThresholds } from './lib/state-threshold-alerts.js'; // #5745
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
@@ -712,6 +713,10 @@ export default {
       // by hand", and the check reads a few thousand schema rows.
       ctx.waitUntil(checkSchemaDrift(env, { expected: schemaSnapshot, sendEmail }).catch((error) => {
         console.error('checkSchemaDrift failed', error);
+      }));
+      // #5745: once a day, tell the operator when sales into another state near its sales tax threshold. Changes nothing a buyer is charged.
+      ctx.waitUntil(checkStateSalesTaxThresholds(env).catch((error) => {
+        console.error('checkStateSalesTaxThresholds failed', error);
       }));
       // #5098 slice 4: the weekly payout to the company bank. A no-op unless AUTO_PAYOUTS_ENABLED is "true" (the owner's switch, off).
       ctx.waitUntil(runAutomaticPayout(env).catch((error) => {

@@ -38,10 +38,11 @@
   }
   quarterSelect.innerHTML = quarterNames(new Date()).map((name) => '<option value="' + name + '">' + name + '</option>').join('');
 
-  function table(headers, rows) {
+  // `marks` (optional): one entry per row, true for a row to draw marked (#5745: a state at half of its sales tax threshold or more).
+  function table(headers, rows, marks) {
     if (!rows.length) return '<p class="sub">Nothing in this window.</p>';
     return '<table><thead><tr>' + headers.map((h) => '<th>' + escapeHtml(h) + '</th>').join('') + '</tr></thead><tbody>'
-      + rows.map((row) => '<tr>' + row.map((cell) => '<td>' + escapeHtml(cell) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+      + rows.map((row, i) => '<tr' + (marks && marks[i] ? ' class="near-threshold"' : '') + '>' + row.map((cell) => '<td>' + escapeHtml(cell) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
   }
 
   function drawTax(body) {
@@ -53,15 +54,28 @@
     if (rows.length && t) rows.push(['Total', '', t.orders, dollars(t.taxableSalesCents), dollars(t.taxCollectedCents), t.refundedOrders, dollars(t.taxRefundedCents), dollars(t.netTaxCents)]);
     taxWrap.innerHTML = table(['Location code', 'Rate', 'Orders', 'Taxable sales', 'Tax collected', 'Orders refunded', 'Tax refunded', 'Net tax to remit'], rows);
   }
-  function stateRows(report) {
-    const rows = (report.rows || []).map((r) => [
-      r.destination + (r.typedValues && r.typedValues.length ? ' (typed: ' + r.typedValues.join(', ') + ')' : ''), r.orders, dollars(r.salesCents), r.refundedOrders, dollars(r.refundedCents),
-    ]);
+  // #5745: a state's threshold and how far its own measuring period has got, from the same figures the daily email reads.
+  function thresholdCells(found) {
+    if (!found) return ['', ''];
+    const test = (found.thresholdDollars ? dollars(found.thresholdDollars * 100) : '') + (found.transactions ? (found.thresholdDollars ? (found.transactionsMode === 'and' ? ' and ' : ' or ') : '') + found.transactions + ' sales' : '');
+    return [test + ' (' + found.windowLabel + ': ' + dollars(found.salesCents) + ', ' + found.orders + ' order' + (found.orders === 1 ? '' : 's') + ')' + (found.verified ? '' : ', not verified'), Math.round(found.bps / 100) + '%'];
+  }
+  let stateMarks = [];
+  function stateRows(report, thresholds) {
+    const byCode = new Map((thresholds || []).map((p) => [p.code, p]));
+    stateMarks = [];
+    const rows = (report.rows || []).map((r) => {
+      const found = byCode.get(r.destination);
+      stateMarks.push(Boolean(found && found.level >= 50));
+      return [
+        r.destination + (r.typedValues && r.typedValues.length ? ' (typed: ' + r.typedValues.join(', ') + ')' : ''), r.orders, dollars(r.salesCents), r.refundedOrders, dollars(r.refundedCents), ...thresholdCells(found),
+      ];
+    });
     const t = report.totals;
-    if (rows.length && t) rows.push(['Total', t.orders, dollars(t.salesCents), t.refundedOrders, dollars(t.refundedCents)]);
+    if (rows.length && t) { rows.push(['Total', t.orders, dollars(t.salesCents), t.refundedOrders, dollars(t.refundedCents), '', '']); stateMarks.push(false); }
     return rows;
   }
-  const STATE_HEADERS = ['Destination', 'Orders', 'Sales', 'Orders refunded', 'Refunded'];
+  const STATE_HEADERS = ['Destination', 'Orders', 'Sales', 'Orders refunded', 'Refunded', 'Threshold for a marketplace', 'Share of it'];
 
   async function getJson(url) {
     const response = await fetch(url);
@@ -110,8 +124,10 @@
     }
     if (mine !== token) return;
     drawTax(tax);
-    stateWrap.innerHTML = table(STATE_HEADERS, stateRows(states.rolling12Months || {}));
-    stateYearWrap.innerHTML = table(STATE_HEADERS, stateRows(states.calendarYear || {}));
+    const rollingRows = stateRows(states.rolling12Months || {}, states.stateThresholds);
+    stateWrap.innerHTML = table(STATE_HEADERS, rollingRows, stateMarks);
+    const yearRows = stateRows(states.calendarYear || {}, states.stateThresholds);
+    stateYearWrap.innerHTML = table(STATE_HEADERS, yearRows, stateMarks);
     const year = states.windows && states.windows.calendarYear ? states.windows.calendarYear.year : '';
     document.getElementById('salesByStateYearHeading').textContent = 'Calendar year ' + year;
     noteLine.textContent = (tax.note || '') + ' ' + (states.note || '');

@@ -286,5 +286,6 @@
   "0301_held_returned_sellers.sql": "12b7da4e5d1d14437f921d76e9b6186b4df797d047ffbc8cc0b7c7c314c6e701",
   "0302_basket_order_lines_held.sql": "575ba4b1c9db576a359d808d5fa10914793527e8f86a53b181e012e2ba24b8c2",
   "0303_held_share_transfer_attempts.sql": "8adc85b7a7d8a58eca3668d7722e525d31bde1b48948f14f049c9fd552be7d16",
-  "0304_fewer_rows_written_per_poll.sql": "2cee9d612cb2310545767309f120963bddb5104bcce8291b7ada20e5f2c453d5"
+  "0304_fewer_rows_written_per_poll.sql": "2cee9d612cb2310545767309f120963bddb5104bcce8291b7ada20e5f2c453d5",
+  "0305_state_threshold_alerts.sql": "7f9b53e2ed6ac83d73cf20151918b3833f9e2109907ac7cb19b6023cc9b16134"
 }

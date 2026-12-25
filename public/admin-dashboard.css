@@ -235,3 +235,6 @@ body.viewer-mode #modelsErr, body.viewer-mode #ncmecReportsListErr, body.viewer-
 
 /* #5399: the small still of the product a seller made after a model attempt. */
 .attempt-still { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; vertical-align: middle; }
+
+/* #5745: a state at half of its sales tax threshold or more, in the sales-by-state tables: a pale yellow row (the brand's) with bolder text. */
+tr.near-threshold td { background: #fbf3c4; font-weight: 600; }
