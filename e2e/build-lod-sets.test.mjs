@@ -12,10 +12,11 @@ import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs'
 import { icosphereGlb } from '../scripts/icosphere-glb.mjs';
 
 const LABEL = 'Build Lod Sets Tester';
-const LENGTH = 18; // 14.4 m of wall: longer than the 10 m full-detail ring (and its 13 m exit)
+const SIZE = 1.8; // big enough that the nearest bricks are over the mid tier's pixel threshold (#5721: the ring no longer forces full)
+const LENGTH = 8; // 14.4 m of wall: longer than the 10 m full-detail ring (and its 13 m exit)
 const HEIGHT = 2;
 const COUNT = LENGTH * HEIGHT;
-const { glb, triangles } = icosphereGlb(4, 0.4);
+const { glb, triangles } = icosphereGlb(4, SIZE / 2);
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
@@ -39,20 +40,20 @@ const modelUrl = await page.evaluate(async (bytes) => {
 check(typeof modelUrl === 'string', 'the model uploads');
 const { body: sellerBody } = await fetchJson('/api/sellers/me');
 const { body: templateBody, status: templateStatus } = await fetchJson('/api/catalog', json({
-  name: 'Lod Sets Ball', category: 'building-materials', color: '#d98a3a', dimensions: { width: 0.8, depth: 0.8, height: 0.8 },
+  name: 'Lod Sets Ball', category: 'building-materials', color: '#d98a3a', dimensions: { width: SIZE, depth: SIZE, height: SIZE },
   priceCents: 100, sellerId: sellerBody.seller.sellerId, modelUrl, metadata: {},
 }));
-check(templateStatus === 201, `the template is created (${templateStatus})`);
+check(templateStatus === 201, `the template is created (${templateStatus} ${JSON.stringify(templateBody)})`);
 const templateId = templateBody.template.templateId;
 
 const { body: buildersBody } = await fetchJson('/api/builders');
 const builder = buildersBody.builders.find((b) => b.label === LABEL);
 const { body: landletsBody } = await fetchJson(`/api/landlets?status=claimed&ownerBuilderId=${builder.builderId}&limit=100`);
 const landletId = landletsBody.landlets[0].landletId;
-// A wall 18 long and 2 high, the placements touching (0.8 m models 0.8 m apart): one thing to look at.
+// A wall 14.4 m long and 3.6 m high, the placements touching (SIZE m models SIZE m apart): one thing to look at.
 const ids = Array.from({ length: COUNT }, (_, i) => `lod-sets-ball-${i}`);
 const instances = ids.map((instanceId, i) => ({
-  instanceId, landletId, templateId, x: -1 + (i % LENGTH) * 0.8, y: 0, z: 0.4 + Math.floor(i / LENGTH) * 0.8,
+  instanceId, landletId, templateId, x: -1 + (i % LENGTH) * SIZE, y: 0, z: SIZE / 2 + Math.floor(i / LENGTH) * SIZE,
 }));
 check((await fetchJson('/api/instances/batch', json({ instances }))).status === 201, 'the placements are created');
 

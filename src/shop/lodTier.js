@@ -154,11 +154,11 @@ export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = M
   applyFullTriangleBudget(items, afterFull, fullTriangleCap);
   const midPxs = [];
   items.forEach((item, index) => {
-    if (!item.protected && afterFull[index] === TIER_MID) midPxs.push(item.px);
+    if (!item.protected && !item.ring && afterFull[index] === TIER_MID) midPxs.push(item.px);
   });
   const midFloorPx = fullDetailFloorPx(midPxs, midCap);
   const finalTiers = items.map((item, index) => {
-    if (afterFull[index] === TIER_MID && item.px < midFloorPx) return TIER_FAR;
+    if (afterFull[index] === TIER_MID && item.px < midFloorPx && !item.ring) return TIER_FAR; // #5721: Build's ring is outside the mid count cap
     return afterFull[index];
   });
   if (reasons) {
