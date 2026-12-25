@@ -1256,6 +1256,7 @@ lándlets are shown here.
    under the price says "Until your payouts are finished, this product is saved but not on sale yet. It goes on
    sale by itself once they are complete." with an underlined "Set up payouts" link. Typing 0 takes
    the line away, and a free product needs no payouts.
+   Under the name, "Description (optional)" is a box for what shoppers should know about the product (plain text, up to 2,000 characters), and "Add a detail" adds a row of their own to it: a name and a value, such as "Material" and "oak" (up to 20 rows; "Remove" drops a row). Both can be left empty. A row with only a name or only a value is refused with "Detail row 1 needs a value." (or "needs a label."), and a description that is too long says how many characters it is and the limit.
 3. Most people have no model of their product yet, so the window offers making one first: "Make a
    model from a video". Tap "Record" (it reads "Choose a video" on a computer with no camera) and
    film the product, walking one steady lap all the way around it, starting facing its front. After you
@@ -1326,6 +1327,8 @@ your "My products" list).
 #upload-mode-file-btn | Upload a model file I already have
 #upload-mode-video-btn | Make a model from a video instead
 #upload-submit-btn | Add product
+#upload-description | Description
+#upload-add-detail-btn | Add a detail
 ```
 
 ### How do I sell a product someone else already made?
