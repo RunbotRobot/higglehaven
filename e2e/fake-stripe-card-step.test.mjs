@@ -43,7 +43,7 @@ await waitUntil(async () => !(await answers(`${base}/api/basket-config`)), 'the 
 await sleep(1000);
 const WALK_VARS = JSON.stringify({
   STRIPE_SECRET_KEY: 'sk_test_local_fake', STRIPE_PUBLISHABLE_KEY: 'pk_test_local_fake', STRIPE_WEBHOOK_SECRET: WALK_WEBHOOK_SECRET,
-  PAYMENT_CHOICE_ENABLED: 'false', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
+  PAYMENT_CHOICE_ENABLED: 'false', SALES_TAX_ENABLED: 'false', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
 });
 const server = spawn('node', ['scripts/local-fake-stripe.mjs'], { cwd: root, env: { ...process.env, WALK_PORT: port, WALK_CONTROL_PORT: controlPort, WALK_VARS }, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
