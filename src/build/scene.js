@@ -146,6 +146,7 @@ import {
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import { alignedXY } from './alignmentPolicy.js'; // #5556
 import { startAxisPress, noteAxisPress, isArrowTap } from './axisTap.js'; // #5741
+import { noteLiftSample, restPointAtLift } from './liftOff.js'; // #5741
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
@@ -3282,6 +3283,53 @@ translateControls.addEventListener('dragging-changed', (event) => {
   axisPress.object = object;
   axisPress.start = object ? object.position.clone() : null;
 });
+// #5741 (second part, src/build/liftOff.js): as a touch lifts, its last move event can sit a few pixels from where the finger
+// had rested. When the finger had been still and only the final moments drift, what the drag is moving is put back as it stood
+// when the finger rested, before the lift reaches the controls that place things (the axes, the rings, the trim handles, a drag
+// from the product). It is put back from the state recorded for that sample, not by moving the pointer back: a drag plane
+// follows the product, so the same pixel is not the same place a moment later. Touch and pen only; a mouse is left alone.
+let liftTrail = [];
+function draggedThing() {
+  if (translateControls.dragging && translateControls.object) return { object: translateControls.object, controls: translateControls };
+  if (rotateControls.dragging && rotateControls.object) return { object: rotateControls.object, controls: rotateControls };
+  if (trimControls.dragging && trimControls.object) return { object: trimControls.object, controls: trimControls };
+  if (bodyDrag?.started && bodyDrag.target) return { object: bodyDrag.target, controls: translateControls };
+  return null;
+}
+// What the dragged thing looks like now, kept on the sample that put it there.
+function stateOfDragged() {
+  const thing = draggedThing();
+  if (!thing) return null;
+  const { object } = thing;
+  return { ...thing, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() };
+}
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  liftTrail = [];
+  if (event.isTrusted) noteLiftSample(liftTrail, event.clientX, event.clientY, performance.now());
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (!event.isTrusted || !event.buttons) return;
+  // The state now is the result of the previous sample (this move has not reached the controls yet).
+  const last = liftTrail[liftTrail.length - 1];
+  if (last && !last.snap) last.snap = stateOfDragged();
+  noteLiftSample(liftTrail, event.clientX, event.clientY, performance.now());
+}, { capture: true });
+renderer.domElement.addEventListener('pointerup', (event) => {
+  if (!event.isTrusted || event.pointerType === 'mouse') return;
+  const now = performance.now();
+  const last = liftTrail[liftTrail.length - 1];
+  if (last && !last.snap) last.snap = stateOfDragged();
+  noteLiftSample(liftTrail, event.clientX, event.clientY, now);
+  const rest = restPointAtLift(liftTrail, now);
+  liftTrail = [];
+  const snap = rest?.sample.snap;
+  const thing = draggedThing();
+  if (!snap || !thing || snap.object !== thing.object) return;
+  thing.object.position.copy(snap.position);
+  thing.object.quaternion.copy(snap.quaternion);
+  thing.object.scale.copy(snap.scale);
+  thing.controls.dispatchEvent({ type: 'objectChange' });
+}, { capture: true });
 renderer.domElement.addEventListener('pointerup', (event) => {
   const press = axisPress;
   axisPress = null;

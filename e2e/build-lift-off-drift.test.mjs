@@ -1,0 +1,92 @@
+// #5741 (second part): as a touch lifts, its last move event can sit a few pixels from where the finger had rested, and a
+// drag that places something used to take that last sample as the place ("it's like it reads my touch as a quarter inch to
+// the side"). With a real touch (CDP touch events, so the page sees pointerType "touch"): drag an axis arrow, hold the
+// finger still, then let the last event drift 8 px as the finger lifts. The product must end where the finger rested. A finger
+// that was still moving when it lifted is left alone (it ends past where it was a moment before). A mouse is left alone too.
+import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs';
+
+const LABEL = 'LiftOffTester';
+const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
+await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
+await claimLandlet(page);
+await page.waitForTimeout(500);
+
+let pass = true;
+const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
+const positions = () => page.evaluate(() => window.__testProductPositions());
+const arrows = () => page.evaluate(() => window.__testAxisHandlePoints());
+const cdp = await page.context().newCDPSession(page);
+const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+
+await page.click('#add-item-btn');
+await page.waitForSelector('#catalog-picker.visible', { timeout: 10000 });
+await page.locator('#catalog-picker-grid button').filter({ hasText: 'Tree' }).click();
+await page.waitForTimeout(300);
+await page.mouse.click(160, 400);
+await page.waitForTimeout(800);
+
+// A point on the +X arrow where no ring lies, as a finger would press it.
+async function aimAtArrow() {
+  const points = await arrows();
+  const arrow = points.find((p) => p.axis === 'X' && p.sign === 1);
+  const cx = points.reduce((a, p) => a + p.x, 0) / points.length;
+  const cy = points.reduce((a, p) => a + p.y, 0) / points.length;
+  const ox = arrow.x - cx; const oy = arrow.y - cy; const ol = Math.hypot(ox, oy) || 1;
+  for (let k = -6; k <= 14; k++) {
+    const x = Math.round(arrow.x + (ox / ol) * k * 2); const y = Math.round(arrow.y + (oy / ol) * k * 2);
+    const hit = await page.evaluate(([a, b]) => window.__testHandleAt(a, b), [x, y]);
+    if (hit.arrow === 'X' && !hit.ring) return { x, y, dir: { x: ox / ol, y: oy / ol } };
+  }
+  return null;
+}
+let aim = await aimAtArrow();
+check(Boolean(aim), 'an arrow to press is there');
+const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+if (aim) {
+  // Drag the arrow 40 px along its own way in small steps, rest 250 ms, then the lift's last sample drifts 8 px further on.
+  let along = null;
+  async function dragAndLift({ drift, restMs }) {
+    aim = await aimAtArrow(); // the arrow moves with the product, so it is found again for each drag
+    along = (d) => ({ x: Math.round(aim.x + aim.dir.x * d), y: Math.round(aim.y + aim.dir.y * d), id: 1 });
+    const start = (await positions())[0];
+    await touch('touchStart', [along(0)]);
+    for (let d = 4; d <= 40; d += 4) { await touch('touchMove', [along(d)]); await page.waitForTimeout(16); }
+    if (restMs) await page.waitForTimeout(restMs);
+    const atRest = (await positions())[0];
+    if (drift) await touch('touchMove', [along(40 + drift)]);
+    await touch('touchEnd', []);
+    await page.waitForTimeout(700);
+    const end = (await positions())[0];
+    return { start, atRest, end };
+  }
+  // A still finger whose last sample drifts 24 px further along the arrow as it lifts: the product ends where it stood while the
+  // finger rested.
+  const drifted = await dragAndLift({ drift: 24, restMs: 250 });
+  check(moved(drifted.start, drifted.atRest) > 0.3, `the drag moved the product while it was held (${moved(drifted.start, drifted.atRest).toFixed(3)} m)`);
+  check(moved(drifted.atRest, drifted.end) < 0.02, `a still finger whose last sample drifts ends where it rested (${moved(drifted.atRest, drifted.end).toFixed(4)} m from the rest)`);
+
+  // A touch with no drift ends where it rested too (nothing is put back).
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(700);
+  const plain = await dragAndLift({ drift: 0, restMs: 250 });
+  check(moved(plain.atRest, plain.end) < 0.02, `a lift with no drift ends where it rested (${moved(plain.atRest, plain.end).toFixed(4)} m)`);
+
+  // A mouse is left alone: the same drag and drift with the mouse ends at the drift (a mouse's last sample is where it is let go).
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(700);
+  aim = await aimAtArrow();
+  const at = (d) => ({ x: Math.round(aim.x + aim.dir.x * d), y: Math.round(aim.y + aim.dir.y * d) });
+  await page.mouse.move(at(0).x, at(0).y);
+  await page.mouse.down();
+  for (let d = 4; d <= 40; d += 4) await page.mouse.move(at(d).x, at(d).y);
+  await page.waitForTimeout(250);
+  const mouseRest = (await positions())[0];
+  await page.mouse.move(at(64).x, at(64).y);
+  await page.mouse.up();
+  await page.waitForTimeout(700);
+  const byMouse = (await positions())[0];
+  check(moved(mouseRest, byMouse) > 0.2, `a mouse is not corrected (${moved(mouseRest, byMouse).toFixed(3)} m past where it rested)`);
+}
+
+await finish(browser, { pass: pass && errors.length === 0, label: '#5741: a drag ends where a still finger rested, not at the drift of the lift; a moving finger is left alone', errors });
