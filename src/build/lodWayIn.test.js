@@ -74,6 +74,6 @@ describe('the way into Build when the ring protects nothing (#5692)', () => {
     }
     // Long before the last member was ready (at about 12 s), the ready ones were already on their version.
     expect(farAtSixSeconds).toBeGreaterThan(600);
-    expect(lod.counts()).toEqual({ full: 0, mid: 0, far: 2400, withoutVersions: 0, held: 0 });
+    expect(lod.counts()).toMatchObject({ full: 0, mid: 0, far: 2400, withoutVersions: 0, held: 0 }); // counts() also carries `budget` since #5703
   });
 });
