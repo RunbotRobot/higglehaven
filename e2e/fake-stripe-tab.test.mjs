@@ -166,7 +166,9 @@ async function saveCardInWindow(page) {
   await page.waitForSelector('#tab-card-modal:not(.visible)', { state: 'attached', timeout: 20000 });
   return { lead, agreement, saveOffBeforeTick };
 }
-const boughtLine = (page) => page.waitForFunction(() => /Yours now\./.test(document.getElementById('product-card')?.innerText || ''), null, { timeout: 30000 }).then(() => true).catch(() => false);
+// "Yours now." is what the card says as the purchase lands; once what the shopper owns has been read again it says "You already
+// own this." instead. Either means the product is theirs: on a slow run the card had moved on before this looked (#5143's run).
+const boughtLine = (page) => page.waitForFunction(() => /Yours now\.|You already own this/.test(document.getElementById('product-card')?.innerText || ''), null, { timeout: 30000 }).then(() => true).catch(() => false);
 async function myPurchasesText(page) {
   for (const sel of ['#notice-modal-ok-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(page, sel); await page.waitForTimeout(400); }
   if ((await page.locator('#account-menu-toggle').getAttribute('aria-expanded')) !== 'true') { await page.locator('#account-menu-toggle').click(); await page.waitForTimeout(1200); }
