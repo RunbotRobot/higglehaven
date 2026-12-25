@@ -65,15 +65,17 @@ function realStripeWranglerVars(testFile) {
     '--var', `STRIPE_PUBLISHABLE_KEY:${E2E_STRIPE_PUBLISHABLE_KEY}`,
   ];
 }
-// #5140: paying by bank is built behind PAYMENT_CHOICE_ENABLED, which is off on the live Worker until the owner's yes. The one
-// file that proves it against Stripe's test mode gets the switch on its own throwaway server only (and only together with the
-// test-mode keys above, which it skips without). Nothing here touches the live Worker's variable.
+// #5140: paying by bank is built behind PAYMENT_CHOICE_ENABLED. The one file that proves it against Stripe's test mode gets the
+// switch on its own throwaway server (together with the test-mode keys above, which it skips without).
+// #5143: the live Worker has had the switch on since the owner's yes of 2026-12-25 (wrangler.jsonc, which this server reads too).
+// Every other file was written against a sale at 2% with no choice of how to pay, so each gets the switch off, said outright:
+// the suite keeps testing what it tested, and a file about paying by bank says so by being in the set below.
 const PAYMENT_CHOICE_TEST_FILES = new Set(['bank-payment-real-stripe.test.mjs']);
 function paymentChoiceWranglerVars(testFile) {
   // #5141: the same file can hand the local server the real events Stripe made for a returned bank payment (a leg it runs only
   // when asked to, see the file). Stripe cannot reach a server on this machine, so the file reads them from Stripe and delivers
   // them itself, signed with this throwaway secret (a fixed test value, never a real signing secret; the file carries the same one).
-  return PAYMENT_CHOICE_TEST_FILES.has(testFile) ? ['--var', 'PAYMENT_CHOICE_ENABLED:true', '--var', 'STRIPE_WEBHOOK_SECRET:whsec_e2e_local_not_a_secret'] : [];
+  return PAYMENT_CHOICE_TEST_FILES.has(testFile) ? ['--var', 'PAYMENT_CHOICE_ENABLED:true', '--var', 'STRIPE_WEBHOOK_SECRET:whsec_e2e_local_not_a_secret'] : ['--var', 'PAYMENT_CHOICE_ENABLED:false'];
 }
 // #5317: sales tax is built behind SALES_TAX_ENABLED, which is off on the live Worker until the owner's yes. The one file that
 // refunds a taxed order against Stripe's test mode gets the switch on its own throwaway server only (and only together with the

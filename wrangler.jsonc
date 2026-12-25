@@ -18,7 +18,13 @@
     "BASKET_CHECKOUT_ENABLED": "true",
     // #4983: the Terms and Privacy pages are served to everyone, linked from sign-up, Settings and Help, and footed on every email
     // while this is the string "true". The owner's own yes (typed in chat, 2026-12-11). Switched off by reverting this line.
-    "LEGAL_PAGES_PUBLIC": "true"
+    "LEGAL_PAGES_PUBLIC": "true",
+    // #5143 (part of #5126): a shopper chooses how to pay, by card or by bank, and the commission is 3% in three equal shares (the
+    // builder, higglehaven, the bank that moves the money) while this is the string "true". The About page, the Terms' refund
+    // paragraph, what Sell says a seller receives and the payment sheet all read this one variable. The owner's own yes (typed in
+    // chat, 2026-12-25: "Let's switch bank payments on!"). Switched off by reverting this line. The test suites pin it off and the
+    // files about paying by bank turn it on themselves (vitest.config.js, e2e/run-all.mjs).
+    "PAYMENT_CHOICE_ENABLED": "true"
   },
   "assets": {
     "directory": "./dist",

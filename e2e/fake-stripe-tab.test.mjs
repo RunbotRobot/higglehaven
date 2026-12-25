@@ -79,7 +79,7 @@ check(Boolean(sway?.instance_id && walker?.instance_id), `the seeded avatar and 
 // 3. The same world again, faked, with the tab switched on for this process.
 const WALK_VARS = JSON.stringify({
   STRIPE_SECRET_KEY: 'sk_test_local_fake', STRIPE_PUBLISHABLE_KEY: 'pk_test_local_fake', STRIPE_WEBHOOK_SECRET: WALK_WEBHOOK_SECRET,
-  TAB_PURCHASES_ENABLED: 'true', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
+  TAB_PURCHASES_ENABLED: 'true', PAYMENT_CHOICE_ENABLED: 'false', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
 });
 const server = spawn('node', ['scripts/local-fake-stripe.mjs'], { cwd: root, env: { ...process.env, WALK_PORT: port, WALK_CONTROL_PORT: controlPort, WALK_VARS }, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
@@ -166,7 +166,9 @@ async function saveCardInWindow(page) {
   await page.waitForSelector('#tab-card-modal:not(.visible)', { state: 'attached', timeout: 20000 });
   return { lead, agreement, saveOffBeforeTick };
 }
-const boughtLine = (page) => page.waitForFunction(() => /Yours now\./.test(document.getElementById('product-card')?.innerText || ''), null, { timeout: 30000 }).then(() => true).catch(() => false);
+// "Yours now." is what the card says as the purchase lands; once what the shopper owns has been read again it says "You already
+// own this." instead. Either means the product is theirs: on a slow run the card had moved on before this looked (#5143's run).
+const boughtLine = (page) => page.waitForFunction(() => /Yours now\.|You already own this/.test(document.getElementById('product-card')?.innerText || ''), null, { timeout: 30000 }).then(() => true).catch(() => false);
 async function myPurchasesText(page) {
   for (const sel of ['#notice-modal-ok-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(page, sel); await page.waitForTimeout(400); }
   if ((await page.locator('#account-menu-toggle').getAttribute('aria-expanded')) !== 'true') { await page.locator('#account-menu-toggle').click(); await page.waitForTimeout(1200); }
