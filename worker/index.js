@@ -4463,7 +4463,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
   // they SELL. No embedding, moderation flag or test-model marker.
   const listingRows = sellerId ? (await db.prepare(`
     SELECT template_id, product_id, name, category, subcategory, color, width_m, depth_m, height_m,
-           price_cents, stock_quantity, model_url, image_url, delisted_at, created_at, updated_at
+           price_cents, stock_quantity, model_url, image_url, metadata_json, delisted_at, created_at, updated_at
     FROM catalog_templates WHERE seller_id = ? ORDER BY created_at DESC
   `).bind(sellerId).all()).results : [];
   const listings = listingRows.map((row) => ({
@@ -4478,6 +4478,8 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     stockQuantity: row.stock_quantity,
     modelUrl: row.model_url,
     imageUrl: row.image_url,
+    // #5258: the seller's own description and detail rows live here, with the product's other settings (shipping, returns, how it stands).
+    metadata: (() => { try { return JSON.parse(row.metadata_json || '{}'); } catch { return {}; } })(),
     delistedAt: row.delisted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
