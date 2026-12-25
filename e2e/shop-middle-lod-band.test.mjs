@@ -320,6 +320,18 @@ await teleportToTinyOffset(8);
 await page.waitForTimeout(300);
 const tinyBandBeside = await lodBand(tinyInstanceId);
 console.log('speck 8 m from the avatar (should be "full": protected):', tinyBandBeside);
+// #5251: the same 8 m along the ground, from 60 m up. Height counts: someone flying far above a thing is not beside it, so
+// the size rule applies (every arrival starts 80 m up; a wall under it was being asked for at full detail). Back on the
+// ground it is beside the avatar again.
+await page.evaluate(([tx, ty]) => {
+  window.__testTeleportShopAvatar(tx, ty, 60);
+  window.__testForceShopProximityCheck();
+}, [tinyWorldX + 8, tinyWorldY]);
+const tinyBandFromAbove = await waitBand('far', tinyInstanceId);
+console.log('speck 8 m along the ground, from 60 m up (should be "far": not beside the avatar):', tinyBandFromAbove);
+await teleportToTinyOffset(8);
+const tinyBandBackOnGround = await waitBand('full', tinyInstanceId);
+console.log('speck 8 m away, back on the ground (should be "full": protected again):', tinyBandBackOnGround);
 await teleportToTinyOffset(30);
 const tinyBandAway = await waitBand('far', tinyInstanceId);
 console.log('speck 30 m away (should be "far": size rule applies):', tinyBandAway);
@@ -346,6 +358,8 @@ const pass = !!landlet
   && bandAfterReapproach === 'full'
   && bandInGapFromFull === 'full'
   && tinyBandBeside === 'full'
+  && tinyBandFromAbove === 'far'
+  && tinyBandBackOnGround === 'full'
   && tinyBandAway === 'far'
   && errors.length === 0;
 await finish(browser, {

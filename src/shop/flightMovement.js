@@ -968,6 +968,15 @@ function toggleShopFlight() {
 function stopShopSpawnRotation() {
   shopSpawnRotating = false;
 }
+// #5251: e2e and measuring tools only. While the arrival orbit runs it writes the avatar's place every frame from the heading
+// (updateShopSpawnRotation), so a window.__testTeleportShopAvatar made before any walking is undone one frame later and the
+// avatar is back on the orbit circle round the world's centre. A tool that stands the avatar somewhere calls this first; a
+// person ends the orbit by touching the world. Returns whether the orbit was running.
+window.__testEndShopSpawnOrbit = () => {
+  const wasRotating = shopSpawnRotating;
+  stopShopSpawnRotation();
+  return wasRotating;
+};
 
 
 // #4044 (part of #3539): the Nearby leaf turns the view to face a product. Only ever a turn: the avatar's
