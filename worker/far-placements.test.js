@@ -232,7 +232,13 @@ describe('GET /api/far-placements (#3417)', () => {
     }
     for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
 
-    const { response, body } = await readTile(tile);
+    const { response, body } = await api(`/far-placements?tile=${tile.x},${tile.y}`, { headers: { 'x-server-timing': '1' } });
+    // #5670: what building the tile reads. A product's visibility is worked out once, not once for every placed copy of it
+    // (measured here: 3,321 rows for these 829 copies of one product before, four a copy, and 1,665 now, the copy and its
+    // index entry; the fleet's lándlet of 5,450 read 28,700 on the live site).
+    const rowsRead = Number(/d1rows;dur=0;desc="(\d+) rows read"/.exec(response.headers.get('server-timing') || '')?.[1]);
+    console.log(`far-placements rows read for an 829-item landlet: ${rowsRead}`);
+    expect(rowsRead).toBeLessThan(829 * 2 + 40);
     const raw = new TextEncoder().encode(JSON.stringify(body));
     // What actually crosses the network: the edge gzips JSON responses.
     const gzipped = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
@@ -241,6 +247,128 @@ describe('GET /api/far-placements (#3417)', () => {
     expect(body.landlets[0].items).toHaveLength(829);
     expect(raw.length).toBeLessThan(40_000);
     expect(gzipped.length).toBeLessThan(8_000);
+  });
+});
+
+describe('a published lándlet is not read again when its tile is built again (#5670)', () => {
+  const rowsReadOf = (response) => Number(/d1rows;dur=0;desc="(\d+) rows read"/.exec(response.headers.get('server-timing') || '')?.[1]);
+  const timedRead = (tile) => api(`/far-placements?tile=${tile.x},${tile.y}`, { headers: { 'x-server-timing': '1' } });
+
+  it('reads the version once, then builds the tile from what it kept; a delisted product still goes, and a new version shows', async () => {
+    const tile = freshTile();
+    const seller = await signupSeller('far-kept-seller');
+    const builder = await signupAdmin('far-kept-builder');
+    await createTemplate('far-kept-brick', seller);
+    await createTemplate('far-kept-lamp', seller);
+    await setupLandlet('far-kept-landlet', tile.center, builder);
+    const COUNT = 400;
+    const statements = [];
+    for (let i = 0; i < COUNT; i += 1) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_z_rad)
+        VALUES (?, 'far-kept-landlet', ?, ?, ?, 0, 0)
+      `).bind(`kept-${i}`, i < 10 ? 'far-kept-lamp' : 'far-kept-brick', (i % 20) * 0.5, Math.floor(i / 20) * 0.5));
+    }
+    for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+    const publish = async (name) => {
+      const versioned = await api('/landlets/far-kept-landlet/versions', builder.session({ method: 'POST', body: JSON.stringify({ name }) }));
+      expect(versioned.response.status).toBe(201);
+      const activated = await api(`/landlets/far-kept-landlet/versions/${versioned.body.version.versionId}/activate`, builder.session({ method: 'POST' }));
+      expect(activated.response.status).toBe(200);
+    };
+    await publish('v1');
+
+    const first = await timedRead(tile);
+    expect(first.response.headers.get('x-far-placements-cache')).toBe('miss');
+    expect(first.body.landlets[0].items).toHaveLength(COUNT);
+    const firstRows = rowsReadOf(first.response);
+
+    // The tile's minute in the cache passes (dropped here): it is built again, and the version's rows are not read again.
+    await invalidateFarPlacementCenters([{ center_x_m: tile.center.x, center_y_m: tile.center.y }]);
+    const second = await timedRead(tile);
+    expect(second.response.headers.get('x-far-placements-cache')).toBe('miss');
+    expect(second.body).toEqual(first.body);
+    const secondRows = rowsReadOf(second.response);
+    // Measured: 811 rows the first time (each copy and its index entry), 10 when built again.
+    expect(firstRows).toBeGreaterThanOrEqual(COUNT);
+    expect(secondRows).toBeLessThan(40);
+
+    // Whether a product may be shown is still asked every time: delisting one takes its copies out of the next build.
+    await env.DB.prepare("UPDATE catalog_templates SET delisted_at = '2026-12-24T00:00:00Z' WHERE template_id = 'far-kept-lamp'").run();
+    await invalidateFarPlacementCenters([{ center_x_m: tile.center.x, center_y_m: tile.center.y }]);
+    const third = await readTile(tile);
+    expect(third.body.landlets[0].items).toHaveLength(COUNT - 10);
+    expect(third.body.templates).toEqual(['far-kept-brick']);
+
+    // A new version has a new id: what was kept for the old one is not used for it.
+    await env.DB.prepare("DELETE FROM placed_instances WHERE landlet_id = 'far-kept-landlet' AND instance_id >= 'kept-2'").run();
+    await publish('v2');
+    const fourth = await readTile(tile);
+    const left = (await env.DB.prepare("SELECT count(*) AS n FROM placed_instances WHERE landlet_id = 'far-kept-landlet' AND template_id = 'far-kept-brick'").first()).n;
+    expect(fourth.body.landlets[0]?.items ?? []).toHaveLength(left);
+    expect(left).toBeLessThan(COUNT - 10);
+  });
+});
+
+describe('a permanently closed seller (#3057, #5670)', () => {
+  it('leaves their products out of a draft and of a published version', async () => {
+    const tile = freshTile();
+    const kept = await signupSeller('far-closed-kept-seller');
+    const closing = await signupSeller('far-closed-gone-seller');
+    const drafter = await signupAdmin('far-closed-drafter');
+    const publisher = await signupAdmin('far-closed-publisher');
+    await createTemplate('far-closed-kept', kept);
+    await createTemplate('far-closed-gone', closing);
+    await setupLandlet('far-closed-draft', tile.center, drafter);
+    await setupLandlet('far-closed-published', { x: tile.center.x + 60, y: tile.center.y }, publisher);
+    for (const [builder, landletId] of [[drafter, 'far-closed-draft'], [publisher, 'far-closed-published']]) {
+      await place(builder, landletId, 'far-closed-kept');
+      await place(builder, landletId, 'far-closed-gone', { x: 2 });
+    }
+    const versioned = await api('/landlets/far-closed-published/versions', publisher.session({ method: 'POST', body: JSON.stringify({ name: 'v1' }) }));
+    expect(versioned.response.status).toBe(201);
+    expect((await api(`/landlets/far-closed-published/versions/${versioned.body.version.versionId}/activate`, publisher.session({ method: 'POST' }))).response.status).toBe(200);
+    expect(decodeFarPlacements((await readTile(tile)).body).landlets.map((landlet) => landlet.items.length)).toEqual([2, 2]);
+
+    // The closed list is what the read checks (the seller's own row is gone by then; here it is only listed).
+    await env.DB.prepare('INSERT INTO closed_sellers (seller_id, user_id) VALUES (?, ?)').bind(closing.sellerId, 'far-closed-user').run();
+    await invalidateFarPlacementCenters([{ center_x_m: tile.center.x, center_y_m: tile.center.y }]);
+    const after = decodeFarPlacements((await readTile(tile)).body);
+    expect(after.landlets.map((landlet) => landlet.items.map((item) => item.templateId))).toEqual([['far-closed-kept'], ['far-closed-kept']]);
+  });
+});
+
+describe('a tile with more products than one visibility query takes (#5670)', () => {
+  it('draws every visible product and leaves out the delisted ones, whichever query they fall in', async () => {
+    const tile = freshTile();
+    const seller = await signupSeller('far-many-seller');
+    const builder = await signupAdmin('far-many-builder');
+    await createTemplate('far-many-0', seller);
+    await setupLandlet('far-many-landlet', tile.center, builder);
+    // 170 products (three queries of 80): copies of the first catalog row, every seventh delisted.
+    const COUNT = 170;
+    const statements = [];
+    for (let i = 1; i < COUNT; i += 1) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO catalog_templates (template_id, name, category, subcategory, color, width_m, depth_m, height_m, price_cents, seller_id, metadata_json, delisted_at)
+        SELECT ?, name || ?, category, subcategory, color, width_m, depth_m, height_m, price_cents, seller_id, metadata_json, ?
+        FROM catalog_templates WHERE template_id = 'far-many-0'
+      `).bind(`far-many-${i}`, ` ${i}`, i % 7 === 0 ? '2026-12-24T00:00:00Z' : null));
+    }
+    for (let i = 0; i < COUNT; i += 1) {
+      statements.push(env.DB.prepare(`
+        INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m, z_m, rotation_z_rad)
+        VALUES (?, 'far-many-landlet', ?, ?, 0, 0, 0)
+      `).bind(`many-${i}`, `far-many-${i}`, i * 0.1));
+    }
+    for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+
+    const { response, body } = await readTile(tile);
+    expect(response.status).toBe(200);
+    const decoded = decodeFarPlacements(body);
+    const drawn = new Set(decoded.landlets[0].items.map((item) => item.templateId));
+    const expected = new Set(Array.from({ length: COUNT }, (_, i) => i).filter((i) => i === 0 || i % 7 !== 0).map((i) => `far-many-${i}`));
+    expect(drawn).toEqual(expected);
   });
 });
 

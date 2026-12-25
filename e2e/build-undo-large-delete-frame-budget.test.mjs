@@ -94,8 +94,12 @@ console.log(`items after undo (should be ${COUNT}), ms until all were back:`, re
 console.log(`longest gap between drawn frames: idle with 829 items ${Math.round(idleGapMs)} ms, while undo rebuilt them ${Math.round(longestGapMs)} ms (may add at most ${EXTRA_GAP_CEILING_MS}):`);
 console.log(`queue pacing during the undo: ${rebuildUnits} units over ${rebuildTicks} frames (at least ${MIN_QUEUE_TICKS}), longest tick ${Math.round(statsAfter.longestTickMs)} ms (at most ${MAX_TICK_MS}):`);
 
-// And the server agrees: a restore re-creates everything there too.
-await page.waitForTimeout(3000);
+// And the server agrees: a restore re-creates everything there too. Counted once every save has returned: the delete's
+// removals and the undo's creations go a hundred to a request in the background, and on a slow runner they were still
+// landing three seconds after the scene was whole. A paged read taken then met the last 29 old rows on its first page and
+// the same 29 again, re-created, on its last (858 for 829; PR #5706's run, both attempts).
+await page.waitForFunction(() => window.__testSyncsInFlight() === 0, null, { timeout: 90000 });
+await page.waitForTimeout(500);
 let serverCount = 0;
 let cursor = null;
 for (let guard = 0; guard < 30; guard++) {
