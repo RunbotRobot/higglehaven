@@ -83,12 +83,12 @@ await tick();
 
 // #5721: inside the ring a product asks for its full model only when it is big enough on screen (80 px), so the
 // builder is brought in close to the wall first, as a builder at work is: the camera goes in until the bricks near
-// the point looked at are well over that size (about 7 m from it), the keys being the ones of #4159.
+// the point looked at are well over that size (about 6 m from it: the bricks beside it are over 80 px, those at the wall's ends under), the keys being the ones of #4159.
 await page.keyboard.down('PageUp');
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 300; i++) {
   const pose = await page.evaluate(() => window.__testBuildCameraPose());
-  if (Math.hypot(pose.camera.x - pose.target.x, pose.camera.y - pose.target.y, pose.camera.z - pose.target.z) <= 7) break;
-  await page.waitForTimeout(150);
+  if (Math.hypot(pose.camera.x - pose.target.x, pose.camera.y - pose.target.y, pose.camera.z - pose.target.z) <= 6.4) break;
+  await page.waitForTimeout(30);
 }
 await page.keyboard.up('PageUp');
 await tick();
