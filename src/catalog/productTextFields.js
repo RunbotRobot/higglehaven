@@ -19,20 +19,20 @@ export function readProductText(descriptionText, rows) {
 }
 
 // The fields as one element: a description box and a list of detail rows with "Add a detail".
-export function buildProductTextFields() {
+export function buildProductTextFields({ idPrefix = 'upload' } = {}) {
   const el = document.createElement('div');
   el.className = 'product-text-fields';
 
   const descriptionLabel = document.createElement('label');
   descriptionLabel.append(document.createTextNode('Description (optional)'));
   const description = document.createElement('textarea');
-  description.id = 'upload-description';
+  description.id = `${idPrefix}-description`;
   description.rows = 3;
   description.setAttribute('aria-label', 'Description (optional)');
   description.maxLength = MAX_DESCRIPTION_CHARS;
-  description.setAttribute('aria-describedby', 'upload-description-hint');
+  description.setAttribute('aria-describedby', `${idPrefix}-description-hint`);
   const hint = document.createElement('span');
-  hint.id = 'upload-description-hint';
+  hint.id = `${idPrefix}-description-hint`;
   hint.className = 'field-hint';
   hint.textContent = 'What shoppers should know about this product. Plain text.';
   descriptionLabel.append(description, hint);
@@ -44,7 +44,7 @@ export function buildProductTextFields() {
   list.className = 'product-text-rows';
   const add = document.createElement('button');
   add.type = 'button';
-  add.id = 'upload-add-detail-btn';
+  add.id = `${idPrefix}-add-detail-btn`;
   add.textContent = 'Add a detail';
   el.append(descriptionLabel, detailsHeading, list, add);
 

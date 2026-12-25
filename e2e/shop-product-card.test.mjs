@@ -353,7 +353,11 @@ bPoint = await screenPoint(SOLD_OUT_ID);
 // Tapping the world (nowhere near a product) folds the card.
 await page.mouse.click(bPoint.x, bPoint.y);
 await page.waitForFunction(() => !document.getElementById('product-card').hidden, null, { timeout: 5000 });
+// Three fixed points were all that was tried, and a run in which the card sat at the top edge, the second product stood by the
+// right one and something was drawn over the left one had none left (PR #5714's run, twice; the red main of #5705). The same
+// three come first, then a grid over the upper part of the screen (clear of the avatar), so the check fails only when no such point exists.
 const candidates = [[VIEWPORT.width * 0.88, VIEWPORT.height * 0.22], [VIEWPORT.width * 0.12, VIEWPORT.height * 0.22], [VIEWPORT.width * 0.5, VIEWPORT.height * 0.1]];
+for (let gy = 0.08; gy <= 0.42; gy += 0.06) for (let gx = 0.08; gx <= 0.93; gx += 0.085) candidates.push([Math.round(VIEWPORT.width * gx), Math.round(VIEWPORT.height * gy)]);
 let emptyPoint = null;
 for (const [x, y] of candidates) {
   const rect = await cardRect();

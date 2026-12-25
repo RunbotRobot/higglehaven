@@ -3439,7 +3439,9 @@
       /* #3940: the wizard's fields are the one field look (DESIGN.md, "Inside a leaf"): 16px text so a
          phone does not zoom on focus, and a 44px target. */
       #upload-modal-content input[type='text'],
-      #upload-modal-content textarea {
+      #upload-modal-content textarea,
+      .seller-describe-panel input[type='text'],
+      .seller-describe-panel textarea {
         min-height: 44px;
         box-sizing: border-box;
         padding: var(--space-sm) var(--space-md);
@@ -5438,15 +5440,37 @@
         font-size: var(--text-sm);
         color: var(--pill-text);
       }
-      .seller-price-panel {
+      .seller-price-panel,
+      .seller-describe-panel {
         display: flex;
         flex-direction: column;
         align-items: flex-start;
         gap: var(--space-xs);
       }
-      .seller-price-panel[hidden] {
+      .seller-price-panel[hidden],
+      .seller-describe-panel[hidden] {
         display: none;
       }
+      /* #5258: the description fields in a product's row: the same field look as the price box, full width. */
+      .seller-describe-panel { align-self: stretch; align-items: stretch; }
+      /* The look is the named field (the shared rule above, DESIGN.md "Inside a leaf"); only the layout is here. */
+      .seller-describe-panel textarea,
+      .seller-describe-panel input[type='text'] {
+        width: 100%;
+        min-width: 0;
+      }
+      .seller-describe-panel label { display: flex; flex-direction: column; gap: var(--space-2xs); }
+      .seller-describe-save-btn {
+        align-self: flex-start;
+        min-height: 44px;
+        padding: var(--space-sm) var(--space-2xl);
+        border-radius: var(--radius-pill);
+        border: none;
+        background: var(--brand-green);
+        color: var(--ink);
+        font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+      }
+      .seller-describe-save-btn:disabled { opacity: 0.5; }
       .seller-price-input {
         padding: var(--space-xs) var(--space-sm);
         border-radius: var(--radius-md);

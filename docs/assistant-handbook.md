@@ -1370,6 +1370,9 @@ price and stock. The original maker's listing is not changed.
    "Not priced" for a product with no price yet), type the new price and tap "Save price". The
    other "Edit" lines (size, shipping, returns) are under "Settings" and work the same way:
    open it, change it, tap its own Save button. "Edit shipping" is one tick box for each place the product is sent to (United States, Canada, Mexico, United Kingdom, European Union, Australia and New Zealand, Japan and South Korea, Everywhere else); at least one has to stay ticked ("Choose at least one place this ships to."), and "Save shipping" keeps the choice. With shipping amounts on, the same boxes as in the upload step ("Shipping cost, $", "Each additional product, $ (optional)", and "Different amounts by region" under the United States) sit by each ticked place and are kept by "Save shipping" too; a refused amount is told in the line under the choices, with the cursor put in the box to fix (for example "Enter the shipping cost as dollars, like 12.50, or leave it empty for none."). Buyers in a place that is not ticked see the product dimmed if they have turned on "Dim what cannot ship to me".
+   To say more about it, tap "Edit description" on the product: "Description (optional)" holds what shoppers should
+   know (plain text, up to 2,000 characters) and "Add a detail" adds a row of their own, a name and a value such as "Material" and "oak" (up to
+   20 rows; "Remove" drops one). Tap "Save description"; clearing both and saving takes the description off.
 5. To change how many are in stock, tap the product in your showroom. A small card opens
    beside it showing its price and its stock ("No limit on stock", "3 in stock" or "Sold out").
    Tap "Stock" on that card, type how many you have left (a whole number, 0 or more) and
@@ -1407,6 +1410,8 @@ price and stock. The original maker's listing is not changed.
 .seller-rename-btn | Rename
 .seller-price-toggle | Edit price
 .seller-price-save-btn | Save Price
+.seller-describe-toggle | Edit description
+.seller-describe-save-btn | Save description
 ```
 
 ### How do I take a product off sale, and what do buyers keep?
