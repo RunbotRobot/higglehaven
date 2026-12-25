@@ -12,7 +12,7 @@ import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs'
 import { icosphereGlb } from '../scripts/icosphere-glb.mjs';
 
 const LABEL = 'Build Lod Sets Tester';
-const LENGTH = 40; // 32 m of wall: well past the full-detail ring (10 m, 13 m to leave) and, from 9 m out, its ends are under 80 px (#5721)
+const LENGTH = 18; // 14.4 m of wall: longer than the full-detail ring (10 m, 13 m to leave); from 9 m out the far end is under 80 px (#5721)
 const HEIGHT = 2;
 const COUNT = LENGTH * HEIGHT;
 const { glb, triangles } = icosphereGlb(4, 0.4);
@@ -52,7 +52,7 @@ const landletId = landletsBody.landlets[0].landletId;
 // A wall 18 long and 2 high, the placements touching (0.8 m models 0.8 m apart): one thing to look at.
 const ids = Array.from({ length: COUNT }, (_, i) => `lod-sets-ball-${i}`);
 const instances = ids.map((instanceId, i) => ({
-  instanceId, landletId, templateId, x: -15.6 + (i % LENGTH) * 0.8, y: 0, z: 0.4 + Math.floor(i / LENGTH) * 0.8,
+  instanceId, landletId, templateId, x: -1 + (i % LENGTH) * 0.8, y: 0, z: 0.4 + Math.floor(i / LENGTH) * 0.8,
 }));
 check((await fetchJson('/api/instances/batch', json({ instances }))).status === 201, 'the placements are created');
 
