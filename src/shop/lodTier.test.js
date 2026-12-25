@@ -483,7 +483,7 @@ describe('the middle version has a triangle budget (#5738)', () => {
   });
 
   it('a thing on its own keeps the middle version its size asked for, though nearer bricks would use the budget up', () => {
-    // The fleet's build from the south: thousands of bricks beside the avatar, and a statue 33 m off, 40 px tall.
+    // Thousands of bricks beside the avatar, and one product standing alone 33 m off, 40 px tall.
     const bricks = Array.from({ length: 3000 }, (_, i) => ({ px: 100, wanted: TIER_FULL, protected: true, tris: BRICK, dist: 1 + i * 0.01 }));
     const statue = { px: 40, wanted: TIER_MID, protected: false, tris: 24000, dist: 33 };
     const tiers = budget([...bricks, statue]);

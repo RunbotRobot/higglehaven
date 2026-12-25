@@ -234,8 +234,10 @@ function applyFullTriangleBudget(items, tiers, cap) {
 // keeps it within MID_SET_TOLERANCE over. Items whose triangle count is unknown (0 or absent) are not counted or cut.
 // A thing on its own (no set, not beside the avatar) is served before any of those, nearest first: its size on screen
 // asked for the middle version, and the thousands of copies this budget exists for always stand in sets (#4063) or
-// beside the avatar. On the fleet's build a statue 33 m off, 40 px tall, went grey because the bricks nearer than it had
-// used the budget up; MAX_MID_DETAIL_ITEMS still bounds how many such things there can be.
+// beside the avatar; without this a lone product some way off would lose its middle version to the bricks nearer than
+// it. (No live case of that has been seen: the grey figure in the first stills of #5738, read then as a statue, was
+// most likely another person's avatar, since no statue stands on that build.) MAX_MID_DETAIL_ITEMS still bounds how
+// many such things there can be.
 function applyMidTriangleBudget(items, tiers, cap) {
   const units = [];
   const groups = new Map();
