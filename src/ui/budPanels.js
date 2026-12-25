@@ -12,3 +12,11 @@ export function shouldCloseForNewPanel(currentEl, nextEl) {
   return Boolean(currentEl && nextEl && currentEl !== nextEl
     && BUD_PANEL_IDS.has(currentEl.id) && BUD_PANEL_IDS.has(nextEl.id));
 }
+
+// #5253 walk (higglehaven6, 2026-12-25): a panel opened from the flower was drawn over a product's card that was still open, and
+// the card's words showed through the panel's pale body. "Two never stand on the world together" holds for a card too, so a
+// bud panel opening says so on the document and the card closes. (An event, so this module and the modal stay free of the shop.)
+export const BUD_PANEL_OPENED = 'bud-panel-opened';
+export function isBudPanel(el) {
+  return Boolean(el && BUD_PANEL_IDS.has(el.id));
+}
