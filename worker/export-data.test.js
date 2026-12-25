@@ -763,9 +763,9 @@ describe('GET /auth/export-data -- listings and collected orbs (#4142)', () => {
       await env.DB.prepare(`INSERT INTO products (product_id, name, color, width_m, depth_m, height_m) VALUES (?, ?, '#abcdef', 1, 1, 1)`)
         .bind(templateId, name).run();
       await env.DB.prepare(`
-        INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id, product_id, stock_quantity)
-        VALUES (?, ?, '#abcdef', 1, 1, 1, 750, ?, ?, 3)
-      `).bind(templateId, name, sellerId, templateId).run();
+        INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id, product_id, stock_quantity, metadata_json)
+        VALUES (?, ?, '#abcdef', 1, 1, 1, 750, ?, ?, 3, ?)
+      `).bind(templateId, name, sellerId, templateId, JSON.stringify({ description: 'Hand made oak.', specs: [{ label: 'Weight', value: '4 kg' }] })).run();
     }
     const builderOf = async (s) => (await env.DB.prepare(
       'SELECT builder_id FROM builders WHERE user_id = (SELECT user_id FROM sellers WHERE seller_id = ?)',
@@ -782,6 +782,8 @@ describe('GET /auth/export-data -- listings and collected orbs (#4142)', () => {
     expect(result.response.status).toBe(200);
     expect(result.body.commerce.listings.map((l) => l.name)).toEqual(['My export listing']);
     expect(result.body.commerce.listings[0]).toMatchObject({ priceCents: 750, stockQuantity: 3 });
+    // #5258: the seller's own description and detail rows are theirs to take with them.
+    expect(result.body.commerce.listings[0]).toMatchObject({ description: 'Hand made oak.', specs: [{ label: 'Weight', value: '4 kg' }] });
     expect(JSON.stringify(result.body)).not.toContain('Their export listing');
     expect(result.body.commerce.creditOrbsCollected.map((o) => o.orbId)).toEqual(['export-orb-mine']);
   });
