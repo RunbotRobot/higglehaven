@@ -361,6 +361,24 @@ if (mode === 'shop' && tpLandlet) {
     const frames = await answer(page.evaluate((start) => window.__frameCost.frames.slice(start), from));
     if (!frames) { console.log(`station ${spec}: the page did not answer`); continue; }
     console.log(`${summarise(`station ${spec}`, frames)}; median ${medianOf(frames.map((f) => f.triangles))} triangles, ${medianOf(frames.map((f) => f.draws))} draws`);
+    const stationName = spec.replace(/[^0-9a-z.-]+/gi, '_');
+    if (shotDir) await page.screenshot({ path: `${shotDir}/station-${stationName}.png` });
+    // #5738: --mid-cap N reads the same station again with Shop's middle version held to N triangles (the page's own hook,
+    // this page only), so the figures and a still with and without the budget come from one spot in one run.
+    const midCap = flag('--mid-cap', null);
+    if (midCap !== null) {
+      const versionsNow = () => answer(page.evaluate(() => window.__testShopBatchTierCounts?.() ?? null));
+      const before = await versionsNow();
+      await page.evaluate((cap) => window.__testSetShopMidTriangleCap?.(Number(cap)), midCap);
+      await page.waitForTimeout(Number(flag('--mid-settle', 15)) * 1000);
+      const capFrom = await frameCount();
+      await page.waitForTimeout(3000);
+      const capFrames = await answer(page.evaluate((start) => window.__frameCost.frames.slice(start), capFrom));
+      console.log(`  with the middle version held to ${midCap} triangles: versions ${JSON.stringify(before)} -> ${JSON.stringify(await versionsNow())}; ${capFrames ? `median ${medianOf(capFrames.map((f) => f.triangles))} triangles, ${medianOf(capFrames.map((f) => f.draws))} draws` : 'the page did not answer'}`);
+      if (shotDir) await page.screenshot({ path: `${shotDir}/station-${stationName}-mid-cap-${midCap}.png` });
+      await page.evaluate(() => window.__testSetShopMidTriangleCap?.(null));
+      await page.waitForTimeout(3000);
+    }
   }
 } else if (mode === 'shop' && cardMode) {
   // #5495: what the product card's own turning view costs a frame. The same still spot, first with no card, then with the nearest

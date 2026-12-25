@@ -58,6 +58,18 @@ export const MAX_MID_DETAIL_ITEMS = 1500;
 export const MAX_FULL_DETAIL_TRIANGLES = 1_200_000;
 export const FULL_TRIANGLE_HYSTERESIS_M = 3;
 
+// #5738: the middle version is bounded in triangles too. Counting items alone (MAX_MID_DETAIL_ITEMS, cut by size on
+// screen, protected items outside it) is no bound on cost: standing in the court of a 3,945-brick build every set is
+// beside the avatar, the full budget sends all but 224 bricks to the middle version, and 3,720 of them at 1,458
+// triangles is 5.4 million in one draw (6.6 million a frame, measured on the live site). Build has had this bound
+// since #5701. A middle version is about 0.27 of its full model (the live brick: 1,458 of 5,320); the estimate is
+// MID_TRIANGLE_RATIO of the full count, so the budget needs no second number per product.
+export const MAX_MID_DETAIL_TRIANGLES = 1_200_000;
+export const MID_TRIANGLE_RATIO = 0.3;
+// A set that is already on its middle version keeps it within this much over the budget, so a marginal change
+// (a step, one more thing arriving) does not flip a wall.
+export const MID_SET_TOLERANCE = 0.1;
+
 // #3443: what is right beside the person is always the real model. An item
 // within this many metres (along the ground) of the avatar never takes a cheaper version,
 // neither from the per-item size rule (a single brick is small, so it sits near
@@ -147,7 +159,7 @@ export function versionOverdue(currentTier, wantedTier, apparentPx, inSet = fals
 // budget). Returns an array of the final tiers in the same order. The smallest
 // on screen drop first: full overflow goes to mid, and mid overflow (the items
 // that wanted mid plus those just dropped) goes to far.
-export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = MAX_MID_DETAIL_ITEMS, fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES, reasons = null) {
+export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = MAX_MID_DETAIL_ITEMS, fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES, reasons = null, midTriangleCap = Infinity) {
   let protectedCount = 0;
   const fullPxs = [];
   for (const item of items) {
@@ -171,12 +183,15 @@ export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = M
     if (afterFull[index] === TIER_MID && item.px < midFloorPx && !item.ring) return TIER_FAR; // #5721: Build's ring is outside the mid count cap
     return afterFull[index];
   });
+  const afterMidCount = reasons && midTriangleCap !== Infinity ? finalTiers.slice() : null;
+  if (midTriangleCap !== Infinity) applyMidTriangleBudget(items, finalTiers, midTriangleCap);
   if (reasons) {
     // #4113: why each item ended where it did, for the read-out (window.__testShopSetTiers). Only filled when asked.
     reasons.length = 0;
     items.forEach((item, index) => {
       let reason;
-      if (finalTiers[index] === TIER_FAR && afterFull[index] === TIER_MID && item.wanted !== TIER_FAR) reason = 'mid cap (count)';
+      if (afterMidCount && finalTiers[index] !== afterMidCount[index]) reason = 'mid triangle budget';
+      else if (finalTiers[index] === TIER_FAR && afterFull[index] === TIER_MID && item.wanted !== TIER_FAR) reason = 'mid cap (count)';
       else if (afterFull[index] !== afterItemCap[index]) reason = 'triangle budget';
       else if (afterItemCap[index] !== item.wanted && !item.protected) reason = 'full cap (count)';
       else if (item.protected) reason = 'beside the avatar';
@@ -207,6 +222,44 @@ function applyFullTriangleBudget(items, tiers, cap) {
   for (const index of candidates) {
     used += items[index].tris;
     if (used > cap) tiers[index] = TIER_MID;
+  }
+}
+
+// #5738: of the items ending up on the middle version, the nearest keep it until `cap` triangles are used (each
+// counted as MID_TRIANGLE_RATIO of its full model); the rest take the far version. Edits `tiers` in place.
+// An item beside the avatar (`protected`) is judged alone by its own distance, as the full budget judges it, with the
+// same few metres' credit when it is already on the middle version, so a wall beside a person steps down from its far
+// end and the line does not flicker as they move a step. Anything else that carries a `group` (the set it changes
+// detail with) is kept or cut whole, at the distance of its nearest member, and a group already on the middle version
+// keeps it within MID_SET_TOLERANCE over. Items whose triangle count is unknown (0 or absent) are not counted or cut.
+function applyMidTriangleBudget(items, tiers, cap) {
+  const units = [];
+  const groups = new Map();
+  let total = 0;
+  items.forEach((item, index) => {
+    if (tiers[index] !== TIER_MID || !(item.tris > 0)) return;
+    const tris = item.tris * MID_TRIANGLE_RATIO;
+    total += tris;
+    const dist = item.dist ?? Infinity;
+    const isMid = item.current === TIER_MID;
+    if (item.protected || item.group === undefined) {
+      units.push({ members: [index], tris, dist: dist - (isMid ? FULL_TRIANGLE_HYSTERESIS_M : 0), room: cap });
+      return;
+    }
+    let unit = groups.get(item.group);
+    if (!unit) { unit = { members: [], tris: 0, dist: Infinity, allMid: true }; groups.set(item.group, unit); units.push(unit); }
+    unit.members.push(index);
+    unit.tris += tris;
+    if (dist < unit.dist) unit.dist = dist;
+    if (!isMid) unit.allMid = false;
+  });
+  if (total <= cap) return;
+  units.sort((a, b) => a.dist - b.dist);
+  let used = 0;
+  for (const unit of units) {
+    const room = unit.room ?? (unit.allMid ? cap * (1 + MID_SET_TOLERANCE) : cap);
+    if (used + unit.tris <= room) { used += unit.tris; continue; }
+    for (const index of unit.members) tiers[index] = TIER_FAR;
   }
 }
 
