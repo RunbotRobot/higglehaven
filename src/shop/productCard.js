@@ -34,6 +34,7 @@ import { turnViewToward } from './viewTurn.js';
 import { productCardState, sellerLine, isSceneryProduct } from './productCardLayout.js';
 import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket } from './basketLeaf.js';
+import { BUD_PANEL_OPENED } from '../ui/budPanels.js';
 import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
 import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
 import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview, getPurchasePriceForMe } from '../api.js';
@@ -52,6 +53,10 @@ const nameEl = document.getElementById('product-card-name');
 const priceEl = document.getElementById('product-card-price');
 const sellerEl = document.getElementById('product-card-seller');
 const notesEl = document.getElementById('product-card-notes');
+const descriptionEl = document.getElementById('product-card-description'); // #5258
+const detailsEl = document.getElementById('product-card-details');
+const descriptionFullEl = document.getElementById('product-card-description-full');
+const specsEl = document.getElementById('product-card-specs');
 const stateEl = document.getElementById('product-card-state');
 const buyBtn = document.getElementById('product-card-buy-btn');
 const basketBtn = document.getElementById('product-card-basket-btn'); // #4612
@@ -153,6 +158,25 @@ export function refreshRatedOrders() {
   else loadUnratedOrders({ force: true });
 }
 
+// #5258: what the seller wrote. The first two lines show on the card itself (cut by the stylesheet); More shows all of it and the detail rows.
+// Plain text only: set as text, never as markup, and a web address stays text.
+function fillSellerText(template) {
+  const text = typeof template?.metadata?.description === 'string' ? template.metadata.description : '';
+  const rows = Array.isArray(template?.metadata?.specs) ? template.metadata.specs : [];
+  descriptionEl.textContent = text;
+  descriptionFullEl.textContent = text;
+  descriptionFullEl.hidden = !text;
+  specsEl.replaceChildren(...rows.flatMap((row) => {
+    const term = document.createElement('dt');
+    term.textContent = String(row.label ?? '');
+    const value = document.createElement('dd');
+    value.textContent = String(row.value ?? '');
+    return [term, value];
+  }));
+  specsEl.hidden = rows.length === 0;
+  detailsEl.hidden = !text && rows.length === 0;
+}
+
 function fillCard(review) {
   const { name, priceText, notes } = productInfoParts(review.mesh.userData.template);
   nameEl.textContent = name;
@@ -160,6 +184,7 @@ function fillCard(review) {
   fillSellerLine(review);
   refreshOwnedState(review);
   notesEl.textContent = notes.map((note) => `(${note})`).join(' ');
+  fillSellerText(review.mesh.userData.template);
   cardEl.setAttribute('aria-label', name);
   viewCanvas.setAttribute('aria-label', `Turning view of ${name}. Swipe it, or press the left or right arrow key on the card, to turn it.`); // #5495
   // #3824: the Buy button names what it buys and for how much; the visible word "Buy" stays first.
@@ -260,6 +285,9 @@ export function closeProductCard() {
   justBoughtReview = null;
   card.close();
 }
+
+// A panel opened from the flower stands alone on the world: an open card goes (see budPanels.js).
+document.addEventListener(BUD_PANEL_OPENED, () => { setShopTappedProduct(null); closeProductCard(); });
 
 // #3824: the key way to a product. Opens the card of the next nearest product (or the previous with
 // `direction` -1), says its name and place in the list in a polite live region, and puts keyboard

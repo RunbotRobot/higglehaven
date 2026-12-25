@@ -11327,8 +11327,10 @@ window and its emails are still not driven by any test.
 
 **The switch is one variable, and everything that reads it (#5143).** Switching the payment choice on is one line: a
 `"PAYMENT_CHOICE_ENABLED": "true"` entry in `vars` in `wrangler.jsonc` (`vitest.config.js` pins it `false`, the way it pins
-the cart's switch, so the suite keeps testing both states by passing its own `env`). It is the owner's yes and no session
-makes that change. No other file changes with it: every figure and every sentence that depends on the switch asks
+the cart's switch, so the suite keeps testing both states by passing its own `env`, and `e2e/run-all.mjs` hands every e2e
+server the switch off unless the file is one about paying by bank). **It has been on for the live Worker since 2026-12-25**,
+the owner's yes typed in chat ("Let's switch bank payments on!", #5143); it is switched off by reverting that line. No other
+file changes with it: every figure and every sentence that depends on the switch asks
 `paymentChoiceEnabled(env)` (the Worker) or `paymentChoiceInForce()` (the page, from `GET /api/basket-config`), so nothing
 has to be edited, and no second pull request kept ready, for the day it goes on. What changes at that moment:
 

@@ -978,6 +978,7 @@
       <div id="product-card-price"></div>
       <div id="product-card-seller"></div>
       <div id="product-card-notes"></div>
+      <div id="product-card-description"></div>
       <div id="product-card-state" role="status"></div>
       <div id="product-card-foot">
         <div id="product-card-actions">
@@ -987,6 +988,11 @@
         <button id="product-card-basket-btn" type="button">Add to cart</button>
       </div>
       <div id="product-card-more" hidden>
+        <!-- #5258: what the seller wrote about the product: the whole description, and their own detail rows. Shown only when there are some. -->
+        <div id="product-card-details" hidden>
+          <div id="product-card-description-full"></div>
+          <dl id="product-card-specs"></dl>
+        </div>
         <!-- #5286: the seller's own photos of this product, shown only when it has some. -->
         <div id="product-card-photos" hidden>
           <div id="product-card-photos-label">Photos from the seller</div>

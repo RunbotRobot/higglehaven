@@ -395,6 +395,8 @@ ground.
 2. A small card blooms beside the product with its name, its price and any notes
    about it (for example that it ships to the United States only, or that it has no
    returns). If the price reads "(shipping included)", it already counts sending the product to the address you saved, and nothing more is added for shipping.
+   If the seller wrote a description, the first two lines of it are on the card too; "More" shows
+   the whole description and the seller's own rows of details (for example "Material" and "oak").
 3. When the product is for sale and you are standing near it, the card has a yellow
    "Buy" button. "More" opens "Rate this product" and "Return policy". If you have turned on "Dim what cannot ship to me" (see "How do I keep a shipping address?"), a product the seller does not send to your country is drawn pale, and its card has no "Buy" and says "This does not ship to your country. Choose a different address in Settings to change that."
 4. Tap anywhere else in the world, or the cross at the top right of the card, when
