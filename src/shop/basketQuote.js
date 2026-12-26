@@ -53,7 +53,8 @@ export function basketPriceView(quote, money) {
   const showTotal = !open && (quote.payable || totals.totalCents > 0);
   return {
     total: showTotal ? `Total ${money(totals.totalCents)}${marked ? ' (shipping included)' : ''}` : null,
-    pay: quote.payable && !open ? `Pay ${money(totals.totalCents)}` : 'Pay',
+    // #5769: a cart whose total is 0 takes its products with nothing to pay, so the button says that, not "Pay $0.00".
+    pay: quote.payable && !open ? (totals.totalCents === 0 ? 'Get for free' : `Pay ${money(totals.totalCents)}`) : 'Pay',
     // #5138: where the Total would be, say why it is not there (a surface never looks unfinished without saying why).
     totalNote: open && quote.payable ? 'Total shown once we know where it is going.' : null,
   };

@@ -28,7 +28,7 @@
 // so it's left untouched rather than exported speculatively.
 import { refundAmountCents } from './purchase-record.js';
 import { notifySellerOfNewOrder } from './seller-order-notice.js'; // #4980
-import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf, defaultShownCountryOf, shippingFirstItemCeilingCentsOf } from './shipping-address.js'; // #4599
+import { requiresShippingAddress, isDigitalGoodTemplate, shippingCountriesOf, shippingPlacesOf, shippingAddressForPurchase, shippingCostCentsForQuantityOf, shipsToCountryOf, defaultShownCountryOf, shippingFirstItemCeilingCentsOf, hasShippingCostOf } from './shipping-address.js'; // #4599
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js'; // #5135
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4958
@@ -269,6 +269,14 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
   if (template.seller_id && !seller) {
     throw new HttpError('This product is no longer available.', 400, { code: ERROR_CODES.NOT_FOR_SALE });
   }
+  // #5769 (owner, 2026-12-26: "Payment didn't go through" on a free avatar): a total of 0 never reaches a payment provider, whoever the seller is.
+  // A real seller's product priced 0 with nothing to pay for sending it takes the same no-card write as #5160 even when the seller has finished
+  // payouts (it used to be sent to a card payment of 0 cents, which the provider refuses). A free product that costs something to send is
+  // not free: its charge is the shipping, so it stays on the card path below.
+  const takenFree = template.price_cents === 0 && !!template.seller_id && !(shippingCostsEnabled(env) && hasShippingCostOf(template));
+  if (takenFree) {
+    return { instance, template, landlet, seller, paysWithCard: false, payoutsState: sellerPayoutsStateFor(seller) };
+  }
   if (seller?.stripe_account_id && seller.stripe_onboarding_status === 'complete' && stripeConfigured(env)) {
     // #3429: a fleet account (a Claude Code session on the live site) never
     // moves real money. Test mode is allowed so purchase flows can be tried.
@@ -442,6 +450,11 @@ export async function handleInstancePurchase(request, env, instanceId) {
   if (paysWithCard) {
     return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id, held === true);
   }
+  return writeNoCardPurchase(env, { instance, template, landlet, buyerBuilder, input, shippingAddress });
+}
+
+// #5769: the no-card write, shared by Buy and the cart's free lines: a product priced 0 (or an admin's test purchase) recorded with no payment.
+export async function writeNoCardPurchase(env, { instance, template, landlet, buyerBuilder, input, shippingAddress }) {
   // #1231: e2e/*.test.mjs only ever talks HTTP to a running dev server (no
   // direct D1 access the way worker/commerce.test.js's own mark-shipped/
   // confirm-delivery tests use), so it had no way to produce a purchase
