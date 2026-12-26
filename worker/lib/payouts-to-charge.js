@@ -7,6 +7,10 @@
 
 import { heldSalesEnabled, heldMaxDays } from './held-sales-state.js';
 import { heldStoppedSql } from './held-sales.js';
+import { hasShippingCostOf } from './shipping-address.js';
+
+// #5829: the same switch purchase-creation.js reads (shippingCostsEnabled), read here directly so this file does not import it back.
+const shippingCostsOn = (env) => env?.SHIPPING_COSTS_ENABLED === 'true';
 
 export function payoutsRequiredToCharge(env) {
   return env?.PAYOUTS_REQUIRED_TO_CHARGE !== 'false';
@@ -25,8 +29,17 @@ export function onSaleCondition(env, ownerUserId = null, templateAlias = 'catalo
   // #5272: with held sales on, a seller still setting up payouts is on sale until a cap is reached or their oldest held sale passes the
   // longest hold, when one is set (then "not on sale yet" again).
   const heldOn = heldSalesEnabled(env);
+  // #5829: a product priced 0 whose shipping costs something is priced (its charge is the shipping): "Charging needs payouts". The SQL
+  // twin of hasShippingCostOf (worker/lib/shipping-address.js) for the stored cost fields (a positive zone amount or US-region amount) on
+  // a physical product; it ignores whether the zone is one the product still ships to, which the save path does not allow to differ.
+  const costsToSend = shippingCostsOn(env)
+    ? `(json_valid(COALESCE(${t}.metadata_json, '{}')) AND COALESCE(${t}.category, '') NOT IN ('avatar', 'animation')
+        AND COALESCE(json_extract(COALESCE(${t}.metadata_json, '{}'), '$.digitalGoodDisclaimer'), 0) IN (0, '')
+        AND (EXISTS (SELECT 1 FROM json_each(COALESCE(${t}.metadata_json, '{}'), '$.shippingZoneCosts') zc WHERE zc.type IN ('integer', 'real') AND zc.value > 0)
+          OR EXISTS (SELECT 1 FROM json_each(COALESCE(${t}.metadata_json, '{}'), '$.shippingUsRegionCosts') rc WHERE rc.type IN ('integer', 'real') AND rc.value > 0)))`
+    : '0';
   return {
-    sql: `(${t}.price_cents IS NULL OR ${t}.price_cents <= 0 OR ${t}.seller_id IS NULL
+    sql: `(${t}.price_cents IS NULL OR (${t}.price_cents <= 0 AND NOT ${costsToSend}) OR ${t}.seller_id IS NULL
       OR NOT EXISTS (
         SELECT 1 FROM sellers ps LEFT JOIN users pu ON pu.user_id = ps.user_id
         WHERE ps.seller_id = ${t}.seller_id AND ps.stripe_onboarding_status != 'complete' AND COALESCE(pu.is_admin, 0) = 0
@@ -39,7 +52,8 @@ export function onSaleCondition(env, ownerUserId = null, templateAlias = 'catalo
 // Of these catalog rows, the ids that are not on sale yet (same definition as onSaleCondition, read per seller), for the
 // rows a seller sees of their own so the client can say so. Only meaningful while the rule is on.
 export async function notOnSaleTemplateIds(db, rows, env = null) {
-  const priced = rows.filter((row) => row.seller_id && row.price_cents > 0);
+  // #5829: a product priced 0 whose shipping costs something counts as priced (see onSaleCondition).
+  const priced = rows.filter((row) => row.seller_id && (row.price_cents > 0 || (row.price_cents <= 0 && shippingCostsOn(env) && hasShippingCostOf(row))));
   if (priced.length === 0) return new Set();
   const sellerIds = [...new Set(priced.map((row) => row.seller_id))];
   const { results } = await db.prepare(

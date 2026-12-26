@@ -84,4 +84,37 @@ describe('not on sale yet (#5160)', () => {
     const after = (await api('/catalog?limit=100', builder.session())).body.templates.find((t) => t.templateId === 'nos-ghost');
     expect(after.notOnSale).toBeUndefined();
   });
+  it('counts a product priced 0 whose shipping costs something as priced (#5829): not on sale for an unpaid seller, and a free one stays on sale', async () => {
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'false';
+    const seller = await signupSeller('nosship1');
+    for (const id of ['nos-ship-cost', 'nos-ship-region', 'nos-ship-zero', 'nos-ship-digital', 'nos-ship-plain']) {
+      expect((await create(seller, id, 0)).response.status).toBe(201);
+    }
+    const setMetadata = (id, metadata) => env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify(metadata), id).run();
+    await setMetadata('nos-ship-cost', { shippingZones: ['us'], shippingZoneCosts: { us: 500 } });
+    await setMetadata('nos-ship-region', { shippingZones: ['us'], shippingUsRegionCosts: { west: 900 } });
+    await setMetadata('nos-ship-zero', { shippingZones: ['us'], shippingZoneCosts: { us: 0 } });
+    await setMetadata('nos-ship-digital', { digitalGoodDisclaimer: 'x', shippingZoneCosts: { us: 500 } });
+    env.PAYOUTS_REQUIRED_TO_CHARGE = 'true';
+    // Costs are not charged while the switch is off, so nothing changes for any of them.
+    env.SHIPPING_COSTS_ENABLED = 'false';
+    expect(await ids()).toEqual(expect.arrayContaining(['nos-ship-cost', 'nos-ship-region', 'nos-ship-zero', 'nos-ship-digital', 'nos-ship-plain']));
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    try {
+      const anonymous = await ids();
+      expect(anonymous).not.toContain('nos-ship-cost');
+      expect(anonymous).not.toContain('nos-ship-region');
+      expect(anonymous).toEqual(expect.arrayContaining(['nos-ship-zero', 'nos-ship-digital', 'nos-ship-plain']));
+      // Its own seller still sees it, marked, and the same list marks only those.
+      const own = (await api('/catalog?limit=100', seller.session())).body.templates;
+      expect(own.find((t) => t.templateId === 'nos-ship-cost').notOnSale).toBe(true);
+      expect(own.find((t) => t.templateId === 'nos-ship-region').notOnSale).toBe(true);
+      for (const id of ['nos-ship-zero', 'nos-ship-digital', 'nos-ship-plain']) expect(own.find((t) => t.templateId === id).notOnSale).toBeUndefined();
+      // On sale again once payouts are complete.
+      await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_nosship', stripe_onboarding_status = 'complete' WHERE seller_id = ?").bind(seller.sellerId).run();
+      expect(await ids()).toContain('nos-ship-cost');
+    } finally {
+      env.SHIPPING_COSTS_ENABLED = 'false';
+    }
+  });
 });
