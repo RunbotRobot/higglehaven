@@ -40,22 +40,38 @@ export function mountTwoPriceFields({ cardInput, receivesEl, onChange = null, le
 
   const draw = () => {
     if (bankInput || inForce() !== true) return;
-    const cardLabel = cardInput.closest('label');
+    let cardLabel = cardInput.closest('label');
     // The label's own words: the first text of the label, before its input.
     if (cardLabel) {
       const textNode = [...cardLabel.childNodes].find((node) => node.nodeType === 3 && node.textContent.trim() !== '');
       if (textNode) textNode.textContent = '\n            ' + CARD_LABEL + '\n            ';
     }
+    else if (cardInput.getAttribute('aria-label')) {
+      // A field named only for a screen reader (the showroom card's row): it gets a visible label of its own, so the two fields read alike.
+      cardInput.removeAttribute('aria-label');
+      cardLabel = document.createElement('label');
+      cardLabel.append(CARD_LABEL);
+      cardInput.before(cardLabel);
+      cardLabel.append(cardInput);
+    } else {
+      // A bare field (Edit price in My products): the two fields need their words once there are two.
+      const caption = document.createElement('div');
+      caption.className = 'field-hint';
+      caption.textContent = CARD_LABEL;
+      cardInput.before(caption);
+    }
     const label = document.createElement('label');
     label.className = cardLabel?.className || '';
     label.append(BANK_LABEL);
     bankInput = document.createElement('input');
+    bankInput.className = cardInput.className; // the same look as the field it sits beside, on every surface
     bankInput.type = 'text';
     bankInput.inputMode = 'decimal';
     bankInput.autocomplete = 'off';
     bankInput.id = (cardInput.id || 'price') + '-bank';
     bankInput.setAttribute('aria-describedby', receivesEl?.id || '');
     label.append(bankInput);
+    bankInput.style.display = 'block'; // its label text above it, as the price field has
     (cardLabel || cardInput).after(label);
     cardInput.addEventListener('input', () => follow('card'));
     bankInput.addEventListener('input', () => follow('bank'));
