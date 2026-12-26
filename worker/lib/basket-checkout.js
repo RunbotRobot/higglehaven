@@ -176,7 +176,7 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
       builderShareUnits: amounts.builderShareUnits, // #5248: the exact share, locked into the line like its other amounts
       taxCents: amounts.taxCents, taxRateBps: amounts.taxRateBps, taxLocationCode: amounts.taxLocationCode, // #5112: the sales tax, locked into the line (0 and NULL until the cart passes a rate)
       platformShareCents: amounts.platformShareCents,
-      // #5809: under the price model, the seller's and higglehaven's exact shares (absent before it). Leaf 4 (#5810) stores them on the line.
+      // #5809, #5810: under the price model, the seller's and higglehaven's exact shares (absent before it), stored on the line.
       ...(amounts.bankPriceModel ? { sellerShareUnits: amounts.sellerShareUnits, platformShareUnits: amounts.platformShareUnits } : {}),
       // #5139: how the line was priced (a card, nothing on top, nothing off while the payment switch is off).
       paymentMethod: amounts.paymentMethod, cardChargeCents: amounts.cardChargeCents, bankDiscountCents: amounts.bankDiscountCents,
@@ -420,6 +420,9 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     commissionCents: line.commission_cents,
     builderShareCents: line.builder_share_cents,
     builderShareUnits: line.builder_share_units ?? null, // #5248: NULL on a line from before the exact share (whole cents, no fraction)
+    // #5810: the line's exact seller and platform shares (NULL on a line priced before the price model). With them the seller's whole
+    // cents are decided as the order row is written, from the seller's carry (worker/lib/seller-carry.js).
+    sellerShareUnits: line.seller_share_units ?? null, platformShareUnits: line.platform_share_units ?? null,
     taxCents: line.tax_cents ?? 0, taxRateBps: line.tax_rate_bps ?? null, taxLocationCode: line.tax_location_code ?? null, // #5112
     platformShareCents: line.platform_share_cents,
     shippingCents: line.shipping_cents || 0, // #4812

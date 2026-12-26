@@ -36,8 +36,9 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
          quantity, unit_price_cents, total_cents, commission_cents, builder_share_cents, platform_share_cents,
          is_digital_good, is_avatar_category, is_animation_category, shipping_cents, shipping_first_cents, shipping_additional_cents,
-         builder_share_units, tax_cents, tax_rate_bps, tax_location_code, card_charge_cents, bank_discount_cents, held)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         builder_share_units, tax_cents, tax_rate_bps, tax_location_code, card_charge_cents, bank_discount_cents, held,
+         seller_share_units, platform_share_units)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(basketOrderId, i + 1, l.instanceId, l.templateId, l.sellerId ?? null, l.landletOwnerBuilderId ?? null,
       l.productName ?? null, l.buyerLabel ?? null, l.quantity, l.unitPriceCents, l.totalCents, l.commissionCents,
       l.builderShareCents, l.platformShareCents, l.isDigitalGood ? 1 : 0, l.isAvatarCategory ? 1 : 0, l.isAnimationCategory ? 1 : 0, l.shippingCents || 0,
@@ -49,7 +50,9 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
       Number.isInteger(l.taxCents) && l.taxCents > 0 ? l.taxCents : 0, Number.isInteger(l.taxRateBps) ? l.taxRateBps : null, Number.isInteger(l.taxLocationCode) ? l.taxLocationCode : null,
       // #5139: the line's share of the payment's one card charge (on top of its total), and what a bank payment did not pay.
       cents(l.cardChargeCents), cents(l.bankDiscountCents),
-      l.held ? 1 : 0)), // #5272: sold as a held sale
+      l.held ? 1 : 0, // #5272: sold as a held sale
+      // #5810: under the price model, the line's exact seller and platform shares, locked in like the builder's (NULL before it).
+      Number.isInteger(l.sellerShareUnits) ? l.sellerShareUnits : null, Number.isInteger(l.platformShareUnits) ? l.platformShareUnits : null)),
   ];
   await db.batch(statements);
   return { basketOrderId, totalCents };

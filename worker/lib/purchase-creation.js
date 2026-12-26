@@ -58,6 +58,7 @@ import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
 import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice } from './bank-price-amounts.js'; // #5809
+import { takesSellerCarry, sellerCarryStatements } from './seller-carry.js'; // #5810
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { equippableMismatch, EQUIPPABLE_MISMATCH_MESSAGE } from './equippable.js';
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
@@ -648,6 +649,11 @@ export function paymentChoiceFromMetadata(meta) {
     cardChargeCents: wholeCentsOrZero(meta?.cardChargeCents),
     bankDiscountCents: wholeCentsOrZero(meta?.bankDiscountCents),
   };
+}
+// #5810: the exact shares of a sale priced by the price model, bound into its order row; NULL for every other sale.
+const wholeUnitsOrNull = (value) => (Number.isInteger(value) && value >= 0 ? value : null);
+function exactShareBinds(amounts) {
+  return [wholeUnitsOrNull(amounts?.sellerShareUnits), wholeUnitsOrNull(amounts?.platformShareUnits)];
 }
 function paymentChoiceBinds(amounts) {
   return [amounts?.paymentMethod === 'bank' ? 'bank' : 'card', wholeCentsOrZero(amounts?.cardChargeCents), wholeCentsOrZero(amounts?.bankDiscountCents)];
@@ -1370,7 +1376,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
          tax_cents, tax_rate_bps, tax_location_code,
-         payment_method, card_charge_cents, bank_discount_cents)
+         payment_method, card_charge_cents, bank_discount_cents,
+         seller_share_units, platform_share_units)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1394,7 +1401,9 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         -- #5112: the sales tax charged on top of total_cents, its rate and the state's location code (0, NULL, NULL when none).
         ?, ?, ?,
         -- #5139: how it was paid, the card companies' charge on top of total_cents, and what a bank payment did not pay.
-        ?, ?, ?)
+        ?, ?, ?,
+        -- #5810: under the price model, the seller's and higglehaven's exact shares in units (NULL on every sale before it).
+        ?, ?)
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
@@ -1402,7 +1411,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
       meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
       amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
-      ...paymentChoiceBinds(amounts)),
+      ...paymentChoiceBinds(amounts), ...exactShareBinds(amounts)),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- commissionCreditClaimStatement's own live subquery
@@ -1450,6 +1459,8 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   }
   // #5272: a held sale's share is owed to the seller until payout set-up completes; recorded in the batch with the order it belongs to.
   if (amounts.heldSellerId) statements.push(heldShareStatement(db, { purchaseId, sellerId: amounts.heldSellerId, amountCents: amounts.heldShareCents }));
+  // #5810: the seller's cents for a cart line are decided here, in the batch that writes its order row (worker/lib/seller-carry.js).
+  if (takesSellerCarry(amounts, basket) && sellerId) statements.push(...sellerCarryStatements(db, { purchaseId, sellerId, shareUnits: amounts.sellerShareUnits, held: !!amounts.heldSellerId }));
   const batchResults = await db.batch(statements);
   if (claimIndex >= 0) {
     // #2879: 0 rows back means the builder self-deleted in the window
@@ -1685,7 +1696,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
          payment_intent_id, is_digital_good, delivery_confirm_token_hash, seller_user_id, buyer_user_id,
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
          tax_cents, tax_rate_bps, tax_location_code,
-         payment_method, card_charge_cents, bank_discount_cents)
+         payment_method, card_charge_cents, bank_discount_cents,
+         seller_share_units, platform_share_units)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1709,7 +1721,9 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         -- #5112: the sales tax charged on top of total_cents, its rate and the state's location code (0, NULL, NULL when none).
         ?, ?, ?,
         -- #5139: how it was paid, the card companies' charge on top of total_cents, and what a bank payment did not pay.
-        ?, ?, ?)
+        ?, ?, ?,
+        -- #5810: under the price model, the seller's and higglehaven's exact shares in units (NULL on every sale before it).
+        ?, ?)
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
@@ -1717,7 +1731,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
       template.template_id, template.template_id, template.seller_id, shippingAddressJson,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
       amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
-      ...paymentChoiceBinds(amounts)),
+      ...paymentChoiceBinds(amounts), ...exactShareBinds(amounts)),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
@@ -1769,6 +1783,8 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
   }
   // #5272: a held sale's share is owed to the seller until payout set-up completes; recorded in the batch with the order it belongs to.
   if (amounts.heldSellerId) statements.push(heldShareStatement(db, { purchaseId, sellerId: amounts.heldSellerId, amountCents: amounts.heldShareCents }));
+  // #5810: the seller's cents for a cart line are decided here, in the batch that writes its order row (worker/lib/seller-carry.js).
+  if (takesSellerCarry(amounts, basket) && template.seller_id) statements.push(...sellerCarryStatements(db, { purchaseId, sellerId: template.seller_id, shareUnits: amounts.sellerShareUnits, held: !!amounts.heldSellerId }));
   const batchResults = await db.batch(statements);
   if (stockInBatch) {
     const after = await db.prepare('SELECT stock_quantity FROM catalog_templates WHERE template_id = ?').bind(template.template_id).first();
