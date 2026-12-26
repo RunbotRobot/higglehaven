@@ -13,7 +13,7 @@ const BANK_LABEL = 'Price by bank';
 //   saveFields() what to add to the product save: { priceTyped, ... }, or {} while the model is off (the old single price)
 //   problem()    the sentence to show when the typed price cannot be one (the price in the world from 1 to 31 cents), else ''
 //   reset()      call when the form is cleared
-export function mountTwoPriceFields({ cardInput, receivesEl, learn = learnBankPriceModel, inForce = bankPriceModelInForce } = {}) {
+export function mountTwoPriceFields({ cardInput, receivesEl, onChange = null, learn = learnBankPriceModel, inForce = bankPriceModelInForce } = {}) {
   let typed = 'card'; // which field the seller typed last
   let bankInput = null;
   let current = { typedCents: null, bankCents: null, problem: undefined };
@@ -35,6 +35,7 @@ export function mountTwoPriceFields({ cardInput, receivesEl, learn = learnBankPr
     if (result.typedCents !== null) other.value = result.otherText;
     else other.value = '';
     paint();
+    if (onChange) onChange(); // a surface with a Save that watches the price field (the field it follows is changed without an input event)
   };
 
   const draw = () => {
@@ -70,6 +71,13 @@ export function mountTwoPriceFields({ cardInput, receivesEl, learn = learnBankPr
       return priceFieldsForSave(typed, current.typedCents);
     },
     problem() { return bankInput && current.problem ? current.problem : ''; },
+    // The card field was filled in by the page (not typed): the bank field follows it, or empties.
+    refresh() {
+      if (!bankInput) return;
+      typed = 'card';
+      if (cardInput.value.trim() !== '') follow('card');
+      else { bankInput.value = ''; current = { typedCents: null, bankCents: null, problem: undefined }; paint(); }
+    },
     reset() {
       typed = 'card';
       current = { typedCents: null, bankCents: null, problem: undefined };
