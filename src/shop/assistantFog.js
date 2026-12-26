@@ -56,20 +56,16 @@ export function createAssistantTransition({ entry, parent, effects, levels, star
   const dissolve = effects.createDissolve(entry.group);
   let released = false;
 
-  function release(finalItem) {
+  function release() {
     if (released) return;
     released = true;
     fog.dispose();
     dissolve.restore();
-    if (entry.assistantTag) entry.assistantTag.visible = finalItem > 0.5;
   }
 
   function apply(state) {
     fog.setLevel(state.fog);
     dissolve.setLevel(state.item);
-    // The name tag is a sprite (not a dissolving mesh): show it only while the
-    // assistant is mostly there, so it never floats over empty air.
-    if (entry.assistantTag) entry.assistantTag.visible = state.item > 0.5;
     fog.object.position.set(entry.group.position.x, entry.group.position.y, entry.group.position.z + 0.2);
   }
 
@@ -79,14 +75,14 @@ export function createAssistantTransition({ entry, parent, effects, levels, star
       if (released) return true;
       const state = levels(Math.max(0, (nowMs - startedAtMs) / 1000));
       if (state.done) {
-        release(state.item);
+        release();
         return true;
       }
       apply(state);
       return false;
     },
     cancel() {
-      release(1);
+      release();
     },
     get released() {
       return released;

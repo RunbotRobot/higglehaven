@@ -78,8 +78,8 @@ export function offShiftNotice(name) {
   return `${name} isn't on shift right now.`;
 }
 
-// The one line shown at the start of a fresh conversation. The label above an
-// assistant already says "assistant"; this says what that means.
+// The one line shown at the start of a fresh conversation: it says she is an
+// assistant (nothing is drawn above her any more, #5780) and what that means.
 export function disclosureText(name) {
   return `${name} is an AI assistant. It can help with questions about the world. For anything about money, an order, or an account, it will tell you what happens next and pass it to the team.`;
 }

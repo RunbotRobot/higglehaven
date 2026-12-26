@@ -3,7 +3,7 @@
 // is an ordinary account A's view of it carries no assistant look. Once B's
 // account is an assistant account (users.is_fleet plus one of the assistants'
 // reserved agent names, set directly in the local D1: fleet-login itself needs a
-// deployment secret), A's next polls show B with its name tag (the username the
+// deployment secret), A's next polls show B with its name (the username the
 // server sends) and the shirt. A coding session's fleet account is not an
 // assistant and stays an ordinary avatar (worker/fleet-access.test.js). Setup is
 // e2e/multiplayer-presence.test.mjs's, minus its position checks.
@@ -143,7 +143,7 @@ await pageA.waitForTimeout(3000);
 await pageB.waitForTimeout(500); // B's own first poll already overlapped the wait above
 
 
-const otherAs = (page) => page.evaluate(() => (window.__shopOtherAvatars || []).map((a) => ({ builderId: a.builderId, assistantName: a.assistantName, hasAssistantShirt: a.hasAssistantShirt })));
+const otherAs = (page) => page.evaluate(() => (window.__shopOtherAvatars || []).map((a) => ({ builderId: a.builderId, assistantName: a.assistantName, hasAssistantShirt: a.hasAssistantShirt, hasAssistantTag: a.hasAssistantTag })));
 await pageA.waitForFunction(
   (id) => (window.__shopOtherAvatars || []).some((a) => a.builderId === id),
   builderB.builderId,
@@ -168,7 +168,7 @@ console.log('B as A sees it once B is an assistant account:', JSON.stringify(bAs
 const pass = Boolean(bAsSeenBefore)
   && bAsSeenBefore.assistantName === null && bAsSeenBefore.hasAssistantShirt === false
   && Boolean(bAsSeenAfter)
-  && bAsSeenAfter.assistantName === ASSISTANT_NAME && bAsSeenAfter.hasAssistantShirt === true
+  && bAsSeenAfter.assistantName === ASSISTANT_NAME && bAsSeenAfter.hasAssistantShirt === true && bAsSeenAfter.hasAssistantTag === false /* #5780: no label above her */
   && sessionA.errors.length === 0;
 await finish(sessionA.browser, {
   pass,
