@@ -6,7 +6,7 @@
 // be measured against a lándlet as heavy as the owner's.
 //
 //   npm run build && npx wrangler dev --local     # one terminal
-//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--no-tiers] [--mid-level 3] [--shape box] [--no-mixed] [--url http://127.0.0.1:8787]
+//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--no-tiers] [--mid-level 3] [--shape box] [--model file.glb [--dims w,d,h]] [--no-mixed] [--url http://127.0.0.1:8787]
 //
 // Prints one JSON line: { email, password, username, landletId, templateId, bricks }. Sign in with
 // that account (scripts/live-frame-cost.mjs --login local does it for you). Local only: it creates
@@ -125,7 +125,13 @@ const { seller } = await api('/sellers/me', builder.cookie);
 // stops against them after about three metres, so stills of a version switch at a middle or far distance need the ground clear.
 const NO_MIXED = args.includes('--no-mixed');
 const BOX_SHAPE = flag('--shape', 'icosphere') === 'box';
-const { glb, triangles } = BOX_SHAPE ? boxGlb(21, 0.5) : icosphereGlb(4, 0.25);
+// #5747: --model <file.glb> seeds the brick from a model file in place of the generated shape (a textured scan, say),
+// with no stored versions, so the browser builds them with the current generator and a look in Shop shows what that
+// generator makes. The triangle count is then not known to this script.
+const MODEL_FILE = flag('--model', null);
+const { glb, triangles } = MODEL_FILE
+  ? { glb: await readFile(path.resolve(MODEL_FILE)), triangles: null }
+  : BOX_SHAPE ? boxGlb(21, 0.5) : icosphereGlb(4, 0.25);
 const brickModelUrl = await uploadModel('seed-brick.glb', glb);
 // Stored reduced versions, as the upload optimiser leaves on a real product, so Shop and Build load
 // them instead of building them in the browser frame by frame. Pass --no-tiers to leave them off and
@@ -138,7 +144,7 @@ const brickModelUrl = await uploadModel('seed-brick.glb', glb);
 // is 5,120 full, 1,280 mid (level 3, within 12% of the regenerated mid and half the mid on the site
 // today) and 80 far. --mid-level 4 seeds a 5,120-triangle mid (no reduction) and --mid-level 2 the old
 // 320, to compare against earlier figures.
-const withTiers = !args.includes('--no-tiers');
+const withTiers = !args.includes('--no-tiers') && !MODEL_FILE;
 const MID_LEVEL = Number(flag('--mid-level', 3));
 const brickMidUrl = withTiers ? await uploadModel('seed-brick-mid.glb', (BOX_SHAPE ? boxGlb(10, 0.5) : icosphereGlb(MID_LEVEL, 0.25)).glb) : null;
 const brickFarUrl = withTiers ? await uploadModel('seed-brick-far.glb', (BOX_SHAPE ? boxGlb(1, 0.5) : icosphereGlb(1, 0.25)).glb) : null;
@@ -148,7 +154,9 @@ const mkTemplate = async (name, category, modelUrl, dimensions, priceCents, tier
   method: 'POST',
   body: JSON.stringify({ name, category, color: '#d98a3a', dimensions, priceCents, sellerId: seller.sellerId, modelUrl, metadata: priceCents > 0 ? shippingStated() : {}, ...tiers }),
 })).template;
-const brick = await mkTemplate('Brick - Orange', 'building-materials', brickModelUrl, { width: 0.5, depth: 0.5, height: 0.5 }, 120, { modelMidUrl: brickMidUrl, modelFarUrl: brickFarUrl });
+// --dims w,d,h (metres) with --model: the product's own size, so a real model is not drawn squashed into the seed's half-metre cube.
+const [dimW = 0.5, dimD = 0.5, dimH = 0.5] = (flag('--dims', '') || '').split(',').filter(Boolean).map(Number);
+const brick = await mkTemplate('Brick - Orange', 'building-materials', brickModelUrl, { width: dimW, depth: dimD, height: dimH }, 120, { modelMidUrl: brickMidUrl, modelFarUrl: brickFarUrl });
 
 for (let i = 0; i < EXTRA_PRODUCTS; i++) {
   await mkTemplate(`Showroom product ${i + 1}`, 'furniture', brickModelUrl, { width: 0.5, depth: 0.5, height: 0.5 }, 500 + i, { modelMidUrl: brickMidUrl, modelFarUrl: brickFarUrl, modelSizeBytes: glb.byteLength });

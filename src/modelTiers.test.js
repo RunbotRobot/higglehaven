@@ -5,6 +5,8 @@ import {
   FAR_BBOX_TOLERANCE,
   FAR_BUDGET_STEPS,
   FAR_DETAIL_CELL,
+  FAR_DETAIL_DEFAULT,
+  FAR_DETAIL_TEXTURE_NAME,
   FAR_MAX_TRIANGLES,
   MID_MAX_TRIANGLES,
   MID_MIN_TRIANGLES,
@@ -232,15 +234,38 @@ function fullAverageColor(model) {
   return new THREE.Color(sum.r / totalArea, sum.g / totalArea, sum.b / totalArea);
 }
 
+// The colour a far version shows, by area. Its vertices hold a colour and, since #5747, its picture of the six sides
+// holds each texel's share of it, so a triangle's colour is the two multiplied (the picture read at four points of
+// the triangle, as textureMeanOverSurface reads a texture).
 function farAverageColor(far) {
   const sum = new THREE.Color(0, 0, 0);
   let totalArea = 0;
+  const share = new THREE.Color();
   for (const mesh of meshesOf(far)) {
     const color = mesh.geometry.attributes.color;
+    const uv = mesh.geometry.attributes.uv;
+    const picture = mesh.material.map?.image ?? null;
+    const shareOver = (t) => {
+      if (!picture || !uv) return [1, 1, 1];
+      const out = [0, 0, 0];
+      const points = [[1 / 3, 1 / 3], [0.8, 0.1], [0.1, 0.8], [0.1, 0.1]];
+      for (const [wb, wc] of points) {
+        const wa = 1 - wb - wc;
+        const u = wa * uv.getX(t.ia) + wb * uv.getX(t.ib) + wc * uv.getX(t.ic);
+        const v = wa * uv.getY(t.ia) + wb * uv.getY(t.ib) + wc * uv.getY(t.ic);
+        const x = Math.min(picture.width - 1, Math.floor(u * picture.width));
+        const y = Math.min(picture.height - 1, Math.floor(v * picture.height));
+        const at = (y * picture.width + x) * 4;
+        share.setRGB(picture.data[at] / 255, picture.data[at + 1] / 255, picture.data[at + 2] / 255, THREE.SRGBColorSpace);
+        out[0] += share.r / points.length; out[1] += share.g / points.length; out[2] += share.b / points.length;
+      }
+      return out;
+    };
     for (const t of triangleAreas(mesh.geometry, new THREE.Matrix4())) {
-      const r = (color.getX(t.ia) + color.getX(t.ib) + color.getX(t.ic)) / 3;
-      const g = (color.getY(t.ia) + color.getY(t.ib) + color.getY(t.ic)) / 3;
-      const b = (color.getZ(t.ia) + color.getZ(t.ib) + color.getZ(t.ic)) / 3;
+      const [sr, sg, sb] = shareOver(t);
+      const r = sr * (color.getX(t.ia) + color.getX(t.ib) + color.getX(t.ic)) / 3;
+      const g = sg * (color.getY(t.ia) + color.getY(t.ib) + color.getY(t.ic)) / 3;
+      const b = sb * (color.getZ(t.ia) + color.getZ(t.ib) + color.getZ(t.ic)) / 3;
       sum.r += r * t.area;
       sum.g += g * t.area;
       sum.b += b * t.area;
@@ -610,7 +635,7 @@ describe('buildModelTiersSync', () => {
   });
 
   it('reduces the far version of a dense scan to one coloured mesh within the far budget', () => {
-    const { far, stats } = buildModelTiersSync(denseScan());
+    const { far, stats } = buildModelTiersSync(denseScan(), { farDetail: false });
     expect(stats.far).toBeGreaterThan(0);
     expect(stats.far).toBeLessThanOrEqual(FAR_MAX_TRIANGLES);
     const meshes = meshesOf(far.object);
@@ -618,6 +643,13 @@ describe('buildModelTiersSync', () => {
     expect(meshes[0].material.vertexColors).toBe(true);
     expect(meshes[0].material.map).toBeNull();
     expect(Object.keys(meshes[0].geometry.attributes).sort()).toEqual(['color', 'normal', 'position']);
+    // #5747: as made by default, the same mesh and triangles, with its picture of the six sides and where to read it.
+    const pictured = buildModelTiersSync(denseScan());
+    expect(pictured.stats.far).toBe(stats.far);
+    const [mesh] = meshesOf(pictured.far.object);
+    expect(mesh.material.vertexColors).toBe(true);
+    expect(mesh.material.map.name).toBe(FAR_DETAIL_TEXTURE_NAME);
+    expect(Object.keys(mesh.geometry.attributes).sort()).toEqual(['color', 'normal', 'position', 'uv']);
   });
 
   it.each(Object.keys(FIXTURES))('keeps the bounding box of %s within tolerance in the far version', (name) => {
@@ -1131,8 +1163,10 @@ describe('a far version that keeps a picture of each side (#5747)', () => {
     return top.map((value, channel) => value * share[channel]);
   }
 
-  it('is not made unless asked for: the far version is one colour per corner, as before', () => {
-    const mesh = farMesh(buildModelTiersSync(texturedBox()));
+  it('is made unless refused; refused, the far version is one colour per corner, as before', () => {
+    expect(FAR_DETAIL_DEFAULT).toBe(true);
+    expect(farMesh(buildModelTiersSync(texturedBox())).material.map).not.toBeNull();
+    const mesh = farMesh(buildModelTiersSync(texturedBox(), { farDetail: false }));
     expect(mesh.material.map).toBeNull();
     expect(mesh.geometry.attributes.uv).toBeUndefined();
   });
