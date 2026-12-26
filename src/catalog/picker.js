@@ -70,7 +70,6 @@ export const addItemBtn = document.getElementById('add-item-btn');
 const catalogPickerEl = document.getElementById('catalog-picker');
 const catalogPickerGridEl = document.getElementById('catalog-picker-grid');
 const catalogPickerCloseBtn = document.getElementById('catalog-picker-close-btn');
-const catalogAllItemsBtn = document.getElementById('catalog-all-items-btn');
 const catalogSearchInputEl = document.getElementById('catalog-search-input');
 const catalogPickerEmptyEl = document.getElementById('catalog-picker-empty');
 const catalogPickerEmptyQueryEl = document.getElementById('catalog-picker-empty-query');
@@ -150,42 +149,17 @@ for (const btn of searchScopeButtons) {
   });
 }
 
-// #3688 (part of #3654): the catalog opens as a short strip (see #catalog-picker.strip in
-// app.css): the person's recent items first, then the rest in catalog order, one row to swipe.
-// "All products" or typing a search opens the whole catalog. Recents are this browser's own
-// convenience, so a blocked or empty store just means catalog order.
-const RECENT_ITEMS_KEY = 'hh_catalog_recent';
-const RECENT_ITEMS_MAX = 8;
-function recentTemplateIds() {
-  try {
-    const ids = JSON.parse(localStorage.getItem(RECENT_ITEMS_KEY) || '[]');
-    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
-  } catch { return []; }
-}
-function rememberRecentTemplate(templateId) {
-  try {
-    const ids = [templateId, ...recentTemplateIds().filter((id) => id !== templateId)].slice(0, RECENT_ITEMS_MAX);
-    localStorage.setItem(RECENT_ITEMS_KEY, JSON.stringify(ids));
-  } catch { /* recents are a convenience only */ }
-}
-// #5028: past the recents the grid is in a random order, new at each opening (the seed is chosen when the picker opens
-// and kept while it stays open, so typing a search shows the matches in that same order and a product added meanwhile
-// does not move the others). Not alphabetical, so no product is first because of its name.
+// #5755 (replaces the recents-first strip of #3688): Add product opens the whole catalog, and every tile is in a random
+// order, new at each opening ("The catalog gives every product the same chance"). The seed is chosen when the picker
+// opens and kept while it stays open, so typing a search shows the matches in that same order and a product added
+// meanwhile does not move the others. Not alphabetical and not recents-first, so no product leads for something that
+// is not merit.
 let openingSeed = newShuffleSeed();
-function orderTilesByRecent() {
-  const recent = recentTemplateIds();
+function orderTilesAtRandom() {
   const tiles = [...catalogPickerGridEl.children];
   const position = new Map(shuffledIds(tiles.map((tile) => tile.dataset.templateId), openingSeed).map((id, index) => [id, index]));
-  for (const tile of tiles) {
-    const rank = recent.indexOf(tile.dataset.templateId);
-    tile.style.order = String(rank === -1 ? recent.length + position.get(tile.dataset.templateId) : rank);
-  }
+  for (const tile of tiles) tile.style.order = String(position.get(tile.dataset.templateId));
 }
-function setCatalogStrip(on) {
-  catalogPickerEl.classList.toggle('strip', on);
-}
-catalogAllItemsBtn.addEventListener('click', () => setCatalogStrip(false));
-catalogSearchInputEl.addEventListener('input', () => setCatalogStrip(false));
 
 // Shared by manual mode's own grid below and prompt mode's search-result
 // grid (#329/#330) — both list catalog template objects and both arm the
@@ -262,7 +236,6 @@ function buildCatalogTemplateTile(template) {
       onPick(template);
       return;
     }
-    rememberRecentTemplate(template.templateId);
     enterPlacementMode({ type: 'template', template }, `Tap a spot to place ${template.name}`);
     focusWorldForPlacement(); // #4163: Enter then places it where the camera looks
   });
@@ -292,7 +265,7 @@ export function buildCatalogPickerButtons() {
     }
   }
   filterCatalogTiles();
-  orderTilesByRecent();
+  orderTilesAtRandom();
 }
 
 // #329/#330: "Prompt mode" — a builder types a free-text description, an
@@ -769,10 +742,9 @@ export function openCatalogPickerForPick(onPick, onDone) {
     b.setAttribute('aria-pressed', String(b.dataset.searchScope === 'products'));
   }
   catalogSearchScopeTabsEl.hidden = true;
-  setCatalogStrip(false);
   updateCatalogSearchPanel();
   openingSeed = newShuffleSeed(); // #5028
-  orderTilesByRecent();
+  orderTilesAtRandom();
   openModalA11y(catalogPickerEl, closeCatalogPicker);
 }
 addItemBtn.addEventListener('click', () => {
@@ -800,8 +772,7 @@ addItemBtn.addEventListener('click', () => {
   }
   updateCatalogSearchPanel();
   openingSeed = newShuffleSeed(); // #5028: a different first glance each time it opens
-  orderTilesByRecent();
-  setCatalogStrip(true);
+  orderTilesAtRandom();
   openModalA11y(catalogPickerEl, closeCatalogPicker);
   if (bundlesLoadFailed) loadBundlesIntoPicker(); // #4314: the earlier request failed; ask again now
 });
