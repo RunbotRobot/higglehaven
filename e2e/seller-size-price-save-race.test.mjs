@@ -82,7 +82,9 @@ await page.waitForFunction(
   null,
   { timeout: 30000 },
 );
-const priceBtnReenabledAfter = !(await row().locator('.seller-price-save-btn').isDisabled());
+// #5803: the price Save is greyed anyway while the box holds the saved price (aria-disabled, which isDisabled() also counts), so the
+// busy guard is read from the button's own `disabled` property, which is what the in-flight save sets and clears.
+const priceBtnReenabledAfter = await row().locator('.seller-price-save-btn').evaluate((el) => el.disabled === false);
 console.log('Save Price re-enabled once Save Size finished (should be true):', priceBtnReenabledAfter);
 
 await row().locator('.seller-price-input').fill('7.99');

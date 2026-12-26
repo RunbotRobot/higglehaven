@@ -80,16 +80,43 @@ export function mountProductEnvironment(scene, renderer, { ambient = null, inten
 
 // A surface that needs something to reflect: a scalar metalness above a little, or a metalness map with a factor above zero.
 export const METAL_THRESHOLD = 0.3;
+export function isMetalMaterial(material) {
+  if (!material) return false;
+  return material.metalnessMap ? material.metalness > 0 : material.metalness > METAL_THRESHOLD;
+}
 export function hasMetalSurface(root) {
   let found = false;
   root.traverse((object) => {
     if (found || !object.isMesh) return;
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (!material) continue;
-      if (material.metalnessMap ? material.metalness > 0 : material.metalness > METAL_THRESHOLD) { found = true; return; }
+      if (isMetalMaterial(material)) { found = true; return; }
     }
   });
   return found;
+}
+
+// #5767, the world scene (Shop, Build, Sell's showroom). There the environment cannot be mounted on the scene: the grass, the
+// plots and every non-metal product are standard materials too and would all shift. So it is given to a product's METAL
+// materials only, one by one (`envMap`), and the scene's own environment stays off: a brick, the ground and a person look
+// exactly as they did, and metal has the sky to reflect. `texture` is productEnvironmentTexture(renderer); with none (a
+// renderer that could not bake) nothing changes. A material that already carries it is left alone, so this can be called
+// on every copy of a model. Returns how many materials it lit.
+export function applyMetalEnvironment(root, texture, { intensity = PRODUCT_ENVIRONMENT_INTENSITY } = {}) {
+  if (!root || !texture) return 0;
+  let lit = 0;
+  root.traverse((object) => {
+    if (!object.isMesh) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      if (!isMetalMaterial(material) || !('envMap' in material)) continue;
+      if (material.envMap !== texture || material.envMapIntensity !== intensity) {
+        material.envMap = texture;
+        material.envMapIntensity = intensity;
+        material.needsUpdate = true;
+      }
+      lit += 1;
+    }
+  });
+  return lit;
 }
 
 // Take the environment off a scene and give its ambient light back. Safe to call when it was never mounted.

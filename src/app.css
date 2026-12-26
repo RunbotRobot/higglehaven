@@ -8608,3 +8608,6 @@
 #feedback-modal-content { box-sizing: border-box; max-height: min(90vh, 100%); }
 #pending-restoration-modal-content { box-sizing: border-box; max-height: min(80vh, 100%); }
       .upload-photos-title { font-size: 0.85rem; opacity: 0.8; }
+
+      /* #5803: a Save beside a single field is greyed while the field holds what is already saved. It stays on screen and focusable (aria-disabled). */
+      .metadata-save-btn.is-unchanged { opacity: 0.5; cursor: default; }
