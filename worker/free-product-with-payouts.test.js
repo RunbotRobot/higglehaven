@@ -124,6 +124,7 @@ describe('a free product from a seller with payouts (#5769)', () => {
     expect(done.body.requiresPayment).toBe(true);
     const asked = paymentsAsked(calls);
     expect(asked.length).toBe(1);
+    expect(done.body.freePurchases.map((p) => p.instanceId)).toEqual([lines[0].instanceId]); // #5784: so the page can celebrate it
     expect(Number(asked[0].amount)).toBe(2000);
     expect(await ordersOf(lines[0].templateId)).toEqual([{ total_cents: 0, commission_cents: 0 }]);
     expect(await ordersOf(lines[1].templateId)).toEqual([]); // the priced one is recorded when its payment succeeds

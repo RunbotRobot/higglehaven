@@ -664,6 +664,23 @@ function showPurchaseCelebration(review, line = undefined) {
   markProductJustBought(review, line);
 }
 
+// #5784: a cart payment (or a cart of free products) is celebrated where the products stand, like Buy's own: confetti at each bought product
+// that is loaded in the world, and "Yours now." on a card that is open. At most a dozen bursts, so a big cart is not a hitch; a bought
+// product that is not loaded just has nothing to burst at. Never throws: the orders are already recorded.
+const CART_CELEBRATION_MAX = 12;
+export function celebrateBoughtProducts(purchases) {
+  try {
+    const ids = new Set((Array.isArray(purchases) ? purchases : []).map((p) => p?.instanceId).filter(Boolean));
+    let shown = 0;
+    for (const review of shopReviews) {
+      if (shown >= CART_CELEBRATION_MAX) break;
+      if (!ids.has(review?.mesh?.userData?.instanceId)) continue;
+      showPurchaseCelebration(review);
+      shown += 1;
+    }
+  } catch { /* the celebration is decoration */ }
+}
+
 // #4456: the price moved after the shopper saw it. The card's own copy of the price follows the server's, and the
 // shopper is told, in terms of money, that nothing was charged and what to do next.
 async function showPriceChanged(review, unitPriceCents) {

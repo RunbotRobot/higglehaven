@@ -13,7 +13,7 @@ import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, 
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
-import { runBasketCheckoutFlow, chooseHowToPay, abandonCheckoutSheet, askPayWays, bankPaymentNotice } from './productCheckout.js';
+import { runBasketCheckoutFlow, celebrateBoughtProducts, chooseHowToPay, abandonCheckoutSheet, askPayWays, bankPaymentNotice } from './productCheckout.js';
 import { withTaxZip } from './taxZip.js'; // #5116
 import { askForTaxZip } from './taxZipPrompt.js';
 import { showNotice } from '../ui/noticeModal.js';
@@ -132,7 +132,7 @@ function payControl(quote, repaint) {
       }, askForTaxZip);
       if (!intent) { abandonCheckoutSheet(); return; }
       // #5769: a cart of free products is taken at once; the server answers `requiresPayment: false`, with no payment to make.
-      if (intent.requiresPayment === false) { refreshOwnedAfterPurchase(); return; }
+      if (intent.requiresPayment === false) { celebrateBoughtProducts(intent.purchases); refreshOwnedAfterPurchase(); return; }
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
       const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0, tabCents: intent.tabCents || 0, note: asked.bankOffNote });
       // #5140: a bank payment has started (or waits on its deposits): nothing is owned yet. One notice says what happens next; the
@@ -141,6 +141,7 @@ function payControl(quote, repaint) {
         await showNotice({ ...bankPaymentNotice(finalized.bankPayment), returnFocusEl: pay });
         return;
       }
+      celebrateBoughtProducts([...(finalized.purchases || []), ...(intent.freePurchases || [])]); // #5784: confetti where the products stand
       refreshOwnedAfterPurchase();
       const links = finalized.deliveryConfirmUrls || [];
       if (links.length) {

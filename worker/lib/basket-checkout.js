@@ -248,7 +248,8 @@ export async function handleBasketCheckout(request, env) {
   }
   // #5769: the priced lines passed every check above (address, minimum, bank); only now are the free lines of a mixed cart taken, so a refusal never
   // leaves some of the cart taken and the shopper told nothing happened.
-  if (cart.freeLines.length) await takeFreeCartLines(env, cart);
+  const freeTaken = cart.freeLines.length ? await takeFreeCartLines(env, cart) : [];
+  const freeField = freeTaken.length ? { freePurchases: freeTaken } : {}; // #5784: so the page can celebrate them with the paid ones
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.
@@ -284,6 +285,7 @@ export async function handleBasketCheckout(request, env) {
       && (reusable.metadata?.shippingAddress ?? '') === shippingJson) {
       return json({
         requiresPayment: true,
+        ...freeField,
         basketOrderId: existing.basketOrderId,
         totalCents: existing.totalCents,
         shippingCents: linesShippingCents,
@@ -337,6 +339,7 @@ export async function handleBasketCheckout(request, env) {
   await attachBasketPaymentIntent(env, basketOrderId, paymentIntent.id);
   return json({
     requiresPayment: true,
+    ...freeField,
     basketOrderId,
     totalCents,
     shippingCents: linesShippingCents,
