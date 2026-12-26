@@ -41,7 +41,9 @@ const PATHS = {
   storefront: 'M3 9l1.5-5h15L21 9 M3 9v0a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0 M5 12v8h14v-8 M10 20v-5h4v5',
   orders: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',
   coins: 'M3 7h18v10H3z M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M6.5 10v.01 M17.5 14v.01',
-  tagPlus: 'M3 3h8l10 10-8 8L3 11z M7 4.8v4.4 M4.8 7h4.4',
+  // #5788: the plus is smaller and sits in the middle of the tag's body: at the old size its arms met the outline (1.8 from it, with a
+  // 1.75 stroke), now they stand about 1.6 clear of it.
+  tagPlus: 'M3 3h8l10 10-8 8L3 11z M8.2 6.4v3.6 M6.4 8.2h3.6',
   // Fallback: a leaf, so an unknown one still looks like part of the plant
   leaf: 'M5 19C5 10 10 5 20 4c0 10-5 15-14 15z M5 19 14 10',
 };
