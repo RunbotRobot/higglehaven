@@ -163,8 +163,8 @@ const { templates: ownTemplates } = await page.evaluate(
 );
 const sellerId = ownTemplates.find((t) => t.name === 'Showcase Crate One')?.sellerId;
 
-// SELLER_SHOWCASE_PAGE_BYTES_CAP (src/sellerShowcase.js) is 12MB — two 7MB
-// declared sizes (14MB combined) guarantees at least one page break
+// SELLER_SHOWCASE_PAGE_BYTES_CAP (src/sellerShowcase.js) is 32MB — two 20MB
+// declared sizes (40MB combined) guarantees at least one page break
 // regardless of exactly where these land relative to the two tiny crates
 // already uploaded above, without needing any file anywhere near that
 // size for real (modelSizeBytes is trusted input, same as a legacy/
@@ -176,7 +176,7 @@ async function seedHeavyTemplate(name, modelUrl) {
     body: JSON.stringify({
       name, category: 'placeholder', color: '#887755',
       dimensions: { width: 1, depth: 1, height: 1 },
-      sellerId, modelUrl, modelSizeBytes: 7 * 1024 * 1024, priceCents: 500,
+      sellerId, modelUrl, modelSizeBytes: 20 * 1024 * 1024, priceCents: 500,
     }),
   });
   const body = await response.json();
@@ -219,7 +219,7 @@ await page.click('#seller-close-btn');
 await page.waitForTimeout(500);
 
 const pageLabelBeforeRace = await page.textContent('#seller-showcase-page-label');
-console.log('page label after seeding two 7MB-declared fillers (should be "Page 1 of 2" or similar — at least 2 pages):', pageLabelBeforeRace);
+console.log('page label after seeding two 20MB-declared fillers (should be "Page 1 of 2" or similar — at least 2 pages):', pageLabelBeforeRace);
 const multiPage = /Page 1 of [2-9]/.test(pageLabelBeforeRace || '');
 
 const disposedCountBeforeRace = await page.evaluate(() => window.__sellerShowcaseDisposedMeshCount || 0);
