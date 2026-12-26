@@ -45,6 +45,22 @@ await page.waitForTimeout(200);
 const locked = { y: await value('y'), z: await value('z') };
 check(Math.abs(locked.y - start.y * 2) < 0.03 && Math.abs(locked.z - start.z * 2) < 0.03, `locked: the other two sides follow the width (${JSON.stringify(locked)})`);
 
+// #5786: only the box toggles it. A tap on the words or the empty space of the row, with a measurement field focused, leaves the
+// field and leaves the checkbox as it was.
+await box('x').focus();
+const rowBox = await page.locator('#upload-dimensions-unlock-row').boundingBox();
+const wordsBox = await page.locator('#upload-dimensions-unlock-text').boundingBox();
+await page.mouse.click(wordsBox.x + wordsBox.width / 2, wordsBox.y + wordsBox.height / 2);
+await page.mouse.click(rowBox.x + rowBox.width - 4, rowBox.y + rowBox.height / 2);
+check(!(await page.locator('#upload-dimensions-unlock').isChecked()), 'a tap on the words or the empty space of the row does not toggle "Set each side separately"');
+check(!(await page.evaluate(() => document.activeElement?.classList.contains('upload-dimension-input'))), 'the tap leaves the measurement field');
+const unlockBox = await page.locator('#upload-dimensions-unlock').boundingBox();
+const hitBox = await page.locator('#upload-dimensions-unlock-row .check-hit').boundingBox();
+check(hitBox.width >= 44 && hitBox.height >= 44, `the box has a 44 px tap area (${Math.round(hitBox.width)}x${Math.round(hitBox.height)})`);
+await page.mouse.click(unlockBox.x + unlockBox.width / 2, unlockBox.y + unlockBox.height / 2);
+check(await page.locator('#upload-dimensions-unlock').isChecked(), 'a tap on the box toggles it');
+await page.uncheck('#upload-dimensions-unlock');
+
 // Unlocked: each side is typed on its own and the others stay put.
 await page.check('#upload-dimensions-unlock');
 await box('z').fill(String((start.z * 0.5).toFixed(2)));
