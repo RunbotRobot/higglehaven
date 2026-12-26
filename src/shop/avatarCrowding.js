@@ -27,3 +27,33 @@ export function crowdAdjustedStep(x, y, dx, dy, others) {
   }
   return { dx: ax, dy: ay };
 }
+
+// #5781: the other half of crowding. Resisting the walker's own step (above) keeps a person from walking into someone, but
+// not someone from walking into them: an assistant's wander is made on the viewer's screen with no crowding at all, and a
+// person's reported spot can lag. The drawn spot of anyone else is therefore never inside the viewer's hard barrier: the
+// offset that carries it to the nearest point on the barrier's edge, (0, 0) when it is already outside. Only the drawn
+// spot moves, by centimetres; where the other person really is, is not changed.
+export function barrierOffset(x, y, viewerX, viewerY) {
+  const ox = x - viewerX;
+  const oy = y - viewerY;
+  const d = Math.hypot(ox, oy);
+  if (d >= AVATAR_HARD_RADIUS_M) return { x: 0, y: 0 };
+  // Dead centre has no nearest direction: step out along +x.
+  const nx = d < 1e-6 ? 1 : ox / d;
+  const ny = d < 1e-6 ? 0 : oy / d;
+  const out = AVATAR_HARD_RADIUS_M - d;
+  return { x: nx * out, y: ny * out };
+}
+
+// Eases the held offset toward the wanted one (never a snap): out quickly enough that it is not seen inside someone for
+// long, and back more slowly so it settles when the viewer walks away. `crowd` is { x, y }, updated in place.
+export const CROWD_EASE_OUT_PER_S = 12;
+export const CROWD_EASE_BACK_PER_S = 5;
+export function easeCrowdOffset(crowd, wanted, dtSeconds) {
+  const dt = Number.isFinite(dtSeconds) ? Math.min(Math.max(dtSeconds, 0), 0.1) : 0;
+  const growing = Math.hypot(wanted.x, wanted.y) > Math.hypot(crowd.x, crowd.y);
+  const k = Math.min(1, (growing ? CROWD_EASE_OUT_PER_S : CROWD_EASE_BACK_PER_S) * dt);
+  crowd.x += (wanted.x - crowd.x) * k;
+  crowd.y += (wanted.y - crowd.y) * k;
+  return crowd;
+}
