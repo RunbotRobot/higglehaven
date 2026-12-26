@@ -6765,6 +6765,8 @@ The answer also carries `"paymentChoice": true|false` (#5143): whether `PAYMENT_
 reads it from this same request and words what a refund returns for the state in force (see "The app's refund wording follows
 the payment switch" under the Terms and Privacy pages).
 
+The answer also carries `"bankPriceModel": true|false` (#5812, part of #5795): whether the price model is on, which takes `BANK_PRICE_MODEL_ENABLED` and `PAYMENT_CHOICE_ENABLED` both being the string `true` (`bankPriceModelEnabled`, one definition for the save path and for everything that prices; off, and the owner's yes switches it on). With it on, a product save (`POST /api/catalog`, `POST /api/catalog/listings`, `PATCH /api/catalog/:id`) may say which price the seller typed: `{ "priceTyped": "card", "priceCents": 2000 }` (the price in the world) or `{ "priceTyped": "bank", "bankPriceCents": 2000 }` (the bank price). The typed one is kept exactly (`price_typed`), the other follows from `shared/bank-price.js` (`bank_price_cents`; `price_cents` stays the price in the world, so no reader changes), a price in the world from 1 to 31 cents is refused with a sentence that points to the bank price, and a request that names `priceCents` without `priceTyped` is read as typed in the world. With the switch off `priceTyped` is ignored and migration 0308's triggers keep the bank price in step with `price_cents`.
+
 ### `GET /api/seller-receives?priceCents=1000` (#5142)
 
 What a seller receives from one sale at a price, for the line under a price field in Sell (the Add a product price and Edit

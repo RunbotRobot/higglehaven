@@ -62,6 +62,7 @@ export function createFarPeople(scene) {
     },
     clear() { state.people.clear(); mesh.count = 0; },
     count() { return mesh.count; },
+    drawn(nowMs) { return farPeopleToDraw(state, nowMs).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), z: p.z, size: Math.round(p.size * 100) / 100 })); }, // read-only, for e2e and live looks
     dispose() { scene.remove(mesh); geometry.dispose(); material.dispose(); mesh.dispose(); },
   };
 }

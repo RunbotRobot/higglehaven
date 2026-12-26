@@ -176,8 +176,9 @@ describe('one product under the price model (#5809)', () => {
   });
 
   it('a price in the world with no bank price is refused before any payment, and a cart lists it as not for sale', async () => {
-    modelOn();
+    // Made before the model is on, as any such product must have been: with it on the save path refuses the price (leaf 6, #5812).
     const { buyer, instanceIds: [instanceId] } = await world('tiny', [{ world: 20 }]);
+    modelOn();
     await withStripe(async (calls) => {
       const refused = await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' });
       expect(refused.response.status).toBe(409);

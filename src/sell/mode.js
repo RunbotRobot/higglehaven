@@ -39,6 +39,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { enablePreviewPanAndZoom } from '../catalog/previewCamera.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
+import { bindDirtySave, priceEntryChange, sameValue } from '../ui/dirtySave.js'; // #5803
 import { registerBudPetals, openLeaf } from '../ui/bud.js';
 import { openPayoutsLeaf } from './payoutsLeaf.js';
 import { buildProductPhotosPanel } from './productPhotos.js';
@@ -1464,9 +1465,11 @@ function renderSellerList() {
       }
     });
 
+    let priceDirty = null; // set below, once the Save button exists (fillPriceInput runs before it, so this is declared first)
     function fillPriceInput() {
       priceInput.value = template.priceCents == null ? '' : formatDollarsForPriceInput(template.priceCents / 100);
       refreshPriceLive();
+      priceDirty?.refresh();
     }
     fillPriceInput();
 
@@ -1477,6 +1480,16 @@ function renderSellerList() {
     priceSaveBtn.type = 'button';
     priceSaveBtn.textContent = 'Save price';
     metadataSaveButtons.push(priceSaveBtn);
+    // #5803: live only while the typed price is a different price from the saved one (compared as money).
+    priceDirty = bindDirtySave(priceSaveBtn, {
+      isDirty: () => priceEntryChange(priceInput.value, template.priceCents, { maxCents: MAX_MONEY_CENTS, maxText: `Price must be ${formatPriceCents(MAX_MONEY_CENTS)} or less.` }).dirty,
+      watch: [priceInput],
+    });
+    priceInput.addEventListener('input', () => {
+      const { problem } = priceEntryChange(priceInput.value, template.priceCents, { maxCents: MAX_MONEY_CENTS, maxText: `Price must be ${formatPriceCents(MAX_MONEY_CENTS)} or less.` });
+      priceStatus.classList.remove('error');
+      priceStatus.textContent = problem;
+    });
     priceSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       priceStatus.textContent = '';
@@ -1490,6 +1503,7 @@ function renderSellerList() {
         priceStatus.textContent = 'No change.';
       } else if (out.saved) {
         refreshPriceText();
+        priceDirty.refresh();
         priceStatus.textContent = 'Saved.';
         priceToggle.textContent = `Edit price ${pricePanel.hidden ? '▾' : '▴'}`;
       }
@@ -1522,6 +1536,17 @@ function renderSellerList() {
     describeSaveBtn.type = 'button';
     describeSaveBtn.textContent = 'Save description';
     metadataSaveButtons.push(describeSaveBtn);
+    // #5803: live only while the description or its detail rows differ from what is saved. A entry the server would refuse for its
+    // shape (a row with no label, text over the limit) still counts as a change, so pressing Save shows the reason on the line below.
+    const describeDirty = bindDirtySave(describeSaveBtn, {
+      isDirty: () => {
+        const { metadata, problem } = rowText.read();
+        if (problem) return true;
+        const saved = template.metadata ?? {};
+        return !sameValue({ description: metadata.description ?? '', specs: metadata.specs ?? [] }, { description: saved.description ?? '', specs: saved.specs ?? [] });
+      },
+      watch: [describePanel],
+    });
     describeSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       describeStatus.textContent = '';
@@ -1537,6 +1562,7 @@ function renderSellerList() {
         describeStatus.textContent = 'No change.';
       } else if (out.saved) {
         describeStatus.textContent = 'Saved.';
+        describeDirty.refresh();
       }
     });
     describePanel.appendChild(describeSaveBtn);
@@ -1544,7 +1570,7 @@ function renderSellerList() {
     describeToggle.addEventListener('click', () => {
       describePanel.hidden = !describePanel.hidden;
       describeToggle.textContent = `Edit description ${describePanel.hidden ? '▾' : '▴'}`;
-      if (!describePanel.hidden) rowText.load(template.metadata);
+      if (!describePanel.hidden) { rowText.load(template.metadata); describeDirty.refresh(); }
     });
 
     // General-purpose look-it-over view by default (no axis arrows) — see

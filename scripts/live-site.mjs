@@ -27,6 +27,7 @@
 //   type:<selector>:<text>                 tap a text box and type into it, replacing what is there (the selector holds no ":"; send with a tap step) (#4572, #3545)
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
 //   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
+//   far                                    Shop: how many far people the page is drawing now (the far ring, #5782).
 //   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
 //   dragitem:<n>:<dx>:<dy>                Build: select the n-th item, drag it dx,dy px, report where it stood before and after (#4198).
 //                                         n counts EVERY item on screen, other sessions' too: look first (a shot), and move only your own (#4489)
@@ -1112,6 +1113,8 @@ async function runStepAction(step, index) {
       return page.evaluate(() => ({ ...(window.__shopMemoryNow?.() ?? null) }));
     case 'others': // #4509: the other people this page has drawn: where, whether away (afk), and the clip each plays
       return page.evaluate(() => (window.__shopOtherAvatars ?? []).map((o) => ({ builderId: o.builderId, x: o.x, y: o.y, afk: o.afk, animState: o.animState, playingClip: o.playingClip, bodyTemplateId: o.bodyTemplateId })));
+    case 'far': // #5782: how many far people this page is drawing (the far ring's one instanced mesh), the first three, and what a frame costs now
+      return page.evaluate(() => ({ count: window.__shopFarPeopleCount ? window.__shopFarPeopleCount() : 0, first: (window.__shopFarPeople ? window.__shopFarPeople() : []).slice(0, 3), draw: window.__testShopDrawStats?.({ settle: false }) ?? null }));
     case 'marks':
       // #3873: where the time went in this document's life (after a mode switch, the reload that
       // switch caused): the app's own start-up marks and the slowest requests, all in ms since
@@ -1229,7 +1232,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'far' ? { far: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;

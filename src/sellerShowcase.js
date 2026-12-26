@@ -4,11 +4,16 @@
 // convention for genuinely dependency-free frontend modules (see
 // vitest.config.js's own comment on src/**/*.test.js).
 
+// #5783 (owner: five products were split over two pages): this is what decides when the showroom has a second page, the
+// models' bytes, not the ground (the ground grows with the products, see layoutSellerShowcasePage). It was 12 MB; a page of five
+// ordinary products with one large avatar passed that. It is 32 MB now: a page is loaded whole, the old one stays standing until the
+// new one is built, and a seller's own few products are the case it exists for.
+//
 // A page's total never exceeds this budget — comfortably under
 // MAX_MODEL_BYTES (worker/index.js's own single-upload cap, 20MB) so even a
 // page of several large models stays well short of it, while still fitting
 // more than one small product per page in the common case.
-export const SELLER_SHOWCASE_PAGE_BYTES_CAP = 12 * 1024 * 1024;
+export const SELLER_SHOWCASE_PAGE_BYTES_CAP = 32 * 1024 * 1024;
 
 // Every template uploaded before #540 added modelSizeBytes tracking has it
 // as null — treated as this flat estimate for pagination purposes (rather

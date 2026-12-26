@@ -64,7 +64,8 @@ const farCount = (page) => page.evaluate(() => (window.__shopFarPeopleCount ? wi
 async function waitFar(want) {
   for (let i = 0; i < 80; i += 1) {
     await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 150));
-    if ((await farCount(pageA)) === want) return true;
+    // The far ring can show the mover a poll or two before the near list lets them go, so a pass needs both.
+    if ((await farCount(pageA)) === want && (want === 0 || !(await nearSeen(pageA, builderB.builderId)))) return true;
     await pageA.waitForTimeout(500);
   }
   return false;

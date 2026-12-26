@@ -14,7 +14,9 @@ import { sellerShowcaseMeshes, sellerShowcasePageIndex, loadSellerShowcasePage }
 import {
   renameSellerProduct, saveSellerOrientation, saveSellerPrice, saveSellerStock, deleteSellerProduct, openSellerSheetOnProduct,
 } from './mode.js';
-import { formatDollarsForPriceInput, formatPriceCents, DIGITAL_GOOD_DISCLAIMER_TEXT } from '../main.js';
+import { formatDollarsForPriceInput, formatPriceCents, DIGITAL_GOOD_DISCLAIMER_TEXT, MAX_MONEY_CENTS } from '../main.js';
+import { parseStockInput } from '../../worker/stockLimit.js';
+import { bindDirtySave, priceEntryChange } from '../ui/dirtySave.js'; // #5803
 import { digitalNoticeText } from '../shop/digitalNotice.js';
 import { buyerPaysSentenceForTyped } from '../catalog/buyerPays.js';
 import { shippingCostFieldsOn } from '../catalog/shippingCostSwitch.js';
@@ -77,6 +79,24 @@ const scratchSize = new THREE.Vector3();
 let openMesh = null;
 
 const template = () => openMesh?.userData?.template ?? null;
+
+// #5803: a Save beside a single field is live only while the field holds something different from what is saved (the same helper
+// Save price in My products uses). A refusal keeps the field as typed, so Save stays live and the reason is shown as before.
+const priceLimits = { maxCents: MAX_MONEY_CENTS, maxText: `Price must be ${formatPriceCents(MAX_MONEY_CENTS)} or less.` };
+const priceDirty = bindDirtySave(priceSaveBtn, {
+  isDirty: () => priceEntryChange(priceInput.value, template()?.priceCents ?? null, priceLimits).dirty,
+  watch: [priceInput],
+});
+const stockDirty = bindDirtySave(stockSaveBtn, {
+  isDirty: () => {
+    const parsed = parseStockInput(stockInput.value, { blankMeansNoLimit: true });
+    return !parsed.error && parsed.quantity !== (template()?.stockQuantity ?? null);
+  },
+  watch: [stockInput],
+});
+// The reason an entry cannot be saved shows on the card's status line as it is typed (not for a blank stock, which means no limit).
+priceInput.addEventListener('input', () => setStatus(priceEntryChange(priceInput.value, template()?.priceCents ?? null, priceLimits).problem, true));
+stockInput.addEventListener('input', () => setStatus(parseStockInput(stockInput.value, { blankMeansNoLimit: true }).error || '', true));
 
 // #5277: the same three rotation rings Build shows (src/build/rotationRings.js), standing on the product whose card is open. A drag turns the
 // product; letting go saves how it now stands (metadata.orientation, what a builder placing it gets) and draws the page again from that.
@@ -156,6 +176,7 @@ function setPriceEditorOpen(open) {
   if (open) {
     const t = template();
     priceInput.value = t?.priceCents == null ? '' : formatDollarsForPriceInput(t.priceCents / 100);
+    priceDirty.refresh();
     priceInput.focus({ preventScroll: true });
     forgetPayoutsToChargeAnswer();
     void payoutsNote.refresh();
@@ -172,6 +193,7 @@ function setStockEditorOpen(open) {
   if (open) {
     const t = template();
     stockInput.value = t?.stockQuantity == null ? '' : String(t.stockQuantity);
+    stockDirty.refresh();
     stockInput.focus({ preventScroll: true });
   }
   card.markDirty();

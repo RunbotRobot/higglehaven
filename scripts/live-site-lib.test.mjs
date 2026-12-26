@@ -118,6 +118,7 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('tp:central-mosaic-012')).toEqual({ command: 'tp', args: ['central-mosaic-012'] });
     expect(() => parseStep('dance')).toThrow(/unknown step "dance"/);
     expect(parseStep('focus')).toEqual({ command: 'focus', args: [] });
+    expect(parseStep('far')).toEqual({ command: 'far', args: [] }); // #5782
     expect(parseStep('probe:60')).toEqual({ command: 'probe', args: [60] });
     expect(() => parseStep('probe:0')).toThrow(/seconds/);
   });
