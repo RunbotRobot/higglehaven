@@ -50,7 +50,7 @@ import {
 import {
   stripeConfigured, stripeRequest, appBaseUrl, generateToken, sendEmail, formatCents,
 } from '../index.js';
-import { finalizeBasketPaymentIntent } from './basket-checkout.js'; // #4614
+import { finalizeBasketPaymentIntent, startOneProductAsCart } from './basket-checkout.js'; // #4614, #5810
 import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
 import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractionStatement } from './builder-share.js'; // #5248
 import { salesTaxCents } from './sales-tax-amount.js'; // #5112
@@ -468,6 +468,13 @@ export async function handleInstancePurchase(request, env, instanceId) {
     return buyOnTab(env, db, { user, buyerBuilder, instance, template, landlet, input });
   }
   if (paysWithCard) {
+    // #5810: under the price model (BANK_PRICE_MODEL_ENABLED, off) one product bought alone is paid for and finished as a cart of
+    // one, so its seller's cents come from their carry like any cart line's. With the switch off this is the destination charge it was.
+    if (bankPriceModelEnabled(env)) {
+      const quantity = input.quantity === undefined ? 1 : positiveInteger(input.quantity, 'quantity');
+      if (quantity > PURCHASE_MAX_QUANTITY) throw new HttpError(`quantity must be ${PURCHASE_MAX_QUANTITY} or fewer`, 400);
+      return startOneProductAsCart(env, { user, buyerBuilder, input, instanceId: instance.instance_id, quantity });
+    }
     return createPurchaseCheckout(env, instance, template, landlet, seller, input, buyerBuilder.builder_id, buyerBuilder.label, shippingAddress, user.user_id, held === true);
   }
   return writeNoCardPurchase(env, { instance, template, landlet, buyerBuilder, input, shippingAddress });

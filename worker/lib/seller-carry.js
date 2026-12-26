@@ -19,8 +19,9 @@
 // dispute paths and the seller's earnings all read that one figure and need no change.
 //
 // Only a sale whose seller is paid AFTER the charge takes part: a line of a cart (one charge, then a Transfer for each seller).
-// One product bought alone is still a destination charge, whose seller amount is fixed before the shopper pays, so it sends
-// the whole cents of its own share and leaves the carry alone until it is finished as a cart of one (the next slice of #5810).
+// Under the model that is every paid sale: one product bought alone is started and finished as a cart of one
+// (startOneProductAsCart in worker/lib/basket-checkout.js). A destination charge, whose seller amount is fixed before the
+// shopper pays, never reaches these statements.
 //
 // D1 binds every JavaScript number as a REAL, and SQLite divides a REAL as a float, so the bound share is CAST to INTEGER
 // wherever it is used (the note in worker/lib/builder-share.js); worker/seller-carry.test.js runs these statements against

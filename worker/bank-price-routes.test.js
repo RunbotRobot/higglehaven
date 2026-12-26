@@ -13,7 +13,7 @@ beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   adminSession = (await signupAdmin('bpr-admin')).session;
 });
-const SWITCHES = ['BASKET_CHECKOUT_ENABLED', 'PAYMENT_CHOICE_ENABLED', 'BANK_PRICE_MODEL_ENABLED', 'SALES_TAX_ENABLED', 'SHIPPING_COSTS_ENABLED'];
+const SWITCHES = ['BASKET_CHECKOUT_ENABLED', 'PAYMENT_CHOICE_ENABLED', 'BANK_PRICE_MODEL_ENABLED', 'SALES_TAX_ENABLED', 'SHIPPING_COSTS_ENABLED', 'HELD_SALES_ENABLED'];
 afterEach(() => { for (const name of SWITCHES) delete env[name]; });
 const modelOn = () => { env.BASKET_CHECKOUT_ENABLED = 'true'; env.PAYMENT_CHOICE_ENABLED = 'true'; env.BANK_PRICE_MODEL_ENABLED = 'true'; };
 const choiceOnly = () => { env.BASKET_CHECKOUT_ENABLED = 'true'; env.PAYMENT_CHOICE_ENABLED = 'true'; };
@@ -61,30 +61,47 @@ async function withStripe(fn) {
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   const calls = [];
+  const intents = new Map();
   globalThis.fetch = async (input, init) => {
     const url = String(typeof input === 'string' ? input : input.url);
     if (url.includes('webgis.dor.wa.gov')) return new Response('LocationCode=1726 Rate=0.1035 ResultCode=2', { status: 200 }); // 10.35%, the design's row
     if (url.includes('api.resend.com')) return new Response('{}', { status: 200 });
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const body = new URLSearchParams(String(init?.body || ''));
-    calls.push({ path: url.split('/v1/')[1], method: init?.method || 'GET', body });
-    return new Response(JSON.stringify({ id: `pi_bpr_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_bpr', amount: Number(body.get('amount')) }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const path = url.split('/v1/')[1];
+    const method = init?.method || 'GET';
+    calls.push({ path, method, body });
+    const answer = (object) => new Response(JSON.stringify(object), { status: 200, headers: { 'content-type': 'application/json' } });
+    // A payment that was made is remembered, so one that can still be paid is read back as itself (a double tap is handed it again).
+    if (method === 'GET' && path.startsWith('payment_intents/') && intents.has(path.split('/')[1].split('?')[0])) return answer(intents.get(path.split('/')[1].split('?')[0]));
+    const made = { id: `pi_bpr_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_bpr', amount: Number(body.get('amount')) };
+    if (method === 'POST' && path === 'payment_intents') {
+      const metadata = Object.fromEntries([...body.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
+      intents.set(made.id, { ...made, status: 'requires_payment_method', metadata });
+    }
+    return answer(made);
   };
   try { return await fn(calls); } finally { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; }
 }
 const created = (calls) => calls.filter((c) => c.path === 'payment_intents' && c.method === 'POST').map((c) => c.body);
 const sentOf = (body) => ({ amount: Number(body.get('amount')), fee: Number(body.get('application_fee_amount')), seller: Number(body.get('amount')) - Number(body.get('application_fee_amount')), method: body.get('payment_method_types[0]') });
 const post = (path, who, body = {}) => api(path, who.session({ method: 'POST', body: JSON.stringify(body) }));
+// What a cart-shaped payment was started with: one charge on the platform (no fee, no destination), in its order's transfer group.
+const startedOf = (body) => ({ amount: Number(body.get('amount')), method: body.get('payment_method_types[0]'), fee: body.get('application_fee_amount'), destination: body.get('transfer_data[destination]'), group: body.get('transfer_group') });
+const finish = (started, amount, extra = {}) => finalizeSucceededPaymentIntent(env, { id: started.paymentIntentId, status: 'succeeded', amount, latest_charge: `ch_${started.paymentIntentId}`, metadata: { basketOrderId: started.basketOrderId, ...extra } }, { answeringBuyer: true });
+const transfersOf = (calls) => calls.filter((c) => c.path === 'transfers').map((c) => ({ amount: Number(c.body.get('amount')), sellerId: c.body.get('metadata[sellerId]') }));
+const carryOf = async (sellerId) => (await env.DB.prepare('SELECT earnings_fraction_units AS units FROM sellers WHERE seller_id = ?').bind(sellerId).first()).units;
+const rowOf = (paymentIntentId) => env.DB.prepare('SELECT total_cents, commission_cents, builder_share_cents, builder_share_units, platform_share_cents, payment_method, card_charge_cents, bank_discount_cents, seller_share_units FROM purchases WHERE payment_intent_id = ?').bind(paymentIntentId).first();
 const quoteOf = (instanceId, who) => api(`/instances/${instanceId}/purchase-quote`, who.session());
 const payWays = (instanceId, who, body = {}) => post(`/instances/${instanceId}/pay-ways`, who, body);
 const buy = (instanceId, who, body = {}) => post(`/instances/${instanceId}/purchase`, who, body);
 const addToCart = async (who, instanceIds) => { for (const instanceId of instanceIds) expect((await post('/basket', who, { instanceId })).response.status).toBe(201); };
 const lineRows = async (id) => (await env.DB.prepare('SELECT total_cents, commission_cents, builder_share_units, card_charge_cents, bank_discount_cents FROM basket_order_lines WHERE basket_order_id = ? ORDER BY line_no').bind(id).all()).results;
 
-describe('one product under the price model (#5809)', () => {
-  it('$20.00 by bank: the quote says both prices, pay-ways $20.70 and $20.00, and the seller is sent $19.40 either way', async () => {
+describe('one product under the price model (#5809; paid for and finished as a cart of one, #5810)', () => {
+  it('$20.00 by bank: the quote says both prices, pay-ways $20.70 and $20.00, and the seller is sent $19.40 when the payment is finished', async () => {
     modelOn();
-    const { buyer, instanceIds: [instanceId] } = await world('one', [TWENTY]);
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId] } = await world('one', [TWENTY]);
     await withStripe(async (calls) => {
       const quote = await quoteOf(instanceId, buyer);
       expect(quote.body).toMatchObject({ paysWithCard: true, unitPriceCents: 2070, unitBankPriceCents: 2000, choosesHowToPay: true });
@@ -93,34 +110,45 @@ describe('one product under the price model (#5809)', () => {
       expect(ways.body.card).toMatchObject({ totalCents: 2070, taxCents: 0 });
       expect(ways.body.bank).toMatchObject({ offered: true, totalCents: 2000, savingCents: 70, taxCents: 0 });
 
+      // One charge on the platform, no destination and no fee: the seller is paid by a Transfer when the payment is finished.
       const card = await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' });
       expect(card.response.status, JSON.stringify(card.body)).toBe(200);
-      expect(card.body).toMatchObject({ requiresPayment: true, chargeCents: 2070, paymentMethod: 'card' });
-      expect(sentOf(created(calls)[0])).toEqual({ amount: 2070, fee: 130, seller: 1940, method: 'card' });
-      expect(created(calls)[0].get('metadata[totalCents]')).toBe('2000'); // the bank price: what every share is taken on
-      expect(created(calls)[0].get('metadata[commissionCents]')).toBe('60');
-      expect(created(calls)[0].get('metadata[cardChargeCents]')).toBe('70');
-      expect(created(calls)[0].get('metadata[builderShareUnits]')).toBe('20000000'); // 20 cents exactly
+      expect(card.body).toMatchObject({ requiresPayment: true, chargeCents: 2070, totalCents: 2070, paymentMethod: 'card', bankDiscountCents: 0 });
+      expect(startedOf(created(calls)[0])).toEqual({ amount: 2070, method: 'card', fee: null, destination: null, group: card.body.basketOrderId });
+      // A double tap is handed the same payment, not a second order.
+      const again = await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' });
+      expect(again.body.basketOrderId).toBe(card.body.basketOrderId);
+      expect(created(calls)).toHaveLength(1);
 
       const bank = await buy(instanceId, buyer, { paymentMethod: 'bank', idempotencyKey: 'b1' });
       expect(bank.response.status, JSON.stringify(bank.body)).toBe(200);
       expect(bank.body).toMatchObject({ requiresPayment: true, chargeCents: 2000, paymentMethod: 'bank', bankDiscountCents: 70 });
-      expect(sentOf(created(calls)[1])).toEqual({ amount: 2000, fee: 60, seller: 1940, method: 'us_bank_account' });
+      expect(startedOf(created(calls)[1])).toMatchObject({ amount: 2000, method: 'us_bank_account', fee: null, destination: null });
+
+      const finished = await (await finish(card.body, 2070)).json();
+      // The answer reads as Buy's own always did (`purchase`), and as a cart's (`purchases`).
+      expect(finished.purchases).toHaveLength(1);
+      expect(finished.purchase.id ?? finished.purchase.purchaseId).toBeTruthy();
+      expect(transfersOf(calls)).toEqual([{ amount: 1940, sellerId }]);
+      expect(await rowOf(card.body.paymentIntentId)).toEqual({ total_cents: 2000, commission_cents: 60, builder_share_cents: 20, builder_share_units: 20_000_000, platform_share_cents: 40, payment_method: 'card', card_charge_cents: 70, bank_discount_cents: 0, seller_share_units: 1_940_000_000 });
     });
   });
 
   it('the same product with the model off is priced as it is today, and with every switch off as it was before the choice', async () => {
     const { buyer, instanceIds: [instanceId] } = await world('off', [TWENTY]);
     await withStripe(async (calls) => {
-      // The payment choice alone (what is live): $20.70 in the world, the card companies' 90 cents off first, then 3%.
+      // The payment choice alone (what is live): $20.70 in the world, the card companies' 90 cents off first, then 3%. A destination charge.
       choiceOnly();
       const quote = await quoteOf(instanceId, buyer);
       expect(quote.body.unitPriceCents).toBe(2070);
       expect('unitBankPriceCents' in quote.body).toBe(false);
       const ways = await payWays(instanceId, buyer);
       expect([ways.body.card.totalCents, ways.body.bank.totalCents, ways.body.bank.savingCents]).toEqual([2070, 1980, 90]);
-      expect((await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' })).response.status).toBe(200);
+      const started = await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' });
+      expect(started.response.status).toBe(200);
+      expect('basketOrderId' in started.body).toBe(false);
       expect(sentOf(created(calls)[0])).toEqual({ amount: 2070, fee: 149, seller: 1921, method: 'card' });
+      expect(created(calls)[0].get('transfer_data[destination]')).toBe('acct_0_off');
       // BANK_PRICE_MODEL_ENABLED without the payment choice does nothing: the 2% of before the choice.
       delete env.PAYMENT_CHOICE_ENABLED;
       env.BANK_PRICE_MODEL_ENABLED = 'true';
@@ -130,48 +158,114 @@ describe('one product under the price model (#5809)', () => {
     });
   });
 
-  it('a price typed in the world ($20.00) is what a card pays; by bank it is $19.31, and the seller is sent 97% of that', async () => {
+  it('a price typed in the world ($20.00) is what a card pays; by bank it is $19.31; the seller is sent $18.73 and 0.07 of a cent is carried', async () => {
     modelOn();
-    const { buyer, instanceIds: [instanceId] } = await world('typed', [{ world: 2000 }]);
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId] } = await world('typed', [{ world: 2000 }]);
     const stored = await env.DB.prepare('SELECT price_cents, bank_price_cents, price_typed FROM catalog_templates WHERE template_id = ?').bind('bpr-t0-typed').first();
     expect(stored).toEqual({ price_cents: 2000, bank_price_cents: 1931, price_typed: 'card' }); // the trigger of migration 0308
     await withStripe(async (calls) => {
       expect((await quoteOf(instanceId, buyer)).body).toMatchObject({ unitPriceCents: 2000, unitBankPriceCents: 1931 });
       const ways = await payWays(instanceId, buyer);
       expect([ways.body.card.totalCents, ways.body.bank.totalCents, ways.body.bank.savingCents]).toEqual([2000, 1931, 69]);
-      expect((await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' })).response.status).toBe(200);
-      expect(sentOf(created(calls)[0])).toEqual({ amount: 2000, fee: 127, seller: 1873, method: 'card' }); // $18.7307 exactly; the 0.07 cents is carried in leaf 4
-      expect((await buy(instanceId, buyer, { paymentMethod: 'bank', idempotencyKey: 'b1' })).response.status).toBe(200);
-      expect(sentOf(created(calls)[1])).toEqual({ amount: 1931, fee: 58, seller: 1873, method: 'us_bank_account' });
+      const card = await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(startedOf(created(calls)[0])).toMatchObject({ amount: 2000, method: 'card', fee: null, destination: null });
+      const bank = await buy(instanceId, buyer, { paymentMethod: 'bank', idempotencyKey: 'b1' });
+      expect(bank.response.status, JSON.stringify(bank.body)).toBe(200);
+      expect(startedOf(created(calls)[1])).toMatchObject({ amount: 1931, method: 'us_bank_account' });
+      await finish(card.body, 2000);
+      expect(transfersOf(calls)).toEqual([{ amount: 1873, sellerId }]); // $18.7307 exactly
+      expect(await carryOf(sellerId)).toBe(70_000);
+    });
+  });
+
+  it('bought alone twice at 50 cents by bank (48.5 cents owed each time): the seller is sent 48 cents, then 49', async () => {
+    modelOn();
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId] } = await world('carry', [{ bank: 50, cardCents: cardTotalCents(50) }]);
+    const second = await signupBuilder('bpr-buyer-carry-2');
+    await withStripe(async (calls) => {
+      const a = await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'a' });
+      expect(a.response.status, JSON.stringify(a.body)).toBe(200);
+      await finish(a.body, a.body.chargeCents);
+      const b = await buy(instanceId, second, { paymentMethod: 'card', idempotencyKey: 'b' });
+      expect(b.response.status, JSON.stringify(b.body)).toBe(200);
+      await finish(b.body, b.body.chargeCents);
+      expect(transfersOf(calls).map((t) => t.amount)).toEqual([48, 49]);
+      expect(await carryOf(sellerId)).toBe(0);
+    });
+  });
+
+  it('an avatar is bought once: two of it alone is refused before any payment', async () => {
+    modelOn();
+    const { buyer, instanceIds: [instanceId] } = await world('once', [TWENTY]);
+    await withStripe(async (calls) => {
+      const refused = await buy(instanceId, buyer, { paymentMethod: 'card', quantity: 2, idempotencyKey: 'c1' });
+      expect(refused.response.status).toBe(409);
+      expect(refused.body.error).toMatch(/bought once.*You were not charged\.$/);
+      expect(created(calls)).toHaveLength(0);
+      expect((await buy(instanceId, buyer, { paymentMethod: 'card', quantity: 0, idempotencyKey: 'c2' })).response.status).toBe(400);
+    });
+  });
+
+  // #5272, behind its own switch (off): a seller who has not finished payout set-up. Bought alone under the model it is the cart's held
+  // line: one charge on the platform, nothing transferred, and the seller's share held in the ledger, its cents decided by the carry.
+  it('a held sale bought alone: nothing is transferred, and what is held for the seller follows the carry (48 cents, then 49)', async () => {
+    modelOn();
+    env.HELD_SALES_ENABLED = 'true';
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId] } = await world('held', [{ bank: 50, cardCents: cardTotalCents(50), noPayouts: true }]);
+    const second = await signupBuilder('bpr-buyer-held-2');
+    await withStripe(async (calls) => {
+      const refusedBank = await buy(instanceId, buyer, { paymentMethod: 'bank', idempotencyKey: 'b' });
+      expect(refusedBank.body.code).toBe('bank_not_offered'); // a held sale is paid by card only
+      for (const [who, key] of [[buyer, 'a'], [second, 'b2']]) {
+        const started = await buy(instanceId, who, { paymentMethod: 'card', idempotencyKey: key });
+        expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+        expect(startedOf(created(calls).at(-1))).toMatchObject({ amount: cardTotalCents(50), fee: null, destination: null });
+        await finish(started.body, started.body.chargeCents);
+      }
+      expect(transfersOf(calls)).toEqual([]);
+      const { results: held } = await env.DB.prepare("SELECT amount_cents, state FROM held_seller_shares WHERE seller_id = ? ORDER BY amount_cents").bind(sellerId).all();
+      expect(held).toEqual([{ amount_cents: 48, state: 'held' }, { amount_cents: 49, state: 'held' }]);
+      expect(await carryOf(sellerId)).toBe(0);
     });
   });
 
   it('a Washington buyer at 10.35% pays $22.84 by card and $22.07 by bank; the tax stays out of every share', async () => {
     modelOn();
     env.SALES_TAX_ENABLED = 'true';
-    const { buyer, instanceIds: [instanceId] } = await world('wa', [TWENTY]);
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId] } = await world('wa', [TWENTY]);
     await withStripe(async (calls) => {
       const ways = await payWays(instanceId, buyer, { taxZip: '98101' });
       expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
       expect(ways.body.card).toMatchObject({ totalCents: 2284, taxCents: 214 });
       expect(ways.body.bank).toMatchObject({ totalCents: 2207, taxCents: 207, savingCents: 70 });
-      expect((await buy(instanceId, buyer, { paymentMethod: 'card', taxZip: '98101', idempotencyKey: 'c1' })).response.status).toBe(200);
-      expect(sentOf(created(calls)[0])).toEqual({ amount: 2284, fee: 130 + 214, seller: 1940, method: 'card' });
-      expect((await buy(instanceId, buyer, { paymentMethod: 'bank', taxZip: '98101', idempotencyKey: 'b1' })).response.status).toBe(200);
-      expect(sentOf(created(calls)[1])).toEqual({ amount: 2207, fee: 60 + 207, seller: 1940, method: 'us_bank_account' });
+      const card = await buy(instanceId, buyer, { paymentMethod: 'card', taxZip: '98101', idempotencyKey: 'c1' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body).toMatchObject({ chargeCents: 2284, taxCents: 214 });
+      expect(startedOf(created(calls)[0])).toMatchObject({ amount: 2284, method: 'card', fee: null });
+      const bank = await buy(instanceId, buyer, { paymentMethod: 'bank', taxZip: '98101', idempotencyKey: 'b1' });
+      expect(bank.response.status, JSON.stringify(bank.body)).toBe(200);
+      expect(startedOf(created(calls)[1])).toMatchObject({ amount: 2207, method: 'us_bank_account' });
+      await finish(card.body, 2284);
+      expect(transfersOf(calls)).toEqual([{ amount: 1940, sellerId }]); // the $2.14 of tax stays on the platform's balance
     });
   });
 
   it('$20.00 with $6.00 shipping is $26.82 by card and $26.00 by bank, and the seller is sent $25.22', async () => {
     modelOn();
-    const { buyer, instanceIds: [instanceId] } = await world('ship', [{ ...TWENTY, physical: true, shipCents: 600 }]);
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId] } = await world('ship', [{ ...TWENTY, physical: true, shipCents: 600 }]);
     env.SHIPPING_COSTS_ENABLED = 'true'; // after the product is made: the test writes its US amount straight into the row
     await withStripe(async (calls) => {
       const ways = await payWays(instanceId, buyer, { shippingAddress: TEST_SHIPPING_ADDRESS });
       expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
       expect([ways.body.card.totalCents, ways.body.bank.totalCents, ways.body.bank.savingCents, ways.body.shippingCents]).toEqual([2682, 2600, 82, 600]);
-      expect((await buy(instanceId, buyer, { paymentMethod: 'card', shippingAddress: TEST_SHIPPING_ADDRESS, idempotencyKey: 'c1' })).response.status).toBe(200);
-      expect(sentOf(created(calls)[0])).toEqual({ amount: 2682, fee: 160, seller: 2522, method: 'card' });
+      const card = await buy(instanceId, buyer, { paymentMethod: 'card', shippingAddress: TEST_SHIPPING_ADDRESS, idempotencyKey: 'c1' });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body).toMatchObject({ chargeCents: 2682, shippingCents: 600 });
+      expect(startedOf(created(calls)[0])).toMatchObject({ amount: 2682, method: 'card', fee: null });
+      const finished = await (await finish(card.body, 2682, { shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) })).json();
+      expect(typeof finished.deliveryConfirmUrl).toBe('string'); // a shipped product bought alone still gets its delivery link
+      expect(transfersOf(calls)).toEqual([{ amount: 2522, sellerId }]);
     });
   });
 
@@ -298,24 +392,9 @@ describe('a cart under the price model (#5809)', () => {
   });
 });
 
-// Finishing a payment is leaf 4's (#5810: the seller's carry, the stored exact shares). Until it lands, a payment priced by the
-// model is finished by the code that is live, from the amounts locked in at checkout: the seller is sent the whole cents of
-// their 97% and never more than was collected.
-describe('finishing a payment priced by the model, before the carry exists (#5809)', () => {
-  const metadataOf = (body) => Object.fromEntries([...body.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
-
-  it('one product by card: the order records the bank price, the 60 cents of commission, the 70 a card added and the builder\'s exact 20', async () => {
-    modelOn();
-    const { buyer, instanceIds: [instanceId] } = await world('fin', [TWENTY]);
-    await withStripe(async (calls) => {
-      const started = await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' });
-      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
-      await finalizeSucceededPaymentIntent(env, { id: started.body.paymentIntentId, status: 'succeeded', amount: 2070, latest_charge: 'ch_bpr', metadata: metadataOf(created(calls)[0]) });
-      const row = await env.DB.prepare('SELECT total_cents, commission_cents, builder_share_cents, builder_share_units, platform_share_cents, payment_method, card_charge_cents, bank_discount_cents FROM purchases WHERE payment_intent_id = ?').bind(started.body.paymentIntentId).first();
-      expect(row).toEqual({ total_cents: 2000, commission_cents: 60, builder_share_cents: 20, builder_share_units: 20_000_000, platform_share_cents: 40, payment_method: 'card', card_charge_cents: 70, bank_discount_cents: 0 });
-    });
-  });
-
+// Finishing a payment priced by the model: the seller's whole cents come from their carry (worker/lib/seller-carry.js, #5810), and the
+// cart's own Transfer sends what the order rows say.
+describe('finishing a cart priced by the model (#5809, #5810)', () => {
   it('a cart by card: each seller is transferred the whole cents of their 97% ($11.64, and $7.27 of $7.275)', async () => {
     modelOn();
     const { buyer, instanceIds, sellerIds } = await world('fincart', [{ bank: 1200, cardCents: 1254 }, { bank: 750, cardCents: 796 }]);
