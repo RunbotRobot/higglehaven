@@ -22,7 +22,7 @@ import { assertOwner, requireSessionBuilder } from './auth.js';
 import { readJson } from './validation.js';
 import { fireNotification } from './notifications.js';
 import { avatarEngine, AVATAR_FAILURE, rigCheckFailure } from './avatar-engine.js';
-import { storeTripoModelOutput, TripoStoreFatalError } from './video-generation.js';
+import { storeTripoModelOutput, TripoStoreFatalError, logProviderBalanceRefusal } from './video-generation.js';
 import { inspectAvatarGlb } from './avatar-glb.js';
 
 // Rig 25 + two clips at 10 is 45 provider credits, about two and a half of a seller's rationed generation credits at 20 provider credits each; two
@@ -132,7 +132,15 @@ export async function advanceAvatarGenerationJob(env, db, jobId, engine = avatar
     const refreshed = await row(db, jobId);
     if (refreshed && refreshed.processed_at === null) {
       const failure = refreshed.stage === 'clips' ? AVATAR_FAILURE.clipsFailed : AVATAR_FAILURE.rigFailed;
-      await failAvatarJob(db, jobId, failure, { step: refreshed.stage, message: error instanceof Error ? error.message : String(error) });
+      // #5855: the owner's first real avatar failed 132 ms in, and the record could not say whether the path, a field or the account was
+      // wrong, because only our own sentence was kept. The provider's status, message (cut to 200 characters) and kind are kept for the
+      // admin and never shown to the seller; a refusal for the provider's balance reaches the admin log once a day, as the model step's does.
+      const refusal = error?.providerRefusal;
+      await failAvatarJob(db, jobId, failure, {
+        step: refreshed.stage, message: error instanceof Error ? error.message : String(error),
+        ...(refusal ? { providerStatus: refusal.providerStatus, providerMessage: refusal.providerMessage, kind: refusal.kind } : {}),
+      });
+      if (refusal?.kind === 'balance') await logProviderBalanceRefusal(db, refreshed.builder_id, refusal).catch(() => {});
     }
   }
   job = await row(db, jobId);

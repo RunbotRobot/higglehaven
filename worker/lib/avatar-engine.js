@@ -4,16 +4,23 @@
 // the words a seller reads when a step says no. Nothing here runs a job (that is slice 2), draws a screen (slice 3) or
 // spends a credit by itself.
 //
-// The Tripo wire format below is from the provider's public docs as summarised in the research comment on #5758
-// (higglehaven9, 2026-12-26); no session has made a live call (a live generation spends a provider credit and is the
-// owner's own action, #5758). The paths and field names are therefore one block of constants, to be corrected there
-// after the owner's first real avatar, and `rigSpec` is `mixamo` so stock animations from that rig match.
+// The Tripo wire format below is from the provider's own published pages (#5855, read 2026-12-26 after the owner's first
+// real avatar was refused at the rig check in 132 ms: the first version had the research comment's guessed paths and
+// field names). developers.tripo3d.ai/en/docs/animations-rig-check.md: `POST /animations/rig-check`, body `input` (the model
+// task id), answer `output.riggable` and `output.rig_type`. .../animations-rig.md: `POST /animations/rig`, body `input` (the
+// model task id), `model`, `rig_type`, `spec` (only for a biped), `out_format`. .../animations-retarget.md: `POST
+// /animations/retarget`, body `input` (the RIG task id), `animations` (up to five presets), `out_format`. The preset names
+// `preset:idle` and `preset:walk` belong to rig model `v3.0-20260909` (the docs' default, `v1.0-20240301`, names them
+// `preset:biped:idle`), so the rig step sends that model explicitly. No session has made a live call (a live generation
+// spends a provider credit and is the owner's own action, #5758); a refusal now keeps the provider's status and message
+// (avatar-generation.js), so a wrong line here is read off the record, not guessed. One block of constants to correct.
 import { tripoRequest, tripoConfigured, videoEngine } from './video-generation.js';
 
-export const AVATAR_RIG_CHECK_PATH = 'animation/prerigcheck';
-export const AVATAR_RIG_PATH = 'animation/rig';
-export const AVATAR_RETARGET_PATH = 'animation/retarget';
+export const AVATAR_RIG_CHECK_PATH = 'animations/rig-check';
+export const AVATAR_RIG_PATH = 'animations/rig';
+export const AVATAR_RETARGET_PATH = 'animations/retarget';
 export const AVATAR_RIG_SPEC = 'mixamo';
+export const AVATAR_RIG_MODEL = 'v3.0-20260909';
 export const AVATAR_RIG_TYPE = 'biped';
 // The clips our loader reads by name (src/avatarClipNames.js): idle and walk are what an avatar must have.
 export const AVATAR_RETARGET_PRESETS = Object.freeze(['preset:idle', 'preset:walk']);
@@ -66,18 +73,18 @@ const tripoAvatarEngine = {
   configured: (env) => tripoConfigured(env),
   // Free. `modelTaskId` is the finished model step's task id.
   async checkRig(env, modelTaskId) {
-    const task = await tripoRequest(env, 'POST', AVATAR_RIG_CHECK_PATH, { original_model_task_id: modelTaskId });
+    const task = await tripoRequest(env, 'POST', AVATAR_RIG_CHECK_PATH, { input: modelTaskId });
     return { taskId: task?.task_id ?? null };
   },
   async startRig(env, modelTaskId) {
     const task = await tripoRequest(env, 'POST', AVATAR_RIG_PATH, {
-      original_model_task_id: modelTaskId, rig_type: AVATAR_RIG_TYPE, spec: AVATAR_RIG_SPEC, out_format: 'glb',
+      input: modelTaskId, model: AVATAR_RIG_MODEL, rig_type: AVATAR_RIG_TYPE, spec: AVATAR_RIG_SPEC, out_format: 'glb',
     });
     return { taskId: task?.task_id ?? null };
   },
   // `rigTaskId` must be the rig step's own id (the provider refuses any other input).
   async startRetarget(env, rigTaskId, presets = AVATAR_RETARGET_PRESETS) {
-    const task = await tripoRequest(env, 'POST', AVATAR_RETARGET_PATH, { original_model_task_id: rigTaskId, animations: [...presets], out_format: 'glb' });
+    const task = await tripoRequest(env, 'POST', AVATAR_RETARGET_PATH, { input: rigTaskId, animations: [...presets], out_format: 'glb' });
     return { taskId: task?.task_id ?? null };
   },
   getTask: (env, taskId) => tripoRequest(env, 'GET', `tasks/${encodeURIComponent(taskId)}`),

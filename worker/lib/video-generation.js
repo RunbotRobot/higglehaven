@@ -82,7 +82,7 @@ function providerRefusal(data, status, method) {
 }
 
 // One admin-log row a day, at most, when the provider refuses for balance, so the owner sees it without a seller hitting it.
-async function logProviderBalanceRefusal(db, builderId, refusal) {
+export async function logProviderBalanceRefusal(db, builderId, refusal) {
   await db.prepare(`
     INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json)
     SELECT ?, NULL, 'video_generation_provider_out_of_balance', 'video_generation_provider', 'tripo', ?

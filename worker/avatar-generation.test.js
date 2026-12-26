@@ -147,6 +147,28 @@ describe('the job', () => {
     }
   });
 
+  it('keeps the provider\'s status and message for the admin when it refuses a step, never for the seller (#5855)', async () => {
+    const refusing = (kind, message) => ({
+      ...fakeAvatarEngine(),
+      async checkRig() { throw Object.assign(new Error('Model generation isn\'t available right now.'), { providerRefusal: { kind, providerStatus: 400, providerMessage: message } }); },
+    });
+    await env.DB.prepare('DELETE FROM admin_action_log WHERE action_type = ?').bind('video_generation_provider_out_of_balance').run();
+    const engine = refusing('other', 'parameter invalid');
+    const { body } = await start(await modelJob(), engine);
+    const job = await drive(body.jobId, engine);
+    expect(job.status).toBe('failed');
+    expect(JSON.parse(job.failure_detail)).toMatchObject({ step: 'checking', providerStatus: 400, providerMessage: 'parameter invalid', kind: 'other' });
+    expect(job.error_message).not.toContain('parameter invalid');
+    expect(await credits()).toBe(5 + 1);
+    const logged = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM admin_action_log WHERE action_type = ?').bind('video_generation_provider_out_of_balance').first()).n;
+    expect(await logged()).toBe(0);
+    await clear(); await setCredits(5);
+    const empty = refusing('balance', 'Insufficient balance');
+    const second = await start(await modelJob(), empty);
+    await drive(second.body.jobId, empty);
+    expect(await logged()).toBe(1);
+  });
+
   it('keeps the credits on a content-policy rejection, and refunds a provider failure', async () => {
     for (const [status, kept] of [['banned', true], ['failed', false]]) {
       await clear(); await setCredits(5);
