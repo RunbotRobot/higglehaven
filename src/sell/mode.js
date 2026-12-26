@@ -39,7 +39,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { enablePreviewPanAndZoom } from '../catalog/previewCamera.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
-import { bindDirtySave, priceEntryChange, sameValue } from '../ui/dirtySave.js'; // #5803
+import { bindDirtySave, fieldsSnapshot, priceEntryChange, sameValue } from '../ui/dirtySave.js'; // #5803
 import { registerBudPetals, openLeaf } from '../ui/bud.js';
 import { openPayoutsLeaf } from './payoutsLeaf.js';
 import { buildProductPhotosPanel } from './productPhotos.js';
@@ -1106,7 +1106,11 @@ function renderSellerList() {
         const cents = template.metadata?.shippingZoneAdditionalCosts?.[id];
         input.value = Number.isInteger(cents) && cents >= 0 ? (cents / 100).toFixed(2) : '';
       }
+      shippingSaved = fieldsSnapshot(domesticOnlyPanel.querySelectorAll('input'));
+      shippingDirty?.refresh();
     };
+    let shippingSaved = null; // #5803: the panel as last loaded or saved; null until it is first opened
+    let shippingDirty = null;
 
     const domesticOnlyStatus = sellerStatusLine('seller-domestic-only-status');
 
@@ -1115,6 +1119,11 @@ function renderSellerList() {
     domesticOnlySaveBtn.type = 'button';
     domesticOnlySaveBtn.textContent = 'Save shipping';
     metadataSaveButtons.push(domesticOnlySaveBtn);
+    // #5803: live only while a tick or an amount differs from what is saved.
+    shippingDirty = bindDirtySave(domesticOnlySaveBtn, {
+      isDirty: () => shippingSaved !== null && fieldsSnapshot(domesticOnlyPanel.querySelectorAll('input')) !== shippingSaved,
+      watch: [domesticOnlyPanel],
+    });
     domesticOnlySaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       domesticOnlyStatus.textContent = '';
@@ -1189,6 +1198,8 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
         refreshDomesticOnlyText();
+        shippingSaved = fieldsSnapshot(domesticOnlyPanel.querySelectorAll('input'));
+        shippingDirty.refresh();
         domesticOnlyStatus.textContent = 'Saved.';
       } catch (err) {
         domesticOnlyStatus.textContent = err.message || 'Couldn\'t save.';
@@ -1324,6 +1335,15 @@ function renderSellerList() {
     sizeSaveBtn.type = 'button';
     sizeSaveBtn.textContent = 'Save size';
     metadataSaveButtons.push(sizeSaveBtn);
+    // #5803: live only while a side differs from the saved size (an unreadable box stays live so Save can say why).
+    const sizeDirty = bindDirtySave(sizeSaveBtn, {
+      isDirty: () => {
+        const typed = { width: sizeFields.x.getMeters(), depth: sizeFields.y.getMeters(), height: sizeFields.z.getMeters() };
+        if (!Object.values(typed).every((value) => Number.isFinite(value) && value > 0)) return true;
+        return dimensionsChanged(typed, template.dimensions);
+      },
+      watch: [sizePanel],
+    });
     sizeSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       sizeStatus.textContent = '';
@@ -1381,6 +1401,7 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, patch);
         Object.assign(template, updated);
         refreshDimsText();
+        sizeDirty.refresh();
         // #544/#327: dimensions changed (and possibly the model itself, if
         // it was rescaled/re-uploaded above) — both affect what the catalog
         // picker's thumbnail actually renders, so the cached render (and
@@ -1417,7 +1438,7 @@ function renderSellerList() {
     sizeToggle.addEventListener('click', () => {
       sizePanel.hidden = !sizePanel.hidden;
       sizeToggle.textContent = `Edit size ${sizePanel.hidden ? '▾' : '▴'}`;
-      if (!sizePanel.hidden) fillSizeInputs();
+      if (!sizePanel.hidden) { fillSizeInputs(); sizeDirty.refresh(); }
     });
 
     // Edit price: the only way a seller can ever set/change a product's
@@ -2004,6 +2025,12 @@ function renderSellerList() {
     sitLeanSaveBtn.type = 'button';
     sitLeanSaveBtn.textContent = 'Save sit/lean target';
     metadataSaveButtons.push(sitLeanSaveBtn);
+    // #5803: live only while a tick or a number differs from what is saved.
+    let sitLeanSaved = fieldsSnapshot(sitLeanPanel.querySelectorAll('input'));
+    const sitLeanDirty = bindDirtySave(sitLeanSaveBtn, {
+      isDirty: () => fieldsSnapshot(sitLeanPanel.querySelectorAll('input')) !== sitLeanSaved,
+      watch: [sitLeanPanel],
+    });
 
     sitLeanSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
@@ -2052,6 +2079,8 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
         for (const { key } of SIT_LEAN_TARGETS) existingSitLean[key] = nextTargets[key] || null;
+        sitLeanSaved = fieldsSnapshot(sitLeanPanel.querySelectorAll('input'));
+        sitLeanDirty.refresh();
         sitLeanStatus.textContent = 'Saved.';
         sitLeanToggle.textContent = `${anySitLeanOn() ? 'Sit/Lean Target (on)' : 'Sit/Lean Target'} ${sitLeanPanel.hidden ? '▾' : '▴'}`;
       } catch (err) {
