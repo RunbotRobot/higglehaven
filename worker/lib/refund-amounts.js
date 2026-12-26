@@ -26,6 +26,19 @@ const GROUP_SQL = `
 // full on top of `refundCents` (owner, 2026-12-06: "a refund returns all of the tax"); the 99% rule (#651) is on the price part alone.
 const plain = (purchase) => ({ grossCents: purchase.total_cents, refundCents: refundAmountCents(purchase.total_cents), taxCents: purchase.tax_cents || 0 });
 
+// #5139, #5811: what the card companies keep of a card payment when it is refunded, for the sentence the buyer reads ("so $X of
+// what you paid does not come back"). For an order made before the price model that is the stored card charge: the whole of
+// what a card added, since the commission was taken on the price net of it. Under the price model (the order carries its exact
+// shares) the stored figure is only what a card ADDED to the bank price ($0.70 on $20.00), and the processing share of the
+// bank price went toward the card companies' charge as well ($0.20), so what does not come back is both: the buyer paid
+// $20.70 and gets $19.80, and telling them $0.70 would leave 20 cents unexplained. A bank payment has no such sentence.
+export function cardChargeKeptOnRefund(purchase, details) {
+  if (!purchase.payment_intent_id) return 0;
+  const addedCents = purchase.card_charge_cents || 0;
+  if (purchase.seller_share_units == null || purchase.payment_method !== 'card') return addedCents;
+  return addedCents + Math.max(0, (details?.grossCents ?? purchase.total_cents) - (details?.refundCents ?? refundAmountCents(purchase.total_cents)));
+}
+
 const linesOf = (rows) => rows.map((r) => ({ quantity: r.quantity, firstCents: r.first_cents, additionalCents: r.additional_cents, key: r.instance_id }));
 const combined = (rows) => shippingSharesCents(linesOf(rows)).reduce((sum, cents) => sum + cents, 0);
 

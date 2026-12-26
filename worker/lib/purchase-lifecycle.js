@@ -16,7 +16,7 @@ import { purchaseProductName, ORPHANED_PRODUCT_NAME, ORPHANED_SELLER_NAME } from
 import { waitingBankPaymentsStatement, waitingBankPaymentFromRow } from './bank-payments.js'; // #5140
 import { owedTabStatement, owedTabFromRows } from './tab-mine.js'; // #5135
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
-import { refundDetailsFor, refundCentsEach } from './refund-amounts.js'; // #4982
+import { refundDetailsFor, refundCentsEach, cardChargeKeptOnRefund } from './refund-amounts.js'; // #4982
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import {
@@ -1130,7 +1130,7 @@ export async function finalizeRefundReversal(env, purchase) {
     }
   }
   // #5003: the figures actually sent, so a caller's notice and clawback never re-read a figure a sibling refund moved.
-  return { grossCents, refundCents, taxCents, unreversedCents, cardChargeKeptCents: purchase.payment_intent_id ? (purchase.card_charge_cents || 0) : 0 }; // #5115 the tax; #5139 what the card companies keep
+  return { grossCents, refundCents, taxCents, unreversedCents, cardChargeKeptCents: cardChargeKeptOnRefund(purchase, { grossCents, refundCents }) }; // #5115 the tax; #5139, #5811 what the card companies keep
 }
 
 // #4422 (owner chose B, 2026-11-27): the refund of a counterfeit order whose seller was already paid out, funded by
