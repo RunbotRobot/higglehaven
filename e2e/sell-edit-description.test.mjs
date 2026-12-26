@@ -54,6 +54,14 @@ const panel = () => row().locator('.seller-describe-panel');
 check((await panel().locator('textarea').inputValue()) === 'Solid pine.\nMade by hand.', 'Edit description shows what was saved');
 check(await panel().locator('.product-text-row').count() === 1, 'with its detail row');
 
+// #5803: Save description is greyed (aria-disabled, still there and focusable) while nothing differs from what is saved.
+const describeSave = () => panel().locator('.seller-describe-save-btn');
+const idle = async (loc) => (await loc.getAttribute('aria-disabled')) === 'true';
+check(await idle(describeSave()), 'Save description is greyed while nothing has changed');
+await panel().locator('textarea').fill('Solid pine, oiled.');
+check(!(await idle(describeSave())), 'and live once the description differs');
+await panel().locator('textarea').fill('Solid pine.\nMade by hand.');
+check(await idle(describeSave()), 'and greyed again when the old text is typed back');
 await panel().locator('textarea').fill('Solid pine, oiled.');
 await panel().locator('button', { hasText: 'Add a detail' }).click();
 await panel().locator('.product-text-row').nth(1).locator('input').nth(0).fill('Finish');
@@ -64,6 +72,21 @@ t = await stored();
 check(t?.metadata?.description === 'Solid pine, oiled.', `the edited description is stored (${JSON.stringify(t?.metadata?.description)})`);
 check(t?.metadata?.specs?.length === 2 && t.metadata.specs[1].label === 'Finish' && t.metadata.specs[1].value === 'oil', 'and the new detail row');
 
+check(await idle(describeSave()), 'after saving, Save description is greyed again');
+// #5803: Save price is live only for a different price, compared as money (this product was added at $0).
+await row().locator('.seller-price-toggle').click();
+await page.waitForTimeout(300);
+const priceSave = row().locator('.seller-price-save-btn');
+const priceBox = row().locator('.seller-price-input');
+check(await idle(priceSave), 'Save price is greyed while the box holds the saved price');
+await priceBox.fill('0.00');
+check(await idle(priceSave), 'and still greyed for the same money typed another way');
+await priceBox.fill('2.5');
+check(!(await idle(priceSave)), 'and live once the price differs');
+await priceBox.fill('1.005');
+check(await idle(priceSave), 'greyed again for a fraction of a cent, with its reason on the line below');
+check(/to the cent/.test(await row().locator('.seller-price-status').first().textContent()), 'the reason is shown (Prices go to the cent)');
+await priceBox.fill('0');
 // Clear both: nothing is kept.
 await panel().locator('textarea').fill('');
 for (let i = 0; i < 2; i += 1) await panel().locator('.product-text-row').first().locator('button', { hasText: 'Remove' }).click();
