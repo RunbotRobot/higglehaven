@@ -26,6 +26,7 @@ import {
 } from './purchase-creation.js';
 import { bankPaymentAvailable } from '../../shared/payment-price.js'; // #5140
 import { cardPartsOfPayment, bankPriceModelEnabled } from './bank-price-amounts.js'; // #5139, #5809, #5812
+import { isOnceOnlyCategory } from './basket.js'; // #5256, #5810
 import { completeTabSettlement, tabToCarry, holdTabForOrder, releaseTabOfClosedOrder } from './tab-settle.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
@@ -122,6 +123,11 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
       throw error;
     }
     if (address) shippingAddress = address;
+    // #5810: an avatar or an animation is bought once. The cart's quote already refuses more than one of it (#5256); said here too, so a
+    // product bought alone as a cart of one, which has no quote before it, is held to the same rule before any payment.
+    if (isOnceOnlyCategory(template.category) && basketLine.quantity > 1) {
+      throw new HttpError('An avatar or an animation is bought once, so only one of it can be bought. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE });
+    }
     looked.push({ basketLine, instance, template, landlet, seller, address, held: held === true });
   }
   // #4951: shipping is one amount for each seller (the seller's largest per-item amount for the first item, their
@@ -235,10 +241,32 @@ export async function handleBasketPayWays(request, env) {
 // payment switch is on and the bank total reaches a bank payment's minimum.
 export async function handleBasketCheckout(request, env) {
   const cart = await readCartForPayment(request, env);
-  const { db, user, input, buyerBuilder } = cart;
-  const method = requestedPaymentMethod(env, input);
+  const method = requestedPaymentMethod(env, cart.input);
   // #5769: a cart of only free lines is done once they are taken (nothing to pay, no payment sheet).
   if (!cart.basketLines.length) return json({ requiresPayment: false, purchases: await takeFreeCartLines(env, cart) });
+  return json(await startCartPayment(env, cart, method));
+}
+
+// #5810 (leaf 4 of #5795, slice b): one product bought alone, under the price model, is paid for and finished as a cart of one.
+// Before the model it is a destination charge, whose seller amount is fixed before the shopper pays; the seller's carry
+// (worker/lib/seller-carry.js) is decided when the payment is finished, so under the model the one product takes the cart's path:
+// one charge on the platform, then a Transfer to its seller. Nothing of the shopper's own cart is read or needed: the "cart" is
+// this one product at this quantity, judged and priced by the same functions, so every rule a cart line has (the address, the
+// minimums, a bank payment, a held sale, the price in the world for one product alone) is the rule this purchase has, and the
+// payment is finished, transferred, retried, refunded and swept by the code that does those things for a cart ("One model, not
+// a hybrid"). Called only while the model is on (worker/lib/purchase-creation.js); with it off Buy is exactly what it was.
+// Answers what Buy's own start answers (`chargeCents` is what the sheet charges), plus the order's id.
+export async function startOneProductAsCart(env, { user, buyerBuilder, input, instanceId, quantity }) {
+  if (!stripeConfigured(env)) throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.PAYMENTS_UNAVAILABLE });
+  const cart = { db: env.DB, user, input, buyerBuilder, basketLines: [{ instance_id: instanceId, quantity }], freeLines: [], taxMemo: new Map() };
+  const started = await startCartPayment(env, cart, requestedPaymentMethod(env, input));
+  return json({ ...started, chargeCents: started.totalCents });
+}
+
+// Everything of paying a cart after its lines are known: pricing, the tab it may carry, the minimums, the payment that may be handed
+// back, the order and its one PaymentIntent. Returns the answer's fields.
+async function startCartPayment(env, cart, method) {
+  const { db, user, input, buyerBuilder } = cart;
   const { lines: cartLines, shippingAddress } = await priceCartLines(env, cart, method);
   // #5135: a card payment carries what the shopper owes on their tab (the product is already theirs; this is its money). The tab's lines join the
   // order as extra lines and the tab goes to `charging` on this order, so the one payment collects it and the ordinary finalize settles it. A tab
@@ -290,7 +318,7 @@ export async function handleBasketCheckout(request, env) {
     if (reusable && reusable.client_secret && reusable.amount === existing.totalCents
       && ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(reusable.status)
       && (reusable.metadata?.shippingAddress ?? '') === shippingJson) {
-      return json({
+      return {
         requiresPayment: true,
         ...freeField,
         basketOrderId: existing.basketOrderId,
@@ -302,7 +330,7 @@ export async function handleBasketCheckout(request, env) {
         paymentIntentId: reusable.id,
         publishableKey: env.STRIPE_PUBLISHABLE_KEY,
         ...paidHow,
-      });
+      };
     }
   }
   // The sheet that holds the tab did not match this cart (or can no longer be paid): this order goes without the tab, which a closed sheet frees.
@@ -344,7 +372,7 @@ export async function handleBasketCheckout(request, env) {
     throw err;
   });
   await attachBasketPaymentIntent(env, basketOrderId, paymentIntent.id);
-  return json({
+  return {
     requiresPayment: true,
     ...freeField,
     basketOrderId,
@@ -356,7 +384,7 @@ export async function handleBasketCheckout(request, env) {
     paymentIntentId: paymentIntent.id,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
     ...paidHow,
-  });
+  };
 }
 
 // POST /api/basket/checkout/cancel { basketOrderId } (#5135): the shopper closed the payment sheet of a cart payment that carries their tab. The payment is
@@ -632,5 +660,11 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent, { answerin
   if (transferError && !answeringBuyer) throw transferError;
   // deliveryConfirmUrls: one per physical line recorded by THIS call (a line recorded earlier by the webhook has its link
   // lost, as for a one-product purchase; the buyer confirms from My purchases).
-  return json({ basketOrderId: order.basket_order_id, purchases: results.map(purchaseFromRow), deliveryConfirmUrls });
+  // #5810: an order of one product priced by the price model also answers `purchase` (and its delivery link), the shape Buy's own
+  // finalize answers, so a product bought alone and finished as a cart of one reads the same to the page. Only such an order: with the
+  // model's switch off no row carries an exact seller share, and a cart's answer is exactly what it was.
+  const one = results.length === 1 && lines.length === 1 && results[0].seller_share_units != null
+    ? { purchase: purchaseFromRow(results[0]), ...(deliveryConfirmUrls[0] ? { deliveryConfirmUrl: deliveryConfirmUrls[0].url } : {}) }
+    : {};
+  return json({ basketOrderId: order.basket_order_id, purchases: results.map(purchaseFromRow), deliveryConfirmUrls, ...one });
 }

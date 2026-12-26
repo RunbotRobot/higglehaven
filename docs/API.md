@@ -10958,15 +10958,27 @@ row: two payments finishing together each take their turn at the carry, a paymen
 never paid moves nothing. "Total less commission is what the seller is sent" stays true, so the cart's Transfer, its retry, refunds and
 earnings read the row as before. Five at 10 cents by bank is 48.5 cents owed: the first such cart sends its seller 48 cents and carries
 half a cent, the second sends 49; a thousand sales at 10 cents send $97.00 (`worker/seller-carry.test.js`, which runs the statements
-against the real database). One product bought alone is still a destination charge and sends the whole cents of its own share,
-leaving the carry alone, until it is finished as a cart of one (the next slice of #5810). A sale priced before the model, and every
-sale while the switch is off, has no exact seller share and moves no carry.
+against the real database). A sale priced before the model, and every sale while the switch is off, has no exact seller share and
+moves no carry.
+
+**One product bought alone is a cart of one (leaf 4, slice b).** Before the model `POST /api/instances/:id/purchase` makes a
+destination charge, whose seller amount is fixed before the shopper pays. While the model is on it starts the cart's kind of payment for
+that one product at that quantity (`startOneProductAsCart` in `worker/lib/basket-checkout.js`): one charge on the platform with no
+`application_fee_amount` and no `transfer_data`, a `basket_orders` row of one line, and the seller paid by the cart's Transfer when the
+payment is finished, their cents decided by the carry. The shopper's own cart is not read. The answer is what Buy's start always
+answered (`requiresPayment`, `clientSecret`, `paymentIntentId`, `chargeCents`, `shippingCents`, `taxCents`, `paymentMethod`,
+`bankDiscountCents`) plus `basketOrderId` and `totalCents`; a second tap is handed the payment already started (matched by the order's
+lines, as for a cart, not by the request's `idempotencyKey`). `POST /api/purchases/finalize` answers a cart's `purchases` and
+`deliveryConfirmUrls`, and, for an order of one line priced by the model, also `purchase` and `deliveryConfirmUrl`, the shape Buy's own finalize answers.
+Every rule is the cart line's: the address, the two minimums, a bank payment and its waiting, a held sale (#5272: nothing transferred,
+the held ledger's amount follows the carry), refunds and the sweeps. An avatar or an animation is bought once, so more than one of it
+alone is refused (`409`) before any payment. With the switch off Buy is the destination charge it was.
 
 Worked through the routes in `worker/bank-price-routes.test.js` ($20.00 by bank is $20.70 by card and the seller is sent $19.40 either
 way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07 by bank; with $6.00 shipping $26.82 and $26.00; a cart
 of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
-amount is what it was. Not yet under the model (their own leaves): one product alone finished as a cart of one, refunds, what Shop
-shows, the tab, the admin figures.
+amount is what it was. Not yet under the model (their own leaves): refunds giving the carry back, what Shop shows, the tab, the
+admin figures and the fee Stripe really took.
 
 ### The 3% commission in three shares, behind `PAYMENT_CHOICE_ENABLED` (#5139, leaf 1 of #5126)
 
