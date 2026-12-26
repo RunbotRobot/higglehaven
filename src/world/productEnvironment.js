@@ -77,3 +77,34 @@ export function mountProductEnvironment(scene, renderer, { ambient = null, inten
   }
   return true;
 }
+
+// A surface that needs something to reflect: a scalar metalness above a little, or a metalness map with a factor above zero.
+export const METAL_THRESHOLD = 0.3;
+export function hasMetalSurface(root) {
+  let found = false;
+  root.traverse((object) => {
+    if (found || !object.isMesh) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      if (!material) continue;
+      if (material.metalnessMap ? material.metalness > 0 : material.metalness > METAL_THRESHOLD) { found = true; return; }
+    }
+  });
+  return found;
+}
+
+// Take the environment off a scene and give its ambient light back. Safe to call when it was never mounted.
+export function unmountProductEnvironment(scene, { ambient = null } = {}) {
+  scene.environment = null;
+  if (ambient && ambient.userData.environmentGaveUp) {
+    ambient.intensity /= 1 - AMBIENT_GIVEN_UP;
+    ambient.userData.environmentGaveUp = false;
+  }
+}
+
+// The environment only for a product that has metal in it, so the bake (which compiles shaders, and stalls a slow machine) is paid when a
+// metal product is shown and never for the many that have none; a product without metal leaves the scene exactly as it was.
+export function mountProductEnvironmentForModel(scene, renderer, model, options = {}) {
+  if (model && hasMetalSurface(model)) return mountProductEnvironment(scene, renderer, options);
+  unmountProductEnvironment(scene, options);
+  return false;
+}

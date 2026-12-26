@@ -10,7 +10,7 @@
 // it is tested with a fake renderer and no GPU. The model is the best version the product has (createMeshForInstance), never a cheaper
 // tier ("A change of version is never something a person can see"), standing the way its seller stood it (placementRotation).
 import * as THREE from 'three';
-import { mountProductEnvironment } from '../world/productEnvironment.js';
+import { mountProductEnvironmentForModel } from '../world/productEnvironment.js';
 
 export const PREVIEW_SIZE_PX = 144; // a card-sized square, before the device pixel ratio
 export const PREVIEW_MAX_PIXEL_RATIO = 2;
@@ -40,8 +40,6 @@ export function flipRows(pixels, width, height) {
   return out;
 }
 
-const ENVIRONMENT_DELAY_MS = 1500; // after a card has opened (its bloom is well under a second)
-
 export function createCardPreview({ renderer, createMesh, disposeObject, devicePixelRatio = 1, cssSize = PREVIEW_SIZE_PX }) {
   const size = previewPixelSize(devicePixelRatio, cssSize);
   const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true });
@@ -63,7 +61,6 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
   let reading = false; // a readback is on its way: a frame is skipped, never queued behind it
   let lastDrawMs = -Infinity;
   let disposed = false;
-  let environmentTimer = null; // #5767: the sky environment is mounted a moment after the first frame, never inside the card's bloom
 
   function removeModel() {
     if (!model) return;
@@ -89,6 +86,7 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
         return false;
       }
       pivot.add(object);
+      mountProductEnvironmentForModel(scene, renderer, object, { ambient }); // #5767: metal reflects the sky; only a product with metal pays for it
       pivot.updateMatrixWorld(true);
       const sphere = new THREE.Box3().setFromObject(pivot).getBoundingSphere(new THREE.Sphere());
       object.position.sub(sphere.center); // the middle of the product on the axis it turns about
@@ -105,11 +103,6 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
       if (disposed || !model || reading) return null;
       if (nowMs - lastDrawMs < PREVIEW_MIN_INTERVAL_MS) return null;
       lastDrawMs = nowMs;
-      if (environmentTimer === null) {
-        // #5767: the first bake compiles shaders and can stall the page for a good while on a slow machine (CI's software GL held a Build card
-        // from finishing its bloom), so metal gets its sky just after the card has opened, not while it opens. The next frame picks it up.
-        environmentTimer = setTimeout(() => { if (!disposed) mountProductEnvironment(scene, renderer, { ambient }); }, ENVIRONMENT_DELAY_MS);
-      }
       pivot.rotation.z = angleRad;
       const previousTarget = renderer.getRenderTarget();
       const previousColor = renderer.getClearColor(new THREE.Color());
@@ -132,7 +125,6 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
     // The card closed: the model, the scene's lights and the one render target go.
     dispose() {
       disposed = true;
-      if (environmentTimer !== null) clearTimeout(environmentTimer);
       loading += 1;
       removeModel();
       target.dispose();

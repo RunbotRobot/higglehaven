@@ -104,7 +104,7 @@ import { attachSellerReceivesLine } from '../catalog/sellerReceives.js'; // #514
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
-import { mountProductEnvironment } from '../world/productEnvironment.js';
+import { mountProductEnvironmentForModel } from '../world/productEnvironment.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
 const sellerFeedbackSummaryEl = document.getElementById('seller-feedback-summary');
@@ -408,8 +408,7 @@ async function showAxisPreview(template, container, highlightAxes) {
   camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({ canvas: sellerPreviewCanvas, antialias: true, alpha: true });
-  // #5767: metal reflects the sky; fails open. Mounted just after the preview opens, because the first bake compiles shaders and stalls a slow machine.
-  setTimeout(() => mountProductEnvironment(scene, renderer, { ambient: ambientLight }), 400);
+  mountProductEnvironmentForModel(scene, renderer, previewObject, { ambient: ambientLight }); // #5767: metal reflects the sky; only a product with metal pays for it
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(rect.width, rect.height, false);
 
