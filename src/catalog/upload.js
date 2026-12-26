@@ -72,6 +72,8 @@ import { attachSellerReceivesLine } from './sellerReceives.js'; // #5142
 // src/catalog/picker.js (extracted after this module) rather than main.js.
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
+import { mountTwoPriceFields } from './twoPriceFields.js'; // #5812
+import { bankPriceModelInForce } from '../shop/basketConfig.js'; // #5812
 import { VIDEO_VIEWS, VIEW_THUMB_SIDE, defaultViewTimes, timeAtFraction, viewsProblem, viewsWarning } from './videoViews.js'; // #5269 leaf 5
 import { picturesProblem, defaultAssignments, assignView, slotPictures, swapNote, emptySlotProblem, pictureViewsWarning } from './pictureViews.js'; // #5677, #5787
 import { beginVideoAttempt, endVideoAttempt, noteVideoStep } from './videoAttemptSteps.js'; // #5398
@@ -207,7 +209,9 @@ function refreshUploadPriceHint() {
 }
 uploadAvatarCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
 // #5142: what the seller receives at the price as typed, said only while the payment switch is on (the server's figure).
-const refreshUploadPriceReceives = attachSellerReceivesLine(uploadPriceInput, document.getElementById('upload-price-receives'));
+const refreshUploadPriceReceives = attachSellerReceivesLine(uploadPriceInput, document.getElementById('upload-price-receives'), { off: () => bankPriceModelInForce() === true }); // #5812: with the two-price model on, the line below the fields says it
+// #5812: the price model's second price field ("Price by bank"), drawn only once the server says the model is on.
+const uploadTwoPrices = mountTwoPriceFields({ cardInput: uploadPriceInput, receivesEl: document.getElementById('upload-price-receives') });
 uploadAnimationCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
 
 uploadDigitalGoodCheckbox.addEventListener('change', () => {
@@ -760,6 +764,7 @@ function openUploadModal() {
   uploadNameInput.value = '';
   uploadProductText.reset();
   uploadPriceInput.value = '';
+  uploadTwoPrices.reset(); // #5812
   refreshUploadPriceReceives(); // an emptied field says nothing
   forgetPayoutsToChargeAnswer();
   void uploadPayoutsNote.refresh();
@@ -1156,6 +1161,12 @@ function validateUploadPrice() {
   }
   if (Math.round(dollars * 100) > MAX_MONEY_CENTS) {
     setUploadStatus(`Price must be ${formatPriceCents(MAX_MONEY_CENTS)} or less.`, true);
+    uploadPriceInput.focus();
+    return null;
+  }
+  const twoPriceProblem = uploadTwoPrices.problem(); // #5812: a price in the world from 1 to 31 cents has no bank price
+  if (twoPriceProblem) {
+    setUploadStatus(twoPriceProblem, true);
     uploadPriceInput.focus();
     return null;
   }
@@ -2056,6 +2067,7 @@ async function handleUploadDimensionsStep() {
         ? 'avatar'
         : uploadAnimationCategoryCheckbox.checked ? 'animation' : undefined,
       priceCents,
+      ...uploadTwoPrices.saveFields(), // #5812: which of the two prices was typed, while the model is on
       metadata,
       // #3315: only for an avatar listing, and only when the seller changed a
       // pick -- left alone, name matching keeps deciding.

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // returns is the wording in force. Unknown is its own state: a page that could not learn it says neither wording.
 const fetchBasketConfig = vi.fn();
 vi.mock('../api.js', () => ({ fetchBasketConfig: (...args) => fetchBasketConfig(...args) }));
-const { basketCheckoutEnabled, forgetBasketConfig, learnPaymentChoice, loadBasketConfig, paymentChoiceInForce } = await import('./basketConfig.js');
+const { basketCheckoutEnabled, forgetBasketConfig, learnPaymentChoice, loadBasketConfig, paymentChoiceInForce, bankPriceModelInForce, learnBankPriceModel } = await import('./basketConfig.js');
 const { refundNoteFor, REFUND_NOTE, REFUND_NOTE_PAYMENT_CHOICE } = await import('../../shared/payment-copy.js');
 
 beforeEach(() => { forgetBasketConfig(); fetchBasketConfig.mockReset(); });
@@ -84,5 +84,26 @@ describe('the payment sheet\'s line on what a refund returns', () => {
   it('says nothing when the page does not know which is in force', () => {
     expect(refundNoteFor(null)).toBe('');
     expect(refundNoteFor(undefined)).toBe('');
+  });
+});
+
+// #5812: the price model switch rides on the same answer; Sell draws two price fields only on a true answer, and an unknown is not a yes.
+describe('the price model switch, as the page knows it (#5812)', () => {
+  it('is unknown until the server has said, and is what the answer says (true or false)', async () => {
+    expect(bankPriceModelInForce()).toBeNull();
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: true, paymentChoice: true, bankPriceModel: true });
+    expect(await learnBankPriceModel()).toBe(true);
+    expect(fetchBasketConfig).toHaveBeenCalledTimes(1);
+    forgetBasketConfig();
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: true, paymentChoice: true, bankPriceModel: false });
+    expect(await learnBankPriceModel()).toBe(false);
+  });
+
+  it('stays unknown when the read fails or the answer does not carry it (the old single price field is drawn)', async () => {
+    fetchBasketConfig.mockRejectedValue(new Error('offline'));
+    expect(await learnBankPriceModel()).toBeNull();
+    forgetBasketConfig();
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: true, paymentChoice: true });
+    expect(await learnBankPriceModel()).toBeNull();
   });
 });

@@ -24,12 +24,13 @@ async function askServer(priceCents) {
 }
 
 // Keeps `lineEl` saying what `inputEl`'s price would bring. Returns the function that refreshes it now (for a field that is
-// filled in by the page, not typed). `fetchQuote` and `waitMs` are for tests.
-export function attachSellerReceivesLine(inputEl, lineEl, { fetchQuote = askServer, waitMs = WAIT_MS } = {}) {
+// filled in by the page, not typed). `fetchQuote` and `waitMs` are for tests; `off` says the line is not this function's to draw (#5812).
+export function attachSellerReceivesLine(inputEl, lineEl, { fetchQuote = askServer, waitMs = WAIT_MS, off = () => false } = {}) {
   let timer = null;
   let latest = 0;
   const hide = () => { lineEl.textContent = ''; lineEl.hidden = true; };
   const refresh = () => {
+    if (off()) return; // #5812: the two-price model draws its own line under the fields; this one is for the model it replaces
     clearTimeout(timer);
     latest += 1; // anything still on its way is for an older price
     const cents = typedPriceCents(inputEl.value);
