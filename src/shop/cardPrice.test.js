@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardPriceText, createCardPriceGate } from './cardPrice.js';
+import { bankPriceCentsOf, cardPriceText, createCardPriceGate, withBankPrice } from './cardPrice.js';
 import { onSavedAddressesChange, notifySavedAddressesChanged } from './addressChange.js';
 
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -54,5 +54,22 @@ describe('onSavedAddressesChange (#4958)', () => {
     off();
     notifySavedAddressesChanged();
     expect(calls).toBe(1);
+  });
+});
+
+describe('withBankPrice (#5813)', () => {
+  it('follows the card price with the bank price when the quote carries one', () => {
+    expect(withBankPrice('$20.70', { unitBankPriceCents: 2000 }, money)).toBe('$20.70 \u00b7 $20.00 by bank');
+  });
+  it('uses the bank price with shipping in it when the price includes shipping', () => {
+    const quote = { unitBankPriceCents: 2000, shippingIncluded: { totalCents: 2682, bankCents: 2600 } };
+    expect(withBankPrice('$26.82 (shipping included)', quote, money)).toBe('$26.82 (shipping included) \u00b7 $26.00 by bank');
+  });
+  it('adds nothing with the model off, for a free product, or under the 50 cent bank minimum', () => {
+    expect(withBankPrice('$20.00', {}, money)).toBe('$20.00');
+    expect(withBankPrice('Free', { unitBankPriceCents: 0 }, money)).toBe('Free');
+    expect(bankPriceCentsOf({ unitBankPriceCents: 49 })).toBeNull();
+    expect(bankPriceCentsOf({ unitBankPriceCents: 50 })).toBe(50);
+    expect(withBankPrice(null, { unitBankPriceCents: 2000 }, money)).toBeNull();
   });
 });

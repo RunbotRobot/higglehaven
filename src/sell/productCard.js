@@ -17,6 +17,7 @@ import {
 import { formatDollarsForPriceInput, formatPriceCents, DIGITAL_GOOD_DISCLAIMER_TEXT, MAX_MONEY_CENTS } from '../main.js';
 import { parseStockInput } from '../../worker/stockLimit.js';
 import { bindDirtySave, priceEntryChange } from '../ui/dirtySave.js'; // #5803
+import { mountTwoPriceFields } from '../catalog/twoPriceFields.js'; // #5812
 import { digitalNoticeText } from '../shop/digitalNotice.js';
 import { buyerPaysSentenceForTyped } from '../catalog/buyerPays.js';
 import { shippingCostFieldsOn } from '../catalog/shippingCostSwitch.js';
@@ -52,7 +53,13 @@ const priceLiveEl = document.createElement('p');
 priceLiveEl.className = 'seller-price-live field-hint';
 priceLiveEl.hidden = true;
 priceLiveEl.setAttribute('aria-live', 'polite');
-priceEditEl.after(priceHelpEl, priceLiveEl);
+// #5812: with the two-price model on, a second field "Price by bank" follows the price field (and it follows that one), with the line
+// that says what the seller receives. Nothing is drawn while the model is off.
+const priceReceivesEl = document.createElement('p');
+priceReceivesEl.className = 'seller-price-receives field-hint';
+priceReceivesEl.hidden = true;
+priceReceivesEl.setAttribute('aria-live', 'polite');
+priceEditEl.after(priceHelpEl, priceLiveEl, priceReceivesEl);
 function productShipsNothing(t) {
   return t?.category === 'avatar' || t?.category === 'animation' || !!digitalNoticeText(t || {}, DIGITAL_GOOD_DISCLAIMER_TEXT);
 }
@@ -83,6 +90,7 @@ const template = () => openMesh?.userData?.template ?? null;
 // #5803: a Save beside a single field is live only while the field holds something different from what is saved (the same helper
 // Save price in My products uses). A refusal keeps the field as typed, so Save stays live and the reason is shown as before.
 const priceLimits = { maxCents: MAX_MONEY_CENTS, maxText: `Price must be ${formatPriceCents(MAX_MONEY_CENTS)} or less.` };
+const priceTwo = mountTwoPriceFields({ cardInput: priceInput, receivesEl: priceReceivesEl, onChange: () => { priceDirty.refresh(); card.markDirty(); } });
 const priceDirty = bindDirtySave(priceSaveBtn, {
   isDirty: () => priceEntryChange(priceInput.value, template()?.priceCents ?? null, priceLimits).dirty,
   watch: [priceInput],
@@ -177,6 +185,7 @@ function setPriceEditorOpen(open) {
     const t = template();
     priceInput.value = t?.priceCents == null ? '' : formatDollarsForPriceInput(t.priceCents / 100);
     priceDirty.refresh();
+    priceTwo.refresh();
     priceInput.focus({ preventScroll: true });
     forgetPayoutsToChargeAnswer();
     void payoutsNote.refresh();
@@ -279,8 +288,10 @@ async function savePrice() {
   const t = template();
   if (!t) return;
   setStatus('');
+  const twoProblem = priceTwo.problem(); // #5812: a price in the world from 1 to 31 cents has no bank price
+  if (twoProblem) { setStatus(twoProblem, true); return; }
   setBusy(true);
-  const out = await saveSellerPrice(t, priceInput.value);
+  const out = await saveSellerPrice(t, priceInput.value, priceTwo.saveFields());
   setBusy(false);
   if (out.busy) setStatus('Another change to this product is still saving. Try again in a moment.', true);
   else if (out.error) setStatus(out.error, true);

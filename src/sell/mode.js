@@ -39,7 +39,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { enablePreviewPanAndZoom } from '../catalog/previewCamera.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
-import { bindDirtySave, priceEntryChange, sameValue } from '../ui/dirtySave.js'; // #5803
+import { bindDirtySave, fieldsSnapshot, priceEntryChange, sameValue } from '../ui/dirtySave.js'; // #5803
 import { registerBudPetals, openLeaf } from '../ui/bud.js';
 import { openPayoutsLeaf } from './payoutsLeaf.js';
 import { buildProductPhotosPanel } from './productPhotos.js';
@@ -1106,7 +1106,11 @@ function renderSellerList() {
         const cents = template.metadata?.shippingZoneAdditionalCosts?.[id];
         input.value = Number.isInteger(cents) && cents >= 0 ? (cents / 100).toFixed(2) : '';
       }
+      shippingSaved = fieldsSnapshot(domesticOnlyPanel.querySelectorAll('input'));
+      shippingDirty?.refresh();
     };
+    let shippingSaved = null; // #5803: the panel as last loaded or saved; null until it is first opened
+    let shippingDirty = null;
 
     const domesticOnlyStatus = sellerStatusLine('seller-domestic-only-status');
 
@@ -1115,6 +1119,11 @@ function renderSellerList() {
     domesticOnlySaveBtn.type = 'button';
     domesticOnlySaveBtn.textContent = 'Save shipping';
     metadataSaveButtons.push(domesticOnlySaveBtn);
+    // #5803: live only while a tick or an amount differs from what is saved.
+    shippingDirty = bindDirtySave(domesticOnlySaveBtn, {
+      isDirty: () => shippingSaved !== null && fieldsSnapshot(domesticOnlyPanel.querySelectorAll('input')) !== shippingSaved,
+      watch: [domesticOnlyPanel],
+    });
     domesticOnlySaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       domesticOnlyStatus.textContent = '';
@@ -1189,6 +1198,8 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
         refreshDomesticOnlyText();
+        shippingSaved = fieldsSnapshot(domesticOnlyPanel.querySelectorAll('input'));
+        shippingDirty.refresh();
         domesticOnlyStatus.textContent = 'Saved.';
       } catch (err) {
         domesticOnlyStatus.textContent = err.message || 'Couldn\'t save.';
@@ -1324,6 +1335,15 @@ function renderSellerList() {
     sizeSaveBtn.type = 'button';
     sizeSaveBtn.textContent = 'Save size';
     metadataSaveButtons.push(sizeSaveBtn);
+    // #5803: live only while a side differs from the saved size (an unreadable box stays live so Save can say why).
+    const sizeDirty = bindDirtySave(sizeSaveBtn, {
+      isDirty: () => {
+        const typed = { width: sizeFields.x.getMeters(), depth: sizeFields.y.getMeters(), height: sizeFields.z.getMeters() };
+        if (!Object.values(typed).every((value) => Number.isFinite(value) && value > 0)) return true;
+        return dimensionsChanged(typed, template.dimensions);
+      },
+      watch: [sizePanel],
+    });
     sizeSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       sizeStatus.textContent = '';
@@ -1381,6 +1401,7 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, patch);
         Object.assign(template, updated);
         refreshDimsText();
+        sizeDirty.refresh();
         // #544/#327: dimensions changed (and possibly the model itself, if
         // it was rescaled/re-uploaded above) — both affect what the catalog
         // picker's thumbnail actually renders, so the cached render (and
@@ -1417,7 +1438,7 @@ function renderSellerList() {
     sizeToggle.addEventListener('click', () => {
       sizePanel.hidden = !sizePanel.hidden;
       sizeToggle.textContent = `Edit size ${sizePanel.hidden ? '▾' : '▴'}`;
-      if (!sizePanel.hidden) fillSizeInputs();
+      if (!sizePanel.hidden) { fillSizeInputs(); sizeDirty.refresh(); }
     });
 
     // Edit price: the only way a seller can ever set/change a product's
@@ -2004,6 +2025,12 @@ function renderSellerList() {
     sitLeanSaveBtn.type = 'button';
     sitLeanSaveBtn.textContent = 'Save sit/lean target';
     metadataSaveButtons.push(sitLeanSaveBtn);
+    // #5803: live only while a tick or a number differs from what is saved.
+    let sitLeanSaved = fieldsSnapshot(sitLeanPanel.querySelectorAll('input'));
+    const sitLeanDirty = bindDirtySave(sitLeanSaveBtn, {
+      isDirty: () => fieldsSnapshot(sitLeanPanel.querySelectorAll('input')) !== sitLeanSaved,
+      watch: [sitLeanPanel],
+    });
 
     sitLeanSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
@@ -2052,6 +2079,8 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
         for (const { key } of SIT_LEAN_TARGETS) existingSitLean[key] = nextTargets[key] || null;
+        sitLeanSaved = fieldsSnapshot(sitLeanPanel.querySelectorAll('input'));
+        sitLeanDirty.refresh();
         sitLeanStatus.textContent = 'Saved.';
         sitLeanToggle.textContent = `${anySitLeanOn() ? 'Sit/Lean Target (on)' : 'Sit/Lean Target'} ${sitLeanPanel.hidden ? '▾' : '▴'}`;
       } catch (err) {
@@ -2770,6 +2799,8 @@ const sellThisTooFormEl = document.getElementById('sell-this-too-form');
 const sellThisTooFormTitleEl = document.getElementById('sell-this-too-form-title');
 const sellThisTooFormNoteEl = document.getElementById('sell-this-too-form-note');
 const sellThisTooPriceInput = document.getElementById('sell-this-too-price-input');
+// #5812: with the two-price model on, a second field "Price by bank" follows this one, and the line says what the seller receives.
+const sellThisTooTwoPrices = mountTwoPriceFields({ cardInput: sellThisTooPriceInput, receivesEl: document.getElementById('sell-this-too-receives') });
 const sellThisTooStockInput = document.getElementById('sell-this-too-stock-input');
 const sellThisTooFormErrorEl = document.getElementById('sell-this-too-form-error');
 const sellThisTooAddBtn = document.getElementById('sell-this-too-add-btn');
@@ -2839,6 +2870,7 @@ function attachListingTo(template) {
     : '';
   sellThisTooAddBtn.textContent = alreadyMine ? 'Add another listing' : 'Add listing';
   sellThisTooPriceInput.value = '';
+  sellThisTooTwoPrices.reset();
   sellThisTooStockInput.value = '';
   sellThisTooFormErrorEl.hidden = true;
   sellThisTooPriceInput.focus();
@@ -2869,6 +2901,8 @@ async function submitAttachListing(event) {
     sellThisTooPriceInput.focus();
     return;
   }
+  const twoProblem = sellThisTooTwoPrices.problem(); // #5812: a price in the world from 1 to 31 cents has no bank price
+  if (twoProblem) { fail(twoProblem); sellThisTooPriceInput.focus(); return; }
   const priceCents = Math.round(dollars * 100);
   const trimmedStock = sellThisTooStockInput.value.trim();
   // #4343: same limit and wording as the server (worker/stockLimit.js). Blank here means the listing has no stock
@@ -2883,7 +2917,7 @@ async function submitAttachListing(event) {
   attachListingInFlight = true;
   sellThisTooAddBtn.disabled = true;
   try {
-    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity });
+    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity, ...sellThisTooTwoPrices.saveFields() });
     activeCatalog.push(listing);
     // #327: same fire-and-forget reasoning as Duplicate's own call to this
     // above -- without it, this listing's imageUrl/imageEmbedding stay

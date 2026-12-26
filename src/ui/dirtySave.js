@@ -28,6 +28,12 @@ export function sameValue(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
+// A plain-text picture of every field in a panel (value of each input, ticked or not), so a panel of many fields can ask "is this what
+// was saved?" by comparing two pictures. `fields` is the panel's inputs (a querySelectorAll result, or any array of them).
+export function fieldsSnapshot(fields) {
+  return JSON.stringify(Array.from(fields, (el) => (el.type === 'checkbox' || el.type === 'radio' ? !!el.checked : String(el.value ?? ''))));
+}
+
 // Binds a Save button to a field's changes. `isDirty` answers whether the field differs from what is saved; `watch` lists the
 // elements whose typing or change should re-ask (a container works: input, change and click bubble). Returns { refresh }, which the
 // caller also runs after a load, a save or a reopen.
