@@ -117,9 +117,25 @@ const result = await pageA.evaluate(async ([bx, by]) => {
 }, [bEntryInA.x, bEntryInA.y]);
 console.log('walked A at B:', result);
 
+// #5781: the other half. B's reported spot is a fixed point (B stands still); put A exactly on it and B must be drawn
+// outside A's barrier, eased and not inside A, however it got there (an assistant's wander, a lagging report).
+const bSpot = await pageA.evaluate((id) => {
+  const b = window.__shopOtherAvatars.find((a) => a.builderId === id);
+  window.__testTeleportShopAvatar(b.x, b.y);
+  return { x: b.x, y: b.y };
+}, builderB.builderId);
+await pageA.waitForTimeout(1200);
+const drawn = await pageA.evaluate(([id, bx, by]) => {
+  const b = window.__shopOtherAvatars.find((a) => a.builderId === id);
+  const me = window.__testShopAvatarPosition();
+  return { dx: b.drawnX - me.x, dy: b.drawnY - me.y, reportedStillThere: Math.hypot(b.x - bx, b.y - by) < 1e-6 };
+}, [builderB.builderId, bSpot.x, bSpot.y]);
+const drawnDistance = Math.hypot(drawn.dx, drawn.dy);
+console.log('B drawn while A stands on B\'s reported spot (distance should be about 0.6):', drawnDistance, drawn);
+
 const errors = [...sessionA.errors, ...sessionB.errors];
 const floor = Math.min(result.startDist, 0.6) - 0.02;
-const pass = landletCreated.status === 201 && !!bEntryInA && result.endDist >= floor && result.endDist < 1.2 && errors.length === 0;
+const pass = landletCreated.status === 201 && !!bEntryInA && result.endDist >= floor && result.endDist < 1.2 && drawnDistance >= 0.55 && drawn.reportedStillThere && errors.length === 0;
 
 await sessionB.browser.close();
 await finish(sessionA.browser, { pass, label: '#4389: walking at another avatar stops at the hard barrier', errors });

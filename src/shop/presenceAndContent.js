@@ -103,6 +103,7 @@ import {
   animationForAvatar, locomotionStateFor,
 } from './otherAvatarModels.js';
 import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
+import { barrierOffset, easeCrowdOffset } from './avatarCrowding.js';
 import { presencePollIntervalMs, reportAsksWhoIsNear, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
@@ -1882,6 +1883,7 @@ function despawnOtherShopAvatars() {
 function refreshOtherShopAvatarsDiagnostic() {
   window.__shopOtherAvatars = [...shopOtherAvatars.entries()].map(([builderId, entry]) => ({
     builderId, x: entry.toX, y: entry.toY, z: entry.toZ, heading: entry.toHeading,
+    drawnX: entry.group.position.x, drawnY: entry.group.position.y, // added for #5781 -- e2e needs where the avatar is actually drawn (after the viewer's barrier keeps it out), apart from where it was reported
     afk: Boolean(entry.afk), // added for #4390 -- e2e needs to see that another person's away state arrived
     engaged: Boolean(entry.engaged), // added for #4390 -- e2e needs to see that another person's engaged bit arrived
     userId: entry.userId ?? null, // added for #3447 -- e2e taps an assistant by its account, as it cannot aim at a pixel
@@ -1956,6 +1958,16 @@ export function updateOtherShopAvatars(now) {
       entry.idleOffsetX = idle.x; // for the e2e hook below: the wander alone, apart from the polled spot's own lerp
       entry.idleOffsetY = idle.y;
     }
+    // #5781: whoever stands (or wanders, or lags) inside the viewer's own space is drawn at its edge instead, eased, never
+    // snapped. Only the drawn spot moves; flying is above everyone, as it is for the walker's own crowding.
+    if (!entry.crowd) entry.crowd = { x: 0, y: 0 };
+    const crowdDt = entry.lastFrameAt === null ? 0 : Math.min((now - entry.lastFrameAt) / 1000, 0.1);
+    const crowdWanted = shopFlightState === 'grounded' && entry.transitionKind !== 'depart'
+      ? barrierOffset(entry.group.position.x, entry.group.position.y, shopAvatarPosition.x, shopAvatarPosition.y)
+      : { x: 0, y: 0 };
+    easeCrowdOffset(entry.crowd, crowdWanted, crowdDt);
+    entry.group.position.x += entry.crowd.x;
+    entry.group.position.y += entry.crowd.y;
     // #3230: clips follow the movement the lerp above is already showing.
     const locomotion = idle ? (idle.moving ? 'walk' : 'idle') : locomotionStateFor(entry.fromX, entry.fromY, entry.toX, entry.toY, entry.lerpDurationMs, t);
     const dt = entry.lastFrameAt === null ? 0 : Math.min((now - entry.lastFrameAt) / 1000, 0.1); // same clamp the other per-frame dt uses
