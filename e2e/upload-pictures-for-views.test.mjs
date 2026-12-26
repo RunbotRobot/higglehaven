@@ -55,14 +55,19 @@ check(/from pictures/.test(wording.title) && !/steady lap/.test(wording.intro) &
 await page.click('#upload-submit-btn');
 await page.waitForSelector('#upload-video-views-note', { timeout: 30000 });
 const selects = await page.$$('#upload-video-views select');
-check(selects.length === 4, `one menu per side (${selects.length})`);
+check(selects.length === 5, `one menu per picture, in the order added (${selects.length})`);
 
 // An empty side stops the step and names the side.
-await selects[2].selectOption('');
+await selects[2].selectOption(''); // picture 3 held the back
 const empty = await page.evaluate(() => ({ note: document.getElementById('upload-video-views-note').textContent, off: document.getElementById('upload-video-views-use').disabled }));
 check(/Choose a picture for the Back view/.test(empty.note) && empty.off, `an empty side names itself and blocks (${empty.note})`);
-await selects[2].selectOption('4');
-check(await page.evaluate(() => !document.getElementById('upload-video-views-use').disabled), 'filling it lets the seller go on');
+await selects[4].selectOption('2'); // picture 5 becomes the back
+check(await page.evaluate(() => !document.getElementById('upload-video-views-use').disabled), 'giving the side to another picture lets the seller go on');
+// Choosing a view another picture holds swaps the two and says so.
+await selects[0].selectOption('2');
+const swapped = await page.evaluate(() => ({ note: document.getElementById('upload-video-views-note').textContent, vals: [...document.querySelectorAll('#upload-video-views select')].map((x) => x.value) }));
+check(swapped.vals.join() === '2,1,,3,0' && /Picture 1 is now the Back view/.test(swapped.note), `a held view swaps and says so (${swapped.vals} / ${swapped.note})`);
+check(swapped.vals.filter((v) => v === '2').length === 1, 'no view is held twice');
 
 await page.click('#upload-video-views-use');
 await page.waitForFunction(() => true);

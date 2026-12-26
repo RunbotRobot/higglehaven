@@ -72,7 +72,7 @@ import { attachSellerReceivesLine } from './sellerReceives.js'; // #5142
 import { closeCatalogPicker, buildCatalogPickerButtons } from './picker.js';
 import { hasFractionOfACent, FRACTION_OF_A_CENT_MESSAGE } from '../priceInput.js';
 import { VIDEO_VIEWS, VIEW_THUMB_SIDE, defaultViewTimes, timeAtFraction, viewsProblem, viewsWarning } from './videoViews.js'; // #5269 leaf 5
-import { picturesProblem, defaultPictureSlots, emptySlotProblem, pictureViewsWarning } from './pictureViews.js'; // #5677
+import { picturesProblem, defaultAssignments, assignView, slotPictures, swapNote, emptySlotProblem, pictureViewsWarning } from './pictureViews.js'; // #5677, #5787
 import { beginVideoAttempt, endVideoAttempt, noteVideoStep } from './videoAttemptSteps.js'; // #5398
 import { stretchFactors } from './sizeStretch.js'; // #5278
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
@@ -1595,7 +1595,7 @@ async function confirmPictureViews(pictureFiles, myFlowToken) {
     heading.textContent = 'Check the four views';
     const intro = document.createElement('p');
     intro.className = 'upload-video-views-intro';
-    intro.textContent = 'Each picture is one side of the product. Choose the picture that shows each side. Nothing is used up until you choose Make my model.';
+    intro.textContent = 'Say which side of the product each picture shows. Nothing is used up until you choose Make my model.';
     const grid = document.createElement('div');
     grid.className = 'upload-video-views-grid';
     const note = document.createElement('p');
@@ -1611,75 +1611,71 @@ async function confirmPictureViews(pictureFiles, myFlowToken) {
     backBtn.className = 'auth-link-btn';
     backBtn.textContent = 'Choose other pictures';
 
-    const start = defaultPictureSlots(bitmaps.length);
-    const slots = VIDEO_VIEWS.map((view, i) => {
+    // #5787: the pictures stay in the order they were added; each says which view it is. Menu order is front, back, left, right (the
+    // order a person names the sides); the stored order of VIDEO_VIEWS is unchanged.
+    let assignments = defaultAssignments(bitmaps.length);
+    const MENU_ORDER = [0, 2, 1, 3];
+    const slots = pictureFiles.map((file, p) => {
       const figure = document.createElement('figure');
       figure.className = 'upload-video-view';
-      figure.dataset.view = view.field;
       const canvas = document.createElement('canvas');
       canvas.width = THUMB_W;
-      canvas.height = THUMB_W;
+      canvas.height = Math.max(1, Math.round((THUMB_W * bitmaps[p].height) / bitmaps[p].width));
       canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', `${view.label} view of your product`);
+      canvas.setAttribute('aria-label', `Picture ${p + 1}`);
+      canvas.getContext('2d').drawImage(bitmaps[p], 0, 0, THUMB_W, canvas.height);
       const caption = document.createElement('figcaption');
       const name = document.createElement('strong');
-      name.textContent = view.label;
-      const hint = document.createElement('span');
-      hint.className = 'upload-video-view-hint';
-      hint.textContent = view.hint;
-      caption.append(name, hint);
+      name.textContent = `Picture ${p + 1}`;
+      caption.append(name);
       const select = document.createElement('select');
-      select.setAttribute('aria-label', `${view.label} view: the picture to use`);
-      const none = document.createElement('option');
-      none.value = '';
-      none.textContent = 'Choose a picture';
-      select.appendChild(none);
-      pictureFiles.forEach((file, k) => {
+      select.setAttribute('aria-label', `Picture ${p + 1}: which side of the product it shows`);
+      for (const v of MENU_ORDER) {
         const option = document.createElement('option');
-        option.value = String(k);
-        option.textContent = `Picture ${k + 1}`;
+        option.value = String(v);
+        option.textContent = `This is the ${VIDEO_VIEWS[v].label.toLowerCase()}`;
         select.appendChild(option);
-      });
-      select.value = start[i] === null ? '' : String(start[i]);
+      }
+      const unused = document.createElement('option');
+      unused.value = '';
+      unused.textContent = 'Not used';
+      select.appendChild(unused);
       figure.append(canvas, caption, select);
       grid.appendChild(figure);
-      return { figure, canvas, select, thumb: null };
+      let thumb = null;
+      try {
+        greyCtx.drawImage(bitmaps[p], 0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE);
+        const data = greyCtx.getImageData(0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE).data;
+        thumb = [];
+        for (let k = 0; k < VIEW_THUMB_SIDE * VIEW_THUMB_SIDE; k++) thumb.push(data[k * 4], data[k * 4 + 1], data[k * 4 + 2]);
+      } catch {
+        thumb = null; // a browser that will not read pixels back: no sameness check, the seller still sees the views
+      }
+      return { figure, select, thumb };
     });
     panel.append(heading, intro, grid, note, useBtn, backBtn);
     uploadPicturesChosenEl.insertAdjacentElement('afterend', panel);
     noteVideoStep('views_shown');
 
-    const pictureOf = (slot) => (slot.select.value === '' ? null : Number(slot.select.value));
-    const drawSlot = (slot) => {
-      const index = pictureOf(slot);
-      const ctx = slot.canvas.getContext('2d');
-      ctx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
-      slot.thumb = null;
-      if (index === null) return;
-      const bitmap = bitmaps[index];
-      slot.canvas.height = Math.max(1, Math.round((THUMB_W * bitmap.height) / bitmap.width));
-      slot.canvas.getContext('2d').drawImage(bitmap, 0, 0, THUMB_W, slot.canvas.height);
-      try {
-        greyCtx.drawImage(bitmap, 0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE);
-        const data = greyCtx.getImageData(0, 0, VIEW_THUMB_SIDE, VIEW_THUMB_SIDE).data;
-        const values = [];
-        for (let k = 0; k < VIEW_THUMB_SIDE * VIEW_THUMB_SIDE; k++) values.push(data[k * 4], data[k * 4 + 1], data[k * 4 + 2]);
-        slot.thumb = values;
-      } catch {
-        slot.thumb = null; // a browser that will not read pixels back: no sameness check, the seller still sees the views
-      }
-    };
+    let swapText = '';
     const refresh = () => {
-      slots.forEach(drawSlot);
-      const problem = emptySlotProblem(slots.map(pictureOf));
-      const thumbs = slots.map((s) => s.thumb).filter(Boolean);
-      const warning = !problem && thumbs.length === slots.length ? pictureViewsWarning({ thumbs }) : null;
-      note.textContent = problem || warning?.text || '';
+      slots.forEach((slot, p) => { slot.select.value = assignments[p] === null ? '' : String(assignments[p]); });
+      const bySlot = slotPictures(assignments);
+      const problem = emptySlotProblem(bySlot);
+      const thumbs = bySlot.map((p) => (p === null ? null : slots[p].thumb));
+      const warning = !problem && thumbs.every(Boolean) ? pictureViewsWarning({ thumbs }) : null;
+      note.textContent = problem || swapText || warning?.text || '';
       note.classList.toggle('error', Boolean(problem));
-      slots.forEach((s, k) => s.figure.classList.toggle('upload-video-view-alike', Boolean(warning?.views.includes(k))));
+      slots.forEach((s, p) => s.figure.classList.toggle('upload-video-view-alike', Boolean(warning && assignments[p] !== null && warning.views.includes(assignments[p]))));
       useBtn.disabled = Boolean(problem);
     };
-    for (const slot of slots) slot.select.addEventListener('change', () => { noteVideoStep('view_changed'); refresh(); });
+    slots.forEach((slot, p) => slot.select.addEventListener('change', () => {
+      noteVideoStep('view_changed');
+      const result = assignView(assignments, p, slot.select.value === '' ? null : Number(slot.select.value));
+      assignments = result.assignments;
+      swapText = swapNote(assignments, p, result.swappedWith);
+      refresh();
+    }));
     refresh();
     setUploadStatus('');
 
@@ -1690,8 +1686,8 @@ async function confirmPictureViews(pictureFiles, myFlowToken) {
         useBtn.disabled = true;
         try {
           const frames = [];
-          for (const slot of slots) {
-            const bitmap = bitmaps[pictureOf(slot)];
+          for (const index of slotPictures(assignments)) {
+            const bitmap = bitmaps[index];
             const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height)); // keep each still well under the server's size limit
             const full = document.createElement('canvas');
             full.width = Math.max(1, Math.round(bitmap.width * scale));
