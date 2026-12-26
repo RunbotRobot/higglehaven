@@ -3,6 +3,7 @@
 // GET /api/shipping-config, so a seller is never offered a field that nothing will charge ("a control is not drawn for a person it
 // can only refuse"). Until the answer is in, and when it cannot be read, nothing is drawn (fails closed: a missing field costs a
 // seller nothing). This replaces the `?shipcost=included` address the owner tried the fields behind; one model, not a hybrid.
+import { bankPriceModelInForce, learnBankPriceModel } from '../shop/basketConfig.js'; // #5812
 let enabled = false;
 let loading = null;
 const listeners = new Set();
@@ -80,6 +81,16 @@ export function shippingAmountField(input, caption, helper = null) {
     line.className = 'upload-shipping-amount-helper';
     line.textContent = helper;
     wrap.append(line);
+    // #5812 (leaf 6 of #5795): with the two-price model on, a shipping amount is a bank-side amount like the price (the seller receives 97% of it).
+    // Drawn only once the server has said the model is on; nothing is added while it is off.
+    if (helper === SHIPPING_COST_HELPER) {
+      const note = document.createElement('span');
+      note.className = 'upload-shipping-amount-helper';
+      note.hidden = true;
+      note.textContent = SHIPPING_BANK_NOTE;
+      wrap.append(note);
+      Promise.resolve(learnBankPriceModel()).then(() => { note.hidden = bankPriceModelInForce() !== true; }).catch(() => {});
+    }
   }
   return wrap;
 }
@@ -87,4 +98,5 @@ export function shippingAmountField(input, caption, helper = null) {
 export const SHIPPING_COST_CAPTION = 'Shipping cost, $';
 // #5282: the one line under it on the Add a product step: the box starts empty and is required, and 0 is how free shipping is said.
 export const SHIPPING_COST_HELPER = 'Enter 0 for free shipping';
+export const SHIPPING_BANK_NOTE = 'A bank-side amount, like the bank price: you receive 97% of it.';
 export const SHIPPING_ADDITIONAL_CAPTION = 'Each additional product, $ (optional)';
