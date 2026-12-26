@@ -880,12 +880,12 @@ top left is the small round bud with the higglehaven logo: tap it and it unfolds
 ### How do I add a product to my lándlet?
 
 1. In Build, tap the small round bud with the higglehaven logo at the top left,
-   then the Build petal, then tap "Add product". A short strip opens at the bottom: a "Search" box and a
-   row of products to swipe, the ones used most recently first.
-2. Swipe along the row, or type in the "Search" box. For the whole list, tap
-   "All products": a wider panel opens with the "Search" box and, on the same row,
-   "All", "Products" and "Bundles", which narrow it to everything, single products
-   or saved bundles. The products scroll underneath; "Manual" and "Prompt" are at
+   then the Build petal, then tap "Add product". The whole list of products opens
+   at the bottom, in a new random order each time, so nothing is first because of
+   its name or because it was used lately.
+2. Scroll the list, or type in the "Search" box, which shows only the products that
+   contain what was typed. "All", "Products" and "Bundles" on the same row narrow it
+   to everything, single products or saved bundles. "Manual" and "Prompt" are at
    the top, beside the close button.
 3. Tap a product's name. The list closes and the top of the screen says "Tap a spot
    to place" and the product's name.
@@ -906,7 +906,6 @@ small card beside it that has "Copy", "Delete" and "More", and three rings and t
 
 ```controls any
 #add-item-btn | Add product
-#catalog-all-items-btn | All products
 #catalog-search-input | Search
 .search-scope-btn[data-search-scope="both"] | All
 .search-scope-btn[data-search-scope="products"] | Products
@@ -1126,12 +1125,12 @@ on all of them; and a drag that starts on any chosen product moves all of them t
 3. To keep it for later, tap "Save bundle", give it a name, choose whether
    "Anyone can place this bundle" or "Only you can place this bundle", and tap
    "Save".
-4. To use a saved bundle, tap the bud, then the Build petal, then "Add product", then "All products", then
+4. To use a saved bundle, tap the bud, then the Build petal, then "Add product", then
    "Bundles", and tap its name.
 5. To split one apart, select it and tap "Unbundle".
 
 **You will see:** after "Bundle" the buttons "Unbundle" and "Edit" appear. After
-"Save", a saved bundle is in the "Add product" list under "All products" and "Bundles".
+"Save", a saved bundle is in the "Add product" list under "Bundles".
 
 **If something goes wrong:**
 - The app says "Still saving your products. Try Bundle again in a moment." Wait a

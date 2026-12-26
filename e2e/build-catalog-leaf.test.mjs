@@ -1,8 +1,8 @@
-// #3577 (part of #3539, interface week): in Build, "All products" is a leaf that grows from the strip:
-// the strip's width (not a 220 px column), a capped height with the world in view above it, Manual
+// #3577 (part of #3539, interface week; #5755 took away the strip and the "All products" button, so Add product
+// opens this leaf directly): in Build, the catalog is a leaf at a phone's width
+// (not a 220 px column), a capped height with the world in view above it, Manual
 // and Prompt on the header row beside the close button, Search and the All | Products | Bundles chips
-// on one row that stays on top, and ONE scrolling region under it. Manual, Prompt, the scope chips
-// and the strip behave as before. 390x844.
+// on one row that stays on top, and ONE scrolling region under it. 390x844.
 import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs';
 
 const LABEL = 'Build Catalog Leaf';
@@ -21,23 +21,19 @@ const box = (selector) => page.evaluate((sel) => {
   return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom };
 }, selector);
 
-async function openStrip() {
+async function openCatalog() {
   if (!(await page.locator('#account-menu-panel.expanded').count())) await page.click('#account-menu-toggle');
   await page.waitForSelector('#account-menu-panel.expanded', { timeout: 5000 });
   await page.click('#add-item-btn');
-  await page.waitForSelector('#catalog-picker.visible.strip', { timeout: 10000 });
+  await page.waitForSelector('#catalog-picker.visible', { timeout: 10000 });
   await page.waitForTimeout(300);
 }
 
-await openStrip();
-const stripBox = await box('#catalog-picker');
-await page.click('#catalog-all-items-btn');
-await page.waitForSelector('#catalog-picker.visible:not(.strip)', { timeout: 5000 });
+await openCatalog();
 await page.waitForTimeout(400);
 
-// Width: the strip's width, not a narrow column; and it stays on screen.
+// Width: a phone's width, not a narrow column; and it stays on screen.
 const leaf = await box('#catalog-picker');
-check(Math.abs(leaf.w - stripBox.w) < 2, `the full catalog is as wide as the strip (${Math.round(leaf.w)} against ${Math.round(stripBox.w)})`);
 check(leaf.w >= 330 && leaf.r <= 390, `it is wide and on screen (${Math.round(leaf.w)}px wide, right edge ${Math.round(leaf.r)})`);
 
 // Height: capped, so the world stays in view above it (the old panel was about 466 px tall).
@@ -104,12 +100,4 @@ check((await page.textContent('#add-item-btn')).trim() === 'Cancel placing', 'pi
 await page.click('#add-item-btn');
 await page.waitForTimeout(300);
 
-// The strip is unchanged: no chips or tabs, Search across the whole line.
-await openStrip();
-check(!(await box('#catalog-search-scope-tabs')) && !(await box('#catalog-mode-tabs')), 'the strip has no tabs or chips');
-const stripSearch = await box('#catalog-search-input');
-const stripNow = await box('#catalog-picker');
-check(stripSearch.w >= stripNow.w - 40, `in the strip Search takes the whole line (${Math.round(stripSearch.w)} of ${Math.round(stripNow.w)})`);
-check(stripNow.h < 260, `the strip is still short (${Math.round(stripNow.h)}px)`);
-
-await finish(browser, { pass: pass && errors.length === 0, label: '#3577: "All products" is a leaf at the strip\'s width and a capped height, one scrolling region', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#3577: the catalog is a leaf at a phone\'s width and a capped height, one scrolling region', errors });
