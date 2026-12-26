@@ -152,6 +152,8 @@ export function createBatchCrossfades({
   let hardSwaps = 0; // placements that changed in one frame because a cap (or the wait limit) said so
   // #4113: why each hard swap happened (e2e diagnostics): the caller cannot retry, nothing running would make room, or the wait ran out.
   const hardSwapReasons = { callerCannotWait: 0, noRoomComing: 0, waitRanOut: 0 };
+  // #5845: which cap said no (every refusal, whether the placement then waited or swapped), so a wall that swaps tells which limit it ran into.
+  const capRefusals = { triangles: 0, cohorts: 0, start: 0 };
   let waitSkips = 0; // retries of a waiting placement answered without looking at anything (nothing had changed)
   // Bumped whenever room may have come back (a fade ended, a placement left one, a new frame's start): a
   // waiting placement is looked at again only after this has moved, so a retry pass over thousands of
@@ -193,7 +195,8 @@ export function createBatchCrossfades({
   // A cap says no fade for this placement now. With `canWait`, and when room will come back (a fade is
   // running and ends, or the frame's one start is spent) and it has not waited long, it WAITS; otherwise it
   // swaps at once, exactly as before #4113.
-  function overCap(batch, handle, toName, nowMs, canWait, willFit) {
+  function overCap(batch, handle, toName, nowMs, canWait, willFit, cap) {
+    capRefusals[cap]++;
     if (canWait && willFit) {
       // The clock restarts when the target changes (a placement that wanted something else before), and
       // it only runs while nothing is being admitted.
@@ -339,6 +342,10 @@ export function createBatchCrossfades({
     get hardSwapReasons() {
       return { ...hardSwapReasons };
     },
+    // #5845: how often each cap refused a placement (triangle ceiling, cohort count, the one start a frame or the mesh limit).
+    get capRefusals() {
+      return { ...capRefusals };
+    },
     // Forgets a placement's wait (it no longer wants the change it was waiting for).
     clearWait,
     // #4113 (test): retries answered in O(1) because nothing had changed since the placement last waited.
@@ -394,11 +401,11 @@ export function createBatchCrossfades({
       // could ever fit; a placement bigger than the ceiling on its own never waits.
       const needed = fromTier.meshes.length + toTier.meshes.length;
       const couldFit = perPlacement <= maxTriangles && needed <= maxTransientMeshes && (cohorts.size > 0 || startsLeft <= 0);
-      if (trianglesInFlight + perPlacement > maxTriangles) return overCap(batch, handle, toName, nowMs, canWait, couldFit);
+      if (trianglesInFlight + perPlacement > maxTriangles) return overCap(batch, handle, toName, nowMs, canWait, couldFit, 'triangles');
       if (!cohort) {
-        if (cohorts.size >= maxCohorts) return overCap(batch, handle, toName, nowMs, canWait, couldFit);
+        if (cohorts.size >= maxCohorts) return overCap(batch, handle, toName, nowMs, canWait, couldFit, 'cohorts');
         cohort = startCohort(batch, fromTier, toTier, nowMs, startLevel);
-        if (!cohort) return overCap(batch, handle, toName, nowMs, canWait, couldFit);
+        if (!cohort) return overCap(batch, handle, toName, nowMs, canWait, couldFit, 'start');
       }
       clearWait(handle);
       lastAdmitMs = nowMs;
