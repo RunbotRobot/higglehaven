@@ -185,6 +185,7 @@ function farPeopleDrawn() {
   if (!farPeople) {
     farPeople = createFarPeople(scene);
     window.__shopFarPeopleCount = () => farPeople.count(); // read-only diagnostic for e2e, like __shopOtherAvatars
+    window.__shopFarPeople = () => farPeople.drawn(performance.now());
   }
   return farPeople;
 }
