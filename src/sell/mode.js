@@ -2945,7 +2945,7 @@ function renderSellerIdentityField(container, rerender) {
 }
 
 // #5135: the seller's choice about digital products that cost less than a card can be charged. On by default; the sentence beside
-// the switch says what it means for them, and the number of days is the server's (seller.tabWriteOffDays), never a second copy here.
+// the switch says what it means for them. A tab never expires for the shopper (#5135), so the sentence promises no deadline.
 async function renderTabSwitch(container) {
   let seller;
   try {
@@ -2978,10 +2978,7 @@ async function renderTabSwitch(container) {
   row.append(labelEl);
   const note = document.createElement('div');
   note.className = 'settings-empty-note tab-switch-note';
-  const days = Number.isFinite(seller.tabWriteOffDays) ? seller.tabWriteOffDays : null;
-  note.textContent = days === null
-    ? 'You are paid when the shopper\'s tab is charged; if it never is, that sale did not happen.'
-    : `You are paid when the shopper's tab is charged; if it is not charged within ${days} days, that sale did not happen.`;
+  note.textContent = 'You are paid when the shopper\'s tab is charged. If it never is, you are not paid for that sale.';
   container.prepend(row, note);
 }
 

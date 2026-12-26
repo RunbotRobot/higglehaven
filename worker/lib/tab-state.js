@@ -11,8 +11,6 @@ import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 // The most an open tab can hold. A purchase that would take it to the minimum or beyond is not tabbed: it is a normal card payment of
 // the whole figure (tab plus this product), which Stripe accepts because it is at least the minimum.
 export const TAB_CAP_CENTS = CARD_MINIMUM_CENTS - 1;
-// How long a tab may sit unsettled before it is written off (design: 30 days; one constant, the owner can move it).
-export const TAB_WRITE_OFF_DAYS = 30;
 
 export const TAB_STATES = Object.freeze({
   OPEN: 'open',
@@ -22,7 +20,8 @@ export const TAB_STATES = Object.freeze({
   WRITTEN_OFF: 'written_off',
 });
 
-// open -> charging -> settled | failed; failed -> charging (the shopper pays what is owed) ; open | failed -> written_off. settled and
+// open -> charging -> settled | failed; failed -> charging (the shopper pays what is owed) ; open | failed -> written_off (only when the account is
+// deleted or the shopper removes the product that was on it: a tab never lapses with time). settled and
 // written_off are final. A tab that is `charging` is never written off under the shopper (the charge decides).
 const ALLOWED = {
   open: ['charging', 'written_off'],
@@ -54,17 +53,10 @@ export function planTabbedPurchase({ tabCents = 0, tabState = null, priceCents, 
   if (!Number.isInteger(tabCents) || tabCents < 0 || tabCents > TAB_CAP_CENTS) return { action: 'refuse', reason: 'invalid_tab' };
   const total = tabCents + priceCents;
   // A failed tab (its card refused) is the way out of itself: a purchase that brings it to the card minimum collects it again, on the card the shopper has
-  // saved now. Anything smaller is refused, so a failed tab never takes new lines and is written off after TAB_WRITE_OFF_DAYS if nothing reaches the minimum.
+  // saved now. Anything smaller is refused, so a failed tab never takes new lines; it stays owed, with no expiry, until something reaches the minimum.
   if (tabState === TAB_STATES.FAILED && total < CARD_MINIMUM_CENTS) return { action: 'refuse', reason: 'tab_failed' };
   if (total < CARD_MINIMUM_CENTS) return { action: 'add', tabCents: total };
   return { action: 'charge', chargeCents: total };
-}
-
-// Whether an unsettled tab has waited long enough to be written off. `firstLineAt` is the time its first line was added.
-export function isWriteOffDue(firstLineAt, now = new Date()) {
-  const start = new Date(firstLineAt).getTime();
-  if (!Number.isFinite(start)) return false;
-  return now.getTime() - start >= TAB_WRITE_OFF_DAYS * 86400000;
 }
 
 // A tab's state is also what a seller may be told: nothing on it is a sale until it settles.

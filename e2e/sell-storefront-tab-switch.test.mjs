@@ -16,7 +16,7 @@ await page.route('**/api/sellers/me', async (route) => {
   if (route.request().method() !== 'GET') { await route.continue(); return; }
   const real = await route.fetch();
   const body = await real.json();
-  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ seller: { ...body.seller, acceptsTab, tabWriteOffDays: 30, tabsAvailable } }) });
+  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ seller: { ...body.seller, acceptsTab, tabsAvailable } }) });
 });
 await page.route('**/api/sellers/me/tab', async (route) => {
   patches.push(JSON.parse(route.request().postData() || '{}'));
@@ -53,8 +53,8 @@ const shown = await box.isVisible();
 const checked = await box.isChecked();
 const text = (await leaf.innerText());
 console.log('the switch shows, on by default (should be true, true):', shown, checked);
-const wording = /Let shoppers buy my digital products under \$0\.50 on a tab/.test(text) && /within 30 days, that sale did not happen/.test(text);
-console.log('it says what it means, with the server\'s days (should be true):', wording);
+const wording = /Let shoppers buy my digital products under \$0\.50 on a tab/.test(text) && /You are paid when the shopper's tab is charged\./.test(text) && !/days|did not happen/.test(text);
+console.log('it says what it means, with no deadline (should be true):', wording);
 if (process.env.STILLS_DIR) await page.screenshot({ path: `${process.env.STILLS_DIR}/storefront-tab.png` });
 
 // Turning it off sends the choice.

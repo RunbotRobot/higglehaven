@@ -112,7 +112,7 @@ async function tabbedAndExtra(tag, who, a = 30, b = 25) {
 describe('Tab sweeps (#5135)', () => {
   it('does nothing while tabs are off', async () => {
     env.TAB_PURCHASES_ENABLED = undefined;
-    expect(await sweepTabs(env)).toEqual({ resumed: 0, writtenOff: 0 });
+    expect(await sweepTabs(env)).toEqual({ resumed: 0 });
   });
 
   it('resumes a tab left charging after a lost answer, and the payment is made once', async () => {
@@ -132,20 +132,17 @@ describe('Tab sweeps (#5135)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('writes off a tab owed for thirty days and logs it; a young tab is left, and nobody is paid', async () => {
+  it('never writes a tab off for age: a tab owed for months is left owed, nothing is logged, nobody is paid and the lines stay', async () => {
     const who = await buyer('ts-old');
     const { tabId } = await tabbedAndExtra('old', who);
-    const young = await buyer('ts-young');
-    const youngTab = (await tabbedAndExtra('young', young)).tabId;
     const stripe = stripeStandIn();
     try {
-      await env.DB.prepare("UPDATE purchase_tabs SET first_line_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days') WHERE tab_id = ?").bind(tabId).run();
+      await env.DB.prepare("UPDATE purchase_tabs SET first_line_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-400 days') WHERE tab_id = ?").bind(tabId).run();
       const out = await sweepTabs(env);
-      expect(out.writtenOff).toBe(1);
-      expect((await env.DB.prepare('SELECT state, written_off_at FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first())).toMatchObject({ state: 'written_off' });
-      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(youngTab).first()).state).toBe('open');
-      expect(await count("SELECT COUNT(*) n FROM admin_action_log WHERE action_type = 'tab_written_off' AND target_id = ?", tabId)).toBe(1);
-      expect(await count('SELECT COUNT(*) n FROM purchase_tab_lines WHERE tab_id = ?', tabId)).toBe(1); // the record stays
+      expect(out).toEqual({ resumed: 0 });
+      expect((await env.DB.prepare('SELECT state, written_off_at FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first())).toMatchObject({ state: 'open', written_off_at: null });
+      expect(await count("SELECT COUNT(*) n FROM admin_action_log WHERE action_type = 'tab_written_off' AND target_id = ?", tabId)).toBe(0);
+      expect(await count('SELECT COUNT(*) n FROM purchase_tab_lines WHERE tab_id = ?', tabId)).toBe(1);
       expect(stripe.calls).toHaveLength(0);
     } finally { stripe.restore(); }
   });
@@ -164,14 +161,14 @@ describe('Tab sweeps (#5135)', () => {
     } finally { stripe.restore(); }
   });
 
-  it('still writes off an old tab while sales tax is on (a tab already owed is never stranded)', async () => {
+  it('a failed tab stays owed however old it is, with sales tax on or off', async () => {
     const who = await buyer('ts-tax');
     const { tabId } = await tabbedAndExtra('tax', who);
-    await env.DB.prepare("UPDATE purchase_tabs SET first_line_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days') WHERE tab_id = ?").bind(tabId).run();
+    await env.DB.prepare("UPDATE purchase_tabs SET state = 'failed', first_line_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days') WHERE tab_id = ?").bind(tabId).run();
     env.SALES_TAX_ENABLED = 'true';
     try {
-      expect((await sweepTabs(env)).writtenOff).toBeGreaterThanOrEqual(1);
-      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('written_off');
+      await sweepTabs(env);
+      expect((await env.DB.prepare('SELECT state FROM purchase_tabs WHERE tab_id = ?').bind(tabId).first()).state).toBe('failed');
     } finally { env.SALES_TAX_ENABLED = undefined; }
   });
 });

@@ -1,4 +1,3 @@
-import { TAB_WRITE_OFF_DAYS } from './lib/tab-state.js';
 import { withNotFoundPage } from './lib/not-found-page.js';
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
 import { validateSignStyle, isDefaultSignStyle, normalizeSignStyle } from '../shared/sign-style.js'; // #5026 leaf b
@@ -629,7 +628,7 @@ export default {
     ctx.waitUntil(sweepBaskets(env).catch((error) => {
       console.error('sweepBaskets failed', error);
     }));
-    // #5135: a tab left charging is resumed, and one owed for thirty days is written off (nothing happens while tabs are off).
+    // #5135: a tab left charging is resumed; a tab never expires for the shopper, so nothing here writes one off (nothing happens while tabs are off).
     ctx.waitUntil(sweepTabs(env).catch((error) => {
       console.error('sweepTabs failed', error);
     }));
@@ -2826,7 +2825,6 @@ export function sellerFromRow(row) {
     sellerId: row.seller_id,
     label: row.label,
     acceptsTab: row.accepts_tab !== 0, // #5135: may this seller's digital products under the card minimum be bought on a tab
-    tabWriteOffDays: TAB_WRITE_OFF_DAYS, // #5135: the days after which an unsettled tab is written off, for the sentence beside the switch (one figure, the server's)
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
