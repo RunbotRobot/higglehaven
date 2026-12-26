@@ -30,6 +30,7 @@ import { LoadingManager, Group } from 'three';
 // The simplifier itself (a locally patched SimplifyModifier that carries
 // uv1/uv2/uv3 through decimation) and its guards moved to geometrySimplify.js.
 import { countTriangles, simplifyGeometryOnePass } from './geometrySimplify.js';
+import { FAR_DETAIL_TEXTURE_NAME } from './modelTiers.js';
 
 // Real-time web/mobile products should be tiny (see catalog.js's own
 // comments) — a few thousand triangles is already generous detail for
@@ -101,6 +102,9 @@ export function markOpaqueColourMapsAsJpeg(scene) {
   for (const texture of candidates) {
     const image = texture.image;
     if (keepPngImages.has(image) || texture.isCompressedTexture || texture.isDataTexture) continue;
+    // #5747: a far version's picture of its six sides holds shares of a colour, side by side; a lossy re-encode would
+    // smear one side into the next. It is 72 x 48, so there is nothing to save either.
+    if (texture.name === FAR_DETAIL_TEXTURE_NAME) continue;
     if (!opacityByImage.has(image)) opacityByImage.set(image, imageIsFullyOpaque(image));
     if (!opacityByImage.get(image)) continue;
     texture.userData = { ...texture.userData, mimeType: 'image/jpeg' };
