@@ -13610,6 +13610,16 @@ independently exercised against a live account by this change) — worth a
 smoke test against a real `TRIPO_API_KEY` once one is configured for this
 deployment. A model costs 30 credits, $0.30, as sent today (H series, multiview, standard texture).
 
+### Avatar from a picture: `POST /api/avatar-generation-jobs`, `GET /api/avatar-generation-jobs/:id` (#5758 slice 2)
+
+The skeleton steps for a model the seller already made from pictures (`video_generation_jobs`, status `complete`): a free rig check, the rig, the stock idle and walk clips baked into the rigged file, then the checks an uploaded avatar gets. Server job in `worker/lib/avatar-generation.js` (migration 0306, table `avatar_generation_jobs`), on the engine interface of `worker/lib/avatar-engine.js`. No Sell screen yet (slice 3).
+
+`POST` body `{ "modelJobId": "job-..." }`, session builder. `201 { jobId, status: "processing", stage, modelUrl: null, error: null, createdAt, created: true }`; the same model again answers `200 ... created: false` with the job as it stands. `400` no `modelJobId`; `404` no such model; `403` another builder's; `409` the model is not finished, a model already tried and failed ("start again from a new picture"), or an avatar already running for this builder (one at a time); `409` also for fewer than 2 generation credits left, in words with the real number ("An avatar takes 2 more generation credits and you have 1"; not a 429, which is only for a rate window); `429` the create rate limit; `503` the engine is not configured. It takes `AVATAR_EXTRA_CREDITS` (2) credits at creation, in addition to the model step's own, so an avatar is three (the owner confirms the number before any live run).
+
+`GET` returns `{ jobId, status: "processing" | "complete" | "failed", stage: "checking" | "rigging" | "clips" | "storing", modelUrl, error, createdAt }`, owner only (`403` otherwise); a running job is moved on by the poll (rate limited), and by the cron sweep (every 10 minutes), so a seller who closed the page still gets the result. `modelUrl` is `/uploads/models/<hash>.glb`, the pending file Sell will offer. `stage` moves `checking` -> `rigging` -> `clips` -> `storing`; each paid step starts under one guarded `UPDATE ... WHERE stage = ?`, so two pollers cannot both start it.
+
+Failures are our words (`AVATAR_FAILURE` in `avatar-engine.js`), the real reason kept in `failure_detail` for the admin: the rig check says no (arms/background advice, or "not a single whole figure"), a step could not be started or failed at the provider, the final file has no skeleton or lacks a clip our loader plays as idle or walk (`worker/lib/avatar-glb.js`). Each returns every credit taken (the model step's and the extra two, `credits_refundable`) in one batch with the terminal stamp, so a job never refunds twice; only a content-policy rejection keeps them. A job with no end after 40 minutes fails and refunds. Not checked here: the avatar's height (Sell's sizing tools do that, slice 3). Not built yet: a single-picture start (`image_to_model`); the model step still takes the multi-view frames.
+
 ### `GET /api/admin-items-outside-landlets` (#4198, admin only)
 
 A read-only list of the placed items whose footprint stands outside their own lándlet's outline

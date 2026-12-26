@@ -284,7 +284,7 @@ function isStaleVideoGenerationReservation(row) {
 // TripoStoreFatalError (an expired/denied output URL, an oversized or
 // malformed file); anything else propagates as-is and applyTaskResult
 // treats it as retryable.
-class TripoStoreFatalError extends Error {
+export class TripoStoreFatalError extends Error {
   // #4122: `detail` says which of the fatal cases this was, for the admin only.
   constructor(message, detail) {
     super(message);
@@ -293,7 +293,9 @@ class TripoStoreFatalError extends Error {
 }
 
 // `outputKeys` (#4122): the keys the provider's output held, so a failure says what it did have.
-async function storeTripoModelOutput(env, tripoModelUrl, outputKeys = [], { dryRun = false } = {}) {
+// #5758: `inspect(bytes)` (optional) is one more check on the downloaded file, run after the GLB check and before anything is written; it
+// throws TripoStoreFatalError to refuse the file (an avatar must carry a skeleton and the clips our loader reads).
+export async function storeTripoModelOutput(env, tripoModelUrl, outputKeys = [], { dryRun = false, inspect = null } = {}) {
   const response = await fetch(tripoModelUrl);
   const contentType = response.headers?.get?.('content-type') ?? null;
   if (!response.ok) {
@@ -324,6 +326,8 @@ async function storeTripoModelOutput(env, tripoModelUrl, outputKeys = [], { dryR
     throw new TripoStoreFatalError(validatorMessage,
       { reason: 'not_a_glb', bytes: bytes.byteLength, contentType, validatorMessage, outputKeys });
   }
+
+  if (inspect) inspect(bytes);
 
   // #4122: the admin's "Check the saved result" asks only whether this would have been kept; nothing is written.
   if (dryRun) return { dryRun: true, sizeBytes: bytes.byteLength, contentType };

@@ -140,6 +140,24 @@
       "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "winning_bid_id": "TEXT|0||0"
     },
+    "avatar_generation_jobs": {
+      "builder_id": "TEXT|1||0",
+      "check_task_id": "TEXT|0||0",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "credits_refundable": "INTEGER|1|0|0",
+      "error_message": "TEXT|0||0",
+      "failure_detail": "TEXT|0||0",
+      "job_id": "TEXT|0||1",
+      "model_job_id": "TEXT|1||0",
+      "model_url": "TEXT|0||0",
+      "processed_at": "TEXT|0||0",
+      "retarget_task_id": "TEXT|0||0",
+      "rig_task_id": "TEXT|0||0",
+      "stage": "TEXT|1|'checking'|0",
+      "status": "TEXT|1|'processing'|0",
+      "store_attempts": "INTEGER|1|0|0",
+      "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+    },
     "avatar_presence": {
       "afk": "INTEGER|1|0|0",
       "engaged": "INTEGER|1|0|0",
@@ -1378,6 +1396,14 @@
     "index:idx_auctions_status_listing": {
       "tbl": "auctions",
       "sql": "CREATE INDEX idx_auctions_status_listing ON auctions(status, created_at, auction_id)"
+    },
+    "index:idx_avatar_generation_jobs_builder": {
+      "tbl": "avatar_generation_jobs",
+      "sql": "CREATE INDEX idx_avatar_generation_jobs_builder ON avatar_generation_jobs (builder_id, created_at)"
+    },
+    "index:idx_avatar_generation_jobs_one_running": {
+      "tbl": "avatar_generation_jobs",
+      "sql": "CREATE UNIQUE INDEX idx_avatar_generation_jobs_one_running ON avatar_generation_jobs (builder_id) WHERE processed_at IS NULL"
     },
     "index:idx_avatar_presence_landlet": {
       "tbl": "avatar_presence",

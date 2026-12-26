@@ -96,6 +96,7 @@ import { handleAdminSalesTaxReport } from './lib/admin-sales-tax-report.js'; // 
 import { handleAdminSalesTaxStateCheck } from './lib/sales-tax-state-check.js'; // #5617
 import { handleAdminSalesByState } from './lib/admin-sales-by-state.js'; // #5117
 import { checkStateSalesTaxThresholds } from './lib/state-threshold-alerts.js'; // #5745
+import { handleAvatarGenerationJobCreate, handleAvatarGenerationJobStatus, sweepAvatarGenerationJobs } from './lib/avatar-generation.js'; // #5758
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
@@ -672,6 +673,9 @@ export default {
     // #1619: without this, a video-to-3D job stuck in 'processing' (no
     // webhook ever arrived, polling stopped once the frontend gave up)
     // sits there forever with no automatic timeout/expiry.
+    ctx.waitUntil(sweepAvatarGenerationJobs(env, env.DB).catch((error) => {
+      console.error('sweepAvatarGenerationJobs failed', error);
+    }));
     ctx.waitUntil(expireStaleVideoGenerationJobs(env.DB).catch((error) => {
       console.error('expireStaleVideoGenerationJobs failed', error);
     }));
@@ -1043,6 +1047,13 @@ async function handleApi(request, env, url, ctx) {
   }
   if (request.method === 'GET' && route[0] === 'video-generation-jobs' && route.length === 2) {
     return handleVideoGenerationJobStatus(request, env, env.DB, route[1]);
+  }
+  // #5758: an avatar from a finished model: the skeleton steps (worker/lib/avatar-generation.js).
+  if (request.method === 'POST' && route[0] === 'avatar-generation-jobs' && route.length === 1) {
+    return handleAvatarGenerationJobCreate(request, env, env.DB);
+  }
+  if (request.method === 'GET' && route[0] === 'avatar-generation-jobs' && route.length === 2) {
+    return handleAvatarGenerationJobStatus(request, env, env.DB, route[1]);
   }
   // #5398: the steps of a model attempt that only the browser knows (named steps, no free text), for the admin attempts list.
   if (route[0] === 'video-attempt-events' && route.length === 1) {
@@ -4505,6 +4516,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       ownedAvatars: [],
       ownedAnimations: [],
       videoGenerationJobs: [],
+      avatarGenerationJobs: [],
       higglesRedemptions: [],
       higglesEarningsEvents: [],
       bundles: [],
@@ -4546,6 +4558,11 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
 
   const videoGenerationJobs = await db.prepare(`
     SELECT * FROM video_generation_jobs WHERE builder_id = ? ORDER BY created_at DESC
+  `).bind(builderId).all();
+
+  // #5758: the builder's own avatar-from-a-picture jobs (the skeleton steps on a model they made).
+  const avatarGenerationJobs = await db.prepare(`
+    SELECT * FROM avatar_generation_jobs WHERE builder_id = ? ORDER BY created_at DESC
   `).bind(builderId).all();
 
   const higglesRedemptions = await db.prepare(`
@@ -4594,6 +4611,16 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     videoGenerationJobs: videoGenerationJobs.results.map((row) => ({
       jobId: row.job_id,
       providerTaskId: row.provider_task_id,
+      status: row.status,
+      modelUrl: row.model_url,
+      error: row.error_message,
+      createdAt: row.created_at,
+      processedAt: row.processed_at,
+    })),
+    avatarGenerationJobs: avatarGenerationJobs.results.map((row) => ({
+      jobId: row.job_id,
+      modelJobId: row.model_job_id,
+      stage: row.stage,
       status: row.status,
       modelUrl: row.model_url,
       error: row.error_message,
