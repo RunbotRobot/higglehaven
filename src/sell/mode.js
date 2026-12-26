@@ -1238,14 +1238,20 @@ function renderSellerList() {
 
     // #5278: "Set each side separately": off (the normal way) typing one side moves the other two; on, each side is typed on its own and the
     // model is stretched to fit. Not for an avatar or an animation (a rig is not stretched).
-    const sizeUnlockRow = document.createElement('label');
+    // #5786: only the box toggles it (its own 44 px tap area is its label); the words and the empty space of the row do not.
+    const sizeUnlockRow = document.createElement('div');
     sizeUnlockRow.className = 'seller-size-unlock';
+    const sizeUnlockHit = document.createElement('label');
+    sizeUnlockHit.className = 'check-hit';
     const sizeUnlock = document.createElement('input');
     sizeUnlock.type = 'checkbox';
     sizeUnlock.className = 'seller-size-unlock-checkbox';
     const sizeUnlockText = document.createElement('span');
     sizeUnlockText.textContent = 'Set each side separately';
-    sizeUnlockRow.append(sizeUnlock, sizeUnlockText);
+    sizeUnlockText.id = `seller-size-unlock-text-${Math.random().toString(36).slice(2, 8)}`;
+    sizeUnlock.setAttribute('aria-labelledby', sizeUnlockText.id);
+    sizeUnlockHit.appendChild(sizeUnlock);
+    sizeUnlockRow.append(sizeUnlockHit, sizeUnlockText);
     sizePanel.appendChild(sizeUnlockRow);
     sizeUnlock.addEventListener('change', () => {
       if (!sizeUnlock.checked) onSizeEdited('x'); // locked again: the other two follow the width as it stands

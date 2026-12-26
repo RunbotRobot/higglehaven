@@ -3627,7 +3627,10 @@
       }
       /* #5278: the size step's "Set each side separately". */
       .upload-dimensions-unlock { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-xs); margin: var(--space-sm) 0; }
-      .upload-dimensions-unlock input:disabled + span, .seller-size-unlock input:disabled + span { opacity: 0.5; }
+      /* #5786: the box's own 44 px square is the only thing that toggles it. */
+      .check-hit { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 44px; height: 44px; margin: -10px 0; cursor: pointer; }
+      .check-hit input { margin: 0; }
+      .upload-dimensions-unlock:has(input:disabled) > span, .seller-size-unlock:has(input:disabled) > span { opacity: 0.5; }
       .seller-size-unlock { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-xs); margin: var(--space-sm) 0; }
       /* #5269 leaf 5: the four views of a video, checked before a credit is spent. */
       #upload-video-views { margin-top: var(--space-md); }
