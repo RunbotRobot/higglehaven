@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
+import { payFromCard } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -133,7 +134,7 @@ check(await cardOpen(), `the bench's card opens (${how})`);
 async function press(selector) {
   try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); }
 }
-await press('#product-card-buy-btn');
+await payFromCard(page, press);
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 20000 });
 // The seeded shopper has an address from their earlier order; if the step opens empty, it is filled in.
 if (await page.locator('#shipping-address-line1').isVisible().catch(() => false) && !(await page.inputValue('#shipping-address-line1').catch(() => 'x'))) {
@@ -164,8 +165,9 @@ const payment = payments[payments.length - 1];
 check(payments.length === 1, `the Worker made one payment at the fake (${payments.length})`);
 check(payment?.payment_method_types?.join() === 'us_bank_account', `it is a bank payment (${payment?.payment_method_types})`);
 check(payment?.status === 'processing', `the stub's "Agree and pay" left it processing (${payment?.status})`);
-check(payment?.transfer_data?.destination === bench.stripe_account_id, `its destination is the seller's payout account (${payment?.transfer_data?.destination})`);
-check(payment?.amount > 0 && payment.amount < bench.price_cents + 5000 && payment.application_fee_amount > 0, `it carries an amount and the platform's share (${payment?.amount}, ${payment?.application_fee_amount})`);
+// #5784: the cart takes one payment on the platform and pays each seller by a transfer afterwards, so the payment itself names no destination.
+check(Boolean(payment?.transfer_group), `it is grouped for the seller's transfer (${payment?.transfer_group})`);
+check(payment?.amount > 0 && payment.amount < bench.price_cents + 5000, `it carries an amount (${payment?.amount})`);
 check(plan.asked.map((a) => a.op).join() === 'retrieve,collectBank,confirmBank' || plan.asked.map((a) => a.op).join() === 'collectBank,confirmBank', `the page asked the stub for the bank steps (${plan.asked.map((a) => a.op).join()})`);
 check(plan.webhooks.length === 1 && plan.webhooks[0].status === 200, `the signed payment_intent.processing event was taken (${JSON.stringify(plan.webhooks)})`);
 const before = localSql(`SELECT COUNT(*) AS n FROM purchases WHERE payment_intent_id = '${payment?.id}'`)[0].n;
@@ -182,7 +184,7 @@ const mine = await (await context.request.get(`${base}/api/purchases/mine`)).jso
 check((mine.purchases ?? []).some((p) => p.purchaseId === orders[0]?.purchase_id), 'the order is in the shopper\'s My purchases');
 state = await fakeState();
 const transfers = Object.values(state.transfers);
-check(transfers.length === 1 && transfers[0].destination === bench.stripe_account_id && transfers[0].amount === payment.amount, `the fake made the seller's transfer for the whole charge (${JSON.stringify(transfers.map((t) => ({ amount: t.amount, feeBack: t.applicationFeeTakenBack, to: t.destination })))})`);
+check(transfers.length === 1 && transfers[0].destination === bench.stripe_account_id && transfers[0].amount > 0 && transfers[0].amount < payment.amount, `the fake made the seller's transfer, less the platform's share (${JSON.stringify(transfers.map((t) => ({ amount: t.amount, feeBack: t.applicationFeeTakenBack, to: t.destination })))})`);
 
 // 7. Nothing left this machine: every Stripe call was answered by the fake, and anything else the Worker tried is listed.
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500), `the fake answered every Stripe call (${state.calls.length} calls, ${state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path} ${c.status}`).join('; ') || 'none refused'})`);
