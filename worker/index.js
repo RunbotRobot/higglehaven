@@ -102,6 +102,7 @@ import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/bank-returns.js';
 import { handleAdminHeldSales } from './lib/held-sales-admin.js'; // #5272
 import { handleAdminHeldSalesReturn } from './lib/held-sales-return.js'; // #5272
+import { handleAdminStripeFees } from './lib/stripe-fees-admin.js'; // #5815
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminOperatorAlerts, handleAdminSetOperatorAlerts } from './lib/operator-alert-settings.js'; // #5320
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
@@ -3540,6 +3541,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #5272: the owner's tap that returns buyers' money for sales held past the longest hold (full admin only, confirmed, logged).
   if ((request.method === 'GET' || request.method === 'POST') && route.length === 2 && route[1] === 'admin-held-sales-return') {
     return handleAdminHeldSalesReturn(request, env, db, url);
+  }
+  // #5815: what Stripe really took on each payment beside what the price model reckoned (full admin only).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-stripe-fees') {
+    return handleAdminStripeFees(request, env, db);
   }
   // #4175: which dashboard the caller has (admin or look-only), asked by the page when it opens.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-role') {
