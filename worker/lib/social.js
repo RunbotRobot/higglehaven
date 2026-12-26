@@ -15,6 +15,7 @@
 // follows that same precedent, as a fourth "my own social stuff" endpoint
 // alongside presence/friendships/direct-messages, all reachable only by the
 // session's own builder.
+import { farAvatarsFor } from './far-presence.js';
 import { json, HttpError } from './http.js';
 import {
   readJson, stringValue, finiteNumber, queryLimit, decodeCursor, encodeCursor,
@@ -454,8 +455,13 @@ export async function handlePresence(request, db, route, url) {
     const nearby = input.nearby === true && row.landlet_id !== null
       ? { avatars: await nearbyAvatarsFor(db, sessionBuilder, row.landlet_id) }
       : (input.nearby === true ? { avatars: [] } : {});
+    // #5782: the far ring, beyond the near one: position and heading only, from a snapshot shared by the whole site (far-presence.js).
+    const far = input.far === true
+      ? { far: await farAvatarsFor(db, { userId: sessionBuilder.user_id, areaId: row.landlet_id, x: row.x, y: row.y }) }
+      : {};
     return json({
       ...nearby,
+      ...far,
       presence: {
         userId: row.user_id,
         landletId: row.landlet_id,
