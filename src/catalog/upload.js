@@ -31,6 +31,7 @@ import { nextOrientation } from '../sell/orientationStep.js';
 import { standUpGuess } from './standUpGuess.js';
 import { stageText, formatElapsed, nextProgress } from './generationWait.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { enablePreviewPanAndZoom } from './previewCamera.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
 import { MAX_MODEL_BYTES, modelTooLargeMessage, isUploadableModelName, dimensionsProblem } from '../../shared/model-limits.js';
@@ -477,6 +478,7 @@ function disposeUploadDimensionPreview() {
   refreshConversionNotice();
   if (!uploadDimensionPreview) return;
   uploadDimensionPreview.resizeObserver?.disconnect();
+  uploadDimensionPreview.stopPreviewPan?.();
   uploadDimensionPreview.controls.dispose();
   uploadDimensionPreview.renderer.dispose();
   disposeObject(uploadDimensionPreview.previewObject);
@@ -997,11 +999,11 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
   const controls = new OrbitControls(camera, canvas);
   controls.target.set(0, 0, 0);
   controls.enableDamping = false;
-  controls.enablePan = false;
   controls.minDistance = dist * 0.35;
   controls.maxDistance = dist * 3;
   const render = () => renderer.render(scene, camera);
   controls.addEventListener('change', render);
+  const stopPreviewPan = enablePreviewPanAndZoom(controls, camera, canvas, radius, render); // #5785: slide and zoom toward the fingers
   // #3251: keep the buffer and aspect in step with the canvas's real size, so
   // a layout change after the step opens (rotating the phone, the on-screen
   // keyboard resizing the modal) never leaves it stretched or blank.
@@ -1036,7 +1038,7 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
     labels.push(label);
   }
 
-  uploadDimensionPreview = { renderer, scene, camera, controls, previewObject, turnGroup, arrows, labels, render, resizeObserver };
+  uploadDimensionPreview = { renderer, scene, camera, controls, previewObject, turnGroup, arrows, labels, render, resizeObserver, stopPreviewPan };
   updateUploadDimensionLabels();
 }
 

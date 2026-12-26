@@ -37,6 +37,7 @@ import { saveableOrientation } from './orientationStep.js';
 import { digitalNoticeText } from '../shop/digitalNotice.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { enablePreviewPanAndZoom } from '../catalog/previewCamera.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { registerBudPetals, openLeaf } from '../ui/bud.js';
 import { openPayoutsLeaf } from './payoutsLeaf.js';
@@ -302,6 +303,7 @@ function disposeAxisPreview() {
   sellerPreviewCanvas.remove();
   sellerPreviewHintEl.remove();
   if (!axisPreview) return;
+  axisPreview.stopPreviewPan?.();
   axisPreview.controls.dispose();
   axisPreview.renderer.dispose();
   disposeObject(axisPreview.previewObject);
@@ -412,11 +414,11 @@ async function showAxisPreview(template, container, highlightAxes) {
   const controls = new OrbitControls(camera, sellerPreviewCanvas);
   controls.target.set(0, 0, 0);
   controls.enableDamping = false;
-  controls.enablePan = false;
   controls.minDistance = dist * 0.35;
   controls.maxDistance = dist * 3;
   const render = () => renderer.render(scene, camera);
   controls.addEventListener('change', render);
+  const stopPreviewPan = enablePreviewPanAndZoom(controls, camera, sellerPreviewCanvas, radius, render); // #5785: slide and zoom toward the fingers
 
   // Not checked yet: all three read as a neutral, evenly-weighted legend.
   // Once one or more axes are checked, those arrows turn bright yellow and
@@ -445,7 +447,7 @@ async function showAxisPreview(template, container, highlightAxes) {
   }
 
   render();
-  axisPreview = { renderer, scene, camera, controls, previewObject, arrows, labels, templateId: template.templateId };
+  axisPreview = { renderer, scene, camera, controls, previewObject, arrows, labels, templateId: template.templateId, stopPreviewPan };
   sellerPreviewHintEl.textContent = highlightAxes === null
     ? 'Drag to look around.'
     : highlightAxes.length > 0
