@@ -302,6 +302,14 @@
     <p class="err" id="heldSalesErrLine" role="alert" hidden></p>
     <p class="sub" id="heldSalesResult" role="status" hidden></p>
     <div id="heldSalesTableWrap"></div>
+    <h2>What Stripe took on each payment</h2>
+    <p class="sub">Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/5815" target="_blank" rel="noopener">#5815</a>.
+      For each paid cart payment whose real fee is known, what Stripe took beside what the price model reckoned the card companies or
+      the bank would take. A positive difference came out of higglehaven's own 1%. A payment whose fee is not known yet is counted
+      apart and never read as nothing.</p>
+    <p class="sub" id="stripeFeesStatusLine">Loading…</p>
+    <p class="err" id="stripeFeesErrLine" role="alert" hidden></p>
+    <div id="stripeFeesTableWrap"></div>
   </section>
   <section class="panel" id="panel-flags">
     <p class="sub">Trust &amp; safety review queues. Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/2178" target="_blank" rel="noopener">#2178</a></p>

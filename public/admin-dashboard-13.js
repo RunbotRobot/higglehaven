@@ -237,10 +237,55 @@
     if (message && heldResult) { heldResult.hidden = false; heldResult.textContent = message; }
   }
 
+  // #5815: what Stripe really took on each payment beside what the price model reckoned (GET /api/auth/admin-stripe-fees). Orders and
+  // money, so a look-only account is shown the plain note. Nothing here changes anything.
+  const feesStatus = document.getElementById('stripeFeesStatusLine');
+  const feesErr = document.getElementById('stripeFeesErrLine');
+  const feesWrap = document.getElementById('stripeFeesTableWrap');
+  const signedDollars = (cents) => (cents > 0 ? '+' : cents < 0 ? '-' : '') + dollars(Math.abs(cents));
+  let feesToken = 0;
+  async function loadFees() {
+    if (!feesStatus || !feesWrap) return;
+    const mine = ++feesToken;
+    feesErr.hidden = true;
+    feesStatus.textContent = 'Loading…';
+    let fees;
+    try {
+      fees = (await call('/api/auth/admin-stripe-fees')).stripeFees;
+    } catch (error) {
+      if (mine !== feesToken) return;
+      feesWrap.innerHTML = '';
+      if (error.message === window.__adminNotShown) { feesStatus.textContent = error.message; return; }
+      feesErr.hidden = false;
+      feesErr.textContent = error.message;
+      feesStatus.textContent = 'Failed to load.';
+      return;
+    }
+    if (mine !== feesToken) return;
+    const t = fees.totals || {};
+    const unknown = t.paidOrdersWithoutFee
+      ? ' · ' + t.paidOrdersWithoutFee + (t.paidOrdersWithoutFee === 1 ? ' paid order has' : ' paid orders have') + ' no fee stored yet'
+      : '';
+    feesStatus.textContent = t.orders
+      ? 'Stripe took ' + dollars(t.stripeFeeCents) + ' on ' + t.orders + (t.orders === 1 ? ' payment' : ' payments') + '; the model reckoned ' + dollars(t.modelledFeeCents)
+        + '. Difference ' + signedDollars(t.differenceCents) + ' (it comes out of higglehaven\'s own 1%)'
+        + (t.orders >= t.readLimit ? ' · the latest ' + t.readLimit + ' payments' : '') + unknown + '.'
+      : 'No payment has a stored Stripe fee yet' + unknown + '.' + (fees.enabled ? '' : ' The price model is off, so none is stored.');
+    const orders = fees.orders || [];
+    if (!orders.length) { feesWrap.innerHTML = ''; return; }
+    feesWrap.innerHTML = '<table><thead><tr><th>Paid</th><th>How</th><th>Charged</th><th>Stripe took</th><th>Model reckoned</th><th>Difference</th></tr></thead><tbody>'
+      + orders.map((o) => '<tr data-stripe-fee-order="' + escapeHtml(o.basketOrderId) + '"><td>' + escapeHtml(when(o.paidAt)) + '</td><td>' + escapeHtml(o.method === 'bank' ? 'Bank' : 'Card')
+        + '</td><td>' + escapeHtml(dollars(o.paidCents)) + '</td><td>' + escapeHtml(dollars(o.stripeFeeCents)) + '</td><td>' + escapeHtml(dollars(o.modelledFeeCents))
+        + '</td><td>' + escapeHtml(signedDollars(o.differenceCents)) + '</td></tr>').join('')
+      + '</tbody></table>'
+      + (t.orders > orders.length ? '<p class="sub">The latest ' + orders.length + ' of ' + t.orders + ' payments are shown; the totals above count all of them.</p>' : '');
+  }
+
   refreshBtn.addEventListener('click', load);
   refreshBtn.addEventListener('click', loadHeld);
+  refreshBtn.addEventListener('click', loadFees);
   payBtn.addEventListener('click', payOut);
   // Read when the panel is first opened (admin-dashboard-1.js), like the other panels.
   window.__adminDashboardPanels = window.__adminDashboardPanels || {};
-  window.__adminDashboardPanels.payouts = () => { loadHeld(); return load(); };
+  window.__adminDashboardPanels.payouts = () => { loadHeld(); loadFees(); return load(); };
 })();
