@@ -1873,6 +1873,12 @@ async function startVideoGeneration(videoFile, myFlowToken) {
   }
 
   uploadPhotos.add(frames); // #5286: the four views start as the product's photos; the seller can remove any on the next step
+  // #5855: the line said "the four views from your video" even for the one picture of an avatar; it says what was added.
+  uploadPhotosFromVideoNoteEl.textContent = frames.length === 1
+    ? 'Your picture was added as the photo shoppers will see. Remove it if you don\'t want it.'
+    : fromPictures
+      ? 'Your pictures were added as the photos shoppers will see. Remove any you don\'t want.'
+      : 'The four views from your video were added as the photos shoppers will see. Remove any you don\'t want.';
   uploadPhotosFromVideoNoteEl.hidden = false; // #5415 item 3: one plain line says so on the next step
   setUploadStatus('Starting generation…');
   const fieldNames = ['front', 'left', 'back', 'right']; // a single picture is the front alone
