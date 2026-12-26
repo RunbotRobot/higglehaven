@@ -21,7 +21,7 @@ import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, cancelPendingBasketOrder, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import {
-  resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeOrphanedPurchaseRow,
+  resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeNoCardPurchase, writeOrphanedPurchaseRow,
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
 } from './purchase-creation.js';
 import { splitCardCharge, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
@@ -70,12 +70,33 @@ async function readCartForPayment(request, env, rateLimitName = 'basket-checkout
   if (!quote.payable) {
     throw new HttpError('Some products in your cart cannot be bought right now. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
-  if (!quote.lines.every((l) => l.paysWithCard)) {
+  // #5769: a line priced 0 from a real seller moves no money, so it never reaches a payment: it is taken with no card (written as an order of its
+  // own) and a cart that mixes free and priced lines charges only the priced ones. Any other line that cannot be paid by card still stops the cart.
+  const isFree = (line) => line.paysWithCard === false && line.unitPriceCents === 0 && !!line.sellerId;
+  if (!quote.lines.every((l) => l.paysWithCard || isFree(l))) {
     throw new HttpError('Your cart has a product that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
-  if (!stripeConfigured(env)) throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.PAYMENTS_UNAVAILABLE });
+  const freeIds = new Set(quote.lines.filter(isFree).map((l) => l.instanceId));
+  const freeLines = basketLines.filter((l) => freeIds.has(l.instance_id));
+  const payableLines = basketLines.filter((l) => !freeIds.has(l.instance_id));
+  if (payableLines.length && !stripeConfigured(env)) throw new HttpError('Stripe payments are not configured on this server yet.', 503, { code: ERROR_CODES.PAYMENTS_UNAVAILABLE });
   // taxMemo: one rate lookup per distinct address for the whole request, however many times the cart is priced (#5140: pay-ways prices it twice).
-  return { db, user, input, buyerBuilder, basketLines, taxMemo: new Map() };
+  return { db, user, input, buyerBuilder, basketLines: payableLines, freeLines, taxMemo: new Map() };
+}
+
+// #5769: the free lines of a cart, each recorded as an order of its own through the no-card write Buy uses, then taken out of the cart. A total of 0 never
+// reaches a payment provider. A line refused here (sold out, already owned) throws before anything after it is written; the ones before it stay taken.
+async function takeFreeCartLines(env, { db, user, input, buyerBuilder, freeLines }) {
+  const purchases = [];
+  for (const line of freeLines) {
+    const { instance, template, landlet } = await resolvePurchaseTarget(env, db, user, line.instance_id, null, { allowHeld: false });
+    const shippingAddress = shippingAddressForPurchase(template, input);
+    const response = await writeNoCardPurchase(env, { instance, template, landlet, buyerBuilder, input: { quantity: line.quantity, idempotencyKey: undefined }, shippingAddress });
+    const body = await response.json();
+    purchases.push(body.purchase);
+    await db.prepare('DELETE FROM basket_lines WHERE user_id = ? AND instance_id = ?').bind(user.user_id, line.instance_id).run();
+  }
+  return purchases;
 }
 
 // Every line of the cart, snapshotted from a fresh look at it and priced for `method` ('card' or 'bank'; the method only
@@ -182,6 +203,7 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
 export async function handleBasketPayWays(request, env) {
   if (!paymentChoiceEnabled(env)) throw new HttpError('Not found', 404);
   const cart = await readCartForPayment(request, env, 'basket-pay-ways'); // its own allowance, so looking does not use up paying's
+  if (!cart.basketLines.length) throw new HttpError('Nothing in your cart needs paying for. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE }); // #5769: free lines only
   const sum = (lines, key) => lines.reduce((total, line) => total + (line[key] || 0), 0);
   const card = await priceCartLines(env, cart, 'card');
   const bank = await priceCartLines(env, cart, 'bank');
@@ -208,6 +230,9 @@ export async function handleBasketCheckout(request, env) {
   const cart = await readCartForPayment(request, env);
   const { db, user, input, buyerBuilder } = cart;
   const method = requestedPaymentMethod(env, input);
+  // #5769: free lines first; a cart of only free lines is done once they are taken (nothing to pay, no payment sheet).
+  const freePurchases = cart.freeLines.length ? await takeFreeCartLines(env, cart) : [];
+  if (!cart.basketLines.length) return json({ requiresPayment: false, purchases: freePurchases });
   const { lines: cartLines, shippingAddress } = await priceCartLines(env, cart, method);
   // #5135: a card payment carries what the shopper owes on their tab (the product is already theirs; this is its money). The tab's lines join the
   // order as extra lines and the tab goes to `charging` on this order, so the one payment collects it and the ordinary finalize settles it. A tab

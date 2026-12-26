@@ -68,6 +68,11 @@ describe('basketPriceView', () => {
     expect(basketPriceView(priced, money)).toEqual({ total: 'Total $110.50 (shipping included)', pay: 'Pay $110.50', totalNote: null });
   });
 
+  it('a cart whose total is 0 says it takes the products, not Pay $0.00 (#5769)', () => {
+    const free = quote({ totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } });
+    expect(basketPriceView(free, money)).toEqual({ total: 'Total $0.00', pay: 'Get for free', totalNote: null });
+  });
+
   it('is not marked when shipping adds nothing (a free zone, a digital good)', () => {
     expect(basketPriceView(quote({ shippingIncluded: false, needsDestination: false }), money)).toEqual({ total: 'Total $90.00', pay: 'Pay $90.00', totalNote: null });
   });

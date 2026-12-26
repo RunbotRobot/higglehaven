@@ -116,7 +116,7 @@ function payControl(quote, repaint) {
       const expected = Object.fromEntries(expectedPrices(quote));
       // #5140: first what each way of paying costs; when the server offers both, the sheet opens on the choice and the cart's one
       // payment is made for the way chosen, exactly as for one product. No choice is drawn while the payment switch is off.
-      const asked = quote.choosesHowToPay ? await askPayWays((taxZip) => getBasketPayWays({ expected, shippingAddress, taxZip }), askForTaxZip) : { ways: null };
+      const asked = quote.choosesHowToPay && quote.totals?.totalCents > 0 ? await askPayWays((taxZip) => getBasketPayWays({ expected, shippingAddress, taxZip }), askForTaxZip) : { ways: null };
       if (!asked) return;
       const paymentMethod = asked.ways ? await chooseHowToPay({ name: 'Your cart', ways: asked.ways }) : undefined;
       // #5116: a cart with a digital line and no address on file asks for the one ZIP, then goes ahead; cancelling stops it, nothing charged.
@@ -131,6 +131,8 @@ function payControl(quote, repaint) {
         }
       }, askForTaxZip);
       if (!intent) { abandonCheckoutSheet(); return; }
+      // #5769: a cart of free products is taken at once; the server answers `requiresPayment: false`, with no payment to make.
+      if (intent.requiresPayment === false) { refreshOwnedAfterPurchase(); return; }
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
       const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0, tabCents: intent.tabCents || 0, note: asked.bankOffNote });
       // #5140: a bank payment has started (or waits on its deposits): nothing is owned yet. One notice says what happens next; the

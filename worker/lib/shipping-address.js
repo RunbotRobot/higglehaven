@@ -75,6 +75,14 @@ export function shippingFirstItemCeilingCentsOf(template, countryCode) {
   return shippingFirstItemCeilingCents(templateMetadata(template), countryCode);
 }
 
+// #5769: whether sending this product costs anything anywhere it goes (the most any first item could cost in any country it ships to).
+// A product priced 0 with a shipping cost is not free: its charge is the shipping, so it is paid by card like any priced product.
+export function hasShippingCostOf(template) {
+  if (!requiresShippingAddress(template)) return false;
+  const countries = shippingCountriesOf(template) ?? COUNTRY_CODES;
+  return countries.some((code) => shippingFirstItemCeilingCentsOf(template, code) > 0);
+}
+
 // #4603: what each item after the first costs to send there (null when the seller set no lower amount for the zone), and what a
 // quantity of one product costs in all.
 export function shippingAdditionalCostCentsOf(template, countryCode, postalCode = null) {
