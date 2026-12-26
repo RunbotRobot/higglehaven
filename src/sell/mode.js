@@ -103,6 +103,8 @@ import { SHIPPING_ZONES, shippingPlaces, shippingZonesOf } from '../../shared/sh
 import { buildUsRegionFields, applyUsRegionAmounts } from '../catalog/shippingRegionFields.js';
 import { buyerPaysSentence, buyerPaysSentenceForTyped } from '../catalog/buyerPays.js';
 import { attachSellerReceivesLine } from '../catalog/sellerReceives.js'; // #5142
+import { mountTwoPriceFields } from '../catalog/twoPriceFields.js'; // #5812
+import { bankPriceModelInForce } from '../shop/basketConfig.js'; // #5812
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
@@ -563,7 +565,7 @@ export async function saveSellerProductText(template, text) {
 // Saves a price typed in dollars ("" leaves the product not priced). Serialised with every other
 // save on the product by the same busy flag as the row's own panels (#424, #457). Returns
 // { saved: true }, { noChange: true } or { error }.
-export async function saveSellerPrice(template, text) {
+export async function saveSellerPrice(template, text, extra = {}) {
   if (metadataSaveBusyByTemplateId.get(template.templateId) === true) return { busy: true };
   const trimmed = String(text ?? '').trim();
   let priceCents = null;
@@ -582,7 +584,7 @@ export async function saveSellerPrice(template, text) {
   metadataSaveBusyByTemplateId.set(template.templateId, true);
   syncMetadataSaveButtonsDisabled(template.templateId);
   try {
-    const updated = await updateCatalogTemplate(template.templateId, { priceCents });
+    const updated = await updateCatalogTemplate(template.templateId, { priceCents, ...extra });
     Object.assign(template, updated);
     return { saved: true };
   } catch (err) {
@@ -1452,7 +1454,10 @@ function renderSellerList() {
     priceReceives.hidden = true;
     priceReceives.setAttribute('aria-live', 'polite');
     pricePanel.appendChild(priceReceives);
-    const refreshPriceReceives = attachSellerReceivesLine(priceInput, priceReceives);
+    const refreshPriceReceives = attachSellerReceivesLine(priceInput, priceReceives, { off: () => bankPriceModelInForce() === true }); // #5812: the two-price model draws its own line
+    // #5812: with the price model on, a second field "Price by bank" follows this one (and this one follows it).
+    const priceTwo = mountTwoPriceFields({ cardInput: priceInput, receivesEl: priceReceives, onChange: () => { priceDirty?.refresh(); priceStatus?.classList.remove('error'); } });
+    priceTwo.ready.then(() => priceTwo.refresh());
 
     // N50: reformat to "$123.45" once the seller leaves the field — see
     // parsePriceInputDollars/formatDollarsForPriceInput above.
@@ -1470,10 +1475,11 @@ function renderSellerList() {
       priceInput.value = template.priceCents == null ? '' : formatDollarsForPriceInput(template.priceCents / 100);
       refreshPriceLive();
       priceDirty?.refresh();
+      priceTwo.refresh();
     }
     fillPriceInput();
 
-    const priceStatus = sellerStatusLine('seller-price-status');
+    var priceStatus = sellerStatusLine('seller-price-status');
 
     const priceSaveBtn = document.createElement('button');
     priceSaveBtn.className = 'seller-price-save-btn metadata-save-btn';
@@ -1494,7 +1500,9 @@ function renderSellerList() {
       if (isMetadataSaveBusy()) return;
       priceStatus.textContent = '';
       priceStatus.classList.remove('error');
-      const out = await saveSellerPrice(template, priceInput.value);
+      const twoProblem = priceTwo.problem();
+      if (twoProblem) { priceStatus.textContent = twoProblem; priceStatus.classList.add('error'); return; }
+      const out = await saveSellerPrice(template, priceInput.value, priceTwo.saveFields());
       if (out.busy) return;
       if (out.error) {
         priceStatus.textContent = out.error;
