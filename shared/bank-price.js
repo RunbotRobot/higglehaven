@@ -117,18 +117,26 @@ export function bankCostCents(paidCents) {
 // `chargedCents`: what the shopper is really charged when that is not the card total itself. One product bought alone is
 // charged its price in the world, which for a price typed in the world can be one cent above its bank price's card total;
 // it may never be below it.
-export function cardPayment(lines, { chargedCents } = {}) {
+// `alsoCollectedCents` (#5814, the tab): bank prices this payment collects that are no line of it, which is what a tab owes for
+// products already bought. The card total is worked out once on the lines and that amount together (one payment, one flat 30
+// cents), and all of what the card adds is split over the lines: the amount a shopper was told they owe on a tab does not
+// change when it is collected. `bankTotalCents` and `cardTotalCents` in the answer are of the whole payment.
+export function cardPayment(lines, { chargedCents, alsoCollectedCents = 0 } = {}) {
   const amounts = lines.map((line) => requireCents(line?.bankCents, 'bankCents'));
-  const bankTotalCents = amounts.reduce((sum, cents) => sum + cents, 0);
+  const linesBankCents = amounts.reduce((sum, cents) => sum + cents, 0);
+  const bankTotalCents = linesBankCents + requireCents(alsoCollectedCents, 'alsoCollectedCents');
   const leastCents = cardTotalCents(bankTotalCents);
   const cardCents = chargedCents === undefined ? leastCents : requireCents(chargedCents, 'chargedCents');
   if (cardCents < leastCents) throw new RangeError('a card payment may not be less than the card total of its bank prices');
   const addedCents = cardCents - bankTotalCents;
-  if (bankTotalCents === 0) return { bankTotalCents, cardTotalCents: cardCents, addedCents, cardChargeCents: cardChargeCents(cardCents), added: amounts.map(() => 0) };
-  const added = amounts.map((cents) => Math.floor((cents * addedCents) / bankTotalCents));
+  if (linesBankCents === 0) {
+    if (addedCents > 0 && alsoCollectedCents > 0) throw new RangeError('a payment that collects more than its own lines needs a line to carry what the card adds');
+    return { bankTotalCents, cardTotalCents: cardCents, addedCents, cardChargeCents: cardChargeCents(cardCents), added: amounts.map(() => 0) };
+  }
+  const added = amounts.map((cents) => Math.floor((cents * addedCents) / linesBankCents));
   let left = addedCents - added.reduce((sum, cents) => sum + cents, 0);
   const byRemainder = amounts
-    .map((cents, index) => ({ index, remainder: (cents * addedCents) % bankTotalCents, key: String(lines[index].key ?? '') }))
+    .map((cents, index) => ({ index, remainder: (cents * addedCents) % linesBankCents, key: String(lines[index].key ?? '') }))
     .filter((entry) => entry.remainder > 0)
     .sort((a, b) => b.remainder - a.remainder || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.index - b.index));
   for (const entry of byRemainder) {

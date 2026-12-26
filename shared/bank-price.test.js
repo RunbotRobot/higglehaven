@@ -207,6 +207,28 @@ describe('one payment by card', () => {
   });
 });
 
+describe('a card payment that also collects bank prices that are no line of it (a tab, #5814)', () => {
+  it('works the card total out on all of it and puts the whole addition on its own lines', () => {
+    const out = cardPayment([{ bankCents: 9, key: 'a' }], { alsoCollectedCents: 10 });
+    expect(out).toEqual({ bankTotalCents: 19, cardTotalCents: 50, addedCents: 31, cardChargeCents: 31, added: [31] });
+    const two = cardPayment([{ bankCents: 1200, key: 'a' }, { bankCents: 750, key: 'b' }], { alsoCollectedCents: 18 });
+    expect(two.cardTotalCents).toBe(cardTotalCents(1968));
+    expect(two.added.reduce((sum, c) => sum + c, 0)).toBe(two.addedCents);
+  });
+
+  it('with nothing more to collect it is the payment it was', () => {
+    const lines = [{ bankCents: 1200, key: 'a' }, { bankCents: 750, key: 'b' }];
+    expect(cardPayment(lines, { alsoCollectedCents: 0 })).toEqual(cardPayment(lines));
+  });
+
+  it('needs a line to carry what the card adds, and a whole number of cents', () => {
+    expect(() => cardPayment([], { alsoCollectedCents: 18 })).toThrow(RangeError);
+    expect(() => cardPayment([{ bankCents: 0, key: 'free' }], { alsoCollectedCents: 18 })).toThrow(RangeError);
+    expect(() => cardPayment([{ bankCents: 9, key: 'a' }], { alsoCollectedCents: 1.5 })).toThrow(RangeError);
+    expect(() => cardPayment([{ bankCents: 9, key: 'a' }], { alsoCollectedCents: -1 })).toThrow(RangeError);
+  });
+});
+
 describe('what is left on higglehaven\'s side of a card payment beyond its own 1%', () => {
   it('is zero or more, and under a cent, on the modelled charge', () => {
     for (let bank = 1; bank <= 60000; bank += 7) {
