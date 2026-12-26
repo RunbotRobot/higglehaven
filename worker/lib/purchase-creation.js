@@ -57,6 +57,7 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
+import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice } from './bank-price-amounts.js'; // #5809
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { equippableMismatch, EQUIPPABLE_MISMATCH_MESSAGE } from './equippable.js';
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
@@ -100,9 +101,14 @@ export function paymentChoiceEnabled(env) {
 // numbers (worker/lib/builder-share.js); `builderSplit` stays for anything that reads the rate.
 export const LIVE_COMMISSION = Object.freeze({ commissionRate: PURCHASE_COMMISSION_RATE, builderSplit: PURCHASE_BUILDER_SPLIT, builderSplitParts: Object.freeze({ num: 1, den: 2 }) });
 export const THREE_SHARE_COMMISSION = Object.freeze({ commissionRate: 0.03, builderSplit: 1 / 3, builderSplitParts: Object.freeze({ num: 1, den: 3 }) });
+// #5809 (leaf 3 of #5795): while BANK_PRICE_MODEL_ENABLED is on (it is off; switching it on is the owner's yes) the rates are the
+// price model's, and computePurchaseAmounts prices by a product's bank price (worker/lib/bank-price-amounts.js). Because every
+// place that prices an order reads its rates here, the one switch moves a quote, a charge and a cart line together.
 export function commissionRatesFor(env) {
+  if (bankPriceModelEnabled(env)) return BANK_PRICE_COMMISSION;
   return paymentChoiceEnabled(env) ? THREE_SHARE_COMMISSION : LIVE_COMMISSION;
 }
+export { bankPriceModelEnabled };
 // quantity had no upper bound at all until this was added — a single
 // call with an absurd quantity could mint an arbitrary amount of a
 // builder's higgles_balance_cents and higgles_earnings_events credit in
@@ -353,7 +359,8 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
   let shippingIncluded = null;
   // Only a card purchase charges shipping: the no-card purchase (an admin buying from a seller without finished payments) records the goods
   // price alone, so the card must not promise a figure the order would not carry.
-  if (priceForMe && paysWithCard && shippingCostsEnabled(env) && requiresShippingAddress(template)) {
+  // (#5809: not for a product whose price the model cannot charge; the purchase itself says why.)
+  if (priceForMe && paysWithCard && shippingCostsEnabled(env) && requiresShippingAddress(template) && !(bankPriceModelEnabled(env) && lacksBankPrice(template))) {
     const where = await startingAddressPriceFieldsFor(db, user.user_id, shippingCountriesOf(template));
     if (where && shipsToCountryOf(template, where.country)) {
       const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode }, commissionRatesFor(env));
@@ -390,6 +397,9 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     // What a card would be charged is the price plus its tax, so a product a few cents under the minimum is not "too small" for a buyer whose tax carries it over.
     belowCardMinimum: smallDigital && template.price_cents + (small.tax ? small.tax.taxCents : 0) < CARD_MINIMUM_CENTS,
     unitPriceCents: template.price_cents,
+    // #5809: under the price model, what one of it costs by bank (its bank price), beside the price in the world above. Not sent
+    // while the model's switch is off, so the answer is what it always was.
+    ...(paysWithCard && bankPriceModelEnabled(env) ? { unitBankPriceCents: bankPriceOfProduct(template) } : {}),
     stockQuantity: template.stock_quantity ?? null,
     // #4599: the server says whether this product is shipped, so the client asks for an address only when it is.
     requiresShippingAddress: requiresShippingAddress(template),
@@ -575,6 +585,9 @@ export function computePurchaseAmounts(template, input, fallbackBuyerLabel, ship
   const shippingCents = shipping?.enabled && Number.isInteger(shipping.fixedCents) && shipping.fixedCents >= 0
     ? shipping.fixedCents
     : (shipping?.enabled ? shippingCostCentsForQuantityOf(template, shipping.destinationCountry, quantity, shipping.destinationPostalCode) : 0);
+  // #5809: under the price model (commissionRatesFor hands its rates only while BANK_PRICE_MODEL_ENABLED is on) the line is priced
+  // from the product's bank price; nothing below this line runs for it, and with the switch off nothing above or below changed.
+  if (commission.bankPriceModel) return bankPriceLineAmounts(template, { quantity, buyerLabel, shippingCents }, payment, tax, MAX_MONEY_CENTS);
   const listedCents = unitPriceCents * quantity + shippingCents;
   // #521: priceCents and quantity are each capped individually (above, and
   // at template-creation time), but neither cap bounds their product — a
@@ -900,7 +913,8 @@ export function assertBankOffered(bankChargeCents) {
 // the payment sheet can offer the choice before any payment exists: the same body the purchase takes, priced by the same
 // functions the purchase uses, and nothing is created or charged. 404 while the payment switch is off, so the client draws
 // no choice it cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (tax included);
-// `bank.savingCents` is what paying by bank takes off the price, which is exactly what the card companies charge on it;
+// `bank.savingCents` is what paying by bank takes off the price, which is exactly what the card companies charge on it
+// (#5809: under the price model, the part of their charge that a card adds to this payment, the card total less the bank price);
 // `bank.offered` is false when the bank total is under a bank payment's minimum, and (#5141) for an account whose bank returned
 // an earlier payment that is not settled: then `bank.notOfferedReason` is `returned_payment`, so the sheet can say why.
 export async function handleInstancePayWays(request, env, instanceId) {

@@ -10904,6 +10904,54 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
   `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
+### The price model, behind `BANK_PRICE_MODEL_ENABLED` (off): a bank price and a card price (#5795)
+
+The owner's decision of 2026-12-26 ("A bank price and a card price; the seller gets a plain 97% of the bank price"); the design, with
+every figure, is on #5795. It is built leaf by leaf behind one Worker variable, `BANK_PRICE_MODEL_ENABLED`, which nothing sets: it is
+on only when it and `PAYMENT_CHOICE_ENABLED` are both the string `"true"` (`bankPriceModelEnabled(env)`), and switching it on is the
+owner's yes. **While it is off, which is what is live, every figure and every answer below is exactly what the sections after this one
+describe.** The arithmetic is `shared/bank-price.js` (leaf 1, #5807); the columns are migration 0308 (leaf 2, #5808): a product's
+`bank_price_cents` beside its price in the world (`price_cents`), kept in step by two triggers, and `price_typed` (`card` or `bank`).
+
+**What is priced by it so far (leaf 3, #5809).** `commissionRatesFor(env)` hands `computePurchaseAmounts` the model's rates while the
+switch is on, and that one function then prices a line from the product's bank price (`worker/lib/bank-price-amounts.js`), so the
+single quote, both pay-ways answers, the cart's quote and both checkouts move together. Under the model the amounts mean:
+
+| Field | Meaning under the model |
+|---|---|
+| `totalCents` | the line's bank price (each one's bank price, plus the seller's shipping amount): what a bank pays, and what every share is taken on |
+| `listedCents` | what a card pays for the line in this payment |
+| `cardChargeCents` | the line's part of what a card adds to the payment (0 by bank). It is the card total less the bank prices, not the card companies' whole charge: the processing 1% inside every bank price already goes toward that |
+| `bankDiscountCents` | the same part, for a bank payment (0 by card) |
+| `chargeCents` | what the shopper is charged, sales tax included; the tax is on what they pay before tax |
+| `sellerReceivesCents` | the whole cents of the seller's exact 97%, rounded down (the part under a cent is carried per seller in leaf 4, #5810) |
+| `commissionCents` | `totalCents - sellerReceivesCents` |
+| `builderShareUnits`, `sellerShareUnits`, `platformShareUnits`, `processingShareUnits` | the exact shares (1%, 97%, 1%, 1%) in units, a millionth of a cent; they add up to `totalCents` exactly |
+| `unitBankCents` | the product's bank price |
+
+One product bought alone by card (one of it, no shipping) is charged its price in the world. Anything else by card (more than one of
+it, shipping in it, a cart of two or more priced lines) is charged `cardTotalCents` of the sum of the bank prices: one payment, one flat
+30 cents. `cardPartsOfPayment` splits what the card adds over a cart's lines by bank price (largest remainder, ties by the line's key).
+A price in the world from 1 to 31 cents has no bank price: the purchase, the pay-ways answer and the cart's line answer `409`
+`not_for_sale` ("This product's price is too small to be paid for as it stands, and its seller needs to set it again. You were not
+charged."). While the model is on the tab is off (`tabPurchasesEnabled`), until leaf 8 (#5814) prices the tab by it.
+
+What the routes add while the switch is on, and only then:
+
+- `GET /api/instances/:id/purchase-quote`: `unitBankPriceCents`, the product's bank price, beside `unitPriceCents` (its price in the world).
+- `POST /api/instances/:id/pay-ways` and `POST /api/basket/pay-ways`: the same shape; `card.totalCents` is the card total, `bank.totalCents`
+  the bank prices, and `bank.savingCents` the part of the card companies' charge that a card adds (the difference of the two before tax).
+- `GET /api/basket/quote`: each `ok` line carries `lineBankCents` (the line by bank, shipping included), and `lineTotalCents` plus
+  `lineShippingCents` is what the line would cost by card alone. `totals.totalCents` stays what a card pays for the cart before tax;
+  `totals.linesCents` is the lines as they read alone, `totals.oneChargeDiscountCents` the difference (the cart's "One card charge per
+  payment" line) and `totals.bankTotalCents` the cart by bank.
+
+Worked through the routes in `worker/bank-price-routes.test.js` ($20.00 by bank is $20.70 by card and the seller is sent $19.40 either
+way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07 by bank; with $6.00 shipping $26.82 and $26.00; a cart
+of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
+amount is what it was. Not yet under the model (their own leaves): the seller's carry and the stored exact shares when a payment is
+finished, refunds, what Sell and Shop show, the tab, the admin figures.
+
 ### The 3% commission in three shares, behind `PAYMENT_CHOICE_ENABLED` (#5139, leaf 1 of #5126)
 
 `worker/lib/purchase-creation.js` prices every order, quote, card charge and cart line through `computePurchaseAmounts(..., commission)`,

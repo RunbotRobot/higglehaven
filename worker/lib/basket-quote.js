@@ -10,6 +10,7 @@ import { requireVerifiedSession } from './auth.js';
 import { heldCartLinesRefused, HELD_CAP_MESSAGE } from './held-sales.js'; // #5272
 import { heldMaxDays } from './held-sales-state.js';
 import { resolvePurchaseTarget, computePurchaseAmounts, commissionRatesFor, shippingCostsEnabled, paymentChoiceEnabled } from './purchase-creation.js';
+import { cardPartsOfPayment, lacksBankPrice, noBankPriceError } from './bank-price-amounts.js'; // #5809
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
 import { isOnceOnlyCategory, DIGITAL_ONCE_MESSAGE } from './basket.js'; // #5256
@@ -130,6 +131,11 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   // #4970: `report`, when given, is told whether a shipped line is not sent to the destination (its seller's list leaves that country
   // out), so the caller can say the figures are not final: the checkout refuses such a line, and a figure of 0 shipping for it is not a price.
   if (report) report.cannotShipThere = !!destinationCountry && resolved.some((r) => !r.error && requiresShippingAddress(r.template) && !shipsToCountryOf(r.template, destinationCountry));
+  // #5809: under the price model a product whose price has no bank price cannot be charged; it is listed as a line that cannot be bought,
+  // with the sentence the purchase itself gives, like a sold-out line.
+  if (commissionRatesFor(env).bankPriceModel) {
+    for (const r of resolved) if (!r.error && lacksBankPrice(r.template)) r.error = noBankPriceError();
+  }
   // A line that can be bought shares its seller's amount with that seller's other buyable lines; one that cannot is
   // priced on its own for display (it counts toward no total).
   const buyable = resolved.filter((r) => !r.error && !r.changed);
@@ -157,14 +163,17 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
       productName: r.template.name,
       sellerId: r.template.seller_id ?? null,
       unitPriceCents: r.template.price_cents,
-      lineTotalCents: amounts.totalCents - amounts.shippingCents, // the goods; the shipping is the seller's `shippingCents` below
+      // The goods; the shipping is the seller's `shippingCents` below. (`listedCents` is `totalCents` here until the price model, #5809; under
+      // it the line reads what it would cost by card alone, and the seller's shipping amount is the part of that which is shipping.)
+      lineTotalCents: amounts.listedCents - amounts.shippingCents,
+      ...(amounts.bankPriceModel ? { lineBankCents: amounts.totalCents } : {}), // #5809: what the line costs by bank, shipping included
       commissionCents: amounts.commissionCents, // #4603: on the full amount charged, shipping included, as the purchase takes it
       paysWithCard: r.paysWithCard,
       requiresShippingAddress: requiresShippingAddress(r.template),
     };
     return r.changed
       ? { ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: r.expected, shippingCentsOfLine: r.shippingCents }
-      : { ...common, status: 'ok', shippingCentsOfLine: r.shippingCents };
+      : { ...common, status: 'ok', shippingCentsOfLine: r.shippingCents, amounts };
   });
 
   // Only lines that can be bought count toward the totals; a line that cannot is still listed, with its status.
@@ -182,12 +191,25 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   const sellers = [...bySeller.values()];
   const goodsCents = sellers.reduce((sum, s) => sum + s.goodsCents, 0);
   const shippingCents = sellers.reduce((sum, s) => sum + s.shippingCents, 0);
+  // #5809: under the price model (BANK_PRICE_MODEL_ENABLED, off) a cart is one payment with one flat 30 cents, so by card it costs less than
+  // its lines read one by one. `totalCents` stays what a card pays before any tax; `linesCents` is the lines as they read alone,
+  // `oneChargeDiscountCents` the difference (the cart's "One card charge per payment" line), and `bankTotalCents` the cart by bank.
+  // The split is the one the checkout charges by (cardPartsOfPayment), so the Total is the charge.
+  const rates = commissionRatesFor(env);
+  let modelTotals = null;
+  if (rates.bankPriceModel) {
+    const ok = priced.filter((line) => line.status === 'ok');
+    const bankTotalCents = ok.reduce((sum, line) => sum + line.amounts.totalCents, 0);
+    const cardTotalCents = bankTotalCents + cardPartsOfPayment(rates, ok.map((line) => line.amounts), ok.map((line) => line.instanceId)).reduce((sum, cents) => sum + cents, 0);
+    const linesCents = goodsCents + shippingCents;
+    modelTotals = { totalCents: cardTotalCents, linesCents, oneChargeDiscountCents: linesCents - cardTotalCents, bankTotalCents };
+  }
   return {
     // #5138: an ok line also carries its own share of the shipping (display only: the amount charged is the totals below), so the leaf can show each
     // shipped line with its shipping in it and the lines add up to the Total.
-    lines: priced.map(({ shipping, shippingCentsOfLine, ...line }) => (line.status === 'ok' && shippingCentsOfLine > 0 ? { ...line, lineShippingCents: shippingCentsOfLine } : line)),
+    lines: priced.map(({ shipping, shippingCentsOfLine, amounts, ...line }) => (line.status === 'ok' && shippingCentsOfLine > 0 ? { ...line, lineShippingCents: shippingCentsOfLine } : line)),
     sellers,
-    totals: { goodsCents, shippingCents, totalCents: goodsCents + shippingCents },
+    totals: { goodsCents, shippingCents, totalCents: goodsCents + shippingCents, ...modelTotals },
     // Every line can be bought and there is something to buy; paying (#4614) refuses anything less.
     payable: priced.length > 0 && priced.every((l) => l.status === 'ok'),
   };
