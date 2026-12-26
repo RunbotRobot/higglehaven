@@ -8036,6 +8036,7 @@
         display: none;
       }
       #seller-product-card-price-input,
+      #seller-product-card-price-edit label input,
       #seller-product-card-stock-input {
         flex: 1;
         min-width: 0;
@@ -8046,6 +8047,17 @@
         color: var(--pill-text);
         font: var(--text-md)/var(--leading-normal) var(--font-sans);
       }
+      /* #5812: with two prices each field sits under its own label, side by side while there is room. */
+      #seller-product-card-price-edit label {
+        display: flex;
+        flex: 1 1 8rem;
+        flex-direction: column;
+        gap: var(--space-2xs);
+        min-width: 0;
+        color: var(--pill-text-soft);
+        font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+      }
+      #seller-product-card-price-edit label input { width: 100%; box-sizing: border-box; }
       #seller-product-card-stock-hint {
         margin-top: var(--space-xs);
         color: var(--pill-text-soft);

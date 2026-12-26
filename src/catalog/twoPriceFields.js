@@ -40,14 +40,20 @@ export function mountTwoPriceFields({ cardInput, receivesEl, onChange = null, le
 
   const draw = () => {
     if (bankInput || inForce() !== true) return;
-    const cardLabel = cardInput.closest('label');
+    let cardLabel = cardInput.closest('label');
     // The label's own words: the first text of the label, before its input.
     if (cardLabel) {
       const textNode = [...cardLabel.childNodes].find((node) => node.nodeType === 3 && node.textContent.trim() !== '');
       if (textNode) textNode.textContent = '\n            ' + CARD_LABEL + '\n            ';
     }
-    else if (cardInput.getAttribute('aria-label')) cardInput.setAttribute('aria-label', CARD_LABEL); // a field named only for a screen reader keeps that way
-    else {
+    else if (cardInput.getAttribute('aria-label')) {
+      // A field named only for a screen reader (the showroom card's row): it gets a visible label of its own, so the two fields read alike.
+      cardInput.removeAttribute('aria-label');
+      cardLabel = document.createElement('label');
+      cardLabel.append(CARD_LABEL);
+      cardInput.before(cardLabel);
+      cardLabel.append(cardInput);
+    } else {
       // A bare field (Edit price in My products): the two fields need their words once there are two.
       const caption = document.createElement('div');
       caption.className = 'field-hint';
