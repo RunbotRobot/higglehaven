@@ -8,7 +8,7 @@
 // MAX_MODEL_BYTES (worker/index.js's own single-upload cap, 20MB) so even a
 // page of several large models stays well short of it, while still fitting
 // more than one small product per page in the common case.
-export const SELLER_SHOWCASE_PAGE_BYTES_CAP = 32 * 1024 * 1024;
+export const SELLER_SHOWCASE_PAGE_BYTES_CAP = 12 * 1024 * 1024;
 
 // Every template uploaded before #540 added modelSizeBytes tracking has it
 // as null — treated as this flat estimate for pagination purposes (rather
