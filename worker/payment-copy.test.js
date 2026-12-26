@@ -1,7 +1,7 @@
 // #5142: the checkout sentences say the discount in dollars, name it as the card companies' charge, and never read as a fee, a favour or a
 // surcharge. A source scan keeps stale wording ("processing included", "convenience fee") out of every file a person reads.
 import { describe, expect, it } from 'vitest';
-import { bankPayLine, cardPayLine, commissionShareLine, sellerReceivesLine, stockHeldForBankLine, stockHeldForBankHint, BANK_RETURNED_SALE_SENTENCE, BANK_RETURNED_SALE_STATUS } from '../shared/payment-copy.js';
+import { bankSavingLine, bankPayLine, cardPayLine, commissionShareLine, sellerReceivesLine, stockHeldForBankLine, stockHeldForBankHint, BANK_RETURNED_SALE_SENTENCE, BANK_RETURNED_SALE_STATUS } from '../shared/payment-copy.js';
 import indexHtml from '../index.html?raw';
 import aboutHtml from '../public/about.html?raw';
 import checkoutSource from '../src/shop/productCheckout.js?raw';
@@ -63,5 +63,16 @@ describe('the seller\'s words about a bank payment (#5142)', () => {
     for (const text of [stockHeldForBankLine(0, 1), stockHeldForBankHint(2), BANK_RETURNED_SALE_SENTENCE, BANK_RETURNED_SALE_STATUS]) {
       expect(text).not.toMatch(/stripe|ACH|dispute|chargeback|hold\b|item|fee/i);
     }
+  });
+});
+
+describe('the bank saving under the price model (#5813)', () => {
+  it('names the saving as the part of the card companies\' charge that a card adds, in dollars, never as a favour', () => {
+    expect(bankSavingLine(70, { priceModel: true })).toBe('You save $0.70, the part of the card companies\' charge that a card adds to this payment.');
+    expect(bankPayLine(2000, 70, { priceModel: true })).toBe('Pay by bank: $20.00. You save $0.70, the part of the card companies\' charge that a card adds to this payment.');
+  });
+  it('keeps the old words with the model off', () => {
+    expect(bankSavingLine(59)).toBe('You save $0.59, which is what the card companies charge on this payment.');
+    expect(bankPayLine(941, 59, { priceModel: false })).toBe('Pay by bank: $9.41. You save $0.59, which is what the card companies charge on this payment.');
   });
 });

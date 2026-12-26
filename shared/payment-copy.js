@@ -12,12 +12,16 @@ export function cardPayLine() {
 }
 
 // bankTotalCents is what they pay by bank; discountCents is how much lower that is than the one price.
-export function bankPayLine(bankTotalCents, discountCents) {
-  return `Pay by bank: ${formatCents(bankTotalCents)}. ${bankSavingLine(discountCents)}`;
+// `priceModel` (#5813, part of #5795): under the bank-price model the saving is less than the card companies' whole charge, because the
+// processing share in every price already goes toward it, so the sentence says it is the part of that charge a card adds. The charge is
+// still named in dollars and never as a favour. Without it (the model off) the words are what they have always been.
+export function bankPayLine(bankTotalCents, discountCents, { priceModel = false } = {}) {
+  return `Pay by bank: ${formatCents(bankTotalCents)}. ${bankSavingLine(discountCents, { priceModel })}`;
 }
 
 // The saving by itself, for under the price once the shopper has chosen to pay by bank (#5140). One sentence, used by both.
-export function bankSavingLine(discountCents) {
+export function bankSavingLine(discountCents, { priceModel = false } = {}) {
+  if (priceModel) return `You save ${formatCents(discountCents)}, the part of the card companies' charge that a card adds to this payment.`;
   return `You save ${formatCents(discountCents)}, which is what the card companies charge on this payment.`;
 }
 
