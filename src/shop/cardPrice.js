@@ -8,6 +8,19 @@ export function cardPriceText(priceText, quote, money) {
   return `${money(total)} (shipping included)`;
 }
 
+// #5813 (part of #5795, the price model): where the bank can be offered, the card's price is followed by the bank price, "$20.70 · $20.00 by
+// bank". The quote says it only while the model is on (`unitBankPriceCents`, or `shippingIncluded.bankCents` when shipping is in the price),
+// so with the switch off nothing is added. A bank payment can be 50 cents or more; a product under that is card only and shows no bank price.
+export const LEAST_BANK_PAYMENT_CENTS = 50;
+export function bankPriceCentsOf(quote) {
+  const bank = Number.isInteger(quote?.shippingIncluded?.bankCents) ? quote.shippingIncluded.bankCents : quote?.unitBankPriceCents;
+  return Number.isInteger(bank) && bank >= LEAST_BANK_PAYMENT_CENTS ? bank : null;
+}
+export function withBankPrice(text, quote, money) {
+  const bank = bankPriceCentsOf(quote);
+  return text && bank !== null ? `${text} \u00b7 ${money(bank)} by bank` : text;
+}
+
 // #4958: which answer may paint the card. Every ask (a card opening, the shopper's saved addresses changing) takes a new ticket, and an
 // answer paints only with the latest ticket and only while the card it was asked for is still the open one, so a late answer for a card
 // that has since closed or been replaced, or one overtaken by a newer ask, never paints.

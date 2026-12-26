@@ -368,7 +368,8 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
     if (where && shipsToCountryOf(template, where.country)) {
       const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, destinationCountry: where.country, destinationPostalCode: where.postalCode }, commissionRatesFor(env));
       // #5113: the price in the world for this address (what a card pays before any tax), not the charge, which tax would raise.
-      if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.listedCents };
+      // #5813: under the price model, the same product's bank price with that shipping in it, beside the figure above.
+      if (amounts.shippingCents > 0) shippingIncluded = { totalCents: amounts.listedCents, ...(amounts.bankPriceModel ? { bankCents: amounts.totalCents } : {}) };
     } else if (!where && !(await startingAddressPriceFieldsFor(db, user.user_id, null))) {
       // (A shopper whose saved addresses are all ones the product is not sent to is not shown a figure for a place they are not in.)
       // #5489 ("Shipping is inside the price"): a shopper with no saved address still reads the one price, shipping included, for the
@@ -378,7 +379,7 @@ export async function handleInstancePurchaseQuote(request, env, instanceId) {
       const ceilingCents = country ? shippingFirstItemCeilingCentsOf(template, country) : 0;
       if (ceilingCents > 0) {
         const amounts = computePurchaseAmounts(template, {}, null, { enabled: true, fixedCents: ceilingCents }, commissionRatesFor(env));
-        shippingIncluded = { totalCents: amounts.listedCents };
+        shippingIncluded = { totalCents: amounts.listedCents, ...(amounts.bankPriceModel ? { bankCents: amounts.totalCents } : {}) }; // #5813
       }
     }
   }

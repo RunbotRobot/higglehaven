@@ -172,6 +172,9 @@ describe('one product under the price model (#5809)', () => {
       expect([ways.body.card.totalCents, ways.body.bank.totalCents, ways.body.bank.savingCents, ways.body.shippingCents]).toEqual([2682, 2600, 82, 600]);
       expect((await buy(instanceId, buyer, { paymentMethod: 'card', shippingAddress: TEST_SHIPPING_ADDRESS, idempotencyKey: 'c1' })).response.status).toBe(200);
       expect(sentOf(created(calls)[0])).toEqual({ amount: 2682, fee: 160, seller: 2522, method: 'card' });
+      // #5813: the card's own price figure carries the bank price with that shipping in it beside the card price.
+      const priced = await api(`/instances/${instanceId}/purchase-quote?priceForMe=1`, buyer.session());
+      expect(priced.body, JSON.stringify(priced.body)).toMatchObject({ shippingIncluded: { totalCents: 2682, bankCents: 2600 } });
     });
   });
 
