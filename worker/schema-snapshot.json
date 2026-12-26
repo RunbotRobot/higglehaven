@@ -242,9 +242,11 @@
       "landlet_owner_builder_id": "TEXT|0||0",
       "line_no": "INTEGER|1||2",
       "platform_share_cents": "INTEGER|1||0",
+      "platform_share_units": "INTEGER|0||0",
       "product_name": "TEXT|0||0",
       "quantity": "INTEGER|1||0",
       "seller_id": "TEXT|0||0",
+      "seller_share_units": "INTEGER|0||0",
       "shipping_additional_cents": "INTEGER|0||0",
       "shipping_cents": "INTEGER|1|0|0",
       "shipping_first_cents": "INTEGER|0||0",
@@ -265,6 +267,7 @@
       "payment_intent_id": "TEXT|0||0",
       "payment_method": "TEXT|1|'card'|0",
       "status": "TEXT|1|'pending'|0",
+      "stripe_fee_cents": "INTEGER|0||0",
       "total_cents": "INTEGER|1||0",
       "user_id": "TEXT|1||0"
     },
@@ -348,6 +351,7 @@
       "user_id": "TEXT|1||0"
     },
     "catalog_templates": {
+      "bank_price_cents": "INTEGER|0||0",
       "category": "TEXT|1|'placeholder'|0",
       "clip_roles": "TEXT|0||0",
       "color": "TEXT|1||0",
@@ -366,6 +370,7 @@
       "model_url": "TEXT|0||0",
       "name": "TEXT|1||0",
       "price_cents": "INTEGER|0||0",
+      "price_typed": "TEXT|1|'card'|0",
       "product_id": "TEXT|0||0",
       "seller_id": "TEXT|0||0",
       "skeleton_signature": "TEXT|0||0",
@@ -922,6 +927,7 @@
       "payment_method": "TEXT|1|'card'|0",
       "platform_refund_cents": "INTEGER|0||0",
       "platform_share_cents": "INTEGER|1||0",
+      "platform_share_units": "INTEGER|0||0",
       "pre_dispute_refunded_amount_cents": "INTEGER|0||0",
       "product_kind": "TEXT|0||0",
       "product_name": "TEXT|0||0",
@@ -930,14 +936,17 @@
       "refund_gross_cents": "INTEGER|0||0",
       "refunded_amount_cents": "INTEGER|1|0|0",
       "refunded_at": "TEXT|0||0",
+      "seller_fraction_taken_units": "INTEGER|1|0|0",
       "seller_id": "TEXT|0||0",
       "seller_name": "TEXT|0||0",
+      "seller_share_units": "INTEGER|0||0",
       "seller_user_id": "TEXT|0||0",
       "shipped_at": "TEXT|0||0",
       "shipping_address_cleared_at": "TEXT|0||0",
       "shipping_address_json": "TEXT|0||0",
       "shipping_carrier": "TEXT|0||0",
       "shipping_cents": "INTEGER|1|0|0",
+      "stripe_fee_cents": "INTEGER|0||0",
       "stripe_payout_id": "TEXT|0||0",
       "stripe_transfer_id": "TEXT|0||0",
       "tax_cents": "INTEGER|1|0|0",
@@ -1030,6 +1039,7 @@
     "sellers": {
       "accepts_tab": "INTEGER|1|1|0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "earnings_fraction_units": "INTEGER|1|0|0",
       "label": "TEXT|1||0",
       "seller_id": "TEXT|0||1",
       "strike_count": "INTEGER|1|0|0",
@@ -2056,6 +2066,14 @@
     "trigger:basket_order_lines_tax_fixed": {
       "tbl": "basket_order_lines",
       "sql": "CREATE TRIGGER basket_order_lines_tax_fixed BEFORE UPDATE OF tax_cents, tax_rate_bps, tax_location_code ON basket_order_lines FOR EACH ROW WHEN NEW.tax_cents IS NOT OLD.tax_cents OR NEW.tax_rate_bps IS NOT OLD.tax_rate_bps OR NEW.tax_location_code IS NOT OLD.tax_location_code BEGIN SELECT RAISE(ABORT, 'sales tax is fixed when the order is made'); END"
+    },
+    "trigger:catalog_templates_bank_price_insert": {
+      "tbl": "catalog_templates",
+      "sql": "CREATE TRIGGER catalog_templates_bank_price_insert AFTER INSERT ON catalog_templates WHEN NEW.price_cents IS NOT NULL AND NEW.price_typed = 'card' BEGIN UPDATE catalog_templates SET bank_price_cents = (100 * (NEW.price_cents - MIN(NEW.price_cents, ((NEW.price_cents * 58 + 1000) / 2000) + 30))) / 99 WHERE template_id = NEW.template_id; END"
+    },
+    "trigger:catalog_templates_bank_price_update": {
+      "tbl": "catalog_templates",
+      "sql": "CREATE TRIGGER catalog_templates_bank_price_update AFTER UPDATE OF price_cents ON catalog_templates WHEN NEW.price_cents IS NOT NULL AND NEW.price_typed = 'card' BEGIN UPDATE catalog_templates SET bank_price_cents = (100 * (NEW.price_cents - MIN(NEW.price_cents, ((NEW.price_cents * 58 + 1000) / 2000) + 30))) / 99 WHERE template_id = NEW.template_id; END"
     },
     "trigger:ncmec_evidence_no_update": {
       "tbl": "ncmec_evidence",
