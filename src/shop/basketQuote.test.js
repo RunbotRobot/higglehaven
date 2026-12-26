@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, linePriceText } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, basketModelRows, linePriceText } from './basketQuote.js';
 
 // #4666
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -96,5 +96,22 @@ describe('linePriceText', () => {
     const line = { unitPriceCents: 15900, lineTotalCents: 15900, lineShippingCents: 1000 };
     expect(linePriceText(line, { shippingIncluded: true, needsDestination: true }, money)).toBe('$159.00 each · $159.00');
     expect(linePriceText(line, {}, money)).toBe('$159.00 each · $159.00');
+  });
+});
+
+describe('basketModelRows (#5813)', () => {
+  const m = (c) => `$${(c / 100).toFixed(2)}`;
+  const priced = (totals, extra = {}) => ({ payable: true, totals: { goodsCents: 2050, shippingCents: 0, totalCents: 2020, ...totals }, ...extra });
+  it('says the one card charge saved and the cart by bank, when the quote carries the model\'s figures', () => {
+    expect(basketModelRows(priced({ oneChargeDiscountCents: 30, bankTotalCents: 1950 }), m)).toEqual({ discount: 'One card charge per payment: \u2212$0.30', bank: 'By bank $19.50' });
+  });
+  it('adds nothing with the model off (no figures), for a cart of one (no discount), or a bank total under 50 cents', () => {
+    expect(basketModelRows(priced({}), m)).toEqual({ discount: null, bank: null });
+    expect(basketModelRows(priced({ oneChargeDiscountCents: 0, bankTotalCents: 1950 }), m)).toEqual({ discount: null, bank: 'By bank $19.50' });
+    expect(basketModelRows(priced({ oneChargeDiscountCents: 30, bankTotalCents: 49 }), m)).toEqual({ discount: 'One card charge per payment: \u2212$0.30', bank: null });
+    expect(basketModelRows(null, m)).toEqual({ discount: null, bank: null });
+  });
+  it('is not drawn while the Total is not (the destination is still open)', () => {
+    expect(basketModelRows(priced({ oneChargeDiscountCents: 30, bankTotalCents: 1950 }, { needsDestination: true }), m)).toEqual({ discount: null, bank: null });
   });
 });
