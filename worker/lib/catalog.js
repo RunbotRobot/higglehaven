@@ -54,6 +54,7 @@ import { getStorageUsage, reserveStorageBudget, formatBytes } from './storage.js
 import { handleProductReviews, handleProductFlags } from './reputation.js';
 import { handleProductPhotos } from './product-photos.js';
 import { farPlacementCentersForTemplates, invalidateFarPlacementCenters } from './far-placements.js';
+import { reconcileEquippable } from './equippable.js';
 
 // #1978: see this file's own header comment above for why these are
 // duplicated rather than imported -- each is the exact value worker/
@@ -335,6 +336,8 @@ function validateTemplate(input, fallbackId) {
     clipRoles: optionalClipRoles(input.clipRoles),
     metadata: input.metadata || {},
   };
+  // #5798: an avatar or an animation is one fact, said by the category; the notice follows from it (worker/lib/equippable.js).
+  Object.assign(template, reconcileEquippable(template.category, template.metadata));
   if (template.clipRoles !== null && template.category !== 'avatar') {
     throw new HttpError('clipRoles only applies to a product in the avatar category', 400);
   }
@@ -2212,7 +2215,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       WHERE template_id = ?
     `).bind(
       input.name === undefined ? null : template.name,
-      input.category === undefined ? null : template.category,
+      input.category === undefined && template.category === existing.category ? null : template.category, // #5798: also when the one-fact rule changed it
       input.subcategory === undefined ? 0 : 1, template.subcategory,
       input.color === undefined ? null : template.color,
       input.dimensions === undefined ? null : template.dimensions.width,
@@ -2226,7 +2229,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       input.modelFarUrl === undefined && !clearFarUrl ? 0 : 1, template.modelFarUrl,
       input.skeletonSignature === undefined && !clearSkeletonSignature ? 0 : 1, template.skeletonSignature,
       input.clipRoles === undefined && !clearClipRoles ? 0 : 1, clipRolesToText(template.clipRoles),
-      input.metadata === undefined ? 0 : 1, JSON.stringify(template.metadata),
+      input.metadata === undefined && JSON.stringify(template.metadata) === JSON.stringify(templateFromRow(existing).metadata) ? 0 : 1, JSON.stringify(template.metadata), // #5798: likewise
       input.stockQuantity === undefined ? 0 : 1, template.stockQuantity,
       route[1],
     ).run();

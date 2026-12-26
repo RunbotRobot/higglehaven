@@ -58,6 +58,7 @@ import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
+import { equippableMismatch, EQUIPPABLE_MISMATCH_MESSAGE } from './equippable.js';
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import { refundBankOrderIfSellerStopped } from './bank-seller-stopped.js'; // #5141
 import { tabOfferFor, smallProductTaxForQuote } from './tab-offer.js'; // #5135
@@ -180,6 +181,11 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
   // owners keep it, but nobody new can.
   if (template.delisted_at) {
     throw new HttpError('This product is no longer for sale', 400, { code: ERROR_CODES.NOT_FOR_SALE });
+  }
+  // #5798: a product whose card promises an equippable avatar but whose category grants nothing is never sold: refused here, for the
+  // quote, Buy and the cart alike, before any charge. (The one-fact rule on save and the migration keep this from happening.)
+  if (equippableMismatch(template)) {
+    throw new HttpError(EQUIPPABLE_MISMATCH_MESSAGE, 400, { code: ERROR_CODES.NOT_FOR_SALE });
   }
   // #1948: a quick, non-atomic pre-check so an obviously sold-out item gets a
   // clear rejection before a buyer goes through checkout (real-money) or the
