@@ -2799,6 +2799,8 @@ const sellThisTooFormEl = document.getElementById('sell-this-too-form');
 const sellThisTooFormTitleEl = document.getElementById('sell-this-too-form-title');
 const sellThisTooFormNoteEl = document.getElementById('sell-this-too-form-note');
 const sellThisTooPriceInput = document.getElementById('sell-this-too-price-input');
+// #5812: with the two-price model on, a second field "Price by bank" follows this one, and the line says what the seller receives.
+const sellThisTooTwoPrices = mountTwoPriceFields({ cardInput: sellThisTooPriceInput, receivesEl: document.getElementById('sell-this-too-receives') });
 const sellThisTooStockInput = document.getElementById('sell-this-too-stock-input');
 const sellThisTooFormErrorEl = document.getElementById('sell-this-too-form-error');
 const sellThisTooAddBtn = document.getElementById('sell-this-too-add-btn');
@@ -2868,6 +2870,7 @@ function attachListingTo(template) {
     : '';
   sellThisTooAddBtn.textContent = alreadyMine ? 'Add another listing' : 'Add listing';
   sellThisTooPriceInput.value = '';
+  sellThisTooTwoPrices.reset();
   sellThisTooStockInput.value = '';
   sellThisTooFormErrorEl.hidden = true;
   sellThisTooPriceInput.focus();
@@ -2898,6 +2901,8 @@ async function submitAttachListing(event) {
     sellThisTooPriceInput.focus();
     return;
   }
+  const twoProblem = sellThisTooTwoPrices.problem(); // #5812: a price in the world from 1 to 31 cents has no bank price
+  if (twoProblem) { fail(twoProblem); sellThisTooPriceInput.focus(); return; }
   const priceCents = Math.round(dollars * 100);
   const trimmedStock = sellThisTooStockInput.value.trim();
   // #4343: same limit and wording as the server (worker/stockLimit.js). Blank here means the listing has no stock
@@ -2912,7 +2917,7 @@ async function submitAttachListing(event) {
   attachListingInFlight = true;
   sellThisTooAddBtn.disabled = true;
   try {
-    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity });
+    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity, ...sellThisTooTwoPrices.saveFields() });
     activeCatalog.push(listing);
     // #327: same fire-and-forget reasoning as Duplicate's own call to this
     // above -- without it, this listing's imageUrl/imageEmbedding stay

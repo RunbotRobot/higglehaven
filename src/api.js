@@ -1364,11 +1364,11 @@ function catalogListingIdempotencyKey(productId) {
   return key;
 }
 
-export async function createCatalogListing({ productId, priceCents, stockQuantity }) {
+export async function createCatalogListing({ productId, priceCents, stockQuantity, priceTyped, bankPriceCents }) { // priceTyped: #5812, which of the two prices was typed (absent while the model is off)
   const { template: created } = await requestJson('/catalog/listings', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ productId, priceCents, stockQuantity, idempotencyKey: catalogListingIdempotencyKey(productId) }),
+    body: JSON.stringify({ productId, priceCents, stockQuantity, priceTyped, bankPriceCents, idempotencyKey: catalogListingIdempotencyKey(productId) }),
   });
   return created;
 }
