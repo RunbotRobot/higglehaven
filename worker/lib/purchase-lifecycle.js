@@ -34,6 +34,7 @@ import { sessionIsPurchaseBuyer, BUYER_PURCHASES_MATCH_SQL } from './purchase-bu
 import { handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete } from './reputation.js';
 import { utcDayText } from '../../shared/date-text.js';
 import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
+import { settleSellerFraction } from './seller-carry.js'; // #5811
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import {
   stripeConfigured, stripeRequest, sellerExists, requireSessionSeller, formatCents,
@@ -703,6 +704,11 @@ export function sellerDisputeNotice(purchase, evidenceDueBy) {
 // #5141: `buyerMessage` replaces the buyer's refund notice with a sentence of its own, for a reversal that is not a refund
 // (a bank payment returned by the buyer's bank: nothing is "on its way back").
 export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null, cardChargeKeptCents = 0, buyerMessage = null } = {}) {
+  // #5811: the seller's under-a-cent part of this sale (the carry) comes back with the refund, whole or in proportion to what was
+  // returned (#4982), once however often this runs. It does not depend on a builder, so it runs before the builder's part.
+  await settleSellerFraction(db, purchase.purchase_id, {
+    refundedCents: refundGrossCents != null && purchase.total_cents > 0 && refundGrossCents < purchase.total_cents ? refundGrossCents : Infinity,
+  });
   // builder_id can be null (migrations/0062 — SET NULL on the host
   // builder's account deletion, not CASCADE, so this purchase's own record
   // survives). Nothing to claw a balance back from in that case, and
