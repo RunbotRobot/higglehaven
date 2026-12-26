@@ -66,7 +66,10 @@ await row().locator('.seller-row-toggle').click();
 await sellerPage.waitForTimeout(300);
 await row().locator('button', { hasText: 'Edit price' }).click();
 await row().locator('.seller-price-input').fill(OVER_CAP_DOLLARS);
-await row().locator('button', { hasText: 'Save price' }).click();
+// #5803: an over-limit price keeps Save greyed (aria-disabled), and the line below says why as it is typed, so there is nothing
+// to press: the refusal shows without a request.
+const editPriceSaveGreyed = (await row().locator('button', { hasText: 'Save price' }).getAttribute('aria-disabled')) === 'true';
+console.log('Save price is greyed for an over-limit price (should be true):', editPriceSaveGreyed);
 await sellerPage.waitForFunction(
   () => Array.from(document.querySelectorAll('.seller-price-status')).some((el) => el.textContent.includes('$1,000,000')),
   null,
@@ -138,6 +141,7 @@ const errors = [...sellerSession.errors, ...bidderSession.errors];
 const pass = uploadOverCapStatus.includes('$1,000,000') && !uploadOverCapStatus.includes('must be a non-negative integer') &&
   uploadModalStillOpen === 1 &&
   editPriceOverCapStatus.includes('$1,000,000') &&
+  editPriceSaveGreyed &&
   startBidOverCapStatus.includes('$1,000,000') &&
   startFormStillPresent === 1 &&
   placeBidOverCapAlertOk &&
