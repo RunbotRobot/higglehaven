@@ -138,9 +138,12 @@ await page.waitForFunction(() => document.getElementById('product-card').hidden,
 await openCardOf(plainPoint, 'Basket Crate');
 const crateCard = await card();
 check(crateCard.basketShown, 'the crate offers Add to basket');
+check(!(await page.evaluate(() => document.getElementById('product-card-opencart-btn').classList.contains('visible'))), 'Open cart is not offered before anything is added (#5784)');
 await page.click('#product-card-basket-btn');
 await page.waitForFunction(() => document.getElementById('product-card-state').textContent.includes('Added to your cart'), null, { timeout: 8000 });
 console.log('after adding:', JSON.stringify(await card()));
+// #5784: once added, the cart is one tap away from the card (Open cart); before adding it is not offered.
+check(await page.evaluate(() => document.getElementById('product-card-opencart-btn').classList.contains('visible')), 'Open cart appears after Add to cart');
 await page.click('#product-card-basket-btn');
 await page.waitForTimeout(800);
 await page.keyboard.press('Escape');

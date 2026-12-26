@@ -7636,8 +7636,19 @@
       #product-card-basket-btn:disabled {
         opacity: 0.6;
       }
+      /* #5784: after Add to cart the cart is one tap away, on its own row like Add to cart. */
+      #product-card-opencart-btn {
+        display: none;
+        width: 100%;
+        min-height: 44px;
+        margin-top: var(--space-xs);
+      }
+      #product-card-opencart-btn.visible {
+        display: block;
+      }
       #product-card-more-btn,
       #product-card-basket-btn,
+      #product-card-opencart-btn,
       #product-card-more button {
         padding: var(--space-xs) var(--space-lg);
         border: none;

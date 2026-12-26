@@ -33,7 +33,7 @@ import { groupNearby, stepNearby, nearbyAnnouncement, distanceWords, directionWo
 import { turnViewToward } from './viewTurn.js';
 import { productCardState, sellerLine, isSceneryProduct } from './productCardLayout.js';
 import { currentAuthUser, requireLogin } from '../account/auth.js';
-import { addInstanceToBasket } from './basketLeaf.js';
+import { addInstanceToBasket, openBasketLeaf } from './basketLeaf.js';
 import { BUD_PANEL_OPENED } from '../ui/budPanels.js';
 import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
 import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
@@ -61,6 +61,7 @@ const specsEl = document.getElementById('product-card-specs');
 const stateEl = document.getElementById('product-card-state');
 const buyBtn = document.getElementById('product-card-buy-btn');
 const basketBtn = document.getElementById('product-card-basket-btn'); // #4612
+const openCartBtn = document.getElementById('product-card-opencart-btn'); // #5784: shown after Add to cart
 const moreBtn = document.getElementById('product-card-more-btn');
 const moreEl = document.getElementById('product-card-more');
 const reviewBtn = document.getElementById('product-card-review-btn');
@@ -179,7 +180,7 @@ function fillCard(review) {
   buyBtn.setAttribute('aria-label', `Buy ${name}${priceText ? `, ${priceText}` : ''}`);
   basketBtn.setAttribute('aria-label', `Add ${name} to your cart`);
   stateEl.textContent = '';
-  for (const btn of [buyBtn, basketBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
+  for (const btn of [buyBtn, basketBtn, openCartBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
   moreEl.hidden = true;
   viewCanvas.hidden = false; // #5495
   clearCardPhotos();
@@ -382,6 +383,7 @@ basketBtn.addEventListener('click', async () => {
   basketBtn.disabled = true;
   try {
     stateEl.textContent = await addInstanceToBasket(review.mesh.userData.instanceId);
+    if (review === openReview) openCartBtn.classList.add('visible'); // #5784
   } catch (err) {
     if (review === openReview) stateEl.textContent = err.message || 'That did not work. Try again.';
   } finally {
@@ -389,6 +391,8 @@ basketBtn.addEventListener('click', async () => {
     card.markDirty();
   }
 });
+// #5784: Open cart, shown after Add to cart. The card keeps what it said; the cart opens over the world like any leaf.
+openCartBtn.addEventListener('click', () => { openBasketLeaf(); });
 // #4690: Report this product. The reason is optional; the outcome is said on the card's own line, and it never says whether
 // the listing was hidden or tells the seller (a report is invisible to the reported). Limits arrive in the server's words.
 reportBtn.addEventListener('click', async () => {
