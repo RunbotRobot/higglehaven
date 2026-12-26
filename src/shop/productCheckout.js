@@ -54,7 +54,7 @@ import {
   BANK_ON_ITS_WAY_TITLE, BANK_NEEDS_DEPOSITS_TITLE, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENTS_CANT_LOAD,
   refundNoteFor, REFUND_POLICY_NOT_LOADED,
 } from '../../shared/payment-copy.js';
-import { paymentChoiceInForce, learnPaymentChoice } from './basketConfig.js'; // #5143
+import { paymentChoiceInForce, learnPaymentChoice, bankPriceModelInForce } from './basketConfig.js'; // #5143
 import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
 import { askForTabCard } from './tabCardModal.js'; // #5135
 import { testPurchaseSentence } from '../account/testPurchase.js'; // #5120
@@ -291,7 +291,7 @@ function runCheckoutFlow({ clientSecret, paymentIntentId, publishableKey, paymen
     checkoutStartingPayment = false;
     checkoutTabOrderId = tabCents > 0 && basketOrderId ? basketOrderId : null; // #5135: closing this sheet unpaid frees the tab it carries
     const summary = checkoutSummaryLines({ name, totalCents, shippingCents, taxCents, tabCents }, formatPriceCents);
-    if (payingByBank && bankDiscountCents > 0) summary.push(bankSavingLine(bankDiscountCents));
+    if (payingByBank && bankDiscountCents > 0) summary.push(bankSavingLine(bankDiscountCents, { priceModel: bankPriceModelInForce() === true })); // #5813
     if (!payingByBank && note) summary.push(note); // #5141: why the bank is not offered (a returned payment), under the price
     showCheckoutSummary(summary);
     showSheetPart(payingByBank ? 'bank' : 'card');
@@ -544,7 +544,7 @@ export function chooseHowToPay({ name, ways }) {
     checkoutStartingPayment = false;
     nameCloseControl('Cancel');
     checkoutPayByCardBtn.textContent = cardPayLine();
-    checkoutPayByBankBtn.textContent = bankPayLine(ways.bank.totalCents, ways.bank.savingCents);
+    checkoutPayByBankBtn.textContent = bankPayLine(ways.bank.totalCents, ways.bank.savingCents, { priceModel: bankPriceModelInForce() === true }); // #5813
     const choose = (method) => {
       checkoutPayByCardBtn.disabled = true;
       checkoutPayByBankBtn.disabled = true;
