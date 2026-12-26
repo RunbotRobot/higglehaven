@@ -63,11 +63,14 @@ export const FULL_TRIANGLE_HYSTERESIS_M = 3;
 // beside the avatar, the full budget sends all but 224 bricks to the middle version, and 3,720 of them at 1,458
 // triangles is 5.4 million in one draw (6.6 million a frame, measured on the live site). Build has had this bound
 // since #5701. A middle version is about 0.27 of its full model (the live brick: 1,458 of 5,320); the estimate is
-// MID_TRIANGLE_RATIO of the full count, so the budget needs no second number per product.
+// MID_TRIANGLE_RATIO of the full count where the real count is not known; an item may carry `midTris`, what its
+// middle version really costs (Shop knows it for a batch whose versions are loaded: 1,458, or the full count for a
+// product with no middle version, which is drawn from its full model).
 export const MAX_MID_DETAIL_TRIANGLES = 1_200_000;
 export const MID_TRIANGLE_RATIO = 0.3;
 // A set that is already on its middle version keeps it within this much over the budget, so a marginal change
-// (a step, one more thing arriving) does not flip a wall.
+// (a step, one more thing arriving) does not flip a wall. #5251: a set arriving is taken whole within half of it,
+// so a wall a hair over the budget (829 of the live brick is 1.209 million) is not drawn with a few bricks left behind.
 export const MID_SET_TOLERANCE = 0.1;
 
 // #3443: what is right beside the person is always the real model. An item
@@ -230,8 +233,12 @@ function applyFullTriangleBudget(items, tiers, cap) {
 // An item beside the avatar (`protected`) is judged alone by its own distance, as the full budget judges it, with the
 // same few metres' credit when it is already on the middle version, so a wall beside a person steps down from its far
 // end and the line does not flicker as they move a step. Anything else that carries a `group` (the set it changes
-// detail with) is kept or cut whole, at the distance of its nearest member, and a group already on the middle version
-// keeps it within MID_SET_TOLERANCE over. Items whose triangle count is unknown (0 or absent) are not counted or cut.
+// detail with) is served at the distance of its nearest member and kept whole when it fits, and a group already on
+// the middle version keeps it within MID_SET_TOLERANCE over (one arriving, within half that). A group that does not fit is cut from its far end, like
+// a wall beside the avatar: its nearest members keep the middle version while there is room. (#5251: cut whole, as
+// first built, a wall whose middle versions alone pass the budget, 829 of the live brick, stayed on its far version
+// from 21 m to the ring at 10 m, bricks 14 to 30 px tall, and then 716 of them changed in one frame.)
+// Items whose triangle count is unknown (0 or absent) are not counted or cut.
 // A thing on its own (no set, not beside the avatar) is served before any of those, nearest first: its size on screen
 // asked for the middle version, and the thousands of copies this budget exists for always stand in sets (#4063) or
 // beside the avatar; without this a lone product some way off would lose its middle version to the bricks nearer than
@@ -244,17 +251,23 @@ function applyMidTriangleBudget(items, tiers, cap) {
   let total = 0;
   items.forEach((item, index) => {
     if (tiers[index] !== TIER_MID || !(item.tris > 0)) return;
-    const tris = item.tris * MID_TRIANGLE_RATIO;
+    const tris = item.midTris > 0 ? item.midTris : item.tris * MID_TRIANGLE_RATIO;
     total += tris;
     const dist = item.dist ?? Infinity;
-    const isMid = item.current === TIER_MID;
+    // On the middle version already, or on a better one (a wall the avatar has just stepped away from still has its
+    // nearest bricks on full): without counting those the cut fell on the bricks in front of the avatar.
+    const isMid = item.current === TIER_MID || item.current === TIER_FULL;
+    // A member's own place in the line: a few metres nearer when it is already drawn that well.
+    const own = dist - (isMid ? FULL_TRIANGLE_HYSTERESIS_M : 0);
     if (item.protected || item.group === undefined) {
-      units.push({ members: [index], tris, dist: dist - (isMid ? FULL_TRIANGLE_HYSTERESIS_M : 0), room: cap, alone: !item.protected });
+      units.push({ members: [index], tris, dist: own, room: cap, alone: !item.protected });
       return;
     }
     let unit = groups.get(item.group);
-    if (!unit) { unit = { members: [], tris: 0, dist: Infinity, allMid: true }; groups.set(item.group, unit); units.push(unit); }
+    if (!unit) { unit = { members: [], own: [], each: [], tris: 0, dist: Infinity, allMid: true }; groups.set(item.group, unit); units.push(unit); }
     unit.members.push(index);
+    unit.own.push(own);
+    unit.each.push(tris);
     unit.tris += tris;
     if (dist < unit.dist) unit.dist = dist;
     if (!isMid) unit.allMid = false;
@@ -263,9 +276,15 @@ function applyMidTriangleBudget(items, tiers, cap) {
   units.sort((a, b) => (a.alone === b.alone ? a.dist - b.dist : a.alone ? -1 : 1));
   let used = 0;
   for (const unit of units) {
-    const room = unit.room ?? (unit.allMid ? cap * (1 + MID_SET_TOLERANCE) : cap);
+    const room = unit.room ?? cap * (1 + (unit.allMid ? MID_SET_TOLERANCE : MID_SET_TOLERANCE / 2));
     if (used + unit.tris <= room) { used += unit.tris; continue; }
-    for (const index of unit.members) tiers[index] = TIER_FAR;
+    if (!unit.own) { tiers[unit.members[0]] = TIER_FAR; continue; }
+    // A set that does not fit whole: its nearest members keep the middle version while there is room.
+    const order = unit.members.map((_, k) => k).sort((a, b) => unit.own[a] - unit.own[b]);
+    for (const k of order) {
+      if (used + unit.each[k] <= cap) used += unit.each[k];
+      else tiers[unit.members[k]] = TIER_FAR;
+    }
   }
 }
 
@@ -376,6 +395,11 @@ export function largestFirst(indices, items) {
     const ua = items[a].upgrade === true;
     const ub = items[b].upgrade === true;
     if (ua !== ub) return ua ? -1 : 1;
+    // #5251: a change that cannot wait (`overdue`, see versionOverdue) is served before one that can, so it is the
+    // one that finds room in a fade; served after, it changed in one frame while the others took the fades and waited.
+    const oa = items[a].overdue === true;
+    const ob = items[b].overdue === true;
+    if (oa !== ob) return oa ? -1 : 1;
     // A total order: an unknown distance is the farthest for an upgrade (last) and the nearest for a downgrade (last).
     const missing = ua ? Infinity : -Infinity;
     const da = Number.isFinite(items[a].dist) ? items[a].dist : missing;

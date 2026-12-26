@@ -69,7 +69,7 @@ import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
 import { advanceBatchEnclosure, MIN_ENCLOSURE_BATCH, ENCLOSURE_SLICE_MS } from './enclosedBatch.js';
 import { createFarView } from './farView.js';
-import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
+import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, TIER_MID, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
 import { pickAvatarClips } from '../avatarClipNames.js';
@@ -687,6 +687,21 @@ function fullTrianglesOf(object) {
   return triangles;
 }
 
+// #5251: what the middle version of a batched placement really costs to draw, once its versions are loaded (0 until
+// then, and for anything not batched: the budget estimates from the full count). A product with no middle version
+// is drawn from its full model in its place (resolveBatchTier), so that is what it costs.
+function midTrianglesOf(object) {
+  const batch = object.userData.batch;
+  if (!batch || lodTiersStateOf(object) !== 'ready') return 0;
+  const tier = batch.tiers[resolveBatchTier(batch, TIER_MID)];
+  if (!tier) return 0;
+  if (batch.midTrianglesOf !== tier) {
+    batch.midTrianglesOf = tier;
+    batch.midTriangles = tier.parts.reduce((sum, part) => sum + trianglesOfGeometry(part.geometry), 0);
+  }
+  return batch.midTriangles;
+}
+
 // #3920: the full-detail triangle budget; e2e-only hook to lower it so a small test scene can exceed it.
 let fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES;
 window.__testSetShopFullTriangleCap = (triangles) => { fullTriangleCap = triangles ?? MAX_FULL_DETAIL_TRIANGLES; };
@@ -837,6 +852,7 @@ function updateInstanceLodTiers() {
         protected: nearAvatar,
         wanted: held ? (currentTier ?? TIER_FULL) : nearAvatar ? TIER_FULL : (set ? nextSetTier(currentTier, px) : nextTier(currentTier, px)),
         tris: fullTrianglesOf(object), // #3920: the triangle budget counts protected items too
+        midTris: midTrianglesOf(object), // #5251: the middle version's real cost, where it is known
         dist: ownDistanceM,
         current: object.userData.lodApplied,
         held,
@@ -872,6 +888,8 @@ function updateInstanceLodTiers() {
     }
     // #4113: the order below (nearest upgrade first, farthest downgrade first, see largestFirst). A batched placement lands on the version its batch resolves the wanted one to.
     lodItemsScratch[i].upgrade = isTierUpgrade(object.userData.lodApplied, object.userData.batch ? resolveBatchTier(object.userData.batch, tier) : tier);
+    // #4113: a version already well past its size does not wait for a fade; #5251: and is served before those that can.
+    lodItemsScratch[i].overdue = !!object.userData.batch && versionOverdue(object.userData.lodApplied, tier, lodItemsScratch[i].px, !!object.userData.lodSetId);
     lodFlipScratch.push(i);
   }
   // #3396: flipping hundreds of items in one tick is a batch like any other, so
@@ -894,8 +912,7 @@ function updateInstanceLodTiers() {
     if (object.userData.batch) {
       // #4113: unless the version it has is already well past its size (versionOverdue), then no wait: it fades if a fade
       // has room and otherwise changes at once.
-      const overdue = versionOverdue(appliedBefore, tier, lodItemsScratch[i].px, !!object.userData.lodSetId);
-      if (batchCrossfades.move(object.userData.batch, object, tier, { canWait: !overdue }) === BATCH_WAITING) {
+      if (batchCrossfades.move(object.userData.batch, object, tier, { canWait: !lodItemsScratch[i].overdue }) === BATCH_WAITING) {
         object.userData.lodApplied = appliedBefore;
         // A waiting placement is a comparison when nothing has changed, but a pass over thousands of them still
         // spends the slice like any other flip, so the ones behind them are reached on a later tick.

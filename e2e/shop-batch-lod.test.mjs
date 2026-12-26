@@ -193,16 +193,21 @@ const distanceOf = (i) => Math.hypot(cx + (-7 + (i % 10) * 1.5) - avatarAt.x, cy
 const fullDistances = placementsNow.filter((e) => e.tier === 'full').map((e) => distanceOf(e.i));
 const otherDistances = placementsNow.filter((e) => e.tier !== 'full').map((e) => distanceOf(e.i));
 check(fullDistances.length > 0 && otherDistances.length > 0 && Math.max(...fullDistances) <= Math.min(...otherDistances) + 0.01, `the placements that stay full are the nearest to the avatar (farthest full ${Math.max(...fullDistances).toFixed(1)} m, nearest reduced ${Math.min(...otherDistances).toFixed(1)} m)`);
-// #5738: the middle version has a triangle budget too (a middle version counts as 0.3 of its full model). With it
+// #5738: the middle version has a triangle budget too. #5251: it counts what a loaded middle version really costs
+// (read here from the two frames above: the same view, all full and then part on the middle version). With it
 // lowered to about 22 of these, the nearest of the placements off the full model keep the middle version and the
 // farthest step down to the far one; the full ones are untouched.
-const MID_CAP = 30_000;
+const otherTriangles = near.triangles - COUNT * FULL_TRIANGLES;
+const midTrianglesEach = (budgeted.triangles - otherTriangles - budgeted.batchTiers.full * FULL_TRIANGLES) / Math.max(1, budgeted.batchTiers.mid);
+console.log('one middle version, triangles:', Math.round(midTrianglesEach));
+check(midTrianglesEach > 50 && midTrianglesEach < FULL_TRIANGLES * 0.6, `a middle version costs a fraction of the full model (${Math.round(midTrianglesEach)} of ${FULL_TRIANGLES})`);
+const MID_CAP = Math.round(midTrianglesEach * 22.5);
 await page.evaluate((cap) => { window.__testSetShopMidTriangleCap(cap); window.__testForceShopProximityCheck(); }, MID_CAP);
 await page.waitForFunction(() => { window.__testForceShopProximityCheck(); return window.__testShopDrawStats().batchTiers.far > 0; }, null, { timeout: 60000, polling: 500 }).catch(() => {});
 await page.waitForTimeout(800);
 const midBudgeted = await stats();
 console.log('beside the wall with the middle budget lowered too:', JSON.stringify(midBudgeted.batchTiers), 'triangles', midBudgeted.triangles);
-const maxMid = Math.floor(MID_CAP / (FULL_TRIANGLES * 0.3));
+const maxMid = 23; // 22 fit; one more for the rounding of the count read off the frames
 check(sum(midBudgeted.batchTiers) === COUNT && midBudgeted.batchTiers.full === budgeted.batchTiers.full, `the full ones stay and the sets still sum (${JSON.stringify(midBudgeted.batchTiers)})`);
 check(midBudgeted.batchTiers.mid > 0 && midBudgeted.batchTiers.mid <= maxMid && midBudgeted.batchTiers.far > 0, `only what the middle budget allows stays on the middle version (${midBudgeted.batchTiers.mid}, at most ${maxMid}; ${midBudgeted.batchTiers.far} far)`);
 const tiersNow = await page.evaluate((n) => Array.from({ length: n }, (_, i) => window.__testShopInstanceTier(`batch-lod-${i}`)), COUNT);
