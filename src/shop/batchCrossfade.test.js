@@ -445,6 +445,7 @@ describe('a placement the caps cannot take yet waits instead of swapping in one 
     expect(batchTierCounts(batch)).toEqual({ full: 5, mid: 1, far: 0 });
     expectRealMatrix(batch, handles[1]);
     expect(fades.hardSwapCount).toBe(0);
+    expect(fades.capRefusals).toEqual({ triangles: 1, cohorts: 0, start: 0 }); // #5845: the triangle ceiling is what said no
     state.now += BATCH_CROSSFADE_MS + 1;
     fades.update(); // the first fade ends and gives its room back
     expect(fades.move(batch, handles[1], BATCH_TIER_MID, { canWait: true })).toBe(BATCH_TIER_MID);

@@ -963,6 +963,7 @@ export function batchCrossfadeStats() {
     transientMeshes: batchCrossfades.transientMeshCount, triangles: batchCrossfades.trianglesInFlight,
     hardSwaps: batchCrossfades.hardSwapCount,
     hardSwapReasons: batchCrossfades.hardSwapReasons, // #4113: why they happened (e2e diagnostics)
+    capRefusals: batchCrossfades.capRefusals, // #5845: which cap refused (triangles, cohorts, start)
   };
 }
 // #4113 (e2e): how many drawn batched placements show a worse version than some placement farther from the avatar.
