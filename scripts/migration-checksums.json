@@ -289,5 +289,6 @@
   "0304_fewer_rows_written_per_poll.sql": "2cee9d612cb2310545767309f120963bddb5104bcce8291b7ada20e5f2c453d5",
   "0305_state_threshold_alerts.sql": "7f9b53e2ed6ac83d73cf20151918b3833f9e2109907ac7cb19b6023cc9b16134",
   "0306_avatar_generation_jobs.sql": "de0e6a14046572e47b046eeea4139b19230f0a9c6a68023fa9c9a6fe0c0c180e",
-  "0307_equippable_one_fact.sql": "1c6512d554840edce28828a214662abd78cfcc781cb20e8319218d72c742fec8"
+  "0307_equippable_one_fact.sql": "1c6512d554840edce28828a214662abd78cfcc781cb20e8319218d72c742fec8",
+  "0308_bank_price_model_columns.sql": "0948803f696a7c97585de50d3aeb41d8d9fb5ef34ed1af0ee8128f86eed4ec14"
 }
