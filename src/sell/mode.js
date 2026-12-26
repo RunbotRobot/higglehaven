@@ -862,6 +862,7 @@ function renderSellerList() {
     const digitalGoodSelect = document.createElement('select');
     digitalGoodSelect.className = 'seller-digital-good-select';
     for (const [key, text] of Object.entries(DIGITAL_GOOD_DISCLAIMER_TEXT)) {
+      if (key === 'avatar-model') continue; // #5798: only the avatar tick makes an avatar; this key stays in the table so existing products still read their notice
       const option = document.createElement('option');
       option.value = key;
       option.textContent = text;
@@ -876,6 +877,9 @@ function renderSellerList() {
       digitalGoodSelect.hidden = !digitalGoodCheckbox.checked;
     }
     fillDigitalGoodInputs();
+    // #5798: an avatar or an animation is a digital good by its category and its notice is the category's own (src/shop/digitalNotice.js);
+    // there is nothing here to pick, and saving the panel would only write a key the category already implies.
+    if (template.category === 'avatar' || template.category === 'animation') digitalGoodToggle.hidden = true;
     digitalGoodCheckbox.addEventListener('change', () => {
       digitalGoodSelect.hidden = !digitalGoodCheckbox.checked;
     });

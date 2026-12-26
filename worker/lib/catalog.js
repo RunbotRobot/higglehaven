@@ -290,7 +290,7 @@ function boundedSide(value, axis) {
   return number;
 }
 
-function validateTemplate(input, fallbackId) {
+function validateTemplate(input, fallbackId, { explicitCategory = false } = {}) {
   const dimensions = input.dimensions || {};
   const template = {
     templateId: stringValue(input.templateId || fallbackId, 'templateId'),
@@ -337,7 +337,7 @@ function validateTemplate(input, fallbackId) {
     metadata: input.metadata || {},
   };
   // #5798: an avatar or an animation is one fact, said by the category; the notice follows from it (worker/lib/equippable.js).
-  Object.assign(template, reconcileEquippable(template.category, template.metadata));
+  Object.assign(template, reconcileEquippable(template.category, template.metadata, { categoryWins: explicitCategory }));
   if (template.clipRoles !== null && template.category !== 'avatar') {
     throw new HttpError('clipRoles only applies to a product in the avatar category', 400);
   }
@@ -2147,7 +2147,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       ...(clearFarUrl ? { modelFarUrl: null } : {}),
       templateId: route[1],
       sellerId: existing.seller_id,
-    }, route[1]);
+    }, route[1], { explicitCategory: input.category !== undefined }); // #5798: a category the request names is the seller's word
     // #5282: an edit that touches where a physical product ships, what shipping costs, or makes a digital product physical must leave
     // every place it ships with a stated amount (an explicit 0 included). A product that already had none (made before this rule) is not
     // refused for an edit that does not touch its shipping, so a price change, a rename or a resize still go through.
