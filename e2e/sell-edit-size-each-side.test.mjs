@@ -41,11 +41,16 @@ const value = async (n) => Number(await input(n).inputValue());
 const start = { x: await value(0), y: await value(1), z: await value(2) };
 console.log('sides (m):', JSON.stringify(start));
 
+// #5803: nothing typed yet, so Save size is greyed; a change wakes it.
+const saveSize = () => row().locator('button', { hasText: 'Save size' });
+check((await saveSize().getAttribute('aria-disabled')) === 'true', 'Save size is greyed while the size is as saved');
+
 // Locked: typing the width moves the others.
 await input(0).fill(String((start.x * 2).toFixed(2)));
 await input(0).dispatchEvent('input');
 await page.waitForTimeout(200);
 check(Math.abs((await value(1)) - start.y * 2) < 0.03, 'locked: the depth follows the width');
+check((await saveSize().getAttribute('aria-disabled')) === null, 'Save size wakes once a side is changed');
 
 // Unlocked: the height alone.
 await row().locator('.seller-size-unlock-checkbox').check();

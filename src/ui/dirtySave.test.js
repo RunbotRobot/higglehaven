@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { priceEntryChange, sameValue, bindDirtySave } from './dirtySave.js';
+import { priceEntryChange, sameValue, bindDirtySave, fieldsSnapshot } from './dirtySave.js';
 
 function fakeEl() {
   const listeners = {};
@@ -70,5 +70,19 @@ describe('bindDirtySave', () => {
     let stopped = false;
     button.fire('click', { stopImmediatePropagation() { stopped = true; }, preventDefault() {} });
     expect(stopped).toBe(true);
+  });
+});
+
+describe('fieldsSnapshot', () => {
+  it('changes when a value or a tick changes, and not otherwise', () => {
+    const a = { type: 'text', value: '12.50' };
+    const b = { type: 'checkbox', checked: true, value: 'on' };
+    const first = fieldsSnapshot([a, b]);
+    expect(fieldsSnapshot([a, b])).toBe(first);
+    a.value = '12.60';
+    expect(fieldsSnapshot([a, b])).not.toBe(first);
+    a.value = '12.50';
+    b.checked = false;
+    expect(fieldsSnapshot([a, b])).not.toBe(first);
   });
 });
