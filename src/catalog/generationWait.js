@@ -6,6 +6,11 @@ const STAGE_TEXT = {
   waiting: 'Waiting in line…',
   making: 'Making your model…',
   saving: 'Saving your model…',
+  // #5758: the avatar's own steps, after the model
+  checking: 'Checking the picture can become a person…',
+  rigging: 'Giving your avatar a skeleton…',
+  clips: 'Teaching it to stand and walk…',
+  storing: 'Saving your avatar…',
 };
 
 export function stageText(stage) {

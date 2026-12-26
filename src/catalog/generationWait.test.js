@@ -25,3 +25,13 @@ describe('generation wait (#5269)', () => {
     expect(nextProgress(40, 400)).toBe(100);
   });
 });
+
+describe('the avatar stages (#5758)', () => {
+  it('has its own words for each step after the model', async () => {
+    const { stageText } = await import('./generationWait.js');
+    expect(stageText('checking')).toMatch(/picture/);
+    expect(stageText('rigging')).toMatch(/skeleton/);
+    expect(stageText('clips')).toMatch(/walk/);
+    expect(stageText('storing')).toMatch(/avatar/);
+  });
+});
