@@ -10948,11 +10948,25 @@ What the routes add while the switch is on, and only then:
   `totals.linesCents` is the lines as they read alone, `totals.oneChargeDiscountCents` the difference (the cart's "One card charge per
   payment" line) and `totals.bankTotalCents` the cart by bank.
 
+**The seller's whole cents: a carry per seller (leaf 4, #5810; a cart line so far).** A Transfer is whole cents and 97% of most bank
+prices is not, so each seller has a carry, `sellers.earnings_fraction_units` (0 to under one cent, in units). A cart line locks its exact
+shares at checkout (`basket_order_lines.seller_share_units`, `platform_share_units`); when the payment is finished and the line's order
+row is written, the same database batch decides the seller's cents for it, `floor((carry + the line's exact share) / one cent)`, puts the
+rest back into the carry, and sets the row's `commission_cents` to its `total_cents` less those cents (`worker/lib/seller-carry.js`). The
+order row keeps the exact shares too (`purchases.seller_share_units`, `platform_share_units`). Because it is one batch with the order
+row: two payments finishing together each take their turn at the carry, a payment finished twice moves it once, and a checkout that is
+never paid moves nothing. "Total less commission is what the seller is sent" stays true, so the cart's Transfer, its retry, refunds and
+earnings read the row as before. Five at 10 cents by bank is 48.5 cents owed: the first such cart sends its seller 48 cents and carries
+half a cent, the second sends 49; a thousand sales at 10 cents send $97.00 (`worker/seller-carry.test.js`, which runs the statements
+against the real database). One product bought alone is still a destination charge and sends the whole cents of its own share,
+leaving the carry alone, until it is finished as a cart of one (the next slice of #5810). A sale priced before the model, and every
+sale while the switch is off, has no exact seller share and moves no carry.
+
 Worked through the routes in `worker/bank-price-routes.test.js` ($20.00 by bank is $20.70 by card and the seller is sent $19.40 either
 way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07 by bank; with $6.00 shipping $26.82 and $26.00; a cart
 of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
-amount is what it was. Not yet under the model (their own leaves): the seller's carry and the stored exact shares when a payment is
-finished, refunds, what Sell and Shop show, the tab, the admin figures.
+amount is what it was. Not yet under the model (their own leaves): one product alone finished as a cart of one, refunds, what Shop
+shows, the tab, the admin figures.
 
 ### The 3% commission in three shares, behind `PAYMENT_CHOICE_ENABLED` (#5139, leaf 1 of #5126)
 
