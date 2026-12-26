@@ -26,6 +26,7 @@ import { submitFeedbackBugReport } from '../api.js';
 import { currentAuthUser } from '../account/auth.js';
 import { currentMode } from '../world/state.js';
 import { getRecentVisibleMessages } from '../ui/visibleMessages.js';
+import { getRecentTouchLifts, installTouchLiftLog } from './touchLiftLog.js';
 
 const feedbackModalEl = document.getElementById('feedback-modal');
 const feedbackCloseBtn = document.getElementById('feedback-close-btn');
@@ -176,6 +177,11 @@ async function handleFeedbackSubmit() {
     // loading screen hidden), so a "it took forever to open" report says which
     // stage was slow. Remove only once #3735 is closed and no report has needed it.
     startupTimings: getStartupTimings(),
+    // added for #5741 -- a brick jumping as the owner's finger lifts in Build: the last samples before each of the last
+    // few touch lifts (offset from where the finger went down, and the pressure and contact size the phone reported),
+    // to learn whether pressure or size fall at a lift on their phone before the lift-off rule relies on either. See
+    // src/feedback/touchLiftLog.js for when it may be removed.
+    recentTouchLifts: getRecentTouchLifts(),
   };
   const form = new FormData();
   if (feedbackScreenshotBlob) form.append('screenshot', feedbackScreenshotBlob, 'feedback.png');
@@ -198,6 +204,7 @@ async function handleFeedbackSubmit() {
   }
 }
 
+installTouchLiftLog(); // #5741: passive, capture phase; it only reads
 feedbackCloseBtn.addEventListener('click', closeFeedbackModal);
 feedbackCancelBtn.addEventListener('click', closeFeedbackModal);
 feedbackSubmitBtn.addEventListener('click', handleFeedbackSubmit);
