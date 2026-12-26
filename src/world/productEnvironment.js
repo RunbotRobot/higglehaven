@@ -1,0 +1,79 @@
+// #5767: the light a metal surface reflects. No scene in the app set an environment, so a product the generator marks as metal (its base
+// colour carried by a metalness map) drew near black: a metal surface has almost no diffuse colour of its own and, with only a sun and a flat
+// ambient, nothing to reflect. This bakes one small soft environment from the world's own sky (a sky colour overhead, a pale haze at the
+// horizon, the grass below) into a prefiltered map, once per renderer, and every scene that draws a product mounts it ("One model, not a
+// hybrid": Shop and Build's world, Sell's showroom, the seller's preview, the product card's turning view and the catalog thumbnails).
+//
+// The app is z-up, so the gradient runs along z. The environment lights non-metal surfaces a little too (it is image-based light for every
+// standard material), so `PRODUCT_ENVIRONMENT_INTENSITY` is kept low and the scenes' flat ambient light is lowered by `AMBIENT_GIVEN_UP`
+// where the environment is on, which keeps a non-metal product close to how it already looked; the stills on #5767 are the check.
+//
+// It fails open: a renderer that cannot bake (a test double, a context that does not support it) simply leaves the scene as it was.
+import * as THREE from 'three';
+
+// The sky and ground the world draws (src/world/scene.js's 0x87ceeb sky; the standard grass), with a pale haze between, as on the dome's horizon.
+export const SKY_ENVIRONMENT = Object.freeze({ top: 0x87ceeb, horizon: 0xe4efe2, ground: 0x4a8a35 });
+export const PRODUCT_ENVIRONMENT_INTENSITY = 0.6;
+export const AMBIENT_GIVEN_UP = 0.25; // the share of a scene's flat ambient light that the environment replaces
+
+const baked = new WeakMap(); // renderer -> prefiltered environment texture (or null when it could not be made)
+
+// The colour of the sky at a direction, z up: z = 1 straight up, 0 the horizon, -1 straight down. Pure, so a test can read it.
+export function skyEnvironmentColor(z, palette = SKY_ENVIRONMENT) {
+  const clamped = Math.max(-1, Math.min(1, z));
+  const top = new THREE.Color(palette.top);
+  const horizon = new THREE.Color(palette.horizon);
+  const ground = new THREE.Color(palette.ground);
+  if (clamped >= 0) return horizon.lerp(top, Math.pow(clamped, 0.6));
+  return horizon.lerp(ground, Math.min(1, -clamped * 4)); // the ground takes over just below the horizon
+}
+
+function skyEnvironmentScene(palette) {
+  const geometry = new THREE.SphereGeometry(1, 32, 16);
+  geometry.rotateX(Math.PI / 2); // three.js's sphere has its poles on +/-y; stand it so its pole is the app's +z
+  const colors = [];
+  const position = geometry.attributes.position;
+  for (let i = 0; i < position.count; i += 1) {
+    const length = Math.hypot(position.getX(i), position.getY(i), position.getZ(i));
+    const color = skyEnvironmentColor(position.getZ(i) / length, palette);
+    colors.push(color.r, color.g, color.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(geometry, material));
+  return { scene, geometry, material };
+}
+
+// The prefiltered map for this renderer, baked on first use. Returns null when it cannot be made.
+export function productEnvironmentTexture(renderer, palette = SKY_ENVIRONMENT, Generator = THREE.PMREMGenerator) {
+  if (!renderer || typeof renderer.getContext !== 'function') return null;
+  if (baked.has(renderer)) return baked.get(renderer);
+  let texture = null;
+  try {
+    const generator = new Generator(renderer);
+    const { scene, geometry, material } = skyEnvironmentScene(palette);
+    texture = generator.fromScene(scene, 0.04).texture;
+    geometry.dispose();
+    material.dispose();
+    generator.dispose();
+  } catch (error) {
+    texture = null;
+  }
+  baked.set(renderer, texture);
+  return texture;
+}
+
+// Mount the environment on a scene that draws products. `ambient` is the scene's flat ambient light, lowered by AMBIENT_GIVEN_UP when the
+// environment took (so a scene that could not bake keeps its old look exactly). Returns true when the environment is on.
+export function mountProductEnvironment(scene, renderer, { ambient = null, intensity = PRODUCT_ENVIRONMENT_INTENSITY, Generator = THREE.PMREMGenerator } = {}) {
+  const texture = productEnvironmentTexture(renderer, SKY_ENVIRONMENT, Generator);
+  if (!texture) return false;
+  scene.environment = texture;
+  scene.environmentIntensity = intensity;
+  if (ambient && !ambient.userData.environmentGaveUp) {
+    ambient.intensity *= 1 - AMBIENT_GIVEN_UP;
+    ambient.userData.environmentGaveUp = true;
+  }
+  return true;
+}

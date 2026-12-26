@@ -76,6 +76,7 @@ import { picturesProblem, defaultPictureSlots, emptySlotProblem, pictureViewsWar
 import { beginVideoAttempt, endVideoAttempt, noteVideoStep } from './videoAttemptSteps.js'; // #5398
 import { stretchFactors } from './sizeStretch.js'; // #5278
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
+import { mountProductEnvironment } from '../world/productEnvironment.js';
 
 // Custom product upload: a builder's own model (photogrammetry scan,
 // etc.) becomes a real catalog_templates row via two independent backend
@@ -908,7 +909,8 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
   uploadDimensionsPreviewEl.appendChild(canvas);
 
   const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+  scene.add(ambientLight);
   const sun = new THREE.DirectionalLight(0xffffff, 0.8);
   sun.position.set(2, -3, 4);
   scene.add(sun);
@@ -991,6 +993,7 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
   camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  mountProductEnvironment(scene, renderer, { ambient: ambientLight }); // #5767: metal reflects the sky; fails open
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(rect.width, rect.height, false);
 
