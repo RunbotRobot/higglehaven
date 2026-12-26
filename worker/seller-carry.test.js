@@ -6,7 +6,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
-import { clawBackPurchaseCommission } from './lib/purchase-lifecycle.js';
+import { clawBackPurchaseCommission, finalizeRefundReversal } from './lib/purchase-lifecycle.js';
 import { sellerCarryStatements, takesSellerCarry, settleSellerFraction, sellerSaleFraction } from './lib/seller-carry.js';
 import { heldShareStatement } from './lib/held-sales.js';
 import { sellerTransfer, sharesOfBankPrice, cardTotalCents } from '../shared/bank-price.js';
@@ -392,5 +392,51 @@ describe('a refund moves the seller\'s carry back once (#5811)', () => {
     expect(await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity })).toBe(0);
     expect(await carry()).toBe(before);
     expect(await settleSellerFraction(env.DB, 'no-such-purchase', { refundedCents: Infinity })).toBe(0);
+  });
+});
+
+// #5811: the design's section 5 through the real refund path (Stripe faked): a cart line bought by card at a bank price of $20.00
+// ($20.70 in the world) and refunded gives the buyer 99% of the bank price, pulls back exactly what the seller was sent, and
+// leaves the seller's carry where it stood before the sale.
+describe('a refunded cart line under the model, end to end (#5811)', () => {
+  it('$20.00 by card: the buyer gets $19.80, the seller\'s $19.40 comes back out of the transfer, and the carry is as before', async () => {
+    modelOn();
+    const made = await world('e2e', [{ bank: 2000 }]);
+    const sellerId = made.sellerIds[0];
+    await env.DB.prepare('UPDATE sellers SET earnings_fraction_units = 370000 WHERE seller_id = ?').bind(sellerId).run();
+    await withStripe(async (calls) => {
+      const started = await startCart('e2e-1', [[made.instanceIds[0], 1]]);
+      await finalizeSucceededPaymentIntent(env, succeeded(started));
+      const [line] = await rowsOf(started.basketOrderId);
+      const sent = line.total_cents - line.commission_cents;
+      expect(sent).toBe(1940);
+      expect(await carryOf(sellerId)).toBe(370_000); // $20.00 is exactly 1940 cents: no fraction, whatever the carry
+      const before = calls.length;
+      const purchase = await env.DB.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(line.purchase_id).first();
+      const result = await finalizeRefundReversal(env, purchase);
+      expect(result.refundCents).toBe(1980);
+      const refund = calls.slice(before).find((c) => c.path === 'refunds');
+      expect(Number(refund.body.get('amount'))).toBe(1980 + (result.taxCents || 0));
+      const reversal = calls.slice(before).find((c) => c.path.endsWith('/reversals'));
+      expect(Number(reversal.body.get('amount'))).toBe(1940);
+      expect(await carryOf(sellerId)).toBe(370_000);
+    });
+  });
+
+  it('$33.33 by card: the line\'s fraction goes back with the refund', async () => {
+    modelOn();
+    const made = await world('e2e2', [{ bank: 3333 }]);
+    const sellerId = made.sellerIds[0];
+    await env.DB.prepare('UPDATE sellers SET earnings_fraction_units = 400000 WHERE seller_id = ?').bind(sellerId).run();
+    await withStripe(async () => {
+      const started = await startCart('e2e-2', [[made.instanceIds[0], 1]]);
+      await finalizeSucceededPaymentIntent(env, succeeded(started));
+      const [line] = await rowsOf(started.basketOrderId);
+      expect(await carryOf(sellerId)).not.toBe(400_000);
+      const purchase = await env.DB.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(line.purchase_id).first();
+      await finalizeRefundReversal(env, purchase);
+      await clawBackPurchaseCommission(env.DB, purchase, 'A product');
+      expect(await carryOf(sellerId)).toBe(400_000);
+    });
   });
 });
