@@ -104,6 +104,8 @@ import {
 } from './otherAvatarModels.js';
 import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
 import { barrierOffset, easeCrowdOffset } from './avatarCrowding.js';
+import { createFarPeople } from './farPeople.js';
+import { farAskDue } from './farPeopleState.js';
 import { presencePollIntervalMs, reportAsksWhoIsNear, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
@@ -176,6 +178,16 @@ const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
 // drawn within one slow tick, and the very next answer that has someone in it is read quickly again.
 // #5659: the same on a claimed lándlet. It was left at one a second there, and a person alone at the spawn (a claimed lándlet) was
 // measured at about 37 polls a minute, each a Worker request and a row written, against 100,000 of each a day for everyone.
+// #5782: the far ring of other people, asked for on its own slow clock by the position report and drawn by one instanced mesh.
+let farPeople = null;
+let shopLastFarAskAt = null;
+function farPeopleDrawn() {
+  if (!farPeople) {
+    farPeople = createFarPeople(scene);
+    window.__shopFarPeopleCount = () => farPeople.count(); // read-only diagnostic for e2e, like __shopOtherAvatars
+  }
+  return farPeople;
+}
 let shopPresenceQuietArea = null; // the area whose last answer was empty; else null
 // #2436: how many consecutive polls an avatar must be missing from before
 // pollNearbyPresenceIfNeeded actually despawns it -- see that function's
@@ -1324,8 +1336,11 @@ export function reportOwnPresenceIfNeeded(now) {
   if (reportAsksWhoIsNear({ quietArea: shopPresenceQuietArea, flightState: shopFlightState, areaId: landletId })) {
     shopLastPresencePollAt = now;
     const askToken = ++presencePollToken;
-    reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged })
-      .then((avatars) => {
+    const askFar = farAskDue(shopLastFarAskAt, now);
+    if (askFar) shopLastFarAskAt = now;
+    reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged, far: askFar })
+      .then(({ avatars, far }) => {
+        if (far) farPeopleDrawn().setList(far, performance.now());
         if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now);
         // A server that does not know the question (an older Worker behind a newer page, after a rollback) answers without
         // a list: stop relying on the report and let the poll ask, or nobody who arrives would ever be seen.
@@ -1334,7 +1349,11 @@ export function reportOwnPresenceIfNeeded(now) {
       .catch(() => {});
     return;
   }
-  reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }).catch(() => {});
+  const askFar = farAskDue(shopLastFarAskAt, now);
+  if (askFar) shopLastFarAskAt = now;
+  reportPresence({ x, y, z, heading, landletId, flying, afk, engaged, far: askFar })
+    .then((reported) => { if (reported?.far) farPeopleDrawn().setList(reported.far, performance.now()); })
+    .catch(() => {});
 }
 
 // Shared by the report-throttle turn-check above and the other-avatars
@@ -1869,6 +1888,7 @@ function releaseOtherAvatarEntry(entry) {
 }
 
 function despawnOtherShopAvatars() {
+  farPeople?.clear();
   for (const entry of shopOtherAvatars.values()) releaseOtherAvatarEntry(entry);
   shopOtherAvatars.clear();
   refreshOtherShopAvatarsDiagnostic();
@@ -1931,6 +1951,7 @@ window.__testShopOtherAvatarPoses = () => [...shopOtherAvatars.values()].map((en
 // once-a-second polling transport read as continuous motion rather than a
 // visible snap/teleport on each poll tick (the issue's own "smoothing").
 export function updateOtherShopAvatars(now) {
+  farPeople?.update(performance.now());
   for (const [builderId, entry] of shopOtherAvatars) {
     const t = Math.min(1, (now - entry.receivedAt) / entry.lerpDurationMs);
     entry.group.position.set(

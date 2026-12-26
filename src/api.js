@@ -2560,25 +2560,27 @@ export async function deleteSavedLayout(savedLayoutId) {
 // own live position. Server-side rate-limited — #1100's own client loop is
 // what keeps calls to this infrequent in practice, this is just the plain
 // request.
-export async function reportPresence({ x, y, z, heading, landletId, flying, afk, engaged }) {
-  const { presence } = await requestJson('/presence', {
+export async function reportPresence({ x, y, z, heading, landletId, flying, afk, engaged, far }) {
+  const { presence, far: farPeople } = await requestJson('/presence', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged }),
+    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged, ...(far ? { far: true } : {}) }),
   });
-  return presence;
+  // #5782: when the report asked for the far ring, it comes back on the presence object's side as `far` (an older server answers without).
+  return far ? { ...presence, far: Array.isArray(farPeople) ? farPeople : null } : presence;
 }
 
 // #5676: the same report, also asking who is near (`nearby: true`): the answer carries `avatars`, the list GET /api/presence
-// gives, so a person alone sends one request where they sent two. Returns that list (an older server that does not know the
-// question answers without one: null, and the caller's own poll carries on).
-export async function reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged }) {
-  const { avatars } = await requestJson('/presence', {
+// gives, so a person alone sends one request where they sent two. Returns `{ avatars, far }`, `avatars` being that list (an older
+// server that does not know the question answers without one: null, and the caller's own poll carries on).
+export async function reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged, far }) {
+  const { avatars, far: farPeople } = await requestJson('/presence', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged, nearby: true }),
+    body: JSON.stringify({ x, y, z, heading, landletId, flying, afk, engaged, nearby: true, ...(far ? { far: true } : {}) }),
   });
-  return Array.isArray(avatars) ? avatars : null;
+  // #5782: `far` rides on the answer when it was asked for (an older server answers without: null).
+  return { avatars: Array.isArray(avatars) ? avatars : null, far: Array.isArray(farPeople) ? farPeople : null };
 }
 
 // #1099: other builders' last-reported positions, scoped to one landlet at

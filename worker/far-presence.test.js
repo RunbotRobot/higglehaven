@@ -10,12 +10,12 @@ const self = { userId: 'me', areaId: 'cell:0:0', x: 10, y: 10 };
 describe('the far ring cut from a snapshot', () => {
   it('is nearest first, rounds positions, and leaves out self, blocked people, the near ring and anyone out of reach', async () => {
     const rows = [
-      ['me', 'cell:0:0', 10, 10, 0],
-      ['b', 'cell:30:0', 400.4, 10, 1.23456],
-      ['a', 'cell:5:0', 300.6, 10, null],
-      ['blocked', 'cell:4:0', 250, 10, 0],
-      ['near', 'cell:1:1', 50, 50, 0],
-      ['far', 'cell:80:0', 5000, 10, 0],
+      ['me', 'cell:0:0', 10, 10, 0.04, 0],
+      ['b', 'cell:30:0', 400.4, 10, 0.04, 1.23456],
+      ['a', 'cell:5:0', 300.6, 10, 0.04, null],
+      ['blocked', 'cell:4:0', 250, 10, 0.04, 0],
+      ['near', 'cell:1:1', 50, 50, 0.04, 0],
+      ['far', 'cell:80:0', 5000, 10, 0.04, 0],
     ];
     const ring = await farRingFor(rows, self, new Set(['blocked']), { nowMs: NOW });
     expect(ring.map((p) => [p.x, p.heading])).toEqual([[301, null], [400, 1.23]]);
@@ -24,7 +24,7 @@ describe('the far ring cut from a snapshot', () => {
   });
 
   it('names a person differently on another day and caps the list', async () => {
-    const rows = Array.from({ length: 60 }, (_, i) => [`u${i}`, 'cell:20:0', 200 + i, 10, 0]);
+    const rows = Array.from({ length: 60 }, (_, i) => [`u${i}`, 'cell:20:0', 200 + i, 10, 0, 0]);
     const today = await farRingFor(rows, self, new Set(), { nowMs: NOW });
     const tomorrow = await farRingFor(rows, self, new Set(), { nowMs: NOW + 86_400_000 });
     expect(today).toHaveLength(FAR_RING_CAP);

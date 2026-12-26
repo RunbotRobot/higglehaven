@@ -224,6 +224,7 @@
   "fake-stripe-card-step.test.mjs": 95000,
   "fake-stripe-held-sale.test.mjs": 170000,
   "fake-stripe-tab.test.mjs": 170000,
+  "far-people-ring.test.mjs": 150,
   "feedback-in-settings-all-modes.test.mjs": 52185,
   "first-visit-hints-sequence.test.mjs": 13000,
   "flight-direction-tilt.test.mjs": 13828,
