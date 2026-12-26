@@ -476,22 +476,9 @@ shows under "My purchases".
 - A notice titled "Too small for a card" says "Card payments start at $0.50, and this comes to less. You were not charged.":
   a card cannot be charged less than that. They add it to the cart with other things so the total reaches $0.50, or choose
   something else.
-- A window titled "Small purchases" opens instead, for an avatar or an animation under $0.50: it is the tab. It explains that a
-  purchase this small "goes on a tab and the product is yours at once", and that the card is charged for what is owed when the
-  tab reaches $0.50 or when they next pay for a cart by card. They tick "I agree to put small purchases on a tab", enter a card
-  and tap "Save this card for my tab"; this is asked once. Closing the window buys nothing. Afterwards "My purchases" starts
-  with "On your tab" and what they owe (see "Where are the things I bought, and how do I rate a seller?").
-- "Save a card for your tab first. You were not charged." or "This can't go on your tab right now. You were not charged.": the
-  tab has no saved card, or cannot take another product just now (a tab whose card did not go through takes nothing new until
-  it is collected; "My purchases" says so under "On your tab"). When the saved card is refused as the tab is collected,
-  the "Small purchases" window opens again and begins "Your saved card didn't go through, so nothing was bought and you were
-  not charged. Save another card to pay what is on your tab and buy this."; they tick the box, enter a different card and tap
-  "Save this card for my tab", and the purchase is tried once more with it. If that card is refused too, a notice reads "Your
-  card didn't go through, so nothing was bought and you were not charged. Tap Buy again to save a different card, or pay what
-  is on your tab with a cart paid by card." A saved card cannot be looked at or changed anywhere else.
-- A notice that reads "... was taken off your tab because the listing was removed after a confirmed report. You were not charged for
-  it, and the $0.33 it had put on your tab is no longer owed." means a product they had bought on a tab was removed from higglehaven
-  before their tab was collected. They owe nothing for it and it is no longer in what they own; nothing else on their tab changed.
+- Today a purchase under $0.50 is not put on a tab: the shopper gets the "Too small for a card" notice above and is not
+  charged. The tab is not switched on, so never promise it. If someone says a window titled "Small purchases" opened, or a
+  notice mentions their tab, read back what it says, do not promise anything it does not, and use the runbook's hand-off.
 - "You already own this, so it was not bought again. You were not charged.": avatars and animations can only be bought
   once; it is in their purchases already.
 - "Your payment went through, but we couldn't finish your purchase yet. Tap "Finish purchase" to try again -- your card
@@ -510,6 +497,29 @@ shows under "My purchases".
 label:has(#verify-age-attest) | at least 18
 #verify-continue-btn | Continue
 #verify-logout-btn | Log out instead
+```
+
+### Where do I choose how to pay, and can I change my payment method?
+
+1. There is no payment method to set in Settings, and nothing saved to change. The choice is made on the "Checkout" sheet,
+   each time they buy: tap the product's "Buy" (or "Checkout" in the cart), and the sheet shows "Pay by card" and, where it is
+   offered, a row that starts "Pay by bank" (see "How do I buy something?").
+2. To pay from a bank account, tap the row that starts "Pay by bank" on that sheet; the steps are in "How do I pay by bank,
+   and what happens next?". It is chosen again for every purchase.
+3. If the sheet shows no rows to choose from, it goes straight to the card box and paying by bank is not offered for that
+   purchase. The usual reason is that the total is under $0.50, which is too small for a bank payment and for a card alike:
+   they get a notice that says so and are not charged. Adding it to the cart with other products so the total reaches $0.50
+   is the way round.
+
+**You will see:** the "Checkout" sheet with the choice on it, or straight to the card box.
+
+**If something goes wrong:**
+- They cannot find "Pay by bank" in Settings or My purchases: it is not there; it is only on the Checkout sheet.
+- Paying by bank is off for their account after an earlier bank payment came back: see "How do I pay by bank, and what happens next?".
+
+```controls any
+#checkout-modal-title | Checkout
+#my-purchases-btn | My purchases
 ```
 
 ### How do I pay by bank, and what happens next?
