@@ -16,6 +16,7 @@
 // uploaded to the GPU, so a crowded landlet must not load one per avatar --
 // beyond the cap an avatar simply keeps the default body (the issue's own
 // suggested ~6).
+import { normalizeAvatarOrientation } from './avatarStanding.js'; // #5841
 import { normalizeClipRoles } from '../avatarClipNames.js';
 
 export const MAX_DISTINCT_CUSTOM_AVATAR_MODELS = 6;
@@ -39,7 +40,8 @@ export function normalizeEquippedAvatar(raw) {
   // check without another request.
   // #3314: the seller's chosen idle/walk/fly/engaged clips (null when nobody chose, or
   // from an older server), so this body plays the same clips its owner's does.
-  return { templateId, modelUrl, skeletonSignature: normalizeSignature(raw.skeletonSignature), clipRoles: normalizeClipRoles(raw.clipRoles) };
+  // #5841: the turn the seller gave the product, so the model stands the way they stood it (null: none, keep the fixed front).
+  return { templateId, modelUrl, skeletonSignature: normalizeSignature(raw.skeletonSignature), clipRoles: normalizeClipRoles(raw.clipRoles), orientation: normalizeAvatarOrientation(raw.orientation) };
 }
 
 function normalizeSignature(raw) {

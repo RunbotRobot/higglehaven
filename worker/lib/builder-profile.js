@@ -26,6 +26,7 @@
 // their own #2502 leaves, these two imports would point at those modules
 // instead and the cycle disappears on its own -- not something to fix
 // now.
+import { avatarOrientationFromMetadataJson } from './avatar-orientation.js'; // #5841
 import { json, HttpError } from './http.js';
 import { readJson, labelValue, queryLimit, decodeCursor, encodeCursor } from './validation.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -273,13 +274,13 @@ export async function handleMyAvatar(request, db) {
 
 async function myAvatarJson(db, builder) {
   if (!builder.equipped_avatar_template_id) {
-    return { equippedTemplateId: null, modelUrl: null, skeletonSignature: null, clipRoles: null };
+    return { equippedTemplateId: null, modelUrl: null, skeletonSignature: null, clipRoles: null, orientation: null };
   }
   // A template can vanish after being equipped (its seller later deletes
   // it) — falls back to the default the same way a dangling seller_id/
   // templateId elsewhere in this app already does, rather than erroring.
   const template = await db.prepare(
-    'SELECT model_url, skeleton_signature, clip_roles FROM catalog_templates WHERE template_id = ?',
+    'SELECT model_url, skeleton_signature, clip_roles, metadata_json FROM catalog_templates WHERE template_id = ?',
   ).bind(builder.equipped_avatar_template_id).first();
   return {
     equippedTemplateId: template ? builder.equipped_avatar_template_id : null,
@@ -296,6 +297,8 @@ async function myAvatarJson(db, builder) {
     // when nobody chose and the client matches clips by name. Avatar-only: an
     // animation product cannot carry one (see myAnimationJson below).
     clipRoles: template?.clip_roles ? JSON.parse(template.clip_roles) : null,
+    // #5841: the turn the seller gave the product (null when none), so the worn model stands the way they stood it.
+    orientation: avatarOrientationFromMetadataJson(template?.metadata_json),
   };
 }
 

@@ -48,7 +48,11 @@ await page.waitForTimeout(300);
 // #712: the upload wizard's own "List as an equippable avatar" checkbox —
 // exercising the real UI path end to end rather than the PATCH workaround
 // this test used before that checkbox existed.
+const frontHintBefore = await page.locator('#upload-avatar-front-hint').isHidden();
 await page.check('#upload-avatar-category-checkbox');
+// #5841: for an avatar the step says which side leads (and says nothing before the box is ticked).
+const frontHintAfter = await page.locator('#upload-avatar-front-hint').isVisible();
+console.log('front hint hidden before the avatar box, shown after (should be true, true):', frontHintBefore, frontHintAfter);
 await page.click('#upload-submit-btn');
 await page.waitForFunction(() => !document.getElementById('upload-modal').classList.contains('visible'), null, { timeout: 30000 });
 await page.waitForTimeout(500);
@@ -114,7 +118,7 @@ console.log('equipped avatar model fetched by the browser in Shop mode (status s
 const fallbackWarningLogged = consoleWarnings.some((w) => w.includes('Failed to load equipped avatar model'));
 console.log('no fallback-to-default-avatar warning logged (should be true):', !fallbackWarningLogged);
 
-const pass = !!template?.modelUrl &&
+const pass = frontHintBefore && frontHintAfter && !!template?.modelUrl &&
   template.category === 'avatar' &&
   placed.status === 201 &&
   purchased.status === 201 &&

@@ -90,6 +90,7 @@ import { createArrivalFog, createArrivalDissolve } from './arrivalEffect.js';
 import { createCreditOrbFades } from './creditOrbArrival.js';
 import { beginAvatarSwapFog } from './avatarSwapFog.js';
 import { beginOtherAvatarWait } from './otherAvatarWait.js';
+import { standAvatarModel } from './avatarStanding.js'; // #5841
 import { createShopAvatar, isShopAvatarAfk, setShopAvatarAnimationState, CUSTOM_AVATAR_FRONT_YAW_RAD, shopAvatarCollisionHalfM } from './avatar.js';
 import { createBuiltinMotion, stepBuiltinMotion } from './builtinMotion.js';
 import {
@@ -1575,7 +1576,7 @@ function reconcileOtherAvatarBodies(now) {
       installOtherAvatarBody(entry, defaultAvatar.group, null, defaultAvatar);
       continue;
     }
-    loadOtherAvatarCustomBody(desired.modelUrl)
+    loadOtherAvatarCustomBody(desired.modelUrl, desired.orientation ?? null)
       .then((body) => {
         // Gone, or asked for something else while this was loading: the
         // result is stale. Only the instance's own cloned materials are freed
@@ -1731,13 +1732,15 @@ function stepOtherAvatarMotion(entry, dt, state) {
 // body's contract (createCustomShopAvatar does the same measurement for the
 // shopper's own avatar). No animation for other players: the
 // presence row carries none (#4441: nor an AFK label).
-async function loadOtherAvatarCustomBody(modelUrl) {
+async function loadOtherAvatarCustomBody(modelUrl, orientation = null) {
   // #3230: skeletonSafe, so each avatar's own AnimationMixer drives only its
   // own bones even when several nearby players wear the same model.
   const container = await loadModelInstance(modelUrl, { skeletonSafe: true });
+  // #2744, #5841: the same standing as the shopper's own avatar: the seller's turn first, then the half turn so the model's front leads.
+  // Before measuring, since a quarter turn about the left-right axis changes the height.
+  standAvatarModel(container, orientation, CUSTOM_AVATAR_FRONT_YAW_RAD);
   const box = new THREE.Box3().setFromObject(container);
   container.position.z = Math.max(box.max.z - box.min.z, 0) / 2;
-  container.rotation.z = CUSTOM_AVATAR_FRONT_YAW_RAD; // #2744: same turn as the shopper's own avatar, so the model's front leads
   const body = new THREE.Group();
   body.add(container);
   body.userData.clipRoot = container.userData.model; // what clips bind against (as createCustomShopAvatar does)
