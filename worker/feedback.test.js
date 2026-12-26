@@ -227,6 +227,37 @@ describe('POST /api/feedback/bug-report surfaces a Control Room card (#2720)', (
     expect(bare.note).not.toContain('Startup timings');
   });
 
+  it('puts how the last touches lifted into the card and bounds a malformed field (#5741)', async () => {
+    const sample = (msBeforeLift, dx, pressure, width) => ({ msBeforeLift, dx, dy: 0.04, pressure, width, height: width + 1 });
+    const response = await postBugReport({
+      metadata: metadataFor({
+        recentTouchLifts: [
+          ...Array.from({ length: 4 }, () => ({ type: 'touch', heldMs: 5, samples: [] })),
+          { type: 'touch', heldMs: 1200.4, pressureVaried: true, sizeVaried: true, samples: [sample(1200, 0, 0.5, 20), sample(20, 4.26, 0.31, 14), sample(5, 10, 0.1, 6)] },
+          { type: 'laser', cancelled: true, heldMs: 'long', pressureVaried: 'yes', samples: [{ msBeforeLift: 1e12, dx: '<b>', dy: NaN, pressure: 99, width: -5e9 }, 'junk', ...Array.from({ length: 30 }, () => sample(1, 1, 1, 1))] },
+          'not a lift',
+          { type: 'touch', heldMs: 1 },
+        ],
+      }),
+    });
+    expect(response.status).toBe(201);
+    const task = await controlRoomTaskFor((await response.json()).reportId);
+    expect(task.note).toContain('Last touch lifts (oldest first');
+    expect(task.note).toContain('- touch, held 1200 ms, pressure varied, size varied: 1200: 0,0 p0.5 20x21 | 20: 4.3,0 p0.31 14x15 | 5: 10,0 p0.1 6x7');
+    // An unknown type reads as a touch, and nothing but bounded numbers gets through.
+    expect(task.note).toContain('- touch (taken by the browser), held 0 ms, pressure constant, size constant: ');
+    expect(task.note).not.toContain('<b>');
+    expect(task.note).not.toContain('laser');
+    const lastLine = task.note.split('\n').find((line) => line.startsWith('- touch (taken by the browser)'));
+    expect(lastLine.split(' | ')).toHaveLength(10);
+    // Six lifts at most: the four empty ones before, the real one and the malformed one.
+    expect(task.note.split('\n').filter((line) => /^- (touch|pen)/.test(line))).toHaveLength(6);
+
+    const odd = await postBugReport({ metadata: metadataFor({ recentTouchLifts: { not: 'an array' } }) });
+    expect(odd.status).toBe(201);
+    expect((await controlRoomTaskFor((await odd.json()).reportId)).note).not.toContain('Last touch lifts');
+  });
+
   it('defaults the card title when no description was given', async () => {
     const response = await postBugReport({ metadata: metadataFor({ description: undefined }) });
     const body = await response.json();
