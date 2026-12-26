@@ -1208,6 +1208,21 @@ export async function createVideoGenerationJob(framesForm) {
   return response.json(); // { jobId, status }
 }
 
+// #5758: gives a finished model a skeleton and checks it walks (two more of the seller's generations; the server refunds ours).
+export async function createAvatarGenerationJob(modelJobId) {
+  const response = await apiFetch(`${API_BASE}/avatar-generation-jobs`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ modelJobId }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw apiError(response, body, "Couldn't start making that into an avatar. Try again in a moment.");
+  }
+  return response.json(); // { jobId, status, stage, modelUrl, error, createdAt, created }
+}
+export async function fetchAvatarGenerationJobStatus(jobId) {
+  return requestJson(`/avatar-generation-jobs/${encodeURIComponent(jobId)}`);
+}
+
 // #5398: one named step of a model attempt, noted for the owner so they can see where first sellers get stuck. Never in the way of the
 // flow: it returns nothing, and a refusal, a rate limit or a lost connection is ignored (the sibling server route is
 // worker/lib/video-attempt-events.js; the step names are its list).

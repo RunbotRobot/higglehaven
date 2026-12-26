@@ -47,7 +47,7 @@ import {
 } from '../world/models.js';
 import { activeCatalog } from '../world/state.js';
 import {
-  uploadModelFile, createVideoGenerationJob, fetchVideoGenerationJobStatus,
+  uploadModelFile, createVideoGenerationJob, fetchVideoGenerationJobStatus, createAvatarGenerationJob, fetchAvatarGenerationJobStatus,
   createCatalogTemplate, fetchMyBuilder, shownErrorMessage,
 } from '../api.js';
 import { showNotice } from '../ui/noticeModal.js';
@@ -540,6 +540,7 @@ uploadVideoInput.addEventListener('change', () => {
   if (cancelVideoViews) cancelVideoViews(); // #5269: the four views were of the old video
   endVideoAttempt(); // #5398: another video is a new attempt (the old one, if it never sent, was left)
   if (uploadVideoInput.files[0]) {
+    clearUploadAvatarPicture();
     clearUploadPictures(); // #5677: a video and pictures are one at a time
     beginVideoAttempt();
   }
@@ -583,12 +584,38 @@ uploadPicturesInput.addEventListener('change', () => {
     return;
   }
   uploadPictureFiles = files;
+  clearUploadAvatarPicture();
   uploadVideoInput.value = ''; // a video and pictures are one at a time
   refreshUploadVideoRecordLabel();
   uploadPicturesChosenEl.classList.remove('error');
   uploadPicturesChosenEl.textContent = `${files.length} pictures ready`;
   refreshUploadMethodWording();
   beginVideoAttempt();
+});
+
+// #5758: an avatar from one picture. It is a third way to start the same job: one front picture goes to the model step, then the
+// finished model is given a skeleton and checked to stand and walk. The cost is said before anything starts (the model's one
+// generation and the avatar's two), and a picture, a video and a set of pictures are one at a time.
+let uploadAvatarPicture = null;
+const uploadAvatarPictureBtn = document.getElementById('upload-avatar-picture-btn');
+const uploadAvatarPictureInput = document.getElementById('upload-avatar-picture-input');
+const uploadAvatarPictureChosenEl = document.getElementById('upload-avatar-picture-chosen');
+function clearUploadAvatarPicture() {
+  uploadAvatarPicture = null;
+  uploadAvatarPictureInput.value = '';
+  uploadAvatarPictureChosenEl.textContent = '';
+}
+uploadAvatarPictureBtn.addEventListener('click', () => uploadAvatarPictureInput.click());
+uploadAvatarPictureInput.addEventListener('change', () => {
+  const file = uploadAvatarPictureInput.files?.[0];
+  if (!file) { clearUploadAvatarPicture(); return; }
+  if (cancelVideoViews) cancelVideoViews();
+  endVideoAttempt();
+  clearUploadPictures();
+  uploadVideoInput.value = '';
+  refreshUploadVideoRecordLabel();
+  uploadAvatarPicture = file;
+  uploadAvatarPictureChosenEl.textContent = 'Picture ready. Making an avatar uses 3 of your generations (the model and its skeleton). A failure on our side gives them back. Choose Generate model to start.';
 });
 
 // Switches step 'file' between its two mutually-exclusive input methods.
@@ -741,6 +768,7 @@ function openUploadModal() {
   uploadFileInput.value = '';
   uploadVideoInput.value = '';
   clearUploadPictures(); // #5677
+  clearUploadAvatarPicture(); // #5758
   refreshUploadVideoRecordLabel();
   setUploadStatus('');
   uploadSubmitBtn.disabled = false;
@@ -1708,7 +1736,57 @@ async function finishVideoGeneration(modelUrl) {
   await handleUploadFileStep({ fromVideo: true });
 }
 
-function pollVideoGenerationJob(jobId, myFlowToken) {
+// #5758: after the model, the avatar's own job: skeleton, then standing and walking clips, then storing. The real stage and the
+// seller's elapsed time show as for the model; a failure is said in our words (the server's text) and the seller starts again from a
+// new picture, since a model already tried as an avatar is not tried twice.
+function pollAvatarGenerationJob(jobId, myFlowToken) {
+  stopVideoGenPoll();
+  const deadline = Date.now() + VIDEO_GEN_POLL_DEADLINE_MS;
+  const tick = async () => {
+    videoGenPollTimer = null;
+    if (myFlowToken !== uploadFlowToken) return;
+    try {
+      const { status, modelUrl, error, createdAt, stage } = await fetchAvatarGenerationJobStatus(jobId);
+      if (myFlowToken !== uploadFlowToken) return;
+      if (status === 'complete') {
+        uploadAvatarCategoryCheckbox.checked = true; // it is an avatar: the kind is already chosen on the next step
+        uploadAnimationCategoryCheckbox.checked = false;
+        uploadKindDetailsEl.open = true;
+        await finishVideoGeneration(modelUrl);
+        return;
+      }
+      if (status === 'failed') {
+        stopGenerationWait();
+        refreshUploadVideoCredits();
+        setUploadStatus(error || "That picture couldn't be made into an avatar. Try a different picture.", true);
+        uploadSubmitBtn.disabled = false;
+        return;
+      }
+      updateGenerationWait({ createdAt, stage });
+    } catch (err) {
+      console.warn('Could not check avatar generation status:', err);
+    }
+    if (myFlowToken !== uploadFlowToken) return;
+    if (Date.now() >= deadline) {
+      stopGenerationWait();
+      setUploadStatus('Still making your avatar. This is taking longer than expected. If it does not finish your generations are returned. Try again, or upload a model yourself.', true);
+      uploadSubmitBtn.disabled = false;
+      return;
+    }
+    videoGenPollTimer = setTimeout(tick, VIDEO_GEN_POLL_INTERVAL_MS);
+  };
+  tick();
+}
+
+async function startAvatarStage(modelJobId, myFlowToken) {
+  setUploadStatus('Starting your avatar…');
+  const job = await createAvatarGenerationJob(modelJobId);
+  if (myFlowToken !== uploadFlowToken) return;
+  refreshUploadVideoCredits();
+  pollAvatarGenerationJob(job.jobId, myFlowToken);
+}
+
+function pollVideoGenerationJob(jobId, myFlowToken, { avatar = false } = {}) {
   stopVideoGenPoll();
   const deadline = Date.now() + VIDEO_GEN_POLL_DEADLINE_MS;
   const tick = async () => {
@@ -1718,6 +1796,15 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
       const { status, modelUrl, error, createdAt, stage, progress } = await fetchVideoGenerationJobStatus(jobId);
       if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while checking
       if (status === 'complete') {
+        if (avatar) {
+          try { await startAvatarStage(jobId, myFlowToken); } catch (err) {
+            if (myFlowToken !== uploadFlowToken) return;
+            stopGenerationWait();
+            setUploadStatus(shownErrorMessage(err, "Couldn't start making that into an avatar. Try again in a moment."), true);
+            uploadSubmitBtn.disabled = false;
+          }
+          return;
+        }
         await finishVideoGeneration(modelUrl);
         return;
       }
@@ -1748,10 +1835,22 @@ function pollVideoGenerationJob(jobId, myFlowToken) {
   tick();
 }
 
+// #5758: the one picture, scaled as the views are (well under the server's size limit), as a JPEG.
+async function avatarPictureBlob(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92));
+}
+
 async function startVideoGeneration(videoFile, myFlowToken) {
   const fromPictures = Array.isArray(videoFile); // #5677: an array is the pictures chosen instead of a video
-  setUploadStatus(fromPictures ? 'Reading pictures…' : 'Reading video…');
-  const frames = fromPictures ? await confirmPictureViews(videoFile, myFlowToken) : await confirmVideoViews(videoFile, myFlowToken); // #5269 leaf 5: the seller sees and can correct the four views first
+  const fromAvatarPicture = !fromPictures && videoFile.avatarPicture !== undefined; // #5758: one picture of a person
+  setUploadStatus(fromPictures || fromAvatarPicture ? 'Reading pictures…' : 'Reading video…');
+  const frames = fromAvatarPicture ? [await avatarPictureBlob(videoFile.avatarPicture)] : fromPictures ? await confirmPictureViews(videoFile, myFlowToken) : await confirmVideoViews(videoFile, myFlowToken); // #5269 leaf 5: the seller sees and can correct the four views first
   if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while the views were showing
   if (!frames) {
     // The seller went back (or chose another video): nothing was sent and nothing was used.
@@ -1763,7 +1862,7 @@ async function startVideoGeneration(videoFile, myFlowToken) {
   uploadPhotos.add(frames); // #5286: the four views start as the product's photos; the seller can remove any on the next step
   uploadPhotosFromVideoNoteEl.hidden = false; // #5415 item 3: one plain line says so on the next step
   setUploadStatus('Starting generation…');
-  const fieldNames = ['front', 'left', 'back', 'right'];
+  const fieldNames = ['front', 'left', 'back', 'right']; // a single picture is the front alone
   const form = new FormData();
   frames.forEach((blob, i) => form.append(fieldNames[i], blob, `frame-${i}.jpg`));
   const { jobId } = await createVideoGenerationJob(form);
@@ -1773,13 +1872,13 @@ async function startVideoGeneration(videoFile, myFlowToken) {
   setUploadStatus('Generating your 3D model… this can take a couple of minutes.');
   bringGenerationIntoView(uploadStatusEl);
   refreshUploadVideoCredits(); // #5415: the credit is spent now; the line says so
-  pollVideoGenerationJob(jobId, myFlowToken);
+  pollVideoGenerationJob(jobId, myFlowToken, { avatar: fromAvatarPicture });
 }
 
 async function handleUploadVideoStep() {
   // #5414: making a model needs only the video. The name, price, shipping and the rest are asked for when the product is made
   // (handleUploadDimensionsStep), on the step that holds them, so a seller can see whether the model works before filling them in.
-  const videoFile = uploadVideoInput.files[0] || (uploadPictureFiles.length > 0 ? uploadPictureFiles : null); // #5677: or the pictures chosen instead
+  const videoFile = uploadVideoInput.files[0] || (uploadPictureFiles.length > 0 ? uploadPictureFiles : null) || (uploadAvatarPicture ? { avatarPicture: uploadAvatarPicture } : null); // #5677: or the pictures chosen instead
   if (!videoFile) {
     setUploadStatus(uploadDeviceHasCamera ? 'Record a video first, or use pictures instead.' : 'Choose a video first, or use pictures instead.', true);
     return;
