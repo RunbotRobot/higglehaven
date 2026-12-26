@@ -88,6 +88,9 @@ await page.waitForTimeout(200);
 // be clicked.
 await productRow().locator('button', { hasText: 'Edit returns policy' }).click();
 await page.waitForTimeout(200);
+// #5803: Save waits for a change, and Playwright counts a greyed (aria-disabled) button as disabled, so the box is ticked first: the
+// button under test is then a live candidate whose only blocker is the in-flight save.
+await productRow().locator('.seller-no-returns-checkbox-label input').check();
 const reopenedSaveDisabledWhileStillInFlight = await productRow().locator('button', { hasText: 'Save returns policy' }).isDisabled();
 console.log('a DIFFERENT metadata-save button on the REOPENED row is disabled while the pre-close save is still in flight (should be true — the #457 fix):', reopenedSaveDisabledWhileStillInFlight);
 
