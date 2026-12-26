@@ -31,10 +31,10 @@ describe('PATCH /api/sellers/me/tab', () => {
     expect((await api('/sellers/me', b.session())).body.seller.acceptsTab).toBe(true);
   });
 
-  it('says the write-off days, and that tabs are not available while the Worker variable is off', async () => {
+  it('says that tabs are not available while the Worker variable is off', async () => {
     const person = await signupBuilder('tab-switch-flag');
     const seller = (await api('/sellers/me', person.session())).body.seller;
-    expect(seller.tabWriteOffDays).toBe(30);
+    expect(seller).not.toHaveProperty('tabWriteOffDays'); // a tab never expires for the shopper
     expect(seller.tabsAvailable).toBe(false);
     env.TAB_PURCHASES_ENABLED = 'true';
     try {

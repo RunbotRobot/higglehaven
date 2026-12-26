@@ -1,7 +1,7 @@
 // #5135 tab, leaf 2: the tab's rules as pure functions.
 import { describe, expect, it } from 'vitest';
 import { CARD_MINIMUM_CENTS } from '../shared/card-minimum.js';
-import { TAB_CAP_CENTS, TAB_STATES, TAB_WRITE_OFF_DAYS, canTransition, isPaidOut, isWriteOffDue, owedWithNextPurchase, planTabbedPurchase, transition } from './lib/tab-state.js';
+import { TAB_CAP_CENTS, TAB_STATES, canTransition, isPaidOut, owedWithNextPurchase, planTabbedPurchase, transition } from './lib/tab-state.js';
 
 describe('the cap', () => {
   it('is one cent under the card minimum, so an open tab can never reach it', () => {
@@ -62,19 +62,6 @@ describe('the states', () => {
   });
   it('counts a line as paid out only once its tab has settled', () => {
     expect(Object.values(TAB_STATES).filter(isPaidOut)).toEqual(['settled']);
-  });
-});
-
-describe('the write-off', () => {
-  const first = '2026-12-01T00:00:00.000Z';
-  it('is due exactly after the stated number of days, not before', () => {
-    const justBefore = new Date(new Date(first).getTime() + TAB_WRITE_OFF_DAYS * 86400000 - 1);
-    const at = new Date(new Date(first).getTime() + TAB_WRITE_OFF_DAYS * 86400000);
-    expect(isWriteOffDue(first, justBefore)).toBe(false);
-    expect(isWriteOffDue(first, at)).toBe(true);
-  });
-  it('is never due for a date that cannot be read', () => {
-    expect(isWriteOffDue('not a date', new Date())).toBe(false);
   });
 });
 
