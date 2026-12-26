@@ -104,6 +104,7 @@ import { attachSellerReceivesLine } from '../catalog/sellerReceives.js'; // #514
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
+import { mountProductEnvironmentForModel } from '../world/productEnvironment.js';
 
 export const sellerModalEl = document.getElementById('seller-modal');
 const sellerFeedbackSummaryEl = document.getElementById('seller-feedback-summary');
@@ -358,7 +359,8 @@ async function showAxisPreview(template, container, highlightAxes) {
   mountPreviewInto(container);
 
   const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+  scene.add(ambientLight);
   const sun = new THREE.DirectionalLight(0xffffff, 0.8);
   sun.position.set(2, -3, 4);
   scene.add(sun);
@@ -406,6 +408,7 @@ async function showAxisPreview(template, container, highlightAxes) {
   camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({ canvas: sellerPreviewCanvas, antialias: true, alpha: true });
+  mountProductEnvironmentForModel(scene, renderer, previewObject, { ambient: ambientLight }); // #5767: metal reflects the sky; only a product with metal pays for it
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(rect.width, rect.height, false);
 

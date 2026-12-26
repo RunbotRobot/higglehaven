@@ -10,6 +10,7 @@
 // it is tested with a fake renderer and no GPU. The model is the best version the product has (createMeshForInstance), never a cheaper
 // tier ("A change of version is never something a person can see"), standing the way its seller stood it (placementRotation).
 import * as THREE from 'three';
+import { mountProductEnvironmentForModel } from '../world/productEnvironment.js';
 
 export const PREVIEW_SIZE_PX = 144; // a card-sized square, before the device pixel ratio
 export const PREVIEW_MAX_PIXEL_RATIO = 2;
@@ -44,7 +45,8 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
   const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true });
   target.texture.colorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  const ambient = new THREE.AmbientLight(0xffffff, 0.9);
+  scene.add(ambient);
   const sun = new THREE.DirectionalLight(0xffffff, 0.8);
   sun.position.set(2, -3, 4);
   scene.add(sun);
@@ -84,6 +86,7 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
         return false;
       }
       pivot.add(object);
+      mountProductEnvironmentForModel(scene, renderer, object, { ambient }); // #5767: metal reflects the sky; only a product with metal pays for it
       pivot.updateMatrixWorld(true);
       const sphere = new THREE.Box3().setFromObject(pivot).getBoundingSphere(new THREE.Sphere());
       object.position.sub(sphere.center); // the middle of the product on the axis it turns about
