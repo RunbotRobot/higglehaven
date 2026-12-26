@@ -105,6 +105,43 @@ describe('the job', () => {
     await expect(handleAvatarGenerationJobCreate(request({}), env, env.DB, engine)).rejects.toMatchObject({ status: 400 });
   });
 
+  it('starts a failed try over from the model already made, taking back the credits its failure returned (#5855)', async () => {
+    const id = await modelJob();
+    const failing = fakeAvatarEngine({ failAt: 'startRig' });
+    const first = await start(id, failing);
+    expect((await drive(first.body.jobId, failing)).status).toBe('failed');
+    expect(await credits()).toBe(5 + 1); // the failure gave all three back (the model step's one and the two extra)
+    const models = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM video_generation_jobs').first()).n;
+    const before = await models();
+    const good = fakeAvatarEngine();
+    const again = await start(id, good);
+    expect(again).toMatchObject({ status: 201, body: { jobId: first.body.jobId, created: true } });
+    expect(await models()).toBe(before); // no second model is made
+    expect(await credits()).toBe(5 + 1 - (AVATAR_EXTRA_CREDITS + 1));
+    const done = await drive(first.body.jobId, good);
+    expect(done).toMatchObject({ status: 'complete', error_message: null, failure_detail: null });
+  });
+
+  it('cannot retry a try the provider rejected for its content, and refuses a retry the seller cannot pay for (#5855)', async () => {
+    const id = await modelJob();
+    const rejecting = { ...fakeAvatarEngine(), async getTask(_e, taskId) { return String(taskId).startsWith('fake-checkRig') ? { status: 'success', output: { riggable: true, rig_type: 'biped' } } : { status: 'banned' }; } };
+    const first = await start(id, rejecting);
+    const job = await drive(first.body.jobId, rejecting);
+    expect(job).toMatchObject({ status: 'failed', error_message: AVATAR_FAILURE.rejected.message });
+    await expect(handleAvatarGenerationJobCreate(request({ modelJobId: id }), env, env.DB, fakeAvatarEngine())).rejects.toMatchObject({ status: 409 });
+    await clear(); await setCredits(5);
+    const id2 = await modelJob();
+    const failing = fakeAvatarEngine({ failAt: 'startRig' });
+    const second = await start(id2, failing);
+    await drive(second.body.jobId, failing);
+    await setCredits(2);
+    const err = await handleAvatarGenerationJobCreate(request({ modelJobId: id2 }), env, env.DB, fakeAvatarEngine()).catch((e) => e);
+    expect(err.status).toBe(409);
+    expect(err.message).toContain('3 generation credits and you have 2');
+    expect(await credits()).toBe(2);
+    expect((await stageOf(second.body.jobId)).status).toBe('failed');
+  });
+
   it('refuses with the real numbers when the seller has too few credits, and takes none', async () => {
     await setCredits(1);
     const err = await handleAvatarGenerationJobCreate(request({ modelJobId: await modelJob() }), env, env.DB, fakeAvatarEngine()).catch((e) => e);
