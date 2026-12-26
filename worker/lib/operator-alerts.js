@@ -12,7 +12,8 @@
 import { sendEmail, appBaseUrl } from '../index.js';
 import { renderEmail } from './email-layout.js';
 
-export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival'];
+// 'state_threshold' (#5745): the daily check of worker/lib/state-threshold-alerts.js, its own switch, counted in the same daily cap.
+export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival', 'state_threshold'];
 export const ARRIVAL_QUIET_MS = 30 * 60 * 1000;
 // Mail providers' free plans allow about 100 emails a day, shared with the verification emails real people wait for. Past this many in any
 // rolling 24 hours (counted per alert, so with two admin recipients that is up to twice as many emails: halve it then) the alerts stop and one notice a day (below) says so; a person's own mail is never counted here.
@@ -23,14 +24,25 @@ export const OPERATOR_ALERTS_PER_DAY = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_SENDS_MS = 7 * DAY_MS;
 
-async function switchedOn(db, kind) {
+export async function operatorAlertSwitchedOn(db, kind) {
   const row = await db.prepare('SELECT enabled FROM operator_alert_switches WHERE kind = ?').bind(kind).first();
   return !row || row.enabled === 1;
 }
 
-async function recipients(db) {
+export async function operatorAlertRecipients(db) {
   const { results } = await db.prepare("SELECT email FROM users WHERE is_admin = 1 AND is_fleet = 0 AND email IS NOT NULL AND email != ''").all();
   return results.map((row) => row.email);
+}
+
+// A slot under the daily cap, claimed in one statement (shared by every kind of operator email). `dedupeKey` null takes a plain slot.
+export async function claimOperatorAlertSlot(db, dedupeKey = null) {
+  const nowMs = Date.now();
+  const slot = await db.prepare(`
+    INSERT INTO operator_alert_sends (sent_at, dedupe_key)
+    SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM operator_alert_sends WHERE sent_at >= ?3) < ?4
+    ON CONFLICT (dedupe_key) DO NOTHING
+  `).bind(nowMs, dedupeKey, nowMs - DAY_MS, OPERATOR_ALERTS_PER_DAY).run();
+  return slot.meta.changes === 1;
 }
 
 const ageLine = (user) => {
@@ -80,7 +92,7 @@ export async function operatorAlert(env, db, event, userId) {
     const kind = event === 'arrival' ? 'arrival' : 'new_account';
     const user = await db.prepare('SELECT * FROM users WHERE user_id = ?').bind(userId).first();
     if (!user || user.is_fleet === 1 || user.is_admin === 1 || user.operator_alerts_excluded === 1) return false;
-    if (!(await switchedOn(db, kind))) return false;
+    if (!(await operatorAlertSwitchedOn(db, kind))) return false;
     if (event === 'signup') {
       // The person just arrived: the sign-in that follows within the quiet period is not a second arrival.
       await db.prepare('UPDATE users SET operator_arrival_alert_at = ? WHERE user_id = ?').bind(new Date().toISOString(), userId).run();
@@ -93,7 +105,7 @@ export async function operatorAlert(env, db, event, userId) {
       `).bind(now.toISOString(), userId, new Date(now.getTime() - ARRIVAL_QUIET_MS).toISOString()).run();
       if (claimed.meta.changes !== 1) return false;
     }
-    const to = await recipients(db);
+    const to = await operatorAlertRecipients(db);
     if (to.length === 0) return false;
     // A slot under the daily cap, claimed in one statement; a once-only key (the age step) that was already claimed gets none.
     const nowMs = Date.now();

@@ -19,3 +19,15 @@ export function isArrowTap(press, x, y, at) {
   noteAxisPress(press, x, y);
   return press.maxTravelPx <= AXIS_TAP_MAX_TRAVEL_PX && at - press.at <= AXIS_TAP_MAX_MS;
 }
+
+// #5756 (owner: "when I zoom in with a product selected, if either finger is touching the orbital controls, it does the
+// move/rotate instead"): a pinch starts as two fingers, and it means zoom wherever they land. When a second finger comes down
+// while a handle's drag is only just under way (the first finger has barely moved and has been down a short moment), the
+// drag was the first half of the pinch: it is cancelled and the product goes back as it was. A drag that is clearly under
+// way (the finger has travelled, or it has been held and adjusted) is left alone: a second finger brushing the glass must
+// not undo what a person is doing. The way back is the two constants.
+export const PINCH_CANCEL_MAX_TRAVEL_PX = 8;
+export const PINCH_CANCEL_MAX_MS = 500;
+export function isStartOfPinch(press, now) {
+  return !!press && press.maxTravelPx <= PINCH_CANCEL_MAX_TRAVEL_PX && now - press.at <= PINCH_CANCEL_MAX_MS;
+}

@@ -145,7 +145,8 @@ import {
 } from '../stripeStep.js';
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import { alignedXY } from './alignmentPolicy.js'; // #5556
-import { startAxisPress, noteAxisPress, isArrowTap } from './axisTap.js'; // #5741
+import { startAxisPress, noteAxisPress, isArrowTap, isStartOfPinch } from './axisTap.js'; // #5741, #5756
+import { noteLiftSample, restPointAtLift } from './liftOff.js'; // #5741
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
@@ -3282,6 +3283,53 @@ translateControls.addEventListener('dragging-changed', (event) => {
   axisPress.object = object;
   axisPress.start = object ? object.position.clone() : null;
 });
+// #5741 (second part, src/build/liftOff.js): as a touch lifts, its last move event can sit a few pixels from where the finger
+// had rested. When the finger had been still and only the final moments drift, what the drag is moving is put back as it stood
+// when the finger rested, before the lift reaches the controls that place things (the axes, the rings, the trim handles, a drag
+// from the product). It is put back from the state recorded for that sample, not by moving the pointer back: a drag plane
+// follows the product, so the same pixel is not the same place a moment later. Touch and pen only; a mouse is left alone.
+let liftTrail = [];
+function draggedThing() {
+  if (translateControls.dragging && translateControls.object) return { object: translateControls.object, controls: translateControls };
+  if (rotateControls.dragging && rotateControls.object) return { object: rotateControls.object, controls: rotateControls };
+  if (trimControls.dragging && trimControls.object) return { object: trimControls.object, controls: trimControls };
+  if (bodyDrag?.started && bodyDrag.target) return { object: bodyDrag.target, controls: translateControls };
+  return null;
+}
+// What the dragged thing looks like now, kept on the sample that put it there.
+function stateOfDragged() {
+  const thing = draggedThing();
+  if (!thing) return null;
+  const { object } = thing;
+  return { ...thing, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() };
+}
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  liftTrail = [];
+  if (event.isTrusted) noteLiftSample(liftTrail, event.clientX, event.clientY, performance.now());
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (!event.isTrusted || !event.buttons) return;
+  // The state now is the result of the previous sample (this move has not reached the controls yet).
+  const last = liftTrail[liftTrail.length - 1];
+  if (last && !last.snap) last.snap = stateOfDragged();
+  noteLiftSample(liftTrail, event.clientX, event.clientY, performance.now());
+}, { capture: true });
+renderer.domElement.addEventListener('pointerup', (event) => {
+  if (!event.isTrusted || event.pointerType === 'mouse') return;
+  const now = performance.now();
+  const last = liftTrail[liftTrail.length - 1];
+  if (last && !last.snap) last.snap = stateOfDragged();
+  noteLiftSample(liftTrail, event.clientX, event.clientY, now);
+  const rest = restPointAtLift(liftTrail, now);
+  liftTrail = [];
+  const snap = rest?.sample.snap;
+  const thing = draggedThing();
+  if (!snap || !thing || snap.object !== thing.object) return;
+  thing.object.position.copy(snap.position);
+  thing.object.quaternion.copy(snap.quaternion);
+  thing.object.scale.copy(snap.scale);
+  thing.controls.dispatchEvent({ type: 'objectChange' });
+}, { capture: true });
 renderer.domElement.addEventListener('pointerup', (event) => {
   const press = axisPress;
   axisPress = null;
@@ -3736,6 +3784,51 @@ window.addEventListener('pointerdown', (event) => {
 const forgetPointer = (event) => { activePointerIds.delete(event.pointerId); };
 window.addEventListener('pointerup', forgetPointer, { capture: true });
 window.addEventListener('pointercancel', forgetPointer, { capture: true });
+// #5756: two fingers are the camera's gesture, wherever they land. A second finger that comes down while a handle's drag has only
+// just begun cancels that drag (the product goes back exactly, no undo step is left) so the pinch zooms; a second finger that
+// lands on a handle while the first is on the ground never grabs it. A drag clearly under way is not interrupted.
+let firstFingerPress = null; // the first finger of this press: where and when it went down, and the farthest it has been since
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (event.isPrimary) firstFingerPress = startAxisPress(event.clientX, event.clientY, performance.now());
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (firstFingerPress && event.isPrimary) noteAxisPress(firstFingerPress, event.clientX, event.clientY);
+}, { capture: true });
+const handleControlsForPinch = () => [translateControls, rotateControls, trimControls];
+let handlesOffForPinch = false;
+function cancelHandleDragForPinch(control) {
+  const before = dragBeforeSnapshot;
+  if (!before || undoStack.at(-1) !== before) return false; // nothing safe to go back to: leave the drag as it is
+  suppressDragCycleSideEffects = true; // the drag ends without saving what it had moved: the layout is put back below
+  try { control.pointerUp({ button: 0 }); } finally { suppressDragCycleSideEffects = false; }
+  dragBeforeSnapshot = null;
+  edgePanDragStartCameraPos = null;
+  undoStack.pop();
+  updateUndoRedoButtons();
+  restoreSnapshot(before); // the same put-back an Undo makes, so every product it touched is where it stood
+  axisPress = null;
+  return true;
+}
+window.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse' || event.isPrimary || activePointerIds.size < 2) return;
+  // A second finger. Handles are off for the rest of the press, and a drag only just begun is given back.
+  const dragging = handleControlsForPinch().find((control) => control.dragging);
+  if (dragging) {
+    if (!isStartOfPinch(firstFingerPress, performance.now()) || !cancelHandleDragForPinch(dragging)) return;
+    controls.enabled = true; // the camera's controls were put away for the drag; the pinch needs them from this finger on
+  }
+  for (const control of handleControlsForPinch()) control.enabled = false;
+  handlesOffForPinch = true;
+}, { capture: true });
+const giveHandlesBackAfterPinch = () => {
+  if (!handlesOffForPinch || activePointerIds.size > 0) return;
+  handlesOffForPinch = false;
+  for (const control of handleControlsForPinch()) control.enabled = true;
+};
+window.addEventListener('pointerup', () => setTimeout(giveHandlesBackAfterPinch, 0));
+window.addEventListener('pointercancel', () => setTimeout(giveHandlesBackAfterPinch, 0));
+window.__testHandlesOffForPinch = () => handlesOffForPinch; // e2e (#5756)
+
 // True for a press that was one finger (or the mouse) all the way: only that can be read as a tap on the world.
 export function measureTapIsSteady() {
   return !pressWasMultiTouch;

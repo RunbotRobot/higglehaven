@@ -24,7 +24,13 @@
     // paragraph, what Sell says a seller receives and the payment sheet all read this one variable. The owner's own yes (typed in
     // chat, 2026-12-25: "Let's switch bank payments on!"). Switched off by reverting this line. The test suites pin it off and the
     // files about paying by bank turn it on themselves (vitest.config.js, e2e/run-all.mjs).
-    "PAYMENT_CHOICE_ENABLED": "true"
+    "PAYMENT_CHOICE_ENABLED": "true",
+    // #1402: Washington sales tax is worked out by higglehaven itself and added at payment for a buyer with a Washington delivery
+    // address (one "Washington sales tax" line at payment and on the receipt, no share taken on it, all of it returned on a refund)
+    // while this is the string "true". The owner's own yes (typed in chat, 2026-12-25: "Yes, please switch on sales tax."). Switched
+    // off by reverting this line. The test suites pin it off and the files about sales tax turn it on themselves (vitest.config.js,
+    // e2e/run-all.mjs, the faked-Stripe walks).
+    "SALES_TAX_ENABLED": "true"
   },
   "assets": {
     "directory": "./dist",

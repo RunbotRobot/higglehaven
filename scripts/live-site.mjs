@@ -32,6 +32,8 @@
 //                                         n counts EVERY item on screen, other sessions' too: look first (a shot), and move only your own (#4489)
 //   drag:<x>:<y>:<dx>:<dy>                press at a point and drag dx,dy px with a real mouse (a ring, an arrow, an item's body); reports the selected item before and after (#4489)
 //   station:<dx>:<dy>:<yawDeg>            Shop: after tp:<landletId>, stand dx,dy metres from that lándlet's centre facing yawDeg (yaw 0 faces +y, 90 faces -x, 180 faces -y, 270 faces +x), level (#5572)
+//   pinch:<arrow|ground>:<arrow|ground>  Build, with an item selected: two real fingers spread apart, each starting on the +Y arrowhead or on open ground;
+//                                         reports the item and the camera's distance before and after (a pinch zooms and moves nothing, #5756)
 //   nudge:<x|y|z>:<+|->                   Build, with an item selected: tap that arrowhead of the movement axes (the nudge, #4414) at the screen point the page
 //                                         reports for it, and say where the item stood before and after (the sign is the end of the axis in the gizmo's own frame)
 //   place:<tile>:<x>:<y>                  Build: open Add product, tap the n-th catalog tile, then tap the world at x,y to put it there; reports the item count before and after (#4570).
@@ -841,6 +843,52 @@ async function runStepAction(step, index) {
       const stateAfter = await page.evaluate(() => window.__testSelectedItemState?.() ?? null);
       return { from: stateBefore, to: stateAfter, at: { x: Math.round(point.x), y: Math.round(point.y) } };
     }
+    case 'pinch': {
+      // #5756: two real fingers (Chrome DevTools Protocol touches) spread apart. Each finger starts on the 'arrow' (a point on the +Y
+      // arrowhead of the selected item's movement axes where no ring lies) or on the 'ground' (the lower right of the screen).
+      // Reports where the selected item stood before and after, and the camera's distance from its target: a pinch zooms, and
+      // moves nothing. Build, with an item selected. Moves nothing it should not; Undo if the item shows any change.
+      const kinds = [step.args[0] ?? 'arrow', step.args[1] ?? 'ground'];
+      if (!kinds.every((k) => k === 'arrow' || k === 'ground')) throw new Error('step "pinch:<arrow|ground>:<arrow|ground>"');
+      const aimAtArrow = async () => {
+        const points = await page.evaluate(() => window.__testAxisHandlePoints?.() ?? []);
+        const arrow = points.find((h) => h.axis === 'Y' && h.sign === 1);
+        if (!arrow) return null;
+        const cx = points.reduce((n, h) => n + h.x, 0) / points.length;
+        const cy = points.reduce((n, h) => n + h.y, 0) / points.length;
+        const ox = arrow.x - cx; const oy = arrow.y - cy; const ol = Math.hypot(ox, oy) || 1;
+        for (let k = -6; k <= 14; k += 1) {
+          const x = Math.round(arrow.x + (ox / ol) * k * 2); const y = Math.round(arrow.y + (oy / ol) * k * 2);
+          const hit = await page.evaluate(([px, py]) => window.__testHandleAt?.(px, py), [x, y]);
+          if (hit?.arrow === 'Y' && !hit.ring) return { x, y };
+        }
+        return null;
+      };
+      const viewport = page.viewportSize();
+      const ground = { x: Math.round(viewport.width * 0.85), y: Math.round(viewport.height * 0.82) };
+      const arrowAim = kinds.includes('arrow') ? await aimAtArrow() : null;
+      if (kinds.includes('arrow') && !arrowAim) throw new Error('step "pinch": no arrowhead to press (select an item in Build first)');
+      const first = { ...(kinds[0] === 'arrow' ? arrowAim : ground), id: 1 };
+      const second = { ...(kinds[1] === 'arrow' ? arrowAim : ground), id: 2 };
+      const read = () => page.evaluate(() => {
+        const pose = window.__testBuildCameraPose?.();
+        const d = pose ? Math.hypot(pose.camera.x - pose.target.x, pose.camera.y - pose.target.y, pose.camera.z - pose.target.z) : null;
+        return { item: window.__testSelectedItemState?.() ?? null, cameraDistance: d, undoOn: !document.getElementById('undo-btn')?.disabled };
+      });
+      const before = await read();
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q) => ({ x: q.x, y: q.y, id: q.id })) });
+      await touch('touchStart', [first]);
+      await page.waitForTimeout(80);
+      await touch('touchStart', [first, second]);
+      for (let i = 1; i <= 8; i += 1) {
+        await touch('touchMove', [{ x: first.x - (80 * i) / 8, y: first.y, id: 1 }, { x: second.x + (80 * i) / 8, y: second.y, id: 2 }]);
+        await page.waitForTimeout(30);
+      }
+      await touch('touchEnd', []);
+      await page.waitForTimeout(600);
+      return { fingers: kinds, first: { x: first.x, y: first.y }, second: { x: second.x, y: second.y }, before, after: await read() };
+    }
     case 'drag': {
       // #4489: a real mouse press at (x, y), then a drag of (dx, dy) in 20 steps; the selected item's place before and
       // after is reported (lándlet-local metres) and the selection status line. Changes what it moves: use it on the
@@ -1181,7 +1229,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;

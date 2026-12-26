@@ -682,10 +682,11 @@ function buildHullFar(parts) {
 
 // #4111: a model of unlit materials (KHR_materials_unlit loads as MeshBasicMaterial) is drawn without
 // light, so its far version is too: a lit far version shaded a model that has no shading anywhere else.
-function farObject(geometry, unlit = false) {
+function farObject(geometry, unlit = false, map = null) {
   const material = unlit
     ? new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })
     : new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: DoubleSide });
+  if (map) material.map = map; // #5747: the six sides' detail, as a ratio to the vertex colours
   const mesh = new Mesh(geometry, material);
   mesh.name = 'far';
   const group = new Group();
@@ -1067,7 +1068,221 @@ function recolourByFacing(geometry, table) {
   color.needsUpdate = true;
 }
 
-function* buildFar(model, meshes, getPixels, fullBatches) {
+// #5747: a far version of a heavy model is one colour per side, which is right when it is a few pixels tall and
+// plainly flat when a budget puts it closer (the brick: its box in its average colour, none of the speckle; 0.14
+// colour shift and 0.17 pixel difference against the real model at any size). The simplifier cannot make a lighter
+// textured brick (1,458 triangles is its floor), so the look is carried another way: a small picture of each of the
+// model's six sides, taken from the full model as that side shows it (the nearest surface along the axis, with its
+// texture), laid on the far version's own shape. The vertices of a side hold that side's brightest colour and the
+// picture holds each texel as a share of it (so every number stays between 0 and 1, as a model file expects), and
+// the two multiply back to the texel's colour. From far off, where the picture averages out, a side is its own mean
+// colour, as it always was; close up the detail is there. Something that draws the far version without its picture
+// shows the side's brightest colour, not a wrong one.
+// On for every version made from now on (an upload, or a viewer building the versions of a product that has none
+// stored); `farDetail: false` in the options, or false here, makes far versions as they were. Stored versions are not
+// touched: they change only when they are regenerated, which is the owner's yes.
+export const FAR_DETAIL_DEFAULT = true;
+export const FAR_DETAIL_CELL = 24; // texels a side, per facing: 72 x 48 for the whole picture
+// The picture's name, which a model file carries: its texels are shares of a colour, six sides to a picture, so it is
+// never re-encoded lossily when a stored far version is written again (src/modelOptimizer.js keeps it as it is).
+export const FAR_DETAIL_TEXTURE_NAME = 'hh-far-sides';
+const FAR_DETAIL_MIN_COVER = 0.2; // a side that the model covers less than this of gets no picture of its own
+const FAR_DETAIL_SLICE_TRIANGLES = 4000; // yield after this many, so a big model is spread across frames (#3396)
+
+// The six pictures: for each facing, FAR_DETAIL_CELL squared linear RGB texels (NaN where nothing was hit) and the
+// mean of the texels that were. null when no visible mesh has a texture to read (a model of plain colours already
+// has one colour per face and gains nothing).
+function* facingDetailImages(visible, getPixels, rootInverse, box) {
+  const N = FAR_DETAIL_CELL;
+  const size = [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z];
+  const min = [box.min.x, box.min.y, box.min.z];
+  if (size.some((v) => !(v > DEGENERATE_EXTENT))) return null;
+  const cells = FACING_AXES.map(() => ({ rgb: new Float32Array(N * N * 3).fill(NaN), depth: new Float32Array(N * N).fill(-Infinity) }));
+  let textured = false;
+  const pa = new Vector3(), pb = new Vector3(), pc = new Vector3(), n = new Vector3();
+  const tmp = new Color();
+  let sincePause = 0;
+  for (const mesh of visible) {
+    const material = materialForMesh(mesh);
+    const map = material && material.map ? material.map : null;
+    const pixels = map && getPixels ? getPixels(map) : null;
+    const geometry = mesh.geometry;
+    const position = geometry.attributes.position;
+    const uv = geometry.attributes.uv;
+    if (!position) continue;
+    const base = material && material.color ? material.color : new Color(FALLBACK_BASE_COLOR);
+    const vertexColor = !material || material.vertexColors ? geometry.attributes.color : null;
+    const useTexture = !!(pixels && uv);
+    if (useTexture) textured = true;
+    const metalShade = useTexture ? metalShadeOf(material, getPixels, map) : null;
+    const bothSides = !!(material && material.side === DoubleSide);
+    const matrix = new Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld);
+    const index = geometry.index;
+    const count = index ? index.count : position.count;
+    for (let t = 0; t + 2 < count; t += 3) {
+      const ia = index ? index.getX(t) : t, ib = index ? index.getX(t + 1) : t + 1, ic = index ? index.getX(t + 2) : t + 2;
+      pa.fromBufferAttribute(position, ia).applyMatrix4(matrix);
+      pb.fromBufferAttribute(position, ib).applyMatrix4(matrix);
+      pc.fromBufferAttribute(position, ic).applyMatrix4(matrix);
+      n.subVectors(pb, pa).cross(new Vector3().subVectors(pc, pa));
+      if (!(n.lengthSq() > 0)) continue;
+      const P = [[pa.x, pa.y, pa.z], [pb.x, pb.y, pb.z], [pc.x, pc.y, pc.z]];
+      const normal = [n.x, n.y, n.z];
+      let cr = base.r, cg = base.g, cb = base.b;
+      if (vertexColor) {
+        cr *= (vertexColor.getX(ia) + vertexColor.getX(ib) + vertexColor.getX(ic)) / 3;
+        cg *= (vertexColor.getY(ia) + vertexColor.getY(ib) + vertexColor.getY(ic)) / 3;
+        cb *= (vertexColor.getZ(ia) + vertexColor.getZ(ib) + vertexColor.getZ(ic)) / 3;
+      }
+      for (let k = 0; k < 6; k++) {
+        const axis = k >> 1;
+        const sign = k % 2 === 0 ? 1 : -1;
+        const facing = normal[axis] * sign;
+        if (!(facing > 0) && !(bothSides && facing < 0)) continue; // turned away from this side, or edge on
+        const ua = (axis + 1) % 3, va = (axis + 2) % 3;
+        // In texel units: texel i sits at min + i / (N - 1) of the way across.
+        const x = P.map((q) => ((q[ua] - min[ua]) / size[ua]) * (N - 1));
+        const y = P.map((q) => ((q[va] - min[va]) / size[va]) * (N - 1));
+        const area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (!(Math.abs(area) > 1e-12)) continue;
+        const i0 = Math.max(0, Math.ceil(Math.min(x[0], x[1], x[2]) - 0.5)), i1 = Math.min(N - 1, Math.floor(Math.max(x[0], x[1], x[2]) + 0.5));
+        const j0 = Math.max(0, Math.ceil(Math.min(y[0], y[1], y[2]) - 0.5)), j1 = Math.min(N - 1, Math.floor(Math.max(y[0], y[1], y[2]) + 0.5));
+        const cell = cells[k];
+        for (let j = j0; j <= j1; j++) {
+          for (let i = i0; i <= i1; i++) {
+            // Barycentric weights of the texel's centre; a texel just outside a thin triangle is pulled onto it, so
+            // a model of slivers still paints the grid.
+            let wb = ((i - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (j - y[0])) / area;
+            let wc = ((x[1] - x[0]) * (j - y[0]) - (i - x[0]) * (y[1] - y[0])) / area;
+            let wa = 1 - wb - wc;
+            const slack = 0.5 / Math.sqrt(Math.abs(area));
+            if (wa < -slack || wb < -slack || wc < -slack) continue;
+            wa = Math.max(0, wa); wb = Math.max(0, wb); wc = Math.max(0, wc);
+            const total = wa + wb + wc;
+            wa /= total; wb /= total; wc /= total;
+            const depth = sign * (wa * P[0][axis] + wb * P[1][axis] + wc * P[2][axis]);
+            const at = j * N + i;
+            if (!(depth > cell.depth[at])) continue;
+            cell.depth[at] = depth;
+            let r = cr, g = cg, b = cb;
+            if (useTexture) {
+              const u = wa * uv.getX(ia) + wb * uv.getX(ib) + wc * uv.getX(ic);
+              const v = wa * uv.getY(ia) + wb * uv.getY(ib) + wc * uv.getY(ic);
+              sampleTexture(map, pixels, u, v, tmp);
+              const dark = metalDarkening(metalShade, u, v);
+              r *= tmp.r * dark; g *= tmp.g * dark; b *= tmp.b * dark;
+            }
+            cell.rgb[at * 3] = r; cell.rgb[at * 3 + 1] = g; cell.rgb[at * 3 + 2] = b;
+          }
+        }
+      }
+      if (++sincePause >= FAR_DETAIL_SLICE_TRIANGLES) { sincePause = 0; yield; }
+    }
+  }
+  if (!textured) return null;
+  return cells.map(({ rgb }) => {
+    const mean = [0, 0, 0];
+    let hit = 0;
+    for (let at = 0; at < N * N; at++) {
+      if (Number.isNaN(rgb[at * 3])) continue;
+      hit++;
+      mean[0] += rgb[at * 3]; mean[1] += rgb[at * 3 + 1]; mean[2] += rgb[at * 3 + 2];
+    }
+    if (hit < N * N * FAR_DETAIL_MIN_COVER) return null;
+    const side = mean.map((v) => v / hit);
+    // The brightest texel of each channel, which every texel is stored as a share of.
+    const top = [...side];
+    for (let at = 0; at < N * N; at++) {
+      if (Number.isNaN(rgb[at * 3])) continue;
+      for (let c = 0; c < 3; c++) if (rgb[at * 3 + c] > top[c]) top[c] = rgb[at * 3 + c];
+    }
+    return { rgb, mean: side, top };
+  });
+}
+
+function linearToSrgbByte(value) {
+  const v = clamp(value, 0, 1);
+  return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * (v ** (1 / 2.4)) - 0.055));
+}
+
+// Lays the six pictures on a far geometry (non-indexed, with a colour per vertex, in the space the pictures were
+// taken in): every triangle takes the side its normal faces most, its vertices take that side's brightest colour and
+// texture coordinates into that side's cell, whose texels are shares of that colour (a texel nothing was hit at is
+// the side's mean). A side with no picture keeps the colours the geometry came with, against a cell of plain one.
+// Returns the picture as a texture, or null when there is nothing to lay (no side had a picture).
+function applyFacingDetail(geometry, images, box) {
+  const position = geometry.attributes.position;
+  const color = geometry.attributes.color;
+  if (!position || !color || geometry.index || !images || images.every((image) => !image)) return null;
+  const N = FAR_DETAIL_CELL;
+  const width = N * 3, height = N * 2;
+  const data = new Uint8Array(width * height * 4);
+  for (let k = 0; k < 6; k++) {
+    const image = images[k];
+    const x0 = (k % 3) * N, y0 = Math.floor(k / 3) * N;
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const out = ((y0 + j) * width + x0 + i) * 4;
+        for (let c = 0; c < 3; c++) {
+          if (!image || !(image.top[c] > FACING_MIN_MEAN)) { data[out + c] = 255; continue; }
+          const value = image.rgb[(j * N + i) * 3 + c];
+          data[out + c] = linearToSrgbByte((Number.isNaN(value) ? image.mean[c] : value) / image.top[c]);
+        }
+        data[out + 3] = 255;
+      }
+    }
+  }
+  const size = [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z];
+  const min = [box.min.x, box.min.y, box.min.z];
+  const uvs = new Float32Array(position.count * 2);
+  const pa = new Vector3(), pb = new Vector3(), pc = new Vector3(), n = new Vector3();
+  for (let t = 0; t + 2 < position.count; t += 3) {
+    pa.fromBufferAttribute(position, t); pb.fromBufferAttribute(position, t + 1); pc.fromBufferAttribute(position, t + 2);
+    n.subVectors(pb, pa).cross(new Vector3().subVectors(pc, pa));
+    const normal = [n.x, n.y, n.z];
+    let k = 0;
+    let best = -Infinity;
+    for (let f = 0; f < 6; f++) {
+      const facing = normal[f >> 1] * (f % 2 === 0 ? 1 : -1);
+      if (facing > best) { best = facing; k = f; }
+    }
+    const axis = k >> 1;
+    const ua = (axis + 1) % 3, va = (axis + 2) % 3;
+    const image = images[k];
+    const corners = [pa, pb, pc];
+    for (let v = 0; v < 3; v++) {
+      const q = [corners[v].x, corners[v].y, corners[v].z];
+      const u01 = clamp((q[ua] - min[ua]) / size[ua], 0, 1);
+      const v01 = clamp((q[va] - min[va]) / size[va], 0, 1);
+      // Texel centres run from the first to the last texel of the cell, so the cell next door never bleeds in.
+      uvs[(t + v) * 2] = ((k % 3) * N + 0.5 + u01 * (N - 1)) / width;
+      uvs[(t + v) * 2 + 1] = (Math.floor(k / 3) * N + 0.5 + v01 * (N - 1)) / height;
+      if (image) {
+        color.setXYZ(
+          t + v,
+          image.top[0] > FACING_MIN_MEAN ? image.top[0] : color.getX(t + v),
+          image.top[1] > FACING_MIN_MEAN ? image.top[1] : color.getY(t + v),
+          image.top[2] > FACING_MIN_MEAN ? image.top[2] : color.getZ(t + v),
+        );
+      }
+    }
+  }
+  color.needsUpdate = true;
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  const texture = new DataTexture(data, width, height, RGBAFormat, UnsignedByteType);
+  texture.name = FAR_DETAIL_TEXTURE_NAME;
+  texture.colorSpace = SRGBColorSpace;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.wrapS = ClampToEdgeWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
+  texture.flipY = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   const visible = meshes.filter((mesh) => mesh.visible !== false);
   if (visible.length === 0) return sharedModel(model);
 
@@ -1082,6 +1297,8 @@ function* buildFar(model, meshes, getPixels, fullBatches) {
   const flat = sourceTriangles > FAR_MAX_TRIANGLES;
   // #4302: only a heavy reduction takes one colour per mesh, so only it needs the per-facing correction.
   const facing = flat ? facingColorTable(visible, getPixels, rootInverse) : null;
+  // #5747: a heavy reduction of a textured model also carries a small picture of each side (options.farDetail).
+  let detail = null;
   for (const mesh of visible) {
     const baked = bakeColoredGeometry(mesh, getPixels, { flat });
     baked.applyMatrix4(new Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld));
@@ -1091,6 +1308,7 @@ function* buildFar(model, meshes, getPixels, fullBatches) {
   }
   const total = parts.reduce((sum, part) => sum + part.triangles, 0);
   if (total === 0) return sharedModel(model);
+  if (flat && (options.farDetail ?? FAR_DETAIL_DEFAULT)) detail = yield* facingDetailImages(visible, getPixels, rootInverse, fullBox);
 
   const unlit = visible.every((mesh) => {
     const material = materialForMesh(mesh);
@@ -1142,7 +1360,7 @@ function* buildFar(model, meshes, getPixels, fullBatches) {
     // the simplifier left facing the wrong way, so the far material draws both sides; and a version that
     // still fails (a noisy open scan simplified to fifty triangles covered 0 to 36% of itself) is replaced
     // by the model's own outline.
-    const simplified = farObject(merged, unlit);
+    const simplified = farObject(merged, unlit, detail ? applyFacingDetail(merged, detail, fullBox) : null);
     return tierIsFaithful(fullBatches, simplified.object, budget === FAR_MAX_TRIANGLES ? 'far' : FAR_HEAVIER_LIMITS, getPixels) ? simplified : null;
   };
 
@@ -1155,7 +1373,7 @@ function* buildFar(model, meshes, getPixels, fullBatches) {
   const hull = buildHullFar(parts);
   if (hull && facing) recolourByFacing(hull, facing);
   if (hull) {
-    const outline = farObject(hull, unlit);
+    const outline = farObject(hull, unlit, detail ? applyFacingDetail(hull, detail, fullBox) : null);
     if (tierIsFaithful(fullBatches, outline.object, 'far', getPixels)) return outline;
   }
   for (const step of FAR_BUDGET_STEPS) {
@@ -1251,7 +1469,7 @@ export function* modelTierSteps(model, options = {}) {
     if (candidate.sharesFullModel || check(fullBatches, candidate.object, 'mid', getPixels)) mid = candidate;
   }
   if (!mid) mid = sharedModel(model);
-  let far = yield* buildFar(model, meshes, getPixels, fullBatches);
+  let far = yield* buildFar(model, meshes, getPixels, fullBatches, options);
   if (!far) far = mid.sharesFullModel ? sharedModel(model) : { object: mid.object.clone(true), sharesFullModel: false };
   return { mid, far, stats: { full, mid: triangleCountOf(mid.object), far: triangleCountOf(far.object) }, slide };
 }

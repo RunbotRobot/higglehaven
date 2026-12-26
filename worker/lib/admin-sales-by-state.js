@@ -114,8 +114,13 @@ export async function handleAdminSalesByState(request, db, url, now = new Date()
       },
     });
   }
+  // #5745: each state's progress toward its sales tax threshold (its own measuring period), for the marked rows. Imported here, not at the top,
+  // because state-threshold-alerts.js reads destinationOf from this module.
+  const { stateThresholdProgress } = await import('./state-threshold-alerts.js');
+  const stateThresholds = await stateThresholdProgress(db, now);
   return json({
     windows,
+    stateThresholds,
     rolling12Months: reports.rolling12Months,
     calendarYear: reports.calendarYear,
     note: 'A free product is not counted. Dollars are the price before sales tax (shipping inside it, plus a card charge). Orders made before destinations were recorded, and digital goods, have no destination. Not tax advice: each state decides what counts toward its threshold.',

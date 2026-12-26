@@ -44,7 +44,7 @@ const CONTROL_ROOM_BUG_REPORT_POSTED_BY = 'bug-report';
 // blow up this row the same way MAX_METADATA_JSON_BYTES above already
 // guards the request itself).
 const CONTROL_ROOM_NOTE_MAX_LENGTH = 20000;
-function bugReportControlRoomNote({ webglRenderer, webglVendor, userAgent, platform, submittedAt, mode, renderStateBuffer, recentUserVisibleMessages = [], startupTimings = {} }) {
+function bugReportControlRoomNote({ webglRenderer, webglVendor, userAgent, platform, submittedAt, mode, renderStateBuffer, recentUserVisibleMessages = [], startupTimings = {}, recentTouchLifts = [] }) {
   const lines = [];
   // #3302: the report now comes from Shop, Build or Sell; say which on the card.
   if (mode) lines.push(`Mode: ${mode}`);
@@ -62,6 +62,14 @@ function bugReportControlRoomNote({ webglRenderer, webglVendor, userAgent, platf
   // #3736: ms since navigation for each stage of opening the app.
   const stages = Object.entries(startupTimings);
   if (stages.length) lines.push(`Startup timings (ms): ${stages.map(([name, ms]) => `${name} ${ms}`).join(', ')}`);
+  // #5741: how the last few touches lifted, oldest first: does this phone report pressure and contact size, and where
+  // the pointer sat in the last samples (px from where the finger went down).
+  if (recentTouchLifts.length) {
+    lines.push('Last touch lifts (oldest first; each sample is ms before the lift: dx,dy px from the touch-down, pressure, contact width x height):');
+    for (const lift of recentTouchLifts) {
+      lines.push(`- ${lift.type}${lift.cancelled ? ' (taken by the browser)' : ''}, held ${lift.heldMs} ms, pressure ${lift.pressureVaried ? 'varied' : 'constant'}, size ${lift.sizeVaried ? 'varied' : 'constant'}: ${lift.samples.map((s) => `${s.msBeforeLift}: ${s.dx},${s.dy} p${s.pressure} ${s.width}x${s.height}`).join(' | ')}`);
+    }
+  }
   lines.push(`Render-state buffer (${renderStateBuffer.length} sample${renderStateBuffer.length === 1 ? '' : 's'}, ~1Hz, camera/avatar state + shader uniforms):`);
   lines.push(JSON.stringify(renderStateBuffer, null, 2));
   let note = lines.join('\n');
@@ -192,6 +200,35 @@ export async function handleFeedbackBugReportCreate(request, env, db) {
       .map(([name, ms]) => [name.slice(0, 40), Math.round(ms)]),
   );
 
+  // #5741: display-only like the fields above (shown on the Control Room card, not stored in bug_reports): at most six
+  // lifts of at most ten samples, every value a bounded number, so a malformed payload cannot grow the card.
+  const boundedNumber = (value, limit, places) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+    const factor = 10 ** places;
+    return Math.round(Math.max(-limit, Math.min(limit, value)) * factor) / factor;
+  };
+  const recentTouchLifts = (Array.isArray(metadata.recentTouchLifts) ? metadata.recentTouchLifts : [])
+    .filter((lift) => lift && typeof lift === 'object' && Array.isArray(lift.samples))
+    .slice(-6)
+    .map((lift) => ({
+      type: lift.type === 'pen' ? 'pen' : 'touch',
+      cancelled: lift.cancelled === true,
+      heldMs: boundedNumber(lift.heldMs, 600000, 0),
+      pressureVaried: lift.pressureVaried === true,
+      sizeVaried: lift.sizeVaried === true,
+      samples: lift.samples
+        .filter((sample) => sample && typeof sample === 'object')
+        .slice(-10)
+        .map((sample) => ({
+          msBeforeLift: boundedNumber(sample.msBeforeLift, 600000, 0),
+          dx: boundedNumber(sample.dx, 10000, 1),
+          dy: boundedNumber(sample.dy, 10000, 1),
+          pressure: boundedNumber(sample.pressure, 10, 3),
+          width: boundedNumber(sample.width, 10000, 1),
+          height: boundedNumber(sample.height, 10000, 1),
+        })),
+    }));
+
   const reportId = `report-${crypto.randomUUID()}`;
 
   // screenshot is optional -- src/feedback/submitFeedbackUI.js's own
@@ -222,7 +259,7 @@ export async function handleFeedbackBugReportCreate(request, env, db) {
   const controlRoomTaskId = `bug-report-${reportId.slice('report-'.length)}`;
   const now = new Date().toISOString();
   const controlRoomTitle = description || 'Bug report (no description)';
-  const controlRoomNote = bugReportControlRoomNote({ webglRenderer, webglVendor, userAgent, platform, submittedAt, mode, renderStateBuffer, recentUserVisibleMessages, startupTimings });
+  const controlRoomNote = bugReportControlRoomNote({ webglRenderer, webglVendor, userAgent, platform, submittedAt, mode, renderStateBuffer, recentUserVisibleMessages, startupTimings, recentTouchLifts });
 
   await db.batch([
     db.prepare(`

@@ -4,6 +4,7 @@
 // reads colours from the file's own numbers, this reads what is drawn, textures included.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildModelTiers } from '../src/modelTiers.js';
 
 function parse(base64) {
@@ -126,13 +127,32 @@ window.compareRendered = async (fullBase64, tierBase64, sizePx, wantStills = fal
 
 // --regenerate: the versions the current src/modelTiers.js would make from this full model (not the stored ones),
 // compared the same way, so a change to the generator can be looked at before anything is regenerated or stored.
-window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null) => {
+// --through-file (#5747): what is compared is the version after it has been written as a model file and read back,
+// the way a stored version reaches Shop, so anything the file does not carry (a picture, a colour above one, a
+// texture coordinate) shows as a difference here and not first on the live site. Reports the file's size.
+async function throughFile(object) {
+  const buffer = await new GLTFExporter().parseAsync(object, { binary: true });
+  const gltf = await new GLTFLoader().parseAsync(buffer, '');
+  return { object: gltf.scene, bytes: buffer.byteLength };
+}
+
+window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null, tierOptions = {}, viaFile = false) => {
   const model = await parse(fullBase64);
-  const { mid, far, stats } = await buildModelTiers(model);
-  const out = { stats };
+  const { mid, far, stats } = await buildModelTiers(model, tierOptions);
+  const out = { stats: { ...stats } };
   for (const [tier, version] of [['mid', mid], ['far', far]]) {
     if (!version || version.sharesFullModel) { out[tier] = { sharesFullModel: true }; continue; }
-    out[tier] = await compareObjects(await parse(fullBase64), version.object, sizes[tier], wantStills, wall);
+    let object = version.object;
+    if (viaFile) {
+      const stored = await throughFile(object);
+      object = stored.object;
+      out.stats[`${tier}FileBytes`] = stored.bytes;
+      // The names of the pictures the file brought back (a far version's six sides carry one, #5747).
+      const names = [];
+      object.traverse((child) => { if (child.isMesh && child.material?.map) names.push(child.material.map.name || '(unnamed)'); });
+      if (names.length) out.stats[`${tier}Maps`] = [...new Set(names)].join(', ');
+    }
+    out[tier] = await compareObjects(await parse(fullBase64), object, sizes[tier], wantStills, wall);
   }
   return out;
 };

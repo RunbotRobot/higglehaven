@@ -7,6 +7,7 @@ import flightSource from './flightMovement.js?raw';
 import {
   setMovementWorld, movementWorld, createShopMovementWorld, createSellMovementWorld,
   positionBlockedIn, landingObstructionTopZIn, clampRadiusIn, overlappedObstacleCentersIn, stepLeavesOverlap,
+  supportTopZIn, walkingAltitudeStep, STEP_HEIGHT_M, STEP_RATE_M_S,
 } from './movementWorld.js';
 
 // Axis-aligned boxes: enough geometry to exercise the seam without three.js.
@@ -317,5 +318,110 @@ describe('walking out of an overlap (#5020)', () => {
     expect(both).toHaveLength(2);
     expect(stepLeavesOverlap(0.8, 0, 0, 0.1, both)).toBe(false); // exactly between them: moving sideways leaves neither further
     expect(stepLeavesOverlap(0.8, 0, 0.1, 0.1, both)).toBe(false); // away from one is toward the other
+  });
+});
+
+// #5754: walking up short rises and falling off edges.
+describe('what a walking avatar stands on (#5754)', () => {
+  const low = mesh({ z: 0.1, height: 0.2 }); // top at 0.2: a footpath-sized rise
+  const stair = mesh({ z: 0.25, height: 0.5, x: 5 }); // top at 0.5: more than one step from the ground
+  const wall = mesh({ z: 1, height: 2, x: 10 }); // top at 2
+  const world = fakeWorld([low, stair, wall]);
+
+  it('finds a rise under the limit as the support', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(0, 0), 0)).toBeCloseTo(0.2);
+  });
+  it('does not treat a rise over the limit as a step, from the ground', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(5, 0), 0)).toBeNull();
+    expect(STEP_HEIGHT_M).toBeLessThan(0.5);
+  });
+  it('finds the second stair from the first (a two-step stair is climbed one step at a time)', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(5, 0), 0.2)).toBeCloseTo(0.5);
+  });
+  it('never takes a tall product as a step', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(10, 0), 0)).toBeNull();
+  });
+  it('finds nothing under a spot with no product, so the ground is the support', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(-5, 0), 0)).toBeNull();
+  });
+  it('picks the highest of several tops under the feet that are within a step', () => {
+    const w = fakeWorld([mesh({ z: 0.05, height: 0.1 }), mesh({ z: 0.15, height: 0.3 })]);
+    expect(supportTopZIn(w, geometry, avatarCorners(0, 0), 0)).toBeCloseTo(0.3);
+  });
+  it('ignores flooring', () => {
+    const w = fakeWorld([mesh({ z: 0.1, height: 0.2, template: 'flooring' })]);
+    expect(supportTopZIn(w, geometry, avatarCorners(0, 0), 0)).toBeNull();
+  });
+
+  // #5766: the owner's rule: the same bricks set out as stairs are climbed; stacked straight up they are a wall.
+  describe('only a top with somewhere to stand is a support (#5766)', () => {
+    const body = 1.8;
+    const lower = mesh({ z: 0.1, height: 0.2 }); // top 0.2, spans x -1..1
+    const upper = mesh({ z: 0.3, height: 0.2 }); // stands on it: top 0.4, same footprint
+    it('a stack of short bricks is not stairs: with the course above in the way, the lower top is no support', () => {
+      const wall = fakeWorld([lower, upper]);
+      // the old rule climbed the whole stack one course at a time; the avatar's centre is over the wall
+      expect(supportTopZIn(wall, geometry, avatarCorners(0, 0), 0)).toBeCloseTo(0.2);
+      expect(supportTopZIn(wall, geometry, avatarCorners(0, 0), 0, undefined, body)).toBeNull();
+      expect(supportTopZIn(wall, geometry, avatarCorners(0, 0), 0.2, undefined, body)).toBeCloseTo(0.4); // already on top of the first: nothing above it
+    });
+    it('a toothed wall end, where a course sticks out under the footprint, is not footing', () => {
+      const tooth = mesh({ z: 0.1, height: 0.2 }); // spans x -1..1
+      const world = fakeWorld([tooth]);
+      // the footprint reaches 5 cm onto the brick, the middle of the feet is off it
+      expect(supportTopZIn(world, geometry, avatarCorners(1.2, 0), 0, undefined, body)).toBeNull();
+      // the old rule took it
+      expect(supportTopZIn(world, geometry, avatarCorners(1.2, 0), 0)).toBeCloseTo(0.2);
+      // with the middle over the brick it is a step as before
+      expect(supportTopZIn(world, geometry, avatarCorners(0.9, 0), 0, undefined, body)).toBeCloseTo(0.2);
+    });
+    it('the same bricks as stairs, each further along than the last, are still climbed', () => {
+      const stairs = fakeWorld([mesh({ x: 0, z: 0.1, height: 0.2 }), mesh({ x: 2, z: 0.3, height: 0.2 })]);
+      expect(supportTopZIn(stairs, geometry, avatarCorners(0, 0), 0, undefined, body)).toBeCloseTo(0.2);
+      expect(supportTopZIn(stairs, geometry, avatarCorners(1, 0), 0.2, undefined, body)).toBeCloseTo(0.4);
+      expect(supportTopZIn(stairs, geometry, avatarCorners(2, 0), 0.2, undefined, body)).toBeCloseTo(0.4);
+    });
+    it('a lone short brick is a step, as before', () => {
+      expect(supportTopZIn(fakeWorld([lower]), geometry, avatarCorners(0, 0), 0, undefined, body)).toBeCloseTo(0.2);
+    });
+  });
+});
+
+describe('the height of a walking avatar, frame by frame (#5754)', () => {
+  it('climbs a rise over several frames, never in one', () => {
+    let altitudeM = 0;
+    let fall = 0;
+    const frames = [];
+    for (let i = 0; i < 40 && altitudeM < 0.3; i++) {
+      ({ altitudeM, fallSpeedM_S: fall } = walkingAltitudeStep(altitudeM, 0.3, fall, 1 / 60));
+      frames.push(altitudeM);
+    }
+    expect(frames.length).toBeGreaterThan(3);
+    expect(frames[frames.length - 1]).toBeCloseTo(0.3);
+    expect(frames[0]).toBeLessThanOrEqual(STEP_RATE_M_S / 60 + 1e-9);
+  });
+  it('steps down a short drop at the same pace, with no fall speed', () => {
+    const r = walkingAltitudeStep(0.3, 0, 0, 1 / 60);
+    expect(r.fallSpeedM_S).toBe(0);
+    expect(r.altitudeM).toBeCloseTo(0.3 - STEP_RATE_M_S / 60);
+  });
+  it('falls under gravity off a high edge: speeding up, then landing exactly on the ground', () => {
+    let altitudeM = 2;
+    let fall = 0;
+    const speeds = [];
+    for (let i = 0; i < 200 && altitudeM > 0; i++) {
+      ({ altitudeM, fallSpeedM_S: fall } = walkingAltitudeStep(altitudeM, 0, fall, 1 / 60));
+      speeds.push(fall);
+    }
+    expect(altitudeM).toBe(0);
+    expect(fall).toBe(0);
+    expect(Math.max(...speeds)).toBeGreaterThan(4); // sqrt(2 * 9.81 * 2) is about 6.3
+    expect(speeds[5]).toBeGreaterThan(speeds[1]);
+  });
+  it('lands on a lower product, not through it, and keeps a fall going once started', () => {
+    let r = walkingAltitudeStep(1.2, 0.5, 0, 1 / 60);
+    expect(r.fallSpeedM_S).toBeGreaterThan(0);
+    r = walkingAltitudeStep(r.altitudeM, 0.5, r.fallSpeedM_S, 1 / 60);
+    expect(r.altitudeM).toBeGreaterThanOrEqual(0.5);
   });
 });
