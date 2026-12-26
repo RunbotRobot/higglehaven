@@ -16,6 +16,7 @@ import { api, signupBuilder } from './test-helpers.js';
 let createCallCount = 0;
 let taskCounter = 0;
 let lastMultiviewBody = null; // #4122: what the last create call asked the provider for
+let lastImageBody = null; // #5758: what the last single-picture create call asked the provider for
 let nextTaskStatus = 'success';
 let nextTaskProgress; // #5269: the provider's own percentage on an in-flight task, when set
 const FAKE_MODEL_DOWNLOAD_URL = 'https://fake-tripo-cdn.test/output/model.glb';
@@ -83,6 +84,12 @@ beforeAll(async () => {
     if (url === 'https://openapi.tripo3d.ai/v3/files') {
       createCallCount += 1;
       return new Response(JSON.stringify({ code: 0, data: { file_token: `token-${createCallCount}` } }), { status: 200 });
+    }
+    if (url === 'https://openapi.tripo3d.ai/v3/generation/image-to-model') {
+      // #5758: one front picture; the file token goes as a bare string.
+      lastImageBody = JSON.parse(init.body);
+      taskCounter += 1;
+      return new Response(JSON.stringify({ code: 0, data: { task_id: `task-${taskCounter}` } }), { status: 200 });
     }
     if (url === 'https://openapi.tripo3d.ai/v3/generation/multiview-to-model') {
       const body = JSON.parse(init.body);
@@ -232,10 +239,20 @@ describe('Video-to-3D job creation (#1619)', () => {
     expect(rejected.status).toBe(400);
   });
 
-  it('rejects fewer than 2 views', async () => {
-    const builder = await signupBuilderWithCredits('video-gen-too-few-views');
-    const rejected = await postJobCreate(
+  it('takes one front picture through the single-image task (#5758), and a left view alone is still refused', async () => {
+    const builder = await signupBuilderWithCredits('video-gen-one-view');
+    lastImageBody = null;
+    lastMultiviewBody = null;
+    const created = await postJobCreate(
       jobCreateForm({ front: frameFile(), left: null }),
+      { headers: { cookie: `hh_session=${builder.sessionToken}` } },
+    );
+    expect(created.status).toBe(201);
+    expect(lastMultiviewBody).toBeNull();
+    expect(lastImageBody).toMatchObject({ model: 'v3.0-20250812' });
+    expect(typeof lastImageBody.input).toBe('string');
+    const rejected = await postJobCreate(
+      jobCreateForm({ front: null, left: frameFile() }),
       { headers: { cookie: `hh_session=${builder.sessionToken}` } },
     );
     expect(rejected.status).toBe(400);

@@ -13467,9 +13467,13 @@ the frontend.
 generation job for the requesting builder. Request body is
 `multipart/form-data` with up to four fields named `front`, `left`, `back`,
 and `right` — each an image file (PNG, JPEG, or WebP, 10MB cap per image),
-one per view Tripo's multiview model accepts. `front` is required and at
-least one other view must also be present (`400` otherwise — Tripo itself
-rejects a job with fewer than 2 images). Each provided image is uploaded to
+one per view Tripo's multiview model accepts. `front` is required (`400`
+otherwise). With `front` alone (#5758, one picture: the way an avatar is made
+from the one picture a seller has) the single-image task is used,
+`POST /v3/generation/image-to-model` with the file token as a bare string
+`input`; with any other view as well, the multi-view task is, as before (the
+extra views give it the back and sides for real, where one picture leaves
+them to be inferred). Each provided image is uploaded to
 Tripo's own file-upload endpoint to obtain a `file_token`, then a single
 `POST /v3/generation/multiview-to-model` call kicks off the real job pinned
 to Tripo's `v3.0-20250812` model version (pinned rather than "latest" so a
