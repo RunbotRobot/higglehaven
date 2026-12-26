@@ -22,7 +22,7 @@ import { readJson } from './validation.js';
 import { requireAdmin, requireAdminOrViewer } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { purchaseProductName } from './purchase-record.js';
-import { refundDetailsForBatch } from './refund-amounts.js'; // #4982
+import { refundDetailsForBatch, cardChargeKeptOnRefund } from './refund-amounts.js'; // #4982
 import { finalizeRefundReversal, finalizePlatformRefund, clawBackPurchaseCommission } from './purchase-lifecycle.js';
 
 const COUNTERFEIT_REFUND_RATE_LIMIT_MAX = 20;
@@ -53,7 +53,7 @@ export async function refundPurchaseBatch(env, purchases, { platformLine, fallba
         buyerRefundCents: purchase.payment_intent_id ? details.refundCents + (details.taxCents || 0) : null, // #5115: the tax goes back too
         refundGrossCents: purchase.payment_intent_id ? details.grossCents : null,
         // #5139: either refund sends 99% of the price, so a card payment's share of the card companies' charge is not in it; the buyer is told.
-        cardChargeKeptCents: purchase.payment_intent_id ? (purchase.card_charge_cents || 0) : 0,
+        cardChargeKeptCents: cardChargeKeptOnRefund(purchase, details), // #5811: one rule, in refund-amounts.js
         sellerKeepsEarnings: platformLine,
         ...(sellerNoticeFor ? { sellerNotice: sellerNoticeFor(purchase) } : {}),
       });

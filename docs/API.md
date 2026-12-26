@@ -10985,8 +10985,23 @@ webhook both do it) it is tried again, and an order that has its fee is not aske
 Worked through the routes in `worker/bank-price-routes.test.js` ($20.00 by bank is $20.70 by card and the seller is sent $19.40 either
 way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07 by bank; with $6.00 shipping $26.82 and $26.00; a cart
 of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
-amount is what it was. Not yet under the model (their own leaves): refunds giving the carry back, what Shop shows, the tab, the
-admin figures.
+amount is what it was. Not yet under the model (their own leaves): the rest of what Shop shows, the tab and the documents.
+
+**Refunds under the model (#5811).** The rule does not change: a refund returns 99% of the bank price and all of the sales tax,
+and never what the card companies took. Every order priced by the model is a cart's order, so its refund is the cart line's:
+the buyer's part goes back from the shared charge once per line, and the seller's Transfer is reversed for exactly the cents it
+carried for that line (`total_cents - commission_cents`, which is the cents the carry decided at the sale), the carry itself
+moving back by what the sale gave it (`settleSellerFraction` in `worker/lib/seller-carry.js`). Worked example, $20.00 by bank:
+paid $20.70 by card, the card companies take $0.90, the seller is sent $19.40; on a refund $19.80 goes back, the $19.40 is
+reversed, the builder's 20 cents of higgles is taken back and higglehaven ends at nothing. Paid $20.00 by bank, the bank's cost
+is $0.16 and higglehaven ends 4 cents up. With sales tax the card companies charged on the tax too, and that part (6 cents at
+10.35%) is higglehaven's. The buyer's notice says what does not come back from a card payment: under the model that is what a
+card added plus the processing share that went toward the card companies' charge (`cardChargeKeptOnRefund` in
+`worker/lib/refund-amounts.js`: $0.90 on that order, where the stored `card_charge_cents` alone is $0.70); an order made before
+the model reads as it did. A held sale is refunded from higglehaven's own charge and its held share never goes; one whose late
+Transfer has gone has that Transfer reversed for the cents it carried. A bank payment the bank returns sends no refund: the
+seller's Transfer is reversed for their standing share and the carry moves back. All of it is walked to the cent through the
+routes in `worker/bank-price-refunds.test.js`.
 
 ### The 3% commission in three shares, behind `PAYMENT_CHOICE_ENABLED` (#5139, leaf 1 of #5126)
 
