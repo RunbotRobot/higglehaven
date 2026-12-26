@@ -14,6 +14,17 @@ const listeners = new Set();
 // differently in the two states, so a page that does not know says neither (see refundNoteFor in shared/payment-copy.js).
 let paymentChoice = null;
 let relearning = null;
+// #5812: the price model switch, from the same answer: true or false once the server has said, null until then. Sell draws its two price fields only on true.
+let bankPriceModel = null;
+export function bankPriceModelInForce() { return bankPriceModel; }
+export async function learnBankPriceModel({ fetchConfig = fetchBasketConfig } = {}) {
+  if (bankPriceModel !== null) return bankPriceModel;
+  try {
+    await loadBasketConfig(); // the answer the page already asked for, if it is on its way
+    if (bankPriceModel === null) notePaymentChoice(await fetchConfig());
+  } catch { /* unknown stays unknown: the old single price field is drawn */ }
+  return bankPriceModel;
+}
 
 export function paymentChoiceInForce() {
   return paymentChoice;
@@ -37,6 +48,7 @@ export async function learnPaymentChoice({ fetchConfig = fetchBasketConfig } = {
 
 function notePaymentChoice(config) {
   if (typeof config?.paymentChoice === 'boolean') paymentChoice = config.paymentChoice;
+  if (typeof config?.bankPriceModel === 'boolean') bankPriceModel = config.bankPriceModel; // #5812
 }
 
 export function basketCheckoutEnabled() {
@@ -63,4 +75,4 @@ export function loadBasketConfig() {
 }
 
 // For tests only.
-export function forgetBasketConfig() { enabled = false; loading = null; paymentChoice = null; relearning = null; }
+export function forgetBasketConfig() { enabled = false; loading = null; paymentChoice = null; relearning = null; bankPriceModel = null; }
