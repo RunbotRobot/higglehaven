@@ -92,6 +92,9 @@ await digitalRow().locator('button', { hasText: 'Edit digital good' }).click();
 await page.waitForTimeout(300);
 const checkboxCheckedInPanel = await digitalRow().locator('.seller-digital-good-checkbox-label input').isChecked();
 console.log('Edit digital good panel opens pre-checked for an existing digital good (should be true):', checkboxCheckedInPanel);
+// #5803: nothing differs yet, so Save is greyed (aria-disabled, still there); ticking or unticking makes it live.
+const saveDigitalGreyed = await digitalRow().locator('button', { hasText: 'Save digital good' }).getAttribute('aria-disabled');
+console.log('Save digital good is greyed while nothing differs from what is saved (should be true):', saveDigitalGreyed === 'true');
 await digitalRow().locator('.seller-digital-good-checkbox-label input').uncheck();
 await digitalRow().locator('button', { hasText: 'Save digital good' }).click();
 // #2143: waitForFunction's signature is (pageFunction, arg, options) --
@@ -161,7 +164,7 @@ const pass = shippingHiddenForDigital && shippingBackAfterClear && !disclaimerLa
   disclaimerLabelVisibleAfterCheck && disclaimerStartsEmpty && refusedWithoutChoice &&
   digitalGoodRowText.includes('Digital good') && digitalGoodRowText.toLowerCase().includes('gift') &&
   digitalTemplate?.metadata?.digitalGoodDisclaimer === 'gift-card' &&
-  checkboxCheckedInPanel &&
+  checkboxCheckedInPanel && saveDigitalGreyed === 'true' &&
   digitalGoodRowTextAfterClear.trim() === 'Not a digital good' &&
   digitalGoodSaveDisabledMidFlight &&
   raceTemplate?.metadata?.noReturns === true &&

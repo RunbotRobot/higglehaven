@@ -892,6 +892,14 @@ function renderSellerList() {
     digitalGoodSaveBtn.type = 'button';
     digitalGoodSaveBtn.textContent = 'Save digital good';
     metadataSaveButtons.push(digitalGoodSaveBtn);
+    // #5803: live only while the tick or the kind differs from what is saved.
+    const digitalGoodDirty = bindDirtySave(digitalGoodSaveBtn, {
+      isDirty: () => {
+        const saved = template.metadata?.digitalGoodDisclaimer;
+        return digitalGoodCheckbox.checked !== !!saved || (digitalGoodCheckbox.checked && digitalGoodSelect.value !== saved);
+      },
+      watch: [digitalGoodCheckbox, digitalGoodSelect],
+    });
     digitalGoodSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       digitalGoodStatus.textContent = '';
@@ -915,6 +923,7 @@ function renderSellerList() {
         Object.assign(template, updated);
         refreshDigitalGoodText();
         syncShippingForDigital();
+        digitalGoodDirty.refresh();
         digitalGoodStatus.textContent = 'Saved.';
       } catch (err) {
         digitalGoodStatus.textContent = err.message || 'Couldn\'t save.';
@@ -935,7 +944,7 @@ function renderSellerList() {
     digitalGoodToggle.addEventListener('click', () => {
       digitalGoodPanel.hidden = !digitalGoodPanel.hidden;
       digitalGoodToggle.textContent = `Edit digital good ${digitalGoodPanel.hidden ? '▾' : '▴'}`;
-      if (!digitalGoodPanel.hidden) fillDigitalGoodInputs();
+      if (!digitalGoodPanel.hidden) { fillDigitalGoodInputs(); digitalGoodDirty.refresh(); }
     });
 
     // No-returns policy (docs/SPEC.md §5: "No-returns-policy respected as
@@ -979,6 +988,11 @@ function renderSellerList() {
     noReturnsSaveBtn.type = 'button';
     noReturnsSaveBtn.textContent = 'Save returns policy';
     metadataSaveButtons.push(noReturnsSaveBtn);
+    // #5803: live only while the tick differs from what is saved.
+    const noReturnsDirty = bindDirtySave(noReturnsSaveBtn, {
+      isDirty: () => noReturnsCheckbox.checked !== !!template.metadata?.noReturns,
+      watch: [noReturnsCheckbox],
+    });
     noReturnsSaveBtn.addEventListener('click', async () => {
       if (isMetadataSaveBusy()) return;
       noReturnsStatus.textContent = '';
@@ -998,6 +1012,7 @@ function renderSellerList() {
         const updated = await updateCatalogTemplate(template.templateId, { metadata: nextMetadata });
         Object.assign(template, updated);
         refreshNoReturnsText();
+        noReturnsDirty.refresh();
         noReturnsStatus.textContent = 'Saved.';
       } catch (err) {
         noReturnsStatus.textContent = err.message || 'Couldn\'t save.';
@@ -1013,7 +1028,7 @@ function renderSellerList() {
     noReturnsToggle.addEventListener('click', () => {
       noReturnsPanel.hidden = !noReturnsPanel.hidden;
       noReturnsToggle.textContent = `Edit returns policy ${noReturnsPanel.hidden ? '▾' : '▴'}`;
-      if (!noReturnsPanel.hidden) noReturnsCheckbox.checked = !!template.metadata?.noReturns;
+      if (!noReturnsPanel.hidden) { noReturnsCheckbox.checked = !!template.metadata?.noReturns; noReturnsDirty.refresh(); }
     });
 
     // Shipping (docs/SPEC.md §5): where the product ships, one checkbox per zone (shared/shipping-zones.js,
