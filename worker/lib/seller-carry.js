@@ -69,3 +69,95 @@ export function sellerCarryStatements(db, { purchaseId, sellerId, shareUnits, he
   }
   return statements;
 }
+
+// #5811 (leaf 5 of #5795, section 5 of the design): a refund takes the seller's under-a-cent part back too, once.
+//
+// A sale that took the carry left the seller's carry moved by its FRACTION: the exact share less the whole cents sent,
+// f = seller_share_units - (total_cents - commission_cents) * one cent. It is between -one cent and +one cent: positive when
+// the sale sent less than it earned (the rest went into the carry), negative when the carry paid an extra cent. A refund
+// that returns the whole line puts the carry back to where it stood before the sale (carry - f); one that returns part
+// of it moves the same proportion of f, rounded down, and the order keeps how much it has moved (`seller_fraction_taken_units`,
+// a magnitude: its direction is the sign of f, which never changes after the row is written). Like the builder's
+// (settlePurchaseFraction in worker/lib/builder-share.js), every figure is a cumulative target, so a second delivery of the same
+// refund, a repeated partial refund and a dispute won (which gives back only what the reversal took) cannot drift.
+//
+// Where the carry cannot hold the move (the design's open question, answered here): the carry is kept between nothing and just
+// under one cent, so a move that would leave it outside is cut at the edge.
+//   - taking back more than the carry holds (a later sale spent the fraction as an extra cent): the shortfall, under one cent,
+//     is not collected; the seller keeps a cent that was sent against this sale and higglehaven bears it. The seller never owes;
+//   - a give-back that would take the carry to a whole cent or more (the sale had spent a cent of carry and the refund returns it
+//     after the carry has grown): the part over is not credited. It stays with higglehaven, never with a third party.
+// Each cut is under one cent and is written to the admin log with the figures, so it is never silent.
+import { fractionTakenTarget } from './builder-share.js';
+import { adminActionLogStatement } from './admin-log.js';
+
+// The fraction of one stored order: 0 for a sale that did not take the carry (no exact share, or not a cart line).
+export function sellerSaleFraction(row) {
+  if (!row || row.basket_order_id == null || !Number.isInteger(row.seller_share_units)) return 0;
+  return row.seller_share_units - ((row.total_cents || 0) - (row.commission_cents || 0)) * U;
+}
+
+// How much of the fraction a refund of `refundedCents` of `totalCents` has moved, as a magnitude (never above the fraction).
+export function sellerFractionTarget(fractionUnits, refundedCents, totalCents) {
+  return fractionTakenTarget(Math.abs(fractionUnits), refundedCents, totalCents);
+}
+
+// The two statements for ONE db.batch that move the carry from `fromTaken` to `toTaken` (magnitudes) and record the new figure.
+// `sign` is the sign of the sale's fraction. The move is guarded on the order still holding `fromTaken`, so a second delivery
+// finds it already moved; the carry statement comes first so its guard reads the figure before the second one changes it.
+export function settleSellerFractionStatements(db, { purchaseId, sellerId, sign, fromTakenUnits, toTakenUnits }) {
+  if (!Number.isInteger(fromTakenUnits) || !Number.isInteger(toTakenUnits) || fromTakenUnits < 0 || toTakenUnits < 0) {
+    throw new TypeError('settleSellerFractionStatements needs whole, non-negative unit counts');
+  }
+  if (toTakenUnits === fromTakenUnits || !sellerId || !sign) return [];
+  const carryDelta = -sign * (toTakenUnits - fromTakenUnits);
+  return [
+    db.prepare(`
+      UPDATE sellers SET earnings_fraction_units = MAX(0, MIN(${U - 1}, earnings_fraction_units + CAST(?1 AS INTEGER)))
+      WHERE seller_id = ?2 AND EXISTS (SELECT 1 FROM purchases WHERE purchase_id = ?3 AND seller_fraction_taken_units = ?4)
+    `).bind(carryDelta, sellerId, purchaseId, fromTakenUnits),
+    db.prepare(`
+      UPDATE purchases SET seller_fraction_taken_units = ?
+      WHERE purchase_id = ? AND seller_fraction_taken_units = ? AND EXISTS (SELECT 1 FROM sellers WHERE seller_id = ?)
+    `).bind(toTakenUnits, purchaseId, fromTakenUnits, sellerId),
+  ];
+}
+
+// Brings how much of one order's seller fraction has been taken back in line with how much of the sale has been refunded.
+// `refundedCents`: the cumulative amount refunded (Infinity or the total for a whole refund). A refund only raises the figure;
+// `giveBack: true` is a dispute won, where the reversal's own taking is returned and the figure falls to what earlier partial
+// refunds had taken. Reads the order fresh and tries once more when another delivery moved the figure in between.
+// Returns the units the carry moved (negative: it fell), or 0.
+export async function settleSellerFraction(db, purchaseId, { refundedCents, giveBack = false }) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const row = await db.prepare(
+      `SELECT p.seller_id, p.basket_order_id, p.total_cents, p.commission_cents, p.seller_share_units, p.seller_fraction_taken_units,
+              s.earnings_fraction_units AS carry
+       FROM purchases p LEFT JOIN sellers s ON s.seller_id = p.seller_id WHERE p.purchase_id = ?`,
+    ).bind(purchaseId).first();
+    if (!row?.seller_id || row.carry == null) return 0;
+    const fraction = sellerSaleFraction(row);
+    if (fraction === 0) return 0;
+    const taken = Math.min(row.seller_fraction_taken_units || 0, Math.abs(fraction));
+    const wanted = sellerFractionTarget(fraction, refundedCents, row.total_cents);
+    const target = giveBack ? Math.min(taken, wanted) : Math.max(taken, wanted);
+    if (target === row.seller_fraction_taken_units) return 0;
+    const sign = Math.sign(fraction);
+    const wantedCarry = row.carry - sign * (target - row.seller_fraction_taken_units);
+    const newCarry = Math.max(0, Math.min(U - 1, wantedCarry));
+    const results = await db.batch(settleSellerFractionStatements(db, {
+      purchaseId, sellerId: row.seller_id, sign, fromTakenUnits: row.seller_fraction_taken_units, toTakenUnits: target,
+    }));
+    if (results[1].meta.changes !== 1) continue;
+    if (newCarry !== wantedCarry) {
+      try {
+        await adminActionLogStatement(db, null, 'seller_carry_clamped', 'purchase', purchaseId, {
+          carryUnits: row.carry, wantedUnits: wantedCarry, keptUnits: newCarry, shortfallUnits: Math.abs(wantedCarry - newCarry),
+          note: 'Under one cent: the seller\'s carry cannot hold the move, so higglehaven bears the difference. The seller never owes it.',
+        }).run();
+      } catch (logError) { console.error('could not log a clamped seller carry', purchaseId, logError); }
+    }
+    return newCarry - row.carry;
+  }
+  return 0;
+}

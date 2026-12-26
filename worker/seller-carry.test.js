@@ -6,7 +6,8 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
-import { sellerCarryStatements, takesSellerCarry } from './lib/seller-carry.js';
+import { clawBackPurchaseCommission } from './lib/purchase-lifecycle.js';
+import { sellerCarryStatements, takesSellerCarry, settleSellerFraction, sellerSaleFraction } from './lib/seller-carry.js';
 import { heldShareStatement } from './lib/held-sales.js';
 import { sellerTransfer, sharesOfBankPrice, cardTotalCents } from '../shared/bank-price.js';
 import { SHARE_UNITS_PER_CENT as U } from '../shared/money.js';
@@ -261,5 +262,135 @@ describe('the carry\'s statements against the real database (#5810)', () => {
     expect(takesSellerCarry({ sellerShareUnits: null }, { basketOrderId: 'b', lineNo: 1 })).toBe(false); // priced before the model
     expect(takesSellerCarry({}, { basketOrderId: 'b', lineNo: 1 })).toBe(false);
     expect(() => sellerCarryStatements(env.DB, { purchaseId: 'p', sellerId: 's', shareUnits: 0.5 })).toThrow(TypeError);
+  });
+});
+
+// #5811: a refund takes the seller's under-a-cent part back once, whole or in proportion, and a dispute won gives back only what
+// the reversal took. Same real-database setup as above: one real cart line, its figures then set by hand for each case.
+describe('a refund moves the seller\'s carry back once (#5811)', () => {
+  let purchaseId;
+  let sellerId;
+  beforeAll(async () => {
+    modelOn();
+    const made = await world('refund', [{ bank: 2000 }]);
+    sellerId = made.sellerIds[0];
+    await withStripe(async () => {
+      const started = await startCart('refund-1', [[made.instanceIds[0], 1]]);
+      await finalizeSucceededPaymentIntent(env, succeeded(started));
+      purchaseId = (await rowsOf(started.basketOrderId))[0].purchase_id;
+    });
+    for (const name of SWITCHES) delete env[name];
+  });
+  // The sale as it is written: the order row, then the carry statements, from `carryUnits` before it.
+  async function sell(bankCents, carryUnits) {
+    const shareUnits = sharesOfBankPrice(bankCents).sellerUnits;
+    await env.DB.batch([
+      env.DB.prepare('UPDATE purchases SET total_cents = ?, commission_cents = 0, builder_share_cents = 0, platform_share_cents = 0, seller_share_units = ?, seller_fraction_taken_units = 0, refunded_amount_cents = 0, refunded_at = NULL WHERE purchase_id = ?')
+        .bind(bankCents, shareUnits, purchaseId),
+      env.DB.prepare('UPDATE sellers SET earnings_fraction_units = ? WHERE seller_id = ?').bind(carryUnits, sellerId),
+      ...sellerCarryStatements(env.DB, { purchaseId, sellerId, shareUnits }),
+    ]);
+  }
+  const carry = async () => (await env.DB.prepare('SELECT earnings_fraction_units AS c FROM sellers WHERE seller_id = ?').bind(sellerId).first()).c;
+  const taken = async () => (await env.DB.prepare('SELECT seller_fraction_taken_units AS t FROM purchases WHERE purchase_id = ?').bind(purchaseId).first()).t;
+  const row = () => env.DB.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+
+  it('a whole refund puts the carry back where it stood before the sale, for every price and carry tried, whichever way the sale moved it', async () => {
+    for (const bankCents of [1, 10, 17, 33, 49, 50, 99, 1999, 2000, 3333, 99_999]) {
+      for (const before of [0, 1, 29_999, 30_000, 500_000, 970_000, 999_999]) {
+        await sell(bankCents, before);
+        const fraction = sellerSaleFraction(await row());
+        const sold = await carry();
+        expect(sold - before, `bank ${bankCents} carry ${before}`).toBe(fraction);
+        await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity });
+        expect(await carry(), `bank ${bankCents} carry ${before}`).toBe(before);
+        expect(await taken()).toBe(Math.abs(fraction));
+        // the same refund delivered again changes nothing
+        expect(await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity })).toBe(0);
+        expect(await carry()).toBe(before);
+      }
+    }
+  });
+
+  it('a partial refund takes the same proportion, cumulatively, and the rest comes with the whole refund that follows', async () => {
+    await sell(3333, 400_000); // 3233.01c owed: sends 3233 or 3234
+    const fraction = sellerSaleFraction(await row());
+    expect(fraction).not.toBe(0);
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: 1000 });
+    const afterFirst = await taken();
+    expect(afterFirst).toBe(Math.floor((Math.abs(fraction) * 1000) / 3333));
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: 1000 }); // repeated delivery
+    expect(await taken()).toBe(afterFirst);
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: 2000 });
+    expect(await taken()).toBe(Math.floor((Math.abs(fraction) * 2000) / 3333));
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity });
+    expect(await taken()).toBe(Math.abs(fraction));
+    expect(await carry()).toBe(400_000);
+  });
+
+  it('a dispute won gives back what its reversal took and keeps what earlier partial refunds took', async () => {
+    await sell(3333, 400_000);
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: 1000 });
+    const afterPartial = await taken();
+    const carryAfterPartial = await carry();
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity }); // the dispute lost: the whole line reversed
+    expect(await taken()).toBe(Math.abs(sellerSaleFraction(await row())));
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: 1000, giveBack: true }); // and then won
+    expect(await taken()).toBe(afterPartial);
+    expect(await carry()).toBe(carryAfterPartial);
+  });
+
+  it('two deliveries of the same refund at once move the carry once', async () => {
+    await sell(3333, 400_000);
+    const sold = await carry();
+    const fraction = sellerSaleFraction(await row());
+    await Promise.all([
+      settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity }),
+      settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity }),
+    ]);
+    expect(await carry()).toBe(sold - Math.sign(fraction) * Math.abs(fraction));
+    expect(await taken()).toBe(Math.abs(fraction));
+  });
+
+  it('a carry that cannot hold the move is cut at its edge, never below nothing or at a whole cent, and the cut is logged', async () => {
+    // a sale that earned 0.4 of a cent beyond its cents, then a later sale spent the whole carry: the refund finds none to take
+    await sell(3333, 400_000);
+    const fraction = sellerSaleFraction(await row());
+    expect(fraction).toBeGreaterThan(0);
+    await env.DB.prepare('UPDATE sellers SET earnings_fraction_units = 0 WHERE seller_id = ?').bind(sellerId).run();
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity });
+    expect(await carry()).toBe(0);
+    const logged = await env.DB.prepare("SELECT detail_json FROM admin_action_log WHERE action_type = 'seller_carry_clamped' AND target_id = ?").bind(purchaseId).first();
+    expect(JSON.parse(logged.detail_json)).toMatchObject({ carryUnits: 0, keptUnits: 0, shortfallUnits: fraction });
+    // the other edge: a sale the carry paid a cent for, refunded after the carry has grown to just under a cent
+    await sell(3333, 999_999);
+    const negative = sellerSaleFraction(await row());
+    expect(negative).toBeLessThan(0);
+    await env.DB.prepare('UPDATE sellers SET earnings_fraction_units = 999999 WHERE seller_id = ?').bind(sellerId).run();
+    await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity });
+    expect(await carry()).toBe(999_999);
+  });
+
+  it('the refund\'s own clawback moves the carry, whole or in part, and a second run moves nothing', async () => {
+    await sell(3333, 400_000);
+    const fraction = sellerSaleFraction(await row());
+    await clawBackPurchaseCommission(env.DB, await row(), 'A product', { refundGrossCents: 1000 });
+    expect(await taken()).toBe(Math.floor((Math.abs(fraction) * 1000) / 3333));
+    await clawBackPurchaseCommission(env.DB, await row(), 'A product');
+    expect(await carry()).toBe(400_000);
+    await clawBackPurchaseCommission(env.DB, await row(), 'A product');
+    expect(await carry()).toBe(400_000);
+  });
+
+  it('an order that did not take the carry is left alone: a single product, an order made before the model, a seller who is gone', async () => {
+    await sell(3333, 400_000);
+    await env.DB.prepare('UPDATE purchases SET seller_share_units = NULL WHERE purchase_id = ?').bind(purchaseId).run();
+    expect(await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity })).toBe(0);
+    expect(await carry()).not.toBe(0);
+    const before = await carry();
+    await env.DB.prepare('UPDATE purchases SET seller_share_units = ?, basket_order_id = NULL WHERE purchase_id = ?').bind(sharesOfBankPrice(3333).sellerUnits, purchaseId).run();
+    expect(await settleSellerFraction(env.DB, purchaseId, { refundedCents: Infinity })).toBe(0);
+    expect(await carry()).toBe(before);
+    expect(await settleSellerFraction(env.DB, 'no-such-purchase', { refundedCents: Infinity })).toBe(0);
   });
 });

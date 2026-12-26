@@ -37,6 +37,7 @@ import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stri
 import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #5272
 import { cardNotAcceptedMessage, CARD_ALREADY_USED_MESSAGE } from './card-refusal.js';
 import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
+import { settleSellerFraction } from './seller-carry.js'; // #5811
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import {
   stripeConfigured, stripeRequest, deriveStripeOnboardingStatus, userFromRow, formatCents,
@@ -451,6 +452,7 @@ async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
       `A dispute over a sale of "${name}" was resolved in your favor, so ${formatCents(restoredCents)} counts toward your earnings from it again.`);
   }
 
+  await settleSellerFraction(db, purchase.purchase_id, { refundedCents: preDisputeRefundedCents, giveBack: true }); // #5811: the seller's carry gets back what the reversal took
   if (!purchase.builder_id) return;
   // Same credited-amount math clawBackPurchaseCommission used when it
   // originally debited this -- a hold this purchase's own clawback
@@ -571,6 +573,7 @@ async function handlePartialRefundWebhookEvent(db, purchase, charge, previousRef
   // builder_id can be null (migrations/0062 -- SET NULL on the host
   // builder's self-delete), same guard clawBackPurchaseCommission's own
   // comment explains for the full-refund path.
+  if (purchase.total_cents > 0) await settleSellerFraction(db, purchase.purchase_id, { refundedCents: newRefundedCents }); // #5811: the seller's carry, in the same proportion
   if (!purchase.builder_id || purchase.total_cents <= 0) return;
 
   // #1109's own commission_holds interaction (part of a sale's commission
