@@ -65,6 +65,7 @@ import { footprintsOverlap, footprintCorners } from '../build/scene.js';
 import {
   setMovementWorld, movementWorld, createShopMovementWorld,
   positionBlockedIn, overlappedObstacleCentersIn, stepLeavesOverlap, landingObstructionTopZIn, clampRadiusIn,
+  supportTopZIn, walkingAltitudeStep,
 } from './movementWorld.js';
 import { keepPairInside } from './rigidCameraPair.js';
 import { isFlightToggleKeyEvent, isNavigationKeyEvent, isNearbyProductKeyEvent, keyboardAxes, keyboardRise, mergeStickInput } from './keyboardInput.js';
@@ -746,6 +747,8 @@ window.__testWorldGestureFingers = () => (worldGestures ? worldGestures.activeFi
 // there's no need to track anything beyond "which transition, how far in."
 export let shopFlightState = 'grounded';
 let shopFlightTransitionElapsedS = 0;
+// #5754: how fast a walking avatar is falling off the edge of a product (0 when standing, or stepping a short drop).
+let shopWalkFallSpeedM_S = 0;
 export let shopFlightAltitudeM = 0; // authoritative — shopAvatarPosition.z mirrors this (offset by ground curvature) every frame
 let shopFlightLandingStartAltitudeM = 0; // altitude captured the instant landing begins, so its ramp has a real start point
 let shopLastSpacePressAt = -Infinity;
@@ -1172,6 +1175,7 @@ function updateShopSpawnRotation(dt) {
 // before movement/pose so everything downstream (flight speed, the
 // avatar's own z, the camera that follows it) sees this frame's altitude.
 function updateShopFlight(dt) {
+  if (shopFlightState !== 'grounded') shopWalkFallSpeedM_S = 0;
   if (shopFlightState === 'takingOff') {
     shopFlightTransitionElapsedS += dt;
     shopFlightAltitudeM = takeoffAltitudeM(
@@ -1241,6 +1245,19 @@ function updateShopFlight(dt) {
       shopFlightState = 'grounded';
       // #4044: the view still points at the ground after the climb down; ease it up to level (pitch only).
       if (shouldLevelOnLanding(shopPitch)) shopLandingLevel = { elapsedS: 0, fromPitch: shopPitch };
+    }
+  } else if (shopFlightState === 'grounded' && !shopGoToLastLocationPhase) {
+    // #5754: a walking avatar stands on whatever is under its feet now, not on the height it landed at. A rise of a step
+    // is climbed and a drop of a step is stepped down, both over a few frames; a longer drop is a fall under gravity,
+    // onto the next thing below. It reads the obstacles already loaded and nothing else, so it never waits on loading.
+    const { x, y } = shopAvatarPosition;
+    const groundZ = groundHeightAtM(x, y) - curvatureDropM(Math.hypot(x, y));
+    const supportZ = supportTopZIn(movementWorld(), SHOP_MOVEMENT_GEOMETRY, shopAvatarFootprintCorners(x, y), shopAvatarPosition.z);
+    const targetAltitudeM = supportZ === null ? 0 : Math.max(0, supportZ - groundZ);
+    if (shopFlightAltitudeM !== targetAltitudeM || shopWalkFallSpeedM_S !== 0) {
+      const next = walkingAltitudeStep(shopFlightAltitudeM, targetAltitudeM, shopWalkFallSpeedM_S, dt);
+      shopFlightAltitudeM = next.altitudeM;
+      shopWalkFallSpeedM_S = next.fallSpeedM_S;
     }
   } else if (shopFlightState === 'flying') {
     // #4105: flight is level; a thumb sliding along the right edge rises or sinks, at the rate the
@@ -1758,14 +1775,22 @@ function moveShopAvatarWithCollision(dx, dy) {
     }
     ({ dx, dy } = crowdAdjustedStep(x, y, dx, dy, others));
   }
-  if (!shopPositionBlocked(x + dx, y + dy, z)) {
+  // #5754: a rise of a step (a footpath, a stair) is walked onto, not against: the move is judged at the height the
+  // feet will be on at the spot they are going to, and the per-frame walk (updateShopFlight) raises them there.
+  const grounded = shopFlightState === 'grounded';
+  const zAt = (nx, ny) => {
+    if (!grounded) return z;
+    const top = supportTopZIn(movementWorld(), SHOP_MOVEMENT_GEOMETRY, shopAvatarFootprintCorners(nx, ny), z);
+    return top !== null && top > z ? top + 1e-4 : z;
+  };
+  if (!shopPositionBlocked(x + dx, y + dy, zAt(x + dx, y + dy))) {
     shopAvatarPosition.x += dx;
     shopAvatarPosition.y += dy;
     return;
   }
-  if (!shopPositionBlocked(x + dx, y, z)) {
+  if (!shopPositionBlocked(x + dx, y, zAt(x + dx, y))) {
     shopAvatarPosition.x += dx;
-  } else if (!shopPositionBlocked(x, y + dy, z)) {
+  } else if (!shopPositionBlocked(x, y + dy, zAt(x, y + dy))) {
     shopAvatarPosition.y += dy;
   } else if (shopPositionBlocked(x, y, z)) {
     // #5020: already standing inside something (a recording showed a seller held against a product in every direction):
