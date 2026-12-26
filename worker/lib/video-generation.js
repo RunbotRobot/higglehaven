@@ -49,7 +49,7 @@ export function tripoConfigured(env) {
 export const TRIPO_API_BASE = 'https://openapi.tripo3d.ai/v3';
 // File upload (tripoUploadFile below) is the one call that needs a
 // multipart body instead, so it doesn't go through this helper.
-async function tripoRequest(env, method, path, body) {
+export async function tripoRequest(env, method, path, body) {
   const response = await fetch(`${TRIPO_API_BASE}/${path}`, {
     method,
     headers: { authorization: `Bearer ${env.TRIPO_API_KEY}`, 'content-type': 'application/json' },
