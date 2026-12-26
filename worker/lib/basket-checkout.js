@@ -595,6 +595,27 @@ async function sendBasketReceipt(env, order, purchases) {
     { method: order.payment_method || 'card', bankDiscountCents: order.bank_discount_cents || 0 }) }); // #5116: the tax, itemised
 }
 
+// #5810 (leaf 4 of #5795, slice c): the fee Stripe really took on an order's one payment, stored on the order
+// (`basket_orders.stripe_fee_cents`, migration 0308) when the payment is finished. The price model works the card companies'
+// charge out in advance (2.9% and 30 cents, or the bank's 0.8%), and the real fee can differ: a card from abroad costs more, and
+// the fee is charged on any sales tax too. Both come out of higglehaven's own 1%, so the admin view (leaf 9, #5815) shows the
+// modelled charge beside this figure. It is read from the charge's balance transaction, once: an order that already has it is not
+// asked about again, so the buyer's call and the webhook finishing the same payment cost one read between them.
+// Only for an order priced by the model (a line carrying an exact seller share), so nothing is read while the switch is off.
+// A fee Stripe has not worked out yet, or a read that fails, leaves the column NULL ("not known"); the next finish tries again.
+export async function storeStripeFee(env, order, lines, paymentIntent) {
+  if (order.stripe_fee_cents != null || !lines.some((line) => line.seller_share_units != null)) return false;
+  const charge = paymentIntent?.latest_charge;
+  const chargeId = typeof charge === 'string' ? charge : charge?.id;
+  if (!chargeId) return false;
+  const read = await stripeRequest(env, 'GET', `charges/${encodeURIComponent(chargeId)}?expand%5B%5D=balance_transaction`);
+  const feeCents = read?.balance_transaction?.fee;
+  if (!Number.isInteger(feeCents) || feeCents < 0) return false;
+  const stored = await env.DB.prepare('UPDATE basket_orders SET stripe_fee_cents = ? WHERE basket_order_id = ? AND stripe_fee_cents IS NULL')
+    .bind(feeCents, order.basket_order_id).run();
+  return (stored.meta?.changes ?? 0) > 0;
+}
+
 // `answeringBuyer`: this is the buyer's own finalize call, not the webhook or a sweep (see the end of the function).
 export async function finalizeBasketPaymentIntent(env, paymentIntent, { answeringBuyer = false } = {}) {
   const db = env.DB;
@@ -629,6 +650,8 @@ export async function finalizeBasketPaymentIntent(env, paymentIntent, { answerin
   await stampOrderCode(db, paymentIntent).catch((e) => console.error('order code not stored', paymentIntent.id, e)); // #5187
   const transferError = await transferSellerShares(env, order, paymentIntent);
   const firstFinalize = await markBasketOrderPaid(env, order.basket_order_id);
+  // #5810: what Stripe really took on this payment, for the admin figures. Never a reason to fail a payment that has gone through.
+  await storeStripeFee(env, order, lines, paymentIntent).catch((error) => console.error('basket: the fee Stripe took was not stored', order.basket_order_id, error?.message || error));
   // #5135: an order made for a tab settles the tab once its purchases exist (it checks that itself; a no-op for every other order).
   const tabOfOrder = await db.prepare('SELECT tab_id FROM purchase_tabs WHERE basket_order_id = ?').bind(order.basket_order_id).first();
   if (tabOfOrder) await completeTabSettlement(env, { tabId: tabOfOrder.tab_id, paymentIntentId: paymentIntent.id });

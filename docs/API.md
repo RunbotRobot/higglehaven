@@ -10974,11 +10974,19 @@ Every rule is the cart line's: the address, the two minimums, a bank payment and
 the held ledger's amount follows the carry), refunds and the sweeps. An avatar or an animation is bought once, so more than one of it
 alone is refused (`409`) before any payment. With the switch off Buy is the destination charge it was.
 
+**The fee Stripe really took (leaf 4, slice c).** The model works the card companies' charge out in advance; the real fee can differ (a
+card from abroad costs more, and the fee is charged on any sales tax too), and the difference comes out of higglehaven's own 1%. When a
+payment priced by the model is finished, the fee is read once from the charge's balance transaction and stored on the order,
+`basket_orders.stripe_fee_cents` (`storeStripeFee` in `worker/lib/basket-checkout.js`). Every payment priced by the model is an order
+(one product bought alone is a cart of one), so `purchases.stripe_fee_cents` is not written. A fee Stripe has not worked out yet, or a
+read that fails, leaves the column NULL and never fails the payment; the next time the payment is finished (the buyer's call and the
+webhook both do it) it is tried again, and an order that has its fee is not asked about again. Nothing is read while the switch is off.
+
 Worked through the routes in `worker/bank-price-routes.test.js` ($20.00 by bank is $20.70 by card and the seller is sent $19.40 either
 way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07 by bank; with $6.00 shipping $26.82 and $26.00; a cart
 of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
 amount is what it was. Not yet under the model (their own leaves): refunds giving the carry back, what Shop shows, the tab, the
-admin figures and the fee Stripe really took.
+admin figures.
 
 ### The 3% commission in three shares, behind `PAYMENT_CHOICE_ENABLED` (#5139, leaf 1 of #5126)
 

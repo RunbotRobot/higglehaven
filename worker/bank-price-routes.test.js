@@ -72,6 +72,12 @@ async function withStripe(fn) {
     const method = init?.method || 'GET';
     calls.push({ path, method, body });
     const answer = (object) => new Response(JSON.stringify(object), { status: 200, headers: { 'content-type': 'application/json' } });
+    // A charge read back: the test says what Stripe took (`calls.fee`: a number, 'unknown' for a charge with no balance transaction yet, or
+    // 'fails'); unset, the charge is answered like any other object and carries no fee.
+    if (method === 'GET' && path.startsWith('charges/') && calls.fee !== undefined) {
+      if (calls.fee === 'fails') return new Response(JSON.stringify({ error: { message: 'No such charge' } }), { status: 404, headers: { 'content-type': 'application/json' } });
+      return answer({ id: path.split('/')[1].split('?')[0], balance_transaction: calls.fee === 'unknown' ? null : { id: 'txn_bpr', fee: calls.fee } });
+    }
     // A payment that was made is remembered, so one that can still be paid is read back as itself (a double tap is handed it again).
     if (method === 'GET' && path.startsWith('payment_intents/') && intents.has(path.split('/')[1].split('?')[0])) return answer(intents.get(path.split('/')[1].split('?')[0]));
     const made = { id: `pi_bpr_${calls.length}_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_bpr', amount: Number(body.get('amount')) };
@@ -410,6 +416,63 @@ describe('finishing a cart priced by the model (#5809, #5810)', () => {
       expect(results.map((r) => [r.total_cents, r.commission_cents, r.card_charge_cents, r.builder_share_units])).toEqual([[1200, 36, 43, 12_000_000], [750, 23, 27, 7_500_000]]);
       const transfers = calls.filter((c) => c.path === 'transfers');
       expect(sellerIds.map((id) => Number(transfers.find((c) => c.body.get('metadata[sellerId]') === id)?.body.get('amount')))).toEqual([1164, 727]);
+    });
+  });
+});
+
+describe('the fee Stripe really took is stored on the order when the payment is finished (#5810)', () => {
+  const feeOf = async (basketOrderId) => (await env.DB.prepare('SELECT stripe_fee_cents FROM basket_orders WHERE basket_order_id = ?').bind(basketOrderId).first()).stripe_fee_cents;
+  const chargeReads = (calls) => calls.filter((c) => c.method === 'GET' && c.path.startsWith('charges/'));
+
+  it('once, from the charge\'s balance transaction: a card from abroad took $1.21 where the model reckoned 90 cents', async () => {
+    modelOn();
+    const { buyer, instanceIds: [instanceId] } = await world('fee', [TWENTY]);
+    await withStripe(async (calls) => {
+      const started = (await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' })).body;
+      expect(await feeOf(started.basketOrderId)).toBeNull();
+      calls.fee = 121; // 2.9% and 30 cents on $20.70 is 90 cents; a card from abroad costs 1.5% more
+      await finish(started, 2070);
+      expect(await feeOf(started.basketOrderId)).toBe(121);
+      expect(chargeReads(calls)).toHaveLength(1);
+      expect(chargeReads(calls)[0].path).toBe(`charges/ch_${started.paymentIntentId}?expand%5B%5D=balance_transaction`);
+      // The webhook finishing the same payment afterwards asks nothing more and changes nothing.
+      calls.fee = 999;
+      await finish(started, 2070);
+      expect(await feeOf(started.basketOrderId)).toBe(121);
+      expect(chargeReads(calls)).toHaveLength(1);
+    });
+  });
+
+  it('a fee not known yet, or a read that fails, never fails the payment and is tried again at the next finish', async () => {
+    modelOn();
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId] } = await world('feelate', [TWENTY]);
+    await withStripe(async (calls) => {
+      const started = (await buy(instanceId, buyer, { paymentMethod: 'card', idempotencyKey: 'c1' })).body;
+      calls.fee = 'fails';
+      const finished = await (await finish(started, 2070)).json();
+      expect(finished.purchases).toHaveLength(1); // the order is finished and the seller paid whatever the read did
+      expect(transfersOf(calls)).toEqual([{ amount: 1940, sellerId }]);
+      expect(await feeOf(started.basketOrderId)).toBeNull();
+      calls.fee = 'unknown';
+      await finish(started, 2070);
+      expect(await feeOf(started.basketOrderId)).toBeNull();
+      calls.fee = 90;
+      await finish(started, 2070);
+      expect(await feeOf(started.basketOrderId)).toBe(90);
+      expect(transfersOf(calls)).toHaveLength(1); // and the seller was transferred once
+    });
+  });
+
+  it('with the model off nothing is read and nothing is stored', async () => {
+    choiceOnly();
+    const { buyer, instanceIds } = await world('feeoff', [{ bank: 1200, cardCents: 1254 }, { bank: 750, cardCents: 796 }]);
+    await addToCart(buyer, instanceIds);
+    await withStripe(async (calls) => {
+      calls.fee = 89;
+      const started = (await post('/basket/checkout', buyer, { paymentMethod: 'card' })).body;
+      await finish(started, started.totalCents);
+      expect(chargeReads(calls)).toHaveLength(0);
+      expect(await feeOf(started.basketOrderId)).toBeNull();
     });
   });
 });
