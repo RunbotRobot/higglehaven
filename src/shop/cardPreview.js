@@ -40,6 +40,8 @@ export function flipRows(pixels, width, height) {
   return out;
 }
 
+const ENVIRONMENT_DELAY_MS = 1500; // after a card has opened (its bloom is well under a second)
+
 export function createCardPreview({ renderer, createMesh, disposeObject, devicePixelRatio = 1, cssSize = PREVIEW_SIZE_PX }) {
   const size = previewPixelSize(devicePixelRatio, cssSize);
   const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true });
@@ -47,7 +49,6 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
   const scene = new THREE.Scene();
   const ambient = new THREE.AmbientLight(0xffffff, 0.9);
   scene.add(ambient);
-  mountProductEnvironment(scene, renderer, { ambient }); // #5767: metal reflects the sky; fails open
   const sun = new THREE.DirectionalLight(0xffffff, 0.8);
   sun.position.set(2, -3, 4);
   scene.add(sun);
@@ -62,6 +63,7 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
   let reading = false; // a readback is on its way: a frame is skipped, never queued behind it
   let lastDrawMs = -Infinity;
   let disposed = false;
+  let environmentTimer = null; // #5767: the sky environment is mounted a moment after the first frame, never inside the card's bloom
 
   function removeModel() {
     if (!model) return;
@@ -103,6 +105,11 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
       if (disposed || !model || reading) return null;
       if (nowMs - lastDrawMs < PREVIEW_MIN_INTERVAL_MS) return null;
       lastDrawMs = nowMs;
+      if (environmentTimer === null) {
+        // #5767: the first bake compiles shaders and can stall the page for a good while on a slow machine (CI's software GL held a Build card
+        // from finishing its bloom), so metal gets its sky just after the card has opened, not while it opens. The next frame picks it up.
+        environmentTimer = setTimeout(() => { if (!disposed) mountProductEnvironment(scene, renderer, { ambient }); }, ENVIRONMENT_DELAY_MS);
+      }
       pivot.rotation.z = angleRad;
       const previousTarget = renderer.getRenderTarget();
       const previousColor = renderer.getClearColor(new THREE.Color());
@@ -125,6 +132,7 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
     // The card closed: the model, the scene's lights and the one render target go.
     dispose() {
       disposed = true;
+      if (environmentTimer !== null) clearTimeout(environmentTimer);
       loading += 1;
       removeModel();
       target.dispose();

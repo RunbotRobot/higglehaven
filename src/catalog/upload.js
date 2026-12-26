@@ -993,7 +993,8 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
   camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  mountProductEnvironment(scene, renderer, { ambient: ambientLight }); // #5767: metal reflects the sky; fails open
+  // #5767: metal reflects the sky; fails open. Mounted just after the preview opens, because the first bake compiles shaders and stalls a slow machine.
+  setTimeout(() => mountProductEnvironment(scene, renderer, { ambient: ambientLight }), 400);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(rect.width, rect.height, false);
 
