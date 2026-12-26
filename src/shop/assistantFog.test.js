@@ -71,7 +71,7 @@ function harness() {
       return { setLevel: (l) => log.itemLevels.push(l), restore: () => { log.dissolvesRestored += 1; } };
     },
   };
-  const entry = { group: { position: { x: 1, y: 2, z: 0 } }, assistantTag: { visible: true } };
+  const entry = { group: { position: { x: 1, y: 2, z: 0 } } };
   return { log, parent, effects, entry, added };
 }
 
@@ -80,12 +80,10 @@ describe('createAssistantTransition (#3449)', () => {
     const h = harness();
     const t = createAssistantTransition({ entry: h.entry, parent: h.parent, effects: h.effects, levels: (a) => assistantArrivalLevels(a), startedAtMs: 1000 });
     expect(h.log.fogsCreated).toBe(1);
-    expect(h.entry.assistantTag.visible).toBe(false); // nothing of it shows at the first frame
     expect(t.step(1500)).toBe(false);
     expect(t.step(1000 + (ASSISTANT_ARRIVE_TOTAL_S + 0.2) * 1000)).toBe(true);
     expect(t.step(9999)).toBe(true);
     expect(h.log).toMatchObject({ fogsDisposed: 1, dissolvesRestored: 1 });
-    expect(h.entry.assistantTag.visible).toBe(true);
   });
 
   it('a departure ends with the avatar hidden and everything released', () => {
@@ -94,7 +92,6 @@ describe('createAssistantTransition (#3449)', () => {
     expect(t.step(600)).toBe(false);
     expect(t.step(ASSISTANT_DEPART_TOTAL_S * 1000 + 50)).toBe(true);
     expect(h.log).toMatchObject({ fogsDisposed: 1, dissolvesRestored: 1 });
-    expect(h.entry.assistantTag.visible).toBe(false);
   });
 
   it('cancel releases at once and leaves the assistant fully visible', () => {
@@ -104,7 +101,6 @@ describe('createAssistantTransition (#3449)', () => {
     t.cancel();
     t.cancel();
     expect(h.log).toMatchObject({ fogsDisposed: 1, dissolvesRestored: 1 });
-    expect(h.entry.assistantTag.visible).toBe(true);
     expect(t.released).toBe(true);
     expect(t.step(500)).toBe(true); // a released transition does nothing further
   });

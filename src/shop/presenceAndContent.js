@@ -1885,8 +1885,9 @@ function refreshOtherShopAvatarsDiagnostic() {
     afk: Boolean(entry.afk), // added for #4390 -- e2e needs to see that another person's away state arrived
     engaged: Boolean(entry.engaged), // added for #4390 -- e2e needs to see that another person's engaged bit arrived
     userId: entry.userId ?? null, // added for #3447 -- e2e taps an assistant by its account, as it cannot aim at a pixel
-    assistantName: entry.assistantName ?? null, // added for #3445 -- e2e needs to see that a fleet avatar carries its name tag and shirt, and an ordinary one does not
+    assistantName: entry.assistantName ?? null, // added for #3445 -- e2e needs to see that a fleet avatar carries its name and shirt (no tag since #5780), and an ordinary one does not
     hasAssistantShirt: Boolean(entry.assistantShirt), // added for #3445, same reason
+    hasAssistantTag: Boolean(entry.assistantTag), // added for #5780 -- e2e needs to see that no label is drawn above an assistant (always false)
     hasSpeechCue: Boolean(entry.speechCue && !entry.speechCue.gone), // added for #3556 -- e2e needs to see the anonymous mark over whoever just spoke in nearby chat
     bodyTemplateId: entry.bodyTemplateId, // added for #2045 -- e2e needs to see which model each other avatar actually drew
     animationSource: entry.animationSource, // added for #3230 -- e2e needs to see whether an avatar plays its own clips, an applied animation's, or none
