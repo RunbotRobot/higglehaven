@@ -126,9 +126,9 @@ window.compareRendered = async (fullBase64, tierBase64, sizePx, wantStills = fal
 
 // --regenerate: the versions the current src/modelTiers.js would make from this full model (not the stored ones),
 // compared the same way, so a change to the generator can be looked at before anything is regenerated or stored.
-window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null) => {
+window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null, tierOptions = {}) => {
   const model = await parse(fullBase64);
-  const { mid, far, stats } = await buildModelTiers(model);
+  const { mid, far, stats } = await buildModelTiers(model, tierOptions);
   const out = { stats };
   for (const [tier, version] of [['mid', mid], ['far', far]]) {
     if (!version || version.sharesFullModel) { out[tier] = { sharesFullModel: true }; continue; }
