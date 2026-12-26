@@ -134,26 +134,49 @@ export function landingObstructionTopZIn(world, geometry, avatarCorners) {
 export const STEP_HEIGHT_M = 0.35;
 export const STEP_RATE_M_S = 3;
 export const FALL_GRAVITY_M_S2 = 9.81;
+// #5766: half the side of the small square at the middle of the feet that must be over a top for it to be footing.
+const FOOTING_HALF_M = 0.02;
 
 // #5754: the top surface a walking avatar stands on at this spot: the highest top of any non-flooring obstacle under the
 // footprint that is no more than `maxRiseM` above `feetZ` (a taller one is a wall, not a step, and is blocked by
 // positionBlockedIn). Null when there is none, so the ground is the support. Unlike landingObstructionTopZIn this respects
 // the avatar's own height, so walking off a product onto lower ground finds the ground, and a tall product beside it does not.
-export function supportTopZIn(world, geometry, avatarCorners, feetZ, maxRiseM = STEP_HEIGHT_M) {
+//
+// #5766: with `avatarHeightM` a top counts only if there is somewhere to stand on it: (1) the whole body fits there (no
+// other obstacle at that height overlaps the footprint, so a brick with more bricks standing on it is never a support, and
+// a stack of short bricks is a wall, not stairs) and (2) the middle of the feet is over the top, not just a sliver of the
+// footprint (the toothed end of a wall, a corner). The same bricks laid out as stairs, each further along than the last,
+// still pass both, so they are still climbed. Without `avatarHeightM` the old rule stands (any overlap counts).
+export function supportTopZIn(world, geometry, avatarCorners, feetZ, maxRiseM = STEP_HEIGHT_M, avatarHeightM = null) {
   const { meshDimensions, footprintCorners, footprintsOverlap, isFlooring } = geometry;
   const limit = feetZ + maxRiseM + 1e-6;
-  let topZ = null;
+  const checkBody = Number.isFinite(avatarHeightM) && avatarHeightM > 0;
+  let centreCorners = null;
+  if (checkBody) {
+    const cx = avatarCorners.reduce((sum, c) => sum + c[0], 0) / avatarCorners.length;
+    const cy = avatarCorners.reduce((sum, c) => sum + c[1], 0) / avatarCorners.length;
+    const h = FOOTING_HALF_M;
+    centreCorners = [[cx + h, cy + h], [cx + h, cy - h], [cx - h, cy - h], [cx - h, cy + h]];
+  }
+  const tops = [];
   world.forEachObstacle((mesh, originX, originY, originZ) => {
     if (isFlooring(mesh.userData.template)) return false;
     const { height } = meshDimensions(mesh);
     const itemZMax = originZ + mesh.position.z + height / 2;
     if (itemZMax > limit) return false;
-    if (topZ !== null && itemZMax <= topZ) return false;
-    if (!footprintsOverlap(avatarCorners, footprintCorners(mesh, originX + mesh.position.x, originY + mesh.position.y))) return false;
-    topZ = itemZMax;
+    const corners = footprintCorners(mesh, originX + mesh.position.x, originY + mesh.position.y);
+    if (!footprintsOverlap(avatarCorners, corners)) return false;
+    if (checkBody && !footprintsOverlap(centreCorners, corners)) return false;
+    tops.push(itemZMax);
     return false;
   });
-  return topZ;
+  if (tops.length === 0) return null;
+  tops.sort((a, b) => b - a);
+  if (!checkBody) return tops[0];
+  for (const top of tops) {
+    if (!positionBlockedIn(world, geometry, avatarCorners, top + 1e-6, avatarHeightM)) return top;
+  }
+  return null;
 }
 
 // #5754: one frame of the height of a walking avatar's feet (`altitudeM` is height above the local ground, as everywhere in
