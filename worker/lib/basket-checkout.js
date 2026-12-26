@@ -15,8 +15,7 @@ import { orderCodeFor, stampOrderCode } from './order-code.js'; // #5187
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
-import { bankPriceModelEnabled } from './bank-price-save.js'; // #5812
-import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
+import { priceBasket, shippingAmountsFor, basketShippingShares, isFreeCartLine } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, cancelPendingBasketOrder, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
@@ -25,7 +24,8 @@ import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeNoCardPurchase, writeOrphanedPurchaseRow,
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
 } from './purchase-creation.js';
-import { splitCardCharge, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
+import { bankPaymentAvailable } from '../../shared/payment-price.js'; // #5140
+import { cardPartsOfPayment, bankPriceModelEnabled } from './bank-price-amounts.js'; // #5139, #5809, #5812
 import { completeTabSettlement, tabToCarry, holdTabForOrder, releaseTabOfClosedOrder } from './tab-settle.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
@@ -74,7 +74,7 @@ async function readCartForPayment(request, env, rateLimitName = 'basket-checkout
   }
   // #5769: a line priced 0 from a real seller moves no money, so it never reaches a payment: it is taken with no card (written as an order of its
   // own) and a cart that mixes free and priced lines charges only the priced ones. Any other line that cannot be paid by card still stops the cart.
-  const isFree = (line) => line.paysWithCard === false && line.unitPriceCents === 0 && !!line.sellerId;
+  const isFree = isFreeCartLine; // the one rule, shared with the quote (#5809)
   if (!quote.lines.every((l) => l.paysWithCard || isFree(l))) {
     throw new HttpError('Your cart has a product that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
@@ -149,12 +149,14 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
   const priceLine = ({ basketLine, template }, i, payment = null) => computePurchaseAmounts(
     template, { quantity: basketLine.quantity }, buyerBuilder.label, { fixedCents: shares[i], enabled: shippingCostsEnabled(env) }, commissionRatesFor(env), payment, taxes[i],
   );
-  const cardSplit = paymentChoiceFor(env, 'card')
-    ? splitCardCharge(looked.map((entry, i) => ({ listedCents: priceLine(entry, i).listedCents, key: entry.basketLine.instance_id })))
+  // #5809: under the price model (BANK_PRICE_MODEL_ENABLED, off) the cart's card total is worked out once on the sum of its lines'
+  // bank prices and what it adds is split by bank price; cardPartsOfPayment gives each line's part under whichever model is in force.
+  const cardParts = paymentChoiceFor(env, 'card')
+    ? cardPartsOfPayment(commissionRatesFor(env), looked.map((entry, i) => priceLine(entry, i)), looked.map((entry) => entry.basketLine.instance_id))
     : null;
   looked.forEach((entry, i) => {
     const { instance, template, landlet } = entry;
-    const amounts = priceLine(entry, i, cardSplit ? paymentChoiceFor(env, method, cardSplit.shares[i]) : null);
+    const amounts = priceLine(entry, i, cardParts ? paymentChoiceFor(env, method, cardParts[i]) : null);
     lines.push({
       instanceId: instance.instance_id,
       templateId: template.template_id,
@@ -174,6 +176,8 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
       builderShareUnits: amounts.builderShareUnits, // #5248: the exact share, locked into the line like its other amounts
       taxCents: amounts.taxCents, taxRateBps: amounts.taxRateBps, taxLocationCode: amounts.taxLocationCode, // #5112: the sales tax, locked into the line (0 and NULL until the cart passes a rate)
       platformShareCents: amounts.platformShareCents,
+      // #5809: under the price model, the seller's and higglehaven's exact shares (absent before it). Leaf 4 (#5810) stores them on the line.
+      ...(amounts.bankPriceModel ? { sellerShareUnits: amounts.sellerShareUnits, platformShareUnits: amounts.platformShareUnits } : {}),
       // #5139: how the line was priced (a card, nothing on top, nothing off while the payment switch is off).
       paymentMethod: amounts.paymentMethod, cardChargeCents: amounts.cardChargeCents, bankDiscountCents: amounts.bankDiscountCents,
       chargeCents: amounts.chargeCents,
@@ -199,7 +203,8 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
 // sheet can offer the choice before any payment exists: the same body the checkout takes, priced by the same function, and
 // nothing is created or charged. 404 while the payment switch (or cart checkout) is off, so the client draws no choice it
 // cannot honour. `card.totalCents` and `bank.totalCents` are what each would be charged (shipping and tax included);
-// `bank.savingCents` is what paying by bank takes off, which is exactly what the card companies charge on this payment;
+// `bank.savingCents` is what paying by bank takes off, which is exactly what the card companies charge on this payment
+// (#5809: under the price model, the part of their charge that a card adds to it: the card total less the bank prices);
 // `bank.offered` is false when the bank total is under a bank payment's minimum, and (#5141) after a returned payment that is
 // not settled, with `bank.notOfferedReason: 'returned_payment'`.
 export async function handleBasketPayWays(request, env) {

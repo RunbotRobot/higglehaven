@@ -9,11 +9,12 @@
 // The typed one is kept exactly as typed (price_typed), the other is derived by shared/bank-price.js, and the existing writers see
 // only `priceCents` (the price in the world, as ever), so no reader and no other write path changes.
 import { HttpError } from './http.js';
+import { bankPriceModelEnabled } from './bank-price-amounts.js';
 import { pricesFromTyped, hasBankPrice, bankPriceCents, LEAST_CARD_PRICE_CENTS } from '../../shared/bank-price.js';
 
-export function bankPriceModelEnabled(env) {
-  return env?.BANK_PRICE_MODEL_ENABLED === 'true';
-}
+// One definition of the switch, for the save path and for everything that prices (#5809, agreed on #5826): the model is on only when
+// BANK_PRICE_MODEL_ENABLED and PAYMENT_CHOICE_ENABLED are both "true", because without the choice of how to pay nothing can be priced
+// two ways, and Sell must not draw two price fields while every charge uses the earlier arithmetic.
 
 const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 export const PRICE_BELOW_LEAST_MESSAGE = `A price in the world is free or at least ${dollars(LEAST_CARD_PRICE_CENTS)}. For a smaller price, type the bank price instead.`;
