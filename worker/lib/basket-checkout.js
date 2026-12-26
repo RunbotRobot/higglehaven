@@ -230,9 +230,8 @@ export async function handleBasketCheckout(request, env) {
   const cart = await readCartForPayment(request, env);
   const { db, user, input, buyerBuilder } = cart;
   const method = requestedPaymentMethod(env, input);
-  // #5769: free lines first; a cart of only free lines is done once they are taken (nothing to pay, no payment sheet).
-  const freePurchases = cart.freeLines.length ? await takeFreeCartLines(env, cart) : [];
-  if (!cart.basketLines.length) return json({ requiresPayment: false, purchases: freePurchases });
+  // #5769: a cart of only free lines is done once they are taken (nothing to pay, no payment sheet).
+  if (!cart.basketLines.length) return json({ requiresPayment: false, purchases: await takeFreeCartLines(env, cart) });
   const { lines: cartLines, shippingAddress } = await priceCartLines(env, cart, method);
   // #5135: a card payment carries what the shopper owes on their tab (the product is already theirs; this is its money). The tab's lines join the
   // order as extra lines and the tab goes to `charging` on this order, so the one payment collects it and the ordinary finalize settles it. A tab
@@ -247,6 +246,9 @@ export async function handleBasketCheckout(request, env) {
   } else {
     assertAboveCardMinimum(cartChargeCents); // #5135
   }
+  // #5769: the priced lines passed every check above (address, minimum, bank); only now are the free lines of a mixed cart taken, so a refusal never
+  // leaves some of the cart taken and the shopper told nothing happened.
+  if (cart.freeLines.length) await takeFreeCartLines(env, cart);
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.

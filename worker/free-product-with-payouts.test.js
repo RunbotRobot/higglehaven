@@ -129,4 +129,16 @@ describe('a free product from a seller with payouts (#5769)', () => {
     expect(await ordersOf(lines[1].templateId)).toEqual([]); // the priced one is recorded when its payment succeeds
     expect(await cartOf(buyer)).toEqual([lines[1].instanceId]);
   });
+
+  it('cart: a refusal of the priced lines (under the card minimum) takes nothing: the free line stays in the cart', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const calls = mockStripe();
+    const { buyer, lines } = await world('cartrefused', [{ priceCents: 0, metadata: DIGITAL }, { priceCents: 30, metadata: DIGITAL }]);
+    for (const line of lines) await addToCart(buyer, line.instanceId);
+    const refused = await api('/basket/checkout', buyer.session({ method: 'POST', body: JSON.stringify({}) }));
+    expect(refused.response.status).toBe(400);
+    expect(await ordersOf(lines[0].templateId)).toEqual([]);
+    expect((await cartOf(buyer)).sort()).toEqual(lines.map((l) => l.instanceId).sort());
+    expect(paymentsAsked(calls)).toEqual([]);
+  });
 });
