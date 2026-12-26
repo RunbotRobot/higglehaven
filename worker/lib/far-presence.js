@@ -1,0 +1,86 @@
+// #5782: other people drawn from far off. The near ring (worker/lib/social.js nearbyAvatarsFor) answers for the caller's own area and
+// costs about 8 rows read a person a call; this is the far ring beyond it: position and heading only, no chat, voice, crowding or tap.
+//
+// One snapshot of every live, grounded position on the site is built from one indexed read and kept in the edge cache for a few
+// seconds, shared by everyone, so the database is asked about once per TTL for the whole site rather than once per person. Each
+// caller's own list is cut from it in memory: nearest first, capped, never the caller, anyone either side of a block, or anyone in
+// the caller's own near ring. A far person is named by a short-lived hash (per UTC day), their position is rounded to a metre,
+// and a person who is flying is not in the snapshot at all, as in the near ring (docs/SPEC.md: flying avatars are invisible).
+import { userNotSuspendedSql } from './auth.js';
+import { presenceReadAreaIds } from '../../shared/presence-area.js';
+
+export const FAR_SNAPSHOT_TTL_S = 8;
+export const FAR_SNAPSHOT_FRESH_MS = 12_000; // a row older than this is not a person standing there any more
+// No index on updated_at: it would add a row written to every position report (#5674), and the table holds only the last five
+// minutes of people (pruneStaleAvatarPresence), so the read is of whoever was recently on, not of every account.
+export const FAR_SNAPSHOT_ROW_LIMIT = 2000; // today's site is a handful of people; says when it must change (a per-region snapshot)
+export const FAR_RING_CAP = 40;
+export const FAR_REACH_M = 600;
+const SNAPSHOT_KEY = 'https://far-presence.cache.invalid/snapshot';
+
+// Rows are [userId, areaId, x, y, heading].
+export async function buildFarSnapshot(db, nowMs = Date.now()) {
+  const freshAfter = new Date(nowMs - FAR_SNAPSHOT_FRESH_MS).toISOString();
+  const { results } = await db.prepare(`
+    SELECT user_id, landlet_id, x, y, heading FROM avatar_presence
+    WHERE updated_at >= ? AND flying = 0 AND ${userNotSuspendedSql('avatar_presence.user_id')}
+    ORDER BY updated_at DESC LIMIT ${FAR_SNAPSHOT_ROW_LIMIT}
+  `).bind(freshAfter).all();
+  return results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.heading]);
+}
+
+export async function farSnapshot(db, { cache = globalThis.caches?.default, nowMs = Date.now() } = {}) {
+  const key = new Request(SNAPSHOT_KEY);
+  let cached = null;
+  try { cached = cache ? await cache.match(key) : null; } catch { cached = null; }
+  const rows = cached ? await cached.json().catch(() => null) : null;
+  if (Array.isArray(rows)) return rows;
+  const built = await buildFarSnapshot(db, nowMs);
+  if (cache) {
+    const response = new Response(JSON.stringify(built), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${FAR_SNAPSHOT_TTL_S}` } });
+    try { await cache.put(key, response); } catch { /* an unavailable cache only costs the next caller a query */ }
+  }
+  return built;
+}
+
+// Every account either side of a block with the caller (the same either-way rule as the near ring: a block is silent).
+export async function blockedWith(db, userId) {
+  const { results } = await db.prepare(
+    'SELECT blocker_user_id, blocked_user_id FROM user_blocks WHERE blocker_user_id = ?1 OR blocked_user_id = ?1',
+  ).bind(userId).all();
+  return new Set(results.map((row) => (row.blocker_user_id === userId ? row.blocked_user_id : row.blocker_user_id)));
+}
+
+async function dailyId(userId, day) {
+  const bytes = new TextEncoder().encode(`far:${day}:${userId}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest.slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// The caller's far ring: [{ id, x, y, heading }], nearest first. `self` is { userId, areaId, x, y }, from the caller's own report.
+export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap = FAR_RING_CAP, reachM = FAR_REACH_M } = {}) {
+  const ownAreas = new Set(presenceReadAreaIds(self.areaId));
+  const reachSq = reachM * reachM;
+  const near = [];
+  for (const [userId, areaId, x, y, heading] of rows) {
+    if (userId === self.userId || blocked.has(userId) || ownAreas.has(areaId)) continue;
+    const dx = x - self.x;
+    const dy = y - self.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > reachSq) continue;
+    near.push({ userId, distSq, x, y, heading });
+  }
+  near.sort((a, b) => a.distSq - b.distSq);
+  const day = new Date(nowMs).toISOString().slice(0, 10);
+  return Promise.all(near.slice(0, cap).map(async (p) => ({
+    id: await dailyId(p.userId, day),
+    x: Math.round(p.x),
+    y: Math.round(p.y),
+    heading: p.heading === null || p.heading === undefined ? null : Math.round(p.heading * 100) / 100,
+  })));
+}
+
+export async function farAvatarsFor(db, self) {
+  const [rows, blocked] = await Promise.all([farSnapshot(db), blockedWith(db, self.userId)]);
+  return farRingFor(rows, self, blocked);
+}

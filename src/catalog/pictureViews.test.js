@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PICTURE_BYTES, defaultPictureSlots, emptySlotProblem, pictureViewsWarning, picturesProblem } from './pictureViews.js';
+import { MAX_PICTURE_BYTES, defaultAssignments, assignView, slotPictures, swapNote, emptySlotProblem, pictureViewsWarning, picturesProblem } from './pictureViews.js';
 
 const pic = (name, size = 1000, type = 'image/jpeg') => ({ name, size, type });
 
@@ -19,8 +19,18 @@ describe('picturesProblem (#5677)', () => {
 
 describe('the four slots (#5677)', () => {
   it('start with the first four pictures in the order chosen, and leave a slot empty when fewer were chosen', () => {
-    expect(defaultPictureSlots(6)).toEqual([0, 1, 2, 3]);
-    expect(defaultPictureSlots(2)).toEqual([0, 1, null, null]);
+    expect(defaultAssignments(6)).toEqual([0, 1, 2, 3, null, null]);
+    expect(slotPictures(defaultAssignments(2))).toEqual([0, 1, null, null]);
+    // #5787: choosing a held view swaps; a view is never held twice
+    const r = assignView([0, 1, 2, 3, null], 4, 2);
+    expect(r.assignments).toEqual([0, 1, null, 3, 2]);
+    expect(r.swappedWith).toBe(2);
+    expect(swapNote(r.assignments, 4, 2)).toBe('Picture 5 is now the Back view. Picture 3 is not used.');
+    const t = assignView([0, 1, 2, 3], 0, 2);
+    expect(t.assignments).toEqual([2, 1, 0, 3]);
+    expect(swapNote(t.assignments, 0, 2)).toBe('Picture 1 is now the Back view, and picture 3 is now the Front view.');
+    expect(assignView([0, 1, 2, 3], 0, null).assignments).toEqual([null, 1, 2, 3]);
+    expect(assignView([0, 1], 0, 0).swappedWith).toBeNull();
   });
   it('stop the seller on the first empty slot, by name, and on nothing else', () => {
     expect(emptySlotProblem([0, 1, null, 3])).toBe('Choose a picture for the Back view.');
