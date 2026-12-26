@@ -2967,7 +2967,7 @@ async function renderTabSwitch(container) {
   row.append(labelEl);
   const note = document.createElement('div');
   note.className = 'settings-empty-note tab-switch-note';
-  note.textContent = 'You are paid when the shopper\'s tab is charged.';
+  note.textContent = 'You are paid when the shopper\'s tab is charged. If it never is, you are not paid for that sale.';
   container.prepend(row, note);
 }
 

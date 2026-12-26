@@ -628,7 +628,7 @@ export default {
     ctx.waitUntil(sweepBaskets(env).catch((error) => {
       console.error('sweepBaskets failed', error);
     }));
-    // #5135: a tab left charging is resumed, and one owed for thirty days is written off (nothing happens while tabs are off).
+    // #5135: a tab left charging is resumed; a tab never expires for the shopper, so nothing here writes one off (nothing happens while tabs are off).
     ctx.waitUntil(sweepTabs(env).catch((error) => {
       console.error('sweepTabs failed', error);
     }));
