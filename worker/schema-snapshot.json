@@ -1060,6 +1060,15 @@
       "y_m": "REAL|1||0",
       "z_m": "REAL|1||0"
     },
+    "state_threshold_alerts": {
+      "level": "INTEGER|1||2",
+      "orders": "INTEGER|1||0",
+      "period": "TEXT|1||3",
+      "sales_cents": "INTEGER|1||0",
+      "share_bps": "INTEGER|1||0",
+      "state_code": "TEXT|1||1",
+      "told_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+    },
     "stripe_account_flags": {
       "disposition": "TEXT|1||0",
       "flag_id": "TEXT|0||1",

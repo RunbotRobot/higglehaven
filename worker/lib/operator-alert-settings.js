@@ -7,7 +7,7 @@ import { requireAdmin, requireAdminOrViewer } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { OPERATOR_ALERT_KINDS } from './operator-alerts.js';
 
-// GET /api/auth/admin-operator-alerts: { switches: { new_account, arrival } } (true = on; no row means on). A look-only admin may read
+// GET /api/auth/admin-operator-alerts: { switches: { new_account, arrival, state_threshold } } (true = on; no row means on). A look-only admin may read
 // it (the dashboard draws the two switches and locks them); the POST below needs a full admin.
 export async function handleAdminOperatorAlerts(request, db) {
   await requireAdminOrViewer(request, db);
@@ -18,13 +18,13 @@ export async function handleAdminOperatorAlerts(request, db) {
 }
 
 // POST /api/auth/admin-set-operator-alerts, one of:
-//   { kind: 'new_account' | 'arrival', enabled: boolean }     the switch for a kind of email
+//   { kind: 'new_account' | 'arrival' | 'state_threshold', enabled: boolean }     the switch for a kind of email
 //   { userId, excluded: boolean }                              leave one account out of them (or put it back)
 export async function handleAdminSetOperatorAlerts(request, db) {
   const admin = await requireAdmin(request, db);
   const input = await readJson(request);
   if (typeof input.kind === 'string') {
-    if (!OPERATOR_ALERT_KINDS.includes(input.kind)) throw new HttpError('kind must be new_account or arrival', 400);
+    if (!OPERATOR_ALERT_KINDS.includes(input.kind)) throw new HttpError('kind must be new_account, arrival or state_threshold', 400);
     if (typeof input.enabled !== 'boolean') throw new HttpError('enabled must be true or false', 400);
     await db.batch([
       db.prepare(`

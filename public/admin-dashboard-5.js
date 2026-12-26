@@ -516,7 +516,7 @@
 (function () {
   const box = document.getElementById('operatorAlertsBox');
   if (!box) return;
-  const inputs = { new_account: document.getElementById('operatorAlertsNewAccount'), arrival: document.getElementById('operatorAlertsArrival') };
+  const inputs = { new_account: document.getElementById('operatorAlertsNewAccount'), arrival: document.getElementById('operatorAlertsArrival'), state_threshold: document.getElementById('operatorAlertsStateThreshold') };
   const note = document.getElementById('operatorAlertsNote');
   const original = note.textContent;
   fetch('/api/auth/admin-operator-alerts').then((response) => (response.ok ? response.json() : null)).then((result) => {

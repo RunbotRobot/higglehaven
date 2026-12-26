@@ -16,10 +16,10 @@ beforeAll(async () => {
 
 describe('the switches for the arrival emails (#5320)', () => {
   it('both kinds read as on until one is turned off, then it reads off, and each change is logged', async () => {
-    expect((await api('/auth/admin-operator-alerts', admin.session())).body).toEqual({ switches: { new_account: true, arrival: true } });
+    expect((await api('/auth/admin-operator-alerts', admin.session())).body).toEqual({ switches: { new_account: true, arrival: true, state_threshold: true } });
     const off = await post(admin, { kind: 'arrival', enabled: false });
     expect(off.response.status).toBe(200);
-    expect((await api('/auth/admin-operator-alerts', admin.session())).body.switches).toEqual({ new_account: true, arrival: false });
+    expect((await api('/auth/admin-operator-alerts', admin.session())).body.switches).toEqual({ new_account: true, arrival: false, state_threshold: true });
     expect(await logRows('operator_alerts_off', 'arrival')).toHaveLength(1);
     await post(admin, { kind: 'arrival', enabled: true });
     expect((await api('/auth/admin-operator-alerts', admin.session())).body.switches.arrival).toBe(true);
