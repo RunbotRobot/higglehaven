@@ -41,6 +41,18 @@ let heldSales = {
 };
 let heldStatus = 200;
 await page.route('**/api/auth/admin-held-sales', (route) => route.fulfill({ status: heldStatus, contentType: 'application/json', body: JSON.stringify(heldStatus === 200 ? { heldSales } : { error: 'The list could not be read.' }) }));
+// #5815: what Stripe took on each payment beside what the model reckoned. One card from abroad (31 cents more than reckoned), one bank payment on the figure,
+// and one paid order whose fee is not known yet.
+const stripeFees = {
+  enabled: true,
+  totals: { orders: 2, stripeFeeCents: 137, modelledFeeCents: 106, differenceCents: 31, paidOrdersWithoutFee: 1, readLimit: 500 },
+  shown: 2,
+  orders: [
+    { basketOrderId: 'order-foreign', paidAt: '2026-12-26T11:00:00.000Z', method: 'card', paidCents: 2070, stripeFeeCents: 121, modelledFeeCents: 90, differenceCents: 31 },
+    { basketOrderId: 'order-bank', paidAt: '2026-12-26T09:00:00.000Z', method: 'bank', paidCents: 2000, stripeFeeCents: 16, modelledFeeCents: 16, differenceCents: 0 },
+  ],
+};
+await page.route('**/api/auth/admin-stripe-fees', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ stripeFees }) }));
 // #5272: the return action. The plan is read when the button is pressed; the press sends back the count and the total it showed.
 const returnPlan = { sellerId: 's1', sellerName: 'Brick Yard', maxDays: 120, refundCount: 2, refundCents: 1455, orderTotalCents: 1565, notRefundableCount: 1, notRefundableCents: 500 };
 let returnAnswer = { status: 200, body: { refunded: 2, refundedCents: 1455, failed: 0, firstError: null, heldReturn: { ...returnPlan, refundCount: 0, refundCents: 0 } } };
@@ -79,6 +91,14 @@ const heldOk = /is on\./.test(heldRules) && /\$300\.00 and 10 sales/.test(heldRu
   && /Lamp <b>Shop<\/b>/.test(heldTable) && /More information needed/.test(heldTable) && /Not selling: at a cap/.test(heldTable) && heldMarkupSafe
   // #5668: a sale Stripe keeps refusing to send is said on the seller's row, with how it is being retried.
   && /Stripe has refused to send 1 sale \(most tries: 7\); it is now tried once an hour/.test(heldTable);
+
+// #5815: the Stripe fee list is read with the panel too: totals with the "not known" count, then one row per payment with its difference.
+await page.waitForFunction(() => /Stripe took/.test(document.getElementById('stripeFeesStatusLine').textContent), null, { timeout: 10000 });
+const feesLine = await page.textContent('#stripeFeesStatusLine');
+const feesTable = (await page.textContent('#stripeFeesTableWrap')).replace(/\s+/g, ' ');
+console.log('fees line:', feesLine, '; fees table:', feesTable);
+const feesOk = /Stripe took \$1\.37 on 2 payments; the model reckoned \$1\.06\. Difference \+\$0\.31/.test(feesLine) && /1 paid order has no fee stored yet/.test(feesLine)
+  && /Card/.test(feesTable) && /\$20\.70/.test(feesTable) && /\$1\.21/.test(feesTable) && /\+\$0\.31/.test(feesTable) && /Bank/.test(feesTable) && /\$0\.16/.test(feesTable);
 
 // #5272: Return to buyers is drawn only on the row the server says can be returned. Cancel sends nothing; confirm sends what was shown.
 const shotDir = process.env.E2E_SHOT_DIR; // stills for a person to look at, when asked for
@@ -177,5 +197,5 @@ const pass = /\$1,500\.00/.test(figures) && /\$400\.00/.test(figures) && /\$50\.
   && /\$1,050\.00/.test(dialogText) && /ending 6789/.test(dialogText) && /\$400\.00/.test(dialogText)
   && postsAfterCancel === 0 && posts.length === 2 && posts[0].expectedCents === 105000 && /\$1,050\.00 is on its way/.test(result)
   && /Nothing was paid out/.test(conflict) && /daily/.test(scheduleNote) && /Manual/.test(scheduleNote)
-  && disabledWhenUnknown && disabledWhenZero && heldOk && heldEmptyOk && heldFailOk && returnOk && errors.length === 0;
+  && disabledWhenUnknown && disabledWhenZero && heldOk && feesOk && heldEmptyOk && heldFailOk && returnOk && errors.length === 0;
 await finish(browser, { pass, label: '#5098: the admin Payouts panel shows the figures, confirms the amount and bank, and refuses to offer a payout it cannot stand behind', errors });
