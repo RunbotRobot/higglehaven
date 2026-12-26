@@ -128,6 +128,52 @@ export function landingObstructionTopZIn(world, geometry, avatarCorners) {
   return topZ;
 }
 
+// #5754: how high a rise the avatar climbs by walking into it (about knee height: a stair of ordinary height works), the
+// pace it climbs or steps down at, and the pull of gravity on a fall. One place, so a stair, the footpath and a drop all
+// read the same numbers.
+export const STEP_HEIGHT_M = 0.35;
+export const STEP_RATE_M_S = 3;
+export const FALL_GRAVITY_M_S2 = 9.81;
+
+// #5754: the top surface a walking avatar stands on at this spot: the highest top of any non-flooring obstacle under the
+// footprint that is no more than `maxRiseM` above `feetZ` (a taller one is a wall, not a step, and is blocked by
+// positionBlockedIn). Null when there is none, so the ground is the support. Unlike landingObstructionTopZIn this respects
+// the avatar's own height, so walking off a product onto lower ground finds the ground, and a tall product beside it does not.
+export function supportTopZIn(world, geometry, avatarCorners, feetZ, maxRiseM = STEP_HEIGHT_M) {
+  const { meshDimensions, footprintCorners, footprintsOverlap, isFlooring } = geometry;
+  const limit = feetZ + maxRiseM + 1e-6;
+  let topZ = null;
+  world.forEachObstacle((mesh, originX, originY, originZ) => {
+    if (isFlooring(mesh.userData.template)) return false;
+    const { height } = meshDimensions(mesh);
+    const itemZMax = originZ + mesh.position.z + height / 2;
+    if (itemZMax > limit) return false;
+    if (topZ !== null && itemZMax <= topZ) return false;
+    if (!footprintsOverlap(avatarCorners, footprintCorners(mesh, originX + mesh.position.x, originY + mesh.position.y))) return false;
+    topZ = itemZMax;
+    return false;
+  });
+  return topZ;
+}
+
+// #5754: one frame of the height of a walking avatar's feet (`altitudeM` is height above the local ground, as everywhere in
+// the movement core). A higher support is climbed at STEP_RATE_M_S (the rise is at most a step, so this takes a few frames:
+// the camera follows it, never a jump); a lower one is stepped down at the same pace when the drop is a step, and fallen
+// to under gravity when it is more. Returns the new altitude and the fall speed to carry to the next frame.
+export function walkingAltitudeStep(altitudeM, targetAltitudeM, fallSpeedM_S, dt, stepHeightM = STEP_HEIGHT_M) {
+  if (targetAltitudeM >= altitudeM) {
+    return { altitudeM: Math.min(targetAltitudeM, altitudeM + STEP_RATE_M_S * dt), fallSpeedM_S: 0 };
+  }
+  const dropM = altitudeM - targetAltitudeM;
+  if (dropM <= stepHeightM && fallSpeedM_S === 0) {
+    return { altitudeM: Math.max(targetAltitudeM, altitudeM - STEP_RATE_M_S * dt), fallSpeedM_S: 0 };
+  }
+  const speed = fallSpeedM_S + FALL_GRAVITY_M_S2 * dt;
+  const next = altitudeM - speed * dt;
+  if (next <= targetAltitudeM) return { altitudeM: targetAltitudeM, fallSpeedM_S: 0 };
+  return { altitudeM: next, fallSpeedM_S: speed };
+}
+
 // Pulls `position` (x, y) radially back inside maxRadius, in place; a no-op
 // while the world has no boundary yet.
 export function clampRadiusIn(world, position, maxRadius, isCamera = false) {

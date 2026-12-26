@@ -7,6 +7,7 @@ import flightSource from './flightMovement.js?raw';
 import {
   setMovementWorld, movementWorld, createShopMovementWorld, createSellMovementWorld,
   positionBlockedIn, landingObstructionTopZIn, clampRadiusIn, overlappedObstacleCentersIn, stepLeavesOverlap,
+  supportTopZIn, walkingAltitudeStep, STEP_HEIGHT_M, STEP_RATE_M_S,
 } from './movementWorld.js';
 
 // Axis-aligned boxes: enough geometry to exercise the seam without three.js.
@@ -317,5 +318,77 @@ describe('walking out of an overlap (#5020)', () => {
     expect(both).toHaveLength(2);
     expect(stepLeavesOverlap(0.8, 0, 0, 0.1, both)).toBe(false); // exactly between them: moving sideways leaves neither further
     expect(stepLeavesOverlap(0.8, 0, 0.1, 0.1, both)).toBe(false); // away from one is toward the other
+  });
+});
+
+// #5754: walking up short rises and falling off edges.
+describe('what a walking avatar stands on (#5754)', () => {
+  const low = mesh({ z: 0.1, height: 0.2 }); // top at 0.2: a footpath-sized rise
+  const stair = mesh({ z: 0.25, height: 0.5, x: 5 }); // top at 0.5: more than one step from the ground
+  const wall = mesh({ z: 1, height: 2, x: 10 }); // top at 2
+  const world = fakeWorld([low, stair, wall]);
+
+  it('finds a rise under the limit as the support', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(0, 0), 0)).toBeCloseTo(0.2);
+  });
+  it('does not treat a rise over the limit as a step, from the ground', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(5, 0), 0)).toBeNull();
+    expect(STEP_HEIGHT_M).toBeLessThan(0.5);
+  });
+  it('finds the second stair from the first (a two-step stair is climbed one step at a time)', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(5, 0), 0.2)).toBeCloseTo(0.5);
+  });
+  it('never takes a tall product as a step', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(10, 0), 0)).toBeNull();
+  });
+  it('finds nothing under a spot with no product, so the ground is the support', () => {
+    expect(supportTopZIn(world, geometry, avatarCorners(-5, 0), 0)).toBeNull();
+  });
+  it('picks the highest of several tops under the feet that are within a step', () => {
+    const w = fakeWorld([mesh({ z: 0.05, height: 0.1 }), mesh({ z: 0.15, height: 0.3 })]);
+    expect(supportTopZIn(w, geometry, avatarCorners(0, 0), 0)).toBeCloseTo(0.3);
+  });
+  it('ignores flooring', () => {
+    const w = fakeWorld([mesh({ z: 0.1, height: 0.2, template: 'flooring' })]);
+    expect(supportTopZIn(w, geometry, avatarCorners(0, 0), 0)).toBeNull();
+  });
+});
+
+describe('the height of a walking avatar, frame by frame (#5754)', () => {
+  it('climbs a rise over several frames, never in one', () => {
+    let altitudeM = 0;
+    let fall = 0;
+    const frames = [];
+    for (let i = 0; i < 40 && altitudeM < 0.3; i++) {
+      ({ altitudeM, fallSpeedM_S: fall } = walkingAltitudeStep(altitudeM, 0.3, fall, 1 / 60));
+      frames.push(altitudeM);
+    }
+    expect(frames.length).toBeGreaterThan(3);
+    expect(frames[frames.length - 1]).toBeCloseTo(0.3);
+    expect(frames[0]).toBeLessThanOrEqual(STEP_RATE_M_S / 60 + 1e-9);
+  });
+  it('steps down a short drop at the same pace, with no fall speed', () => {
+    const r = walkingAltitudeStep(0.3, 0, 0, 1 / 60);
+    expect(r.fallSpeedM_S).toBe(0);
+    expect(r.altitudeM).toBeCloseTo(0.3 - STEP_RATE_M_S / 60);
+  });
+  it('falls under gravity off a high edge: speeding up, then landing exactly on the ground', () => {
+    let altitudeM = 2;
+    let fall = 0;
+    const speeds = [];
+    for (let i = 0; i < 200 && altitudeM > 0; i++) {
+      ({ altitudeM, fallSpeedM_S: fall } = walkingAltitudeStep(altitudeM, 0, fall, 1 / 60));
+      speeds.push(fall);
+    }
+    expect(altitudeM).toBe(0);
+    expect(fall).toBe(0);
+    expect(Math.max(...speeds)).toBeGreaterThan(4); // sqrt(2 * 9.81 * 2) is about 6.3
+    expect(speeds[5]).toBeGreaterThan(speeds[1]);
+  });
+  it('lands on a lower product, not through it, and keeps a fall going once started', () => {
+    let r = walkingAltitudeStep(1.2, 0.5, 0, 1 / 60);
+    expect(r.fallSpeedM_S).toBeGreaterThan(0);
+    r = walkingAltitudeStep(r.altitudeM, 0.5, r.fallSpeedM_S, 1 / 60);
+    expect(r.altitudeM).toBeGreaterThanOrEqual(0.5);
   });
 });
