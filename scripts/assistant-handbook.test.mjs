@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import handbook from '../docs/assistant-handbook.md?raw';
 import { stockLimitMessage } from '../worker/stockLimit.js';
+import { cardPayLine, bankPayLine, bankSavingLine, BANK_NAME_LABEL, BANK_CHOOSE_LABEL, bankAgreeLabel } from '../shared/payment-copy.js';
 import { parseHandbook, validateHandbook, controlMatches, looksCutOff, isHeadingSelector, NO_WORDS, SECTION_SEE, SECTION_WRONG } from './assistant-handbook-lib.mjs';
 
 // #3615 (part of #3614): the handbook assistants answer from stays in its format.
@@ -18,6 +19,27 @@ describe('docs/assistant-handbook.md', () => {
     for (const wanted of ['get my own', 'add a product', 'move a product', 'turn a product', 'remove a product', 'undo', 'several products', 'bundle', 'level', 'measure']) {
       expect(titles.some((title) => title.toLowerCase().includes(wanted)), wanted).toBe(true);
     }
+  });
+
+  // #5774 (part of #3614): the owner asked Juniper about paying by bank and she did not know. The handbook's payment steps quote the
+  // sheet's words; they are checked against the one module the sheet draws them from (shared/payment-copy.js), so a change of
+  // wording there fails here and the handbook is changed in the same pull request.
+  it('quotes the payment sheet in the words the sheet uses', () => {
+    expect(handbook).toContain(`"${cardPayLine()}"`);
+    const bankRow = bankPayLine(941, 59);
+    const bankStart = bankRow.slice(0, bankRow.indexOf(':'));
+    expect(handbook).toContain(`row that starts "${bankStart}"`);
+    const flat = handbook.replace(/\s+/g, ' '); // the handbook wraps its lines
+    expect(flat).toContain(bankSavingLine(59).replace(/^You save \$[\d.]+, /, '').replace(/\.$/, ''));
+    expect(handbook).toContain(`"${BANK_NAME_LABEL}"`);
+    expect(handbook).toContain(`"${BANK_CHOOSE_LABEL}"`);
+    expect(handbook).toContain(`"${bankAgreeLabel(941).replace(/ \$[\d.]+$/, '')}`);
+  });
+
+  it('has an entry a person looking for a payment method finds by their own words', () => {
+    const titles = entries.map((entry) => entry.title.toLowerCase());
+    expect(titles.some((title) => title.includes('choose how to pay') && title.includes('payment method'))).toBe(true);
+    expect(titles.some((title) => title.includes('pay by bank'))).toBe(true);
   });
 
   it('says how to keep it true when the interface changes', () => {
