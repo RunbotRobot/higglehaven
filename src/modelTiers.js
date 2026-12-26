@@ -1078,7 +1078,14 @@ function recolourByFacing(geometry, table) {
 // the two multiply back to the texel's colour. From far off, where the picture averages out, a side is its own mean
 // colour, as it always was; close up the detail is there. Something that draws the far version without its picture
 // shows the side's brightest colour, not a wrong one.
+// On for every version made from now on (an upload, or a viewer building the versions of a product that has none
+// stored); `farDetail: false` in the options, or false here, makes far versions as they were. Stored versions are not
+// touched: they change only when they are regenerated, which is the owner's yes.
+export const FAR_DETAIL_DEFAULT = true;
 export const FAR_DETAIL_CELL = 24; // texels a side, per facing: 72 x 48 for the whole picture
+// The picture's name, which a model file carries: its texels are shares of a colour, six sides to a picture, so it is
+// never re-encoded lossily when a stored far version is written again (src/modelOptimizer.js keeps it as it is).
+export const FAR_DETAIL_TEXTURE_NAME = 'hh-far-sides';
 const FAR_DETAIL_MIN_COVER = 0.2; // a side that the model covers less than this of gets no picture of its own
 const FAR_DETAIL_SLICE_TRIANGLES = 4000; // yield after this many, so a big model is spread across frames (#3396)
 
@@ -1263,6 +1270,7 @@ function applyFacingDetail(geometry, images, box) {
   color.needsUpdate = true;
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
   const texture = new DataTexture(data, width, height, RGBAFormat, UnsignedByteType);
+  texture.name = FAR_DETAIL_TEXTURE_NAME;
   texture.colorSpace = SRGBColorSpace;
   texture.magFilter = LinearFilter;
   texture.minFilter = LinearMipmapLinearFilter;
@@ -1289,7 +1297,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   const flat = sourceTriangles > FAR_MAX_TRIANGLES;
   // #4302: only a heavy reduction takes one colour per mesh, so only it needs the per-facing correction.
   const facing = flat ? facingColorTable(visible, getPixels, rootInverse) : null;
-  // #5747: with options.farDetail, a heavy reduction of a textured model also carries a small picture of each side.
+  // #5747: a heavy reduction of a textured model also carries a small picture of each side (options.farDetail).
   let detail = null;
   for (const mesh of visible) {
     const baked = bakeColoredGeometry(mesh, getPixels, { flat });
@@ -1300,7 +1308,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   }
   const total = parts.reduce((sum, part) => sum + part.triangles, 0);
   if (total === 0) return sharedModel(model);
-  if (flat && options.farDetail) detail = yield* facingDetailImages(visible, getPixels, rootInverse, fullBox);
+  if (flat && (options.farDetail ?? FAR_DETAIL_DEFAULT)) detail = yield* facingDetailImages(visible, getPixels, rootInverse, fullBox);
 
   const unlit = visible.every((mesh) => {
     const material = materialForMesh(mesh);

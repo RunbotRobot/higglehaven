@@ -1252,7 +1252,7 @@ function updateShopFlight(dt) {
     // onto the next thing below. It reads the obstacles already loaded and nothing else, so it never waits on loading.
     const { x, y } = shopAvatarPosition;
     const groundZ = groundHeightAtM(x, y) - curvatureDropM(Math.hypot(x, y));
-    const supportZ = supportTopZIn(movementWorld(), SHOP_MOVEMENT_GEOMETRY, shopAvatarFootprintCorners(x, y), shopAvatarPosition.z);
+    const supportZ = supportTopZIn(movementWorld(), SHOP_MOVEMENT_GEOMETRY, shopAvatarFootprintCorners(x, y), shopAvatarPosition.z, undefined, shopAvatarHeightM()); // #5766: only a top with room for the whole body and footing under the middle of the feet
     const targetAltitudeM = supportZ === null ? 0 : Math.max(0, supportZ - groundZ);
     if (shopFlightAltitudeM !== targetAltitudeM || shopWalkFallSpeedM_S !== 0) {
       const next = walkingAltitudeStep(shopFlightAltitudeM, targetAltitudeM, shopWalkFallSpeedM_S, dt);

@@ -352,6 +352,39 @@ describe('what a walking avatar stands on (#5754)', () => {
     const w = fakeWorld([mesh({ z: 0.1, height: 0.2, template: 'flooring' })]);
     expect(supportTopZIn(w, geometry, avatarCorners(0, 0), 0)).toBeNull();
   });
+
+  // #5766: the owner's rule: the same bricks set out as stairs are climbed; stacked straight up they are a wall.
+  describe('only a top with somewhere to stand is a support (#5766)', () => {
+    const body = 1.8;
+    const lower = mesh({ z: 0.1, height: 0.2 }); // top 0.2, spans x -1..1
+    const upper = mesh({ z: 0.3, height: 0.2 }); // stands on it: top 0.4, same footprint
+    it('a stack of short bricks is not stairs: with the course above in the way, the lower top is no support', () => {
+      const wall = fakeWorld([lower, upper]);
+      // the old rule climbed the whole stack one course at a time; the avatar's centre is over the wall
+      expect(supportTopZIn(wall, geometry, avatarCorners(0, 0), 0)).toBeCloseTo(0.2);
+      expect(supportTopZIn(wall, geometry, avatarCorners(0, 0), 0, undefined, body)).toBeNull();
+      expect(supportTopZIn(wall, geometry, avatarCorners(0, 0), 0.2, undefined, body)).toBeCloseTo(0.4); // already on top of the first: nothing above it
+    });
+    it('a toothed wall end, where a course sticks out under the footprint, is not footing', () => {
+      const tooth = mesh({ z: 0.1, height: 0.2 }); // spans x -1..1
+      const world = fakeWorld([tooth]);
+      // the footprint reaches 5 cm onto the brick, the middle of the feet is off it
+      expect(supportTopZIn(world, geometry, avatarCorners(1.2, 0), 0, undefined, body)).toBeNull();
+      // the old rule took it
+      expect(supportTopZIn(world, geometry, avatarCorners(1.2, 0), 0)).toBeCloseTo(0.2);
+      // with the middle over the brick it is a step as before
+      expect(supportTopZIn(world, geometry, avatarCorners(0.9, 0), 0, undefined, body)).toBeCloseTo(0.2);
+    });
+    it('the same bricks as stairs, each further along than the last, are still climbed', () => {
+      const stairs = fakeWorld([mesh({ x: 0, z: 0.1, height: 0.2 }), mesh({ x: 2, z: 0.3, height: 0.2 })]);
+      expect(supportTopZIn(stairs, geometry, avatarCorners(0, 0), 0, undefined, body)).toBeCloseTo(0.2);
+      expect(supportTopZIn(stairs, geometry, avatarCorners(1, 0), 0.2, undefined, body)).toBeCloseTo(0.4);
+      expect(supportTopZIn(stairs, geometry, avatarCorners(2, 0), 0.2, undefined, body)).toBeCloseTo(0.4);
+    });
+    it('a lone short brick is a step, as before', () => {
+      expect(supportTopZIn(fakeWorld([lower]), geometry, avatarCorners(0, 0), 0, undefined, body)).toBeCloseTo(0.2);
+    });
+  });
 });
 
 describe('the height of a walking avatar, frame by frame (#5754)', () => {

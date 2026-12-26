@@ -15,7 +15,8 @@
 //       the full model with the current src/modelTiers.js and compares those, not the stored ones (nothing is stored:
 //       for looking at a generator change before anything is regenerated); [--wall CxR[:gap]] compares a wall of C x R copies
 //       as placed instead of one model (#5019); [--only <text>] keeps the models whose name has <text>.
-//       [--far-detail] with --regenerate, builds the far version with its six sides' detail (#5747), to compare it before it is switched on.
+//       [--no-far-detail] with --regenerate, builds the far version without its six sides' picture (#5747), as it was, for a before and after.
+//       [--through-file] with --regenerate, each version is written as a model file and read back before it is compared, and the file's size is reported.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,8 @@ const showViews = args.includes('--views');
 const stillsDir = valueOf('--stills', null);
 const only = valueOf('--only', null);
 const regenerate = args.includes('--regenerate'); // compare the versions today's generator would make, not the stored ones
-const farDetail = args.includes('--far-detail'); // #5747: with --regenerate, build the far version with a picture of each side (off in the generator by default)
+const throughFile = args.includes('--through-file'); // #5747: with --regenerate, compare each version after writing it as a model file and reading it back
+const farDetail = !args.includes('--no-far-detail'); // #5747: with --regenerate, --no-far-detail builds the far version without its picture of each side, as it was before
 // #5019: --wall CxR[:gap] draws a wall of C x R copies (gap = a fraction of the model's own size, default 0.1) of the full
 // model and of each version as placed, so the colour and pixel figures are of the set a person sees, not of one model alone.
 const wallArg = valueOf('--wall', null);
@@ -89,7 +91,7 @@ try {
     try {
       const full = await loadBase64(template.modelUrl);
       if (regenerate) {
-        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions), [full, SIZES, Boolean(stillsDir), wall, { farDetail }]);
+        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions, viaFile]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions, viaFile), [full, SIZES, Boolean(stillsDir), wall, { farDetail }, throughFile]);
         row.stats = generated.stats;
         for (const [tier, result] of Object.entries(generated)) {
           if (tier === 'stats') continue;
