@@ -448,11 +448,12 @@ function parseStepWithoutBurst(token, command, args) {
     case 'cover':
     case 'mem':
     case 'others':
+    case 'far':
     case 'pos':
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, pinch, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, pinch, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, far, pos, marks)`);
   }
 }
 

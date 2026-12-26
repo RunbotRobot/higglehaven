@@ -97,7 +97,7 @@ page beside the first (#3930), for what needs two people: a tap on a person, a n
 line arriving, a voice peer in the list. On the live site `<name>` must be a fleet account
 (`higglehaven` plus digits) other than your own, never a real person's; its steps are
 `peer:join` (its avatar walks up beside yours), `peer:say:<text>` (it speaks in nearby chat),
-`peer:shot[:name]` and `peer:pos`, and its console errors are reported apart under `peer`. Other people are
+`peer:shot[:name]` and `peer:pos`, and its console errors are reported apart under `peer`. `far` (in Shop: how many people the far ring has the page drawing, the first three, and what a frame costs now, #5782; a seeded local world's dome is small, so stand fake far people within about 20 m of its centre to see them, and keep their presence rows fresh, they go stale after 12 s). Other people are
 drawn and felt wherever they stand (#5500: presence runs on any lándlet and on open ground), so a look that needs
 a second person starts with `tp:<landletId>` (stand in the middle of a lándlet, #4491; `tp:<x>:<y>` stands at a point in metres on open ground, #5500; `tp:central-mosaic-012`
 is the fleet's own; since #5251 `tp:` and `station:` end the arrival orbit themselves, which used to undo the teleport a frame later), `station:<dx>:<dy>:<yawDeg>` (after `tp:<landletId>`: stand dx, dy metres from that lándlet's centre facing yawDeg, level; yaw 0 faces +y, 90 faces -x, 180 faces -y, 270 faces +x, read off the stills of #5572; a lándlet's built things arrive about 40 s after a teleport, so `wait:40000` before the first `shot`; #5572) and `pushpeer` walks
