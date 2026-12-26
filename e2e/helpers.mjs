@@ -1222,3 +1222,16 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
   }
   throw new Error(`#4281: the idle episode never picked a ${kind} target at (${x}, ${y}) in ${tries} tries. What each try saw: ${JSON.stringify(seen)}`);
 }
+
+// #5784: the card has one way to buy, Add to cart; paying is then the cart's own Pay button. Walks from an open product card to
+// the point where Buy used to leave a person (the address step or the payment sheet). `press` clicks a selector (a card that follows
+// its product can be moving, so a walk may pass its own click that falls back to dispatching it).
+export async function payFromCard(page, press = async (selector) => { await page.locator(selector).first().click({ timeout: 4000 }); }) {
+  await page.waitForFunction(() => { const b = document.getElementById('product-card-basket-btn'); return b && !b.hidden && !b.disabled; }, null, { timeout: 20000 });
+  // A product already in the cart is not added again (the same button would take it out): Open cart shows when it is there.
+  if (!(await page.evaluate(() => document.getElementById('product-card-opencart-btn')?.classList.contains('visible')))) await press('#product-card-basket-btn');
+  await page.waitForFunction(() => document.getElementById('product-card-opencart-btn')?.classList.contains('visible'), null, { timeout: 20000 });
+  await press('#product-card-opencart-btn');
+  await page.waitForSelector('#bud-leaf-basket .basket-pay-button:not([disabled])', { timeout: 30000 });
+  await press('#bud-leaf-basket .basket-pay-button');
+}
