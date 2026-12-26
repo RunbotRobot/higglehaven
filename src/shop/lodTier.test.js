@@ -277,6 +277,15 @@ describe('largestFirst, ties by direction and distance', () => {
     expect(largestFirst([0, 1, 2, 3], items)).toEqual([2, 1, 3, 0]);
   });
 
+  it('serves an upgrade that cannot wait before a nearer one that can (#5251)', () => {
+    // The far ends of a wall still on the far version at the ring, and the bricks in front on the middle one.
+    const items = [
+      { px: 30, dist: 9, upgrade: true }, { px: 30, dist: 14, upgrade: true, overdue: true },
+      { px: 30, dist: 12, upgrade: true, overdue: true }, { px: 30, dist: 20, upgrade: false },
+    ];
+    expect(largestFirst([0, 1, 2, 3], items)).toEqual([2, 1, 0, 3]);
+  });
+
   it('puts an unknown distance last, in a consistent order (upgrades and downgrades alike)', () => {
     const ups = [{ px: 50, dist: 9, upgrade: true }, { px: 50, upgrade: true }, { px: 50, dist: 2, upgrade: true }];
     expect(largestFirst([0, 1, 2], ups)).toEqual([2, 0, 1]);
@@ -451,20 +460,76 @@ describe('the middle version has a triangle budget (#5738)', () => {
     for (let i = 1; i < tiers.length; i++) expect(rank[tiers[i]]).toBeLessThanOrEqual(rank[tiers[i - 1]]);
   });
 
-  it('a set away from the avatar is kept or cut whole, nearest set first, even though its members tie on size', () => {
+  it('a set away from the avatar is kept whole when it fits, nearest set first, even though its members tie on size', () => {
     const wall = (group, count, dist) => Array.from({ length: count }, () => ({ px: 20, wanted: TIER_MID, protected: false, tris: BRICK, dist, group }));
-    const items = [...wall('near', 400, 15), ...wall('far', 2000, 25), ...wall('farther', 300, 40)];
+    const items = [...wall('near', 400, 15), ...wall('next', 300, 25), ...wall('farther', 300, 40)];
     const tiers = budget(items);
-    expect(new Set(tiers.slice(0, 400))).toEqual(new Set([TIER_MID]));
-    expect(new Set(tiers.slice(400, 2400))).toEqual(new Set([TIER_FAR])); // 2,000 middle versions do not fit: the whole set steps down
-    expect(new Set(tiers.slice(2400))).toEqual(new Set([TIER_MID])); // a small one beyond it still fits
+    expect(new Set(tiers.slice(0, 700))).toEqual(new Set([TIER_MID]));
+    // 300 more do not fit after the two nearer sets: the third keeps the middle version for the 51 that do.
+    expect(tiers.slice(700).filter((t) => t === TIER_MID).length).toBe(Math.floor(MAX_MID_DETAIL_TRIANGLES / (BRICK * MID_TRIANGLE_RATIO)) - 700);
+    expect(tiers.slice(700).filter((t) => t === TIER_FAR).length).toBe(1000 - Math.floor(MAX_MID_DETAIL_TRIANGLES / (BRICK * MID_TRIANGLE_RATIO)));
+    expect(midTriangles(tiers)).toBeLessThanOrEqual(MAX_MID_DETAIL_TRIANGLES);
   });
 
-  it('a set already on its middle version keeps it a little over the budget, and one arriving does not get that margin', () => {
-    const count = Math.ceil((MAX_MID_DETAIL_TRIANGLES * 1.05) / (BRICK * MID_TRIANGLE_RATIO));
+  it('a set that does not fit is cut from its far end, not sent to the far version whole (#5251: the 829-brick wall)', () => {
+    // The wall seen from 15 m, square on: 83 bricks a course, ten courses, each brick at its own distance.
+    const items = Array.from({ length: 829 }, (_, i) => ({
+      px: 20, wanted: TIER_MID, protected: false, tris: BRICK, dist: Math.hypot(15, ((i % 83) - 41) * 0.19), group: 'wall', current: TIER_FAR,
+    }));
+    const tiers = budget(items);
+    const mid = tiers.filter((t) => t === TIER_MID).length;
+    expect(mid).toBe(Math.floor(MAX_MID_DETAIL_TRIANGLES / (BRICK * MID_TRIANGLE_RATIO))); // 751 of 829
+    // The ones left on the far version are the farthest: no brick is on a worse version than one farther away.
+    const farthestMid = Math.max(...items.filter((_, i) => tiers[i] === TIER_MID).map((item) => item.dist));
+    const nearestFar = Math.min(...items.filter((_, i) => tiers[i] === TIER_FAR).map((item) => item.dist));
+    expect(nearestFar).toBeGreaterThanOrEqual(farthestMid);
+  });
+
+  it('the cut through a set does not move for a step: a member already on the middle version keeps it', () => {
+    const count = Math.floor(MAX_MID_DETAIL_TRIANGLES / (BRICK * MID_TRIANGLE_RATIO));
+    // As many bricks as the budget holds, on the middle version 22 m off, and 200 of the same set a metre nearer on far.
+    const items = [
+      ...Array.from({ length: count }, () => ({ px: 20, wanted: TIER_MID, protected: false, tris: BRICK, dist: 22, group: 'wall', current: TIER_MID })),
+      ...Array.from({ length: 200 }, () => ({ px: 20, wanted: TIER_MID, protected: false, tris: BRICK, dist: 21, group: 'wall', current: TIER_FAR })),
+    ];
+    const tiers = budget(items);
+    expect(new Set(tiers.slice(0, count))).toEqual(new Set([TIER_MID]));
+    expect(new Set(tiers.slice(count))).toEqual(new Set([TIER_FAR]));
+  });
+
+  it('stepping back from a wall, the cut falls on its far ends, not on the full bricks in front of the avatar', () => {
+    // The 829-brick wall just outside the ring: the 225 nearest are still on full, the rest on the middle version.
+    const items = Array.from({ length: 829 }, (_, i) => ({
+      px: 22, wanted: TIER_MID, protected: false, tris: BRICK, dist: Math.hypot(13.5, ((i % 83) - 41) * 0.19), group: 'wall',
+    }));
+    const byDistance = items.map((_, i) => i).sort((a, b) => items[a].dist - items[b].dist);
+    byDistance.forEach((index, rank) => { items[index].current = rank < 225 ? TIER_FULL : TIER_MID; });
+    const tiers = budget(items);
+    const farthestMid = Math.max(...items.filter((_, i) => tiers[i] === TIER_MID).map((item) => item.dist));
+    const nearestFar = Math.min(...items.filter((_, i) => tiers[i] === TIER_FAR).map((item) => item.dist));
+    expect(tiers.filter((t) => t === TIER_FAR).length).toBe(78);
+    expect(nearestFar).toBeGreaterThanOrEqual(farthestMid);
+  });
+
+  it('a set already on its middle version keeps it a little over the budget, and one arriving that far over takes what fits', () => {
+    const count = Math.ceil((MAX_MID_DETAIL_TRIANGLES * 1.08) / (BRICK * MID_TRIANGLE_RATIO));
     const wall = (current) => Array.from({ length: count }, () => ({ px: 20, wanted: TIER_MID, protected: false, tris: BRICK, dist: 20, group: 'wall', current }));
     expect(new Set(budget(wall(TIER_MID)))).toEqual(new Set([TIER_MID]));
-    expect(new Set(budget(wall(TIER_FAR)))).toEqual(new Set([TIER_FAR]));
+    const arriving = budget(wall(TIER_FAR));
+    expect(arriving.filter((t) => t === TIER_MID).length).toBe(Math.floor(MAX_MID_DETAIL_TRIANGLES / (BRICK * MID_TRIANGLE_RATIO)));
+    expect(arriving.filter((t) => t === TIER_FAR).length).toBeGreaterThan(0);
+  });
+
+  it('counts what the middle version really costs where that is known: the 829-brick wall arrives whole (#5251)', () => {
+    const wall = (midTris) => Array.from({ length: 829 }, (_, i) => ({
+      px: 20, wanted: TIER_MID, protected: false, tris: BRICK, midTris, dist: Math.hypot(15, ((i % 83) - 41) * 0.19), group: 'wall', current: TIER_FAR,
+    }));
+    // 829 x 1,458 is 1,208,682: a hair over the budget, inside what an arriving set is allowed.
+    expect(new Set(budget(wall(1458)))).toEqual(new Set([TIER_MID]));
+    // A product with no middle version is drawn from its full model, and is counted as that.
+    expect(budget(wall(BRICK)).filter((t) => t === TIER_MID).length).toBe(Math.floor(MAX_MID_DETAIL_TRIANGLES / BRICK));
+    // Not known yet (versions still loading): the estimate, which cuts the far ends.
+    expect(budget(wall(0)).filter((t) => t === TIER_MID).length).toBe(751);
   });
 
   it('beside the avatar the line between middle and far does not move for a step', () => {
