@@ -15,6 +15,7 @@ import { orderCodeFor, stampOrderCode } from './order-code.js'; // #5187
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
+import { bankPriceModelEnabled } from './bank-price-save.js'; // #5812
 import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
@@ -45,7 +46,8 @@ export function basketCheckoutEnabled(env) {
 // says a refund returns (the payment sheet's note and the Refund policy window) is the wording in force and changes the
 // moment the switch does. The About page says as much to anyone, so it gives nothing away.
 export function handleBasketConfig(env) {
-  return json({ checkoutEnabled: basketCheckoutEnabled(env), paymentChoice: paymentChoiceEnabled(env) });
+  // #5812: `bankPriceModel` says the two-price model is on (Sell then draws two price fields). False until the owner's yes.
+  return json({ checkoutEnabled: basketCheckoutEnabled(env), paymentChoice: paymentChoiceEnabled(env), bankPriceModel: bankPriceModelEnabled(env) });
 }
 
 // The part of paying a cart that comes before any price: the switch, the session, the cart's lines, and the same judgment
