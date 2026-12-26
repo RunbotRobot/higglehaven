@@ -385,7 +385,7 @@ const TRIPO_CREDIT_KEPT_STATUSES = new Set(['banned']);
 // rewrite of the job code below. An engine is
 //   { name, configured(env),
 //     uploadView(env, bytes, filename, contentType) -> a token for one view image,
-//     startTask(env, { views: [{ front: token }, ...] }) -> { taskId },
+//     startTask(env, { views: [{ front: token }, ...] }) -> { taskId } (one view: the single-image task; more: the multi-view task),
 //     getTask(env, taskId) -> the engine's own task object (a read, no charge),
 //     readTask(task) -> { state: 'queued' | 'running' | 'success' | 'failed', progress?, modelUrl?, outputKeys,
 //                         failure?: { message, refundCredit } } }
@@ -398,6 +398,16 @@ const tripoEngine = {
   configured: (env) => tripoConfigured(env),
   uploadView: (env, bytes, filename, contentType) => tripoUploadFile(env, bytes, filename, contentType),
   async startTask(env, { views }) {
+    if (views.length === 1) {
+      // #5758: the single-image task takes the file token as a bare string (the provider's image-to-model page, read 2026-12-26).
+      const task = await tripoRequest(env, 'POST', 'generation/image-to-model', {
+        input: Object.values(views[0])[0],
+        model: TRIPO_MODEL_VERSION,
+        face_limit: TRIPO_FACE_LIMIT,
+        texture_quality: TRIPO_TEXTURE_QUALITY,
+      });
+      return { taskId: task?.task_id ?? null };
+    }
     const task = await tripoRequest(env, 'POST', 'generation/multiview-to-model', {
       inputs: views,
       model: TRIPO_MODEL_VERSION,
@@ -681,9 +691,8 @@ export async function handleVideoGenerationJobCreate(request, env, db) {
   if (!views.some(([view]) => view === 'front')) {
     throw new HttpError('A "front" view image is required', 400);
   }
-  if (views.length < 2) {
-    throw new HttpError('At least 2 view images are required (front plus at least one of left/back/right)', 400);
-  }
+  // #5758: one front picture is enough (the owner's "make a custom avatar from the attached image"): it goes to the provider's single-image
+  // task, which infers the rest. More views go to the multi-view task as before; each extra view gives the back and sides for real.
   for (const [, file] of views) {
     if (file.size > MAX_VIDEO_GENERATION_FRAME_BYTES) {
       throw new HttpError(`Image is ${formatBytes(file.size)}, over the ${formatBytes(MAX_VIDEO_GENERATION_FRAME_BYTES)} limit`, 413);
