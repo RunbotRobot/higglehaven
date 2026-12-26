@@ -8,6 +8,9 @@ function template(templateId, { modelSizeBytes = null, width = 1, depth = 1, hei
   return { templateId, modelSizeBytes, dimensions: { width, depth, height } };
 }
 
+// #5783: sizes below are written in the units of the old 12 MB page, so these cases keep their meaning when the cap moves.
+const mb = (n) => Math.floor(n * SELLER_SHOWCASE_PAGE_BYTES_CAP / 12);
+
 describe('computeSellerShowcasePages', () => {
   it('returns no pages for an empty template list', () => {
     expect(computeSellerShowcasePages([])).toEqual([]);
@@ -26,19 +29,19 @@ describe('computeSellerShowcasePages', () => {
   });
 
   it('does not leave one product alone on the last page when the one before it can join it (#5121)', () => {
-    const a = template('a', { modelSizeBytes: 5 * 1024 * 1024 });
-    const b = template('b', { modelSizeBytes: 5 * 1024 * 1024 });
-    const c = template('c', { modelSizeBytes: 5 * 1024 * 1024 });
+    const a = template('a', { modelSizeBytes: mb(5) });
+    const b = template('b', { modelSizeBytes: mb(5) });
+    const c = template('c', { modelSizeBytes: mb(5) });
     const pages = computeSellerShowcasePages([a, b, c]);
     expect(pages.map((p) => p.map((t) => t.templateId))).toEqual([['a'], ['b', 'c']]);
-    const d = template('d', { modelSizeBytes: 6 * 1024 * 1024 });
-    const e = template('e', { modelSizeBytes: 1 * 1024 * 1024 });
-    const f = template('f', { modelSizeBytes: 5 * 1024 * 1024 });
-    expect(computeSellerShowcasePages([d, e, f, template('g', { modelSizeBytes: 5.5 * 1024 * 1024 })])
+    const d = template('d', { modelSizeBytes: mb(6) });
+    const e = template('e', { modelSizeBytes: mb(1) });
+    const f = template('f', { modelSizeBytes: mb(5) });
+    expect(computeSellerShowcasePages([d, e, f, template('g', { modelSizeBytes: mb(5.5) })])
       .map((p) => p.map((t) => t.templateId))).toEqual([['d', 'e'], ['f', 'g']]);
-    const x = template('x', { modelSizeBytes: 11 * 1024 * 1024 });
-    const y = template('y', { modelSizeBytes: 1 * 1024 * 1024 });
-    const z = template('z', { modelSizeBytes: 3 * 1024 * 1024 });
+    const x = template('x', { modelSizeBytes: mb(11) });
+    const y = template('y', { modelSizeBytes: mb(1) });
+    const z = template('z', { modelSizeBytes: mb(3) });
     expect(computeSellerShowcasePages([x, y, z]).map((p) => p.map((t) => t.templateId))).toEqual([['x'], ['y', 'z']]);
   });
 
@@ -50,21 +53,21 @@ describe('computeSellerShowcasePages', () => {
 
   it('weighs a product larger than a page at half a page, so four products with one 13 MB model are one page (#5121)', () => {
     // The live case: a 13.4 MB model beside small ones (most with no stored size, counted as 1 MB each).
-    const big = template('big', { modelSizeBytes: 13375804 });
-    const small = [template('s1'), template('s2'), template('s3', { modelSizeBytes: 2159140 })];
+    const big = template('big', { modelSizeBytes: mb(12.755) });
+    const small = [template('s1'), template('s2'), template('s3', { modelSizeBytes: mb(2.059) })];
     expect(computeSellerShowcasePages([big, ...small]).map((p) => p.map((t) => t.templateId))).toEqual([['big', 's1', 's2', 's3']]);
     // Companions stop at the other half of the budget, and two products each larger than a page never share one.
-    const bigger = template('bigger', { modelSizeBytes: 18 * 1024 * 1024 });
+    const bigger = template('bigger', { modelSizeBytes: mb(18) });
     const pages = computeSellerShowcasePages([big, bigger, template('s4'), template('s5')]);
     expect(pages.map((p) => p.map((t) => t.templateId))).toEqual([['big'], ['bigger', 's4', 's5']]);
-    const crowded = computeSellerShowcasePages([big, ...Array.from({ length: 8 }, (_, i) => template(`c${i}`))]);
+    const crowded = computeSellerShowcasePages([big, ...Array.from({ length: 8 }, (_, i) => template(`c${i}`, { modelSizeBytes: mb(1) }))]);
     expect(crowded[0].map((t) => t.templateId)).toEqual(['big', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5']);
     expect(crowded.flat()).toHaveLength(9);
   });
 
   it('keeps two products larger than a page apart even when the last-page fix-up would join them', () => {
-    const h1 = template('h1', { modelSizeBytes: 13 * 1024 * 1024 });
-    const h2 = template('h2', { modelSizeBytes: 14 * 1024 * 1024 });
+    const h1 = template('h1', { modelSizeBytes: mb(13) });
+    const h2 = template('h2', { modelSizeBytes: mb(14) });
     const pages = computeSellerShowcasePages([h1, template('a'), h2]);
     expect(pages.every((page) => page.filter((t) => t.modelSizeBytes > SELLER_SHOWCASE_PAGE_BYTES_CAP).length <= 1)).toBe(true);
     expect(pages.flat()).toHaveLength(3);
@@ -90,6 +93,25 @@ describe('computeSellerShowcasePages', () => {
   it('preserves input order (myProducts()/#542\'s own sort or filter), never re-sorting', () => {
     const templates = [template('z'), template('a'), template('m')];
     expect(computeSellerShowcasePages(templates)[0].map((t) => t.templateId)).toEqual(['z', 'a', 'm']);
+  });
+});
+
+describe('how many products one showroom page holds (#5783)', () => {
+  it('holds the owner\'s five (a 13 MB avatar beside four ordinary products) and twelve mixed ones on one page each', () => {
+    const MB = 1024 * 1024;
+    const five = [template('avatar', { modelSizeBytes: 13.4 * MB }), template('a', { modelSizeBytes: 5 * MB }), template('b', { modelSizeBytes: 4 * MB }),
+      template('c', { modelSizeBytes: 3 * MB }), template('d', { modelSizeBytes: 2 * MB })];
+    expect(computeSellerShowcasePages(five)).toEqual([five]);
+    const twelve = [template('avatar', { modelSizeBytes: 13.4 * MB }), ...Array.from({ length: 11 }, (_, i) => template(`p${i}`, { modelSizeBytes: (0.5 + (i % 3) * 0.5) * MB }))];
+    expect(computeSellerShowcasePages(twelve)).toEqual([twelve]);
+  });
+
+  it('breaks into a second page only past the cap, 32 MB of models', () => {
+    expect(SELLER_SHOWCASE_PAGE_BYTES_CAP).toBe(32 * 1024 * 1024);
+    const MB = 1024 * 1024;
+    const heavy = Array.from({ length: 7 }, (_, i) => template(`h${i}`, { modelSizeBytes: 5 * MB }));
+    expect(computeSellerShowcasePages(heavy).length).toBe(2);
+    expect(computeSellerShowcasePages(heavy.slice(0, 6))).toHaveLength(1);
   });
 });
 
