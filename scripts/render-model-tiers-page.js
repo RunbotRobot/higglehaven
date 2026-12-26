@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildModelTiers } from '../src/modelTiers.js';
+import { applyMetalEnvironment, hasMetalSurface, productEnvironmentTexture } from '../src/world/productEnvironment.js';
 
 function parse(base64) {
   const binary = atob(base64);
@@ -33,7 +34,25 @@ function asWall(model, cols, rows, gap) {
   return wall;
 }
 
-async function compareObjects(full, tier, sizePx, wantStills, wall = null) {
+// The app's world is z-up and a placed model is stood up into it (src/world/models.js instantiateScene: rotation.x = PI / 2);
+// a model file is y-up. With `look.asPlaced` both versions are stood up the same way before they are drawn, so the sun and
+// the sky environment meet them from the sides they do in the world.
+function stoodUp(object) {
+  const group = new THREE.Group();
+  object.rotation.x = Math.PI / 2;
+  group.add(object);
+  group.updateMatrixWorld(true);
+  return group;
+}
+
+// `look` (#5767): { metalEnv } draws the two versions the way the world would with the sky environment on a product's metal
+// materials (src/world/productEnvironment.js applyMetalEnvironment), stood up as placed; the answer carries `metal`, whether
+// the full model has a metal surface at all, and `metalMaterials`, how many materials of each version were lit.
+async function compareObjects(full, tier, sizePx, wantStills, wall = null, look = {}) {
+  if (look.metalEnv || look.asPlaced) {
+    full = stoodUp(full);
+    tier = stoodUp(tier);
+  }
   if (wall) {
     sizePx = Math.min(1024, Math.round(sizePx * Math.max(wall.cols, wall.rows)));
     full = asWall(full, wall.cols, wall.rows, wall.gap);
@@ -54,6 +73,12 @@ async function compareObjects(full, tier, sizePx, wantStills, wall = null) {
   scene.add(sun);
   const camera = new THREE.OrthographicCamera(-radius, radius, radius, -radius, 0.01, radius * 4);
   const gl = renderer.getContext();
+  const metal = hasMetalSurface(full);
+  let metalMaterials = null;
+  if (look.metalEnv) {
+    const environment = productEnvironmentTexture(renderer);
+    metalMaterials = { full: applyMetalEnvironment(full, environment), tier: applyMetalEnvironment(tier, environment) };
+  }
   const read = (model) => {
     scene.add(model);
     renderer.render(scene, camera);
@@ -115,14 +140,15 @@ async function compareObjects(full, tier, sizePx, wantStills, wall = null) {
     const pixelDiff = covered ? diff / covered : 0;
     worstColour = Math.max(worstColour, colourShift);
     worstPixels = Math.max(worstPixels, pixelDiff);
-    views.push({ view: i, colourShift: +colourShift.toFixed(3), pixelDiff: +pixelDiff.toFixed(3), coveredA: countA, coveredB: countB });
+    // The mean colour of each picture, 0 to 255 a channel: which way a version is off, not only by how much.
+    views.push({ view: i, colourShift: +colourShift.toFixed(3), pixelDiff: +pixelDiff.toFixed(3), coveredA: countA, coveredB: countB, meanFull: meanA.map((v) => Math.round(v / countA)), meanTier: countB ? meanB.map((v) => Math.round(v / countB)) : null });
   });
   renderer.dispose();
-  return { colourShift: +worstColour.toFixed(3), pixelDiff: +worstPixels.toFixed(3), views, stills };
+  return { colourShift: +worstColour.toFixed(3), pixelDiff: +worstPixels.toFixed(3), views, stills, metal, ...(metalMaterials ? { metalMaterials } : {}) };
 }
 
-window.compareRendered = async (fullBase64, tierBase64, sizePx, wantStills = false, wall = null) => {
-  return compareObjects(await parse(fullBase64), await parse(tierBase64), sizePx, wantStills, wall);
+window.compareRendered = async (fullBase64, tierBase64, sizePx, wantStills = false, wall = null, look = {}) => {
+  return compareObjects(await parse(fullBase64), await parse(tierBase64), sizePx, wantStills, wall, look);
 };
 
 // --regenerate: the versions the current src/modelTiers.js would make from this full model (not the stored ones),
@@ -136,7 +162,7 @@ async function throughFile(object) {
   return { object: gltf.scene, bytes: buffer.byteLength };
 }
 
-window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null, tierOptions = {}, viaFile = false) => {
+window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null, tierOptions = {}, viaFile = false, look = {}) => {
   const model = await parse(fullBase64);
   const { mid, far, stats } = await buildModelTiers(model, tierOptions);
   const out = { stats: { ...stats } };
@@ -152,7 +178,7 @@ window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = n
       object.traverse((child) => { if (child.isMesh && child.material?.map) names.push(child.material.map.name || '(unnamed)'); });
       if (names.length) out.stats[`${tier}Maps`] = [...new Set(names)].join(', ');
     }
-    out[tier] = await compareObjects(await parse(fullBase64), object, sizes[tier], wantStills, wall);
+    out[tier] = await compareObjects(await parse(fullBase64), object, sizes[tier], wantStills, wall, look);
   }
   return out;
 };
