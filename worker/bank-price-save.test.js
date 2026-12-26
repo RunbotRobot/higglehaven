@@ -9,7 +9,7 @@ beforeAll(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   adminSession = (await signupAdmin('bps-admin')).session;
 });
-afterEach(() => { env.BANK_PRICE_MODEL_ENABLED = undefined; });
+afterEach(() => { env.BANK_PRICE_MODEL_ENABLED = undefined; delete env.PAYMENT_CHOICE_ENABLED; });
 
 const row = async (templateId) => env.DB.prepare('SELECT price_cents AS card, bank_price_cents AS bank, price_typed AS typed FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
 const body = (o) => JSON.stringify(o);
@@ -20,6 +20,9 @@ describe('typing one of the two prices (#5812)', () => {
     const shopper = await signupBuilder('bps-config');
     expect((await api('/basket-config', shopper.session())).body.bankPriceModel).toBe(false);
     env.BANK_PRICE_MODEL_ENABLED = 'true';
+    // The model needs the choice of how to pay (one definition of the switch, #5809): its own variable alone is still off.
+    expect((await api('/basket-config', shopper.session())).body.bankPriceModel).toBe(false);
+    env.PAYMENT_CHOICE_ENABLED = 'true';
     expect((await api('/basket-config', shopper.session())).body.bankPriceModel).toBe(true);
   });
 
@@ -32,6 +35,7 @@ describe('typing one of the two prices (#5812)', () => {
 
   it('switch on: a price typed in the world, or a bank price, is kept exactly and the other follows', async () => {
     env.BANK_PRICE_MODEL_ENABLED = 'true';
+    env.PAYMENT_CHOICE_ENABLED = 'true';
     const seller = await signupSeller('bps-on');
     const made = await api('/catalog', seller.session({ method: 'POST', body: body({ ...base('bps-on-bank', seller), priceTyped: 'bank', bankPriceCents: 2000 }) }));
     expect(made.response.status).toBe(201);
@@ -47,6 +51,7 @@ describe('typing one of the two prices (#5812)', () => {
 
   it('switch on: an edit retypes the price, and an older page that sends only priceCents types the price in the world', async () => {
     env.BANK_PRICE_MODEL_ENABLED = 'true';
+    env.PAYMENT_CHOICE_ENABLED = 'true';
     const seller = await signupSeller('bps-edit');
     await api('/catalog', seller.session({ method: 'POST', body: body({ ...base('bps-edit-t', seller), priceTyped: 'bank', bankPriceCents: 2000 }) }));
     const edit = (patch) => api('/catalog/bps-edit-t', seller.session({ method: 'PATCH', body: body(patch) }));
@@ -60,6 +65,7 @@ describe('typing one of the two prices (#5812)', () => {
 
   it('a price in the world from 1 to 31 cents is refused with the reason, and a bank price of a cent is allowed', async () => {
     env.BANK_PRICE_MODEL_ENABLED = 'true';
+    env.PAYMENT_CHOICE_ENABLED = 'true';
     const seller = await signupSeller('bps-small');
     const refused = await api('/catalog', seller.session({ method: 'POST', body: body({ ...base('bps-small-card', seller), priceTyped: 'card', priceCents: 20 }) }));
     expect(refused.response.status).toBe(400);

@@ -7,6 +7,7 @@
 //   2. a sale is never `paid` before its charge succeeds (there is no state in which a line is paid while the tab is open);
 //   3. an OPEN tab never holds the minimum or more (it holds 1 to CARD_MINIMUM_CENTS - 1), so what any one person can owe is under 50 cents.
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
+import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5809
 
 // The most an open tab can hold. A purchase that would take it to the minimum or beyond is not tabbed: it is a normal card payment of
 // the whole figure (tab plus this product), which Stripe accepts because it is at least the minimum.
@@ -75,5 +76,7 @@ export function owedWithNextPurchase(tabState, tabCents) {
 export function tabPurchasesEnabled(env) {
   // Not tied to SALES_TAX_ENABLED any more: a tab line keeps the sales tax it was sold with, the Buy works it out, the page asks for the ZIP and
   // names the tax, and settlement carries it (#5135), so the two switches can be on together. Each is still the owner's own yes.
-  return env.TAB_PURCHASES_ENABLED === 'true';
+  // #5809: the tab is not priced by the price model yet (leaf 8 of #5795, #5814, moves it there and removes this condition), so the two are never
+  // on together: while BANK_PRICE_MODEL_ENABLED is on, tabs are off, and a payment never mixes the two ways of working out a share.
+  return env.TAB_PURCHASES_ENABLED === 'true' && !bankPriceModelEnabled(env);
 }
