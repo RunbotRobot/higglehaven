@@ -286,6 +286,12 @@ function parseStepWithoutBurst(token, command, args) {
       }
       return { command, args: [axis, args[1]] };
     }
+    case 'pinch': {
+      // #5756: pinch:<arrow|ground>:<arrow|ground>: two real fingers spread apart, each starting on the +Y arrowhead or on open ground.
+      need(2);
+      if (args.length !== 2 || !args.every((a) => a === 'arrow' || a === 'ground')) throw new Error(`step "${token}": pinch needs two of arrow or ground (pinch:arrow:ground)`);
+      return { command, args: [args[0], args[1]] };
+    }
     case 'mode':
       need(1);
       if (!MODES.includes(args[0])) throw new Error(`step "${token}": mode must be one of ${MODES.join(', ')}`);
@@ -446,7 +452,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, pinch, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, pos, marks)`);
   }
 }
 

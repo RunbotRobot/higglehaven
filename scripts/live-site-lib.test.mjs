@@ -465,3 +465,11 @@ describe('cpuprofile (#5018)', () => {
     expect(got.top).toEqual([{ where: 'buildBatch shop.js:10', ms: 9 }, { where: '(anonymous) shop.js:42', ms: 1 }]);
   });
 });
+
+describe('the pinch step (#5756)', () => {
+  it('takes two starting places', () => {
+    expect(parseStep('pinch:arrow:ground')).toEqual({ command: 'pinch', args: ['arrow', 'ground'] });
+    expect(() => parseStep('pinch:arrow')).toThrow();
+    expect(() => parseStep('pinch:arrow:sky')).toThrow();
+  });
+});
