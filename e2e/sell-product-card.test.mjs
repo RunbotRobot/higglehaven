@@ -79,13 +79,20 @@ check(info.hintVisibility !== 'visible', `the first-visit hint is not drawn over
 await page.click('#seller-product-card-price-btn');
 // #5264: the price field says what the number is, as Edit price in My products does.
 check((await page.locator('#seller-product-card .seller-price-help').textContent()).startsWith("The product's own price."), 'the price field on the card says it is the product\'s own price');
+// #5803: Save waits for a change: greyed (not hidden, still focusable) while the box holds the saved price, live once it differs.
+check((await page.getAttribute('#seller-product-card-price-save-btn', 'aria-disabled')) === 'true', 'Save price is greyed while the box holds the saved price');
+await page.click('#seller-product-card-price-save-btn', { force: true }); // Playwright treats aria-disabled as not enabled
+check((await page.textContent('#seller-product-card-status')) === '', 'a press on a greyed Save price does nothing');
+await page.fill('#seller-product-card-price-input', '5.00');
+check((await page.getAttribute('#seller-product-card-price-save-btn', 'aria-disabled')) === 'true', 'the same price typed another way ("5.00") is still no change');
 await page.fill('#seller-product-card-price-input', '7.5');
+check((await page.getAttribute('#seller-product-card-price-save-btn', 'aria-disabled')) === null, 'Save price is live once the price differs');
 await page.click('#seller-product-card-price-save-btn');
 await page.waitForFunction(() => document.getElementById('seller-product-card-price').textContent === '$7.50', null, { timeout: 10000 });
 check(true, 'price saved from the card');
 await page.click('#seller-product-card-price-btn');
 await page.fill('#seller-product-card-price-input', 'abc');
-await page.click('#seller-product-card-price-save-btn');
+await page.click('#seller-product-card-price-save-btn', { force: true }); // greyed while unreadable (#5803); the reason is already on the status line
 await page.waitForFunction(() => document.getElementById('seller-product-card-status').textContent.length > 0, null, { timeout: 5000 });
 check((await page.textContent('#seller-product-card-status')).includes('non-negative'), 'a bad price is refused on the card, in words');
 
@@ -94,7 +101,9 @@ check((await page.textContent('#seller-product-card-stock')) === 'No limit on st
 await page.click('#seller-product-card-stock-btn');
 check(!(await page.locator('#seller-product-card-price-edit').isVisible()), 'opening Stock puts the price field away');
 check(await page.locator('#seller-product-card-stock-hint').isVisible(), 'the stock field says what blank means');
+check((await page.getAttribute('#seller-product-card-stock-save-btn', 'aria-disabled')) === 'true', 'Save stock is greyed while the box holds the saved stock');
 await page.fill('#seller-product-card-stock-input', '3');
+check((await page.getAttribute('#seller-product-card-stock-save-btn', 'aria-disabled')) === null, 'Save stock is live once the number differs');
 await page.click('#seller-product-card-stock-save-btn');
 await page.waitForFunction(() => document.getElementById('seller-product-card-stock').textContent === '3 in stock', null, { timeout: 10000 });
 check(true, 'stock saved from the card');
@@ -105,7 +114,7 @@ await page.waitForFunction(() => document.getElementById('seller-product-card-st
 check(true, 'zero reads as sold out');
 await page.click('#seller-product-card-stock-btn');
 await page.fill('#seller-product-card-stock-input', '-2');
-await page.click('#seller-product-card-stock-save-btn');
+await page.click('#seller-product-card-stock-save-btn', { force: true });
 await page.waitForFunction(() => document.getElementById('seller-product-card-status').textContent.length > 0, null, { timeout: 5000 });
 check((await page.textContent('#seller-product-card-status')).includes('whole number'), 'a bad stock is refused on the card, in words');
 await page.fill('#seller-product-card-stock-input', '');
