@@ -8026,6 +8026,7 @@
       #seller-product-card-price-edit,
       #seller-product-card-stock-edit {
         display: flex;
+        flex-wrap: wrap; /* #5812: the second price field wraps under the first on a narrow card */
         gap: var(--space-sm);
         align-items: center;
         margin-top: var(--space-sm);

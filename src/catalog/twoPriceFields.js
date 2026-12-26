@@ -46,16 +46,26 @@ export function mountTwoPriceFields({ cardInput, receivesEl, onChange = null, le
       const textNode = [...cardLabel.childNodes].find((node) => node.nodeType === 3 && node.textContent.trim() !== '');
       if (textNode) textNode.textContent = '\n            ' + CARD_LABEL + '\n            ';
     }
+    else if (cardInput.getAttribute('aria-label')) cardInput.setAttribute('aria-label', CARD_LABEL); // a field named only for a screen reader keeps that way
+    else {
+      // A bare field (Edit price in My products): the two fields need their words once there are two.
+      const caption = document.createElement('div');
+      caption.className = 'field-hint';
+      caption.textContent = CARD_LABEL;
+      cardInput.before(caption);
+    }
     const label = document.createElement('label');
     label.className = cardLabel?.className || '';
     label.append(BANK_LABEL);
     bankInput = document.createElement('input');
+    bankInput.className = cardInput.className; // the same look as the field it sits beside, on every surface
     bankInput.type = 'text';
     bankInput.inputMode = 'decimal';
     bankInput.autocomplete = 'off';
     bankInput.id = (cardInput.id || 'price') + '-bank';
     bankInput.setAttribute('aria-describedby', receivesEl?.id || '');
     label.append(bankInput);
+    bankInput.style.display = 'block'; // its label text above it, as the price field has
     (cardLabel || cardInput).after(label);
     cardInput.addEventListener('input', () => follow('card'));
     bankInput.addEventListener('input', () => follow('bank'));
