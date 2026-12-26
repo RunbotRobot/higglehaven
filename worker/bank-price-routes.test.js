@@ -255,24 +255,25 @@ describe('a cart under the price model (#5809)', () => {
     });
   });
 
-  // Second read of #5827 (higglehaven9): the checkout takes a free line out before pricing, whatever shipping amount it carries, so the
-  // quote must not count it as a second thing in the payment. A free product that ships, from a seller with no payout account, is such a line.
-  it('a priced product beside a free one that carries a shipping amount: the quote\'s Total is what the checkout charges', async () => {
+  // Second read of #5827 (higglehaven9): the checkout takes a free line out before pricing, so the quote must not count it as a second
+  // thing in the payment. (The reader's sharper case, a free product that carries a shipping amount from a seller with no payout
+  // account, is being closed at its source by #5829: such a product stops being free. This test holds before and after that.)
+  it('a priced product beside a free one: the quote\'s Total is what the checkout charges, the priced product\'s price in the world', async () => {
     modelOn();
     let typedWorld = 2000; // a typed price one cent above its bank price's card total, so "alone" and "card total of the sum" differ
     while (cardTotalCents(bankPriceCents(typedWorld)) === typedWorld) typedWorld += 1;
-    const { buyer, instanceIds } = await world('freeship', [{ world: typedWorld }, { world: 0, physical: true, shipCents: 500, noPayouts: true }]);
-    env.SHIPPING_COSTS_ENABLED = 'true';
+    const { buyer, instanceIds } = await world('freebeside', [{ world: typedWorld }, { world: 0, noPayouts: true }]);
     await addToCart(buyer, instanceIds);
     await withStripe(async (calls) => {
-      const quote = await api('/basket/quote?country=US', buyer.session());
+      const quote = await api('/basket/quote', buyer.session());
       expect(quote.response.status, JSON.stringify(quote.body)).toBe(200);
-      expect(quote.body.lines.map((l) => [l.status, l.paysWithCard, l.unitPriceCents, l.lineShippingCents ?? 0])).toEqual([['ok', true, typedWorld, 0], ['ok', false, 0, 500]]);
-      expect(quote.body.totals).toMatchObject({ totalCents: typedWorld, linesCents: typedWorld, oneChargeDiscountCents: 0, bankTotalCents: bankPriceCents(typedWorld) });
-      const card = await post('/basket/checkout', buyer, { paymentMethod: 'card', shippingAddress: TEST_SHIPPING_ADDRESS });
+      expect(quote.body.lines.map((l) => [l.status, l.paysWithCard, l.unitPriceCents, l.lineTotalCents])).toEqual([['ok', true, typedWorld, typedWorld], ['ok', false, 0, 0]]);
+      expect(quote.body.totals).toEqual({ goodsCents: typedWorld, shippingCents: 0, totalCents: typedWorld, linesCents: typedWorld, oneChargeDiscountCents: 0, bankTotalCents: bankPriceCents(typedWorld) });
+      const card = await post('/basket/checkout', buyer, { paymentMethod: 'card' });
       expect(card.response.status, JSON.stringify(card.body)).toBe(200);
       expect(card.body.totalCents).toBe(typedWorld);
       expect(Number(created(calls)[0].get('amount'))).toBe(quote.body.totals.totalCents);
+      expect(card.body.freePurchases).toHaveLength(1); // the free product is taken with no payment
     });
   });
 
