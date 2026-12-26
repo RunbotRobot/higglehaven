@@ -2760,62 +2760,20 @@
         max-width: min(90vw, 360px);
         max-height: 50vh;
       }
-      /* #3688 (part of #3654, Build in the bud): opened from the Add item petal the catalog is a short
-         strip, not a panel: a search line and one row of items to swipe, the person's recent ones
-         first. "All items" (or typing a search) opens the whole catalog: tabs, scopes, bundles. */
-      #catalog-all-items-btn { display: none; }
-      #catalog-picker.strip {
-        width: min(calc(100vw - 16px), 360px);
-        max-height: none;
-        /* #3942: room for All items, which is now 44px tall at the top. */
-        padding: 56px var(--space-md) var(--space-md);
-      }
-      #catalog-picker.strip #catalog-all-items-btn {
-        display: block;
-        position: absolute;
-        top: 8px;
-        right: 52px;
-        /* #3942: All items is a quiet button (DESIGN.md, "Inside a leaf"). */
-        min-height: 44px;
-        padding: var(--space-xs) var(--space-lg);
-        border-radius: var(--radius-pill);
-        border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
-        background: transparent;
-        color: var(--ink);
-        font: var(--text-sm)/var(--leading-normal) var(--font-sans);
-      }
-      #catalog-picker.strip #catalog-mode-tabs,
-      #catalog-picker.strip #catalog-search-scope-tabs,
-      #catalog-picker.strip #bundle-picker-section,
-      #catalog-picker.strip #catalog-picker-empty,
-      #catalog-picker.strip #catalog-prompt-mode { display: none; }
-      #catalog-picker.strip #catalog-search-input { margin-bottom: var(--space-md); }
-      #catalog-picker.strip #catalog-picker-grid {
-        display: flex;
-        flex-wrap: nowrap;
-        gap: var(--space-xs);
-        max-height: none;
-        overflow-x: auto;
-        overflow-y: hidden;
-        scroll-snap-type: x proximity;
-      }
-      #catalog-picker.strip #catalog-picker-grid[hidden] { display: none; }
-      #catalog-picker.strip .catalog-tile { flex: 0 0 64px; scroll-snap-align: start; }
-      #catalog-picker.strip .catalog-thumb { width: 48px; height: 48px; }
       /* #3577 (part of #3539, interface week): "All items" is the leaf that grows from the strip, not
          a second, narrower panel. It takes the strip's width (a 220 px column left a 160 px sliver of
          world beside it that nothing could use) and a capped height, so the world stays in view above
          it. Manual and Prompt sit on the header row beside the close button instead of taking a row of
          their own; Search and the scope chips share one row that stays on top while the single grid
          under it scrolls. Same ids and handlers as before: only where things sit has changed. */
-      #catalog-picker.visible:not(.strip) {
+      #catalog-picker.visible {
         width: min(calc(100vw - 16px), 360px);
         /* The cap is for the whole leaf; this box is content-box (as the strip's is, so the two are
            the same width), hence the padding comes off. */
         max-height: calc(clamp(240px, 30vh, 380px) - 44px - var(--space-md));
         padding: 44px var(--space-md) var(--space-md);
       }
-      #catalog-picker.visible:not(.strip) #catalog-mode-tabs {
+      #catalog-picker.visible #catalog-mode-tabs {
         position: absolute;
         top: var(--space-sm);
         left: var(--space-sm);
@@ -2841,7 +2799,6 @@
         flex: 0 0 auto;
         margin-bottom: 0;
       }
-      #catalog-picker.strip #catalog-search-row { padding-bottom: 0; }
       #catalog-picker.visible {
         /* #2762: flex column so #catalog-manual-mode (the single
            scrolling region now -- see its own rule below) can use

@@ -15845,6 +15845,17 @@ mounted, loading screen hidden). Display-only: written into the card note as
 "Startup timings (ms)". The server keeps at most 20 numeric entries, names cut
 to 40 characters; anything else is dropped.
 
+**#5741**: `metadata` may also carry `recentTouchLifts`, an array of the last
+few touch or pen lifts on the page (`src/feedback/touchLiftLog.js`): `{ type,
+cancelled, heldMs, pressureVaried, sizeVaried, samples }`, where each sample is
+`{ msBeforeLift, dx, dy, pressure, width, height }` (pixels from where the
+finger went down, and the pressure and contact size the browser reported).
+It exists to learn whether a phone reports pressure and contact size falling
+as a finger lifts, before the Build lift-off rule relies on either. Numbers
+only; display-only: written into the card note under "Last touch lifts". The
+server keeps the last six lifts of at most ten samples each and bounds every
+number; anything else is dropped.
+
 **#3303**: `metadata` may also carry `recentUserVisibleMessages`, an array of
 `{ text, shownAt }` — the last few error/refusal strings the person was
 actually shown (`src/ui/visibleMessages.js`), so a report has the exact words

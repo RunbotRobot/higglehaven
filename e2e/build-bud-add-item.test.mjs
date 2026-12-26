@@ -1,7 +1,7 @@
 // #3688 (part of #3654, Build in the bud): in Build the old top row is gone and the interface is
 // the bud; "Add product" is a petal of it (no separate button over the world); it opens the catalog
-// as a short strip (a search line and one row of items, recent ones first), and "All products" opens
-// the whole catalog. 390x844.
+// straight to the whole catalog (#5755: no strip, no "All products" button), every tile in a new random
+// order at each opening, whatever was placed recently. 390x844.
 import { launchPage, chooseIdentity, claimLandlet, finish, openBudMenuOf } from './helpers.mjs';
 
 const LABEL = 'Build Bud Add Item';
@@ -34,19 +34,13 @@ check(await shown('#add-item-btn'), 'Add product is a petal of the open bud');
 check((await page.textContent('#add-item-btn')).trim() === 'Add product', 'its words are "Add product"');
 check(await shown('.mode-nav-btn[data-mode="shop"]') && await shown('.mode-nav-btn[data-mode="sell"]'), 'Shop and Sell are petals');
 
-// The catalog opens as a strip.
+// The catalog opens as the whole catalog (#5755).
 await page.click('#add-item-btn');
-await page.waitForSelector('#catalog-picker.visible.strip', { timeout: 10000 });
-check(await page.evaluate(() => document.getElementById('catalog-picker').classList.contains('strip')), 'the catalog opens as a strip');
-check(await shown('#catalog-search-input') && await shown('#catalog-all-items-btn'), 'the strip has a search line and "All products"');
-check(!(await shown('#catalog-search-scope-tabs')) && !(await shown('#catalog-mode-tabs')), 'the tabs and scopes are not in the strip');
-const strip = await page.evaluate(() => {
-  const picker = document.getElementById('catalog-picker').getBoundingClientRect();
-  const tiles = [...document.querySelectorAll('#catalog-picker-grid .catalog-tile')].map((t) => t.getBoundingClientRect().top);
-  return { height: picker.height, oneRow: new Set(tiles.map((t) => Math.round(t))).size === 1, count: tiles.length };
-});
-check(strip.oneRow && strip.count >= 2, `the items are one row (${JSON.stringify(strip)})`);
-check(strip.height < 260, `the strip is short (${Math.round(strip.height)}px)`);
+await page.waitForSelector('#catalog-picker.visible', { timeout: 10000 });
+check(await shown('#catalog-search-input') && await shown('#catalog-search-scope-tabs') && await shown('#catalog-mode-tabs'), 'the catalog opens whole, with its search, scopes and tabs');
+check(!(await page.evaluate(() => !!document.getElementById('catalog-all-items-btn') || document.getElementById('catalog-picker').classList.contains('strip'))), 'there is no strip and no "All products" button');
+const tileCount = await page.locator('#catalog-picker-grid .catalog-tile').count();
+check(tileCount >= 3, `the catalog has products to order (${tileCount})`);
 
 // Placing: pick Tree. The petal then says Cancel placing.
 await page.locator('#catalog-picker-grid .catalog-tile').filter({ hasText: 'Tree' }).click();
@@ -56,17 +50,18 @@ await page.mouse.click(160, 380);
 await page.waitForTimeout(1000);
 check((await page.textContent('#add-item-btn')).trim() === 'Add product', 'after placing, the petal says "Add product" again');
 
-// Recent first: Tree was used, so it leads the strip now.
-await page.click('#add-item-btn');
-await page.waitForSelector('#catalog-picker.visible.strip', { timeout: 10000 });
-const first = await page.evaluate(() => [...document.querySelectorAll('#catalog-picker-grid .catalog-tile')]
-  .sort((a, b) => Number(getComputedStyle(a).order) - Number(getComputedStyle(b).order))[0].textContent.trim());
-check(first.startsWith('Tree'), `the item just used leads the strip (first: ${first})`);
+// A new random order at each opening, even with a product just placed: recents do not lead.
+const orderNow = () => page.evaluate(() => [...document.querySelectorAll('#catalog-picker-grid .catalog-tile')]
+  .sort((a, b) => Number(getComputedStyle(a).order) - Number(getComputedStyle(b).order))
+  .map((t) => t.dataset.templateId).join(','));
+const orders = new Set();
+for (let i = 0; i < 8; i += 1) {
+  await page.click('#add-item-btn');
+  await page.waitForSelector('#catalog-picker.visible', { timeout: 10000 });
+  orders.add(await orderNow());
+  await page.click('#add-item-btn');
+  await page.waitForFunction(() => !document.getElementById('catalog-picker').classList.contains('visible'), null, { timeout: 5000 });
+}
+check(orders.size >= 2, `the order is new at each opening (${orders.size} different orders in 8 openings)`);
 
-// All products opens the whole catalog.
-await page.click('#catalog-all-items-btn');
-await page.waitForTimeout(300);
-check(!(await page.evaluate(() => document.getElementById('catalog-picker').classList.contains('strip'))), 'All products leaves the strip');
-check(await shown('#catalog-search-scope-tabs') && await shown('#catalog-mode-tabs'), 'the whole catalog has its tabs and scopes');
-
-await finish(browser, { pass: pass && errors.length === 0, label: '#3688: Build in the bud: Add product is a petal and the catalog is a strip', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#5755: Build in the bud: Add product is a petal and opens the whole catalog in a new random order', errors });

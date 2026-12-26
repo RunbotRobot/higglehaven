@@ -77,12 +77,12 @@ function paymentChoiceWranglerVars(testFile) {
   // them itself, signed with this throwaway secret (a fixed test value, never a real signing secret; the file carries the same one).
   return PAYMENT_CHOICE_TEST_FILES.has(testFile) ? ['--var', 'PAYMENT_CHOICE_ENABLED:true', '--var', 'STRIPE_WEBHOOK_SECRET:whsec_e2e_local_not_a_secret'] : ['--var', 'PAYMENT_CHOICE_ENABLED:false'];
 }
-// #5317: sales tax is built behind SALES_TAX_ENABLED, which is off on the live Worker until the owner's yes. The one file that
+// #5317, #1402: sales tax is built behind SALES_TAX_ENABLED, which wrangler.jsonc has switched on for the live Worker (the owner's yes, 2026-12-25); every other file's server is pinned off here, as for paying by bank. The one file that
 // refunds a taxed order against Stripe's test mode gets the switch on its own throwaway server only (and only together with the
 // test-mode keys above, which it skips without). Nothing here touches the live Worker's variable.
 const SALES_TAX_TEST_FILES = new Set(['taxed-refund-real-stripe.test.mjs', 'tab-real-stripe.test.mjs']);
 function salesTaxWranglerVars(testFile) {
-  return SALES_TAX_TEST_FILES.has(testFile) ? ['--var', 'SALES_TAX_ENABLED:true'] : [];
+  return ['--var', SALES_TAX_TEST_FILES.has(testFile) ? 'SALES_TAX_ENABLED:true' : 'SALES_TAX_ENABLED:false'];
 }
 // #5135: the tab is built behind TAB_PURCHASES_ENABLED, which is off on the live Worker until the owner's yes. The one file that
 // collects a tab against Stripe's test mode gets the switch on its own throwaway server only (with sales tax on beside it, above,
