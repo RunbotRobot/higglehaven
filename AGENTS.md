@@ -2486,17 +2486,53 @@ most likely to come up again.
     generation, and the owner's picture stays out of the repository.
   - **The tab (#5135): a tab does not expire for the shopper.** "Let's not have the 30-day IOU
     cancellation. Keep it indefinitely as far as the shopper's account is concerned. We can
-    write it off as a loss in our bookkeeping after the 30 days if you want." **Not decided,
-    and nothing about the tab's money is built or merged until it is:** the owner wants the
-    seller paid at the moment of a tabbed sale, and expects a seller to receive a plain 97% of
-    their price ("we want the commission math to be clear and simple for sellers"). As built
-    and live, the 3% is taken on the price net of the card companies' charge, so a product
-    listed at $20 brings its seller $18.55 by card or by bank, and the Sell price step says so
-    ("You receive ..."). higglehaven1 has put one way out to the owner (the price a seller
-    types is the bank price; the world shows the card price). It is the owner's conversation
-    to finish. A session that reads money code for the owner states who receives what in
+    write it off as a loss in our bookkeeping after the 30 days if you want." The tab's money follows
+    the entry "A bank price and a card price" below (decided 2026-12-26, #5795): the seller is
+    paid at the sale. A session that reads money code for the owner states who receives what in
     dollars on one worked example, before any summary in words: "the 3% is taken on $19.12"
     was read as "the seller gets $19.12".
+
+- **A bank price and a card price; the seller gets a plain 97% of the bank price.**
+  (2026-12-26, #5795; it revises how "One price; paying by bank is the way past the card
+  companies' fee" is worked out, not what it says.) As built and live, the 3% is taken on the
+  price net of the card companies' charge (2.9% plus a flat 30 cents a payment), so a product
+  listed at $20 brings its seller $18.55, and on a card sale the third 1% share is taken
+  although no bank moved the money. The owner expected $19.40: "we want the commission math
+  to be clear and simple for sellers." And: "it shouldn't be added on top of the 1% bank
+  processing fee. The 1% is charged to every shopper, and the difference between that and the
+  credit card percentage fee is the 1.9%, not 2.9%." The flat 30 cents had been in the first
+  finding, but what it does to small sales had never been worked through with them. Weighed
+  and not chosen: adding 30 cents to every product ("If we have to add fees onto a seller's
+  list price, it doesn't feel like 'free to list'") and holding a tab until it reaches $5
+  ("a risky decision that might lead us to owing a lot of money really fast"). Chosen, the
+  owner's own design: "The seller types $20, but the price shown in the world is higher...
+  the seller should be able to select price in the latter calculation, as in, they type
+  exactly the amount to be seen in the world... It would this show two sale price figures
+  (card and bank), and they can type in whichever field they want with the other one
+  automatically updating." And, on the whole of it: "Yes, have the fleet design it that way.
+  I think we've laid out the pros and cons very clearly and arrived at the most balances
+  solution based on conflicting principles." So: every product has a bank price; the seller
+  receives exactly 97% of it however the shopper pays; the 3% is three equal shares of the
+  bank price; by card the processing share goes toward the card companies' charge and only
+  the rest is added, so $20.00 by bank is $20.70 in the world; the seller types either price;
+  a cart is one payment with one flat 30 cents, so each further product is about 31 cents
+  less by card, shown as a discount; a tab is needed only below a card price of 50 cents,
+  pays its seller in full at the sale, is collected at 50 cents and never expires for the
+  shopper. The same day the owner asked whether a builder whose lándlet sells a thousand
+  products under 50 cents receives nothing: as built the whole commission is rounded to a
+  cent on every sale (nothing at 16 cents or less, always one cent from 17 to 49), so the
+  design works the commission out exactly and each party's total is right to within a cent
+  over any number of sales. It is designed on #5795 first, built behind one switch that is
+  off, read by a second session, and switched on by the owner's yes; until then what is live
+  is unchanged and the Sell price step says the true figure. The principles. A share is
+  stated on a figure the person it is stated to can see and check: "97% of the price you
+  typed", never 97% of a figure worked out behind it. A cost is added only where it is
+  incurred: a share named for a processor is spent on whichever processor moved the money,
+  not kept beside another's fee. A flat fee is a different animal from a percentage: say what
+  it does at the smallest sale before a model is agreed. Rounding is never done per sale
+  where a carried exact sum can be kept. And a decision reached by weighing principles that
+  conflict is recorded with what was given up (tiny products look dear by card; one of the
+  two prices is not round; higglehaven's own take on a card sale becomes 1%).
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2869,7 +2905,7 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   dropshipper (#5573: supplier research, ten test models, then the design). From their list:
   Undo in Build goes back only one step (#5594), unread notices are hard to tell from read
   (#5595), a message thread between a buyer and a seller on an order (#5596, design first).
-  Paying by bank (#5143) has been live since 2026-12-25 17:30Z (#5714; revert it to switch off). A fleet account is refused at Buy on the live site while payments are real, so the payment sheet is walked only on a local world with Stripe faked, never worked round. Washington sales tax (#1402) has been live since 2026-12-26 00:41Z (#5748; revert it to switch off). The tab (#5135) is on hold with the owner (its switch pull request #5776 stays open and unmerged; see the entry "From two evenings on the owner's phone"), and held sales (#5272) still waits for a yes of its own.
+  Paying by bank (#5143) has been live since 2026-12-25 17:30Z (#5714; revert it to switch off). A fleet account is refused at Buy on the live site while payments are real, so the payment sheet is walked only on a local world with Stripe faked, never worked round. Washington sales tax (#1402) has been live since 2026-12-26 00:41Z (#5748; revert it to switch off). The price model the owner decided on 2026-12-26 (#5795: a bank price and a card price, the seller a plain 97%) comes first among money work: its design comment, then its leaves, one switch, off. The tab (#5135) follows that design (its switch pull request #5776 stays open and unmerged), and held sales (#5272) still waits for a yes of its own.
 - **First, what a stranger meets (#5290).** The preview lock came off the live site on
   2026-12-15 and the owner is looking for sellers of any kind of product ("The first people
   to find are sellers"). So first: what was relying on the lock, sign-up limits before
