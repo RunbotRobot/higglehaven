@@ -94,6 +94,7 @@ export async function mountShopAvatar({ scene, isLoggedIn }, deps) {
   async function upgradeToEquippedAvatar() {
     let equippedAvatarModelUrl = null;
     let equippedAvatarClipRoles = null; // #3314: the seller's chosen idle/walk/fly clips, if any
+    let equippedAvatarOrientation = null; // #5841: the turn the seller gave the product
     // #1165: the applied animation (if any and still owned), fetched alongside
     // the equipped avatar: createCustomShopAvatar needs both together to decide
     // whether the animation's clips apply (#1162's compatibility check) or the
@@ -106,6 +107,7 @@ export async function mountShopAvatar({ scene, isLoggedIn }, deps) {
           const avatar = await fetchMyEquippedAvatar();
           equippedAvatarModelUrl = avatar.modelUrl;
           equippedAvatarClipRoles = avatar.clipRoles ?? null;
+          equippedAvatarOrientation = avatar.orientation ?? null;
           setEquippedAvatarSkeletonSignature(avatar.skeletonSignature);
           equippedKnown = true;
           break;
@@ -135,7 +137,7 @@ export async function mountShopAvatar({ scene, isLoggedIn }, deps) {
     writeWornHint('custom');
     let custom;
     try {
-      custom = await createCustomShopAvatar(equippedAvatarModelUrl, equippedAnimation, equippedAvatarClipRoles);
+      custom = await createCustomShopAvatar(equippedAvatarModelUrl, equippedAnimation, equippedAvatarClipRoles, equippedAvatarOrientation);
     } catch (err) {
       // A failure is not a stand-in: the default body is what is left, and the failure is logged.
       console.warn(`Failed to load equipped avatar model (${equippedAvatarModelUrl}), falling back to the default avatar:`, err);

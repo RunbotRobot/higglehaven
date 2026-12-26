@@ -132,6 +132,7 @@ function refreshNoAnimationsNote() {
   const text = describeNoAnimationsForAvatar(uploadModelClipCount, uploadAvatarCategoryCheckbox.checked);
   uploadNoAnimationsNoteEl.textContent = text ?? '';
   uploadNoAnimationsNoteEl.hidden = text === null;
+  document.getElementById('upload-avatar-front-hint').hidden = !uploadAvatarCategoryCheckbox.checked; // #5841: which side leads, for an avatar only
   refreshClipRolePicker();
 }
 // #3315: the clip-role picker ("Which motion is this clip?"). The names are the

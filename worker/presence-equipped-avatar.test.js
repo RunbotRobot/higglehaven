@@ -78,7 +78,7 @@ describe('nearby avatars carry the equipped custom avatar (#2045)', () => {
 
     const avatars = await nearby(viewer, 'pea-landlet');
     const byId = Object.fromEntries(avatars.map((a) => [a.builderId, a]));
-    expect(byId[custom.builderId].equippedAvatar).toEqual({ templateId: 'pea-template', modelUrl, skeletonSignature: null, clipRoles: null });
+    expect(byId[custom.builderId].equippedAvatar).toEqual({ templateId: 'pea-template', modelUrl, skeletonSignature: null, clipRoles: null, orientation: null });
     expect(byId[plain.builderId].equippedAvatar).toBeNull();
   });
 
@@ -93,7 +93,7 @@ describe('nearby avatars carry the equipped custom avatar (#2045)', () => {
     const avatars = await nearby(viewer, 'pea-roles-landlet');
     expect(avatars.find((a) => a.builderId === custom.builderId).equippedAvatar).toEqual({
       templateId: 'pea-roles-template', modelUrl, skeletonSignature: null,
-      clipRoles: { idle: null, walk: 'mixamo.com', fly: null, engaged: null },
+      clipRoles: { idle: null, walk: 'mixamo.com', fly: null, engaged: null }, orientation: null, // #5841: the seller's turn (none set here)
     });
   });
 

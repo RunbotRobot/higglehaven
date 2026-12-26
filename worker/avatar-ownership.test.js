@@ -281,6 +281,13 @@ describe('Equip endpoint (GET/PUT /api/builders/me/avatar, #680)', () => {
     });
     // #3313: nobody chose which clips play which motion, so the field is there but null.
     expect(equipped.body.avatar.clipRoles).toBeNull();
+    // #5841: nor has the seller turned the product, so no orientation; once they have, the read carries it (the worn model stands that way).
+    expect(equipped.body.avatar.orientation).toBeNull();
+    await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?')
+      .bind('{"orientation":{"rotationX":1.5707963267948966,"rotationY":0,"rotationZ":0}}', 'avatar-equip-owned-template').run();
+    const turned = await api('/builders/me/avatar', seller.session());
+    expect(turned.body.avatar.orientation).toEqual({ rotationX: 1.5707963267948966, rotationY: 0, rotationZ: 0 });
+    await env.DB.prepare("UPDATE catalog_templates SET metadata_json = '{}' WHERE template_id = ?").bind('avatar-equip-owned-template').run();
 
     // ... and once the seller has chosen, the equip and read responses carry it.
     await env.DB.prepare('UPDATE catalog_templates SET clip_roles = ? WHERE template_id = ?')
@@ -295,7 +302,7 @@ describe('Equip endpoint (GET/PUT /api/builders/me/avatar, #680)', () => {
   it('reports no clipRoles when nothing is equipped (#3313)', async () => {
     const account = await signupBuilder('avatar-equip-noroles-account');
     const got = await api('/builders/me/avatar', account.session());
-    expect(got.body.avatar).toEqual({ equippedTemplateId: null, modelUrl: null, skeletonSignature: null, clipRoles: null });
+    expect(got.body.avatar).toEqual({ equippedTemplateId: null, modelUrl: null, skeletonSignature: null, clipRoles: null, orientation: null });
   });
 
   it('reverts to the default avatar when equipped with a null templateId', async () => {

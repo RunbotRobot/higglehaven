@@ -76,7 +76,7 @@ describe('mountShopAvatar (#3294)', () => {
     const t = setup({ avatar: { modelUrl: '/uploads/a.glb', skeletonSignature: 'sig-1' }, animation, customAvatar: custom });
     await mountSettled({ scene: t.scene, isLoggedIn: true }, t.deps);
     expect(t.getCurrent()).toBe(custom);
-    expect(t.deps.createCustomShopAvatar).toHaveBeenCalledWith('/uploads/a.glb', animation, null);
+    expect(t.deps.createCustomShopAvatar).toHaveBeenCalledWith('/uploads/a.glb', animation, null, null);
     expect(t.calls.filter(([k]) => k === 'signature').map(([, v]) => v)).toEqual([null, 'sig-1']);
     expect(t.win.__shopAvatarModelUrl).toBe('/uploads/a.glb');
     expect(t.win.__shopAvatarAnimationSource).toBe('applied');
@@ -89,7 +89,14 @@ describe('mountShopAvatar (#3294)', () => {
     const roles = { idle: null, walk: 'mixamo.com', fly: null };
     const t = setup({ avatar: { modelUrl: '/u.glb', clipRoles: roles }, customAvatar: { group: 'c', modelUrl: '/u.glb' } });
     await mountSettled({ scene: t.scene, isLoggedIn: true }, t.deps);
-    expect(t.deps.createCustomShopAvatar).toHaveBeenCalledWith('/u.glb', null, roles);
+    expect(t.deps.createCustomShopAvatar).toHaveBeenCalledWith('/u.glb', null, roles, null);
+  });
+
+  it('hands the turn the seller gave the product to the custom avatar (#5841)', async () => {
+    const orientation = { rotationX: 0, rotationY: 0, rotationZ: 1.5 };
+    const t = setup({ avatar: { modelUrl: '/u.glb', orientation }, customAvatar: { group: 'c', modelUrl: '/u.glb' } });
+    await mountSettled({ scene: t.scene, isLoggedIn: true }, t.deps);
+    expect(t.deps.createCustomShopAvatar).toHaveBeenCalledWith('/u.glb', null, null, orientation);
   });
 
   it('ignores an animation response with no equipped template, and survives the animation fetch failing', async () => {
@@ -97,10 +104,10 @@ describe('mountShopAvatar (#3294)', () => {
     const custom = { group: 'c', modelUrl: '/u.glb' };
     const none = setup({ avatar: { modelUrl: '/u.glb' }, animation: { equippedTemplateId: null }, customAvatar: custom });
     await mountSettled({ scene: none.scene, isLoggedIn: true }, none.deps);
-    expect(none.deps.createCustomShopAvatar).toHaveBeenCalledWith('/u.glb', null, null);
+    expect(none.deps.createCustomShopAvatar).toHaveBeenCalledWith('/u.glb', null, null, null);
     const failed = setup({ avatar: { modelUrl: '/u.glb' }, animation: new Error('nope'), customAvatar: custom });
     await mountSettled({ scene: failed.scene, isLoggedIn: true }, failed.deps);
-    expect(failed.deps.createCustomShopAvatar).toHaveBeenCalledWith('/u.glb', null, null);
+    expect(failed.deps.createCustomShopAvatar).toHaveBeenCalledWith('/u.glb', null, null, null);
     warn.mockRestore();
   });
 

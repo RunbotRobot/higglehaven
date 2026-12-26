@@ -15,6 +15,7 @@
 // follows that same precedent, as a fourth "my own social stuff" endpoint
 // alongside presence/friendships/direct-messages, all reachable only by the
 // session's own builder.
+import { avatarOrientationFromMetadataJson } from './avatar-orientation.js'; // #5841
 import { farAvatarsFor } from './far-presence.js';
 import { json, HttpError } from './http.js';
 import {
@@ -1312,7 +1313,7 @@ async function equippedTemplatesByBuilder(db, builderIds, column) {
     const { results } = await db.prepare(`
       SELECT builders.builder_id AS builder_id, catalog_templates.template_id AS template_id,
         catalog_templates.model_url AS model_url, catalog_templates.skeleton_signature AS skeleton_signature,
-        catalog_templates.clip_roles AS clip_roles
+        catalog_templates.clip_roles AS clip_roles, catalog_templates.metadata_json AS metadata_json
       FROM builders JOIN catalog_templates ON catalog_templates.template_id = builders.${column}
       WHERE builders.builder_id IN (${chunk.map(() => '?').join(', ')})
         AND catalog_templates.model_url IS NOT NULL
@@ -1320,7 +1321,7 @@ async function equippedTemplatesByBuilder(db, builderIds, column) {
     for (const row of results) {
       found.set(row.builder_id, {
         templateId: row.template_id, modelUrl: row.model_url, skeletonSignature: row.skeleton_signature || null,
-        ...(withClipRoles ? { clipRoles: row.clip_roles ? JSON.parse(row.clip_roles) : null } : {}),
+        ...(withClipRoles ? { clipRoles: row.clip_roles ? JSON.parse(row.clip_roles) : null, orientation: avatarOrientationFromMetadataJson(row.metadata_json) } : {}), // #5841: the seller's turn, so others see the worn model stand as it should
       });
     }
   }

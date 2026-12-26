@@ -16,11 +16,16 @@ import {
 const eq = (id) => ({ templateId: id, modelUrl: `/uploads/${id}.glb` });
 
 describe('normalizeEquippedAvatar (#2045)', () => {
+  it('carries the turn the seller gave the product (#5841), and none when it is missing or all zero', () => {
+    const orientation = { rotationX: 0, rotationY: 0, rotationZ: 1.5 };
+    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', orientation }).orientation).toEqual(orientation);
+    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', orientation: { rotationX: 0 } }).orientation).toBeNull();
+  });
   it('passes a well-formed server value through', () => {
-    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', extra: 1 })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: null, clipRoles: null });
+    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', extra: 1 })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: null, clipRoles: null, orientation: null });
   });
   it('keeps the skeleton signature when the server sends one (#3230)', () => {
-    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig' })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig', clipRoles: null });
+    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig' })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig', clipRoles: null, orientation: null });
     expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 7 }).skeletonSignature).toBeNull();
   });
   it('keeps the seller\'s chosen clip roles, and reads anything malformed as nobody having chosen (#3314)', () => {

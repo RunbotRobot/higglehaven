@@ -38,6 +38,7 @@
 // updateShopAvatarIdle), so the two are mutually dependent, same shape
 // claim/flow.js's own header comment already documents for an analogous
 // pair of modules.
+import { standAvatarModel } from './avatarStanding.js'; // #5841
 import * as THREE from 'three';
 import { sayAvatarDidNotLoad } from './avatarLoadNotice.js';
 import { loadModelInstance, computeSkeletonSignature, loadModelAnimations } from '../world/models.js';
@@ -216,7 +217,7 @@ export const CUSTOM_AVATAR_FRONT_YAW_RAD = Math.PI;
 // plays as idle/walk/fly (src/avatarClipNames.js), or null to match by name.
 // It names clips of the avatar's own file, so it only applies when the avatar
 // plays its own clips, never an applied animation's.
-export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, clipRoles = null) {
+export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, clipRoles = null, orientation = null) {
   // #982: lets an e2e test simulate a slow model load (a real network fetch
   // + GLTF parse can take a while) deterministically, without depending on
   // how long an actual fetch takes or on Playwright's own route-
@@ -236,6 +237,9 @@ export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, 
   // ground-rest convention createMeshForInstance applies to every other
   // placed model, just measured from the real geometry here rather than a
   // catalog template's declared height (this endpoint doesn't return one).
+  // #5841: stand the model the way its seller stood it (metadata.orientation) and turn it so that front leads, before measuring: a quarter
+  // turn about the left-right axis changes its height. With no orientation this is the old fixed half turn only.
+  standAvatarModel(container, orientation, CUSTOM_AVATAR_FRONT_YAW_RAD);
   const box = new THREE.Box3().setFromObject(container);
   const height = Math.max(box.max.z - box.min.z, 0);
   container.position.z = height / 2;
@@ -247,7 +251,7 @@ export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, 
   // follow-camera. Turn the model half a revolution about its own vertical
   // axis (it is already centred on it, so it stays put). Applies to any model
   // that follows the glTF convention, which is what exporters produce.
-  container.rotation.z = CUSTOM_AVATAR_FRONT_YAW_RAD;
+  // (the half turn is part of standAvatarModel above, #5841)
   // #1091: real horizontal footprint (approximated as a square, same
   // SHOP_AVATAR_COLLISION_HALF_M convention as the default body) so
   // collision/camera code can scale to this specific model's own measured
