@@ -23,3 +23,18 @@ describe('a press on a movement arrow (#5741)', () => {
     expect(isArrowTap(startAxisPress(0, 0, 0), AXIS_TAP_MAX_TRAVEL_PX, 0, 50)).toBe(true);
   });
 });
+
+import { isStartOfPinch, PINCH_CANCEL_MAX_TRAVEL_PX, PINCH_CANCEL_MAX_MS } from './axisTap.js';
+describe('#5756: a second finger on a drag only just begun', () => {
+  it('cancels a drag that has barely moved and just started', () => {
+    expect(isStartOfPinch({ at: 1000, maxTravelPx: 2 }, 1100)).toBe(true);
+    expect(isStartOfPinch({ at: 1000, maxTravelPx: PINCH_CANCEL_MAX_TRAVEL_PX }, 1000 + PINCH_CANCEL_MAX_MS)).toBe(true);
+  });
+  it('leaves a drag that has travelled, or has been held, alone', () => {
+    expect(isStartOfPinch({ at: 1000, maxTravelPx: 30 }, 1100)).toBe(false);
+    expect(isStartOfPinch({ at: 1000, maxTravelPx: 1 }, 1000 + PINCH_CANCEL_MAX_MS + 1)).toBe(false);
+  });
+  it('has nothing to cancel without a first press', () => {
+    expect(isStartOfPinch(null, 1000)).toBe(false);
+  });
+});

@@ -145,7 +145,7 @@ import {
 } from '../stripeStep.js';
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
 import { alignedXY } from './alignmentPolicy.js'; // #5556
-import { startAxisPress, noteAxisPress, isArrowTap } from './axisTap.js'; // #5741
+import { startAxisPress, noteAxisPress, isArrowTap, isStartOfPinch } from './axisTap.js'; // #5741
 import {
   settingsSectionEl, settingsRenderToken, renderSettingsSection, renderIdentityField, closeSettingsModal,
 } from '../settings/modal.js';
@@ -3736,6 +3736,51 @@ window.addEventListener('pointerdown', (event) => {
 const forgetPointer = (event) => { activePointerIds.delete(event.pointerId); };
 window.addEventListener('pointerup', forgetPointer, { capture: true });
 window.addEventListener('pointercancel', forgetPointer, { capture: true });
+// #5756: two fingers are the camera's gesture, wherever they land. A second finger that comes down while a handle's drag has only
+// just begun cancels that drag (the product goes back exactly, no undo step is left) so the pinch zooms; a second finger that
+// lands on a handle while the first is on the ground never grabs it. A drag clearly under way is not interrupted.
+let firstFingerPress = null; // the first finger of this press: where and when it went down, and the farthest it has been since
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (event.isPrimary) firstFingerPress = startAxisPress(event.clientX, event.clientY, performance.now());
+}, { capture: true });
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (firstFingerPress && event.isPrimary) noteAxisPress(firstFingerPress, event.clientX, event.clientY);
+}, { capture: true });
+const handleControlsForPinch = () => [translateControls, rotateControls, trimControls];
+let handlesOffForPinch = false;
+function cancelHandleDragForPinch(control) {
+  const before = dragBeforeSnapshot;
+  if (!before || undoStack.at(-1) !== before) return false; // nothing safe to go back to: leave the drag as it is
+  suppressDragCycleSideEffects = true; // the drag ends without saving what it had moved: the layout is put back below
+  try { control.pointerUp({ button: 0 }); } finally { suppressDragCycleSideEffects = false; }
+  dragBeforeSnapshot = null;
+  edgePanDragStartCameraPos = null;
+  undoStack.pop();
+  updateUndoRedoButtons();
+  restoreSnapshot(before); // the same put-back an Undo makes, so every product it touched is where it stood
+  axisPress = null;
+  return true;
+}
+window.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse' || event.isPrimary || activePointerIds.size < 2) return;
+  // A second finger. Handles are off for the rest of the press, and a drag only just begun is given back.
+  const dragging = handleControlsForPinch().find((control) => control.dragging);
+  if (dragging) {
+    if (!isStartOfPinch(firstFingerPress, performance.now()) || !cancelHandleDragForPinch(dragging)) return;
+    controls.enabled = true; // the camera's controls were put away for the drag; the pinch needs them from this finger on
+  }
+  for (const control of handleControlsForPinch()) control.enabled = false;
+  handlesOffForPinch = true;
+}, { capture: true });
+const giveHandlesBackAfterPinch = () => {
+  if (!handlesOffForPinch || activePointerIds.size > 0) return;
+  handlesOffForPinch = false;
+  for (const control of handleControlsForPinch()) control.enabled = true;
+};
+window.addEventListener('pointerup', () => setTimeout(giveHandlesBackAfterPinch, 0));
+window.addEventListener('pointercancel', () => setTimeout(giveHandlesBackAfterPinch, 0));
+window.__testHandlesOffForPinch = () => handlesOffForPinch; // e2e (#5756)
+
 // True for a press that was one finger (or the mouse) all the way: only that can be read as a tap on the world.
 export function measureTapIsSteady() {
   return !pressWasMultiTouch;
