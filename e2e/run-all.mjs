@@ -84,12 +84,12 @@ const SALES_TAX_TEST_FILES = new Set(['taxed-refund-real-stripe.test.mjs', 'tab-
 function salesTaxWranglerVars(testFile) {
   return ['--var', SALES_TAX_TEST_FILES.has(testFile) ? 'SALES_TAX_ENABLED:true' : 'SALES_TAX_ENABLED:false'];
 }
-// #5135: the tab is built behind TAB_PURCHASES_ENABLED, which is off on the live Worker until the owner's yes. The one file that
+// #5135: the tab is built behind TAB_PURCHASES_ENABLED, which wrangler.jsonc has switched on for the live Worker (the owner's yes, 2026-12-26); every other file's server is pinned off here, as for sales tax. The one file that
 // collects a tab against Stripe's test mode gets the switch on its own throwaway server only (with sales tax on beside it, above,
 // and only together with the test-mode keys, which it skips without). Nothing here touches the live Worker's variable.
 const TAB_TEST_FILES = new Set(['tab-real-stripe.test.mjs']);
 function tabWranglerVars(testFile) {
-  return TAB_TEST_FILES.has(testFile) ? ['--var', 'TAB_PURCHASES_ENABLED:true'] : [];
+  return ['--var', TAB_TEST_FILES.has(testFile) ? 'TAB_PURCHASES_ENABLED:true' : 'TAB_PURCHASES_ENABLED:false'];
 }
 // #5272: selling before payouts is built behind HELD_SALES_ENABLED, which is off on the live Worker until the owner's yes. The one file
 // that makes a held sale against Stripe's test mode gets the switch on its own throwaway server only (and only together with the
