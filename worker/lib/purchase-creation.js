@@ -318,7 +318,10 @@ export async function resolvePurchaseTarget(env, db, user, instanceId, beforeRou
   // so any verified buyer may take it whether or not the seller has set up payouts, through the same no-card write the admin test
   // purchase uses (a total of 0: no charge, no commission, nothing to pay out). A product with no seller (the built-ins, which are
   // scenery) is not a real seller's and stays refused.
-  const isFreeFromRealSeller = template.price_cents === 0 && !!template.seller_id;
+  // #5829: a product priced 0 that costs something to send is not free (its charge is the shipping, as above), so for a seller without payouts it is a
+  // priced product "not on sale yet", never given away with the shipping unpaid while the cart's quote still counts it.
+  const costsToSend = shippingCostsEnabled(env) && hasShippingCostOf(template);
+  const isFreeFromRealSeller = template.price_cents === 0 && !!template.seller_id && !costsToSend;
   if (!user.is_admin && !isFreeFromRealSeller) {
     // #4462: player copy lives in src/errorCopy.js; the sentence here is for logs.
     throw new HttpError('This product is not yet available for purchase — its seller has not finished setting up real payments.', 403, { code: ERROR_CODES.SELLER_NOT_READY });

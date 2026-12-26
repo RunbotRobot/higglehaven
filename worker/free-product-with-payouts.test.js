@@ -143,3 +143,46 @@ describe('a free product from a seller with payouts (#5769)', () => {
     expect(paymentsAsked(calls)).toEqual([]);
   });
 });
+
+// #5829: the same product from a seller who has NOT finished payouts. Priced 0 with nothing to send it for, it is still given away (#5160); priced 0 with a
+// shipping amount it is a priced product "not on sale yet", never taken for nothing while the cart's quote counts its shipping.
+describe('a free product with a shipping amount, from a seller without payouts (#5829)', () => {
+  const withoutPayouts = async (templateId) => env.DB.prepare(
+    "UPDATE sellers SET stripe_account_id = NULL, stripe_onboarding_status = 'not_started' WHERE seller_id = (SELECT seller_id FROM catalog_templates WHERE template_id = ?)",
+  ).bind(templateId).run();
+
+  it('Buy: refused as not ready, and no order is written', async () => {
+    mockStripe();
+    const { buyer, lines } = await world('nopayship', [{ priceCents: 0, metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 500 } } }]);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    await withoutPayouts(lines[0].templateId);
+    const taken = await api(`/instances/${lines[0].instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ shippingAddress: TEST_SHIPPING_ADDRESS }) }));
+    expect(taken.response.status).toBe(403);
+    expect(await ordersOf(lines[0].templateId)).toEqual([]);
+  });
+
+  it('Buy: a free product with nothing to send is still given away by a seller without payouts', async () => {
+    mockStripe();
+    const { buyer, lines } = await world('nopayfree', [{ priceCents: 0 }]);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    await withoutPayouts(lines[0].templateId);
+    const taken = await api(`/instances/${lines[0].instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ shippingAddress: TEST_SHIPPING_ADDRESS }) }));
+    expect(taken.response.status).toBe(201);
+    expect(await ordersOf(lines[0].templateId)).toEqual([{ total_cents: 0, commission_cents: 0 }]);
+  });
+
+  it('cart: the line cannot be bought, so the cart is not payable and nothing is taken', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const calls = mockStripe();
+    const { buyer, lines } = await world('nopaycart', [{ priceCents: 0, metadata: { shippingZones: ['us'], shippingZoneCosts: { us: 500 } } }]);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    await addToCart(buyer, lines[0].instanceId);
+    await withoutPayouts(lines[0].templateId);
+    const quote = await api('/basket/quote?country=US', buyer.session());
+    expect(quote.body.payable).toBe(false);
+    const refused = await api('/basket/checkout', buyer.session({ method: 'POST', body: JSON.stringify({ shippingAddress: TEST_SHIPPING_ADDRESS }) }));
+    expect(refused.response.status).toBe(409);
+    expect(await ordersOf(lines[0].templateId)).toEqual([]);
+    expect(paymentsAsked(calls)).toEqual([]);
+  });
+});
