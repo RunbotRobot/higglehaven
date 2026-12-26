@@ -1,7 +1,7 @@
 // #5767: the sky environment a metal surface reflects. The colour function is pure; the mount fails open without a renderer that can bake.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { skyEnvironmentColor, mountProductEnvironment, mountProductEnvironmentForModel, unmountProductEnvironment, hasMetalSurface, productEnvironmentTexture, SKY_ENVIRONMENT, AMBIENT_GIVEN_UP } from './productEnvironment.js';
+import { skyEnvironmentColor, mountProductEnvironment, mountProductEnvironmentForModel, unmountProductEnvironment, hasMetalSurface, isMetalMaterial, applyMetalEnvironment, productEnvironmentTexture, PRODUCT_ENVIRONMENT_INTENSITY, SKY_ENVIRONMENT, AMBIENT_GIVEN_UP } from './productEnvironment.js';
 
 describe('the sky environment', () => {
   it('is the world sky overhead, a pale haze at the horizon and grass below', () => {
@@ -73,5 +73,48 @@ describe('only a product with metal gets the environment', () => {
     expect(ambient.intensity).toBeCloseTo(0.8, 6);
     unmountProductEnvironment(scene, { ambient });
     expect(ambient.intensity).toBeCloseTo(0.8, 6);
+  });
+});
+
+describe('the world scene: the environment on a product\'s metal materials only', () => {
+  const group = (...meshes) => { const g = new THREE.Group(); meshes.forEach((m) => g.add(m)); return g; };
+  it('lights the metal materials of a model and leaves every other material exactly as it was', () => {
+    const texture = new THREE.Texture();
+    const metal = new THREE.MeshStandardMaterial({ metalness: 1 });
+    const mapped = new THREE.MeshStandardMaterial({ metalness: 1 });
+    mapped.metalnessMap = new THREE.Texture();
+    const plain = new THREE.MeshStandardMaterial({ metalness: 0 });
+    const unlit = new THREE.MeshBasicMaterial();
+    const farVersion = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const model = group(meshOf(metal), meshOf([plain, mapped]), meshOf(unlit), meshOf(farVersion));
+    expect(applyMetalEnvironment(model, texture)).toBe(2);
+    expect(metal.envMap).toBe(texture);
+    expect(metal.envMapIntensity).toBe(PRODUCT_ENVIRONMENT_INTENSITY);
+    expect(mapped.envMap).toBe(texture);
+    expect(plain.envMap).toBe(null);
+    expect(plain.envMapIntensity).toBe(1);
+    expect(unlit.envMap).toBe(null);
+    expect(farVersion.envMap).toBe(null);
+  });
+  it('fails open with no texture, and a second call changes nothing', () => {
+    const metal = new THREE.MeshStandardMaterial({ metalness: 1 });
+    const model = group(meshOf(metal));
+    expect(applyMetalEnvironment(model, null)).toBe(0);
+    expect(metal.envMap).toBe(null);
+    const texture = new THREE.Texture();
+    applyMetalEnvironment(model, texture, { intensity: 0.4 });
+    const version = metal.version;
+    expect(applyMetalEnvironment(model, texture, { intensity: 0.4 })).toBe(1);
+    expect(metal.version).toBe(version); // not marked for a recompile again
+    expect(metal.envMapIntensity).toBe(0.4);
+  });
+  it('a copy of a lit material keeps the environment (a placement, a fade\'s dissolve copy)', () => {
+    const texture = new THREE.Texture();
+    const metal = new THREE.MeshStandardMaterial({ metalness: 0.9 });
+    applyMetalEnvironment(group(meshOf(metal)), texture);
+    const copy = metal.clone();
+    expect(copy.envMap).toBe(texture);
+    expect(copy.envMapIntensity).toBe(PRODUCT_ENVIRONMENT_INTENSITY);
+    expect(isMetalMaterial(copy)).toBe(true);
   });
 });

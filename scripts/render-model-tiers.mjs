@@ -17,6 +17,8 @@
 //       as placed instead of one model (#5019); [--only <text>] keeps the models whose name has <text>.
 //       [--no-far-detail] with --regenerate, builds the far version without its six sides' picture (#5747), as it was, for a before and after.
 //       [--through-file] with --regenerate, each version is written as a model file and read back before it is compared, and the file's size is reported.
+//       [--metal-env] draws both versions as the world would with the sky environment on a product's metal materials (#5767), stood up
+//       as placed, and says whether each model has metal at all; [--as-placed] only stands them up, the like-for-like before.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +35,10 @@ const only = valueOf('--only', null);
 const regenerate = args.includes('--regenerate'); // compare the versions today's generator would make, not the stored ones
 const throughFile = args.includes('--through-file'); // #5747: with --regenerate, compare each version after writing it as a model file and reading it back
 const farDetail = !args.includes('--no-far-detail'); // #5747: with --regenerate, --no-far-detail builds the far version without its picture of each side, as it was before
+// #5767: --metal-env draws both versions the way the world would with the sky environment on a product's metal materials
+// (src/world/productEnvironment.js), stood up as placed; --as-placed only stands them up (the same views, no environment),
+// which is the like-for-like "before". Each row then says whether the model has a metal surface at all.
+const look = { metalEnv: args.includes('--metal-env'), asPlaced: args.includes('--as-placed') };
 // #5019: --wall CxR[:gap] draws a wall of C x R copies (gap = a fraction of the model's own size, default 0.1) of the full
 // model and of each version as placed, so the colour and pixel figures are of the set a person sees, not of one model alone.
 const wallArg = valueOf('--wall', null);
@@ -91,7 +97,7 @@ try {
     try {
       const full = await loadBase64(template.modelUrl);
       if (regenerate) {
-        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions, viaFile]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions, viaFile), [full, SIZES, Boolean(stillsDir), wall, { farDetail }, throughFile]);
+        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions), [full, SIZES, Boolean(stillsDir), wall, { farDetail }, throughFile, look]);
         row.stats = generated.stats;
         for (const [tier, result] of Object.entries(generated)) {
           if (tier === 'stats') continue;
@@ -104,6 +110,8 @@ try {
             }
           }
           row.tiers[tier] = { views: result.views, colourShift: result.colourShift, pixelDiff: result.pixelDiff, visible: result.colourShift > LIMITS.colourShift || result.pixelDiff > LIMITS.pixelDiff };
+          row.metal = result.metal;
+          if (result.metalMaterials) row.tiers[tier].metalMaterials = result.metalMaterials;
         }
         row.status = Object.values(row.tiers).some((t) => t.visible) ? 'DIFFERS' : 'ok';
         rows.push(row);
@@ -111,7 +119,7 @@ try {
       }
       for (const [tier, url] of [['mid', template.modelMidUrl], ['far', template.modelFarUrl]]) {
         if (!url) continue;
-        const result = await page.evaluate(([a, b, size, wantStills, wallOptions]) => window.compareRendered(a, b, size, wantStills, wallOptions), [full, await loadBase64(url), SIZES[tier], Boolean(stillsDir), wall]);
+        const result = await page.evaluate(([a, b, size, wantStills, wallOptions, lookOptions]) => window.compareRendered(a, b, size, wantStills, wallOptions, lookOptions), [full, await loadBase64(url), SIZES[tier], Boolean(stillsDir), wall, look]);
         if (stillsDir) {
           await fs.mkdir(stillsDir, { recursive: true });
           for (const still of result.stills) {
@@ -120,6 +128,8 @@ try {
           }
         }
         row.tiers[tier] = { views: result.views, colourShift: result.colourShift, pixelDiff: result.pixelDiff, visible: result.colourShift > LIMITS.colourShift || result.pixelDiff > LIMITS.pixelDiff };
+        row.metal = result.metal;
+        if (result.metalMaterials) row.tiers[tier].metalMaterials = result.metalMaterials;
       }
       row.status = Object.values(row.tiers).some((t) => t.visible) ? 'DIFFERS' : 'ok';
     } catch (error) {
@@ -130,10 +140,10 @@ try {
   if (asJson) console.log(JSON.stringify(rows, null, 2));
   else {
     for (const row of rows) {
-      console.log(`${row.status.padEnd(10)} ${row.name} (${row.templateId.slice(0, 8)})`);
+      console.log(`${row.status.padEnd(10)} ${row.name} (${row.templateId.slice(0, 8)})${row.metal === undefined ? '' : row.metal ? '  [has a metal surface]' : '  [no metal]'}`);
       if (row.stats) console.log(`    triangles made: ${JSON.stringify(row.stats)}`);
       for (const [tier, t] of Object.entries(row.tiers)) console.log(t.sharesFullModel ? `    ${tier}: the full model itself (no cheaper version passed)` : `    ${tier} at ${SIZES[tier]} px: colour shift ${t.colourShift}, pixel difference ${t.pixelDiff}${t.visible ? '  <-- visible' : ''}`);
-      if (showViews) for (const [tier, t] of Object.entries(row.tiers)) for (const v of t.views) console.log(`      ${tier} view ${v.view} (${['+x', '-x', '+y', '-y', '+z', '-z'][v.view]}): colour shift ${v.colourShift}, pixel difference ${v.pixelDiff}`);
+      if (showViews) for (const [tier, t] of Object.entries(row.tiers)) for (const v of t.views) console.log(`      ${tier} view ${v.view} (${['+x', '-x', '+y', '-y', '+z', '-z'][v.view]}): colour shift ${v.colourShift}, pixel difference ${v.pixelDiff}${v.meanFull ? `  full ${v.meanFull.join(',')} version ${v.meanTier ? v.meanTier.join(',') : '-'}` : ''}`);
     }
   }
 } finally {
