@@ -194,6 +194,23 @@ check(missed.length === 0, `every control on the card can be hit in a 44px squar
 const missedShortened = await smallAreas(true);
 check(missedShortened.length === 0, `and when the card is shortened and scrolls (${JSON.stringify(missedShortened)})`);
 
+// #5796: a card that is shortened and scrolls draws no pointer triangle (its ::before), which landed over the card's own text; a card
+// that is not shortened still draws it on the side facing the product (none when the product is off screen, data-edge).
+const pointer = await page.evaluate(() => {
+  const card = document.getElementById('product-card');
+  const was = card.dataset.capped;
+  const shown = () => getComputedStyle(card, '::before').display;
+  const open = { capped: was, edge: card.dataset.edge, display: shown() };
+  card.dataset.capped = 'true';
+  const capped = shown();
+  card.dataset.capped = 'false';
+  const uncapped = shown();
+  card.dataset.capped = was ?? 'false';
+  return { open, capped, uncapped };
+});
+check(pointer.capped === 'none', `a shortened card draws no pointer (got ${JSON.stringify(pointer)})`);
+check(pointer.uncapped === 'none' || pointer.open.edge === 'true' || pointer.uncapped === 'block', `a card that is not shortened keeps the pointer rule (got ${JSON.stringify(pointer)})`);
+
 // Tab reads the card in order: Buy, More, Add to basket (#4612), Close.
 const order = [];
 for (let i = 0; i < 4; i++) {

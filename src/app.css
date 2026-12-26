@@ -7746,6 +7746,12 @@
       .world-card[data-edge='true']::before {
         display: none;
       }
+      /* #5796: a shortened card scrolls, and an absolutely placed pointer inside a scrolling box is placed against the box's visible
+         edge but moves with its content, so on the above and below sides it landed over the card's own text. A card that scrolls
+         draws none (the rings on the thing show what it is about, as the note on [data-capped] says). */
+      .world-card[data-capped='true']::before {
+        display: none;
+      }
       /* Things arrive in the world through fog; nothing pops in (standing
          decision, #3397). The card blooms (direction C's bloom-in) out of a
          soft mist: it starts small, blurred and clear, and resolves to itself
