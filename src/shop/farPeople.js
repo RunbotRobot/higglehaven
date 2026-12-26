@@ -1,4 +1,4 @@
-// #5782: other people drawn from far off. One instanced mesh (one draw call, about 300 triangles for all forty) of a simplified
+// #5782: other people drawn from far off. One instanced mesh (one draw call, 96 triangles a figure, 3,840 for all forty) of a simplified
 // figure: a body and a head in the brand's green, standing where the far ring (farPeopleState.js) says. It is the far version of a
 // person, never a different thing: no chat, voice, crowding or tap belong to it, and someone who comes near is drawn by the
 // near ring as before. The world is z up, as everywhere in Shop.
