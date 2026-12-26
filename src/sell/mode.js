@@ -1461,6 +1461,7 @@ function renderSellerList() {
       }
     });
 
+    let priceDirty = null; // set below, once the Save button exists (fillPriceInput runs before it, so this is declared first)
     function fillPriceInput() {
       priceInput.value = template.priceCents == null ? '' : formatDollarsForPriceInput(template.priceCents / 100);
       refreshPriceLive();
@@ -1470,7 +1471,6 @@ function renderSellerList() {
 
     const priceStatus = sellerStatusLine('seller-price-status');
 
-    let priceDirty = null; // set below, once the Save button exists (fillPriceInput runs before it)
     const priceSaveBtn = document.createElement('button');
     priceSaveBtn.className = 'seller-price-save-btn metadata-save-btn';
     priceSaveBtn.type = 'button';
