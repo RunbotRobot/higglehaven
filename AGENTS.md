@@ -358,7 +358,9 @@ another way (a Worker variable by hand, a default flipped in code), and nobody a
 another session to do what the check refused. A refusal by the permission check is an
 answer, not an obstacle. Take the next card. How the tap is given (2026-12-25, #5714): the
 owner presses Squash and merge on GitHub, or allows the one exact merge command when
-higglehaven1's chat asks for it; `main` then deploys by itself within a minute.
+higglehaven1's chat asks for it; `main` then deploys by itself within a minute. A switch pull
+request is opened ready, not as a draft: a draft cannot be merged, and has to be marked ready
+first (`gh api -X POST $R/pulls/N/ccr/ready_for_review`), as #5748 was.
 
 `worker/migrations-manifest.json` is generated and gitignored (#3210); never
 commit it. It is rebuilt by `wrangler dev`/`deploy`, vitest and `pretest`
@@ -1962,8 +1964,8 @@ most likely to come up again.
   due every quarter even with nothing to report, the first by 2027-02-01;
   those filings are the owner's and sit in their calendar. Collecting
   Washington sales tax on sales to Washington buyers was decided on
-  2026-12-06 (the entry below) and has to be built before real sales
-  (#1402). The Initial Report to the Secretary of State was filed with the
+  2026-12-06 (the entry below) and has been live since 2026-12-26
+  (#1402, #5748). The Initial Report to the Secretary of State was filed with the
   formation on 2026-12-01; an annual report is due by the end of every
   December. Its bank is Mercury (approved 2026-12-05),
   one account for every division. The platform's Stripe account was moved
@@ -1989,7 +1991,12 @@ most likely to come up again.
   returns all of the tax: "this seems natural, fair, and normal." So a
   buyer with a Washington address sees one "Washington sales tax" line at
   payment and on the receipt, prices in the world do not change, and the
-  build is behind a switch that is off until the owner's yes. The
+  build is behind a switch that is off until the owner's yes. (That yes
+  came on 2026-12-26, "Yes, please switch on sales tax.", and #5748 was
+  merged on their word; revert it to switch off. What the company owes the
+  state on its own income, the B&O tax on commission, is noted on #1402;
+  the site emails the operator when sales into another state near that
+  state's threshold, #5745.) The
   principles. A fee charged per transaction is weighed against what
   higglehaven keeps on a sale, about 1% after the builder's half: 50 cents
   is more than that on anything under $50, so the fleet's time is the
@@ -2454,6 +2461,43 @@ most likely to come up again.
   missing side itself, on the same terms as everyone else and saying plainly that it is
   doing so; what stays out is using the platform's position, not the platform taking part.
 
+- **From two evenings on the owner's phone (2026-12-25 and 26).** Each is decided unless it
+  says otherwise; the issue has the detail.
+  - **Two fingers always move the camera in Build**, even when one lands on a ring or an arrow
+    (#5756). **A tap on a movement arrow is short**; a hold that ends is not a nudge (#5741).
+  - **Add product opens the whole catalog, in a new random order every time** (#5755): no
+    opening strip, no "All products" button, no recents first.
+  - **A walking avatar climbs a short rise and falls when it walks off a product** (#5754),
+    and the owner's rule for it: "These same bricks should in fact be climbable if they were
+    farther apart on the horizontal plane, but being stacked vertically, they shouldn't be
+    climbable." A rise is climbed only where there is somewhere to stand on it (#5766).
+  - **One button on a product's card: Add to cart.** "We don't need both a Buy and an Add to
+    Cart button,right? I'd like to get rid of the Buy button." (#5784; the cart first does
+    everything Buy did.) A total of 0 never goes to a payment provider (#5769).
+  - **No label above an assistant** (#5780; "A person's state is shown by the avatar itself").
+    **Other people are drawn from far off**, "within realistic limits" (#5782, costs first).
+    Another person's avatar is never drawn inside one's own (#5781).
+  - **In Sell:** the pictures for a model stay where they were added and each is asked which
+    view it is (#5787); the model preview can be moved as well as zoomed (#5785); a checkbox
+    changes only when the box itself is tapped (#5786); the showroom grows with the products
+    (#5783). A generated model the engine calls metal must not draw near black: the world gives
+    it something to reflect (#5767).
+  - **An avatar from a picture** is wanted in Sell (#5758); a session never runs a live
+    generation, and the owner's picture stays out of the repository.
+  - **The tab (#5135): a tab does not expire for the shopper.** "Let's not have the 30-day IOU
+    cancellation. Keep it indefinitely as far as the shopper's account is concerned. We can
+    write it off as a loss in our bookkeeping after the 30 days if you want." **Not decided,
+    and nothing about the tab's money is built or merged until it is:** the owner wants the
+    seller paid at the moment of a tabbed sale, and expects a seller to receive a plain 97% of
+    their price ("we want the commission math to be clear and simple for sellers"). As built
+    and live, the 3% is taken on the price net of the card companies' charge, so a product
+    listed at $20 brings its seller $18.55 by card or by bank, and the Sell price step says so
+    ("You receive ..."). higglehaven1 has put one way out to the owner (the price a seller
+    types is the bank price; the world shows the card price). It is the owner's conversation
+    to finish. A session that reads money code for the owner states who receives what in
+    dollars on one worked example, before any summary in words: "the 3% is taken on $19.12"
+    was read as "the seller gets $19.12".
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
@@ -2825,7 +2869,7 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   dropshipper (#5573: supplier research, ten test models, then the design). From their list:
   Undo in Build goes back only one step (#5594), unread notices are hard to tell from read
   (#5595), a message thread between a buyer and a seller on an order (#5596, design first).
-  Paying by bank (#5143) has been live since 2026-12-25 17:30Z (#5714; revert it to switch off). A fleet account is refused at Buy on the live site while payments are real, so the payment sheet is walked only on a local world with Stripe faked, never worked round. The tab (#5135), sales tax (#1402) and held sales (#5272) each still wait for a yes of their own.
+  Paying by bank (#5143) has been live since 2026-12-25 17:30Z (#5714; revert it to switch off). A fleet account is refused at Buy on the live site while payments are real, so the payment sheet is walked only on a local world with Stripe faked, never worked round. Washington sales tax (#1402) has been live since 2026-12-26 00:41Z (#5748; revert it to switch off). The tab (#5135) is on hold with the owner (its switch pull request #5776 stays open and unmerged; see the entry "From two evenings on the owner's phone"), and held sales (#5272) still waits for a yes of its own.
 - **First, what a stranger meets (#5290).** The preview lock came off the live site on
   2026-12-15 and the owner is looking for sellers of any kind of product ("The first people
   to find are sellers"). So first: what was relying on the lock, sign-up limits before
@@ -2838,8 +2882,7 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   of #5290 (a stranger's first ten minutes on a local world, capacity, a scan of the
   repository's history for secrets). Read the issue for what is left: most of these have
   slices merged.
-- **In hand, in this order.** (1) Payments (#5126): live since 2026-12-25. (2) Sales tax (#1402; #5111 to #5117 and
-  #5110). (3) Sell before payouts (#5272): design on the issue first. (4) What the owner met
+- **In hand, in this order.** (1) Payments (#5126): live since 2026-12-25. (2) Sales tax (#1402): live since 2026-12-26; what is left is on its card. (3) Sell before payouts (#5272): design on the issue first. (4) What the owner met
   as a seller and buyer and is still open: flagged payout accounts (#5228), the checkout
   sheet (#5247), unbundling (#5267), a tap on a control while moving (#5260). The cart has
   been ON since 2026-12-11 (#5249; revert it to switch off); its remaining live walk is
