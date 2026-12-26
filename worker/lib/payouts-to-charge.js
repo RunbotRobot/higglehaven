@@ -32,11 +32,15 @@ export function onSaleCondition(env, ownerUserId = null, templateAlias = 'catalo
   // #5829: a product priced 0 whose shipping costs something is priced (its charge is the shipping): "Charging needs payouts". The SQL
   // twin of hasShippingCostOf (worker/lib/shipping-address.js) for the stored cost fields (a positive zone amount or US-region amount) on
   // a physical product; it ignores whether the zone is one the product still ships to, which the save path does not allow to differ.
+  // CASE, not AND: SQLite does not promise left-to-right evaluation of AND, and json_each on a malformed metadata_json would make the whole
+  // catalog query throw (second read of #5834).
   const costsToSend = shippingCostsOn(env)
-    ? `(json_valid(COALESCE(${t}.metadata_json, '{}')) AND COALESCE(${t}.category, '') NOT IN ('avatar', 'animation')
+    ? `(CASE WHEN json_valid(COALESCE(${t}.metadata_json, '{}')) THEN (
+        COALESCE(${t}.category, '') NOT IN ('avatar', 'animation')
         AND COALESCE(json_extract(COALESCE(${t}.metadata_json, '{}'), '$.digitalGoodDisclaimer'), 0) IN (0, '')
         AND (EXISTS (SELECT 1 FROM json_each(COALESCE(${t}.metadata_json, '{}'), '$.shippingZoneCosts') zc WHERE zc.type IN ('integer', 'real') AND zc.value > 0)
-          OR EXISTS (SELECT 1 FROM json_each(COALESCE(${t}.metadata_json, '{}'), '$.shippingUsRegionCosts') rc WHERE rc.type IN ('integer', 'real') AND rc.value > 0)))`
+          OR EXISTS (SELECT 1 FROM json_each(COALESCE(${t}.metadata_json, '{}'), '$.shippingUsRegionCosts') rc WHERE rc.type IN ('integer', 'real') AND rc.value > 0))
+      ) ELSE 0 END)`
     : '0';
   return {
     sql: `(${t}.price_cents IS NULL OR (${t}.price_cents <= 0 AND NOT ${costsToSend}) OR ${t}.seller_id IS NULL
