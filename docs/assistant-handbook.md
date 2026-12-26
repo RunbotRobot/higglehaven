@@ -1275,9 +1275,10 @@ lándlets are shown here.
    to pick a better moment in your video. If two pictures look alike, a line under them names which
    (a plain, one-colour product often does) and you can carry on if they really are different
    sides; "Make my model from these views" is what starts it, and "Choose another video" goes back. No video? Tap
-   "Use pictures instead" under it and choose four or more photographs, one for each side of the product; the same
-   four views appear, each with a menu to pick which picture shows that side, and "Make my model from these views" stays
-   off until all four sides have a picture. "Choose other pictures" goes back. If you already have a model file,
+   "Use pictures instead" under it and choose four or more photographs, one for each side of the product; your
+   pictures stay in the order you added them, each with a menu under it ("This is the front", back, left or right, or
+   "Not used" when you gave more than four). Choosing a side another picture already has swaps the two and says so, and
+   "Make my model from these views" stays off, naming the side, until all four sides have a picture. "Choose other pictures" goes back. If you already have a model file,
    tap "Upload a model file I already have" under it, and choose the .glb or .fbx file with
    "Choose File" (up to 20MB). Tick "This is a digital good" only for things like an avatar or an
    art file that is delivered, not placed.

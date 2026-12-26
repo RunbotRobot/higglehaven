@@ -20,16 +20,47 @@ export function picturesProblem(files) {
   return null;
 }
 
-// Which chosen picture starts in each of the four slots: the first four in the order chosen, an empty slot (null) when fewer were chosen.
-export function defaultPictureSlots(count, slots = VIDEO_VIEWS.length) {
-  return Array.from({ length: slots }, (_, i) => (i < count ? i : null));
-}
-
 // The one thing that stops the seller on the views step: a slot with no picture. Names the first empty one. null when all are filled.
 export function emptySlotProblem(slotPictures) {
   const k = slotPictures.findIndex((index) => index === null || index === undefined);
   if (k === -1) return null;
   return `Choose a picture for the ${VIDEO_VIEWS[k].label} view.`;
+}
+
+// #5787: the pictures stay in the order they were added and each is asked which view it is. assignments[p] is the view (index into
+// VIDEO_VIEWS) picture p shows, or null for "Not used". A view belongs to one picture: choosing it for a picture that does not hold it
+// moves it, and the picture that held it takes the first picture's old view (a swap), so a doubled view cannot be made.
+export function defaultAssignments(count) {
+  return Array.from({ length: count }, (_, p) => (p < VIDEO_VIEWS.length ? p : null));
+}
+
+// Returns { assignments, swappedWith } (swappedWith is the other picture's index, or null when nothing was displaced).
+export function assignView(assignments, pictureIndex, viewIndex) {
+  const next = assignments.slice();
+  const old = next[pictureIndex];
+  let swappedWith = null;
+  if (viewIndex !== null) {
+    const holder = next.findIndex((v, p) => p !== pictureIndex && v === viewIndex);
+    if (holder !== -1) { next[holder] = old ?? null; swappedWith = holder; }
+  }
+  next[pictureIndex] = viewIndex;
+  return { assignments: next, swappedWith };
+}
+
+// The picture for each view slot (front, left, back, right), null when none holds it.
+export function slotPictures(assignments, slots = VIDEO_VIEWS.length) {
+  return Array.from({ length: slots }, (_, v) => { const p = assignments.indexOf(v); return p === -1 ? null : p; });
+}
+
+// What the seller is told when a swap happened, in their terms.
+export function swapNote(assignments, pictureIndex, swappedWith) {
+  if (swappedWith === null || swappedWith === undefined) return '';
+  const v = assignments[pictureIndex];
+  const w = assignments[swappedWith];
+  const label = (k) => VIDEO_VIEWS[k]?.label ?? '';
+  return w === null || w === undefined
+    ? `Picture ${pictureIndex + 1} is now the ${label(v)} view. Picture ${swappedWith + 1} is not used.`
+    : `Picture ${pictureIndex + 1} is now the ${label(v)} view, and picture ${swappedWith + 1} is now the ${label(w)} view.`;
 }
 
 // A warning, never a block (as for a video, #5413): which views look alike, and what to do in the seller's terms.
