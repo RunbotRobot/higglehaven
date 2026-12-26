@@ -14172,6 +14172,14 @@ set of keys — never freeform seller text, matching the spec's own "clear
 | `software-tool` | "This is a higglehaven-ecosystem software tool, delivered as a download or activation — not a physical product." |
 | `avatar-model` | "This is an avatar model, delivered as an equippable product — not a physical product." |
 
+**An avatar is one fact (#5798).** Whether a product is an avatar or an animation is its `category`; the notice follows from it
+(`worker/lib/equippable.js`, applied by `validateTemplate` on every create and edit). The `avatar-model` key on any other category makes the
+product an avatar (an edit that names a `category` itself wins instead: the stray key is dropped); an avatar carries only that key or none, and
+an animation none (its own notice is drawn from the category). The seller's lists no longer offer `avatar-model` — only the avatar tick makes an
+avatar — but the key stays valid so existing products still read their notice. Buy, the quote and the cart (`resolvePurchaseTarget`) refuse
+a row whose notice says avatar and whose category grants nothing, `not_for_sale`, before any charge. Migration 0307 repaired the rows and
+orders that disagreed.
+
 `assertValidDigitalGoodDisclaimer` (also called from inside `validateTemplate`)
 rejects any other value with `400`. It also enforces requirement (a) from
 the spec quote above — "a representative 3D model" — by requiring a

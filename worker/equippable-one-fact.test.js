@@ -78,6 +78,23 @@ describe('saving a product', () => {
   });
 });
 
+describe('a category the request names wins', () => {
+  it('PATCH category placeholder on an avatar that carries the notice makes it a plain product and drops the notice', async () => {
+    const modelUrl = await uploadTestModel();
+    await api('/catalog', { method: 'POST', body: body('equip-wins-1', { modelUrl, category: 'avatar', metadata: { digitalGoodDisclaimer: 'avatar-model' } }) });
+    expect((await categoryOf('equip-wins-1')).category).toBe('avatar');
+    const patched = await api('/catalog/equip-wins-1', { method: 'PATCH', body: JSON.stringify({ category: 'placeholder' }) });
+    expect(patched.response.status).toBe(200);
+    const row = await categoryOf('equip-wins-1');
+    expect(row.category).toBe('placeholder');
+    expect(JSON.parse(row.metadata_json).digitalGoodDisclaimer).toBeUndefined();
+  });
+  it('the pure rule: with categoryWins the avatar key is dropped, not promoted', () => {
+    expect(reconcileEquippable('placeholder', { digitalGoodDisclaimer: 'avatar-model' }, { categoryWins: true })).toEqual({ category: 'placeholder', metadata: {} });
+    expect(reconcileEquippable('avatar', { digitalGoodDisclaimer: 'avatar-model' }, { categoryWins: true }).category).toBe('avatar');
+  });
+});
+
 describe('a row that still disagrees is never sold', () => {
   it('Buy refuses it before any charge and writes no order', async () => {
     const seller = await signupBuilder('equip-refuse-seller');

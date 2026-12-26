@@ -8,7 +8,9 @@
 // (the category's, drawn by src/shop/digitalNotice.js), so another notice key on one is dropped, and the avatar key on an animation.
 export const AVATAR_NOTICE_KEY = 'avatar-model';
 
-export function reconcileEquippable(category, metadata) {
+// `categoryWins`: the request itself named the category (an edit that sends `category`), so it is the seller's word and the notice gives way
+// instead of changing it: a stray avatar notice is dropped rather than turning the product back into an avatar.
+export function reconcileEquippable(category, metadata, { categoryWins = false } = {}) {
   const next = { ...(metadata || {}) };
   const key = next.digitalGoodDisclaimer;
   let nextCategory = category;
@@ -17,7 +19,8 @@ export function reconcileEquippable(category, metadata) {
   } else if (category === 'animation') {
     if (key !== undefined) delete next.digitalGoodDisclaimer;
   } else if (key === AVATAR_NOTICE_KEY) {
-    nextCategory = 'avatar';
+    if (categoryWins) delete next.digitalGoodDisclaimer;
+    else nextCategory = 'avatar';
   }
   return { category: nextCategory, metadata: next };
 }
