@@ -9,7 +9,7 @@ import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFr
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
-import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, linePriceText } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
@@ -241,11 +241,24 @@ export function openBasketLeaf() {
       // #4710: nothing buyable is not a free basket. A zero total is not drawn, and Pay names an amount only when the
       // whole basket can be paid (a payable subset cannot be paid on its own).
       const view = basketPriceView(quote, formatPriceCents);
+      const rows = basketModelRows(quote, formatPriceCents); // #5813: the one-card-charge line before the Total and the bank total after it, while the price model is on
+      if (rows.discount) {
+        const discount = document.createElement('p');
+        discount.className = 'orders-note basket-discount';
+        discount.textContent = rows.discount;
+        list.append(discount);
+      }
       if (view.total || view.totalNote) {
         const total = document.createElement('p');
         total.className = 'orders-note basket-total';
         total.textContent = view.total || view.totalNote;
         list.append(total);
+      }
+      if (rows.bank) {
+        const bank = document.createElement('p');
+        bank.className = 'orders-note basket-bank-total';
+        bank.textContent = rows.bank;
+        list.append(bank);
       }
       list.append(payControl(quote, (focusOn) => paint(body, focusOn)));
     }

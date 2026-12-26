@@ -22,7 +22,7 @@ await page.route('**/api/basket', (route) => (route.request().method() === 'GET'
   ? route.fulfill(json({ lines: LINES, maxQuantity: 20, maxLines: 20 })) : route.continue()));
 await page.route('**/api/basket/quote*', (route) => route.fulfill(json({
   lines: [quoteLine(LINES[0], 1000), payable ? quoteLine(LINES[1], 1500) : quoteLine(LINES[1], 1500, { status: 'sold_out', code: 'sold_out' })],
-  sellers: [], totals: { goodsCents: 4000, shippingCents: 0, totalCents: 4000 }, payable,
+  sellers: [], totals: { goodsCents: 4000, shippingCents: 0, totalCents: 4000, oneChargeDiscountCents: 30, bankTotalCents: 3900 }, payable, // #5813: the price model's two figures
 })));
 await page.route('**/api/basket/checkout', async (route) => {
   checkoutBodies.push(JSON.parse(route.request().postData() || '{}'));
@@ -59,6 +59,9 @@ await openLeaf();
 const label = (await page.textContent('#bud-leaf-basket .basket-pay-button')).trim();
 check(label === 'Pay $40.00', `Pay names the total (${label})`);
 check(!(await page.isDisabled('#bud-leaf-basket .basket-pay-button')), 'Pay is usable when every line can be bought');
+// #5813: with the model's figures in the quote the cart says the one card charge saved, before the Total, and the cart by bank after it.
+const modelRows = await page.evaluate(() => ({ discount: document.querySelector('#bud-leaf-basket .basket-discount')?.textContent, bank: document.querySelector('#bud-leaf-basket .basket-bank-total')?.textContent }));
+check(modelRows.discount === 'One card charge per payment: \u2212$0.30' && modelRows.bank === 'By bank $39.00', `the cart shows the one card charge and the bank total (${JSON.stringify(modelRows)})`);
 await page.click('#bud-leaf-basket .basket-pay-button');
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 8000 });
 check(checkoutBodies.length === 0, 'the address is asked before any payment is started');

@@ -60,6 +60,24 @@ export function basketPriceView(quote, money) {
   };
 }
 
+// #5813 (part of #5795, the price model): the two extra rows of a cart's totals, only while the quote carries the model's figures
+// (`oneChargeDiscountCents`, `bankTotalCents`; the server sends them only while the model is on, so with it off both are null and the
+// cart reads as it always did). A cart is one payment, so one flat card charge is shared by all its products: the discount row says how much
+// less the cart costs by card than its lines read one by one; the bank row is the cart by bank, offered from 50 cents (a bank payment's
+// least). Shown only while the Total is, so an unfinished cart never reads as priced.
+export const LEAST_BANK_CART_CENTS = 50;
+export function basketModelRows(quote, money) {
+  const totals = quote?.totals;
+  const none = { discount: null, bank: null };
+  if (!totals || quote.needsDestination === true || !(quote.payable || totals.totalCents > 0)) return none;
+  const off = totals.oneChargeDiscountCents;
+  const bank = totals.bankTotalCents;
+  return {
+    discount: Number.isInteger(off) && off > 0 ? `One card charge per payment: \u2212${money(off)}` : null,
+    bank: Number.isInteger(bank) && bank >= LEAST_BANK_CART_CENTS ? `By bank ${money(bank)}` : null,
+  };
+}
+
 // #5138: a line's price text. With the address known, a shipped line shows its own price with its shipping in it, so the lines add up to the
 // Total and no separate shipping line is needed ("Shipping is inside the price"). Before then it shows the product price as before.
 export function linePriceText(quoteLine, quote, money) {
