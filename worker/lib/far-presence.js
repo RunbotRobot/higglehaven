@@ -18,15 +18,15 @@ export const FAR_RING_CAP = 40;
 export const FAR_REACH_M = 600;
 const SNAPSHOT_KEY = 'https://far-presence.cache.invalid/snapshot';
 
-// Rows are [userId, areaId, x, y, heading].
+// Rows are [userId, areaId, x, y, z, heading].
 export async function buildFarSnapshot(db, nowMs = Date.now()) {
   const freshAfter = new Date(nowMs - FAR_SNAPSHOT_FRESH_MS).toISOString();
   const { results } = await db.prepare(`
-    SELECT user_id, landlet_id, x, y, heading FROM avatar_presence
+    SELECT user_id, landlet_id, x, y, z, heading FROM avatar_presence
     WHERE updated_at >= ? AND flying = 0 AND ${userNotSuspendedSql('avatar_presence.user_id')}
     ORDER BY updated_at DESC LIMIT ${FAR_SNAPSHOT_ROW_LIMIT}
   `).bind(freshAfter).all();
-  return results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.heading]);
+  return results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading]);
 }
 
 export async function farSnapshot(db, { cache = globalThis.caches?.default, nowMs = Date.now() } = {}) {
@@ -62,13 +62,13 @@ export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap 
   const ownAreas = new Set(presenceReadAreaIds(self.areaId));
   const reachSq = reachM * reachM;
   const near = [];
-  for (const [userId, areaId, x, y, heading] of rows) {
+  for (const [userId, areaId, x, y, z, heading] of rows) {
     if (userId === self.userId || blocked.has(userId) || ownAreas.has(areaId)) continue;
     const dx = x - self.x;
     const dy = y - self.y;
     const distSq = dx * dx + dy * dy;
     if (distSq > reachSq) continue;
-    near.push({ userId, distSq, x, y, heading });
+    near.push({ userId, distSq, x, y, z, heading });
   }
   near.sort((a, b) => a.distSq - b.distSq);
   const day = new Date(nowMs).toISOString().slice(0, 10);
@@ -76,6 +76,7 @@ export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap 
     id: await dailyId(p.userId, day),
     x: Math.round(p.x),
     y: Math.round(p.y),
+    z: Math.round(p.z * 10) / 10,
     heading: p.heading === null || p.heading === undefined ? null : Math.round(p.heading * 100) / 100,
   })));
 }

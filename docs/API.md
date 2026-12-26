@@ -7432,7 +7432,7 @@ not-yet-landed sub-issue of the same tracking issue.
 
 **Far ring (#5782).** A `POST /api/presence` report that sends `"far": true` is also answered with `far`: up to 40 people beyond the
 caller's own area (nearest first, within 600 m, never the caller, anyone either side of a block, or anyone flying), each
-`{ id, x, y, heading }` with position rounded to a metre and `id` a hash that changes every UTC day. It is cut in memory from one
+`{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day. It is cut in memory from one
 site-wide snapshot of live positions kept in the edge cache for 8 seconds (`worker/lib/far-presence.js`), so it adds no Worker
 request and reads from D1 only the caller's own block list. No chat, voice, crowding or tap belong to it.
 
