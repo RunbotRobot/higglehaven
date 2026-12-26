@@ -6,6 +6,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder, TEST_SHIPPING_ADDRESS } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
+import { bankPriceCents, cardTotalCents } from '../shared/bank-price.js';
 
 let adminSession;
 beforeAll(async () => {
@@ -43,8 +44,10 @@ async function world(tag, products) {
     if (product.shipCents !== undefined) {
       await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify({ shippingZones: ['us'], shippingZoneCosts: { us: product.shipCents } }), templateId).run();
     }
-    await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
-      .bind(`acct_${i}_${tag}`, new Date().toISOString(), seller.sellerId).run();
+    if (!product.noPayouts) {
+      await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+        .bind(`acct_${i}_${tag}`, new Date().toISOString(), seller.sellerId).run();
+    }
     const instanceId = `bpr-i${i}-${tag}`;
     expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: i, y: 0 }) }))).response.status).toBe(201);
     instanceIds.push(instanceId);
@@ -248,6 +251,27 @@ describe('a cart under the price model (#5809)', () => {
       expect(card.response.status, JSON.stringify(card.body)).toBe(200);
       expect(Number(created(calls)[0].get('amount'))).toBe(2000);
       expect(await lineRows(card.body.basketOrderId)).toEqual([{ total_cents: 1931, commission_cents: 58, builder_share_units: 19_310_000, card_charge_cents: 69, bank_discount_cents: 0 }]);
+    });
+  });
+
+  // Second read of #5827 (higglehaven9): the checkout takes a free line out before pricing, whatever shipping amount it carries, so the
+  // quote must not count it as a second thing in the payment. A free product that ships, from a seller with no payout account, is such a line.
+  it('a priced product beside a free one that carries a shipping amount: the quote\'s Total is what the checkout charges', async () => {
+    modelOn();
+    let typedWorld = 2000; // a typed price one cent above its bank price's card total, so "alone" and "card total of the sum" differ
+    while (cardTotalCents(bankPriceCents(typedWorld)) === typedWorld) typedWorld += 1;
+    const { buyer, instanceIds } = await world('freeship', [{ world: typedWorld }, { world: 0, physical: true, shipCents: 500, noPayouts: true }]);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    await addToCart(buyer, instanceIds);
+    await withStripe(async (calls) => {
+      const quote = await api('/basket/quote?country=US', buyer.session());
+      expect(quote.response.status, JSON.stringify(quote.body)).toBe(200);
+      expect(quote.body.lines.map((l) => [l.status, l.paysWithCard, l.unitPriceCents, l.lineShippingCents ?? 0])).toEqual([['ok', true, typedWorld, 0], ['ok', false, 0, 500]]);
+      expect(quote.body.totals).toMatchObject({ totalCents: typedWorld, linesCents: typedWorld, oneChargeDiscountCents: 0, bankTotalCents: bankPriceCents(typedWorld) });
+      const card = await post('/basket/checkout', buyer, { paymentMethod: 'card', shippingAddress: TEST_SHIPPING_ADDRESS });
+      expect(card.response.status, JSON.stringify(card.body)).toBe(200);
+      expect(card.body.totalCents).toBe(typedWorld);
+      expect(Number(created(calls)[0].get('amount'))).toBe(quote.body.totals.totalCents);
     });
   });
 

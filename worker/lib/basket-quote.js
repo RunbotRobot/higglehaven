@@ -88,6 +88,12 @@ export function basketShippingShares(lines) {
   return shares;
 }
 
+// #5769: a line priced 0 from a real seller that takes no card moves no money: the checkout takes it with no payment and charges only
+// the other lines. One rule, here, for the checkout and for anything in the quote that must equal what the checkout charges (#5809).
+export function isFreeCartLine(line) {
+  return line.paysWithCard === false && line.unitPriceCents === 0 && !!line.sellerId;
+}
+
 // What a refusal from the shared purchase checks means for one line of a basket.
 function statusFor(error) {
   if (error.status === 404) return 'item_gone';
@@ -165,7 +171,8 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
       unitPriceCents: r.template.price_cents,
       // The goods; the shipping is the seller's `shippingCents` below. (`listedCents` is `totalCents` here until the price model, #5809; under
       // it the line reads what it would cost by card alone, and the seller's shipping amount is the part of that which is shipping.)
-      lineTotalCents: amounts.listedCents - amounts.shippingCents,
+      // A line the checkout takes with no payment is never priced by card, so its goods stay 0 under the model too.
+      lineTotalCents: (amounts.bankPriceModel && r.paysWithCard === false && r.template.price_cents === 0 ? amounts.totalCents : amounts.listedCents) - amounts.shippingCents,
       ...(amounts.bankPriceModel ? { lineBankCents: amounts.totalCents } : {}), // #5809: what the line costs by bank, shipping included
       commissionCents: amounts.commissionCents, // #4603: on the full amount charged, shipping included, as the purchase takes it
       paysWithCard: r.paysWithCard,
@@ -194,14 +201,15 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   // #5809: under the price model (BANK_PRICE_MODEL_ENABLED, off) a cart is one payment with one flat 30 cents, so by card it costs less than
   // its lines read one by one. `totalCents` stays what a card pays before any tax; `linesCents` is the lines as they read alone,
   // `oneChargeDiscountCents` the difference (the cart's "One card charge per payment" line), and `bankTotalCents` the cart by bank.
-  // The split is the one the checkout charges by (cardPartsOfPayment), so the Total is the charge.
+  // The split is the one the checkout charges by (cardPartsOfPayment), over the lines the checkout pays for: a line it takes with no
+  // payment (isFreeCartLine) is in no payment, whatever shipping amount the quote shows beside it, so the Total is the charge.
   const rates = commissionRatesFor(env);
   let modelTotals = null;
   if (rates.bankPriceModel) {
-    const ok = priced.filter((line) => line.status === 'ok');
-    const bankTotalCents = ok.reduce((sum, line) => sum + line.amounts.totalCents, 0);
-    const cardTotalCents = bankTotalCents + cardPartsOfPayment(rates, ok.map((line) => line.amounts), ok.map((line) => line.instanceId)).reduce((sum, cents) => sum + cents, 0);
-    const linesCents = goodsCents + shippingCents;
+    const paying = priced.filter((line) => line.status === 'ok' && !isFreeCartLine(line));
+    const bankTotalCents = paying.reduce((sum, line) => sum + line.amounts.totalCents, 0);
+    const cardTotalCents = bankTotalCents + cardPartsOfPayment(rates, paying.map((line) => line.amounts), paying.map((line) => line.instanceId)).reduce((sum, cents) => sum + cents, 0);
+    const linesCents = paying.reduce((sum, line) => sum + line.amounts.listedCents, 0);
     modelTotals = { totalCents: cardTotalCents, linesCents, oneChargeDiscountCents: linesCents - cardTotalCents, bankTotalCents };
   }
   return {

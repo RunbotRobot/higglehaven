@@ -15,7 +15,7 @@ import { orderCodeFor, stampOrderCode } from './order-code.js'; // #5187
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
-import { priceBasket, shippingAmountsFor, basketShippingShares } from './basket-quote.js';
+import { priceBasket, shippingAmountsFor, basketShippingShares, isFreeCartLine } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, cancelPendingBasketOrder, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
@@ -73,7 +73,7 @@ async function readCartForPayment(request, env, rateLimitName = 'basket-checkout
   }
   // #5769: a line priced 0 from a real seller moves no money, so it never reaches a payment: it is taken with no card (written as an order of its
   // own) and a cart that mixes free and priced lines charges only the priced ones. Any other line that cannot be paid by card still stops the cart.
-  const isFree = (line) => line.paysWithCard === false && line.unitPriceCents === 0 && !!line.sellerId;
+  const isFree = isFreeCartLine; // the one rule, shared with the quote (#5809)
   if (!quote.lines.every((l) => l.paysWithCard || isFree(l))) {
     throw new HttpError('Your cart has a product that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
