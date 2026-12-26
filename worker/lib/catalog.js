@@ -55,6 +55,7 @@ import { handleProductReviews, handleProductFlags } from './reputation.js';
 import { handleProductPhotos } from './product-photos.js';
 import { farPlacementCentersForTemplates, invalidateFarPlacementCenters } from './far-placements.js';
 import { reconcileEquippable } from './equippable.js';
+import { readTypedPrice, settleTypedPrice } from './bank-price-save.js'; // #5812
 
 // #1978: see this file's own header comment above for why these are
 // duplicated rather than imported -- each is the exact value worker/
@@ -1849,6 +1850,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // second, fully duplicate listing. See catalogTemplateIdempotencyKey
     // just below for why this is hashed rather than used verbatim.
     const idempotencyKey = await catalogTemplateIdempotencyKey(input.sellerId, input.modelUrl, input.idempotencyKey);
+    const typedPrice = readTypedPrice(env, input); // #5812: which of the two prices the seller typed (the switch is off: nothing)
     const template = validateTemplate(input, idempotencyKey || crypto.randomUUID());
     assertShippingAmountStated(template, env);
     // #1758: unlike purchases/sign-posts (pinned to a fixed instance), the
@@ -1963,6 +1965,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(...templateParams(template), template.templateId),
     ]);
+    await settleTypedPrice(db, template.templateId, typedPrice); // #5812
     // #976: re-select and map through templateFromRow rather than handing
     // back the locally-constructed `template` object -- validateTemplate's
     // own return literal never carries imageUrl/imageEmbedding/createdAt/
@@ -2001,6 +2004,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // Same #1601 requirement the sibling single-item create enforces for
     // any real seller listing -- a free digital product is an explicit
     // $0, not an omitted field.
+    const typedPrice = readTypedPrice(env, input); // #5812
     const priceCents = optionalInteger(input.priceCents, 'priceCents');
     if (priceCents == null) throw new HttpError('priceCents is required', 400);
     const stockQuantity = optionalStockQuantity(input.stockQuantity);
@@ -2071,6 +2075,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       imageUrl, imageEmbedding, product.is_test_model, product.metadata_json, stockQuantity, productId, product.clip_roles ?? null,
       tierUrls.modelMidUrl, tierUrls.modelFarUrl,
     ).run();
+    await settleTypedPrice(db, templateId, typedPrice); // #5812
     const stored = await db.prepare('SELECT * FROM catalog_templates WHERE template_id = ?').bind(templateId).first();
     return json({ template: templateFromRow(stored) }, 201);
   }
@@ -2138,6 +2143,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // Likewise when the product stops being an avatar (clipRoles is avatar-only).
     const clearClipRoles = input.clipRoles === undefined
       && (modelUrlChanged || (input.category !== undefined && input.category !== 'avatar'));
+    const typedPrice = readTypedPrice(env, input); // #5812: a typed price becomes input.priceCents, the price in the world, for the writer below
     const template = validateTemplate({
       ...templateFromRow(existing),
       ...input,
@@ -2241,6 +2247,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     // handler would still return a fabricated 200 built from the locally-
     // merged `template` object instead of a 404.
     if (result.meta.changes === 0) return json({ error: 'Catalog template not found' }, 404);
+    await settleTypedPrice(db, route[1], typedPrice); // #5812
     await notifyBuildersOfDimensionChange(db, template, {
       width: existing.width_m,
       depth: existing.depth_m,
