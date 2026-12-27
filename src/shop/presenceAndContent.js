@@ -64,7 +64,7 @@ import { createTierCrossfades, TIER_CROSSFADE_MS } from './tierCrossfade.js';
 import { createBatchCrossfades, BATCH_WAITING, BATCH_CROSSFADE_MS } from './batchCrossfade.js';
 import { fadeStretch } from './fadeStretch.js'; // #5251: ?fadeSlow=N runs every version fade N times slower, for stills
 import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, modelReadyFor, batchReadyFor, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
-import { groupPlacements, placementTopZ } from './instanceBatching.js';
+import { groupPlacements, placementTopZ, SHOP_BATCH_CELL_M } from './instanceBatching.js';
 import { allocateInstancedBatch, fillInstancedBatch } from './instancedBatches.js';
 import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
@@ -742,6 +742,10 @@ window.__testSetShopFullTriangleCap = (triangles) => { fullTriangleCap = triangl
 // 3 m out in the densest spot) keeps its shape and colour and loses its surface shading. To undo, set this to
 // Infinity. The hook sets it for one page, for a still or a figure with and without it from the same spot.
 const SHOP_MID_TRIANGLE_BUDGET = MAX_MID_DETAIL_TRIANGLES;
+// #5904: the ground cell Shop's batches are split by (src/shop/instanceBatching.js); the hook is for a still or a figure
+// with and without the split (0 is one batch a product, as before) and takes effect for lándlets loaded after it is called.
+let shopBatchCellM = SHOP_BATCH_CELL_M;
+window.__testSetShopBatchCellM = (metres) => { shopBatchCellM = metres ?? SHOP_BATCH_CELL_M; };
 let midTriangleCap = SHOP_MID_TRIANGLE_BUDGET;
 window.__testSetShopMidTriangleCap = (triangles) => { midTriangleCap = triangles ?? SHOP_MID_TRIANGLE_BUDGET; };
 
@@ -2120,7 +2124,7 @@ async function loadShopLandletInstances(entry, myToken) {
   // #3402: placements that look exactly the same (same product, same size, no
   // crop) are drawn by one instanced mesh per model part instead of one cloned
   // mesh each; everything else is built one by one as before.
-  const { batches, singles } = groupPlacements(instances, findTemplate);
+  const { batches, singles } = groupPlacements(instances, findTemplate, undefined, shopBatchCellM);
   const batchCounter = (entry.batchBuildCounter ??= { n: 0 }); // #4483: counted from the moment a build is queued
   // Nearest first, so the downloads their units wait for are asked for in that order (#5685).
   const prioritised = [...batches.values()]
@@ -2241,7 +2245,7 @@ async function applyShopVersionChange(entry) {
       });
       (entry.versionRuns ??= []).push(run);
       const group = entry.loadGroup ?? (entry.loadGroup = {});
-      const { batches, singles } = groupPlacements(arriving, findTemplate);
+      const { batches, singles } = groupPlacements(arriving, findTemplate, undefined, shopBatchCellM);
       const batchCounter = (entry.batchBuildCounter ??= { n: 0 });
       for (const members of batches.values()) {
         const priority = Math.min(...members.map((instance) => instanceLoadPriority(entry, instance)));

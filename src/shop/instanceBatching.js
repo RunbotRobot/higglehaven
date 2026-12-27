@@ -40,13 +40,24 @@ export function batchKey(instance, template) {
   return `${template.templateId}|${template.modelUrl}|${scale}`;
 }
 
+// #5904 (first tried under #5738): the side of the square ground cell Shop's batches are split into. One batch for a whole lándlet is one draw
+// that is never off screen for someone standing inside it: in the court of a 3,945-brick build every brick was drawn,
+// 6.6 million triangles a frame, though a phone held upright sees a slice about 30 degrees wide. Split by cell, each
+// batch has its own bounds and the renderer leaves out the ones that are out of view, with nothing drawn differently.
+// Eight metres keeps a 30 m lándlet to about sixteen batches a product.
+export const SHOP_BATCH_CELL_M = 8;
+
 // instances: the landlet's placements in file order. templateFor(templateId)
 // returns the catalog template or undefined.
 // Returns { batches: Map<key, instance[]>, singles: instance[] }. A batch's
 // array position is each placement's stable instance index inside it; file
 // order is preserved inside every batch and in `singles`. Groups smaller than
 // minBatchSize fall back to singles.
-export function groupPlacements(instances, templateFor, minBatchSize = MIN_BATCH_SIZE) {
+// cellM (#5904, Shop only; Build draws from outside and passes none): above zero, a group is split by the ground cell
+// each placement stands in (x and y in the lándlet's own metres), one batch a cell. A cell with fewer than
+// minBatchSize of the group joins the group's other small cells in one batch of leftovers, so splitting never turns
+// a batched placement back into a mesh of its own; only leftovers too few to batch at all do.
+export function groupPlacements(instances, templateFor, minBatchSize = MIN_BATCH_SIZE, cellM = 0) {
   const list = Array.isArray(instances) ? instances : [];
   const groups = new Map();
   const keyed = list.map((instance) => {
@@ -58,10 +69,30 @@ export function groupPlacements(instances, templateFor, minBatchSize = MIN_BATCH
     return key;
   });
   const batches = new Map();
+  const batched = new Set();
+  const take = (key, members) => { batches.set(key, members); for (const member of members) batched.add(member); };
   for (const [key, members] of groups) {
-    if (members.length >= minBatchSize) batches.set(key, members);
+    if (members.length < minBatchSize) continue;
+    if (!(cellM > 0)) { take(key, members); continue; }
+    const cells = new Map();
+    for (const instance of members) {
+      const cell = `${Math.floor((instance.x ?? 0) / cellM)},${Math.floor((instance.y ?? 0) / cellM)}`;
+      if (!cells.has(cell)) cells.set(cell, []);
+      cells.get(cell).push(instance);
+    }
+    if (cells.size === 1) { take(key, members); continue; }
+    const leftovers = [];
+    for (const [cell, inCell] of cells) {
+      if (inCell.length >= minBatchSize) take(`${key}|cell ${cell}`, inCell);
+      else leftovers.push(...inCell);
+    }
+    if (leftovers.length >= minBatchSize) {
+      // File order inside the batch, like every other.
+      const order = new Map(members.map((instance, index) => [instance, index]));
+      take(`${key}|leftovers`, leftovers.sort((a, b) => order.get(a) - order.get(b)));
+    }
   }
-  const singles = list.filter((_, index) => keyed[index] === null || !batches.has(keyed[index]));
+  const singles = list.filter((instance, index) => keyed[index] === null || !batched.has(instance));
   return { batches, singles };
 }
 
