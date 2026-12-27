@@ -118,3 +118,15 @@ describe('what the pay-ways answer means for the sheet (#5141)', () => {
     expect(payWaysForSheet({ ...both, bank: { ...both.bank, notOfferedReason: 'returned_payment' } }).bankOffNote).toBeUndefined();
   });
 });
+
+describe('why the bank is not offered (#5813)', () => {
+  it('says a payment under the bank minimum is card only, with the figure from the server', () => {
+    const answer = { bank: { offered: false, notOfferedReason: 'below_bank_minimum', bankMinimumCents: 50 } };
+    expect(payWaysForSheet(answer)).toEqual({ ways: null, bankOffNote: 'Paying by bank starts at $0.50. A cart of several products can reach it.' });
+  });
+  it('says nothing when the server did not name the reason (the model off), and a returned payment keeps its own line', () => {
+    expect(payWaysForSheet({ bank: { offered: false } })).toEqual({ ways: null, bankOffNote: undefined });
+    expect(payWaysForSheet({ bank: { offered: false, notOfferedReason: 'below_bank_minimum' } }).bankOffNote).toBeUndefined();
+    expect(payWaysForSheet({ bank: { offered: false, notOfferedReason: 'returned_payment' } }).bankOffNote).toMatch(/bank/i);
+  });
+});

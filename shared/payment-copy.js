@@ -136,6 +136,11 @@ export function bankReturnBuyerNotice(productName, amountCents) {
 // server if a bank payment is asked for anyway.
 export const BANK_OFF_AFTER_RETURN_REASON = 'Paying by bank is off for your account because your bank returned an earlier payment.';
 export const BANK_OFF_AFTER_RETURN_LIFT = 'If your bank made a mistake, tell an assistant and it can be turned back on.';
+// #5813: a payment under a bank payment's minimum is card only, and says so on the card sheet. The figure comes from the server's answer,
+// never a second copy here. The way up is named: a cart of several products can reach it.
+export function bankBelowMinimumNote(minimumCents) {
+  return `Paying by bank starts at ${formatCents(minimumCents)}. A cart of several products can reach it.`;
+}
 export const BANK_OFF_AFTER_RETURN_NOTE = `${BANK_OFF_AFTER_RETURN_REASON} ${BANK_OFF_AFTER_RETURN_LIFT}`;
 export const BANK_OFF_AFTER_RETURN_REFUSAL = `${BANK_OFF_AFTER_RETURN_REASON} You were not charged. You can pay by card. ${BANK_OFF_AFTER_RETURN_LIFT}`;
 // The cancelled order's own status in My purchases (it is not "Refunded": nothing came back to them from us), and the one

@@ -57,7 +57,7 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
-import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice } from './bank-price-amounts.js'; // #5809
+import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice, belowBankMinimumFields } from './bank-price-amounts.js'; // #5809, #5813
 import { takesSellerCarry, sellerCarryStatements } from './seller-carry.js'; // #5810
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { equippableMismatch, EQUIPPABLE_MISMATCH_MESSAGE } from './equippable.js';
@@ -950,11 +950,12 @@ export async function handleInstancePayWays(request, env, instanceId) {
   const priced = (method) => computePurchaseAmounts(template, input, null, shipping, commissionRatesFor(env), paymentChoiceFor(env, method), tax);
   const card = priced('card');
   const bank = priced('bank');
+  const bankOffer = await bankOfferFor(db, user.user_id, bankPaymentAvailable(bank.chargeCents));
   return json({
     card: { totalCents: card.chargeCents, taxCents: card.taxCents },
     bank: {
-      ...(await bankOfferFor(db, user.user_id, bankPaymentAvailable(bank.chargeCents))), // #5141: `offered`, and why not after a returned payment
-      ...(held ? { offered: false } : {}), // #5272: a held sale is paid by card only (see createPurchaseCheckout)
+      ...bankOffer, // #5141: `offered`, and why not after a returned payment
+      ...(held ? { offered: false } : belowBankMinimumFields(env, bankOffer, bankPaymentAvailable(bank.chargeCents))), // #5272: a held sale is paid by card only (see createPurchaseCheckout); #5813: or why it is under the minimum
       totalCents: bank.chargeCents,
       savingCents: bank.bankDiscountCents,
       taxCents: bank.taxCents,

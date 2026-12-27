@@ -25,7 +25,7 @@ import {
   purchaseFromRow, paymentChoiceEnabled, requestedPaymentMethod, bankNotOfferedError, finalizeSucceededPaymentIntent,
 } from './purchase-creation.js';
 import { bankPaymentAvailable } from '../../shared/payment-price.js'; // #5140
-import { cardPartsOfPayment, bankPriceModelEnabled } from './bank-price-amounts.js'; // #5139, #5809, #5812
+import { cardPartsOfPayment, bankPriceModelEnabled, belowBankMinimumFields } from './bank-price-amounts.js'; // #5139, #5809, #5812
 import { isOnceOnlyCategory } from './basket.js'; // #5256, #5810
 import { completeTabSettlement, tabToCarry, holdTabForOrder, releaseTabOfClosedOrder } from './tab-settle.js';
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
@@ -223,11 +223,14 @@ export async function handleBasketPayWays(request, env) {
   const bankTotalCents = sum(bank.lines, 'chargeCents');
   const carry = await tabToCarry(env, cart.db, cart.user.user_id, 'card'); // #5135: a card payment carries the shopper's tab, a bank payment never does
   const tabCents = carry && carry.tab.state !== 'charging' ? sum(carry.lines, 'chargeCents') : 0;
+  const heldLine = bank.lines.some((line) => line.held);
+  const bankOffer = await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents) && !heldLine); // #5141: as for one product
   return json({
     card: { totalCents: sum(card.lines, 'chargeCents') + tabCents, taxCents: sum(card.lines, 'taxCents'), ...(tabCents > 0 ? { tabCents } : {}) },
     bank: {
       // #5272: a cart with a held line is paid by card only, as one held product is (a bank payment has no order for days, and the caps count orders).
-      ...(await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents) && !bank.lines.some((line) => line.held))), // #5141: as for one product
+      ...bankOffer,
+      ...(heldLine ? {} : belowBankMinimumFields(env, bankOffer, bankPaymentAvailable(bankTotalCents))), // #5813: why a cart under the bank minimum is card only
       totalCents: bankTotalCents,
       savingCents: sum(bank.lines, 'bankDiscountCents'),
       taxCents: sum(bank.lines, 'taxCents'),
