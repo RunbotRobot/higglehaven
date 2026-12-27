@@ -68,4 +68,8 @@ check(modelFields && modelFields.length === 1 && modelFields[0] === 'front', `on
 check(avatarBody?.modelJobId === 'model-job-1', `the avatar job started on the finished model (${JSON.stringify(avatarBody)})`);
 await page.waitForSelector('#upload-kind-details[open]', { timeout: 10000 }).catch(() => {});
 check(await page.evaluate(() => document.getElementById('upload-avatar-category-checkbox').checked), 'Avatar is already chosen on the next step');
+// #5867: the size offered is a person's height (about 1.7 m, 5 ft 7 in), whatever size the engine's model came out at.
+const offeredHeight = await page.inputValue('.upload-dimension-input[data-axis="z"]');
+console.log('height offered:', offeredHeight);
+check(/^(1\.[67]\d*|5\D+[67])/.test(offeredHeight.trim()), `the height offered is a person's (${offeredHeight})`);
 await finish(browser, { pass, label: '#5758: an avatar from one picture', errors: errors.filter((e) => !/Failed to load resource/.test(e)) });

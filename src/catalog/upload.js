@@ -80,6 +80,7 @@ import { beginVideoAttempt, endVideoAttempt, noteVideoStep } from './videoAttemp
 import { stretchFactors } from './sizeStretch.js'; // #5278
 import { attachPayoutsToChargeNote, forgetPayoutsToChargeAnswer } from '../sell/payoutsToCharge.js';
 import { mountProductEnvironmentForModel } from '../world/productEnvironment.js';
+import { scaledToPersonHeight } from './avatarDefaultSize.js'; // #5867
 
 // Custom product upload: a builder's own model (photogrammetry scan,
 // etc.) becomes a real catalog_templates row via two independent backend
@@ -1316,7 +1317,9 @@ async function handleUploadFileStep(options) {
     uploadModelMidUrl = tiers.modelMidUrl;
     uploadModelFarUrl = tiers.modelFarUrl;
     uploadOriginalDimensions = dimensions;
-    setUploadDimensionInputs(dimensions);
+    // #5867: an avatar made from a picture is offered at a person's height; uploadOriginalDimensions stays what was measured, so the ordinary
+    // size-change path rescales the file to the number the seller confirms.
+    setUploadDimensionInputs(options?.personHeight === true ? scaledToPersonHeight(dimensions) : dimensions);
     refreshUploadDimensionUnits();
 
     setUploadStatus('Loading preview…');
@@ -1752,7 +1755,7 @@ async function confirmPictureViews(pictureFiles, myFlowToken) {
 // since .files can't be assigned a plain array) lets
 // handleUploadFileStep run completely unmodified, the same as any
 // manually picked file.
-async function finishVideoGeneration(modelUrl) {
+async function finishVideoGeneration(modelUrl, { avatar = false } = {}) {
   stopGenerationWait();
   setUploadStatus(`${stageText('saving')} Optimizing…`);
   const response = await fetch(modelUrl);
@@ -1765,7 +1768,7 @@ async function finishVideoGeneration(modelUrl) {
   // Read by handleUploadFileStep once it reaches step 'dimensions', to
   // decide whether uploadRetryVideoBtn should show (#1622).
   uploadModelSource = 'video';
-  await handleUploadFileStep({ fromVideo: true });
+  await handleUploadFileStep({ fromVideo: true, personHeight: avatar }); // #5867
 }
 
 // #5758: after the model, the avatar's own job: skeleton, then standing and walking clips, then storing. The real stage and the
@@ -1785,7 +1788,7 @@ function pollAvatarGenerationJob(jobId, myFlowToken) {
         uploadAvatarCategoryCheckbox.checked = true; // it is an avatar: the kind is already chosen on the next step
         uploadAnimationCategoryCheckbox.checked = false;
         uploadKindDetailsEl.open = true;
-        await finishVideoGeneration(modelUrl);
+        await finishVideoGeneration(modelUrl, { avatar: true });
         return;
       }
       if (status === 'failed') {
