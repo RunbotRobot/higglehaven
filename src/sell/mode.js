@@ -105,6 +105,7 @@ import { buyerPaysSentence, buyerPaysSentenceForTyped } from '../catalog/buyerPa
 import { attachSellerReceivesLine } from '../catalog/sellerReceives.js'; // #5142
 import { mountTwoPriceFields } from '../catalog/twoPriceFields.js'; // #5812
 import { bankPriceModelInForce } from '../shop/basketConfig.js'; // #5812
+import { buildShippingFieldsPanel } from '../catalog/shippingFieldsPanel.js'; // #5894
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
@@ -2803,6 +2804,11 @@ const sellThisTooPriceInput = document.getElementById('sell-this-too-price-input
 const sellThisTooTwoPrices = mountTwoPriceFields({ cardInput: sellThisTooPriceInput, receivesEl: document.getElementById('sell-this-too-receives') });
 const sellThisTooStockInput = document.getElementById('sell-this-too-stock-input');
 const sellThisTooFormErrorEl = document.getElementById('sell-this-too-form-error');
+// #5894: the shipping this listing states, drawn only for a physical product while a stored shipping cost can be charged.
+const sellThisTooShippingEl = document.getElementById('sell-this-too-shipping');
+const sellThisTooShipping = buildShippingFieldsPanel();
+sellThisTooShippingEl.appendChild(sellThisTooShipping.el);
+const attachNeedsShipping = (template) => shippingCostFieldsOn() && !template.metadata?.digitalGoodDisclaimer && template.category !== 'avatar' && template.category !== 'animation';
 const sellThisTooAddBtn = document.getElementById('sell-this-too-add-btn');
 const sellThisTooBackBtn = document.getElementById('sell-this-too-back-btn');
 
@@ -2872,6 +2878,8 @@ function attachListingTo(template) {
   sellThisTooPriceInput.value = '';
   sellThisTooTwoPrices.reset();
   sellThisTooStockInput.value = '';
+  sellThisTooShipping.reset();
+  sellThisTooShippingEl.hidden = !attachNeedsShipping(template);
   sellThisTooFormErrorEl.hidden = true;
   sellThisTooPriceInput.focus();
 }
@@ -2914,10 +2922,16 @@ async function submitAttachListing(event) {
     return;
   }
   const stockQuantity = parsedStock.quantity ?? undefined;
+  let shipping;
+  if (attachNeedsShipping(template)) { // #5894: a physical listing says what shipping costs, an explicit 0 included
+    const read = sellThisTooShipping.read();
+    if (read.problem) { fail(read.problem); read.focus?.focus(); return; }
+    shipping = read.fields;
+  }
   attachListingInFlight = true;
   sellThisTooAddBtn.disabled = true;
   try {
-    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity, ...sellThisTooTwoPrices.saveFields() });
+    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity, shipping, ...sellThisTooTwoPrices.saveFields() });
     activeCatalog.push(listing);
     // #327: same fire-and-forget reasoning as Duplicate's own call to this
     // above -- without it, this listing's imageUrl/imageEmbedding stay

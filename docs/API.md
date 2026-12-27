@@ -3756,7 +3756,9 @@ The new listing starts from the product's shared metadata only: another
 seller's description, detail rows, shipping zones and shipping amounts are
 never copied (they belong to the listing that wrote them, and the product row
 does not keep them; `LISTING_ONLY_METADATA_KEYS` in `worker/lib/catalog.js`,
-migration 0312, #5894), so the new seller states their own.
+migration 0312, #5894), so the new seller states their own. The request may carry `"shipping": { shippingZones, shippingZoneCosts, shippingZoneAdditionalCosts, shippingUsRegionCosts, shippingUsRegionAdditionalCosts }`
+(the listing's own, validated like an edit of shipping; any other key in it is ignored). While `SHIPPING_COSTS_ENABLED` is `true`, a physical listing (not a digital
+good, an avatar or an animation) must state an amount for every place it ships, an explicit `0` included, or the answer is `400` "Say what shipping costs to ..." (#5894).
 Requires a session logged in as a seller (`requireSessionSeller` —
 `401` if not logged in at all, `403` if logged in but not yet age/
 payment-verified) — unlike the sibling endpoint above, there's no
