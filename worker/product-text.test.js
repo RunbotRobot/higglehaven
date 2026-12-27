@@ -76,3 +76,34 @@ describe('a product keeps what its seller wrote about it (#5258)', () => {
     expect((await api(`/catalog/${id}`)).body.template.metadata.description).toBe('Second.');
   });
 });
+
+describe('what a seller writes stays on their own listing, not on the shared product (#5894)', () => {
+  it('keeps the description and shipping off the product, so a second seller does not start with the first one\'s', async () => {
+    const made = await create({
+      description: 'First seller wording.', specs: [{ label: 'Material', value: 'oak' }], shippingZones: ['us'], shippingZoneCosts: { us: 1200 },
+      noReturns: true,
+    });
+    expect(made.response.status).toBe(201);
+    const templateId = made.body.template.templateId;
+    // their own listing keeps all of it
+    expect((await api(`/catalog/${templateId}`)).body.template.metadata).toMatchObject({ description: 'First seller wording.', shippingZoneCosts: { us: 1200 } });
+    // the shared product holds only what describes the thing
+    const product = JSON.parse((await env.DB.prepare('SELECT metadata_json FROM products WHERE product_id = ?').bind(templateId).first()).metadata_json);
+    for (const key of ['description', 'specs', 'shippingZones', 'shippingZoneCosts']) expect(product[key], key).toBeUndefined();
+    expect(product).toMatchObject({ noReturns: true });
+    // a second seller attaching starts without the first one's words and amounts
+    const second = await signupSeller('prodtext-seller-two');
+    const listed = await api('/catalog/listings', second.session({ method: 'POST', body: JSON.stringify({ productId: templateId, priceCents: 500 }) }));
+    expect(listed.response.status).toBe(201);
+    const metadata = listed.body.template.metadata;
+    for (const key of ['description', 'specs', 'shippingZones', 'shippingZoneCosts']) expect(metadata[key], key).toBeUndefined();
+    expect(metadata).toMatchObject({ noReturns: true });
+    // and a product still carrying another seller's words from before this change is not copied either
+    await env.DB.prepare('UPDATE products SET metadata_json = ? WHERE product_id = ?')
+      .bind(JSON.stringify({ description: 'old leaked words', shippingZoneCosts: { us: 999 }, noReturns: true }), templateId).run();
+    const third = await signupSeller('prodtext-seller-three');
+    const again = await api('/catalog/listings', third.session({ method: 'POST', body: JSON.stringify({ productId: templateId, priceCents: 600 }) }));
+    expect(again.body.template.metadata.description).toBeUndefined();
+    expect(again.body.template.metadata.shippingZoneCosts).toBeUndefined();
+  });
+});
