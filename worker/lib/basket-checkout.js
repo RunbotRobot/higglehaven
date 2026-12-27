@@ -368,7 +368,7 @@ async function startCartPayment(env, cart, method) {
     // Another payment took the tab between the read and now (a double tap on two sheets), or (#5814) a product went on the tab in that moment,
     // which this order does not carry: nothing was charged and the order is closed.
     await cancelPendingBasketOrder(env, basketOrderId);
-    throw new HttpError('Your tab is being paid in another window. Try again in a moment. You were not charged.', 409, { code: ERROR_CODES.TAB_BUSY });
+    throw new HttpError('Your tab changed while this payment was starting. Try again in a moment. You were not charged.', 409, { code: ERROR_CODES.TAB_BUSY });
   }
   const orderCode = await orderCodeFor(basketOrderId);
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
