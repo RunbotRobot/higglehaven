@@ -168,6 +168,43 @@ function assertShippingAmountStated(template, env) {
   throw new HttpError(`Say what shipping costs to ${names.join(', ')} (enter 0 for free shipping).`, 400);
 }
 
+// #5894: what a seller writes or sets about THEIR listing is the listing's own and never goes to, or comes from, the shared product (the
+// `products` row is permanent and every later seller who attaches to it starts from it): the description and detail rows (#5258), where
+// they ship and what it costs them (#4601, #4603, #4812), and the old domestic-only flag. What stays on the product is what describes
+// the thing itself (its look, size, sit and lean spots, orientation, what kind of good it is), which every listing of it shares.
+export const LISTING_ONLY_METADATA_KEYS = Object.freeze([
+  'description', 'specs', 'domesticOnly', 'shippingZones', 'shippingZoneCosts', 'shippingZoneAdditionalCosts',
+  'shippingUsRegionCosts', 'shippingUsRegionAdditionalCosts',
+]);
+export function sharedProductMetadata(metadata) {
+  const shared = { ...(metadata || {}) };
+  for (const key of LISTING_ONLY_METADATA_KEYS) delete shared[key];
+  return shared;
+}
+function sharedProductMetadataJson(json) {
+  let parsed = {};
+  try { parsed = JSON.parse(json || '{}') || {}; } catch { parsed = {}; }
+  return JSON.stringify(sharedProductMetadata(parsed));
+}
+
+// #5894: the shipping a seller states for the listing they attach to someone else's product, taken from the request and nowhere else: the shared
+// product carries none of it. Only the listing's shipping keys are read (anything else in the object is ignored), checked with the same rules as an
+// edit of shipping, and, while shipping costs are on, a physical listing must state an amount for every place it ships (an explicit 0 included).
+const ATTACH_SHIPPING_KEYS = ['shippingZones', 'shippingZoneCosts', 'shippingZoneAdditionalCosts', 'shippingUsRegionCosts', 'shippingUsRegionAdditionalCosts'];
+function attachListingMetadata(product, input, env, sellerId) {
+  let shared = {};
+  try { shared = JSON.parse(sharedProductMetadataJson(product.metadata_json)) || {}; } catch { shared = {}; }
+  const stated = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const metadata = { ...shared };
+  for (const key of ATTACH_SHIPPING_KEYS) if (stated[key] !== undefined) metadata[key] = stated[key];
+  assertValidShippingZones(metadata);
+  assertValidShippingZoneCosts(metadata);
+  assertValidShippingZoneAdditionalCosts(metadata);
+  assertValidShippingUsRegionCosts(metadata);
+  assertShippingAmountStated({ sellerId, category: product.category, metadata }, env);
+  return metadata;
+}
+
 // #4603: the optional lower amount for each item after the first, per zone; see shared/shipping-zones.js.
 function assertValidShippingZoneAdditionalCosts(metadata) {
   if (metadata.shippingZoneAdditionalCosts === undefined) return;
@@ -1955,7 +1992,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       `).bind(
         template.templateId, template.name, template.category, template.subcategory, template.color,
         template.dimensions.width, template.dimensions.depth, template.dimensions.height,
-        template.modelUrl, JSON.stringify(template.metadata), template.modelSizeBytes, template.skeletonSignature,
+        template.modelUrl, JSON.stringify(sharedProductMetadata(template.metadata)), template.modelSizeBytes, template.skeletonSignature, // #5894: the listing's own fields stay on the listing
         template.sellerId, clipRolesToText(template.clipRoles),
         template.modelMidUrl, template.modelFarUrl,
       ),
@@ -2010,6 +2047,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
     const stockQuantity = optionalStockQuantity(input.stockQuantity);
     const product = await db.prepare('SELECT * FROM products WHERE product_id = ?').bind(productId).first();
     if (!product) throw new HttpError('productId must reference an existing product', 404, { code: ERROR_CODES.STALE_REFERENCE });
+    const listingMetadata = attachListingMetadata(product, input.shipping, env, sessionSeller.seller_id); // #5894
     // Same guard/message purchase-creation.js's own handleInstancePurchase
     // already uses for a *listing's* flagged_hidden_at -- here it's the
     // shared product-level moderation state instead, blocking a brand new
@@ -2072,7 +2110,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       templateId, product.name, product.category, product.subcategory, product.color,
       product.width_m, product.depth_m, product.height_m,
       priceCents, sessionSeller.seller_id, product.model_url, product.model_size_bytes, product.skeleton_signature,
-      imageUrl, imageEmbedding, product.is_test_model, product.metadata_json, stockQuantity, productId, product.clip_roles ?? null,
+      imageUrl, imageEmbedding, product.is_test_model, JSON.stringify(listingMetadata), stockQuantity, productId, product.clip_roles ?? null, // #5894: the product's shared part plus this seller's own shipping: another seller's description and shipping are not copied
       tierUrls.modelMidUrl, tierUrls.modelFarUrl,
     ).run();
     await settleTypedPrice(db, templateId, typedPrice); // #5812

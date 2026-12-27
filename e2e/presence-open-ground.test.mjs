@@ -38,15 +38,31 @@ const created = await fetchJson(pageA, '/api/landlets', {
 await chooseIdentity(pageB, { mode: 'build', label: LABEL_B, isNew: true });
 const builderB = (await fetchJson(pageB, '/api/builders/me')).body.builder;
 
+// A flying person is shown to nobody (GET /api/presence withholds the row), so each avatar has to be really on the ground before the
+// other can see it. The landing is driven by frames, not by the clock: on a slow CI machine the fixed 2.5 s this test used to wait was
+// not always enough, and a tap that lands before the arrival's own flight has begun is a take-off instead (the sibling failure of
+// e2e/multiplayer-presence.test.mjs, #5871). So the state is read, not assumed: a tap only while the avatar is flying, then wait
+// until it says it is grounded.
+const flightState = (page) => page.evaluate(() => window.__testShopFlightState?.() ?? null);
+async function land(page) {
+  for (let i = 0; i < 120; i += 1) {
+    const state = await flightState(page);
+    if (state === 'grounded') return true;
+    if (state === 'flying') await page.evaluate(() => window.__testToggleShopFlight()); // stops the spawn orbit and starts the landing
+    await page.waitForTimeout(500);
+  }
+  return false;
+}
 async function enterShopAndLand(page) {
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('body.shop-ready', { timeout: 15000 });
   await page.waitForSelector('#shop-status:not(.visible)', { state: 'attached', timeout: 10000 });
-  await page.evaluate(() => window.__testToggleShopFlight()); // stops the spawn orbit and lands
-  await page.waitForTimeout(2500);
+  await page.waitForFunction(() => window.__testShopFlightState?.() === 'flying', null, { timeout: 15000 }).catch(() => {}); // every arrival starts in flight
+  return land(page);
 }
-await enterShopAndLand(pageA);
-await enterShopAndLand(pageB);
+const landedA = await enterShopAndLand(pageA);
+const landedB = await enterShopAndLand(pageB);
+console.log('landed after arriving: A', landedA, 'B', landedB);
 
 // Just outside the lándlet (about 16 m a side), 4 m apart, either side of the cell edge at y = 0: cell 0:-1 and cell 0:0.
 await pageA.evaluate(() => window.__testTeleportShopAvatar(24, -2));
@@ -77,9 +93,16 @@ async function waitCell(page, x, y) {
 const areaA = await waitCell(pageA, 24, -2);
 const areaB = await waitCell(pageB, 24, 2);
 console.log('areas reported:', areaA, areaB);
+// The teleports above must not have left either avatar in the air (it would then be withheld from the other for good).
+const stillLandedA = await land(pageA);
+const stillLandedB = await land(pageB);
 const aSeesB = await waitSeen(pageA, builderB.builderId, true);
 const bSeesA = await waitSeen(pageB, builderA.builderId, true);
 console.log('across the cell edge: A sees B', aSeesB, 'B sees A', bSeesA);
+// What each side is, as the page and the server have it, so a failure here says why: an avatar in the air, or back on the lándlet
+// (its area is then the lándlet, not a cell), is not shown to someone on open ground.
+const own = async (page) => ({ flight: await flightState(page), row: (({ landletId, flying, x, y }) => ({ landletId, flying, x, y }))((await fetchJson(page, '/api/presence/me')).body.presence || {}) });
+if (!aSeesB || !bSeesA) console.log('A is', JSON.stringify(await own(pageA)), 'B is', JSON.stringify(await own(pageB)));
 
 // Three cells further on, outside A's nine: B is no longer shown to A (nor A to B).
 async function waitUnseen(page, builderId, mover, x, y) {
@@ -97,6 +120,7 @@ console.log('two cells apart: A no longer sees B', aLosesB, 'B no longer sees A'
 const errors = [...sessionA.errors, ...sessionB.errors];
 const pass = created.status === 201
   && /^cell:-?\d+:-?\d+$/.test(areaA || '') && /^cell:-?\d+:-?\d+$/.test(areaB || '') && areaA !== areaB
+  && landedA && landedB && stillLandedA && stillLandedB
   && aSeesB && bSeesA && aLosesB && bLosesA && errors.length === 0;
 await sessionB.browser.close();
 await finish(sessionA.browser, { pass, label: '#5500: people either side of a cell edge on open ground see each other; two cells apart they do not', errors });

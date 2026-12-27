@@ -301,6 +301,7 @@
   "opening-screen-stages.test.mjs": 12198,
   "payout-change-bank-only.test.mjs": 45000,
   "payout-correct-business.test.mjs": 45000,
+  "price-model-real-stripe.test.mjs": 150000,
   "price-bid-max-money-ceiling.test.mjs": 137475,
   "product-pricing.test.mjs": 63872,
   "product-review-modal.test.mjs": 19287,
