@@ -215,6 +215,23 @@ const refreshUploadPriceReceives = attachSellerReceivesLine(uploadPriceInput, do
 const uploadTwoPrices = mountTwoPriceFields({ cardInput: uploadPriceInput, receivesEl: document.getElementById('upload-price-receives') });
 uploadAnimationCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
 
+// #5865 (owner, making an avatar from a picture): an avatar or an animation is digital but is not one of the three things the digital-good
+// list names, and choosing one of them would put a false line on its card. So once the seller is on the avatar path (a picture chosen under
+// "Make an avatar from one picture", or the avatar or animation box ticked) the box and its list are not offered and nothing is kept from
+// them; before that the box says what it is for. The server drops a stray line too (worker/lib/equippable.js).
+const uploadDigitalGoodLabel = document.getElementById('upload-digital-good-label');
+function refreshUploadDigitalGoodOffer() {
+  const avatarPath = !!uploadAvatarPicture || uploadAvatarCategoryCheckbox.checked || uploadAnimationCategoryCheckbox.checked;
+  uploadDigitalGoodLabel.hidden = avatarPath;
+  if (!avatarPath) return;
+  uploadDigitalGoodCheckbox.checked = false;
+  uploadDigitalGoodDisclaimerSelect.value = '';
+  uploadDigitalGoodDisclaimerLabel.hidden = true;
+  uploadShippingDetailsEl.hidden = false;
+  refreshUploadPriceHint();
+}
+uploadAvatarCategoryCheckbox.addEventListener('change', refreshUploadDigitalGoodOffer);
+uploadAnimationCategoryCheckbox.addEventListener('change', refreshUploadDigitalGoodOffer);
 uploadDigitalGoodCheckbox.addEventListener('change', () => {
   refreshUploadPriceHint();
   uploadDigitalGoodDisclaimerLabel.hidden = !uploadDigitalGoodCheckbox.checked;
@@ -612,6 +629,7 @@ function clearUploadAvatarPicture() {
   uploadAvatarPicture = null;
   uploadAvatarPictureInput.value = '';
   uploadAvatarPictureChosenEl.textContent = '';
+  refreshUploadDigitalGoodOffer(); // #5865
 }
 uploadAvatarPictureBtn.addEventListener('click', () => uploadAvatarPictureInput.click());
 uploadAvatarPictureInput.addEventListener('change', () => {
@@ -623,6 +641,7 @@ uploadAvatarPictureInput.addEventListener('change', () => {
   uploadVideoInput.value = '';
   refreshUploadVideoRecordLabel();
   uploadAvatarPicture = file;
+  refreshUploadDigitalGoodOffer(); // #5865
   uploadAvatarPictureChosenEl.textContent = 'Picture ready. Making an avatar uses 3 of your generations (the model and its skeleton). A failure on our side gives them back. Choose Generate model to start.';
 });
 

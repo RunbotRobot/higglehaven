@@ -52,6 +52,17 @@ describe('saving a product', () => {
     expect(created.body.template.category).toBe('avatar');
     expect((await categoryOf('equip-new-1')).category).toBe('avatar');
   });
+  it('#5865: a new avatar or animation that carries a digital-good line is saved without it (an avatar is not one of the three things it names)', async () => {
+    const modelUrl = await uploadTestModel();
+    for (const category of ['avatar', 'animation']) {
+      const id = `equip-new-${category}-line`;
+      const created = await api('/catalog', { method: 'POST', body: body(id, { modelUrl, category, metadata: { digitalGoodDisclaimer: 'art-file' } }) });
+      expect(created.response.status).toBe(201);
+      const row = await categoryOf(id);
+      expect(row.category).toBe(category);
+      expect(JSON.parse(row.metadata_json).digitalGoodDisclaimer).toBeUndefined();
+    }
+  });
   it('an edit that adds the avatar notice to a plain product makes it an avatar; a stray notice on an avatar is dropped', async () => {
     const modelUrl = await uploadTestModel();
     const plain = await api('/catalog', { method: 'POST', body: body('equip-edit-1', { modelUrl }) });
