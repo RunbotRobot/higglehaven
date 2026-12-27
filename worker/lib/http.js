@@ -29,6 +29,7 @@ export function json(payload, status = 200, extraHeaders) {
 // validation and auth messages that are already written for players.
 export const ERROR_CODES = Object.freeze({
   INTERNAL_ERROR: 'internal_error',
+  DAILY_LIMIT: 'daily_limit', // #5654: the free plan's daily allowance is spent; the answer carries when it resets
   CHANGED_CONCURRENTLY: 'changed_concurrently',
   LANDLET_NOT_FOUND: 'landlet_not_found',
   LANDLET_NOT_CLAIMABLE: 'landlet_not_claimable',

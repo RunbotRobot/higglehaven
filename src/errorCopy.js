@@ -15,6 +15,8 @@ import { BANK_OFF_AFTER_RETURN_REFUSAL } from '../shared/payment-copy.js';
 
 export const PLAYER_ERROR_COPY = Object.freeze({
   internal_error: 'Something went wrong on our end. Try again in a moment.',
+  // #5654: apiError (src/api.js) replaces this with the reader's own clock time for when it opens again; this is the line without one.
+  daily_limit: 'higglehaven is full for today. Everything already saved is safe. It opens again tomorrow.',
   changed_concurrently: 'That changed while you were working on it. Try again.',
   landlet_not_found: "That lándlet couldn't be found. It may have been removed.",
   landlet_not_claimable: "That lándlet isn't available to claim any more. Pick another one.",
