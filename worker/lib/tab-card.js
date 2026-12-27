@@ -11,6 +11,11 @@ import { checkRateLimit } from './rate-limit.js';
 import { readJson, stringValue } from './validation.js';
 import { stripeConfigured, stripeRequest } from '../index.js';
 import { tabPurchasesEnabled } from './tab-state.js';
+import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5814
+import { claimCardFingerprint } from './stripe.js';
+
+// #5814: what a person reads when the card they tried to save for a tab is already another account's.
+export const TAB_CARD_IN_USE_MESSAGE = 'This card is already in use on another account, so it cannot be saved for a tab here. Nothing was charged. Save a different card.';
 
 const TAB_CARD_RATE_LIMIT_MAX = 20;
 
@@ -69,6 +74,26 @@ async function handleTabCardConfirm(request, env, db) {
   const paymentMethod = await stripeRequest(env, 'GET', `payment_methods/${encodeURIComponent(setupIntent.payment_method)}`);
   if (paymentMethod.type !== 'card' || paymentMethod.customer !== saved.stripe_customer_id || !paymentMethod.card?.last4) {
     throw new HttpError('The card was not saved yet. Try again.', 400);
+  }
+  // #5814: under the price model a tab's seller is paid at the sale, before the shopper's money is collected, so what one person can leave
+  // unpaid has to stay what one tab can hold. One card is therefore one account's tab: the card's fingerprint is claimed in the table the
+  // adult check at sign-up claims a credit card in (`card_fingerprints`, one account for good), which also covers an account that came in
+  // by government ID and never claimed a card. A card already another account's is refused in our words and taken off this account's
+  // Customer at Stripe, so nothing is left saved there that the app does not show. A card Stripe gives no fingerprint for is let through
+  // (it always gives one for a card; the check must not fail a person for our lack of an answer) and logged.
+  if (bankPriceModelEnabled(env)) {
+    const fingerprint = typeof paymentMethod.card.fingerprint === 'string' && paymentMethod.card.fingerprint ? paymentMethod.card.fingerprint : null;
+    if (!fingerprint) console.error('tab card: Stripe gave no fingerprint for a card, saved without the claim', user.user_id);
+    if (fingerprint && await claimCardFingerprint(db, fingerprint, user.user_id)) {
+      try {
+        await stripeRequest(env, 'POST', `payment_methods/${encodeURIComponent(paymentMethod.id)}/detach`);
+      } catch (error) {
+        console.error('tab card: could not detach a refused payment method at Stripe', paymentMethod.id, error);
+        await adminActionLogStatement(db, null, 'tab_payment_method_detach_failed', 'stripe_payment_method', paymentMethod.id, { paymentMethodId: paymentMethod.id })
+          .run().catch((logError) => console.error('tab card: could not log the payment method left at Stripe', paymentMethod.id, logError));
+      }
+      throw new HttpError(TAB_CARD_IN_USE_MESSAGE, 409);
+    }
   }
   const brand = String(paymentMethod.card.brand || '').slice(0, 20) || null;
   const last4 = String(paymentMethod.card.last4);

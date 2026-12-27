@@ -11028,7 +11028,13 @@ before collection (`POST /api/purchases/:id/refund` as for any order) sends the 
 off the tab (the tab owes that much less and is closed if it owes nothing), the seller's Transfer is reversed, the cap, the builder's
 credit, the carry and the ownership go back, and the buyer reads that they were not charged; while the tab is being collected it answers
 `409` and can be pressed again. After collection it is an ordinary cart-line refund. Readers of such an order (My purchases, the seller's
-Orders, the tax report, the admin lists) are the next slice. `worker/tab-front.test.js`, `worker/tab-under-model.test.js`.
+Orders, the tax report, the admin lists) are the next slice.
+
+One card is one account's tab (slice e): under the model `POST /api/tab/card-confirm` claims the saved card's fingerprint in
+`card_fingerprints`, the table the adult check at sign-up claims a credit card in. A card already another account's answers `409` with
+"This card is already in use on another account, so it cannot be saved for a tab here. Nothing was charged. Save a different card.",
+nothing is saved, and the card is detached from the account's Customer at Stripe (a failed detach is logged as
+`tab_payment_method_detach_failed`). With the model off the route is as it was. `worker/tab-card-claim.test.js`. `worker/tab-front.test.js`, `worker/tab-under-model.test.js`.
 
 **Refunds under the model (#5811).** The rule does not change: a refund returns 99% of the bank price and all of the sales tax,
 and never what the card companies took. Every order priced by the model is a cart's order, so its refund is the cart line's:
