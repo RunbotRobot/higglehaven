@@ -837,11 +837,12 @@ export async function confirmPurchaseDelivery(token) {
 // (a brick wall hundreds of pieces deep, say) silently lost everything
 // past the first page otherwise, without so much as a sign anything was
 // missing. Same pattern as fetchAllLandlets() below.
-export async function fetchInstances(landletId) {
+export async function fetchInstances(landletId, { forShop = false } = {}) {
   const all = [];
   let cursor;
   for (;;) {
     const query = new URLSearchParams({ landletId, limit: '100' });
+    if (forShop) query.set('shop', '1'); // #5654: Shop's read of a draft is shared between shoppers for a minute (the server leaves the owner out)
     if (cursor) query.set('cursor', cursor);
     const { instances, nextCursor } = await requestJson(`/instances?${query.toString()}`);
     all.push(...instances);

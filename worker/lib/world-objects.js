@@ -14,6 +14,7 @@ import {
 } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
 import { handlePendingRestoration } from './pending-restoration.js';
+import { shopInstancesCacheTtlS, shopInstancesCacheKey, readShopInstancesCache, writeShopInstancesCache } from './shop-instances-cache.js'; // #5654
 import { fileConductReport } from './social.js';
 import { moderationRemovalCategory, recordModerationRemovalSnapshot } from './content-moderation.js';
 // #2535 (see its own module's comment for the general shape): these
@@ -595,6 +596,23 @@ export async function handleInstances(request, env, route, url) {
     const limit = queryLimit(url.searchParams.get('limit'), 100);
     const cursor = decodeCursor(url.searchParams.get('cursor'));
 
+    // #5654: Shop's read of a draft lándlet (`shop=1`) is shared between shoppers for a short while (worker/lib/shop-instances-cache.js). Never for
+    // the lándlet's own builder, who is looking at their own latest edit, and never filled from their answer.
+    const shopTtlS = url.searchParams.get('shop') === '1' ? shopInstancesCacheTtlS(env) : 0;
+    let shopCacheKey = null;
+    if (shopTtlS > 0) {
+      const requester = await currentUser(request, db);
+      const ownsIt = requester
+        ? await db.prepare('SELECT 1 FROM landlets l JOIN builders b ON b.builder_id = l.owner_builder_id WHERE l.landlet_id = ? AND b.user_id = ?')
+          .bind(landletId, requester.user_id).first()
+        : null;
+      if (!ownsIt) {
+        shopCacheKey = shopInstancesCacheKey({ landletId, templateId, cursor: url.searchParams.get('cursor'), limit });
+        const cached = await readShopInstancesCache(shopCacheKey);
+        if (cached) return cached;
+      }
+    }
+
     // #2989 (sub-issue of #2305): a suspended builder's own placed content
     // stops being visible to anyone else browsing/visiting their landlet --
     // but the builder still needs full access to their own land to manage
@@ -637,10 +655,12 @@ export async function handleInstances(request, env, route, url) {
     const hasMore = results.length > limit;
     const page = results.slice(0, limit);
     const last = page.at(-1);
-    return json({
+    const answer = {
       instances: page.map(instanceFromRow),
       nextCursor: hasMore ? encodeCursor(last.created_at, last.instance_id) : null,
-    });
+    };
+    if (shopCacheKey) await writeShopInstancesCache(shopCacheKey, answer, shopTtlS); // #5654
+    return json(answer);
   }
 
   if (request.method === 'GET' && route.length === 2) {
