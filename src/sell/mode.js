@@ -2807,7 +2807,7 @@ const sellThisTooFormErrorEl = document.getElementById('sell-this-too-form-error
 // #5894: the shipping this listing states, drawn only for a physical product while a stored shipping cost can be charged.
 const sellThisTooShippingEl = document.getElementById('sell-this-too-shipping');
 const sellThisTooShipping = buildShippingFieldsPanel();
-sellThisTooShippingEl.appendChild(sellThisTooShipping.el);
+// Mounted only while the form shows a physical product (and cleared otherwise), so its fields do not sit in the page's DOM beside the upload step's own.
 const attachNeedsShipping = (template) => shippingCostFieldsOn() && !template.metadata?.digitalGoodDisclaimer && template.category !== 'avatar' && template.category !== 'animation';
 const sellThisTooAddBtn = document.getElementById('sell-this-too-add-btn');
 const sellThisTooBackBtn = document.getElementById('sell-this-too-back-btn');
@@ -2856,6 +2856,8 @@ let attachFormTemplate = null;
 
 function showSellThisTooGrid() {
   attachFormTemplate = null;
+  sellThisTooShippingEl.replaceChildren();
+  sellThisTooShippingEl.hidden = true;
   sellThisTooFormEl.hidden = true;
   sellThisTooSearchInput.hidden = false;
   sellThisTooGridEl.hidden = false;
@@ -2879,6 +2881,8 @@ function attachListingTo(template) {
   sellThisTooTwoPrices.reset();
   sellThisTooStockInput.value = '';
   sellThisTooShipping.reset();
+  if (attachNeedsShipping(template)) sellThisTooShippingEl.replaceChildren(sellThisTooShipping.el);
+  else sellThisTooShippingEl.replaceChildren();
   sellThisTooShippingEl.hidden = !attachNeedsShipping(template);
   sellThisTooFormErrorEl.hidden = true;
   sellThisTooPriceInput.focus();
@@ -3005,6 +3009,7 @@ function openSellThisTooModal() {
 }
 function closeSellThisTooModal() {
   sellThisTooModalEl.classList.remove('visible');
+  sellThisTooShippingEl.replaceChildren(); // #5894: the shipping block leaves the page with the form
   closeModalA11y(sellThisTooModalEl);
   // Same stacked-on-top re-arming as closeUploadModal's own comment explains (#3703: only when
   // My products was open underneath).
