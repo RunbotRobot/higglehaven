@@ -419,6 +419,50 @@ describe('the read-out says why each item ended where it did (#4113)', () => {
   });
 });
 
+describe('a set whose far versions carry their sides\' picture is judged at a lone product\'s sizes (#5845)', () => {
+  it('between the cautious sizes and a lone product\'s, such a set stays on far where a set of flat far versions wants the middle version', () => {
+    for (const px of [LOD_SET_FAR_EXIT_PX + 1, 20, LOD_FAR_ENTER_PX - 1]) {
+      expect(nextSetTier(TIER_MID, px)).toBe(TIER_MID); // as before
+      expect(nextSetTier(TIER_MID, px, true)).toBe(TIER_FAR);
+      expect(nextSetTier(TIER_FAR, px, true)).toBe(TIER_FAR);
+      expect(nextSetTier(TIER_FAR, px, true)).toBe(nextTier(TIER_FAR, px));
+    }
+  });
+  it('it takes and leaves far exactly where a lone product does, with the same hysteresis', () => {
+    for (const current of [undefined, TIER_FULL, TIER_MID, TIER_FAR]) {
+      for (let px = 2; px <= 140; px += 1) expect(nextSetTier(current, px, true)).toBe(nextTier(current, px));
+    }
+    expect(nextSetTier(TIER_FAR, LOD_FAR_EXIT_PX - 1, true)).toBe(TIER_FAR);
+    expect(nextSetTier(TIER_FAR, LOD_FAR_EXIT_PX, true)).toBe(TIER_MID);
+  });
+  it('the live brick (0.414 m across, a 60 degree view 844 px tall): outside the 10 m ring a pictured wall asks for no middle version at all on the way in', () => {
+    // On the way in a brick is on far until it is 36 px, which is 8.4 m off: inside the ring, where it is the full model.
+    const pxAt = (m) => apparentSizePx(0.207, m, 60, 844);
+    let wantedMid = 0;
+    let tier = TIER_FAR;
+    for (let m = 60; m >= 10; m -= 0.25) {
+      tier = nextSetTier(tier, pxAt(m), true);
+      if (tier === TIER_MID) wantedMid++;
+    }
+    expect(wantedMid).toBe(0);
+    // The same wall with flat far versions asks for the middle version from about 21 m in: every brick between there and the ring.
+    tier = TIER_FAR;
+    let firstMidM = null;
+    for (let m = 60; m >= 10; m -= 0.25) {
+      tier = nextSetTier(tier, pxAt(m));
+      if (tier === TIER_MID && firstMidM === null) firstMidM = m;
+    }
+    expect(firstMidM).toBeGreaterThan(20);
+    expect(firstMidM).toBeLessThan(23);
+  });
+  it('an upgrade is overdue at a lone product\'s size, not the cautious one', () => {
+    expect(versionOverdue('far', 'mid', LOD_SET_FAR_EXIT_PX * 1.5, true)).toBe(true);
+    expect(versionOverdue('far', 'mid', LOD_SET_FAR_EXIT_PX * 1.5, true, true)).toBe(false);
+    expect(versionOverdue('far', 'mid', LOD_FAR_EXIT_PX * 1.5 - 1, true, true)).toBe(false);
+    expect(versionOverdue('far', 'mid', LOD_FAR_EXIT_PX * 1.5, true, true)).toBe(true);
+  });
+});
+
 describe('versionOverdue (#4113)', () => {
   it('a set member on far is overdue once it is 1.5x past the set far exit, not before', () => {
     expect(versionOverdue('far', 'mid', LOD_SET_FAR_EXIT_PX * 1.5 - 1, true)).toBe(false);
