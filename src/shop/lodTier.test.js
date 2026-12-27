@@ -2,7 +2,7 @@
 // hysteresis, and the budget.
 import { describe, expect, it } from 'vitest';
 import {
-  apparentSizePx, nextTier, nextSetTier, versionOverdue, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M, MAX_MID_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO,
+  apparentSizePx, nextTier, nextSetTier, versionOverdue, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M, MAX_MID_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO,
   LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, LOD_FAR_ENTER_PX, LOD_FAR_EXIT_PX, MAX_FULL_DETAIL_ITEMS, MAX_MID_DETAIL_ITEMS,
   TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations,
 } from './lodTier.js';
@@ -454,6 +454,18 @@ describe('a set whose far versions carry their sides\' picture is judged at a lo
     }
     expect(firstMidM).toBeGreaterThan(20);
     expect(firstMidM).toBeLessThan(23);
+  });
+  it('such a set is judged by its biggest member seen from its nearest one, however little the whole set costs', () => {
+    // Twelve bricks, 1.5 m across as a set, 60 m off: 64,000 triangles whole, far under the whole-judgement limit.
+    const set = { sphere: { radiusM: 0.9 }, centerDistanceM: 60, maxMemberRadiusM: 0.207, nearestMemberDistanceM: 59.5, fullTriangles: 12 * 5320 };
+    const whole = setApparentPx(set, 60, 844);
+    const byMember = setApparentPx({ ...set, farPictured: true }, 60, 844);
+    expect(whole).toBeCloseTo(apparentSizePx(0.9, 60, 60, 844), 6);
+    expect(byMember).toBeCloseTo(apparentSizePx(0.207, 59.5, 60, 844), 6);
+    expect(nextSetTier(TIER_FAR, whole)).toBe(TIER_MID); // 22 px as a whole: past the cautious size, so it asked for the middle version
+    expect(nextSetTier(TIER_FAR, byMember, true)).toBe(TIER_FAR); // each brick is 5 px wide
+    // A flat set, or one whose versions are not in yet, is judged as before.
+    expect(setApparentPx({ ...set, farPictured: false }, 60, 844)).toBe(whole);
   });
   it('an upgrade is overdue at a lone product\'s size, not the cautious one', () => {
     expect(versionOverdue('far', 'mid', LOD_SET_FAR_EXIT_PX * 1.5, true)).toBe(true);

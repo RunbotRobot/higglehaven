@@ -381,8 +381,14 @@ export const SET_WHOLE_JUDGEMENT_MAX_TRIANGLES = 300_000;
 // member's size at the nearest member's distance, which is never smaller than any member's own apparent
 // size (radius over distance), so no member loses detail it would have had alone; it is still one number
 // for the whole set, so all members still make one decision.
+// #5845: a set whose far versions all carry their sides' picture (`farPictured`, see nextSetTier) is judged by its biggest
+// member too, however little it costs. Judged whole, a dozen bricks a metre and a half across read as 100 px from 60 m and
+// asked for the middle or the full version there, each brick 7 px wide; a lot built of hundreds of such sets asked for
+// several times the middle budget from every distance (the fleet's: 823 of 5,873 fit), and the budget split its walls.
+// The whole-size rule kept a small set from going flat while it was still large on screen; a far version that carries
+// its picture is the model at the sizes a lone product shows it, so each member is held to its own size and no more.
 export function setApparentPx(set, fovDeg, viewportHeightPx) {
-  if (set.fullTriangles > SET_WHOLE_JUDGEMENT_MAX_TRIANGLES) {
+  if (set.fullTriangles > SET_WHOLE_JUDGEMENT_MAX_TRIANGLES || set.farPictured === true) {
     return apparentSizePx(set.maxMemberRadiusM, set.nearestMemberDistanceM, fovDeg, viewportHeightPx);
   }
   return apparentSizePx(set.sphere.radiusM, set.centerDistanceM, fovDeg, viewportHeightPx);

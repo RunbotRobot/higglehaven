@@ -852,12 +852,13 @@ function updateInstanceLodTiers() {
         nearestSquared = Math.min(nearestSquared, mx * mx + my * my + mz * mz);
         fullTriangles += fullTrianglesOf(member);
       }
+      // #5845: a set whose far versions all carry their sides' picture is judged by its biggest member, at the sizes a
+      // lone product is (src/shop/lodTier.js setApparentPx, nextSetTier).
+      set.farPictured = farPicturedOn && setFarPictured(set.members, lodTiersStateOf, farVersionOf, farVersionPictured);
       set.px = setApparentPx({
         sphere, centerDistanceM: Math.hypot(dx, dy, dz), maxMemberRadiusM: set.maxMemberRadiusM,
-        nearestMemberDistanceM: Math.sqrt(nearestSquared), fullTriangles,
+        nearestMemberDistanceM: Math.sqrt(nearestSquared), fullTriangles, farPictured: set.farPictured,
       }, camera.fov, window.innerHeight);
-      // #5845: a set whose far versions all carry their sides' picture takes far at the size a lone product does.
-      set.farPictured = farPicturedOn && setFarPictured(set.members, lodTiersStateOf, farVersionOf, farVersionPictured);
     }
     for (const object of entry.objects) {
       if (!hasLodTiers(object)) continue;
