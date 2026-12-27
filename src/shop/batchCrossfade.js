@@ -25,9 +25,9 @@
 // A landlet at rest has no cohorts and costs one comparison per frame.
 //
 // Both versions draw while a cohort runs, so the work is bounded, in the three things a fade costs:
-// COHORTS (at most four at once, and at most one started per frame, because starting one allocates
+// COHORTS (at most 48 at once, and at most 16 started per frame, because starting one allocates
 // instance buffers, creates the transient meshes and clones the incoming materials), DRAW CALLS (at
-// most sixteen transient meshes alive at once: a cohort adds one per part of the old version and one
+// most 128 transient meshes alive at once: a cohort adds one per part of the old version and one
 // per part of the new one), and TRIANGLES (the old version, the new version, and the new set's hidden
 // slot, which still costs its vertex work, may not pass 1.2 million together). A placement over any
 // bound swaps instantly, as it always did; the caller flips the biggest first, so those are the ones
@@ -51,10 +51,17 @@ import { moveBatchHandle, resolveBatchTier, BATCH_TIER_HIDDEN } from './batchTie
 import { createArrivalDissolve } from './arrivalEffect.js';
 
 export const BATCH_CROSSFADE_MS = 400;
-export const BATCH_CROSSFADE_MAX_COHORTS = 4;
-export const BATCH_CROSSFADE_MAX_STARTS_PER_FRAME = 1;
+// #5845 (the owner's recording of a ground walk at the fleet build's wall): these were 4 cohorts, 1 start a frame and 16 meshes. A fade
+// is joined only while it is in its first fifth, and a wall is several batches (one per product), each crossing its own boundaries as
+// the person walks, so a frame wants about one start per (batch, pair of versions) that is crossing: with one start a frame the rest
+// were refused 10,860 times in a walk of 1,200 bricks over six sets, and 413 of them changed in one frame (the ones already left behind
+// by 1.5 times their exit size may not wait). Measured on that walk (e2e/shop-wall-many-sets-walk.test.mjs, 13 frames a second on a
+// software-drawn page, where a cohort takes joiners for one frame; a phone at 60 takes them for five and needs fewer starts): 4 starts,
+// 32 cohorts, 96 meshes still changed 435 in one frame; 16, 48 and 128 changed none, with at most 14 cohorts alive at once.
+export const BATCH_CROSSFADE_MAX_COHORTS = 48;
+export const BATCH_CROSSFADE_MAX_STARTS_PER_FRAME = 16;
 // Transient InstancedMeshes alive at once (each is a draw call while its fade runs).
-export const BATCH_CROSSFADE_MAX_TRANSIENT_MESHES = 16;
+export const BATCH_CROSSFADE_MAX_TRANSIENT_MESHES = 128;
 // Triangles of the outgoing and incoming versions of everything fading at once (the same size as the
 // full-detail budget, src/shop/lodTier.js MAX_FULL_DETAIL_TRIANGLES).
 export const BATCH_CROSSFADE_MAX_TRIANGLES = 1_200_000;
