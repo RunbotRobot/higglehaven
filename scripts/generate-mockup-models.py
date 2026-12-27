@@ -34,7 +34,8 @@ def box(extents, translation, color):
     mesh = trimesh.creation.box(extents=extents)
     mesh.apply_translation(translation)
     mesh.visual = trimesh.visual.TextureVisuals(
-        material=trimesh.visual.material.PBRMaterial(baseColorFactor=[*color, 255]),
+        # #5767: a model file with no metallic factor is read as metal; these are wood, cloth and paint.
+        material=trimesh.visual.material.PBRMaterial(baseColorFactor=[*color, 255], metallicFactor=0.0, roughnessFactor=1.0),
     )
     return mesh
 
@@ -44,7 +45,8 @@ def cylinder(radius, height, translation, color, sections=16):
     mesh.apply_transform(ROTATE_Z_TO_Y)
     mesh.apply_translation(translation)
     mesh.visual = trimesh.visual.TextureVisuals(
-        material=trimesh.visual.material.PBRMaterial(baseColorFactor=[*color, 255]),
+        # #5767: a model file with no metallic factor is read as metal; these are wood, cloth and paint.
+        material=trimesh.visual.material.PBRMaterial(baseColorFactor=[*color, 255], metallicFactor=0.0, roughnessFactor=1.0),
     )
     return mesh
 

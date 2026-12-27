@@ -13,6 +13,7 @@ export { createPlacementHandle } from './placementHandle.js';
 import { applyShipDim, setShipDim } from '../shop/shipDim.js';
 import { isPhysicalProduct, doesNotShipToMe, onShippingDestinationChange } from '../shop/shippingDestination.js';
 import { markSharedModelResources, markSharedModelTextures, disposeOwnedMeshResources } from '../sharedModelResources.js';
+import { applyMetalEnvironment, hasMetalSurface } from './productEnvironment.js';
 
 // #2553 (part of #2504/#2500's src/main.js module split, see #2503's design
 // comment for the full dependency map): the catalog-template -> Object3D
@@ -222,6 +223,52 @@ export function setModelPreupload(fn) {
 
 function loadModelScene(url) {
   return loadModelGltf(url).then((gltf) => gltf.scene);
+}
+
+// #5767: a placed product's metal reflects the world's sky. Set once by the app (src/main.js) with a function that answers
+// the renderer's baked sky (src/world/productEnvironment.js productEnvironmentTexture), or null where it cannot be made;
+// left unset in tests and anywhere there is no renderer, where nothing is lit.
+let skyEnvironmentSource = null;
+export function setSkyEnvironmentSource(fn) {
+  skyEnvironmentSource = typeof fn === 'function' ? fn : null;
+  skyLightDecisions.clear();
+}
+
+// Decided once for a product (its model and its stored versions), before the first copy of it is made, and applied to the
+// cached model itself, so every copy made afterwards (a placement, a batch's parts, a distant lándlet's far version, a
+// fade's dissolve copy) carries it and nothing changes brightness after it is on screen.
+//
+// "A change of version is never something a person can see": a product is lit only when its far version will be lit with
+// it. A far version made since #5767 carries its model's surface and a mark (src/skyLit.js), and one built here in the
+// browser is always such a version; a far version stored before that is a plain darkened colour, and would sit beside a
+// brighter full model, so a product with one stays exactly as it was until its versions are regenerated. A product with
+// no metal is never touched and never asks for the bake.
+const skyLightDecisions = new Map(); // versions key -> Promise<boolean>
+const versionsKeyOf = (template) => `${template.modelUrl}|${template.modelMidUrl ?? ''}|${template.modelFarUrl ?? ''}`;
+export function prepareSkyLight(template) {
+  if (!skyEnvironmentSource || !template?.modelUrl) return Promise.resolve(false);
+  const key = versionsKeyOf(template);
+  if (!skyLightDecisions.has(key)) {
+    const decision = decideSkyLight(template).catch(() => {
+      // A model that did not load says nothing about its surface: the next copy asks again.
+      if (skyLightDecisions.get(key) === decision) skyLightDecisions.delete(key);
+      return false;
+    });
+    skyLightDecisions.set(key, decision);
+  }
+  return skyLightDecisions.get(key);
+}
+async function decideSkyLight(template) {
+  const full = await loadModelScene(template.modelUrl);
+  if (!hasMetalSurface(full)) return false;
+  if (template.modelFarUrl) {
+    const storedFar = await loadModelScene(template.modelFarUrl).catch(() => null);
+    if (!storedFar || !hasMetalSurface(storedFar)) return false;
+  }
+  const texture = skyEnvironmentSource?.();
+  if (!texture) return false;
+  applyMetalEnvironment(full, texture);
+  return true;
 }
 
 // #5685: a promise that settles once the model an instance will be built from has been fetched and read (the same cached
@@ -528,6 +575,11 @@ async function loadTierScenesUncached(template) {
   // back as itself: that tier is the full model, so there is nothing to add.
   const pick = (name) => stored[name] || (built && !built[name].sharesFullModel ? built[name].object : null);
   const tiers = { mid: pick('mid'), far: pick('far') };
+  // #5767: the versions of a product whose full model is lit are lit with it (prepareSkyLight has the rule).
+  if (await prepareSkyLight(template)) {
+    const texture = skyEnvironmentSource?.();
+    for (const scene of [tiers.mid, tiers.far]) if (scene) applyMetalEnvironment(scene, texture);
+  }
   // #4309: a failed load is not an answer. loadTierScenes forgets this result after a pause.
   if (failed) Object.defineProperty(tiers, 'failed', { value: true });
   return tiers;
@@ -925,6 +977,7 @@ export async function createMeshForInstance(instance, knownTemplate = null) {
     : loadModelInstance(template.modelUrl, { template }));
   let modelFailed = false;
   if (template.modelUrl) {
+    await prepareSkyLight(template); // #5767: before the first copy, so no copy changes brightness after it is on screen
     try {
       object = await withOneModelLoadRetry(loadModel, template.templateId);
     } catch (err) {
@@ -992,6 +1045,7 @@ export async function createMeshForInstance(instance, knownTemplate = null) {
 // caller falls back to ordinary per-item meshes.
 export async function loadBatchSource(template) {
   let container;
+  await prepareSkyLight(template); // #5767, as createMeshForInstance
   try {
     container = await withOneModelLoadRetry(() => loadModelInstance(template.modelUrl, { template }), template.templateId);
   } catch (err) {
