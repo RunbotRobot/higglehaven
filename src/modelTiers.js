@@ -51,6 +51,7 @@ import {
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 import { silhouetteFidelity, isFaithful, FAR_HEAVIER_LIMITS } from './tierFidelity.js';
+import { SKY_LIT_KEY, reflectsSky } from './skyLit.js';
 import {
   boundaryEdgeCountSteps, countTriangles, isSkinnedGeometry, simplifyGeometryOnePassSteps,
   MAX_SINGLE_PASS_VERTEX_REMOVAL_FRACTION,
@@ -682,17 +683,20 @@ function buildHullFar(parts) {
 
 // #4111: a model of unlit materials (KHR_materials_unlit loads as MeshBasicMaterial) is drawn without
 // light, so its far version is too: a lit far version shaded a model that has no shading anywhere else.
-function farObject(geometry, unlit = false, map = null) {
+// `surface` (#5767): { metalness, roughness, skyLit } when the far version carries its model's own surface (farSurfaceOf).
+function farObject(geometry, unlit = false, map = null, surface = null) {
+  const carried = unlit ? null : surface;
   const material = unlit
     ? new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })
-    : new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: DoubleSide });
+    : new MeshStandardMaterial({ vertexColors: true, roughness: carried ? carried.roughness : 1, metalness: carried ? carried.metalness : 0, side: DoubleSide });
   if (map) material.map = map; // #5747: the six sides' detail, as a ratio to the vertex colours
+  if (carried && carried.skyLit) material.userData[SKY_LIT_KEY] = true; // the world gives this version the sky as it gives the full model
   const mesh = new Mesh(geometry, material);
   mesh.name = 'far';
   const group = new Group();
   group.name = 'farTier';
   group.add(mesh);
-  return { object: group, sharesFullModel: false };
+  return { object: group, sharesFullModel: false, ...(carried ? { surface: carried } : {}) };
 }
 
 // ---- Far ----
@@ -811,6 +815,75 @@ function metalDarkening(shade, u, v) {
   return 1 - FAR_METAL_DARKENING * clamp(shade.factor * METAL_SAMPLE.b, 0, 1);
 }
 
+// #5767: a far version carries its model's own surface, not a colour darkened to imitate it.
+//
+// Until now a metal model's far version was a plain, rough, non-metal surface in a colour darkened by FAR_METAL_DARKENING, to
+// look like a metal that has nothing to reflect. That is a guess at one lighting: under the Shop's sun and ambient light, stood
+// up as placed, the far versions of the built-in models that are metal throughout (bench, bookshelf, fence, mailbox, rug) were
+// 0.18 to 0.24 off their full models in mean colour at 30 px, and once the world gives metal its sky (#5767) no multiple of a
+// colour follows a reflection that does not depend on the sun. So the far version keeps the true base colour and takes the
+// model's mean metalness and roughness, and three.js lights it by the same rule as the full model: with the sun, with ambient
+// light, and with the sky wherever the world lights the full model (its material is marked, src/skyLit.js). The figures are
+// in the pull request that made the change and on #5767.
+//
+// Roughness is never below FAR_SURFACE_MIN_ROUGHNESS: a flat far face as glossy as a curved one flashes whole when the sun's
+// glint crosses it, where the full model shows a small moving highlight. `farSurface: false` in the options, or false here,
+// makes far versions as they were. Stored versions change only when they are regenerated, which is the owner's yes.
+export const FAR_SURFACE_DEFAULT = true;
+export const FAR_SURFACE_MIN_ROUGHNESS = 0.5;
+
+// The mean metalness and roughness of what a model shows, by area: a scalar as it is, a map read over the surface it covers
+// (three.js reads metalness from the blue channel and roughness from the green, times the factor).
+function meanSurfaceOf(visible, getPixels) {
+  let total = 0, metal = 0, rough = 0;
+  const pa = new Vector3(), pb = new Vector3(), pc = new Vector3();
+  for (const mesh of visible) {
+    const material = materialForMesh(mesh);
+    if (!material || !material.isMeshStandardMaterial) continue;
+    const geometry = mesh.geometry;
+    const position = geometry.attributes.position;
+    if (!position) continue;
+    const index = geometry.index;
+    const count = index ? index.count : position.count;
+    let area = 0;
+    const stride = Math.max(1, Math.ceil(count / 3 / TEXTURE_AREA_MEAN_MAX_TRIANGLES)) * 3;
+    for (let t = 0; t + 2 < count; t += stride) {
+      const ia = index ? index.getX(t) : t, ib = index ? index.getX(t + 1) : t + 1, ic = index ? index.getX(t + 2) : t + 2;
+      pa.fromBufferAttribute(position, ia); pb.fromBufferAttribute(position, ib); pc.fromBufferAttribute(position, ic);
+      area += pb.sub(pa).cross(pc.sub(pa)).length() * 0.5;
+    }
+    area *= mesh.matrixWorld.getMaxScaleOnAxis() ** 2;
+    const factor = typeof material.metalness === 'number' ? clamp(material.metalness, 0, 1) : 0;
+    let share = factor;
+    const metalMap = material.metalnessMap;
+    const pixels = metalMap && getPixels ? getPixels(metalMap) : null;
+    if (metalMap && pixels) share = factor * clamp(textureMeanOverSurface(geometry, metalMap, pixels).b, 0, 1);
+    const roughFactor = typeof material.roughness === 'number' ? clamp(material.roughness, 0, 1) : 1;
+    let roughShare = roughFactor;
+    const roughMap = material.roughnessMap;
+    const roughPixels = roughMap && getPixels ? getPixels(roughMap) : null;
+    if (roughMap && roughPixels) roughShare = roughFactor * clamp(textureMeanOverSurface(geometry, roughMap, roughPixels).g, 0, 1);
+    total += area;
+    metal += area * share;
+    rough += area * roughShare;
+  }
+  return total > 0 ? { metalness: metal / total, roughness: rough / total } : { metalness: 0, roughness: 1 };
+}
+
+// The surface a far version carries, or null when the model has no metal at all (its far version stays as it always was).
+function farSurfaceOf(visible, getPixels) {
+  const materials = visible.map((mesh) => materialForMesh(mesh)).filter((material) => material && material.isMeshStandardMaterial);
+  if (!materials.some((material) => typeof material.metalness === 'number' && material.metalness > 0)) return null;
+  // A metalness map that marks nothing as metal still makes its material one the world lights, so the far version is
+  // carried and marked all the same, with a metalness of 0.
+  const mean = meanSurfaceOf(visible, getPixels);
+  return {
+    metalness: clamp(mean.metalness, 0, 1),
+    roughness: clamp(Math.max(mean.roughness, FAR_SURFACE_MIN_ROUGHNESS), 0, 1),
+    skyLit: materials.some((material) => reflectsSky(material)),
+  };
+}
+
 // #4111: the far colour is what the full model looks like lit, not its raw base colour. This world has
 // no environment light, so a metal surface is drawn from its sun and sky light only, much darker than
 // its base colour, while the far material (metalness 0) drew that same base colour at full strength: a
@@ -819,8 +892,8 @@ function metalDarkening(shade, u, v) {
 // without one, a scalar of 1 beside a map says nothing about where the metal is. Emission is added, since the far material is not emissive.
 const FAR_METAL_DARKENING = 0.65;
 const FAR_CREASE_ANGLE = (75 * Math.PI) / 180; // a coarse far mesh turns 50 to 70 degrees between faces on a curve; a box edge (90) stays sharp
-function shadingOf(material) {
-  const metalness = material && !material.metalnessMap && typeof material.metalness === 'number' ? clamp(material.metalness, 0, 1) : 0;
+function shadingOf(material, keepMetal = false) {
+  const metalness = !keepMetal && material && !material.metalnessMap && typeof material.metalness === 'number' ? clamp(material.metalness, 0, 1) : 0;
   const emissive = material && material.emissive && !material.emissiveMap
     ? material.emissive.clone().multiplyScalar(material.emissiveIntensity ?? 1)
     : new Color(0, 0, 0);
@@ -829,7 +902,7 @@ function shadingOf(material) {
 
 // A copy of the geometry carrying only position (and index) plus a baked
 // linear-colour attribute: material colour x texture x existing vertex colour.
-function bakeColoredGeometry(mesh, getPixels, { flat = false } = {}) {
+function bakeColoredGeometry(mesh, getPixels, { flat = false, keepMetal = false } = {}) {
   const source = mesh.geometry;
   const position = source.attributes.position;
   const count = position.count;
@@ -847,9 +920,9 @@ function bakeColoredGeometry(mesh, getPixels, { flat = false } = {}) {
   // between a light and a dark corner is a gradient the model does not have. When the version is a heavy
   // reduction (`flat`), each mesh takes the mean of its texture over the surface it shows instead.
   const sampled = !flat && !!(pixels && uv && count >= TEXTURE_SAMPLE_MIN_VERTICES);
-  const metalShade = pixels ? metalShadeOf(material, getPixels, map) : null;
+  const metalShade = pixels && !keepMetal ? metalShadeOf(material, getPixels, map) : null;
   const mean = pixels && !sampled ? (flat ? textureMeanOverSurface(source, map, pixels, metalShade) : meanTextureColor(map, pixels)) : null;
-  const { diffuseScale, emissive } = shadingOf(material);
+  const { diffuseScale, emissive } = shadingOf(material, keepMetal);
 
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
@@ -962,7 +1035,7 @@ function facingWeights(nx, ny, nz, out) {
 
 // -> { bins: [[r,g,b] | null] x 6, overall: [r,g,b] } in the same units the textures are sampled in (linear), or
 // null when no visible mesh has a texture to read.
-function facingColorTable(visible, getPixels, rootInverse) {
+function facingColorTable(visible, getPixels, rootInverse, keepMetal = false) {
   let textured = false;
   const binSum = Array.from({ length: 6 }, () => [0, 0, 0]);
   const binArea = new Array(6).fill(0);
@@ -983,7 +1056,7 @@ function facingColorTable(visible, getPixels, rootInverse) {
     const vertexColor = !material || material.vertexColors ? geometry.attributes.color : null;
     const useTexture = !!(pixels && uv);
     if (useTexture) textured = true;
-    const metalShade = useTexture ? metalShadeOf(material, getPixels, map) : null;
+    const metalShade = useTexture && !keepMetal ? metalShadeOf(material, getPixels, map) : null;
     const matrix = new Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld);
     const index = geometry.index;
     const count = index ? index.count : position.count;
@@ -1092,7 +1165,7 @@ const FAR_DETAIL_SLICE_TRIANGLES = 4000; // yield after this many, so a big mode
 // The six pictures: for each facing, FAR_DETAIL_CELL squared linear RGB texels (NaN where nothing was hit) and the
 // mean of the texels that were. null when no visible mesh has a texture to read (a model of plain colours already
 // has one colour per face and gains nothing).
-function* facingDetailImages(visible, getPixels, rootInverse, box) {
+function* facingDetailImages(visible, getPixels, rootInverse, box, keepMetal = false) {
   const N = FAR_DETAIL_CELL;
   const size = [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z];
   const min = [box.min.x, box.min.y, box.min.z];
@@ -1114,7 +1187,7 @@ function* facingDetailImages(visible, getPixels, rootInverse, box) {
     const vertexColor = !material || material.vertexColors ? geometry.attributes.color : null;
     const useTexture = !!(pixels && uv);
     if (useTexture) textured = true;
-    const metalShade = useTexture ? metalShadeOf(material, getPixels, map) : null;
+    const metalShade = useTexture && !keepMetal ? metalShadeOf(material, getPixels, map) : null;
     const bothSides = !!(material && material.side === DoubleSide);
     const matrix = new Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld);
     const index = geometry.index;
@@ -1296,11 +1369,14 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   const sourceTriangles = visible.reduce((sum, mesh) => sum + countTriangles(mesh.geometry), 0);
   const flat = sourceTriangles > FAR_MAX_TRIANGLES;
   // #4302: only a heavy reduction takes one colour per mesh, so only it needs the per-facing correction.
-  const facing = flat ? facingColorTable(visible, getPixels, rootInverse) : null;
+  // #5767: a model with metal in it gives its far version its own surface (see FAR_SURFACE_DEFAULT).
+  const farMetal = (options.farSurface ?? FAR_SURFACE_DEFAULT) ? farSurfaceOf(visible, getPixels) : null;
+  const keepMetal = !!farMetal;
+  const facing = flat ? facingColorTable(visible, getPixels, rootInverse, keepMetal) : null;
   // #5747: a heavy reduction of a textured model also carries a small picture of each side (options.farDetail).
   let detail = null;
   for (const mesh of visible) {
-    const baked = bakeColoredGeometry(mesh, getPixels, { flat });
+    const baked = bakeColoredGeometry(mesh, getPixels, { flat, keepMetal });
     baked.applyMatrix4(new Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld));
     baked.computeBoundingBox();
     fullBox.union(baked.boundingBox);
@@ -1308,7 +1384,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   }
   const total = parts.reduce((sum, part) => sum + part.triangles, 0);
   if (total === 0) return sharedModel(model);
-  if (flat && (options.farDetail ?? FAR_DETAIL_DEFAULT)) detail = yield* facingDetailImages(visible, getPixels, rootInverse, fullBox);
+  if (flat && (options.farDetail ?? FAR_DETAIL_DEFAULT)) detail = yield* facingDetailImages(visible, getPixels, rootInverse, fullBox, keepMetal);
 
   const unlit = visible.every((mesh) => {
     const material = materialForMesh(mesh);
@@ -1360,7 +1436,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
     // the simplifier left facing the wrong way, so the far material draws both sides; and a version that
     // still fails (a noisy open scan simplified to fifty triangles covered 0 to 36% of itself) is replaced
     // by the model's own outline.
-    const simplified = farObject(merged, unlit, detail ? applyFacingDetail(merged, detail, fullBox) : null);
+    const simplified = farObject(merged, unlit, detail ? applyFacingDetail(merged, detail, fullBox) : null, farMetal);
     return tierIsFaithful(fullBatches, simplified.object, budget === FAR_MAX_TRIANGLES ? 'far' : FAR_HEAVIER_LIMITS, getPixels) ? simplified : null;
   };
 
@@ -1373,7 +1449,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   const hull = buildHullFar(parts);
   if (hull && facing) recolourByFacing(hull, facing);
   if (hull) {
-    const outline = farObject(hull, unlit, detail ? applyFacingDetail(hull, detail, fullBox) : null);
+    const outline = farObject(hull, unlit, detail ? applyFacingDetail(hull, detail, fullBox) : null, farMetal);
     if (tierIsFaithful(fullBatches, outline.object, 'far', getPixels)) return outline;
   }
   for (const step of FAR_BUDGET_STEPS) {

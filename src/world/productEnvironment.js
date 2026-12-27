@@ -10,6 +10,7 @@
 //
 // It fails open: a renderer that cannot bake (a test double, a context that does not support it) simply leaves the scene as it was.
 import * as THREE from 'three';
+import { METAL_THRESHOLD, reflectsSky } from '../skyLit.js';
 
 // The sky and ground the world draws (src/world/scene.js's 0x87ceeb sky; the standard grass), with a pale haze between, as on the dome's horizon.
 export const SKY_ENVIRONMENT = Object.freeze({ top: 0x87ceeb, horizon: 0xe4efe2, ground: 0x4a8a35 });
@@ -85,11 +86,10 @@ export function mountProductEnvironment(scene, renderer, { ambient = null, inten
   return true;
 }
 
-// A surface that needs something to reflect: a scalar metalness above a little, or a metalness map with a factor above zero.
-export const METAL_THRESHOLD = 0.3;
+// A surface that needs something to reflect (src/skyLit.js: metal by its own numbers, or a far version marked as made from one).
+export { METAL_THRESHOLD };
 export function isMetalMaterial(material) {
-  if (!material) return false;
-  return material.metalnessMap ? material.metalness > 0 : material.metalness > METAL_THRESHOLD;
+  return reflectsSky(material);
 }
 export function hasMetalSurface(root) {
   let found = false;
