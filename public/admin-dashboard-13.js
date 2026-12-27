@@ -47,6 +47,8 @@
       + '<tr><th>Owed to builders (unredeemed higgles)</th><td>' + escapeHtml(dollars(o.owedToBuildersCents)) + '</td></tr>'
       + '<tr><th>Held for sellers (payout set-up not finished)</th><td>' + escapeHtml(dollars(o.heldForSellersCents || 0)) + '</td></tr>'
       + '<tr><th>Cushion for refunds and disputes</th><td>' + escapeHtml(dollars(o.cushionCents)) + '</td></tr>'
+      // #5815: only while tabs are on under the price model; nothing is kept back otherwise, so no row.
+      + (o.tabFloatCents > 0 ? '<tr><th>Kept for paying tab sellers at the sale</th><td>' + escapeHtml(dollars(o.tabFloatCents)) + '</td></tr>' : '')
       + '<tr><th>Safe to pay out</th><td><strong>' + escapeHtml(dollars(o.safeCents)) + '</strong></td></tr>'
       + '<tr><th>Sales tax collected, not yet due to the state (inside the balance; you pay the state from the bank)</th><td>' + escapeHtml(dollars(o.salesTaxNotYetDueCents || 0)) + '</td></tr>'
       + '<tr><th>Company bank</th><td>' + (o.bankLast4 ? 'account ending ' + escapeHtml(o.bankLast4) : 'unknown') + '</td></tr>'
@@ -96,6 +98,7 @@
         + '. Stripe\'s balance is ' + dollars(fresh.availableCents) + '; ' + dollars(fresh.owedToBuildersCents) + ' stays for builders\' higgles, '
         + dollars(fresh.heldForSellersCents || 0) + ' for sellers\' held shares and '
         + dollars(fresh.cushionCents) + ' as a cushion for refunds and disputes.'
+        + (fresh.tabFloatCents > 0 ? ' ' + dollars(fresh.tabFloatCents) + ' more stays for paying tab sellers at the sale.' : '')
         + (fresh.scheduleIsManual ? '' : ' Stripe is not set to Manual payouts, so this can race its own schedule.'),
       confirmLabel: 'Pay out ' + dollars(fresh.safeCents),
     });
@@ -281,11 +284,76 @@
       + (t.orders > orders.length ? '<p class="sub">The latest ' + orders.length + ' of ' + t.orders + ' payments are shown; the totals above count all of them.</p>' : '');
   }
 
+  // #5815: tab sales whose seller has been paid and whose shopper has not (GET /api/auth/admin-fronted-tabs). Orders and money, so a
+  // look-only account is shown the plain note. Nothing here changes anything.
+  const frontedStatus = document.getElementById('frontedTabsStatusLine');
+  const frontedErr = document.getElementById('frontedTabsErrLine');
+  const frontedWrap = document.getElementById('frontedTabsTableWrap');
+  // The builder's 1% and a seller's room under the cap are kept exact (1,000,000 units to a cent), so they are shown to the hundredth of a cent.
+  const UNITS_PER_DOLLAR = 100000000;
+  const unitDollars = (units) => '$' + (Math.round((Number(units) || 0) / (UNITS_PER_DOLLAR / 10000)) / 10000).toFixed(4);
+  let frontedToken = 0;
+  async function loadFronted() {
+    if (!frontedStatus || !frontedWrap) return;
+    const mine = ++frontedToken;
+    frontedErr.hidden = true;
+    frontedStatus.textContent = 'Loading…';
+    let fronted;
+    try {
+      fronted = (await call('/api/auth/admin-fronted-tabs')).frontedTabs;
+    } catch (error) {
+      if (mine !== frontedToken) return;
+      frontedWrap.innerHTML = '';
+      if (error.message === window.__adminNotShown) { frontedStatus.textContent = error.message; return; }
+      frontedErr.hidden = false;
+      frontedErr.textContent = error.message;
+      frontedStatus.textContent = 'Failed to load.';
+      return;
+    }
+    if (mine !== frontedToken) return;
+    const t = fronted.totals || {};
+    const old = t.notExpected || {};
+    const days = fronted.notExpectedAfterDays;
+    if (!t.orders) {
+      frontedStatus.textContent = 'Nothing is out on a tab.' + (fronted.enabled ? '' : ' Tabs under the price model are off, so no seller is paid before a tab is collected.');
+      frontedWrap.innerHTML = '';
+      return;
+    }
+    frontedStatus.textContent = t.orders + (t.orders === 1 ? ' tab sale is' : ' tab sales are') + ' not collected yet, from ' + t.shoppers
+      + (t.shoppers === 1 ? ' shopper' : ' shoppers') + '. Sellers have been sent ' + dollars(t.sentToSellersCents) + ' and builders credited '
+      + unitDollars(t.creditedToBuildersUnits) + ' from higglehaven\'s balance; shoppers owe ' + dollars(t.owedByShoppersCents)
+      + ' (bank prices ' + dollars(t.bankPriceCents) + ', sales tax ' + dollars(t.taxCents) + ').'
+      + (t.waitingForTransferCents > 0 ? ' ' + dollars(t.waitingForTransferCents) + ' is still to be sent to sellers; it is tried again by itself.' : '');
+    const sellers = fronted.sellers || [];
+    const orders = fronted.orders || [];
+    frontedWrap.innerHTML = '<table><tbody>'
+      + '<tr><th>Older than ' + escapeHtml(String(days)) + ' days, so not expected (bookkeeping only; the shopper\'s tab stays)</th><td data-fronted-not-expected>'
+      + escapeHtml(old.orders ? old.orders + (old.orders === 1 ? ' sale: ' : ' sales: ') + dollars(old.sentToSellersCents) + ' sent to sellers, '
+        + unitDollars(old.creditedToBuildersUnits) + ' credited to builders' : 'None') + '</td></tr>'
+      + '<tr><th>Kept back from payouts for this while tabs are on</th><td>' + escapeHtml(dollars(fronted.floatCents)) + '</td></tr>'
+      + '</tbody></table>'
+      + (sellers.length
+        ? '<table><thead><tr><th>Seller</th><th>Out for them now</th><th>Limit</th></tr></thead><tbody>'
+          + sellers.map((s) => '<tr data-fronted-seller="' + escapeHtml(s.sellerId) + '"><td>' + escapeHtml(s.sellerName || s.sellerId) + '</td><td>'
+            + escapeHtml(unitDollars(s.frontedUnits)) + '</td><td>' + escapeHtml(dollars(fronted.sellerCapCents)) + '</td></tr>').join('')
+          + '</tbody></table>'
+        : '')
+      + '<table><thead><tr><th>Sold</th><th>Product</th><th>Seller</th><th>Bank price</th><th>Sales tax</th><th>To the seller</th><th>Sent</th></tr></thead><tbody>'
+      + orders.map((o) => '<tr data-fronted-order="' + escapeHtml(o.purchaseId) + '"><td>' + escapeHtml(when(o.createdAt)) + (o.notExpected ? ' (not expected)' : '')
+        + '</td><td>' + escapeHtml(o.productName || '') + '</td><td>' + escapeHtml(o.sellerName || '') + '</td><td>' + escapeHtml(dollars(o.bankPriceCents))
+        + '</td><td>' + escapeHtml(dollars(o.taxCents)) + '</td><td>' + escapeHtml(dollars(o.sellerCents)) + '</td><td>'
+        + escapeHtml(o.transferred ? 'Yes' : o.sellerCents > 0 ? 'Not yet' + (o.transferAttempts ? ' (' + o.transferAttempts + (o.transferAttempts === 1 ? ' try' : ' tries') + ' refused)' : '') : 'Under a cent, carried')
+        + '</td></tr>').join('')
+      + '</tbody></table>'
+      + (t.orders > orders.length ? '<p class="sub">The latest ' + orders.length + ' of ' + t.orders + ' sales are shown; the totals above count all of them.</p>' : '');
+  }
+
   refreshBtn.addEventListener('click', load);
   refreshBtn.addEventListener('click', loadHeld);
   refreshBtn.addEventListener('click', loadFees);
+  refreshBtn.addEventListener('click', loadFronted);
   payBtn.addEventListener('click', payOut);
   // Read when the panel is first opened (admin-dashboard-1.js), like the other panels.
   window.__adminDashboardPanels = window.__adminDashboardPanels || {};
-  window.__adminDashboardPanels.payouts = () => { loadHeld(); loadFees(); return load(); };
+  window.__adminDashboardPanels.payouts = () => { loadHeld(); loadFees(); loadFronted(); return load(); };
 })();
