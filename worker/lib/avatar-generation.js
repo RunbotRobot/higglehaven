@@ -206,8 +206,13 @@ export async function handleAvatarGenerationJobCreate(request, env, db, engine =
   if (modelJob.status !== 'complete' || !modelJob.provider_task_id) throw new HttpError('The model is not finished yet. Wait for it, then make it an avatar.', 409);
   const existing = await db.prepare('SELECT * FROM avatar_generation_jobs WHERE model_job_id = ?').bind(modelJobId).first();
   if (existing) {
-    if (existing.status === 'failed') throw new HttpError('This model has already been tried as an avatar. Start again from a new picture.', 409);
-    return json({ ...publicJob(existing), created: false });
+    if (existing.status !== 'failed') return json({ ...publicJob(existing), created: false });
+    // #5855: a failed try after the model was made must not pay for the model again (40 of the provider's credits, the dearest step). The
+    // seller's "try again" starts the same job over from the finished model. Only a try whose credits came back can be repeated: a content
+    // rejection kept them, so it cannot be probed for free ("A platform-granted credit is refunded when the failure is ours or the provider's").
+    if (existing.error_message === AVATAR_FAILURE.rejected.message) throw new HttpError('This picture was turned down. Try a different picture.', 409);
+    await takeBackAndReset(db, builder, existing);
+    return json({ ...publicJob(await advanceAvatarGenerationJob(env, db, existing.job_id, engine)), created: true }, 201);
   }
   await checkRateLimit(db, `avatar-generation-create:${builder.builder_id}`, 10);
   const jobId = `avatar-job-${crypto.randomUUID()}`;
@@ -235,6 +240,36 @@ export async function handleAvatarGenerationJobCreate(request, env, db, engine =
   }
   const job = await advanceAvatarGenerationJob(env, db, jobId, engine);
   return json({ ...publicJob(job), created: true }, 201);
+}
+
+// The same job row starts over from its finished model, taking back the credits its failure returned (the model step's one and the extra ones).
+async function takeBackAndReset(db, builder, existing) {
+  await checkRateLimit(db, `avatar-generation-create:${builder.builder_id}`, 10);
+  const cost = existing.credits_refundable;
+  let reset;
+  try {
+    reset = await db.prepare(`
+      UPDATE avatar_generation_jobs SET status = 'processing', stage = 'checking', check_task_id = NULL, rig_task_id = NULL, retarget_task_id = NULL,
+        model_url = NULL, error_message = NULL, failure_detail = NULL, store_attempts = 0, processed_at = NULL,
+        created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE job_id = ?1 AND status = 'failed' AND (SELECT video_generation_credits FROM builders WHERE builder_id = ?2) >= ?3
+    `).bind(existing.job_id, builder.builder_id, cost).run();
+  } catch (error) {
+    throw new HttpError('You already have an avatar being made. Wait for it to finish.', 409);
+  }
+  if (reset.meta.changes !== 1) {
+    const have = await db.prepare('SELECT video_generation_credits AS c FROM builders WHERE builder_id = ?').bind(builder.builder_id).first();
+    throw new HttpError(`Trying this avatar again takes ${cost} generation credits and you have ${have?.c ?? 0}. Collect credit orbs in the world, then try again.`, 409);
+  }
+  const taken = await db.prepare(`
+    UPDATE builders SET video_generation_credits = video_generation_credits - ?2 WHERE builder_id = ?1 AND video_generation_credits >= ?2
+  `).bind(builder.builder_id, cost).run();
+  if (taken.meta.changes !== 1) {
+    await db.prepare(`
+      UPDATE avatar_generation_jobs SET status = 'failed', error_message = ?2, processed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE job_id = ?1 AND processed_at IS NULL
+    `).bind(existing.job_id, AVATAR_FAILURE.rigFailed.message).run(); // the credits went elsewhere in between: back to failed, nothing taken
+    throw new HttpError(`Trying this avatar again takes ${cost} generation credits. Collect credit orbs in the world, then try again.`, 409);
+  }
 }
 
 // GET /api/avatar-generation-jobs/:id: the job as it stands; a running one is moved on by this poll.
