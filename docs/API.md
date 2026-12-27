@@ -3752,6 +3752,11 @@ Shared-products (#2745, #2747): lets a seller attach their own listing
 (price, stock) to a product someone *else* originally uploaded, without a
 model-upload step — the counterpart to `POST /api/catalog` above, which
 always creates a brand-new product plus its first listing in one row.
+The new listing starts from the product's shared metadata only: another
+seller's description, detail rows, shipping zones and shipping amounts are
+never copied (they belong to the listing that wrote them, and the product row
+does not keep them; `LISTING_ONLY_METADATA_KEYS` in `worker/lib/catalog.js`,
+migration 0312, #5894), so the new seller states their own.
 Requires a session logged in as a seller (`requireSessionSeller` —
 `401` if not logged in at all, `403` if logged in but not yet age/
 payment-verified) — unlike the sibling endpoint above, there's no

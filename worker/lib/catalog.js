@@ -168,6 +168,25 @@ function assertShippingAmountStated(template, env) {
   throw new HttpError(`Say what shipping costs to ${names.join(', ')} (enter 0 for free shipping).`, 400);
 }
 
+// #5894: what a seller writes or sets about THEIR listing is the listing's own and never goes to, or comes from, the shared product (the
+// `products` row is permanent and every later seller who attaches to it starts from it): the description and detail rows (#5258), where
+// they ship and what it costs them (#4601, #4603, #4812), and the old domestic-only flag. What stays on the product is what describes
+// the thing itself (its look, size, sit and lean spots, orientation, what kind of good it is), which every listing of it shares.
+export const LISTING_ONLY_METADATA_KEYS = Object.freeze([
+  'description', 'specs', 'domesticOnly', 'shippingZones', 'shippingZoneCosts', 'shippingZoneAdditionalCosts',
+  'shippingUsRegionCosts', 'shippingUsRegionAdditionalCosts',
+]);
+export function sharedProductMetadata(metadata) {
+  const shared = { ...(metadata || {}) };
+  for (const key of LISTING_ONLY_METADATA_KEYS) delete shared[key];
+  return shared;
+}
+function sharedProductMetadataJson(json) {
+  let parsed = {};
+  try { parsed = JSON.parse(json || '{}') || {}; } catch { parsed = {}; }
+  return JSON.stringify(sharedProductMetadata(parsed));
+}
+
 // #4603: the optional lower amount for each item after the first, per zone; see shared/shipping-zones.js.
 function assertValidShippingZoneAdditionalCosts(metadata) {
   if (metadata.shippingZoneAdditionalCosts === undefined) return;
@@ -1955,7 +1974,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       `).bind(
         template.templateId, template.name, template.category, template.subcategory, template.color,
         template.dimensions.width, template.dimensions.depth, template.dimensions.height,
-        template.modelUrl, JSON.stringify(template.metadata), template.modelSizeBytes, template.skeletonSignature,
+        template.modelUrl, JSON.stringify(sharedProductMetadata(template.metadata)), template.modelSizeBytes, template.skeletonSignature, // #5894: the listing's own fields stay on the listing
         template.sellerId, clipRolesToText(template.clipRoles),
         template.modelMidUrl, template.modelFarUrl,
       ),
@@ -2072,7 +2091,7 @@ export async function handleCatalog(request, db, route, url, models, env) {
       templateId, product.name, product.category, product.subcategory, product.color,
       product.width_m, product.depth_m, product.height_m,
       priceCents, sessionSeller.seller_id, product.model_url, product.model_size_bytes, product.skeleton_signature,
-      imageUrl, imageEmbedding, product.is_test_model, product.metadata_json, stockQuantity, productId, product.clip_roles ?? null,
+      imageUrl, imageEmbedding, product.is_test_model, sharedProductMetadataJson(product.metadata_json), stockQuantity, productId, product.clip_roles ?? null, // #5894: metadata is the product's shared part only: another seller's description and shipping are not copied
       tierUrls.modelMidUrl, tierUrls.modelFarUrl,
     ).run();
     await settleTypedPrice(db, templateId, typedPrice); // #5812

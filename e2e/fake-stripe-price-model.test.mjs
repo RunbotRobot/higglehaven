@@ -78,7 +78,10 @@ const quarter = `${now.getUTCFullYear()}Q${Math.floor(now.getUTCMonth() / 3) + 1
 localSql("UPDATE sellers SET stripe_account_id = 'acct_walk_' || substr(seller_id, 8, 8), stripe_onboarding_status = 'complete', stripe_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'); "
   + "UPDATE catalog_templates SET stock_quantity = NULL WHERE name = 'Garden Bench'; DELETE FROM rate_limit_events; "
   + `INSERT OR REPLACE INTO wa_sales_tax_rate_answers (address_key, quarter, zip5, location_code, rate_bps, result_code) VALUES ('walk one|seattle|98101', '${quarter}', '98101', 1726, 1035, 2), ('walk two|seattle|98101', '${quarter}', '98101', 1726, 1035, 2);`);
-const placed = localSql("SELECT i.instance_id, i.landlet_id, t.template_id, t.name, t.metadata_json, s.stripe_account_id, s.seller_id FROM placed_instances i JOIN catalog_templates t ON t.template_id = i.template_id JOIN sellers s ON s.seller_id = t.seller_id WHERE t.name IN ('Oak Bookshelf', 'Garden Bench', 'Terracotta Planter', 'Rustic Storage Crate', 'Moss Walker', 'Gentle Sway') ORDER BY t.name, i.instance_id");
+const placed = localSql("SELECT i.instance_id, i.landlet_id, t.template_id, t.name, t.metadata_json, s.stripe_account_id, s.seller_id FROM placed_instances i JOIN catalog_templates t ON t.template_id = i.template_id JOIN sellers s ON s.seller_id = t.seller_id LEFT JOIN landlets l ON l.landlet_id = i.landlet_id LEFT JOIN builders hb ON hb.builder_id = l.owner_builder_id LEFT JOIN users hu ON hu.user_id = hb.user_id WHERE t.name IN ('Oak Bookshelf', 'Garden Bench', 'Terracotta Planter', 'Rustic Storage Crate', 'Moss Walker', 'Gentle Sway') ORDER BY t.name, (hu.username = 'looker') DESC, i.instance_id");
+// The planter and the crate stand on looker's lándlet and on neighbor's, and instance ids are random: which one came first decided whose builder
+// was credited, so this walk passed or failed on the draw. Looker's own is taken first, the one every figure below is written for.
+
 const product = (name) => placed.find((row) => row.name === name);
 const [oak, bench, planter, crate, walker, sway] = ['Oak Bookshelf', 'Garden Bench', 'Terracotta Planter', 'Rustic Storage Crate', 'Moss Walker', 'Gentle Sway'].map(product);
 check([oak, bench, planter, crate, walker, sway].every((p) => p?.instance_id), `the six seeded products are placed (${placed.length} instances)`);
