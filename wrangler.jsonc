@@ -30,7 +30,13 @@
     // while this is the string "true". The owner's own yes (typed in chat, 2026-12-25: "Yes, please switch on sales tax."). Switched
     // off by reverting this line. The test suites pin it off and the files about sales tax turn it on themselves (vitest.config.js,
     // e2e/run-all.mjs, the faked-Stripe walks).
-    "SALES_TAX_ENABLED": "true"
+    "SALES_TAX_ENABLED": "true",
+    // #5135: a purchase under 50 cents (an avatar or an animation priced below $0.50) is not refused but goes on a tab: the shopper
+    // gets the product at once, agrees in plain words, saves a card, and the card is charged when the tab reaches 50 cents or at their
+    // next purchase, while this is the string "true". The owner's own yes (typed in chat, 2026-12-26: "Yes, let's switch on the tab.").
+    // Switched off by reverting this line. The test suites pin it off and the files about the tab turn it on themselves
+    // (vitest.config.js, e2e/run-all.mjs, the faked-Stripe walks).
+    "TAB_PURCHASES_ENABLED": "true"
   },
   "assets": {
     "directory": "./dist",

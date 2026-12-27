@@ -78,7 +78,7 @@ check(planter?.seller_id === neighborSeller?.seller_id && neighborSeller.stripe_
 // 3. The same world again, faked: the real Worker with Stripe answered in-process and selling before payouts switched on.
 const WALK_VARS = JSON.stringify({
   STRIPE_SECRET_KEY: 'sk_test_local_fake', STRIPE_PUBLISHABLE_KEY: 'pk_test_local_fake', STRIPE_WEBHOOK_SECRET: WALK_WEBHOOK_SECRET,
-  HELD_SALES_ENABLED: 'true', PAYMENT_CHOICE_ENABLED: 'false', SALES_TAX_ENABLED: 'false', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
+  HELD_SALES_ENABLED: 'true', PAYMENT_CHOICE_ENABLED: 'false', SALES_TAX_ENABLED: 'false', TAB_PURCHASES_ENABLED: 'false', ADMIN_BOOTSTRAP_SECRET: 'local-dev-admin-secret',
 });
 const server = spawn('node', ['scripts/local-fake-stripe.mjs'], { cwd: root, env: { ...process.env, WALK_PORT: port, WALK_CONTROL_PORT: controlPort, WALK_VARS }, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
