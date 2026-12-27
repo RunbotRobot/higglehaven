@@ -43,6 +43,12 @@ const look = { metalEnv: args.includes('--metal-env'), asPlaced: args.includes('
 // model and of each version as placed, so the colour and pixel figures are of the set a person sees, not of one model alone.
 const wallArg = valueOf('--wall', null);
 const wall = wallArg ? (() => { const [grid, gap = '0.1'] = wallArg.split(':'); const [cols, rows] = grid.split('x').map(Number); return { cols, rows, gap: Number(gap) }; })() : null;
+// #5845: --mid-ladder 0.02,0.05,0.1 with --regenerate tries those fractions of the full model's triangles for the middle version, lightest first, instead of the shipped ladder.
+const midLadderArg = valueOf('--mid-ladder', null);
+const midFractionLadder = midLadderArg ? midLadderArg.split(',').map(Number) : null;
+const slideArg = valueOf('--slide-ladder', null); // #5845: with --regenerate, the border-sliding tolerances (fractions of the diagonal) tried instead of the shipped ones
+const slideBorderLadder = slideArg ? slideArg.split(',').map(Number) : null;
+const unlockBorders = args.includes('--unlock-borders'); // #5845: with --regenerate, the middle version's open borders are not held in place while it is simplified
 const SIZES = { mid: Number(valueOf('--mid-px', 80)), far: Number(valueOf('--far-px', 24)) };
 const LIMITS = { colourShift: 0.08, pixelDiff: 0.12 }; // a first reading of "cannot be told apart"; tune against the stills
 // The catalogue is closed to a signed-out visitor (#5150): see scripts/catalogue-session-lib.mjs.
@@ -97,7 +103,7 @@ try {
     try {
       const full = await loadBase64(template.modelUrl);
       if (regenerate) {
-        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions), [full, SIZES, Boolean(stillsDir), wall, { farDetail }, throughFile, look]);
+        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions), [full, SIZES, Boolean(stillsDir), wall, { farDetail, ...(midFractionLadder ? { midFractionLadder } : {}), ...(slideBorderLadder ? { slideBorderLadder } : {}), ...(unlockBorders ? { lockBorders: false } : {}) }, throughFile, look]);
         row.stats = generated.stats;
         for (const [tier, result] of Object.entries(generated)) {
           if (tier === 'stats') continue;

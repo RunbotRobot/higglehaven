@@ -304,6 +304,15 @@ describe('every simpler version still reads as the model (#4062)', () => {
     expect(stats.far).toBeGreaterThan(0);
   });
 
+  it('a caller may give the middle version its own rungs, tried lightest first (#5845)', () => {
+    const accept = () => true; // the check is not what is being looked at: the rung that is built is
+    const shipped = buildModelTiersSync(multiMesh(), { tierCheck: accept });
+    const lighter = buildModelTiersSync(multiMesh(), { tierCheck: accept, midFractionLadder: [0.02, 0.1] });
+    const heavier = buildModelTiersSync(multiMesh(), { tierCheck: accept, midFractionLadder: [0.5] });
+    expect(lighter.stats.mid).toBeLessThan(shipped.stats.mid);
+    expect(heavier.stats.mid).toBeGreaterThan(shipped.stats.mid);
+  });
+
   it('a noisy open scan gets a far version no heavier than the far limit and a mid version lighter than the full model', () => {
     const { stats } = buildModelTiersSync(noisyOpenScan());
     expect(stats.far).toBeLessThanOrEqual(FAR_MAX_TRIANGLES);
