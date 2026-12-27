@@ -27,7 +27,7 @@
 // Edit price panel, Start Auction form, auction bidding), same reasoning
 // #2614's own issue gives for the identical worker-side const.
 import * as THREE from 'three';
-import { nextOrientation } from '../sell/orientationStep.js';
+import { nextOrientation, saveableOrientation } from '../sell/orientationStep.js';
 import { standUpGuess } from './standUpGuess.js';
 import { stageText, formatElapsed, nextProgress } from './generationWait.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1096,6 +1096,7 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
   }
 
   uploadDimensionPreview = { renderer, scene, camera, controls, previewObject, turnGroup, arrows, labels, render, resizeObserver, stopPreviewPan };
+  applyFrontOrientation(); // #5867: an avatar made from a picture is shown the way it will walk
   updateUploadDimensionLabels();
 }
 
@@ -1111,11 +1112,28 @@ function applyStandUpGuess() {
     uploadOrientation = null;
     uploadOrientationGuessed = false;
   }
-  uploadDimensionPreview.turnGroup.rotation.x = uploadOrientation?.rotationX ?? 0;
+  uploadDimensionPreview.turnGroup.rotation.set(uploadOrientation?.rotationX ?? 0, uploadOrientation?.rotationZ ?? 0, 0); // #5867: its turn about the vertical stays
   uploadDimensionPreview.render();
 }
 uploadAvatarCategoryCheckbox.addEventListener('change', applyStandUpGuess);
 uploadAnimationCategoryCheckbox.addEventListener('change', applyStandUpGuess);
+
+// #5867 item 2: an avatar made from a picture is stood the way it walks: the server read which way the rig faces (worker/lib/avatar-facing.js)
+// and the preview shows it at once, so the seller never has to find Turn. It is a first guess like the stand-up one: a seller who has already
+// turned the model by hand keeps their own, and Turn still takes over from it.
+// Test hook (#5867): what the wizard would store as the product's orientation, and the turn the preview shows.
+window.__testUploadOrientation = () => ({ orientation: uploadOrientation, previewTurnY: uploadDimensionPreview?.turnGroup.rotation.y ?? null });
+let avatarFrontPending = null; // the rig's front turn, kept until the preview exists to show it (the preview is built after the file is read)
+function applyFrontOrientation(orientation) {
+  if (orientation !== undefined) avatarFrontPending = orientation || null;
+  if (!avatarFrontPending || uploadOrientationByHand || !uploadDimensionPreview) return;
+  const next = saveableOrientation(avatarFrontPending);
+  if (next.rotationX === 0 && next.rotationY === 0 && next.rotationZ === 0) return;
+  uploadOrientation = next;
+  uploadOrientationGuessed = true;
+  uploadDimensionPreview.turnGroup.rotation.set(next.rotationX, next.rotationZ, 0); // the preview is Y-up: the app's turn about the vertical (z) is a turn about y here
+  uploadDimensionPreview.render();
+}
 
 // #5027: a quarter turn about the left-right axis each tap (four come back to upright), shown on the preview at once.
 uploadTurnBtn.addEventListener('click', () => {
@@ -1124,7 +1142,7 @@ uploadTurnBtn.addEventListener('click', () => {
   uploadOrientationByHand = true; // the seller has taken over: a later guess leaves it alone
   uploadOrientationGuessed = false;
   uploadOrientation = nextOrientation({ orientation: uploadOrientation });
-  uploadDimensionPreview.turnGroup.rotation.x = uploadOrientation.rotationX;
+  uploadDimensionPreview.turnGroup.rotation.set(uploadOrientation.rotationX, uploadOrientation.rotationZ, 0); // #5867
   uploadDimensionPreview.render();
 });
 
@@ -1199,6 +1217,7 @@ async function handleUploadFileStep(options) {
   // video); they are asked for when the product is made (handleUploadDimensionsStep). A file the seller picks is asked for them here, as before.
   const fromVideo = options?.fromVideo === true;
   if (!fromVideo) uploadModelSource = 'file';
+  if (!options?.personHeight) avatarFrontPending = null; // #5867: the front read from an avatar made from a picture belongs to that avatar only
   const name = uploadNameInput.value.trim();
   if (!fromVideo) {
     if (!name) {
@@ -1781,14 +1800,16 @@ function pollAvatarGenerationJob(jobId, myFlowToken) {
     videoGenPollTimer = null;
     if (myFlowToken !== uploadFlowToken) return;
     try {
-      const { status, modelUrl, error, createdAt, stage } = await fetchAvatarGenerationJobStatus(jobId);
+      const { status, modelUrl, error, createdAt, stage, orientation } = await fetchAvatarGenerationJobStatus(jobId);
       if (myFlowToken !== uploadFlowToken) return;
       if (status === 'complete') {
         avatarRetry = null;
         uploadAvatarCategoryCheckbox.checked = true; // it is an avatar: the kind is already chosen on the next step
         uploadAnimationCategoryCheckbox.checked = false;
         uploadKindDetailsEl.open = true;
+        applyFrontOrientation(orientation); // kept for the preview, which is built while the file is read
         await finishVideoGeneration(modelUrl, { avatar: true });
+        if (myFlowToken === uploadFlowToken) applyFrontOrientation(); // #5867: the picture is the front, and the rig says which way the model faces
         return;
       }
       if (status === 'failed') {
@@ -2069,7 +2090,7 @@ async function handleUploadDimensionsStep() {
     const uploaderSellerId = await ensureSellerIdentity();
     if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while resolving the seller identity
     const metadata = { ...uploadProductText.read().metadata }; // #5258
-    if (uploadOrientation && uploadOrientation.rotationX !== 0) metadata.orientation = uploadOrientation; // #5027: how the seller stood it
+    if (uploadOrientation && (uploadOrientation.rotationX !== 0 || uploadOrientation.rotationY !== 0 || uploadOrientation.rotationZ !== 0)) metadata.orientation = uploadOrientation; // #5027: how the seller stood it (#5867: an avatar's front too)
     if (uploadDigitalGoodCheckbox.checked) {
       metadata.digitalGoodDisclaimer = uploadDigitalGoodDisclaimerSelect.value;
     } else if (!uploadAvatarCategoryCheckbox.checked && !uploadAnimationCategoryCheckbox.checked) {

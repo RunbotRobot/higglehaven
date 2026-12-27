@@ -12,7 +12,7 @@ import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5814
 import { cardTotalCents } from '../../shared/bank-price.js';
 import { tabCollection } from './tab-model.js';
-import { ensureFrontedOrders } from './tab-front.js'; // #5814 (used inside functions only: the two modules read each other)
+import { frontedOrdersReady } from './tab-front.js'; // #5814 (used inside functions only: the two modules read each other)
 
 // #5814: one order line priced by the price model, from a row in a tab line's shape. `amount_cents` is its bank price and `cardPartCents` its
 // part of what the card adds to the payment. `storedTaxCents` is the tax a tab's own line was sold with, kept as it is; left out, the line is
@@ -128,7 +128,9 @@ export async function startTabSettlement(env, { userId, buyerBuilderId = null, t
   if ((moved.meta?.changes ?? 0) === 0) return { refused: 'tab_busy' };
   const putBack = () => db.prepare("UPDATE purchase_tabs SET state = ?, basket_order_id = NULL WHERE tab_id = ? AND state = 'charging'").bind(prior, tabId).run();
   try {
-    await ensureFrontedOrders(env, { tabId, userId, buyerBuilderId }); // #5814: a fronted line whose order row was never finished gets it first
+    // #5814: a fronted line whose order row was never finished gets it first. One that cannot be finished stops this collection (the tab
+    // goes back as it was and waits for a person); it is a refusal, not a failure, so the shopper's Buy answers in our words.
+    if (!(await frontedOrdersReady(env, { tabId, userId, buyerBuilderId }))) { await putBack(); return { refused: 'tab_busy' }; }
     const { results: tabLines } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all();
     if (tabLines.length === 0 || tabLines.some((l) => !l.instance_id || !l.template_id)) { await putBack(); return { refused: 'no_lines' }; } // a line without its snapshot cannot become an order
     // #5814: `extraLines` may be a function of the tab's lines (the price model's: the collecting purchase is priced against the lines the order
@@ -203,7 +205,8 @@ export async function tabToCarry(env, db, userId, method) {
   if (!tab) return null;
   if (tab.state === 'charging' && tab.charge_mode !== 'interactive') return null;
   // #5814: a fronted line whose order row was never finished gets it before anything is priced on it. Only on a tab not yet being paid.
-  if (tab.state !== 'charging') await ensureFrontedOrders(env, { tabId: tab.tab_id, userId, buyerBuilderId: null });
+  // If one cannot be finished the tab is not carried by this payment: the shopper still pays for their cart, and the tab waits.
+  if (tab.state !== 'charging' && !(await frontedOrdersReady(env, { tabId: tab.tab_id, userId, buyerBuilderId: null }))) return null;
   const { results } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tab.tab_id).all();
   if (results.length === 0 || results.some((l) => !l.instance_id || !l.template_id)) return null;
   // `lines`: the tab's lines that become order lines of the carrying order. `collectedCents`: what the lines already written as orders owe

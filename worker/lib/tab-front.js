@@ -98,6 +98,14 @@ export async function payFrontedSeller(env, purchaseId) {
     }
   }
   await db.prepare('UPDATE purchases SET stripe_transfer_id = ? WHERE purchase_id = ? AND stripe_transfer_id IS NULL').bind(transfer.id, row.purchase_id).run();
+  // The order was read as standing before Stripe was asked. A refund that won its guard in between looked for a Transfer, found none and
+  // reversed nothing, so the money just sent for a refunded order is pulled back here (the second read of #5875). The key is the refund
+  // path's own, so whichever side runs second is a no-op. (A held sale's late Transfer closes the same gap the same way.)
+  const now = await db.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(row.purchase_id).first();
+  if (now?.refunded_at) {
+    await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transfer.id)}/reversals`, { amount: cents, metadata: { purchaseId: row.purchase_id } }, `refund-reversal:${row.purchase_id}`);
+    return { transferred: false, reason: 'not_standing', reversed: true, transferId: transfer.id };
+  }
   return { transferred: true, transferId: transfer.id, cents };
 }
 
@@ -197,7 +205,7 @@ export async function frontTabSale(env, { userId, buyerBuilderId, tabId, linePur
 
 // A tab's lines that were claimed for an order whose row was never written (the step stopped between the two) get their order now, so
 // "fronted" always means "is an order". Called before a tab is collected or carried; a line with its order is left alone. Throws if an
-// order cannot be finished: a tab is not collected over a line in that state.
+// order cannot be finished: a tab is not collected over a line in that state. Callers use frontedOrdersReady below, which does not throw.
 export async function ensureFrontedOrders(env, { tabId, userId, buyerBuilderId = null }) {
   const db = env.DB;
   const { results } = await db.prepare(`
@@ -272,4 +280,23 @@ export async function undoUncollectedFrontedOrder(env, purchase) {
     }
   }
   return { owedCents, reversedCents };
+}
+
+// Whether a tab can be collected or carried now: true once every fronted line has its order (finishing any that lack one). False when one
+// cannot be finished (its product or the place it stood was deleted between the claim and the write): the tab then waits for a person, and
+// only the tab. The second read of #5875: thrown from here, the failure took down every card payment and every pay-ways answer of that
+// shopper, not just the tab. One admin-log row for a tab says so, so it is seen before the shopper asks.
+export async function frontedOrdersReady(env, { tabId, userId, buyerBuilderId = null }) {
+  try {
+    await ensureFrontedOrders(env, { tabId, userId, buyerBuilderId });
+    return true;
+  } catch (error) {
+    console.error('tab: a fronted line has no order and it could not be finished; the tab is not collected until it is', tabId, error?.message || error);
+    await env.DB.prepare(`INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json)
+      SELECT ?, NULL, 'tab_fronted_order_unfinished', 'purchase_tab', ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM admin_action_log WHERE action_type = 'tab_fronted_order_unfinished' AND target_id = ?)`)
+      .bind(`admin-action-${crypto.randomUUID()}`, tabId, JSON.stringify({ tabId, userId, reason: String(error?.message || error).slice(0, 300) }), tabId)
+      .run().catch((logError) => console.error('tab: the unfinished fronted order was not logged', tabId, logError));
+    return false;
+  }
 }

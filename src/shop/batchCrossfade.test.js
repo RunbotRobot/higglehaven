@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { buildInstancedBatch } from './instancedBatches.js';
 import { initBatchTiers, addBatchTier, batchTierCounts, BATCH_TIER_FULL, BATCH_TIER_MID, BATCH_TIER_FAR } from './batchTiers.js';
-import { createBatchCrossfades, BATCH_CROSSFADE_MS, BATCH_CROSSFADE_MAX_WAIT_MS, BATCH_CROSSFADE_MIN_WAIT_FRAMES, BATCH_WAITING } from './batchCrossfade.js';
+import { createBatchCrossfades, BATCH_CROSSFADE_MS, BATCH_CROSSFADE_MAX_WAIT_MS, BATCH_CROSSFADE_MAX_STARTS_PER_FRAME, BATCH_CROSSFADE_MIN_WAIT_FRAMES, BATCH_WAITING } from './batchCrossfade.js';
 
 function handleAt(i) {
   const handle = new THREE.Object3D();
@@ -337,9 +337,9 @@ describe('a batched placement changes version through a dissolve (#4062)', () =>
     expect(roomy.fades.trianglesInFlight).toBe(108);
   });
 
-  it('starts at most one cohort per frame; the rest swap at once, and a later frame can start another', () => {
+  it('starts at most maxStartsPerFrame cohorts per frame (here one); the rest swap at once, and a later frame can start another', () => {
     const { batch, handles } = makeBatch(6);
-    const { fades, state } = makeFades();
+    const { fades, state } = makeFades({ maxStartsPerFrame: 1 });
     fades.move(batch, handles[0], BATCH_TIER_MID); // starts one (full -> mid)
     fades.move(batch, handles[1], BATCH_TIER_FAR); // would start another (full -> far): not this frame
     expect(fades.inFlightCount).toBe(1);
@@ -497,9 +497,9 @@ describe('a placement the caps cannot take yet waits instead of swapping in one 
     expect(fades.hardSwapCount).toBe(1);
   });
 
-  it('waits for the next frame when the frame\'s one cohort start is spent', () => {
+  it('waits for the next frame when the frame\'s cohort starts are spent (here one)', () => {
     const { batch, handles } = makeBatch(4);
-    const { fades, state } = makeFades();
+    const { fades, state } = makeFades({ maxStartsPerFrame: 1 });
     fades.move(batch, handles[0], BATCH_TIER_MID, { canWait: true });
     expect(fades.move(batch, handles[1], BATCH_TIER_FAR, { canWait: true })).toBe(BATCH_WAITING); // would start a second cohort
     state.now += 16;
@@ -507,6 +507,17 @@ describe('a placement the caps cannot take yet waits instead of swapping in one 
     expect(fades.move(batch, handles[1], BATCH_TIER_FAR, { canWait: true })).toBe(BATCH_TIER_FAR);
     expect(fades.inFlightCount).toBe(2);
     expect(fades.hardSwapCount).toBe(0);
+  });
+
+  it('by default several cohorts start in one frame: a wall of several sets crossing at once is not made to wait for one start a frame (#5845)', () => {
+    expect(BATCH_CROSSFADE_MAX_STARTS_PER_FRAME).toBeGreaterThanOrEqual(8);
+    const { batch, handles } = makeBatch(6);
+    const { fades } = makeFades();
+    fades.move(batch, handles[0], BATCH_TIER_MID, { canWait: true }); // full -> mid
+    fades.move(batch, handles[1], BATCH_TIER_FAR, { canWait: true }); // full -> far: a second cohort in the same frame
+    expect(fades.inFlightCount).toBe(2);
+    expect(fades.hardSwapCount).toBe(0);
+    expect(fades.capRefusals.start).toBe(0);
   });
 
   it('a wall as big as the owner\'s moves every brick through a fade, in a sweep of a few seconds, with no hard swap', () => {

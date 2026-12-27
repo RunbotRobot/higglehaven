@@ -11023,7 +11023,7 @@ paid, the sale stays a tab line that becomes an order when the tab is collected,
 When the tab is collected, a fronted line is not a line of the collecting order: what it owes (its bank price and its tax) is the order's
 `tab_collected_cents`, inside its total, and when the payment succeeds the fronted order's row gets that payment's id and its seller's
 room under the cap comes back, in the same batch that settles the tab. One payment can therefore be the payment of rows of more than one
-cart order, so the unique index on `purchases` names the order as well (migration 0310: payment, order, line). A refund of a fronted order
+cart order, so the unique index on `purchases` names the order as well (migration 0311: payment, order, line). A refund of a fronted order
 before collection (`POST /api/purchases/:id/refund` as for any order) sends the buyer nothing, because nothing was paid: the order comes
 off the tab (the tab owes that much less and is closed if it owes nothing), the seller's Transfer is reversed, the cap, the builder's
 credit, the carry and the ownership go back, and the buyer reads that they were not charged; while the tab is being collected it answers
