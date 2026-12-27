@@ -8,6 +8,8 @@
 //  money). Writing an old tab off is bookkeeping, not something done to the shopper's account, and is not done here.
 import { chargeTab } from './tab-charge.js';
 import { releaseTabOfClosedOrder } from './tab-settle.js';
+import { payFrontedSeller } from './tab-front.js'; // #5814
+import { heldTransferTryDue } from './held-sales-transfer.js';
 
 const TAB_RESUME_AFTER_MS = 15 * 60 * 1000;
 const SWEEP_BATCH = 25;
@@ -34,5 +36,23 @@ export async function sweepTabs(env, nowMs = Date.now()) {
       console.error('sweepTabs: left charging for the next run', tab.tab_id, error?.message || error); // one tab's failure never stops the rest
     }
   }
-  return { resumed };
+  // #5814 (the price model): a tab sale written as an order at the sale whose seller has not been sent their cents yet, because Stripe
+  // refused the Transfer (higglehaven's balance was short) or the step stopped before it. It is tried again here until it goes: at once
+  // for the first few refusals, then once an hour (the pacing a held sale's late Transfer has, #5668). `frontedPaid` is said only when
+  // there were any, so the answer is what it was while no such order exists.
+  const { results: unpaid } = await db.prepare(`
+    SELECT p.purchase_id, o.tab_transfer_attempts AS attempts FROM purchases p JOIN basket_orders o ON o.basket_order_id = p.basket_order_id
+    WHERE p.tab_id IS NOT NULL AND o.tab_id IS NOT NULL AND p.stripe_transfer_id IS NULL AND p.refunded_at IS NULL AND p.total_cents > p.commission_cents
+    ORDER BY p.created_at LIMIT ?
+  `).bind(SWEEP_BATCH).all();
+  let frontedPaid = 0;
+  for (const order of unpaid) {
+    if (!heldTransferTryDue(Number(order.attempts) || 0, nowMs)) continue;
+    try {
+      if ((await payFrontedSeller(env, order.purchase_id)).transferred) frontedPaid += 1;
+    } catch (error) {
+      console.error('sweepTabs: a fronted seller is still unpaid, tried again next run', order.purchase_id, error?.message || error);
+    }
+  }
+  return { resumed, ...(unpaid.length ? { frontedPaid } : {}) };
 }

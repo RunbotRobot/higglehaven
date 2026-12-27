@@ -10,6 +10,7 @@ import { tabPurchasesEnabled } from './tab-state.js';
 import { tabOfferFor, smallProductTax, tabPriceOf } from './tab-offer.js';
 import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5814
 import { TAB_CAP_BANK_CENTS } from './tab-model.js';
+import { frontTabSale } from './tab-front.js'; // #5814
 import { addLineToTab } from './tab-ledger.js';
 import { chargeTab } from './tab-charge.js';
 import { tabLinesAsOrderLines, collectingLinesUnderModel } from './tab-settle.js';
@@ -77,6 +78,17 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
   }
   const grant = grantOwnershipStatement(db, template, buyerBuilder.builder_id);
   if (grant) await grant.run();
+  // #5814: under the price model the seller is paid at the sale. The line is written as an order now and its seller sent their cents from
+  // higglehaven's balance (worker/lib/tab-front.js), unless the seller cannot be paid or is at their cap of uncollected sales: then the line
+  // stays as it is and is paid when the tab is collected. Never a reason to fail the Buy: the product is on the tab and is the shopper's,
+  // and a step that stopped half way is finished before the tab is collected (ensureFrontedOrders). A retry of the Buy tries again.
+  if (bankPriceModelEnabled(env)) {
+    try {
+      await frontTabSale(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, tabId: added.tabId, linePurchaseId: purchaseId });
+    } catch (error) {
+      console.error('tab: the sale went on the tab but was not written as an order now', purchaseId, error?.message || error);
+    }
+  }
   const tab = await db.prepare('SELECT amount_cents FROM purchase_tabs WHERE tab_id = ?').bind(added.tabId).first();
   // `taxCents` is the part of what this product put on the tab that is sales tax, said only when there is any (read back from the line, so a retry
   // that finds the line already there says what it holds, not what would be worked out today).

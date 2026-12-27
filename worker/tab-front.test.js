@@ -202,6 +202,26 @@ describe('a tab sale written as an order at the sale, its seller paid from higgl
   });
 });
 
+describe('the cron pays a fronted seller whose Transfer was refused (#5814)', () => {
+  it('tries again on each run until it goes, then leaves the order alone', async () => {
+    bothOn();
+    const { sweepTabs } = await import('./lib/tab-sweeps.js');
+    const { instanceIds: [instanceId] } = await world('cron', [10]);
+    const buyer = await shopper('tfr-buyer-cron');
+    await withStripe(async (stripe) => {
+      stripe.refuse = true;
+      const out = await frontTabSale(env, await onTab(instanceId, buyer));
+      expect(out.transfer.reason).toBe('refused');
+      expect(await sweepTabs(env)).toEqual({ resumed: 0, frontedPaid: 0 });
+      stripe.refuse = false;
+      expect(await sweepTabs(env)).toEqual({ resumed: 0, frontedPaid: 1 });
+      expect((await orderOf(out.purchaseId)).stripe_transfer_id).toBe('tr_tfr_1');
+      expect(await sweepTabs(env)).toEqual({ resumed: 0 }); // nothing is waiting any more
+      expect(stripe.transfers.map((t) => t.amount)).toEqual([9]);
+    });
+  });
+});
+
 describe('when a tab sale is not fronted (#5814)', () => {
   it('a seller this sale would take past $5.00 of uncollected sales is not fronted, and nothing is written; exactly $5.00 is', async () => {
     bothOn();

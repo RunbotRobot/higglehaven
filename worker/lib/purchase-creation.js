@@ -954,8 +954,8 @@ export async function handleInstancePayWays(request, env, instanceId) {
   // So the card way is priced the way that payment will be, and `card.tabCents` names the part that is the tab (what it owes, tax included).
   const carry = bankPriceModelEnabled(env) ? await tabToCarry(env, db, user.user_id, 'card') : null;
   const carried = carry && carry.tab.state !== 'charging' ? carry : null;
-  const tabBankCents = carried ? carried.lines.reduce((sum, line) => sum + line.totalCents, 0) : 0;
-  const tabCents = carried ? carried.lines.reduce((sum, line) => sum + line.chargeCents, 0) : 0;
+  const tabBankCents = carried ? carried.bankCents : 0;
+  const tabCents = carried ? carried.owedCents : 0;
   const card = tabBankCents > 0
     ? computePurchaseAmounts(template, input, null, shipping, commissionRatesFor(env), paymentChoiceFor(env, 'card', cardPartsOfPayment(
       commissionRatesFor(env), [computePurchaseAmounts(template, input, null, shipping, commissionRatesFor(env), null, tax)], [instanceId], { alsoCollectedCents: tabBankCents },

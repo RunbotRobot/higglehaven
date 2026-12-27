@@ -17,6 +17,7 @@ import { waitingBankPaymentsStatement, waitingBankPaymentFromRow } from './bank-
 import { owedTabStatement, owedTabFromRows } from './tab-mine.js'; // #5135
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
 import { refundDetailsFor, refundCentsEach, cardChargeKeptOnRefund } from './refund-amounts.js'; // #4982
+import { undoUncollectedFrontedOrder, uncollectedTabRefundMessage } from './tab-front.js'; // #5814
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import {
@@ -988,6 +989,20 @@ export async function finalizeRefundReversal(env, purchase) {
   // cashed-out commission for free — see that constant's own comment. This
   // protection applies identically no matter which path triggered the
   // reversal.
+  // #5814: a tab sale written as an order at the sale (its seller paid then) and not yet collected. The buyer has paid nothing, so nothing
+  // is refunded to them: the order comes off their tab, the seller's Transfer is reversed and their room under the fronting cap comes back
+  // (worker/lib/tab-front.js). The clawback the caller runs next takes back the builder's credit, the seller's carry and the ownership, as
+  // for any refund. After its tab is collected the order has a payment and is refunded like any cart line, below.
+  if (!purchase.payment_intent_id && purchase.tab_id) {
+    try {
+      const undone = await undoUncollectedFrontedOrder(env, purchase);
+      const owedCents = undone.owedCents || purchase.total_cents + (purchase.tax_cents || 0);
+      return { grossCents, refundCents: 0, taxCents: 0, unreversedCents: 0, cardChargeKeptCents: 0, buyerMessage: (name) => uncollectedTabRefundMessage(name, owedCents) };
+    } catch (err) {
+      await db.prepare('UPDATE purchases SET refunded_at = NULL, refund_gross_cents = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
+      throw err;
+    }
+  }
   if (purchase.payment_intent_id) {
     if (!stripeConfigured(env)) {
       await db.prepare('UPDATE purchases SET refunded_at = NULL, refund_gross_cents = NULL WHERE purchase_id = ?').bind(purchase.purchase_id).run();
@@ -1275,7 +1290,7 @@ async function handlePurchaseRefund(request, env, purchaseId) {
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
   const refundDetails = sent; // #4982, #5003
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null, cardChargeKeptCents: refundDetails.cardChargeKeptCents || 0 });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null, cardChargeKeptCents: refundDetails.cardChargeKeptCents || 0, ...(refundDetails.buyerMessage ? { buyerMessage: refundDetails.buyerMessage } : {}) });
 
   // Logged last, only once every step above (including the real Stripe
   // reversal) has actually completed — not batched with any of them, since
@@ -1387,7 +1402,7 @@ async function handlePurchaseDispute(request, env, purchaseId) {
   // #4573 (the buying walk): a card order's refund sends 99% of the total (#651), so the buyer's notice names that
   // figure, not the full price the order row shows; an order with no card payment has nothing sent and keeps the total.
   const refundDetails = refundSucceeded; // #4982, #5003
-  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null, cardChargeKeptCents: refundDetails.cardChargeKeptCents || 0 });
+  await clawBackPurchaseCommission(db, purchase, templateName, { buyerRefundCents: purchase.payment_intent_id ? refundDetails.refundCents + (refundDetails.taxCents || 0) : null, refundGrossCents: purchase.payment_intent_id ? refundDetails.grossCents : null, cardChargeKeptCents: refundDetails.cardChargeKeptCents || 0, ...(refundDetails.buyerMessage ? { buyerMessage: refundDetails.buyerMessage } : {}) });
   // null adminUserId, same convention adminActionLogStatement's own video-
   // generation-sweep caller uses for a system/automated action with no
   // human admin in the loop — this is exactly that: nobody reviewed it.

@@ -13,7 +13,9 @@ export function newBasketOrderId() {
 // #5139: a line's `totalCents` stays the price the shares are taken on; with the payment switch on a card payment carries the
 // line's share of the card companies' charge on top (`card_charge_cents`). The ORDER's `total_cents` is what its one payment
 // charges: the lines' totals, their tax and their card charge (the same number as before with both switches off).
-export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines }) {
+// `tabCollectedCents` (#5814): on an order that collects a tab, what it also charges for orders already written at the sale (their bank
+// prices and the tax they were sold with). They are not lines of it; the amount is part of its total and kept on the order.
+export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines, tabCollectedCents = 0 }) {
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
   const basketOrderId = newBasketOrderId();
   // #4812: the order's total is what is charged, goods plus each line's shipping (0 while the switch is off).
@@ -25,12 +27,12 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
   const cardChargeCents = lines.reduce((sum, l) => sum + cents(l.cardChargeCents), 0);
   const bankDiscountCents = lines.reduce((sum, l) => sum + cents(l.bankDiscountCents), 0);
   const paymentMethod = lines.some((l) => l.paymentMethod === 'bank') ? 'bank' : 'card';
-  const totalCents = lines.reduce((sum, l) => sum + l.totalCents + cents(l.taxCents), 0) + cardChargeCents;
+  const totalCents = lines.reduce((sum, l) => sum + l.totalCents + cents(l.taxCents), 0) + cardChargeCents + cents(tabCollectedCents);
   const db = env.DB;
   const statements = [
-    db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents, payment_method, card_charge_cents, bank_discount_cents)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .bind(basketOrderId, userId, buyerBuilderId, totalCents, paymentMethod, cardChargeCents, bankDiscountCents),
+    db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents, payment_method, card_charge_cents, bank_discount_cents, tab_collected_cents)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(basketOrderId, userId, buyerBuilderId, totalCents, paymentMethod, cardChargeCents, bankDiscountCents, cents(tabCollectedCents)),
     ...lines.map((l, i) => db.prepare(`
       INSERT INTO basket_order_lines
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
