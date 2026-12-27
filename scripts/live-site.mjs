@@ -31,6 +31,7 @@
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
 //   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
 //   fades                                  Shop: the batch fades so far (started, running, hard swaps and why), the versions placements show, order violations (#5845).
+//   pictured:<on|off>                      Shop: off judges every set as before #5845 (by its whole size, at the cautious sizes) for a figure or a still from the same spot; on puts the rule back.
 //   far                                    Shop: how many far people the page is drawing now (the far ring, #5782).
 //   savefile:/uploads/<path>               Save one stored upload (a model behind the sign-in) in the out directory, read through this page's own session; a read, changes nothing (#5867).
 //   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
@@ -1192,7 +1193,9 @@ async function runStepAction(step, index) {
     case 'far': // #5782: how many far people this page is drawing (the far ring's one instanced mesh), the first three, and what a frame costs now
       return page.evaluate(() => ({ count: window.__shopFarPeopleCount ? window.__shopFarPeopleCount() : 0, first: (window.__shopFarPeople ? window.__shopFarPeople() : []).slice(0, 3), draw: window.__testShopDrawStats?.({ settle: false }) ?? null }));
     case 'fades': // #5845: the batch fades so far (started, running, hard swaps and why), the versions the placements show, and how many drawn placements show a worse version than a farther one
-      return page.evaluate(() => ({ crossfades: window.__testShopBatchCrossfades?.() ?? null, tiers: window.__testShopBatchTierCounts?.() ?? null, orderViolations: window.__testShopBatchOrderViolations?.() ?? null }));
+      return page.evaluate(() => ({ crossfades: window.__testShopBatchCrossfades?.() ?? null, tiers: window.__testShopBatchTierCounts?.() ?? null, orderViolations: window.__testShopBatchOrderViolations?.() ?? null, sets: (() => { const sets = window.__testShopSetTiers?.() ?? []; const px = sets.map((set) => set.px).filter((value) => Number.isFinite(value)); return { count: sets.length, farPictured: sets.filter((set) => set.farPictured === true).length, pxMin: px.length ? Math.min(...px) : null, pxMax: px.length ? Math.max(...px) : null }; })() }));
+    case 'pictured': // #5845: the rule that judges a set whose far versions carry their sides' picture at a lone product's sizes, off or on for this page
+      return page.evaluate((on) => { window.__testSetShopFarPictured?.(on); window.__testForceShopProximityCheck?.(); }, step.args[0] === 'on');
     case 'marks':
       // #3873: where the time went in this document's life (after a mode switch, the reload that
       // switch caused): the app's own start-up marks and the slowest requests, all in ms since
