@@ -57,7 +57,7 @@ function fakeStripe() {
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   const answer = (object, status = 200) => new Response(JSON.stringify(object), { status, headers: { 'content-type': 'application/json' } });
   const stripe = {
-    calls, transfers, refuse: false,
+    calls, transfers, refuse: false, beforeTransfer: null,
     made: () => calls.filter((c) => c.method === 'POST' && c.path === 'transfers'),
     restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; },
   };
@@ -70,7 +70,9 @@ function fakeStripe() {
     const key = new Headers(init?.headers || {}).get('idempotency-key');
     calls.push({ path, method, body, key });
     if (method === 'GET' && path.startsWith('transfers?')) return answer({ data: transfers.filter((t) => path.includes(encodeURIComponent(t.transfer_group))) });
+    if (method === 'POST' && /^transfers\/[^/]+\/reversals$/.test(path)) return answer({ id: `trr_${calls.length}`, amount: Number(body.get('amount')) });
     if (method === 'POST' && path === 'transfers') {
+      if (stripe.beforeTransfer) await stripe.beforeTransfer();
       if (stripe.refuse) return answer({ error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'You have insufficient available funds in your Stripe account.' } }, 400);
       const transfer = { id: `tr_tfr_${transfers.length + 1}`, amount: Number(body.get('amount')), destination: body.get('destination'), transfer_group: body.get('transfer_group'), source_transaction: body.get('source_transaction') };
       transfers.push(transfer);
@@ -198,6 +200,69 @@ describe('a tab sale written as an order at the sale, its seller paid from higgl
       await env.DB.prepare('UPDATE purchases SET stripe_transfer_id = NULL WHERE purchase_id = ?').bind(out.purchaseId).run();
       expect(await payFrontedSeller(env, out.purchaseId)).toMatchObject({ transferred: true, transferId: 'tr_tfr_1' });
       expect(stripe.transfers).toHaveLength(1);
+    });
+  });
+});
+
+describe('the cron pays a fronted seller whose Transfer was refused (#5814)', () => {
+  it('tries again on each run until it goes, then leaves the order alone', async () => {
+    bothOn();
+    const { sweepTabs } = await import('./lib/tab-sweeps.js');
+    const { instanceIds: [instanceId] } = await world('cron', [10]);
+    const buyer = await shopper('tfr-buyer-cron');
+    await withStripe(async (stripe) => {
+      stripe.refuse = true;
+      const out = await frontTabSale(env, await onTab(instanceId, buyer));
+      expect(out.transfer.reason).toBe('refused');
+      expect(await sweepTabs(env)).toEqual({ resumed: 0, frontedPaid: 0 });
+      stripe.refuse = false;
+      expect(await sweepTabs(env)).toEqual({ resumed: 0, frontedPaid: 1 });
+      expect((await orderOf(out.purchaseId)).stripe_transfer_id).toBe('tr_tfr_1');
+      expect(await sweepTabs(env)).toEqual({ resumed: 0 }); // nothing is waiting any more
+      expect(stripe.transfers.map((t) => t.amount)).toEqual([9]);
+    });
+  });
+});
+
+describe('faults the second read of #5875 named (#5814)', () => {
+  it('a refund that lands while the Transfer is being made: the money just sent is pulled back at once, under the refund\'s own key', async () => {
+    bothOn();
+    const { instanceIds: [instanceId] } = await world('refrace', [10]);
+    const buyer = await shopper('tfr-buyer-refrace');
+    await withStripe(async (stripe) => {
+      stripe.refuse = true;
+      const out = await frontTabSale(env, await onTab(instanceId, buyer));
+      expect(out.transfer.reason).toBe('refused');
+      stripe.refuse = false;
+      // Between the order being read as standing and Stripe making the Transfer, a refund wins its guard.
+      stripe.beforeTransfer = () => env.DB.prepare("UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE purchase_id = ?").bind(out.purchaseId).run();
+      expect(await payFrontedSeller(env, out.purchaseId)).toMatchObject({ transferred: false, reason: 'not_standing', reversed: true, transferId: 'tr_tfr_1' });
+      const reversals = stripe.calls.filter((c) => c.path === 'transfers/tr_tfr_1/reversals');
+      expect(reversals.map((c) => [c.body.get('amount'), c.key])).toEqual([['9', `refund-reversal:${out.purchaseId}`]]);
+      // Afterwards the order is simply not standing: nothing more is sent.
+      stripe.beforeTransfer = null;
+      expect((await payFrontedSeller(env, out.purchaseId)).reason).toBe('not_standing');
+      expect(stripe.transfers).toHaveLength(1);
+    });
+  });
+
+  it('a fronted line whose order can never be written does not stop the shopper paying for other things: the tab is not carried, a collection of it is refused, and the owner can see it', async () => {
+    bothOn();
+    const { tabToCarry, startTabSettlement } = await import('./lib/tab-settle.js');
+    const { frontedOrdersReady } = await import('./lib/tab-front.js');
+    const { instanceIds: [instanceId] } = await world('stuck', [10]);
+    const buyer = await shopper('tfr-buyer-stuck');
+    await withStripe(async () => {
+      const sale = await onTab(instanceId, buyer);
+      // The step stopped between claiming the line and writing its order, and the placed product was then removed.
+      await env.DB.prepare("UPDATE purchase_tab_lines SET order_purchase_id = 'basket:bko_never_written:1' WHERE purchase_id = ?").bind(sale.linePurchaseId).run();
+      await env.DB.prepare('DELETE FROM placed_instances WHERE instance_id = ?').bind(instanceId).run();
+      expect(await frontedOrdersReady(env, sale)).toBe(false);
+      expect(await tabToCarry(env, env.DB, buyer.userId, 'card')).toBeNull();
+      expect(await startTabSettlement(env, { userId: buyer.userId, buyerBuilderId: buyer.builderId, tabId: sale.tabId })).toEqual({ refused: 'tab_busy' });
+      expect(await env.DB.prepare('SELECT state, amount_cents FROM purchase_tabs WHERE tab_id = ?').bind(sale.tabId).first()).toEqual({ state: 'open', amount_cents: 10 });
+      // One row for the owner however many times it is met.
+      expect(await count("SELECT COUNT(*) AS n FROM admin_action_log WHERE action_type = 'tab_fronted_order_unfinished' AND target_id = ?", sale.tabId)).toBe(1);
     });
   });
 });

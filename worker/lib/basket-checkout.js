@@ -106,7 +106,7 @@ async function takeFreeCartLines(env, { db, user, input, buyerBuilder, freeLines
 // matters with the payment switch on). Returns the lines as the order records them and the address the order ships to.
 // #5814: under the price model, the bank prices a carried tab adds to a card payment of the cart (0 before the model, and with no tab).
 function carriedTabBankCents(env, carry) {
-  return carry && bankPriceModelEnabled(env) ? carry.lines.reduce((sum, line) => sum + line.totalCents, 0) : 0;
+  return carry && bankPriceModelEnabled(env) ? carry.bankCents : 0;
 }
 
 // `tabBankCents` (#5814): what the shopper's tab holds when this card payment carries it, under the price model. The card total is then that
@@ -231,7 +231,7 @@ export async function handleBasketPayWays(request, env) {
   const card = await priceCartLines(env, cart, 'card', { tabBankCents: carriedTabBankCents(env, carried) }); // #5814
   const bank = await priceCartLines(env, cart, 'bank');
   const bankTotalCents = sum(bank.lines, 'chargeCents');
-  const tabCents = carried ? sum(carried.lines, 'chargeCents') : 0;
+  const tabCents = carried ? carried.owedCents : 0;
   const heldLine = bank.lines.some((line) => line.held);
   const bankOffer = await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents) && !heldLine); // #5141: as for one product
   return json({
@@ -289,7 +289,8 @@ async function startCartPayment(env, cart, method) {
   let cartLines = priced.lines;
   const { shippingAddress } = priced;
   let lines = carry ? [...cartLines, ...carry.lines] : cartLines;
-  const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0); // the whole cart is one payment (the card charge and the tax included)
+  // The whole cart is one payment (the card charge and the tax included), and (#5814) what a carried tab owes for orders already written.
+  const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0) + (carry ? carry.collectedCents : 0);
   if (method === 'bank') {
     if (cartLines.some((line) => line.held)) throw bankNotOfferedError(); // #5272: a held sale is paid by card only (#5561)
     if (!bankPaymentAvailable(cartChargeCents)) throw bankNotOfferedError(); // the one rule, as for one product (assertBankOffered)
@@ -299,8 +300,14 @@ async function startCartPayment(env, cart, method) {
   }
   // #5769: the priced lines passed every check above (address, minimum, bank); only now are the free lines of a mixed cart taken, so a refusal never
   // leaves some of the cart taken and the shopper told nothing happened.
-  const freeTaken = cart.freeLines.length ? await takeFreeCartLines(env, cart) : [];
-  const freeField = freeTaken.length ? { freePurchases: freeTaken } : {}; // #5784: so the page can celebrate them with the paid ones
+  // #5814: taken once, at the point the payment is certain to be handed to the shopper: just before an earlier payment is handed back, or once
+  // this order holds whatever tab it carries. Taking them before the hold left them taken when the hold was refused and the shopper was told
+  // to try again.
+  let freeField = {};
+  const takeFree = async () => {
+    const freeTaken = cart.freeLines.length ? await takeFreeCartLines(env, cart) : [];
+    freeField = freeTaken.length ? { freePurchases: freeTaken } : {}; // #5784: so the page can celebrate them with the paid ones
+  };
   // #4789: a double tap, or a retry after a response that never arrived, is handed the payment it already started
   // while that one can still be paid, rather than a second order and a second PaymentIntent. Any trouble finding or
   // reading it falls through to starting a new one, exactly as before.
@@ -334,6 +341,7 @@ async function startCartPayment(env, cart, method) {
     if (reusable && reusable.client_secret && reusable.amount === existing.totalCents
       && ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(reusable.status)
       && (reusable.metadata?.shippingAddress ?? '') === shippingJson) {
+      await takeFree();
       return {
         requiresPayment: true,
         ...freeField,
@@ -363,13 +371,14 @@ async function startCartPayment(env, cart, method) {
     assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.chargeCents, 0));
   }
   // #5139: the order's total is what its payment charges: the lines' prices, their tax and, with the payment switch on, the card charge.
-  const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines });
-  if (carriesTab && !(await holdTabForOrder(env, { tabId: carry.tab.tab_id, basketOrderId, owedCents: carry.lines.reduce((sum, line) => sum + line.chargeCents, 0) }))) {
+  const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines, tabCollectedCents: carriesTab ? carry.collectedCents : 0 });
+  if (carriesTab && !(await holdTabForOrder(env, { tabId: carry.tab.tab_id, basketOrderId, owedCents: carry.owedCents }))) {
     // Another payment took the tab between the read and now (a double tap on two sheets), or (#5814) a product went on the tab in that moment,
     // which this order does not carry: nothing was charged and the order is closed.
     await cancelPendingBasketOrder(env, basketOrderId);
     throw new HttpError('Your tab changed while this payment was starting. Try again in a moment. You were not charged.', 409, { code: ERROR_CODES.TAB_BUSY });
   }
+  await takeFree();
   const orderCode = await orderCodeFor(basketOrderId);
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {
     amount: totalCents,
@@ -449,19 +458,20 @@ export async function handleBasketCheckoutCancel(request, env) {
 // It is what the tab owes in all: its lines' prices and the sales tax they were sold with.
 function carriedTabField(carry, lines, cartLines) {
   if (!carry || lines === cartLines) return {};
-  const tabCents = carry.lines.reduce((sum, line) => sum + line.chargeCents, 0);
-  return tabCents > 0 ? { tabCents } : {};
+  return carry.owedCents > 0 ? { tabCents: carry.owedCents } : {};
 }
 
-async function lineRecorded(db, paymentIntentId, lineNo) {
-  return db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_line_no = ?').bind(paymentIntentId, lineNo).first();
+// #5814: by the order as well as the payment. A payment that collects a tab is also the payment of the orders written at the sale, each
+// of which is line 1 of its own order, so the payment and a line number no longer name one row.
+async function lineRecorded(db, paymentIntentId, lineNo, basketOrderId) {
+  return db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ? AND basket_order_id = ? AND basket_line_no = ?').bind(paymentIntentId, basketOrderId, lineNo).first();
 }
 
 // Records one line as an ordinary purchase, once. Real money has already moved, so a vanished product or landlet takes
 // the same orphan path as a one-product charge (#472): a row is always written.
 async function recordBasketLine(env, order, line, paymentIntent, shippingAddressJson) {
   const db = env.DB;
-  const existing = await lineRecorded(db, paymentIntent.id, line.line_no);
+  const existing = await lineRecorded(db, paymentIntent.id, line.line_no, order.basket_order_id);
   if (existing) return { row: existing, deliveryConfirmUrl: null };
   const amounts = {
     quantity: line.quantity,
@@ -510,10 +520,10 @@ async function recordBasketLine(env, order, line, paymentIntent, shippingAddress
     }
   } catch (error) {
     // A concurrent finalize recorded this line first: its row is the answer.
-    const winner = await lineRecorded(db, paymentIntent.id, line.line_no);
+    const winner = await lineRecorded(db, paymentIntent.id, line.line_no, order.basket_order_id);
     if (!winner) throw error;
   }
-  return { row: await lineRecorded(db, paymentIntent.id, line.line_no), deliveryConfirmUrl };
+  return { row: await lineRecorded(db, paymentIntent.id, line.line_no, order.basket_order_id), deliveryConfirmUrl };
 }
 
 // One Transfer per seller, out of this charge, for the sellers' share (price minus the commission) of their lines that

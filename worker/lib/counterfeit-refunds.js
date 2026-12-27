@@ -54,6 +54,7 @@ export async function refundPurchaseBatch(env, purchases, { platformLine, fallba
         refundGrossCents: purchase.payment_intent_id ? details.grossCents : null,
         // #5139: either refund sends 99% of the price, so a card payment's share of the card companies' charge is not in it; the buyer is told.
         cardChargeKeptCents: cardChargeKeptOnRefund(purchase, details), // #5811: one rule, in refund-amounts.js
+        ...(details.buyerMessage ? { buyerMessage: details.buyerMessage } : {}), // #5814: an order on a tab not yet collected has its own sentence
         sellerKeepsEarnings: platformLine,
         ...(sellerNoticeFor ? { sellerNotice: sellerNoticeFor(purchase) } : {}),
       });

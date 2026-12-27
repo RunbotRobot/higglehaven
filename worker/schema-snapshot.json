@@ -954,6 +954,7 @@
       "stripe_fee_cents": "INTEGER|0||0",
       "stripe_payout_id": "TEXT|0||0",
       "stripe_transfer_id": "TEXT|0||0",
+      "tab_collected_at": "TEXT|0||0",
       "tab_id": "TEXT|0||0",
       "tax_cents": "INTEGER|1|0|0",
       "tax_location_code": "INTEGER|0||0",
@@ -1916,7 +1917,7 @@
     },
     "index:idx_purchases_payment_intent_id": {
       "tbl": "purchases",
-      "sql": "CREATE UNIQUE INDEX idx_purchases_payment_intent_id ON purchases(payment_intent_id, COALESCE(basket_line_no, 0)) WHERE payment_intent_id IS NOT NULL"
+      "sql": "CREATE UNIQUE INDEX idx_purchases_payment_intent_id ON purchases(payment_intent_id, COALESCE(basket_order_id, ''), COALESCE(basket_line_no, 0)) WHERE payment_intent_id IS NOT NULL"
     },
     "index:idx_purchases_seller_payout": {
       "tbl": "purchases",

@@ -18,6 +18,7 @@
 // again: the line is claimed for one order by a guarded UPDATE, the order row is keyed by its own id, and a Transfer already made for the
 // order is looked for in its transfer group before another is asked for.
 import { stripeConfigured, stripeRequest } from '../index.js';
+import { HttpError } from './http.js';
 import { isUserSuspended } from './account-moderation.js';
 import { bankPriceModelEnabled } from './bank-price-amounts.js';
 import { tabPurchasesEnabled } from './tab-state.js';
@@ -97,6 +98,14 @@ export async function payFrontedSeller(env, purchaseId) {
     }
   }
   await db.prepare('UPDATE purchases SET stripe_transfer_id = ? WHERE purchase_id = ? AND stripe_transfer_id IS NULL').bind(transfer.id, row.purchase_id).run();
+  // The order was read as standing before Stripe was asked. A refund that won its guard in between looked for a Transfer, found none and
+  // reversed nothing, so the money just sent for a refunded order is pulled back here (the second read of #5875). The key is the refund
+  // path's own, so whichever side runs second is a no-op. (A held sale's late Transfer closes the same gap the same way.)
+  const now = await db.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(row.purchase_id).first();
+  if (now?.refunded_at) {
+    await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transfer.id)}/reversals`, { amount: cents, metadata: { purchaseId: row.purchase_id } }, `refund-reversal:${row.purchase_id}`);
+    return { transferred: false, reason: 'not_standing', reversed: true, transferId: transfer.id };
+  }
   return { transferred: true, transferId: transfer.id, cents };
 }
 
@@ -192,4 +201,102 @@ export async function frontTabSale(env, { userId, buyerBuilderId, tabId, linePur
     transfer = { transferred: false, reason: 'error' };
   }
   return { fronted: true, purchaseId, basketOrderId, transfer };
+}
+
+// A tab's lines that were claimed for an order whose row was never written (the step stopped between the two) get their order now, so
+// "fronted" always means "is an order". Called before a tab is collected or carried; a line with its order is left alone. Throws if an
+// order cannot be finished: a tab is not collected over a line in that state. Callers use frontedOrdersReady below, which does not throw.
+export async function ensureFrontedOrders(env, { tabId, userId, buyerBuilderId = null }) {
+  const db = env.DB;
+  const { results } = await db.prepare(`
+    SELECT l.purchase_id, l.buyer_builder_id FROM purchase_tab_lines l
+    WHERE l.tab_id = ? AND l.order_purchase_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.purchase_id = l.order_purchase_id)
+  `).bind(tabId).all();
+  for (const line of results) {
+    const out = await frontTabSale(env, { userId, buyerBuilderId: buyerBuilderId ?? line.buyer_builder_id, tabId, linePurchaseId: line.purchase_id });
+    if (!out.fronted) throw new Error(`tab: a fronted line has no order and could not be given one (${line.purchase_id}: ${out.reason})`);
+  }
+  return results.length;
+}
+
+// What the buyer reads when a tab sale is refunded before their tab was collected: nothing comes back, because nothing was paid.
+export function uncollectedTabRefundMessage(productName, owedCents) {
+  return `"${productName || 'A product'}" was refunded before your tab was collected. You were not charged for it, and the $${(owedCents / 100).toFixed(2)} it had put on your tab is no longer owed.`;
+}
+
+// The money side of refunding a fronted order that has not been collected (purchases.tab_id set, no payment). The buyer has paid nothing,
+// so nothing is sent to them: the order's line comes off their tab (the tab owes that much less, and is closed if it then owes nothing),
+// the seller's Transfer is reversed for what it carried, and the seller's room under the fronting cap comes back. The caller has already
+// won the order's refund guard and runs the usual clawback after this (the builder's credit, the seller's carry, the ownership).
+// Returns { owedCents, reversedCents }. Throws a 409 while the tab is being collected (the order is about to have a payment; the refund is
+// then an ordinary one), and whatever Stripe throws for the reversal: the caller releases its guard and the refund can be pressed again,
+// which finds the line already gone and goes on to the reversal (its key is the refund path's own, so it is made once).
+export async function undoUncollectedFrontedOrder(env, purchase) {
+  const db = env.DB;
+  const line = await db.prepare(`
+    SELECT l.purchase_id, l.tab_id, l.amount_cents, l.tax_cents, t.state FROM purchase_tab_lines l JOIN purchase_tabs t ON t.tab_id = l.tab_id WHERE l.order_purchase_id = ?
+  `).bind(purchase.purchase_id).first();
+  let owedCents = 0;
+  if (line) {
+    if (line.state !== 'open' && line.state !== 'failed') {
+      throw new HttpError('This order is being paid for right now. Try again in a moment.', 409);
+    }
+    const owed = line.amount_cents + (Number.isInteger(line.tax_cents) && line.tax_cents > 0 ? line.tax_cents : 0);
+    // The line goes only while its tab is still open or failed; the tab's amount changes only if the line really went (changes() is the
+    // count of the statement just before it), and a tab left owing nothing is closed in the same statement (tab-remove.js does the same).
+    const [gone] = await db.batch([
+      db.prepare("DELETE FROM purchase_tab_lines WHERE purchase_id = ? AND order_purchase_id = ? AND tab_id IN (SELECT tab_id FROM purchase_tabs WHERE tab_id = ? AND state IN ('open', 'failed'))")
+        .bind(line.purchase_id, purchase.purchase_id, line.tab_id),
+      db.prepare(`
+        UPDATE purchase_tabs SET
+          state = CASE WHEN amount_cents - ?1 <= 0 THEN 'written_off' ELSE state END,
+          written_off_at = CASE WHEN amount_cents - ?1 <= 0 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE written_off_at END,
+          amount_cents = MAX(amount_cents - ?1, 0)
+        WHERE tab_id = ?2 AND state IN ('open', 'failed') AND changes() > 0
+      `).bind(owed, line.tab_id),
+    ]);
+    if ((gone.meta?.changes ?? 0) === 0) throw new HttpError('This order is being paid for right now. Try again in a moment.', 409);
+    owedCents = owed;
+    // The line went in this call, once: the seller's room under the cap comes back with it.
+    if (purchase.seller_id && Number.isInteger(purchase.seller_share_units)) await releaseSellerFronting(db, purchase.seller_id, purchase.seller_share_units);
+  } else {
+    // No line: an earlier try of this refund already took it off (and stopped at the reversal), or the tab was collected a moment ago.
+    const now = await db.prepare('SELECT payment_intent_id FROM purchases WHERE purchase_id = ?').bind(purchase.purchase_id).first();
+    if (now?.payment_intent_id) throw new HttpError('This order was paid for a moment ago. Try again in a moment.', 409);
+  }
+  // What the seller was sent for it comes back. The Transfer is looked for in the order's group as well as on the row, so one made a
+  // moment ago (its id not yet written) is still reversed; an order whose Transfer was never made has nothing to pull back.
+  const sellerCents = purchase.total_cents - purchase.commission_cents;
+  let reversedCents = 0;
+  if (sellerCents > 0 && stripeConfigured(env)) {
+    let transferId = purchase.stripe_transfer_id;
+    if (!transferId && purchase.basket_order_id) {
+      const found = await stripeRequest(env, 'GET', `transfers?transfer_group=${encodeURIComponent(purchase.basket_order_id)}&limit=1`);
+      transferId = found?.data?.[0]?.id || null;
+    }
+    if (transferId) {
+      await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(transferId)}/reversals`, { amount: sellerCents, metadata: { purchaseId: purchase.purchase_id } }, `refund-reversal:${purchase.purchase_id}`);
+      reversedCents = sellerCents;
+    }
+  }
+  return { owedCents, reversedCents };
+}
+
+// Whether a tab can be collected or carried now: true once every fronted line has its order (finishing any that lack one). False when one
+// cannot be finished (its product or the place it stood was deleted between the claim and the write): the tab then waits for a person, and
+// only the tab. The second read of #5875: thrown from here, the failure took down every card payment and every pay-ways answer of that
+// shopper, not just the tab. One admin-log row for a tab says so, so it is seen before the shopper asks.
+export async function frontedOrdersReady(env, { tabId, userId, buyerBuilderId = null }) {
+  try {
+    await ensureFrontedOrders(env, { tabId, userId, buyerBuilderId });
+    return true;
+  } catch (error) {
+    console.error('tab: a fronted line has no order and it could not be finished; the tab is not collected until it is', tabId, error?.message || error);
+    await env.DB.prepare(`INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json)
+      SELECT ?, NULL, 'tab_fronted_order_unfinished', 'purchase_tab', ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM admin_action_log WHERE action_type = 'tab_fronted_order_unfinished' AND target_id = ?)`)
+      .bind(`admin-action-${crypto.randomUUID()}`, tabId, JSON.stringify({ tabId, userId, reason: String(error?.message || error).slice(0, 300) }), tabId)
+      .run().catch((logError) => console.error('tab: the unfinished fronted order was not logged', tabId, logError));
+    return false;
+  }
 }

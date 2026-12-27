@@ -1,5 +1,5 @@
-// #5814 (leaf 8 of #5795, slice b): the tab priced by the price model, through the real routes, every line paid at collection (as a tab
-// line is today; paying the seller at the sale is the next slice). A tab holds bank prices, at most 18 cents of them; the purchase that
+// #5814 (leaf 8 of #5795, slices b and d): the tab priced by the price model, through the real routes. The seller is paid at the sale
+// (the sale is written as an order then, worker/lib/tab-front.js) and the shopper's money is collected later. A tab holds bank prices, at most 18 cents of them; the purchase that
 // takes it past that collects the lot in one card payment of the card total of every bank price in it, with all of what the card adds on
 // the purchase that collects. Behind TAB_PURCHASES_ENABLED and BANK_PRICE_MODEL_ENABLED (both off). Stripe is faked at the fetch boundary
 // and keeps books. Own file (own D1).
@@ -129,10 +129,11 @@ const onTab = (instanceId, who, body = {}) => post(`/instances/${instanceId}/pur
 const tabOf = (userId) => env.DB.prepare("SELECT * FROM purchase_tabs WHERE user_id = ? ORDER BY rowid DESC LIMIT 1").bind(userId).first();
 const tabLines = async (tabId) => (await env.DB.prepare('SELECT amount_cents, tax_cents FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all()).results;
 const ordersOf = async (builderId) => (await env.DB.prepare('SELECT template_id, total_cents, commission_cents, card_charge_cents, tax_cents, payment_method, seller_share_units, payment_intent_id FROM purchases WHERE buyer_builder_id = ? ORDER BY basket_line_no, created_at').bind(builderId).all()).results;
+const frontedOf = async (sellerId) => (await env.DB.prepare('SELECT tab_fronted_units AS units FROM sellers WHERE seller_id = ?').bind(sellerId).first()).units;
 const carryOf = async (sellerId) => (await env.DB.prepare('SELECT earnings_fraction_units AS units FROM sellers WHERE seller_id = ?').bind(sellerId).first()).units;
 
 describe('buying on a tab under the price model (#5814)', () => {
-  it('a 10-cent product (41 cents in the world) goes on the tab at its bank price: nothing is charged, nobody is paid yet, and it is the shopper\'s', async () => {
+  it('a 10-cent product (41 cents in the world) goes on the tab at its bank price: nothing is charged, it is the shopper\'s, and its seller is paid at once', async () => {
     bothOn();
     const { instanceIds: [instanceId], templateIds: [templateId] } = await world('add', [10]);
     const buyer = await shopper('tum-buyer-add');
@@ -144,7 +145,12 @@ describe('buying on a tab under the price model (#5814)', () => {
       const tab = await tabOf(buyer.userId);
       expect(tab).toMatchObject({ state: 'open', amount_cents: 10 });
       expect(await tabLines(tab.tab_id)).toEqual([{ amount_cents: 10, tax_cents: 0 }]);
-      expect(await ordersOf(buyer.builderId)).toEqual([]);
+      // The sale is an order from this moment, with its tab and no payment yet; its seller has been sent 9 cents from higglehaven's balance.
+      expect(await ordersOf(buyer.builderId)).toEqual([
+        { template_id: templateId, total_cents: 10, commission_cents: 1, card_charge_cents: 0, tax_cents: 0, payment_method: 'card', seller_share_units: 9_700_000, payment_intent_id: null },
+      ]);
+      expect((await env.DB.prepare('SELECT tab_id FROM purchases WHERE buyer_builder_id = ?').bind(buyer.builderId).first()).tab_id).toBe(tab.tab_id);
+      expect(stripe.transfers.map((t) => t.amount)).toEqual([9]);
       expect(stripe.payments()).toEqual([]);
       expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM owned_avatars WHERE builder_id = ? AND template_id = ?').bind(buyer.builderId, templateId).first()).n).toBe(1);
     });
@@ -156,6 +162,9 @@ describe('buying on a tab under the price model (#5814)', () => {
     const buyer = await shopper('tum-buyer-collect');
     await withStripe(async (stripe) => {
       expect((await onTab(first, buyer)).response.status).toBe(201);
+      // The first seller was paid at the sale, and has 9.7 cents of their $5.00 of uncollected sales in use.
+      expect(stripe.transfers.map((t) => t.amount)).toEqual([9]);
+      expect(await frontedOf(sellerA.sellerId)).toBe(9_700_000);
       expect((await quoteOf(second, buyer)).tabOffer).toEqual({ action: 'charge', hasCard: true, tabCents: 10, chargeCents: 50 });
       const bought = await onTab(second, buyer);
       expect(bought.response.status, JSON.stringify(bought.body)).toBe(201);
@@ -177,6 +186,14 @@ describe('buying on a tab under the price model (#5814)', () => {
       const tab = await tabOf(buyer.userId);
       expect(tab.state).toBe('settled');
       expect(await tabLines(tab.tab_id)).toEqual([]);
+      // The sale made on the tab stayed one order: it now carries the collecting payment, and the collecting order held only the new
+      // product as a line, with the 10 cents the tab owed as the part of its total that pays for the order already written.
+      const paymentId = stripe.payments()[0].id;
+      expect(rows.map((r) => r.payment_intent_id)).toEqual([paymentId, paymentId]);
+      expect(await env.DB.prepare('SELECT total_cents, tab_collected_cents, (SELECT COUNT(*) FROM basket_order_lines l WHERE l.basket_order_id = o.basket_order_id) AS lines FROM basket_orders o WHERE payment_intent_id = ?').bind(paymentId).first())
+        .toEqual({ total_cents: 50, tab_collected_cents: 10, lines: 1 });
+      expect(await frontedOf(sellerA.sellerId)).toBe(0); // collected: their room under the cap is back
+      expect(await frontedOf(sellerB.sellerId)).toBe(0); // paid from the collected money, never fronted
     });
   });
 
@@ -267,6 +284,89 @@ describe('buying on a tab under the price model (#5814)', () => {
       expect(rows.filter((r) => r.total_cents === 18).map((r) => r.card_charge_cents)).toEqual([0]);
       expect(rows.filter((r) => r.total_cents !== 18).reduce((sum, r) => sum + r.card_charge_cents, 0)).toBe(total - 2018);
       expect((await tabOf(buyer.userId)).state).toBe('settled');
+    });
+  });
+});
+
+describe('refunding a tab sale before the tab is collected (#5814)', () => {
+  it('the buyer paid nothing so nothing goes back: the order comes off their tab, the seller\'s 9 cents is pulled back, the builder\'s credit and the carry return', async () => {
+    bothOn();
+    const { host, instanceIds: [first, second], sellers: [sellerA], templateIds } = await world('undo', [10, 5]);
+    const buyer = await shopper('tum-buyer-undo');
+    await withStripe(async (stripe) => {
+      expect((await onTab(first, buyer)).response.status).toBe(201);
+      expect((await onTab(second, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 15 });
+      const order = await env.DB.prepare('SELECT * FROM purchases WHERE buyer_builder_id = ? AND template_id = ?').bind(buyer.builderId, templateIds[0]).first();
+      expect(order).toMatchObject({ total_cents: 10, payment_intent_id: null, stripe_transfer_id: 'tr_tum_1' });
+      expect(await carryOf(sellerA.sellerId)).toBe(700_000);
+      expect(await frontedOf(sellerA.sellerId)).toBe(9_700_000);
+
+      const done = await api(`/purchases/${order.purchase_id}/refund`, sellerA.session({ method: 'POST' }));
+      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+      // No refund is sent (there is no payment to refund); the Transfer made at the sale is reversed for the 9 cents it carried.
+      expect(stripe.calls.filter((c) => c.method === 'POST' && c.path === 'refunds')).toEqual([]);
+      expect(stripe.calls.filter((c) => c.path === 'transfers/tr_tum_1/reversals').map((c) => c.body.get('amount'))).toEqual(['9']);
+      // The tab owes only the other product now, and the refunded one is no longer the shopper's.
+      const tab = await tabOf(buyer.userId);
+      expect(tab).toMatchObject({ state: 'open', amount_cents: 5 });
+      expect(await tabLines(tab.tab_id)).toEqual([{ amount_cents: 5, tax_cents: 0 }]);
+      expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM owned_avatars WHERE builder_id = ? AND template_id = ?').bind(buyer.builderId, templateIds[0]).first()).n).toBe(0);
+      expect(await carryOf(sellerA.sellerId)).toBe(0);
+      expect(await frontedOf(sellerA.sellerId)).toBe(0);
+      expect(await env.DB.prepare('SELECT higgles_balance_cents AS cents, higgles_fraction_units AS units FROM builders WHERE builder_id = ?').bind(host.builderId).first()).toEqual({ cents: 0, units: 50_000 }); // only the other sale's 1%
+      const notices = (await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND message LIKE '%refunded%'").bind(buyer.builderId).all()).results.map((r) => r.message);
+      expect(notices).toEqual(['"Thing 0 undo" was refunded before your tab was collected. You were not charged for it, and the $0.10 it had put on your tab is no longer owed.']);
+      // Pressed again: nothing more moves.
+      expect((await api(`/purchases/${order.purchase_id}/refund`, sellerA.session({ method: 'POST' }))).response.status).not.toBe(200);
+      expect(stripe.calls.filter((c) => /\/reversals$/.test(c.path))).toHaveLength(1);
+    });
+  });
+
+  it('the only product on the tab: the tab is closed owing nothing, and the account can open one again', async () => {
+    bothOn();
+    const { instanceIds: [first, second], sellers: [sellerA], templateIds } = await world('undo-one', [10, 4]);
+    const buyer = await shopper('tum-buyer-undo-one');
+    await withStripe(async () => {
+      expect((await onTab(first, buyer)).response.status).toBe(201);
+      const order = await env.DB.prepare('SELECT purchase_id FROM purchases WHERE buyer_builder_id = ? AND template_id = ?').bind(buyer.builderId, templateIds[0]).first();
+      expect((await api(`/purchases/${order.purchase_id}/refund`, sellerA.session({ method: 'POST' }))).response.status).toBe(200);
+      expect(await tabOf(buyer.userId)).toMatchObject({ state: 'written_off', amount_cents: 0 });
+      expect((await onTab(second, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 4 });
+    });
+  });
+
+  it('while the tab is being collected the refund waits: it is refused, nothing moves, and it can be pressed again', async () => {
+    bothOn();
+    const { instanceIds: [first], sellers: [sellerA], templateIds } = await world('undo-busy', [10]);
+    const buyer = await shopper('tum-buyer-undo-busy');
+    await withStripe(async (stripe) => {
+      expect((await onTab(first, buyer)).response.status).toBe(201);
+      const order = await env.DB.prepare('SELECT purchase_id FROM purchases WHERE buyer_builder_id = ? AND template_id = ?').bind(buyer.builderId, templateIds[0]).first();
+      await env.DB.prepare("UPDATE purchase_tabs SET state = 'charging' WHERE user_id = ?").bind(buyer.userId).run();
+      const refused = await api(`/purchases/${order.purchase_id}/refund`, sellerA.session({ method: 'POST' }));
+      expect(refused.response.status).toBe(409);
+      expect(refused.body.error).toBe('This order is being paid for right now. Try again in a moment.');
+      expect((await env.DB.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(order.purchase_id).first()).refunded_at).toBeNull();
+      expect(stripe.calls.filter((c) => /\/reversals$/.test(c.path))).toEqual([]);
+      await env.DB.prepare("UPDATE purchase_tabs SET state = 'open' WHERE user_id = ?").bind(buyer.userId).run();
+      expect((await api(`/purchases/${order.purchase_id}/refund`, sellerA.session({ method: 'POST' }))).response.status).toBe(200);
+    });
+  });
+
+  it('after the tab is collected the same order is refunded like any cart line: 99% of its price back from the collecting payment, its own Transfer reversed', async () => {
+    bothOn();
+    const { instanceIds: [first, second], sellers: [sellerA], templateIds } = await world('undo-late', [10, 9]);
+    const buyer = await shopper('tum-buyer-undo-late');
+    await withStripe(async (stripe) => {
+      expect((await onTab(first, buyer)).response.status).toBe(201);
+      expect((await onTab(second, buyer)).body.tab).toMatchObject({ charged: true });
+      const order = await env.DB.prepare('SELECT purchase_id, payment_intent_id FROM purchases WHERE buyer_builder_id = ? AND template_id = ?').bind(buyer.builderId, templateIds[0]).first();
+      expect(order.payment_intent_id).toBe(stripe.payments()[0].id);
+      const done = await api(`/purchases/${order.purchase_id}/refund`, sellerA.session({ method: 'POST' }));
+      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+      const refunds = stripe.calls.filter((c) => c.method === 'POST' && c.path === 'refunds');
+      expect(refunds.map((c) => [c.body.get('payment_intent'), c.body.get('amount'), c.body.get('metadata[purchaseId]')])).toEqual([[order.payment_intent_id, '10', order.purchase_id]]); // 99% of 10 cents is 9.9, sent as 10
+      expect(stripe.calls.filter((c) => c.path === 'transfers/tr_tum_1/reversals').map((c) => c.body.get('amount'))).toEqual(['9']);
     });
   });
 });
