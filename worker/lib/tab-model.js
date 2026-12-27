@@ -17,7 +17,7 @@ import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 import { SHARE_UNITS_PER_CENT } from '../../shared/money.js';
 import { SHARE_PERCENT, cardPayment, cardTotalCents } from '../../shared/bank-price.js';
 import { salesTaxCents } from './sales-tax-amount.js';
-import { TAB_STATES } from './tab-state.js';
+import { TAB_STATES, TAB_CAP_CENTS } from './tab-state.js';
 
 // The most bank prices an open tab can hold: the largest amount whose card total is still under what a card can be charged.
 // Worked out from the arithmetic, not typed, so it moves with the card rate (18 cents today: its card total is 49).
@@ -48,7 +48,9 @@ export function planTabbedPurchaseUnderModel({ tabBankCents = 0, tabState = null
   if (bankCents > TAB_CAP_BANK_CENTS && tabBankCents === 0) return { action: 'refuse', reason: 'not_tabbable' }; // a card can take this one alone
   if (agreed !== true) return { action: 'refuse', reason: 'not_agreed' };
   if (tabState === TAB_STATES.CHARGING) return { action: 'refuse', reason: 'tab_charging' };
-  if (!Number.isInteger(tabBankCents) || tabBankCents < 0 || tabBankCents > TAB_CAP_BANK_CENTS) return { action: 'refuse', reason: 'invalid_tab' };
+  // A tab opened before the model holds prices in the world, up to the old cap. What it holds is what the shopper owes, so it is read as bank
+  // prices owed: it takes no more lines (it is over this cap) and the next purchase collects it.
+  if (!Number.isInteger(tabBankCents) || tabBankCents < 0 || tabBankCents > TAB_CAP_CENTS) return { action: 'refuse', reason: 'invalid_tab' };
   const total = tabBankCents + bankCents;
   // A failed tab (its card refused) takes no new lines: only a purchase that brings it to a payment a card can take collects it.
   if (tabState === TAB_STATES.FAILED && total <= TAB_CAP_BANK_CENTS) return { action: 'refuse', reason: 'tab_failed' };

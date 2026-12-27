@@ -10993,7 +10993,23 @@ webhook both do it) it is tried again, and an order that has its fee is not aske
 Worked through the routes in `worker/bank-price-routes.test.js` ($20.00 by bank is $20.70 by card and the seller is sent $19.40 either
 way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07 by bank; with $6.00 shipping $26.82 and $26.00; a cart
 of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
-amount is what it was. Not yet under the model (their own leaves): the rest of what Shop shows, the tab and the documents.
+amount is what it was. Not yet under the model (their own leaves): the rest of what Shop shows, paying a tab's seller at the sale, and the documents.
+
+**The tab under the model (#5814; both switches off).** With `BANK_PRICE_MODEL_ENABLED` and `TAB_PURCHASES_ENABLED` both on, a tab holds
+bank prices (`worker/lib/tab-model.js`). A product goes on it while its lines then hold 18 cents of bank prices or fewer (the largest
+amount whose card total is under what a card can be charged); a line keeps the sales tax it was sold with, worked out on its bank price,
+so what the tab owes is the bank prices and that tax. `tabOffer` in the purchase quote answers the same shapes: `add` with `tabCents` and
+`newTabCents` (what the tab owes in all), or `charge` with `chargeCents`, the one card payment that collects the tab with this product:
+`cardTotalCents` of every bank price in it, plus the tab's own tax, plus this product's tax (`taxCents`) on its bank price and what the
+card adds. All of what the card adds is charged with the purchase that collects the tab, so the figure a shopper was told they owe does
+not change. Worked example: 10 cents owed and a 9-cent product is one off-session payment of 50 cents; the order rows read 10 cents with
+no card charge and 9 cents with a card charge of 31. A card payment of a cart (or of one product bought alone, which is a cart of one)
+carries the tab the same way: one card total for the cart's bank prices and the tab's together, the addition split over the cart's own
+lines (`cardPartsOfPayment(..., { alsoCollectedCents })`), and `tabCents` in the answer is still what the tab owes. Both pay-ways
+answers price the card way as that payment will be and name the tab's part as `card.tabCents` (`POST /api/instances/:id/pay-ways` only
+under the model, where one product is a cart of one; `POST /api/basket/pay-ways` as before). A bank payment never carries a tab. A tab opened before the model holds prices in the world; what it holds is what the shopper owes, so it takes no more
+lines and the next purchase collects it. Every line is still paid at collection, as a tab line is with the model off; paying the seller
+at the sale is the next slice of #5814. Walked through the routes in `worker/tab-under-model.test.js`.
 
 **Refunds under the model (#5811).** The rule does not change: a refund returns 99% of the bank price and all of the sales tax,
 and never what the card companies took. Every order priced by the model is a cart's order, so its refund is the cart line's:

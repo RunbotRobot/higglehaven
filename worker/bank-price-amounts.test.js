@@ -53,12 +53,12 @@ describe('the switch (#5809)', () => {
     }
   });
 
-  it('keeps the tab off while the model is on (the tab moves onto the model in its own leaf)', () => {
+  it('the tab has its own switch, with the model on or off (#5814: the tab is priced by the model while the model is on)', () => {
     expect(tabPurchasesEnabled({ TAB_PURCHASES_ENABLED: 'true' })).toBe(true);
     expect(tabPurchasesEnabled({ TAB_PURCHASES_ENABLED: 'true', ...CHOICE })).toBe(true);
-    expect(tabPurchasesEnabled({ TAB_PURCHASES_ENABLED: 'true', BANK_PRICE_MODEL_ENABLED: 'true' })).toBe(true); // the model is not on without the choice
-    expect(tabPurchasesEnabled({ TAB_PURCHASES_ENABLED: 'true', ...ON })).toBe(false);
+    expect(tabPurchasesEnabled({ TAB_PURCHASES_ENABLED: 'true', ...ON })).toBe(true);
     expect(tabPurchasesEnabled({ ...ON })).toBe(false);
+    expect(tabPurchasesEnabled({ TAB_PURCHASES_ENABLED: 'yes', ...ON })).toBe(false);
   });
 });
 

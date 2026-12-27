@@ -1,0 +1,347 @@
+// #5814 (leaf 8 of #5795, slice b): the tab priced by the price model, through the real routes, every line paid at collection (as a tab
+// line is today; paying the seller at the sale is the next slice). A tab holds bank prices, at most 18 cents of them; the purchase that
+// takes it past that collects the lot in one card payment of the card total of every bank price in it, with all of what the card adds on
+// the purchase that collects. Behind TAB_PURCHASES_ENABLED and BANK_PRICE_MODEL_ENABLED (both off). Stripe is faked at the fetch boundary
+// and keeps books. Own file (own D1).
+import { applyD1Migrations, env } from 'cloudflare:test';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
+import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
+import { addLineToTab } from './lib/tab-ledger.js';
+import { cardTotalCents } from '../shared/bank-price.js';
+import { cardChargeCents } from '../shared/payment-price.js';
+import { TAB_CAP_BANK_CENTS } from './lib/tab-model.js';
+
+let adminSession;
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  adminSession = (await signupAdmin('tum-admin')).session;
+});
+const SWITCHES = ['BASKET_CHECKOUT_ENABLED', 'PAYMENT_CHOICE_ENABLED', 'BANK_PRICE_MODEL_ENABLED', 'SALES_TAX_ENABLED', 'TAB_PURCHASES_ENABLED'];
+afterEach(() => { for (const name of SWITCHES) delete env[name]; });
+const bothOn = () => { for (const name of ['BASKET_CHECKOUT_ENABLED', 'PAYMENT_CHOICE_ENABLED', 'BANK_PRICE_MODEL_ENABLED', 'TAB_PURCHASES_ENABLED']) env[name] = 'true'; };
+
+// A host with a lándlet and, for each bank price given, its own seller (with payouts) and an avatar placed once.
+async function world(tag, bankPrices) {
+  const host = await signupBuilder(`tum-host-${tag}`);
+  const landletId = `tum-lot-${tag}`;
+  await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }));
+  await api(`/landlets/${landletId}/claim`, host.session({ method: 'POST' }));
+  const out = { host, instanceIds: [], sellers: [], templateIds: [] };
+  for (const [i, bank] of bankPrices.entries()) {
+    const seller = await signupSeller(`tum-s${i}-${tag}`);
+    const templateId = `tum-t${i}-${tag}`;
+    const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+      templateId, name: `Thing ${i} ${tag}`, category: 'avatar', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: cardTotalCents(bank), sellerId: seller.sellerId,
+    }) }));
+    expect(made.response.status, JSON.stringify(made.body)).toBe(201);
+    // The migration's trigger gives every product its bank price beside the price in the world.
+    expect((await env.DB.prepare('SELECT bank_price_cents AS bank FROM catalog_templates WHERE template_id = ?').bind(templateId).first()).bank).toBe(bank);
+    await env.DB.prepare("UPDATE sellers SET stripe_account_id = ?, stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+      .bind(`acct_${i}_${tag}`, new Date().toISOString(), seller.sellerId).run();
+    const instanceId = `tum-i${i}-${tag}`;
+    expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: i, y: 0 }) }))).response.status).toBe(201);
+    out.instanceIds.push(instanceId);
+    out.sellers.push(seller);
+    out.templateIds.push(templateId);
+  }
+  return out;
+}
+
+// A shopper with a card saved and agreed for a tab.
+async function shopper(label) {
+  const account = await signupBuilder(label);
+  const { user_id: userId } = await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(account.builderId).first();
+  const now = new Date().toISOString();
+  await env.DB.prepare('INSERT INTO tab_cards (user_id, stripe_customer_id, payment_method_id, card_brand, card_last4, agreed_at, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(userId, `cus_${crypto.randomUUID()}`, 'pm_x', 'visa', '4242', now, now).run();
+  return { ...account, userId };
+}
+
+// Stripe, faked and keeping books. A tab's off-session payment succeeds when it is confirmed; a sheet's payment when the test says so.
+function fakeStripe() {
+  const calls = [];
+  const intents = new Map();
+  const transfers = [];
+  const book = { chargedCents: 0, feeCents: 0, transferredCents: 0 };
+  const originalFetch = globalThis.fetch;
+  env.STRIPE_SECRET_KEY = 'test-stripe-key';
+  const answer = (object, status = 200) => new Response(JSON.stringify(object), { status, headers: { 'content-type': 'application/json' } });
+  const succeed = (intent) => {
+    if (intent.status === 'succeeded') return intent;
+    intent.status = 'succeeded';
+    intent.latest_charge = `ch_${intent.id}`;
+    intent.feeCents = cardChargeCents(intent.amount);
+    book.chargedCents += intent.amount;
+    book.feeCents += intent.feeCents;
+    return intent;
+  };
+  globalThis.fetch = async (input, init) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    if (url.includes('webgis.dor.wa.gov')) return new Response('LocationCode=1726 Rate=0.1035 ResultCode=2', { status: 200 });
+    if (url.includes('api.resend.com')) return new Response('{}', { status: 200 });
+    if (!url.includes('stripe.com')) return originalFetch(input, init);
+    const path = url.split('/v1/')[1];
+    const method = init?.method || 'GET';
+    const body = new URLSearchParams(String(init?.body || ''));
+    calls.push({ path, method, body });
+    const metadata = Object.fromEntries([...body.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
+    if (method === 'POST' && path === 'payment_intents') {
+      const intent = { id: `pi_tum_${intents.size + 1}_${crypto.randomUUID().slice(0, 6)}`, client_secret: 'cs_tum', amount: Number(body.get('amount')), status: 'requires_payment_method', metadata, offSession: !!body.get('customer') };
+      intents.set(intent.id, intent);
+      return answer(intent);
+    }
+    const one = path.match(/^payment_intents\/([^/?]+)(?:\/(confirm|cancel))?/);
+    if (one) {
+      const intent = intents.get(one[1]);
+      if (!intent) return answer({ error: { message: 'No such payment' } }, 404);
+      if (one[2] === 'confirm') succeed(intent);
+      if (one[2] === 'cancel') intent.status = 'canceled';
+      return answer(intent);
+    }
+    if (method === 'GET' && path.startsWith('charges/')) {
+      const intent = [...intents.values()].find((i) => `ch_${i.id}` === path.split('/')[1].split('?')[0]);
+      return answer({ id: 'ch', balance_transaction: intent ? { id: 'txn', fee: intent.feeCents } : null });
+    }
+    if (method === 'POST' && path === 'transfers') {
+      const transfer = { id: `tr_tum_${transfers.length + 1}`, amount: Number(body.get('amount')), destination: body.get('destination'), metadata };
+      transfers.push(transfer);
+      book.transferredCents += transfer.amount;
+      return answer(transfer);
+    }
+    if (method === 'GET' && path.startsWith('transfers')) return answer({ data: [] });
+    return answer({ id: `obj_${calls.length}` });
+  };
+  return {
+    calls, intents, transfers, book, succeed,
+    payments: () => [...intents.values()],
+    platformCents: () => book.chargedCents - book.feeCents - book.transferredCents,
+    restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; },
+  };
+}
+async function withStripe(fn) {
+  const stripe = fakeStripe();
+  try { return await fn(stripe); } finally { stripe.restore(); }
+}
+const post = (path, who, body = {}) => api(path, who.session({ method: 'POST', body: JSON.stringify(body) }));
+const quoteOf = async (instanceId, who) => (await api(`/instances/${instanceId}/purchase-quote`, who.session())).body;
+const onTab = (instanceId, who, body = {}) => post(`/instances/${instanceId}/purchase`, who, { payOnTab: true, ...body });
+const tabOf = (userId) => env.DB.prepare("SELECT * FROM purchase_tabs WHERE user_id = ? ORDER BY rowid DESC LIMIT 1").bind(userId).first();
+const tabLines = async (tabId) => (await env.DB.prepare('SELECT amount_cents, tax_cents FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all()).results;
+const ordersOf = async (builderId) => (await env.DB.prepare('SELECT template_id, total_cents, commission_cents, card_charge_cents, tax_cents, payment_method, seller_share_units, payment_intent_id FROM purchases WHERE buyer_builder_id = ? ORDER BY basket_line_no, created_at').bind(builderId).all()).results;
+const carryOf = async (sellerId) => (await env.DB.prepare('SELECT earnings_fraction_units AS units FROM sellers WHERE seller_id = ?').bind(sellerId).first()).units;
+
+describe('buying on a tab under the price model (#5814)', () => {
+  it('a 10-cent product (41 cents in the world) goes on the tab at its bank price: nothing is charged, nobody is paid yet, and it is the shopper\'s', async () => {
+    bothOn();
+    const { instanceIds: [instanceId], templateIds: [templateId] } = await world('add', [10]);
+    const buyer = await shopper('tum-buyer-add');
+    await withStripe(async (stripe) => {
+      expect((await quoteOf(instanceId, buyer)).tabOffer).toEqual({ action: 'add', hasCard: true, tabCents: 0, newTabCents: 10 });
+      const bought = await onTab(instanceId, buyer);
+      expect(bought.response.status, JSON.stringify(bought.body)).toBe(201);
+      expect(bought.body.tab).toMatchObject({ onTab: true, tabCents: 10 });
+      const tab = await tabOf(buyer.userId);
+      expect(tab).toMatchObject({ state: 'open', amount_cents: 10 });
+      expect(await tabLines(tab.tab_id)).toEqual([{ amount_cents: 10, tax_cents: 0 }]);
+      expect(await ordersOf(buyer.builderId)).toEqual([]);
+      expect(stripe.payments()).toEqual([]);
+      expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM owned_avatars WHERE builder_id = ? AND template_id = ?').bind(buyer.builderId, templateId).first()).n).toBe(1);
+    });
+  });
+
+  it('then a 9-cent product collects it: one card payment of 50 cents, the 31 the card adds on the product that collects, each seller sent the cents their carry decides', async () => {
+    bothOn();
+    const { instanceIds: [first, second], sellers: [sellerA, sellerB], templateIds } = await world('collect', [10, 9]);
+    const buyer = await shopper('tum-buyer-collect');
+    await withStripe(async (stripe) => {
+      expect((await onTab(first, buyer)).response.status).toBe(201);
+      expect((await quoteOf(second, buyer)).tabOffer).toEqual({ action: 'charge', hasCard: true, tabCents: 10, chargeCents: 50 });
+      const bought = await onTab(second, buyer);
+      expect(bought.response.status, JSON.stringify(bought.body)).toBe(201);
+      expect(bought.body.tab).toMatchObject({ onTab: false, charged: true });
+      // One payment, off-session on the saved card, of the card total of 19 cents of bank prices.
+      expect(stripe.payments().map((p) => [p.amount, p.status, p.offSession])).toEqual([[50, 'succeeded', true]]);
+      const rows = await ordersOf(buyer.builderId);
+      expect(rows.map((r) => [r.template_id, r.total_cents, r.card_charge_cents, r.tax_cents, r.payment_method])).toEqual([
+        [templateIds[0], 10, 0, 0, 'card'],
+        [templateIds[1], 9, 31, 0, 'card'],
+      ]);
+      // 97% of 10 cents is 9.7: 9 sent, 0.7 carried. 97% of 9 is 8.73: 8 sent, 0.73 carried.
+      expect(rows.map((r) => [r.seller_share_units, r.total_cents - r.commission_cents])).toEqual([[9_700_000, 9], [8_730_000, 8]]);
+      expect(stripe.transfers.map((t) => t.amount)).toEqual([9, 8]);
+      expect([await carryOf(sellerA.sellerId), await carryOf(sellerB.sellerId)]).toEqual([700_000, 730_000]);
+      // The card companies took 31 of the 50; the 19 left is every share of both sales, and 17 of it has gone to the sellers so far.
+      expect(stripe.book).toMatchObject({ chargedCents: 50, feeCents: 31, transferredCents: 17 });
+      expect(stripe.platformCents()).toBe(2);
+      const tab = await tabOf(buyer.userId);
+      expect(tab.state).toBe('settled');
+      expect(await tabLines(tab.tab_id)).toEqual([]);
+    });
+  });
+
+  it('a tab holds at most 18 cents of bank prices: 9 and 9 go on, and one more cent collects all 19', async () => {
+    bothOn();
+    const { instanceIds: [a, b, c] } = await world('cap', [9, 9, 1]);
+    const buyer = await shopper('tum-buyer-cap');
+    await withStripe(async (stripe) => {
+      expect((await onTab(a, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 9 });
+      expect((await onTab(b, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 18 });
+      expect(TAB_CAP_BANK_CENTS).toBe(18);
+      expect((await quoteOf(c, buyer)).tabOffer).toEqual({ action: 'charge', hasCard: true, tabCents: 18, chargeCents: 50 });
+      expect((await onTab(c, buyer)).body.tab).toMatchObject({ charged: true });
+      expect(stripe.payments().map((p) => p.amount)).toEqual([50]);
+      expect((await ordersOf(buyer.builderId)).map((r) => [r.total_cents, r.card_charge_cents])).toEqual([[9, 0], [9, 0], [1, 31]]);
+    });
+  });
+
+  it('a product a card can take alone (19 cents by bank, 50 in the world) is never a tab\'s; bought by card with a tab owed, its payment carries the tab at one card total', async () => {
+    bothOn();
+    const { instanceIds: [small, alone], templateIds } = await world('carry', [18, 19]);
+    const buyer = await shopper('tum-buyer-carry');
+    await withStripe(async (stripe) => {
+      expect((await onTab(small, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 18 });
+      expect('tabOffer' in (await quoteOf(alone, buyer))).toBe(false);
+      const refused = await onTab(alone, buyer);
+      expect(refused.response.status).toBe(400);
+      // Bought the ordinary way, by card: one product alone is a cart of one, and it carries the tab. 37 cents of bank prices.
+      const total = cardTotalCents(37);
+      expect(total).toBe(69); // not the product's own 50 cents and the tab's 18
+      // The sheet is told so before any payment exists; by bank the product is paid alone and the tab stays.
+      const ways = await post(`/instances/${alone}/pay-ways`, buyer, {});
+      expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
+      expect(ways.body.card).toEqual({ totalCents: total, taxCents: 0, tabCents: 18 });
+      expect(ways.body.bank.totalCents).toBe(19);
+      const started = await post(`/instances/${alone}/purchase`, buyer, { paymentMethod: 'card' });
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      expect(started.body).toMatchObject({ totalCents: total, tabCents: 18 });
+      await finalizeSucceededPaymentIntent(env, stripe.succeed(stripe.intents.get(started.body.paymentIntentId)));
+      const rows = await ordersOf(buyer.builderId);
+      expect(rows.map((r) => [r.template_id, r.total_cents, r.card_charge_cents]).sort()).toEqual([
+        [templateIds[0], 18, 0],
+        [templateIds[1], 19, total - 37],
+      ].sort());
+      expect(stripe.book.chargedCents).toBe(total);
+      expect((await tabOf(buyer.userId)).state).toBe('settled');
+    });
+  });
+
+  it('with Washington tax: the line keeps the tax it was sold with on its bank price, and the product that collects is taxed on its price and what the card adds', async () => {
+    bothOn();
+    env.SALES_TAX_ENABLED = 'true';
+    const { instanceIds: [first, second] } = await world('tax', [10, 9]);
+    const buyer = await shopper('tum-buyer-tax');
+    await withStripe(async (stripe) => {
+      // 10.35% of 10 cents is 1 cent: the tab owes 11.
+      const bought = await onTab(first, buyer, { taxZip: '98101' });
+      expect(bought.response.status, JSON.stringify(bought.body)).toBe(201);
+      expect(bought.body.tab).toMatchObject({ onTab: true, tabCents: 11, taxCents: 1 });
+      const collected = await onTab(second, buyer, { taxZip: '98101' });
+      expect(collected.response.status, JSON.stringify(collected.body)).toBe(201);
+      // 50 cents for the bank prices, the tab's 1 cent of tax, and 10.35% of the 40 cents the second product costs by card: 4 cents.
+      expect(stripe.payments().map((p) => p.amount)).toEqual([55]);
+      expect((await ordersOf(buyer.builderId)).map((r) => [r.total_cents, r.card_charge_cents, r.tax_cents])).toEqual([[10, 0, 1], [9, 31, 4]]);
+    });
+  });
+
+  it('a cart paid by card carries the tab: one card total for the cart and the tab together, the addition on the cart\'s own lines; by bank the tab stays', async () => {
+    bothOn();
+    const { instanceIds: [small, big, other] } = await world('cart', [18, 1200, 800]);
+    const buyer = await shopper('tum-buyer-cart');
+    await withStripe(async (stripe) => {
+      expect((await onTab(small, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 18 });
+      for (const instanceId of [big, other]) expect((await post('/basket', buyer, { instanceId })).response.status).toBe(201);
+      const ways = await post('/basket/pay-ways', buyer, {});
+      expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
+      // $20.00 of the cart's bank prices and the tab's 18 cents: $20.89, a cent more than the cart's own card total ($20.70) and the tab.
+      const total = cardTotalCents(2000 + 18);
+      expect(total).toBe(cardTotalCents(2000) + 18 + 1);
+      expect(ways.body.card).toMatchObject({ totalCents: total, tabCents: 18 });
+      expect(ways.body.bank.totalCents).toBe(2000); // the tab is not in a bank payment
+      const started = await post('/basket/checkout', buyer, { paymentMethod: 'card' });
+      expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+      expect(started.body).toMatchObject({ totalCents: total, tabCents: 18 });
+      await finalizeSucceededPaymentIntent(env, stripe.succeed(stripe.intents.get(started.body.paymentIntentId)));
+      const rows = await ordersOf(buyer.builderId);
+      expect(rows.reduce((sum, r) => sum + r.total_cents + r.card_charge_cents, 0)).toBe(total);
+      expect(rows.filter((r) => r.total_cents === 18).map((r) => r.card_charge_cents)).toEqual([0]);
+      expect(rows.filter((r) => r.total_cents !== 18).reduce((sum, r) => sum + r.card_charge_cents, 0)).toBe(total - 2018);
+      expect((await tabOf(buyer.userId)).state).toBe('settled');
+    });
+  });
+});
+
+describe('a tab opened before the model, collected under it (#5814)', () => {
+  it('what it holds is what the shopper owes: it takes no more lines, and the next small purchase collects it at the card total of both', async () => {
+    env.TAB_PURCHASES_ENABLED = 'true';
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { instanceIds: [first, second] } = await world('before', [10, 9]);
+    const buyer = await shopper('tum-buyer-before');
+    await withStripe(async (stripe) => {
+      // With the model off the first product goes on the tab at its price in the world, 41 cents.
+      expect((await onTab(first, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 41 });
+      env.PAYMENT_CHOICE_ENABLED = 'true';
+      env.BANK_PRICE_MODEL_ENABLED = 'true';
+      // 41 cents owed and a 9-cent product: 50 cents of amounts owed, one card payment of their card total (82, not 41 + 40).
+      const total = cardTotalCents(50);
+      expect(total).toBe(82);
+      expect((await quoteOf(second, buyer)).tabOffer).toEqual({ action: 'charge', hasCard: true, tabCents: 41, chargeCents: total });
+      expect((await onTab(second, buyer)).body.tab).toMatchObject({ charged: true });
+      expect(stripe.payments().map((p) => p.amount)).toEqual([total]);
+      expect((await ordersOf(buyer.builderId)).map((r) => [r.total_cents, r.card_charge_cents])).toEqual([[41, 0], [9, 32]]);
+    });
+  });
+});
+
+describe('the ledger\'s cap on a tab\'s prices (#5814)', () => {
+  const line = (n) => ({ instanceId: `tum-cap-i${n}`, templateId: `tum-cap-t${n}` });
+  it('holds 18 cents of prices whatever their tax, refuses the line that would pass it, and two at once cannot both get in', async () => {
+    const userId = (await shopper('tum-buyer-ledger')).userId;
+    const add = (n, priceCents, tax = null) => addLineToTab(env.DB, { userId, purchaseId: `tum-cap-${n}`, priceCents, tax, line: line(n), capPriceCents: 18 });
+    expect(await add(1, 10, { taxCents: 1, rateBps: 1035, locationCode: 1726 })).toMatchObject({ added: true, tabCents: 11 });
+    expect(await add(2, 9)).toEqual({ added: false, reason: 'tab_full_or_busy' }); // 19 cents of prices
+    // Two Buys of 4 cents at the same moment: together they would make 18, so both fit; a third of 1 cent then does not.
+    const both = await Promise.all([add(3, 4), add(4, 4)]);
+    expect(both.map((r) => r.added)).toEqual([true, true]);
+    expect(await add(5, 1)).toEqual({ added: false, reason: 'tab_full_or_busy' });
+    expect((await tabOf(userId)).amount_cents).toBe(19); // 18 of prices and the 1 cent of tax
+    expect(await add(6, 19)).toEqual({ added: false, reason: 'not_tabbable' });
+  });
+
+  it('two lines that cannot both fit, added at once: exactly one gets in', async () => {
+    const userId = (await shopper('tum-buyer-race')).userId;
+    const add = (n, priceCents) => addLineToTab(env.DB, { userId, purchaseId: `tum-race-${n}`, priceCents, line: line(`r${n}`), capPriceCents: 18 });
+    expect((await add(0, 10)).added).toBe(true);
+    const both = await Promise.all([add(1, 6), add(2, 6)]);
+    expect(both.filter((r) => r.added)).toHaveLength(1);
+    expect((await tabOf(userId)).amount_cents).toBe(16);
+  });
+});
+
+describe('a cart payment holds a tab only as it read it (#5814)', () => {
+  it('a product that went on the tab after the order read it is not lost: the hold fails, and with the amount unchanged it succeeds', async () => {
+    const { holdTabForOrder } = await import('./lib/tab-settle.js');
+    const userId = (await shopper('tum-buyer-hold')).userId;
+    const add = (n, priceCents) => addLineToTab(env.DB, { userId, purchaseId: `tum-hold-${n}`, priceCents, line: { instanceId: `tum-hold-i${n}`, templateId: `tum-hold-t${n}` } });
+    const { tabId } = await add(1, 10);
+    // An order was made carrying the 10 cents; before it holds the tab, a 5-cent product goes on it.
+    expect((await add(2, 5)).added).toBe(true);
+    expect(await holdTabForOrder(env, { tabId, basketOrderId: 'bko_tum_hold_a', owedCents: 10 })).toBe(false);
+    expect(await tabOf(userId)).toMatchObject({ state: 'open', amount_cents: 15, basket_order_id: null });
+    expect(await holdTabForOrder(env, { tabId, basketOrderId: 'bko_tum_hold_b', owedCents: 15 })).toBe(true);
+    expect(await tabOf(userId)).toMatchObject({ state: 'charging', charge_mode: 'interactive', basket_order_id: 'bko_tum_hold_b' });
+  });
+});
+
+describe('with the model off the tab is what it is today (#5814)', () => {
+  it('a 30-cent product goes on the tab at its price in the world, and the ledger keeps its one cap', async () => {
+    env.TAB_PURCHASES_ENABLED = 'true';
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    const { instanceIds: [instanceId] } = await world('off', [10]); // 41 cents in the world
+    const buyer = await shopper('tum-buyer-off');
+    await withStripe(async () => {
+      expect((await quoteOf(instanceId, buyer)).tabOffer).toEqual({ action: 'add', hasCard: true, tabCents: 0, newTabCents: 41 });
+      expect((await onTab(instanceId, buyer)).body.tab).toMatchObject({ onTab: true, tabCents: 41 });
+    });
+  });
+});

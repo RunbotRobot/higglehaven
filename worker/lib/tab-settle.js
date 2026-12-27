@@ -9,12 +9,56 @@ import { computePurchaseAmounts, commissionRatesFor, paymentChoiceFor } from './
 import { splitCardCharge } from '../../shared/payment-price.js'; // #5126
 import { tabPurchasesEnabled } from './tab-state.js';
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
+import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5814
+import { cardTotalCents } from '../../shared/bank-price.js';
+import { tabCollection } from './tab-model.js';
+
+// #5814: one order line priced by the price model, from a row in a tab line's shape. `amount_cents` is its bank price and `cardPartCents` its
+// part of what the card adds to the payment. `storedTaxCents` is the tax a tab's own line was sold with, kept as it is; left out, the line is
+// one being bought now and its tax is worked out on its price and its card part together, at the rate on the row.
+function modelOrderLine(env, l, cardPartCents, storedTaxCents = null) {
+  const tax = storedTaxCents === null && Number.isInteger(l.tax_rate_bps) ? { rateBps: l.tax_rate_bps, locationCode: Number.isInteger(l.tax_location_code) ? l.tax_location_code : null } : null;
+  const amounts = computePurchaseAmounts(
+    { price_cents: cardTotalCents(l.amount_cents), bank_price_cents: l.amount_cents }, { quantity: 1 }, l.buyer_label || null, null,
+    commissionRatesFor(env), paymentChoiceFor(env, 'card', cardPartCents), tax,
+  );
+  const taxCents = storedTaxCents === null ? amounts.taxCents : storedTaxCents;
+  return {
+    instanceId: l.instance_id, templateId: l.template_id, sellerId: l.seller_id ?? null, landletOwnerBuilderId: l.landlet_owner_builder_id ?? null,
+    productName: l.product_name ?? null, buyerLabel: l.buyer_label ?? null, quantity: 1,
+    unitPriceCents: amounts.unitPriceCents, totalCents: amounts.totalCents, commissionCents: amounts.commissionCents,
+    builderShareCents: amounts.builderShareCents, builderShareUnits: amounts.builderShareUnits, platformShareCents: amounts.platformShareCents,
+    sellerShareUnits: amounts.sellerShareUnits, platformShareUnits: amounts.platformShareUnits,
+    paymentMethod: 'card', cardChargeCents: amounts.cardChargeCents, bankDiscountCents: 0,
+    taxCents, taxRateBps: Number.isInteger(l.tax_rate_bps) ? l.tax_rate_bps : null, taxLocationCode: Number.isInteger(l.tax_location_code) ? l.tax_location_code : null,
+    chargeCents: amounts.totalCents + amounts.cardChargeCents + taxCents,
+    isDigitalGood: true, isAvatarCategory: !!l.is_avatar_category, isAnimationCategory: !!l.is_animation_category, shippingCents: 0,
+  };
+}
+
+// #5814: the order lines of the purchases that collect a tab off-session under the price model (the one product that brought it to a payment a
+// card can take), `rows` in a tab line's shape with `amount_cents` their bank price. The card total is worked out on the tab's lines and these
+// together, and these carry all of what the card adds (tabCollection): what the tab's own lines owe does not change. Called with the tab's
+// lines as they stand once the tab is `charging`, so nothing can be added between the sum and the order.
+export function collectingLinesUnderModel(env, tabLines, rows) {
+  const sum = (key) => tabLines.reduce((total, l) => total + (Number.isInteger(l[key]) && l[key] > 0 ? l[key] : 0), 0);
+  const collection = tabCollection({
+    tabBankCents: sum('amount_cents'), tabTaxCents: sum('tax_cents'),
+    lines: rows.map((r) => ({ bankCents: r.amount_cents, taxRateBps: Number.isInteger(r.tax_rate_bps) ? r.tax_rate_bps : null, key: r.instance_id })),
+  });
+  return rows.map((r, i) => modelOrderLine(env, r, collection.lines[i].cardPartCents));
+}
 
 // The cart-order lines for a tab's lines, in the order they were added. Shares are worked out now, on the line's own price (what the buyer
 // saw), with the commission in force at settlement. The sales tax is NOT worked out now: it is the tax the line was sold with (migration 0295),
 // carried as it is, so the order charges exactly what the tab holds whatever the rate or the buyer's address has become since. It is on top of
 // the price and no share is taken on it, as for every taxed line (#5112).
+// #5814, under the price model: a line's `amount_cents` is its bank price and its shares are the model's exact ones; it carries no part of
+// what the card adds (the purchases that collect the tab carry all of it), so with its tax it is charged exactly what it put on the tab.
 export function tabLinesAsOrderLines(env, tabLines) {
+  if (bankPriceModelEnabled(env)) {
+    return tabLines.map((l) => modelOrderLine(env, l, 0, Number.isInteger(l.tax_cents) && l.tax_cents > 0 ? l.tax_cents : 0));
+  }
   return tabLines.map((l) => {
     const amounts = computePurchaseAmounts({ price_cents: l.amount_cents }, { quantity: 1 }, l.buyer_label || null, null, commissionRatesFor(env));
     const taxCents = Number.isInteger(l.tax_cents) && l.tax_cents > 0 ? l.tax_cents : 0;
@@ -36,7 +80,10 @@ export function tabLinesAsOrderLines(env, tabLines) {
 // Without this the shares were taken on the full price and higglehaven paid the charge itself: about 30 cents on every collection,
 // on a sale it keeps a cent or two of. With the switch off `paymentChoiceFor` is null and the lines are returned as they were.
 // `lines` are in cart-line shape, each one product at its listed price (a tab holds digital goods only: no shipping, quantity 1).
+// #5814: under the price model the lines arrive already priced as one payment (the tab's lines with no part of what the card adds, the
+// collecting purchases with all of it), so there is nothing to split here.
 export function withTabCardCharge(env, lines) {
+  if (bankPriceModelEnabled(env)) return lines;
   if (!paymentChoiceFor(env, 'card') || lines.length === 0) return lines;
   const split = splitCardCharge(lines.map((l) => ({ listedCents: l.unitPriceCents * l.quantity, key: l.instanceId })));
   return lines.map((l, i) => {
@@ -74,7 +121,10 @@ export async function startTabSettlement(env, { userId, buyerBuilderId = null, t
   try {
     const { results: tabLines } = await db.prepare('SELECT * FROM purchase_tab_lines WHERE tab_id = ? ORDER BY created_at, purchase_id').bind(tabId).all();
     if (tabLines.length === 0 || tabLines.some((l) => !l.instance_id || !l.template_id)) { await putBack(); return { refused: 'no_lines' }; } // a line without its snapshot cannot become an order
-    const lines = withTabCardCharge(env, [...tabLinesAsOrderLines(env, tabLines), ...extraLines]);
+    // #5814: `extraLines` may be a function of the tab's lines (the price model's: the collecting purchase is priced against the lines the order
+    // really holds, read just above with the tab already `charging`).
+    const extras = typeof extraLines === 'function' ? extraLines(tabLines) : extraLines;
+    const lines = withTabCardCharge(env, [...tabLinesAsOrderLines(env, tabLines), ...extras]);
     // What the card is charged: the lines' prices (net of the card companies' charge plus that charge, when the lines carry one) and
     // their tax, the same sum the order's own total is (createBasketOrder).
     if (lines.reduce((sum, l) => sum + l.totalCents + (l.cardChargeCents || 0) + (l.taxCents || 0), 0) < CARD_MINIMUM_CENTS) { await putBack(); return { refused: 'below_minimum' }; }
@@ -129,10 +179,13 @@ export async function tabToCarry(env, db, userId, method) {
 }
 
 // open | failed -> charging on this order, as an interactive (sheet) payment. False when another payment took the tab first.
-export async function holdTabForOrder(env, { tabId, basketOrderId }) {
+// `owedCents` (#5814): what the order carries for the tab (its lines' prices and tax, as read when the order was made). The tab is held only
+// if it still owes exactly that: a product bought on the tab between that read and this hold is a line the order does not carry, and settling
+// would delete it unpaid (completeTabSettlement clears every line of the tab). Then the hold fails and the caller closes the order.
+export async function holdTabForOrder(env, { tabId, basketOrderId, owedCents = null }) {
   const moved = await env.DB.prepare(
-    "UPDATE purchase_tabs SET state = 'charging', charge_mode = 'interactive', basket_order_id = ? WHERE tab_id = ? AND state IN ('open', 'failed')",
-  ).bind(basketOrderId, tabId).run();
+    `UPDATE purchase_tabs SET state = 'charging', charge_mode = 'interactive', basket_order_id = ? WHERE tab_id = ? AND state IN ('open', 'failed')${owedCents === null ? '' : ' AND amount_cents = ?'}`,
+  ).bind(...(owedCents === null ? [basketOrderId, tabId] : [basketOrderId, tabId, owedCents])).run();
   return (moved.meta?.changes ?? 0) > 0;
 }
 

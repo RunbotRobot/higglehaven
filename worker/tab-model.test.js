@@ -50,7 +50,9 @@ describe('what a tab holds under the price model (#5814)', () => {
     // 19 cents and up with nothing owed is a card's own payment, not a tab's; with a tab owed it collects the tab.
     expect(plan({ bankCents: 19 })).toEqual({ action: 'refuse', reason: 'not_tabbable' });
     expect(plan({ bankCents: 19, tabBankCents: 1, tabState: 'open' })).toEqual({ action: 'charge', bankCents: 20, cardTotalCents: cardTotalCents(20) });
-    for (const tabBankCents of [-1, 19, 2.5]) expect(plan({ tabBankCents, tabState: 'open' })).toEqual({ action: 'refuse', reason: 'invalid_tab' });
+    for (const tabBankCents of [-1, 50, 2.5]) expect(plan({ tabBankCents, tabState: 'open' })).toEqual({ action: 'refuse', reason: 'invalid_tab' });
+    // A tab opened before the model (it may hold up to 49 cents) takes no more lines: the next purchase collects what it holds.
+    expect(plan({ tabBankCents: 30, tabState: 'open', bankCents: 1 })).toEqual({ action: 'charge', bankCents: 31, cardTotalCents: cardTotalCents(31) });
   });
 
   it('a line\'s tax is on its bank price, at the rate of the sale', () => {

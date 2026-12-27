@@ -18,9 +18,13 @@ import { TAB_CAP_CENTS } from './tab-state.js';
 // `tax` is the sales tax the product was sold with ({ taxCents, rateBps, locationCode }, migration 0295), or null when none is owed. The line
 // keeps its price and its tax apart; the tab owes both, and the cap is on the whole of what is owed, so tax can never take an open tab to the
 // card minimum. A product whose price plus tax is over the cap by itself is `tab_full_or_busy`, like one that would overfill the tab.
-export async function addLineToTab(db, { userId, purchaseId, sellerId = null, priceCents, tax = null, line: snapshot = {} }) {
+// `capPriceCents` (#5814, the price model): when given, `priceCents` is a bank price and the tab's lines may hold at most this many cents of
+// prices between them, tax apart (18 cents: worker/lib/tab-model.js). It is held in the same UPDATE as the other guard, on the sum of the
+// lines' own prices, so two Buys at once cannot take a tab past it. Left out, the tab is as built: one cap, on everything it owes.
+export async function addLineToTab(db, { userId, purchaseId, sellerId = null, priceCents, tax = null, line: snapshot = {}, capPriceCents = null }) {
   if (typeof snapshot.instanceId !== 'string' || typeof snapshot.templateId !== 'string') throw new TypeError('A tab line needs the instance and the product it is for');
-  if (!Number.isInteger(priceCents) || priceCents < 1 || priceCents > TAB_CAP_CENTS) return { added: false, reason: 'not_tabbable' };
+  if (capPriceCents !== null && (!Number.isInteger(capPriceCents) || capPriceCents < 1 || capPriceCents > TAB_CAP_CENTS)) throw new TypeError('A tab\'s cap on prices is a whole number of cents, at most what a tab can owe');
+  if (!Number.isInteger(priceCents) || priceCents < 1 || priceCents > (capPriceCents ?? TAB_CAP_CENTS)) return { added: false, reason: 'not_tabbable' };
   const taxCents = tax ? tax.taxCents : 0;
   if (!Number.isInteger(taxCents) || taxCents < 0) throw new TypeError('A tab line\'s tax is a whole number of cents');
   const owedCents = priceCents + taxCents;
@@ -41,8 +45,12 @@ export async function addLineToTab(db, { userId, purchaseId, sellerId = null, pr
   if (open) {
     tabId = open.tab_id;
     statements = [
-      db.prepare("UPDATE purchase_tabs SET amount_cents = amount_cents + ? WHERE tab_id = ? AND state = 'open' AND amount_cents + ? <= ?")
-        .bind(owedCents, tabId, owedCents, TAB_CAP_CENTS),
+      capPriceCents === null
+        ? db.prepare("UPDATE purchase_tabs SET amount_cents = amount_cents + ? WHERE tab_id = ? AND state = 'open' AND amount_cents + ? <= ?")
+          .bind(owedCents, tabId, owedCents, TAB_CAP_CENTS)
+        : db.prepare(`UPDATE purchase_tabs SET amount_cents = amount_cents + ?1 WHERE tab_id = ?2 AND state = 'open' AND amount_cents + ?1 <= ?3
+            AND (SELECT COALESCE(SUM(amount_cents), 0) FROM purchase_tab_lines WHERE tab_id = ?2) + ?4 <= ?5`)
+          .bind(owedCents, tabId, TAB_CAP_CENTS, priceCents, capPriceCents),
       addLine(tabId),
     ];
   } else {

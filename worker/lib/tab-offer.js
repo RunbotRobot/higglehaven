@@ -8,14 +8,28 @@ import { planTabbedPurchase, tabPurchasesEnabled } from './tab-state.js';
 import { HttpError, ERROR_CODES } from './http.js';
 import { taxForPurchase } from './sales-tax-checkout.js';
 import { salesTaxCents } from './sales-tax-amount.js';
+import { bankPriceModelEnabled, bankPriceOfProduct } from './bank-price-amounts.js'; // #5814
+import { TAB_CAP_BANK_CENTS, planTabbedPurchaseUnderModel, tabCollection } from './tab-model.js';
+
+// #5814: what a product puts on a tab, before tax. Its price in the world as the tab was built; under the price model
+// (BANK_PRICE_MODEL_ENABLED) its bank price, because a tab then holds bank prices and is collected at their card total.
+export function tabPriceOf(env, template) {
+  return bankPriceModelEnabled(env) ? bankPriceOfProduct(template) : template.price_cents;
+}
+// What a tab's lines hold, apart: their prices and the tax they were sold with. The tab's own figure is the two together.
+export async function tabLineSums(db, tabId) {
+  const row = await db.prepare('SELECT COALESCE(SUM(amount_cents), 0) AS price_cents, COALESCE(SUM(tax_cents), 0) AS tax_cents FROM purchase_tab_lines WHERE tab_id = ?').bind(tabId).first();
+  return { priceCents: row?.price_cents ?? 0, taxCents: row?.tax_cents ?? 0 };
+}
 
 // The sales tax a small digital product is sold with, as a tab line keeps it: { taxCents, rateBps, locationCode }, or null when none is owed
 // (sales tax off, or the sale is not to Washington). The address is the one every digital good uses: the buyer's saved default address, else the
 // ZIP they type (`input.taxZip`). Throws the refusals of any purchase when the tax cannot be worked out (a ZIP is needed, the ZIP is not one, the
 // rate is unavailable), so a Buy stops before anything is written. The tax is on the price alone: a tab line is one unit with no shipping.
+// (#5814: under the price model that price is the bank price, which is what the line puts on the tab.)
 export async function smallProductTax(env, db, { userId, template, input = {} }) {
   const tax = await taxForPurchase(env, db, { userId, isDigitalGood: true, shippingAddress: null, input });
-  return tax ? { taxCents: salesTaxCents(template.price_cents, tax.rateBps), rateBps: tax.rateBps, locationCode: tax.locationCode ?? null } : null;
+  return tax ? { taxCents: salesTaxCents(tabPriceOf(env, template), tax.rateBps), rateBps: tax.rateBps, locationCode: tax.locationCode ?? null } : null;
 }
 
 // The same for the quote, which is only a look and has no ZIP to offer: it never refuses. `unknown` says the tax could not be worked out yet
@@ -39,10 +53,15 @@ export async function smallProductTaxForQuote(env, db, { userId, template }) {
 // A product whose price plus tax reaches the card minimum with nothing owed is not a tab purchase (a card can take it alone): null.
 // `hasCard` is whether a card the shopper agreed to is saved (a confirmed tab_cards row); with none, the page first asks for it
 // (src/shop/tabCardModal.js), which is also where the agreement is given, so planning here assumes it will be.
+// #5814, under the price model: the same answers on bank prices. The product's bank price goes on the tab while the tab then holds 18 cents of
+// bank prices or fewer; past that the purchase collects the tab, and `chargeCents` is the one card payment that does it (the card total of every
+// bank price in it, the tax the tab's lines were sold with, and this product's tax on its price and what the card adds), `taxCents` this
+// product's tax in that payment. `tabCents` and `newTabCents` stay what the tab owes in all (bank prices and their tax).
 export async function tabOfferFor(env, db, { userId, template, tax = null, taxUnknown = false }) {
   if (!tabPurchasesEnabled(env)) return null;
-  const price = template.price_cents;
-  if (!Number.isInteger(price) || price <= 0 || price >= CARD_MINIMUM_CENTS) return null;
+  const model = bankPriceModelEnabled(env);
+  const price = tabPriceOf(env, template);
+  if (!Number.isInteger(price) || price <= 0 || (model ? price > TAB_CAP_BANK_CENTS : price >= CARD_MINIMUM_CENTS)) return null;
   if (!isDigitalGoodTemplate(template) || !template.seller_id) return null;
   if (template.stock_quantity != null) return null; // a stocked product is bought through the stock-checked path, not on a tab (yet)
   // Avatars and animations only: they are the products that are the shopper's at once through an ownership row. Any other digital good would get a
@@ -51,12 +70,24 @@ export async function tabOfferFor(env, db, { userId, template, tax = null, taxUn
   const seller = await db.prepare('SELECT accepts_tab FROM sellers WHERE seller_id = ?').bind(template.seller_id).first();
   if (!seller || seller.accepts_tab !== 1) return null;
   const [tab, card] = await Promise.all([
-    db.prepare("SELECT state, amount_cents FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'charging', 'failed')").bind(userId).first(),
+    db.prepare("SELECT tab_id, state, amount_cents FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'charging', 'failed')").bind(userId).first(),
     db.prepare('SELECT 1 AS ok FROM tab_cards WHERE user_id = ? AND payment_method_id IS NOT NULL AND confirmed_at IS NOT NULL').bind(userId).first(),
   ]);
   const hasCard = Boolean(card);
   const tabCents = tab ? tab.amount_cents : 0;
   const taxCents = tax && Number.isInteger(tax.taxCents) && tax.taxCents > 0 ? tax.taxCents : 0;
+  if (model) {
+    const held = tab ? await tabLineSums(db, tab.tab_id) : { priceCents: 0, taxCents: 0 };
+    const plan = planTabbedPurchaseUnderModel({ tabBankCents: held.priceCents, tabState: tab ? tab.state : null, bankCents: price, agreed: true });
+    const unknown = taxUnknown ? { taxUnknown: true } : {};
+    if (plan.action === 'add') return { action: 'add', hasCard, tabCents, newTabCents: tabCents + price + taxCents, ...(taxCents > 0 ? { taxCents } : {}), ...unknown };
+    if (plan.action === 'charge') {
+      const collection = tabCollection({ tabBankCents: held.priceCents, tabTaxCents: held.taxCents, lines: [{ bankCents: price, taxRateBps: tax ? tax.rateBps : null, key: template.template_id }] });
+      return { action: 'charge', hasCard, tabCents, chargeCents: collection.chargeCents, ...(collection.taxCents > 0 ? { taxCents: collection.taxCents } : {}), ...unknown };
+    }
+    if (plan.reason === 'not_tabbable') return null;
+    return { action: 'refuse', hasCard, reason: plan.reason };
+  }
   const said = { ...(taxCents > 0 ? { taxCents } : {}), ...(taxUnknown ? { taxUnknown: true } : {}) };
   const plan = planTabbedPurchase({ tabCents, tabState: tab ? tab.state : null, priceCents: price + taxCents, agreed: true });
   if (plan.action === 'add') return { action: 'add', hasCard, tabCents, newTabCents: plan.tabCents, ...said };
