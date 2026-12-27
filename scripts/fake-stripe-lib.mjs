@@ -26,6 +26,14 @@ export function parseForm(body) {
 const num = (v) => (v === undefined ? undefined : Number(v));
 const listOf = (v) => (v && typeof v === 'object' ? Object.values(v) : v ? [v] : undefined);
 
+// The fee Stripe keeps on a payment made in the United States with a domestic card or bank account (its published prices). The walk of
+// the price model (#5817) follows the money to the cent, so the fake has to take what Stripe would.
+export function stripeFeeCents(paymentIntent) {
+  const amount = Number(paymentIntent?.amount) || 0;
+  if ((paymentIntent?.payment_method_types || []).includes('us_bank_account')) return Math.min(Math.round(amount * 0.008), 500);
+  return Math.round(amount * 0.029) + 30;
+}
+
 export function createFakeStripe() {
   const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, calls: [], failNext: [], refusedOutbound: [] };
   let n = 0;
@@ -81,6 +89,14 @@ export function createFakeStripe() {
       if (method === 'POST') { Object.assign(pi.metadata, form.metadata || {}); if (form.transfer_group) pi.transfer_group = form.transfer_group; return [200, pi]; }
       const expanded = /expand(\[|%5B)(\]|%5D)=latest_charge/.test(path);
       return [200, expanded && pi.latest_charge ? { ...pi, latest_charge: state.charges[pi.latest_charge] } : pi];
+    }
+    // #5817: the price model reads the fee Stripe really took from the charge's balance transaction (worker/lib/basket-checkout.js
+    // storeStripeFee). A charge that has been paid carries one; it is handed back whole only when the request expands it, as Stripe does.
+    if (resource === 'charges' && method === 'GET' && a) {
+      const ch = state.charges[a];
+      if (!ch) return [404, { error: { message: `No such charge: '${a}'`, code: 'resource_missing' } }];
+      const expanded = /expand(\[|%5B)(\]|%5D)=balance_transaction/.test(path);
+      return [200, expanded && ch.balance_transaction ? { ...ch, balance_transaction: { id: ch.balance_transaction, object: 'balance_transaction', amount: ch.amount, fee: ch.fee, net: ch.amount - ch.fee } } : ch];
     }
     if (resource === 'transfers') {
       if (method === 'POST' && !a) {
@@ -171,6 +187,8 @@ export function createFakeStripe() {
     if (status === 'processing') held.status = 'processing';
     if (status === 'succeeded') {
       held.status = 'succeeded'; held.amount_received = held.amount;
+      // What Stripe takes for itself on a United States payment: 2.9% and 30 cents by card, 0.8% (at most $5.00) from a bank account.
+      if (charge.fee == null) { charge.fee = stripeFeeCents(held); charge.balance_transaction = id('txn'); }
       if (held.transfer_data?.destination && !charge.transfer) {
         const fee = held.application_fee_amount || 0;
         // Stripe transfers the WHOLE charge to the destination and takes the application fee back from that account; the seller keeps the difference.

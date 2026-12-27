@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeStripe, parseForm } from './fake-stripe-lib.mjs';
+import { createFakeStripe, parseForm, stripeFeeCents } from './fake-stripe-lib.mjs';
 
 // #5543: the fake Stripe the local walks use (scripts/local-fake-stripe.mjs). These pin what it copies from Stripe, so a walk's answer can be trusted.
 const post = (fake, path, body) => fake.handle({ method: 'POST', path, body: new URLSearchParams(body).toString() });
@@ -22,6 +22,27 @@ describe('the fake Stripe', () => {
     const [, read] = get(fake, `payment_intents/${pi.id}?expand%5B%5D=latest_charge`);
     expect(read.latest_charge).toMatchObject({ transfer: transfer.id });
     expect(get(fake, `payment_intents/${pi.id}`)[1].latest_charge).toBe(read.latest_charge.id); // an id unless the request expands it
+  });
+
+  // #5817: the price model stores the fee Stripe really took on an order's payment, read from the charge's balance transaction.
+  it('takes Stripe\'s own fee on a paid charge and hands it back on the charge\'s balance transaction when asked to expand it', () => {
+    const fake = createFakeStripe();
+    const [, card] = post(fake, 'payment_intents', { amount: '2070' });
+    const [, bank] = post(fake, 'payment_intents', { amount: '2000', 'payment_method_types[0]': 'us_bank_account' });
+    expect(get(fake, 'charges/ch_none?expand%5B%5D=balance_transaction')[0]).toBe(404);
+    fake.settle(bank.id, 'processing');
+    const waiting = fake.state.intents[bank.id].latest_charge;
+    expect(get(fake, `charges/${waiting}?expand%5B%5D=balance_transaction`)[1].balance_transaction).toBeUndefined(); // no fee until the money arrives
+    fake.settle(card.id, 'succeeded');
+    fake.settle(bank.id, 'succeeded');
+    const paidByCard = get(fake, `charges/${fake.state.intents[card.id].latest_charge}?expand%5B%5D=balance_transaction`)[1];
+    expect(paidByCard.balance_transaction).toMatchObject({ amount: 2070, fee: 90, net: 1980 }); // 2.9% of $20.70 is 60 cents, and 30
+    const paidByBank = get(fake, `charges/${waiting}?expand%5B%5D=balance_transaction`)[1];
+    expect(paidByBank.balance_transaction).toMatchObject({ amount: 2000, fee: 16, net: 1984 }); // 0.8%
+    expect(typeof get(fake, `charges/${waiting}`)[1].balance_transaction).toBe('string'); // an id unless the request expands it
+    expect(stripeFeeCents({ amount: 100000, payment_method_types: ['us_bank_account'] })).toBe(500); // the bank's fee stops at $5.00
+    fake.settle(card.id, 'succeeded');
+    expect(fake.state.charges[fake.state.intents[card.id].latest_charge].fee).toBe(90); // settled twice, charged once
   });
 
   // #5135: the app once made a tab's payment unconfirmed with off_session set; Stripe refuses that, and a fake that took it hid the bug.
