@@ -24,6 +24,7 @@
 import { HttpError, ERROR_CODES } from './http.js';
 import { salesTaxCents } from './sales-tax-amount.js';
 import { SHARE_UNITS_PER_CENT } from '../../shared/money.js';
+import { BANK_MINIMUM_CENTS } from '../../shared/payment-price.js';
 import { SHARE_PERCENT, bankPriceCents, cardTotalCents, cardPayment, sharesOfBankPrice } from '../../shared/bank-price.js';
 import { PAYMENT_METHODS, splitCardCharge } from '../../shared/payment-price.js';
 
@@ -51,6 +52,14 @@ const wholeCents = (value) => Number.isInteger(value) && value >= 0;
 export function bankPriceOfProduct(template) {
   if (wholeCents(template?.bank_price_cents)) return template.bank_price_cents;
   return wholeCents(template?.price_cents) ? bankPriceCents(template.price_cents) : 0;
+}
+
+// #5813 (part of #5795): why the bank is not offered when the only reason is a total under a bank payment's minimum, said only while the
+// model is on (so with it off the answer is what it always was). A returned payment's own reason is never replaced. The page says it
+// in one line, the number from here ("Paying by bank starts at $0.50"), so a product of 19 to 49 cents by bank reads as card only, and why.
+export function belowBankMinimumFields(env, offer, aboveMinimum) {
+  if (!bankPriceModelEnabled(env) || aboveMinimum || offer?.notOfferedReason) return {};
+  return { notOfferedReason: 'below_bank_minimum', bankMinimumCents: BANK_MINIMUM_CENTS };
 }
 
 // A price in the world from 1 to 31 cents has no bank price (the flat 30 cents of a card payment leaves nothing of it). Sell

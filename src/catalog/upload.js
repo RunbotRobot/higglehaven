@@ -1750,8 +1750,8 @@ async function finishVideoGeneration(modelUrl) {
 }
 
 // #5758: after the model, the avatar's own job: skeleton, then standing and walking clips, then storing. The real stage and the
-// seller's elapsed time show as for the model; a failure is said in our words (the server's text) and the seller starts again from a
-// new picture, since a model already tried as an avatar is not tried twice.
+// seller's elapsed time show as for the model; a failure is said in our words (the server's text), and the same picture chosen again starts
+// the avatar steps over from the model already made (#5855).
 function pollAvatarGenerationJob(jobId, myFlowToken) {
   stopVideoGenPoll();
   const deadline = Date.now() + VIDEO_GEN_POLL_DEADLINE_MS;
@@ -1762,6 +1762,7 @@ function pollAvatarGenerationJob(jobId, myFlowToken) {
       const { status, modelUrl, error, createdAt, stage } = await fetchAvatarGenerationJobStatus(jobId);
       if (myFlowToken !== uploadFlowToken) return;
       if (status === 'complete') {
+        avatarRetry = null;
         uploadAvatarCategoryCheckbox.checked = true; // it is an avatar: the kind is already chosen on the next step
         uploadAnimationCategoryCheckbox.checked = false;
         uploadKindDetailsEl.open = true;
@@ -1771,7 +1772,7 @@ function pollAvatarGenerationJob(jobId, myFlowToken) {
       if (status === 'failed') {
         stopGenerationWait();
         refreshUploadVideoCredits();
-        setUploadStatus(error || "That picture couldn't be made into an avatar. Try a different picture.", true);
+        setUploadStatus(error || "That picture couldn't be made into an avatar. Try a different picture.", true); // the same picture again starts from the model already made (#5855)
         uploadSubmitBtn.disabled = false;
         return;
       }
@@ -1791,8 +1792,14 @@ function pollAvatarGenerationJob(jobId, myFlowToken) {
   tick();
 }
 
+// #5855: the model is the dearest step, so a failed avatar try is repeated from the model already made, not from a new one. What is kept is
+// the picture it was made from and its model job; choosing the same picture again goes straight to the avatar steps (the server takes the
+// credits back and refuses a try the provider turned down for its content).
+let avatarRetry = null; // { picture, modelJobId } after an avatar job failed, else null
+
 async function startAvatarStage(modelJobId, myFlowToken) {
   setUploadStatus('Starting your avatar…');
+  avatarRetry = { picture: uploadAvatarPicture, modelJobId };
   const job = await createAvatarGenerationJob(modelJobId);
   if (myFlowToken !== uploadFlowToken) return;
   refreshUploadVideoCredits();
@@ -1862,6 +1869,21 @@ async function avatarPictureBlob(file) {
 async function startVideoGeneration(videoFile, myFlowToken) {
   const fromPictures = Array.isArray(videoFile); // #5677: an array is the pictures chosen instead of a video
   const fromAvatarPicture = !fromPictures && videoFile.avatarPicture !== undefined; // #5758: one picture of a person
+  if (fromAvatarPicture && avatarRetry && avatarRetry.picture === videoFile.avatarPicture) {
+    // #5855: the same picture after a failed avatar try: the finished model is used again, so no new model is made or paid for.
+    const retry = avatarRetry;
+    try {
+      await startAvatarStage(retry.modelJobId, myFlowToken);
+    } catch (err) {
+      if (myFlowToken !== uploadFlowToken) return;
+      avatarRetry = null;
+      stopGenerationWait();
+      setUploadStatus(shownErrorMessage(err, "Couldn't start making that into an avatar. Try again in a moment."), true);
+      uploadSubmitBtn.disabled = false;
+    }
+    return;
+  }
+  avatarRetry = null;
   setUploadStatus(fromPictures || fromAvatarPicture ? 'Reading pictures…' : 'Reading video…');
   const frames = fromAvatarPicture ? [await avatarPictureBlob(videoFile.avatarPicture)] : fromPictures ? await confirmPictureViews(videoFile, myFlowToken) : await confirmVideoViews(videoFile, myFlowToken); // #5269 leaf 5: the seller sees and can correct the four views first
   if (myFlowToken !== uploadFlowToken) return; // canceled/superseded while the views were showing

@@ -278,6 +278,28 @@ describe('one product under the price model (#5809; paid for and finished as a c
     });
   });
 
+  it('a bank price of 40 cents (72 by card) is card only, and the answer says why, with the minimum from the server (#5813)', async () => {
+    modelOn();
+    const { buyer, instanceIds: [instanceId] } = await world('lowbank', [{ bank: 40, cardCents: 72 }]);
+    await withStripe(async () => {
+      const ways = await payWays(instanceId, buyer, {});
+      expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
+      expect(ways.body.bank).toMatchObject({ offered: false, notOfferedReason: 'below_bank_minimum', bankMinimumCents: 50, totalCents: 40 });
+      expect(ways.body.card.totalCents).toBe(72);
+    });
+  });
+
+  it('with the model off a total under the bank minimum is not offered and carries no reason, as before (#5813)', async () => {
+    choiceOnly();
+    const { buyer, instanceIds: [instanceId] } = await world('lowoff', [{ world: 40 }]);
+    await withStripe(async () => {
+      const ways = await payWays(instanceId, buyer, {});
+      expect(ways.response.status, JSON.stringify(ways.body)).toBe(200);
+      expect(ways.body.bank.offered).toBe(false);
+      expect('notOfferedReason' in ways.body.bank).toBe(false);
+    });
+  });
+
   it('a price in the world with no bank price is refused before any payment, and a cart lists it as not for sale', async () => {
     // Made before the model is on, as any such product must have been: with it on the save path refuses the price (leaf 6, #5812).
     const { buyer, instanceIds: [instanceId] } = await world('tiny', [{ world: 20 }]);

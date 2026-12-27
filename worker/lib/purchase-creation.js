@@ -57,7 +57,7 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
-import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice, cardPartsOfPayment } from './bank-price-amounts.js'; // #5809
+import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice, belowBankMinimumFields, cardPartsOfPayment } from './bank-price-amounts.js'; // #5809, #5813
 import { tabToCarry } from './tab-settle.js'; // #5814
 import { takesSellerCarry, sellerCarryStatements } from './seller-carry.js'; // #5810
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
@@ -962,11 +962,12 @@ export async function handleInstancePayWays(request, env, instanceId) {
     )[0]), tax)
     : priced('card');
   const bank = priced('bank');
+  const bankOffer = await bankOfferFor(db, user.user_id, bankPaymentAvailable(bank.chargeCents));
   return json({
     card: { totalCents: card.chargeCents + tabCents, taxCents: card.taxCents, ...(tabCents > 0 ? { tabCents } : {}) },
     bank: {
-      ...(await bankOfferFor(db, user.user_id, bankPaymentAvailable(bank.chargeCents))), // #5141: `offered`, and why not after a returned payment
-      ...(held ? { offered: false } : {}), // #5272: a held sale is paid by card only (see createPurchaseCheckout)
+      ...bankOffer, // #5141: `offered`, and why not after a returned payment
+      ...(held ? { offered: false } : belowBankMinimumFields(env, bankOffer, bankPaymentAvailable(bank.chargeCents))), // #5272: a held sale is paid by card only (see createPurchaseCheckout); #5813: or why it is under the minimum
       totalCents: bank.chargeCents,
       savingCents: bank.bankDiscountCents,
       taxCents: bank.taxCents,
