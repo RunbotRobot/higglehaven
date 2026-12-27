@@ -22,3 +22,19 @@ describe('daily limit answer (#5654)', () => {
     expect(JSON.stringify(body)).not.toMatch(/D1|upgrade|paid plan/i);
   });
 });
+
+describe('telling the operator the day has closed (#5654)', () => {
+  it('sends once a day to OPS_ALERT_EMAIL, never reads D1, and says nothing without an address', async () => {
+    const { reportDailyLimit } = await import('./lib/daily-limit.js');
+    const sent = [];
+    const send = async (_env, message) => { sent.push(message); return true; };
+    const day = new Date('2031-03-04T09:30:00Z');
+    expect(await reportDailyLimit({}, day, send)).toBe(false);
+    expect(await reportDailyLimit({ OPS_ALERT_EMAIL: 'ops@example.test' }, day, send)).toBe(true);
+    expect(await reportDailyLimit({ OPS_ALERT_EMAIL: 'ops@example.test' }, day, send)).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('ops@example.test');
+    expect(sent[0].text).not.toMatch(/D1|Cloudflare/);
+    expect(await reportDailyLimit({ OPS_ALERT_EMAIL: 'ops@example.test' }, new Date('2031-03-05T00:01:00Z'), send)).toBe(true);
+  });
+});

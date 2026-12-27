@@ -22,7 +22,7 @@ import {
   readJson, stringValue, labelValue, databaseHttpError, errorMessages,
   finiteNumber, queryLimit, decodeCursor, encodeCursor, assertReferencesExist, positiveInteger,
 } from './lib/validation.js';
-import { isDailyLimitError, dailyLimitResponse } from './lib/daily-limit.js'; // #5654
+import { isDailyLimitError, dailyLimitResponse, reportDailyLimit } from './lib/daily-limit.js'; // #5654
 import { notificationStatement, fireNotification, fireNotifications } from './lib/notifications.js';
 import {
   SESSION_COOKIE_NAME, parseCookies, sha256Hex, currentUser, requireCurrentUser, requireAdmin, requireAdminUnlessLocalWorker, assertOwner,
@@ -486,7 +486,7 @@ async function routeRequest(request, env, ctx) {
   if (url.pathname.startsWith('/api/')) {
     return handleApi(request, env, url, ctx).catch((error) => {
       // #5654: the free plan's daily allowance spent is one plain 503 that says when it opens again, on every route.
-      if (isDailyLimitError(error)) return dailyLimitResponse();
+      if (isDailyLimitError(error)) { ctx?.waitUntil(reportDailyLimit(env)); return dailyLimitResponse(); }
       const httpError = error instanceof HttpError ? error : databaseHttpError(error);
       if (httpError) return json({ error: httpError.message, ...httpError.extra }, httpError.status);
       console.error(error);
@@ -509,7 +509,7 @@ async function routeRequest(request, env, ctx) {
     const gated = await adultGate(request, env.DB, ['uploads'], env);
     if (gated) return gated;
     return handleUploadedAsset(request, env).catch((error) => {
-      if (isDailyLimitError(error)) return dailyLimitResponse();
+      if (isDailyLimitError(error)) { ctx?.waitUntil(reportDailyLimit(env)); return dailyLimitResponse(); }
       console.error(error);
       if (error instanceof HttpError) return json({ error: error.message }, error.status);
       return json({ error: 'Internal server error', code: ERROR_CODES.INTERNAL_ERROR }, 500);
