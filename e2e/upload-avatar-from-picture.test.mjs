@@ -51,7 +51,15 @@ const png = Buffer.from(await page.evaluate(async () => {
   let s = ''; for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s);
 }), 'base64');
+// #5865: before the avatar way is chosen the digital-good box says what it is for; choosing a picture for an avatar takes the box (and any
+// answer already given) away, so no digital-good line is ever kept for an avatar.
+check(await page.isVisible('#upload-digital-good-label'), 'the digital-good box is offered before the avatar way is chosen');
+check(/not one of these/.test(await page.textContent('#upload-digital-good-label')), 'the box says an avatar is not one of its three things');
+await page.check('#upload-digital-good-checkbox');
+await page.selectOption('#upload-digital-good-disclaimer-select', 'art-file');
 await page.setInputFiles('#upload-avatar-picture-input', { name: 'person.png', mimeType: 'image/png', buffer: png });
+check(!(await page.isVisible('#upload-digital-good-label')) && !(await page.isVisible('#upload-digital-good-disclaimer-label')), 'choosing an avatar picture takes the digital-good box and its list away');
+check(!(await page.isChecked('#upload-digital-good-checkbox')) && (await page.inputValue('#upload-digital-good-disclaimer-select')) === '', 'and nothing is kept from them');
 const said = await page.textContent('#upload-avatar-picture-chosen');
 check(/3 of your generations/.test(said), `the cost is said before starting (${said})`);
 await page.click('#upload-submit-btn');
