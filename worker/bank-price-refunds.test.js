@@ -338,6 +338,47 @@ describe('with the model off a refund is what it is today (#5811)', () => {
   });
 });
 
+// #5817: the way back. If the switch is turned off again, an order that was made under the model is still an order of the model:
+// its row holds its own shares, and the refund reads the row, not the switch.
+describe('an order made under the model, refunded after the switch is off again (#5817)', () => {
+  it('$20.00 by bank, paid $20.70 by card, then the model is switched off: the same $19.80 goes back, the same $19.40 is pulled back, nothing is left', async () => {
+    modelOn();
+    const { host, instanceIds: [instanceId], sellers: [seller] } = await world('back', [{ bank: 2000 }]);
+    const buyer = await signupBuilder('bprf-buyer-back');
+    await withStripe(async (stripe) => {
+      const purchase = await bought(stripe, instanceId, buyer, { paymentMethod: 'card' });
+      expect(stripe.book).toMatchObject({ chargedCents: 2070, feeCents: 90, transferredCents: 1940 });
+
+      env.BANK_PRICE_MODEL_ENABLED = 'false';
+      const done = await refund(purchase, seller);
+      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+      expect(sentBack(stripe)).toEqual({ refunds: [1980], reversals: [1940] });
+      expect(stripe.platformCents()).toBe(0);
+      expect(await higglesOf(host.builderId)).toEqual({ cents: 0, units: 0 });
+      expect(await refundNotices(buyer.builderId)).toEqual([
+        expect.stringMatching(/\$19\.80 is on its way back.*so \$0\.90 of what you paid does not come back\.$/),
+      ]);
+      // My purchases still shows it as an order of the model, with what the card was charged.
+      const mine = await api('/purchases/mine', buyer.session());
+      expect(mine.body.purchases.find((p) => p.purchaseId === purchase.purchase_id)).toMatchObject({ priceModel: true, chargedCents: 2070 });
+    });
+  });
+
+  it('the same order paid $20.00 by bank, then the model is switched off: $19.80 goes back and higglehaven ends 4 cents up, as with the switch on', async () => {
+    modelOn();
+    const { instanceIds: [instanceId], sellers: [seller] } = await world('backbank', [{ bank: 2000 }]);
+    const buyer = await signupBuilder('bprf-buyer-backbank');
+    await withStripe(async (stripe) => {
+      const purchase = await bought(stripe, instanceId, buyer, { paymentMethod: 'bank' });
+      env.BANK_PRICE_MODEL_ENABLED = 'false';
+      const done = await refund(purchase, seller);
+      expect(done.response.status, JSON.stringify(done.body)).toBe(200);
+      expect(sentBack(stripe)).toEqual({ refunds: [1980], reversals: [1940] });
+      expect(stripe.platformCents()).toBe(4);
+    });
+  });
+});
+
 describe('a held sale priced by the model (#5811)', () => {
   const heldOn = () => { modelOn(); env.HELD_SALES_ENABLED = 'true'; };
   const ledger = (purchaseId) => env.DB.prepare('SELECT state, amount_cents FROM held_seller_shares WHERE purchase_id = ?').bind(purchaseId).first();
