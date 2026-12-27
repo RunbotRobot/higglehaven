@@ -130,7 +130,8 @@ async function openThread(request, db) {
     throw new HttpError('There is no thread for this order.', 409);
   }
   // An order that moved no money (a free product, a test purchase) has nothing to fulfil.
-  if (!lines.some((line) => line.payment_intent_id && line.total_cents > 0)) throw new HttpError('There is no thread for an order that moved no money.', 409);
+  // (#5814: an order sold on a tab moved money at the sale, to its seller, before any payment exists.)
+  if (!lines.some((line) => (line.payment_intent_id || line.tab_id) && line.total_cents > 0)) throw new HttpError('There is no thread for an order that moved no money.', 409);
   const column = key.purchaseId ? 'purchase_id = ?' : 'basket_order_id = ? AND seller_id = ?';
   const binds = key.purchaseId ? [key.purchaseId] : [key.basketOrderId, key.sellerId];
   let thread = await db.prepare(`SELECT * FROM order_threads WHERE ${column}`).bind(...binds).first();

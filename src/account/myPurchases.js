@@ -13,7 +13,7 @@ import { formatCents as money } from '../../shared/money.js'; // #4681
 import { dateText } from '../dateText.js';
 import { orderOffersMessages, messageButtonText } from './orderThreadText.js'; // #5602
 import { orderAmountText } from '../shop/shippingDisplay.js'; // #4812
-import { isTestPurchase, TEST_PURCHASE_NOTE } from './testPurchase.js'; // #5120
+import { isTestPurchase, TEST_PURCHASE_NOTE, isOnTab, ON_TAB_NOTE } from './testPurchase.js'; // #5120, #5814
 import { bankPaymentWaitingLine, BANK_PAYMENT_WAITING_NOTE, BANK_EARLY_USE_NOTE, BANK_RETURNED_ORDER_STATUS, BANK_OFF_AFTER_RETURN_NOTE } from '../../shared/payment-copy.js'; // #5140, #5141
 import { tabOwedNote } from '../../shared/tab-copy.js'; // #5135
 
@@ -211,6 +211,13 @@ export function createPurchaseRow(purchase, { onChanged = () => {}, onReload = (
     test.className = 'my-purchase-meta my-purchase-test';
     test.textContent = TEST_PURCHASE_NOTE;
     row.appendChild(test);
+  }
+  // #5814: an order bought on a tab that has not been collected yet says so, in the same place.
+  if (isOnTab(purchase)) {
+    const onTab = document.createElement('div');
+    onTab.className = 'my-purchase-meta my-purchase-test';
+    onTab.textContent = ON_TAB_NOTE;
+    row.appendChild(onTab);
   }
   // #4600: once shipped, the carrier and tracking number the seller gave, as plain selectable text.
   const trackingText = purchaseTrackingText(purchase);

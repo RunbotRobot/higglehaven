@@ -11027,8 +11027,13 @@ cart order, so the unique index on `purchases` names the order as well (migratio
 before collection (`POST /api/purchases/:id/refund` as for any order) sends the buyer nothing, because nothing was paid: the order comes
 off the tab (the tab owes that much less and is closed if it owes nothing), the seller's Transfer is reversed, the cap, the builder's
 credit, the carry and the ownership go back, and the buyer reads that they were not charged; while the tab is being collected it answers
-`409` and can be pressed again. After collection it is an ordinary cart-line refund. Readers of such an order (My purchases, the seller's
-Orders, the tax report, the admin lists) are the next slice.
+`409` and can be pressed again. After collection it is an ordinary cart-line refund. What reads such an order (slice f): `GET /api/purchases/mine` and the seller's
+order lists answer `onTab: true` for an order sold on a tab and not yet collected (the key is absent otherwise), and `testPurchase` is
+false for it; the seller's `refundCents` is null because a refund sends the buyer nothing, and the bulk refund totals count 0 for it. It
+is payable to the seller once its Transfer exists (`unpaidSellerPurchases`), it offers an order thread, and the quarterly sales tax report
+counts its tax in the quarter its tab was collected (`purchases.tab_collected_at`), not at the sale and not at all while it is uncollected.
+The 1099 sums still read only orders with a payment, so a fronted sale counts there once collected (at most $5.00 a seller is ever
+uncollected).
 
 One card is one account's tab (slice e): under the model `POST /api/tab/card-confirm` claims the saved card's fingerprint in
 `card_fingerprints`, the table the adult check at sign-up claims a credit card in. A card already another account's answers `409` with

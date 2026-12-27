@@ -371,6 +371,69 @@ describe('refunding a tab sale before the tab is collected (#5814)', () => {
   });
 });
 
+describe('what reads an order sold on a tab and not yet collected (#5814)', () => {
+  it('the buyer\'s list says it is on their tab, not a test; the seller\'s row says a refund sends nothing; it offers a thread; the seller can be paid out for it', async () => {
+    bothOn();
+    const { instanceIds: [first, second], sellers: [sellerA], templateIds } = await world('read', [10, 9]);
+    const buyer = await shopper('tum-buyer-read');
+    await withStripe(async () => {
+      expect((await onTab(first, buyer)).response.status).toBe(201);
+      const mine = (await api('/purchases/mine', buyer.session())).body.purchases.find((p) => p.productName === 'Thing 0 read');
+      expect(mine).toMatchObject({ onTab: true, testPurchase: false, totalCents: 10 });
+      const sold = (await api('/purchases?mine=seller', sellerA.session())).body.purchases.find((p) => p.productName === 'Thing 0 read');
+      expect(sold).toMatchObject({ onTab: true, refundCents: null, totalCents: 10 });
+      // Its Transfer exists, so the seller's share of it is payable like any digital good's.
+      const { unpaidSellerPurchases } = await import('./lib/seller-payouts-tax.js');
+      expect((await unpaidSellerPurchases(env.DB, sellerA.sellerId)).map((p) => p.purchase_id)).toEqual([sold.purchaseId]);
+      // The buyer and the seller can write to each other about it.
+      const thread = await post('/order-threads', buyer, { purchaseId: sold.purchaseId });
+      expect([200, 201], JSON.stringify(thread.body)).toContain(thread.response.status);
+      // Collected: it is an ordinary paid order to both.
+      expect((await onTab(second, buyer)).body.tab).toMatchObject({ charged: true });
+      const after = (await api('/purchases/mine', buyer.session())).body.purchases.find((p) => p.productName === 'Thing 0 read');
+      expect(after.testPurchase).toBe(false);
+      expect('onTab' in after).toBe(false);
+      const soldAfter = (await api('/purchases?mine=seller', sellerA.session())).body.purchases.find((p) => p.productName === 'Thing 0 read');
+      expect('onTab' in soldAfter).toBe(false);
+      expect(soldAfter.refundCents).toBe(10);
+      expect((await env.DB.prepare('SELECT tab_collected_at FROM purchases WHERE purchase_id = ?').bind(sold.purchaseId).first()).tab_collected_at).toBeTruthy();
+      expect(templateIds).toHaveLength(2);
+    });
+  });
+
+  it('the sales tax report counts its tax when the tab is collected, in that quarter, and not before', async () => {
+    bothOn();
+    env.SALES_TAX_ENABLED = 'true';
+    const { instanceIds: [first, second] } = await world('taxrep', [10, 9]);
+    const buyer = await shopper('tum-buyer-taxrep');
+    const report = async () => {
+      const out = await api('/auth/admin-sales-tax-report', adminSession());
+      expect(out.response.status, JSON.stringify(out.body)).toBe(200);
+      return out.body;
+    };
+    const taxOf = (body) => body.rows.reduce((sum, r) => sum + r.taxCollectedCents, 0);
+    await withStripe(async () => {
+      const before = taxOf(await report());
+      expect((await onTab(first, buyer, { taxZip: '98101' })).body.tab).toMatchObject({ onTab: true, taxCents: 1 });
+      expect(taxOf(await report())).toBe(before); // sold with 1 cent of tax, which nobody has paid yet
+      expect((await onTab(second, buyer, { taxZip: '98101' })).body.tab).toMatchObject({ charged: true });
+      expect(taxOf(await report())).toBe(before + 1 + 4); // the tab's 1 cent and the collecting product's 4
+    });
+  });
+
+  it('a count and total shown before a bulk refund do not include money that will not be sent', async () => {
+    bothOn();
+    const { refundDetailsForBatch } = await import('./lib/refund-amounts.js');
+    const { instanceIds: [first] } = await world('bulk', [10]);
+    const buyer = await shopper('tum-buyer-bulk');
+    await withStripe(async () => {
+      expect((await onTab(first, buyer)).response.status).toBe(201);
+      const order = await env.DB.prepare('SELECT * FROM purchases WHERE buyer_builder_id = ?').bind(buyer.builderId).first();
+      expect((await refundDetailsForBatch(env.DB, [order])).get(order.purchase_id)).toEqual({ grossCents: 10, refundCents: 0, taxCents: 0 });
+    });
+  });
+});
+
 describe('a tab opened before the model, collected under it (#5814)', () => {
   it('what it holds is what the shopper owes: it takes no more lines, and the next small purchase collects it at the card total of both', async () => {
     env.TAB_PURCHASES_ENABLED = 'true';

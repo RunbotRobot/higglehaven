@@ -24,7 +24,12 @@ const GROUP_SQL = `
 
 // #5115: `taxCents` is the sales tax the order carried (0 for every order made before it, or with the switch off). A refund returns it in
 // full on top of `refundCents` (owner, 2026-12-06: "a refund returns all of the tax"); the 99% rule (#651) is on the price part alone.
-const plain = (purchase) => ({ grossCents: purchase.total_cents, refundCents: refundAmountCents(purchase.total_cents), taxCents: purchase.tax_cents || 0 });
+// #5814: an order sold on a tab and not yet collected has been paid for by nobody, so a refund of it returns nothing to the buyer (it comes
+// off their tab): the lists that show a count and a total before a bulk refund must not count money that will not be sent.
+const uncollectedOnTab = (purchase) => Boolean(purchase.tab_id) && !purchase.payment_intent_id;
+const plain = (purchase) => (uncollectedOnTab(purchase)
+  ? { grossCents: purchase.total_cents, refundCents: 0, taxCents: 0 }
+  : { grossCents: purchase.total_cents, refundCents: refundAmountCents(purchase.total_cents), taxCents: purchase.tax_cents || 0 });
 
 // #5139, #5811: what the card companies keep of a card payment when it is refunded, for the sentence the buyer reads ("so $X of
 // what you paid does not come back"). For an order made before the price model that is the stored card charge: the whole of

@@ -103,7 +103,7 @@ async function hasInFlightRealMoney(db, subjectType, subjectId) {
   }
   const row = await db.prepare(`
     SELECT 1 FROM purchases
-    WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND refunded_at IS NULL
+    WHERE seller_id = ? AND (payment_intent_id IS NOT NULL OR tab_id IS NOT NULL) AND refunded_at IS NULL -- #5814: or sold on a tab, its seller paid at the sale
       AND (paid_out_at IS NULL OR stripe_payout_id IS NULL)
     LIMIT 1
   `).bind(subjectId).first();
@@ -119,7 +119,7 @@ function inFlightRealMoneyClause(subjectType) {
     ? 'NOT EXISTS (SELECT 1 FROM higgles_redemptions WHERE builder_id = ? AND stripe_payout_id IS NULL)'
     : `NOT EXISTS (
          SELECT 1 FROM purchases
-         WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND refunded_at IS NULL
+         WHERE seller_id = ? AND (payment_intent_id IS NOT NULL OR tab_id IS NOT NULL) AND refunded_at IS NULL -- #5814: or sold on a tab, its seller paid at the sale
            AND (paid_out_at IS NULL OR stripe_payout_id IS NULL)
        )`;
 }

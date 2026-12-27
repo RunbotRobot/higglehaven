@@ -2104,5 +2104,8 @@ export function purchaseFromRow(row) {
     // #4340: what a refund of this order sends back (a real-money order returns 99%, see purchase-record.js); null
     // for an order with no card payment, where nothing goes to Stripe.
     refundCents: row.payment_intent_id ? refundAmountCents(row.total_cents) : null,
+    // #5814: sold on the buyer's tab and not yet collected. The seller has been paid for it; the buyer has not been charged yet, so a
+    // refund sends them nothing (it comes off their tab). Said only for such an order.
+    ...(row.tab_id && !row.payment_intent_id ? { onTab: true } : {}),
   };
 }

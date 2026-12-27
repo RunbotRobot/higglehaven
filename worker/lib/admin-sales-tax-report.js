@@ -95,12 +95,16 @@ export async function handleAdminSalesTaxReport(request, db, url) {
   const [collected, refunded] = await db.batch([
     db.prepare(`
       SELECT tax_location_code, tax_rate_bps, COUNT(*) AS orders, SUM(total_cents + card_charge_cents) AS taxable_cents, SUM(tax_cents) AS tax_cents
-      FROM purchases WHERE tax_rate_bps IS NOT NULL AND created_at >= ? AND created_at < ?
+      FROM purchases
+      -- #5814: an order sold on a tab carries the tax it was sold with, which is collected when the tab is: it counts in the quarter of that
+      -- moment (tab_collected_at), and not at all while it is uncollected. Every other order counts when it was made, as before.
+      WHERE tax_rate_bps IS NOT NULL AND (tab_id IS NULL OR payment_intent_id IS NOT NULL)
+        AND COALESCE(tab_collected_at, created_at) >= ? AND COALESCE(tab_collected_at, created_at) < ?
       GROUP BY tax_location_code, tax_rate_bps
     `).bind(range.start, range.end),
     db.prepare(`
       SELECT tax_location_code, tax_rate_bps, COUNT(*) AS orders, SUM(total_cents + card_charge_cents) AS taxable_cents, SUM(tax_cents) AS tax_cents
-      FROM purchases WHERE tax_rate_bps IS NOT NULL AND refunded_at IS NOT NULL AND refunded_at >= ? AND refunded_at < ?
+      FROM purchases WHERE tax_rate_bps IS NOT NULL AND (tab_id IS NULL OR payment_intent_id IS NOT NULL) AND refunded_at IS NOT NULL AND refunded_at >= ? AND refunded_at < ?
       GROUP BY tax_location_code, tax_rate_bps
     `).bind(range.start, range.end),
   ]);

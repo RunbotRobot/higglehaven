@@ -33,3 +33,10 @@ export function saleSummaryText(purchase, formatPrice) {
   ].filter(Boolean);
   return notes.length ? `${base} (${notes.join('; ')})` : base;
 }
+
+// #5814: what the Refund confirmation asks for an order sold on the buyer's tab and not yet collected (`onTab` on the row). The buyer has
+// not been charged, so nothing is sent back to them: the order comes off their tab, and what the seller was sent for it at the sale is
+// taken back.
+export function tabRefundConfirmText(purchase) {
+  return `Refund ${purchase.productName || 'this order'}? ${purchase.buyerLabel || 'The buyer'} has not been charged for it yet, so nothing is sent back to them: it comes off their tab, and what you were sent for it is taken back. This can't be undone.`;
+}
