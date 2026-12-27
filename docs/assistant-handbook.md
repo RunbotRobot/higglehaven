@@ -1421,10 +1421,11 @@ price and stock. The original maker's listing is not changed.
   the payment arrives, and come back by themselves if it does not.
 - A line under the price box begins "You receive": it says what one sale at that price brings them. Read out what it
   says and do not work a figure out yourself; anything more about amounts is for the runbook's hand-off.
-- There are two price boxes, "Price in the world (by card)" and "Price by bank": they are one price told two ways. Typing
-  in either fills the other, and the "You receive" line under them says what one sale brings, which is the same however
-  the shopper pays. "A price in the world is free or at least $0.32. For a smaller price, type the bank price instead."
-  means what it says: they type the small amount in "Price by bank".
+- Where Sell shows two price boxes, "Price in the world (by card)" and "Price by bank", they are one price told two ways:
+  typing in either fills the other, and the "You receive" line under them says what one sale brings, which is the same
+  however the shopper pays. There, "A price in the world is free or at least $0.32. For a smaller price, type the bank
+  price instead." means what it says: they type the small amount in "Price by bank". Where Sell shows one price box,
+  that is the price in the world, and there is no second box to look for.
 - Something changed does not show up: close "My products" and open it again with
   the round logo at the top left, the Sell petal, then "My products"; if it is still wrong, ask
   what they see and offer to pass it on.
