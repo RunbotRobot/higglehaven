@@ -93,6 +93,34 @@ describe('the job', () => {
     expect(status2).toMatchObject({ status: 'complete', modelUrl: job.model_url });
   });
 
+  it('records which way the kept rig faces and hands it to the page as the turn that stands the avatar the way it walks (#5867)', async () => {
+    const rigFacing = (leftZ) => ({
+      ...GOOD,
+      nodes: [{ name: 'mixamorigHips', translation: [0, 0.9, 0], children: [1, 2, 3] }, { name: 'mixamorigLeftUpLeg', translation: [0, -0.02, leftZ] },
+        { name: 'mixamorigRightUpLeg', translation: [0, -0.02, -leftZ] }, { name: 'Head', translation: [0, 0.85, 0] }],
+      skins: [{ joints: [0, 1, 2] }],
+    });
+    for (const [leftZ, expected] of [[-0.0547, -Math.PI / 2], [0.0547, Math.PI / 2]]) {
+      served = glb(rigFacing(leftZ));
+      const engine = fakeAvatarEngine();
+      const { body } = await start(await modelJob(), engine);
+      const job = await drive(body.jobId, engine);
+      expect(job.front_turn_rad).toBeCloseTo(expected, 6);
+      const status = await (await handleAvatarGenerationJobStatus(get(body.jobId), env, env.DB, body.jobId, engine)).json();
+      expect(status.orientation).toEqual({ rotationX: 0, rotationY: 0, rotationZ: job.front_turn_rad });
+      await clear(); await setCredits(5);
+    }
+  });
+
+  it('a rig that already faces the standard way, or whose pose cannot be read, has no turn to hand over (#5867)', async () => {
+    const engine = fakeAvatarEngine();
+    const { body } = await start(await modelJob(), engine); // the plain fixture has joints with no sides
+    const job = await drive(body.jobId, engine);
+    expect(job.front_turn_rad).toBeNull();
+    const status = await (await handleAvatarGenerationJobStatus(get(body.jobId), env, env.DB, body.jobId, engine)).json();
+    expect(status.orientation).toBeNull();
+  });
+
   it('is idempotent for the same model and refuses a model that is not finished, not the caller\'s, or already tried and failed', async () => {
     const engine = fakeAvatarEngine();
     const id = await modelJob();
