@@ -8,7 +8,7 @@ const noop = () => {};
 globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => new Proxy({}, { get: () => noop, set: () => true }) }),
 };
-const { instantiateScene } = await import('./models.js');
+const { instantiateScene, disposeMaterialTextures } = await import('./models.js');
 const { boundSkinnedMeshes } = await import('./texturePreupload.js');
 
 // A two-bone skinned figure, 1.8 tall along Z (a Z-up file whose armature carries an offset), like test-rigged-avatar.glb.
@@ -105,5 +105,20 @@ describe('a placed rigged model (#5030)', () => {
     const placed = instantiateScene(cached);
     expect(skinnedOf(placed)).toBeNull();
     expect(placed.userData.model.children.length).toBe(1);
+  });
+});
+
+// #5767: the sky a metal surface reflects is one texture for the whole renderer. Freeing a model's textures must leave it standing,
+// or every other metal thing on screen loses its reflection when one avatar leaves.
+describe('freeing a material\'s textures', () => {
+  it('frees its own textures and leaves the shared sky environment alone', () => {
+    const disposed = [];
+    const textureNamed = (name, userData = {}) => { const t = new THREE.Texture(); t.userData = userData; t.addEventListener('dispose', () => disposed.push(name)); return t; };
+    const material = new THREE.MeshStandardMaterial({ metalness: 1 });
+    material.map = textureNamed('map');
+    material.metalnessMap = textureNamed('metalnessMap');
+    material.envMap = textureNamed('envMap', { sharedEnvironment: true });
+    disposeMaterialTextures(material);
+    expect(disposed.sort()).toEqual(['map', 'metalnessMap']);
   });
 });

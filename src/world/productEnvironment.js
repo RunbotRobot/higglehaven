@@ -15,6 +15,10 @@ import * as THREE from 'three';
 export const SKY_ENVIRONMENT = Object.freeze({ top: 0x87ceeb, horizon: 0xe4efe2, ground: 0x4a8a35 });
 export const PRODUCT_ENVIRONMENT_INTENSITY = 0.6;
 export const AMBIENT_GIVEN_UP = 0.25; // the share of a scene's flat ambient light that the environment replaces
+// The bake's cube size. The sky is a smooth gradient, so a small bake draws the same: on the owner's metal avatar, 64 against three.js's
+// default 256 differs by at most 3 of 255 on any channel of any pixel, and the one-off bake takes 0.3 s in place of 1.35 s on software
+// rendering (#5767, measured 2026-12-27). That stall is what held Build's card on CI when the environment first went in.
+export const ENVIRONMENT_BAKE_SIZE = 64;
 
 const baked = new WeakMap(); // renderer -> prefiltered environment texture (or null when it could not be made)
 
@@ -53,7 +57,10 @@ export function productEnvironmentTexture(renderer, palette = SKY_ENVIRONMENT, G
   try {
     const generator = new Generator(renderer);
     const { scene, geometry, material } = skyEnvironmentScene(palette);
-    texture = generator.fromScene(scene, 0.04).texture;
+    texture = generator.fromScene(scene, 0.04, 0.1, 100, { size: ENVIRONMENT_BAKE_SIZE }).texture;
+    // One texture for the whole renderer, given to many materials: tearing one model down must never free it
+    // (src/world/models.js disposeMaterialTextures leaves a texture with this mark alone).
+    if (texture) texture.userData = { ...(texture.userData || {}), sharedEnvironment: true };
     geometry.dispose();
     material.dispose();
     generator.dispose();
@@ -117,6 +124,14 @@ export function applyMetalEnvironment(root, texture, { intensity = PRODUCT_ENVIR
     }
   });
   return lit;
+}
+
+// #5767, worn avatars: a model that is drawn only as itself (a person's avatar has no cheaper versions, near or far) takes the
+// sky on its metal as soon as it is loaded. Only a model with a metal surface pays for the bake; any other is left exactly as it
+// was. Fails open like the rest: no renderer, or one that cannot bake, lights nothing. Returns how many materials it lit.
+export function lightModelMetal(root, renderer, options = {}) {
+  if (!root || !hasMetalSurface(root)) return 0;
+  return applyMetalEnvironment(root, productEnvironmentTexture(renderer, SKY_ENVIRONMENT, options.Generator), options);
 }
 
 // Take the environment off a scene and give its ambient light back. Safe to call when it was never mounted.
