@@ -105,6 +105,7 @@ import { buyerPaysSentence, buyerPaysSentenceForTyped } from '../catalog/buyerPa
 import { attachSellerReceivesLine } from '../catalog/sellerReceives.js'; // #5142
 import { mountTwoPriceFields } from '../catalog/twoPriceFields.js'; // #5812
 import { bankPriceModelInForce } from '../shop/basketConfig.js'; // #5812
+import { buildShippingFieldsPanel } from '../catalog/shippingFieldsPanel.js'; // #5894
 import { shippingCostFieldsOn, loadShippingConfig, shippingCostCentsFromInput, shippingAdditionalCentsFromInput, shippingAdditionalProblem, shippingAdditionalToStore, shippingAmountField, SHIPPING_COST_CAPTION, SHIPPING_COST_HELPER, SHIPPING_ADDITIONAL_CAPTION } from '../catalog/shippingCostSwitch.js';
 loadShippingConfig(); // #4603 (slice 5): whether a stored shipping cost can be charged yet, so the cost fields are drawn only then
 import { dateTimeText } from '../dateText.js';
@@ -2803,6 +2804,11 @@ const sellThisTooPriceInput = document.getElementById('sell-this-too-price-input
 const sellThisTooTwoPrices = mountTwoPriceFields({ cardInput: sellThisTooPriceInput, receivesEl: document.getElementById('sell-this-too-receives') });
 const sellThisTooStockInput = document.getElementById('sell-this-too-stock-input');
 const sellThisTooFormErrorEl = document.getElementById('sell-this-too-form-error');
+// #5894: the shipping this listing states, drawn only for a physical product while a stored shipping cost can be charged.
+const sellThisTooShippingEl = document.getElementById('sell-this-too-shipping');
+const sellThisTooShipping = buildShippingFieldsPanel();
+// Mounted only while the form shows a physical product (and cleared otherwise), so its fields do not sit in the page's DOM beside the upload step's own.
+const attachNeedsShipping = (template) => shippingCostFieldsOn() && !template.metadata?.digitalGoodDisclaimer && template.category !== 'avatar' && template.category !== 'animation';
 const sellThisTooAddBtn = document.getElementById('sell-this-too-add-btn');
 const sellThisTooBackBtn = document.getElementById('sell-this-too-back-btn');
 
@@ -2850,6 +2856,8 @@ let attachFormTemplate = null;
 
 function showSellThisTooGrid() {
   attachFormTemplate = null;
+  sellThisTooShippingEl.replaceChildren();
+  sellThisTooShippingEl.hidden = true;
   sellThisTooFormEl.hidden = true;
   sellThisTooSearchInput.hidden = false;
   sellThisTooGridEl.hidden = false;
@@ -2872,6 +2880,10 @@ function attachListingTo(template) {
   sellThisTooPriceInput.value = '';
   sellThisTooTwoPrices.reset();
   sellThisTooStockInput.value = '';
+  sellThisTooShipping.reset();
+  if (attachNeedsShipping(template)) sellThisTooShippingEl.replaceChildren(sellThisTooShipping.el);
+  else sellThisTooShippingEl.replaceChildren();
+  sellThisTooShippingEl.hidden = !attachNeedsShipping(template);
   sellThisTooFormErrorEl.hidden = true;
   sellThisTooPriceInput.focus();
 }
@@ -2914,10 +2926,16 @@ async function submitAttachListing(event) {
     return;
   }
   const stockQuantity = parsedStock.quantity ?? undefined;
+  let shipping;
+  if (attachNeedsShipping(template)) { // #5894: a physical listing says what shipping costs, an explicit 0 included
+    const read = sellThisTooShipping.read();
+    if (read.problem) { fail(read.problem); read.focus?.focus(); return; }
+    shipping = read.fields;
+  }
   attachListingInFlight = true;
   sellThisTooAddBtn.disabled = true;
   try {
-    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity, ...sellThisTooTwoPrices.saveFields() });
+    const listing = await createCatalogListing({ productId: template.productId, priceCents, stockQuantity, shipping, ...sellThisTooTwoPrices.saveFields() });
     activeCatalog.push(listing);
     // #327: same fire-and-forget reasoning as Duplicate's own call to this
     // above -- without it, this listing's imageUrl/imageEmbedding stay
@@ -2991,6 +3009,7 @@ function openSellThisTooModal() {
 }
 function closeSellThisTooModal() {
   sellThisTooModalEl.classList.remove('visible');
+  sellThisTooShippingEl.replaceChildren(); // #5894: the shipping block leaves the page with the form
   closeModalA11y(sellThisTooModalEl);
   // Same stacked-on-top re-arming as closeUploadModal's own comment explains (#3703: only when
   // My products was open underneath).
