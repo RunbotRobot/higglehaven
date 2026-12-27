@@ -42,7 +42,8 @@ import { standAvatarModel } from './avatarStanding.js'; // #5841
 import * as THREE from 'three';
 import { sayAvatarDidNotLoad } from './avatarLoadNotice.js';
 import { loadModelInstance, computeSkeletonSignature, loadModelAnimations } from '../world/models.js';
-import { scene } from '../world/scene.js';
+import { scene, renderer } from '../world/scene.js';
+import { lightModelMetal } from '../world/productEnvironment.js'; // #5767
 import { currentMode } from '../world/state.js';
 import { fetchMyEquippedAnimation } from '../api.js';
 import { pickAvatarClips, normalizeClipRoles } from '../avatarClipNames.js';
@@ -230,6 +231,7 @@ export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, 
     await new Promise((resolve) => setTimeout(resolve, window.__testAvatarLoadDelayMs));
   }
   const container = await loadModelInstance(modelUrl);
+  lightModelMetal(container, renderer); // #5767: a metal avatar reflects the world's sky, so it is not drawn near black
   // loadModelInstance recenters the model on its own bounding-box center,
   // so (unlike the procedural avatar, whose local z=0 is already its feet)
   // this container's local origin sits at its vertical mid-point. Shifting

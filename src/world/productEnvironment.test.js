@@ -1,6 +1,7 @@
 // #5767: the sky environment a metal surface reflects. The colour function is pure; the mount fails open without a renderer that can bake.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { lightModelMetal, ENVIRONMENT_BAKE_SIZE } from './productEnvironment.js';
 import { skyEnvironmentColor, mountProductEnvironment, mountProductEnvironmentForModel, unmountProductEnvironment, hasMetalSurface, isMetalMaterial, applyMetalEnvironment, productEnvironmentTexture, PRODUCT_ENVIRONMENT_INTENSITY, SKY_ENVIRONMENT, AMBIENT_GIVEN_UP } from './productEnvironment.js';
 
 describe('the sky environment', () => {
@@ -116,5 +117,52 @@ describe('the world scene: the environment on a product\'s metal materials only'
     expect(copy.envMap).toBe(texture);
     expect(copy.envMapIntensity).toBe(PRODUCT_ENVIRONMENT_INTENSITY);
     expect(isMetalMaterial(copy)).toBe(true);
+  });
+});
+
+describe('a worn avatar: a model drawn only as itself takes the sky on its metal when it is loaded (#5767)', () => {
+  const avatarOf = (...materials) => { const g = new THREE.Group(); materials.forEach((m) => g.add(meshOf(m))); return g; };
+  // A generator that records what it was asked for and answers one texture.
+  const recording = () => {
+    const asked = [];
+    const texture = new THREE.Texture();
+    const Generator = function Generator() { return { fromScene: (...args) => { asked.push(args); return { texture }; }, dispose() {} }; };
+    return { asked, texture, Generator };
+  };
+  it('lights the metal and nothing else, with a small bake made once for the renderer and marked as shared', () => {
+    const { asked, texture, Generator } = recording();
+    const renderer = { getContext() {} };
+    const armour = new THREE.MeshStandardMaterial({ metalness: 1 });
+    armour.metalnessMap = new THREE.Texture();
+    const cloth = new THREE.MeshStandardMaterial({ metalness: 0 });
+    expect(lightModelMetal(avatarOf(armour, cloth), renderer, { Generator })).toBe(1);
+    expect(armour.envMap).toBe(texture);
+    expect(armour.envMapIntensity).toBe(PRODUCT_ENVIRONMENT_INTENSITY);
+    expect(cloth.envMap).toBe(null);
+    expect(asked).toHaveLength(1);
+    expect(ENVIRONMENT_BAKE_SIZE).toBe(64);
+    expect(asked[0][4]).toEqual({ size: 64 }); // a smooth sky needs no more; the default 256 stalls four times as long
+    expect(texture.userData.sharedEnvironment).toBe(true);
+    // A second avatar on the same renderer shares the bake.
+    const other = new THREE.MeshStandardMaterial({ metalness: 0.9 });
+    expect(lightModelMetal(avatarOf(other), renderer, { Generator })).toBe(1);
+    expect(other.envMap).toBe(texture);
+    expect(asked).toHaveLength(1);
+  });
+  it('an avatar with no metal never asks for the bake and is left exactly as it was', () => {
+    const Throws = function Throws() { throw new Error('a bake was asked for'); };
+    const cloth = new THREE.MeshStandardMaterial({ metalness: 0 });
+    const version = cloth.version;
+    expect(lightModelMetal(avatarOf(cloth), { getContext() {} }, { Generator: Throws })).toBe(0);
+    expect(cloth.envMap).toBe(null);
+    expect(cloth.version).toBe(version);
+  });
+  it('fails open: no model, no renderer, or a renderer that cannot bake lights nothing and throws nothing', () => {
+    const Throws = function Throws() { throw new Error('cannot bake here'); };
+    const armour = new THREE.MeshStandardMaterial({ metalness: 1 });
+    expect(lightModelMetal(null, { getContext() {} })).toBe(0);
+    expect(lightModelMetal(avatarOf(armour), null)).toBe(0);
+    expect(lightModelMetal(avatarOf(armour), { getContext() {} }, { Generator: Throws })).toBe(0);
+    expect(armour.envMap).toBe(null);
   });
 });

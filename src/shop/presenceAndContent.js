@@ -56,7 +56,8 @@ import * as THREE from 'three';
 import { showBudPlace, hideBudPlace } from '../ui/budPlace.js';
 import { setBudWord, clearBudWord, openLeaf } from '../ui/bud.js';
 import { sayAtHead, clearSaying } from '../ui/headSaying.js';
-import { camera, scene } from '../world/scene.js';
+import { camera, scene, renderer } from '../world/scene.js';
+import { lightModelMetal } from '../world/productEnvironment.js'; // #5767
 import { worldWorkQueue } from '../world/frameBudgetQueue.js';
 import { createArrivalRun, aliveArrivalFogCount } from './arrivalRun.js';
 import { createTierCrossfades, TIER_CROSSFADE_MS } from './tierCrossfade.js';
@@ -1738,6 +1739,7 @@ async function loadOtherAvatarCustomBody(modelUrl, orientation = null) {
   // #3230: skeletonSafe, so each avatar's own AnimationMixer drives only its
   // own bones even when several nearby players wear the same model.
   const container = await loadModelInstance(modelUrl, { skeletonSafe: true });
+  lightModelMetal(container, renderer); // #5767: as the shopper's own avatar, so the same person looks the same to everyone
   // #2744, #5841: the same standing as the shopper's own avatar: the seller's turn first, then the half turn so the model's front leads.
   // Before measuring, since a quarter turn about the left-right axis changes the height.
   standAvatarModel(container, orientation, CUSTOM_AVATAR_FRONT_YAW_RAD);

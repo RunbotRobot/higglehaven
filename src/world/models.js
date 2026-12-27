@@ -1078,7 +1078,8 @@ export async function loadBatchTierSources(template) {
 // every current and future map property without hardcoding each name.
 export function disposeMaterialTextures(material) {
   for (const value of Object.values(material)) {
-    if (value?.isTexture) value.dispose();
+    // #5767: the sky a metal surface reflects is one texture shared by every such material; it outlives any one model.
+    if (value?.isTexture && !value.userData?.sharedEnvironment) value.dispose();
   }
 }
 
