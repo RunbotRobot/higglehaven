@@ -74,6 +74,8 @@ export async function payFrontedSeller(env, purchaseId) {
   const seller = row.seller_id ? await db.prepare('SELECT user_id, stripe_account_id, stripe_onboarding_status FROM sellers WHERE seller_id = ?').bind(row.seller_id).first() : null;
   if (!(await sellerCanBePaid(db, row.seller_id, seller))) return { transferred: false, reason: 'seller_not_payable' };
   // A Transfer already made for this order (our write of its id failed after it) is found before another is asked for.
+  // The group is the order, and a fronted order is one line of one seller, so any Transfer in it is this one. (If a fronted order ever held
+  // lines of several sellers, this look would have to match the seller too.)
   const existing = await stripeRequest(env, 'GET', `transfers?transfer_group=${encodeURIComponent(row.basket_order_id)}&limit=1`);
   let transfer = Array.isArray(existing?.data) ? existing.data[0] : null;
   if (!transfer) {
