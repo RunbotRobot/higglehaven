@@ -47,6 +47,7 @@ import { currentMode } from '../world/state.js';
 import { fetchMyEquippedAnimation } from '../api.js';
 import { pickAvatarClips, normalizeClipRoles } from '../avatarClipNames.js';
 import { closeClipLoop } from './loopClip.js';
+import { playInPlace } from './inPlaceClip.js'; // #5867
 import { findShopIdleInteractionTarget } from './flightMovement.js';
 import { createBuiltinMotion, stepBuiltinMotion } from './builtinMotion.js';
 import {
@@ -310,7 +311,7 @@ export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, 
     // #3287: same role matching as other players' bodies and the upload wizard.
     const picked = pickAvatarClips(animations, ['idle', 'walk', 'fly'], animationIsCompatible ? null : clipRoles);
     for (const state of ['idle', 'walk', 'fly']) {
-      if (picked[state]) actions[state] = mixer.clipAction(closeClipLoop(picked[state])); // #5024: a loop that does not close restarts with a cut
+      if (picked[state]) actions[state] = mixer.clipAction(closeClipLoop(playInPlace(picked[state], container.userData.model))); // #5024: a loop that does not close restarts with a cut; #5867: played in place, the travel taken off the root
     }
     if (Object.keys(actions).length === 0) { mixer = null; actions = null; }
   }
