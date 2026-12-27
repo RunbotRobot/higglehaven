@@ -165,6 +165,14 @@ await pageB.waitForTimeout(2500); // past SHOP_FLIGHT_LANDING_DURATION_S (2s) --
 // window.__shopOtherAvatars diagnostic (refreshOtherShopAvatarsDiagnostic).
 await pageA.waitForTimeout(3000);
 await pageB.waitForTimeout(500); // B's own first poll already overlapped the wait above
+// #5871: the fixed waits above are a floor, not the condition: B is withheld from A until its landing (driven by frames) is done and the two
+// poll loops have lined up, which on a slow runner takes longer than they allow. Wait until each scene actually lists the other; a real
+// failure still reaches the assertions below, with their own diagnostics.
+const sceneListsOther = (page, otherBuilderId) => page.waitForFunction(
+  (other) => (window.__shopOtherAvatars || []).some((a) => a.builderId === other), otherBuilderId, { timeout: 20000 },
+).catch(() => {});
+await sceneListsOther(pageA, builderB.builderId);
+await sceneListsOther(pageB, builderA.builderId);
 
 // B's own ground-truth position, read directly the same way A's was above
 // (now that B has reported at least once too) — fetched as A for the same
