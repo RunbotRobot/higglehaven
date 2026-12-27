@@ -111,7 +111,10 @@ function fleetWranglerVars(testFile) {
 // answers GET /api/shipping-config as on itself" (upload-shipping-costs does), so every file starts with it off, as the unit suite does.
 function shippingWranglerVars() {
   // #5160: payouts are required to charge on the live Worker; the e2e fixtures price products for sellers with no payout account, so every file starts with that off.
-  return ['--var', 'SHIPPING_COSTS_ENABLED:false', '--var', 'PAYOUTS_REQUIRED_TO_CHARGE:false', '--var', 'SIGNED_OUT_WORLD_CLOSED:false', '--var', 'SHOP_INSTANCES_CACHE_TTL_S:0'];
+  // #5817: the price model (BANK_PRICE_MODEL_ENABLED) is pinned off for every file's server, ahead of the day wrangler.jsonc turns it on:
+  // each file was written against the prices of before it. The one file that walks the model runs its own server with it on
+  // (e2e/fake-stripe-price-model.test.mjs, through scripts/local-fake-stripe.mjs).
+  return ['--var', 'SHIPPING_COSTS_ENABLED:false', '--var', 'PAYOUTS_REQUIRED_TO_CHARGE:false', '--var', 'SIGNED_OUT_WORLD_CLOSED:false', '--var', 'SHOP_INSTANCES_CACHE_TTL_S:0', '--var', 'BANK_PRICE_MODEL_ENABLED:false'];
 }
 // A literal IP, not the "localhost" hostname — Node/Chromium's dual-stack
 // DNS resolution can intermittently try ::1 first (Happy Eyeballs), and a
