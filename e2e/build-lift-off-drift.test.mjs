@@ -46,6 +46,7 @@ const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 if (aim) {
   // Drag the arrow 40 px along its own way in small steps, rest 250 ms, then the lift's last sample drifts 8 px further on.
   let along = null;
+  const start0 = (await positions())[0];
   async function dragAndLift({ drift, restMs }) {
     aim = await aimAtArrow(); // the arrow moves with the product, so it is found again for each drag
     along = (d) => ({ x: Math.round(aim.x + aim.dir.x * d), y: Math.round(aim.y + aim.dir.y * d), id: 1 });
@@ -73,20 +74,40 @@ if (aim) {
   check(moved(plain.atRest, plain.end) < 0.02, `a lift with no drift ends where it rested (${moved(plain.atRest, plain.end).toFixed(4)} m)`);
 
   // A mouse is left alone: the same drag and drift with the mouse ends at the drift (a mouse's last sample is where it is let go).
+  // #5897: this part failed now and then with 0.000 m (the product ended where it was read 250 ms into the hold), and the test could not
+  // say whether the press never took hold or the last sample was dropped. So the product's place is read before the press and while it
+  // is held, the press is made only once the arrow is under the pointer (the undo above puts the product back and the arrow moves
+  // with it), and both distances are printed, so a failure names which half it is.
   await page.keyboard.press('Control+z');
-  await page.waitForTimeout(700);
-  aim = await aimAtArrow();
-  const at = (d) => ({ x: Math.round(aim.x + aim.dir.x * d), y: Math.round(aim.y + aim.dir.y * d) });
-  await page.mouse.move(at(0).x, at(0).y);
-  await page.mouse.down();
-  for (let d = 4; d <= 40; d += 4) await page.mouse.move(at(d).x, at(d).y);
-  await page.waitForTimeout(250);
-  const mouseRest = (await positions())[0];
-  await page.mouse.move(at(64).x, at(64).y);
-  await page.mouse.up();
-  await page.waitForTimeout(700);
-  const byMouse = (await positions())[0];
-  check(moved(mouseRest, byMouse) > 0.2, `a mouse is not corrected (${moved(mouseRest, byMouse).toFixed(3)} m past where it rested)`);
+  const origin = start0;
+  let ready = null;
+  for (let i = 0; i < 40 && !ready; i++) {
+    await page.waitForTimeout(150);
+    const now = (await positions())[0];
+    if (moved(now, origin) > 0.02) continue; // the undo has not put the product back yet
+    const found = await aimAtArrow();
+    if (!found) continue;
+    await page.mouse.move(found.x, found.y);
+    const hit = await page.evaluate(([a, b]) => window.__testHandleAt(a, b), [found.x, found.y]);
+    if (hit.arrow === 'X' && !hit.ring) ready = found;
+  }
+  check(Boolean(ready), 'the product is back where it began and its arrow is under the pointer before the mouse drag');
+  if (ready) {
+    aim = ready;
+    const at = (d) => ({ x: Math.round(aim.x + aim.dir.x * d), y: Math.round(aim.y + aim.dir.y * d) });
+    const beforeMouse = (await positions())[0];
+    await page.mouse.move(at(0).x, at(0).y);
+    await page.mouse.down();
+    for (let d = 4; d <= 40; d += 4) { await page.mouse.move(at(d).x, at(d).y); await page.waitForTimeout(16); }
+    await page.waitForTimeout(250);
+    const mouseRest = (await positions())[0];
+    check(moved(beforeMouse, mouseRest) > 0.3, `the mouse drag moved the product while it was held (${moved(beforeMouse, mouseRest).toFixed(3)} m)`);
+    await page.mouse.move(at(64).x, at(64).y);
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+    const byMouse = (await positions())[0];
+    check(moved(mouseRest, byMouse) > 0.2, `a mouse is not corrected (${moved(mouseRest, byMouse).toFixed(3)} m past where it rested; held ${moved(beforeMouse, mouseRest).toFixed(3)} m from its start)`);
+  }
 }
 
 await finish(browser, { pass: pass && errors.length === 0, label: '#5741: a drag ends where a still finger rested, not at the drift of the lift; a moving finger is left alone', errors });
