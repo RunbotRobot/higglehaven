@@ -104,7 +104,14 @@ async function takeFreeCartLines(env, { db, user, input, buyerBuilder, freeLines
 
 // Every line of the cart, snapshotted from a fresh look at it and priced for `method` ('card' or 'bank'; the method only
 // matters with the payment switch on). Returns the lines as the order records them and the address the order ships to.
-async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines, taxMemo }, method = 'card') {
+// #5814: under the price model, the bank prices a carried tab adds to a card payment of the cart (0 before the model, and with no tab).
+function carriedTabBankCents(env, carry) {
+  return carry && bankPriceModelEnabled(env) ? carry.lines.reduce((sum, line) => sum + line.totalCents, 0) : 0;
+}
+
+// `tabBankCents` (#5814): what the shopper's tab holds when this card payment carries it, under the price model. The card total is then that
+// of the cart and the tab together, and the cart's lines carry all of what the card adds.
+async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines, taxMemo }, method = 'card', { tabBankCents = 0 } = {}) {
   // Snapshot every line from a fresh look at it (the same shared function the quote used), so the order records what is
   // charged. The address is checked for each shipped product before any card is touched.
   const lines = [];
@@ -158,7 +165,8 @@ async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines,
   // #5809: under the price model (BANK_PRICE_MODEL_ENABLED, off) the cart's card total is worked out once on the sum of its lines'
   // bank prices and what it adds is split by bank price; cardPartsOfPayment gives each line's part under whichever model is in force.
   const cardParts = paymentChoiceFor(env, 'card')
-    ? cardPartsOfPayment(commissionRatesFor(env), looked.map((entry, i) => priceLine(entry, i)), looked.map((entry) => entry.basketLine.instance_id))
+    ? cardPartsOfPayment(commissionRatesFor(env), looked.map((entry, i) => priceLine(entry, i)), looked.map((entry) => entry.basketLine.instance_id),
+      { alsoCollectedCents: method === 'card' ? tabBankCents : 0 })
     : null;
   looked.forEach((entry, i) => {
     const { instance, template, landlet } = entry;
@@ -218,11 +226,12 @@ export async function handleBasketPayWays(request, env) {
   const cart = await readCartForPayment(request, env, 'basket-pay-ways'); // its own allowance, so looking does not use up paying's
   if (!cart.basketLines.length) throw new HttpError('Nothing in your cart needs paying for. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE }); // #5769: free lines only
   const sum = (lines, key) => lines.reduce((total, line) => total + (line[key] || 0), 0);
-  const card = await priceCartLines(env, cart, 'card');
+  const carry = await tabToCarry(env, cart.db, cart.user.user_id, 'card'); // #5135: a card payment carries the shopper's tab, a bank payment never does
+  const carried = carry && carry.tab.state !== 'charging' ? carry : null;
+  const card = await priceCartLines(env, cart, 'card', { tabBankCents: carriedTabBankCents(env, carried) }); // #5814
   const bank = await priceCartLines(env, cart, 'bank');
   const bankTotalCents = sum(bank.lines, 'chargeCents');
-  const carry = await tabToCarry(env, cart.db, cart.user.user_id, 'card'); // #5135: a card payment carries the shopper's tab, a bank payment never does
-  const tabCents = carry && carry.tab.state !== 'charging' ? sum(carry.lines, 'chargeCents') : 0;
+  const tabCents = carried ? sum(carried.lines, 'chargeCents') : 0;
   const heldLine = bank.lines.some((line) => line.held);
   const bankOffer = await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents) && !heldLine); // #5141: as for one product
   return json({
@@ -270,11 +279,15 @@ export async function startOneProductAsCart(env, { user, buyerBuilder, input, in
 // back, the order and its one PaymentIntent. Returns the answer's fields.
 async function startCartPayment(env, cart, method) {
   const { db, user, input, buyerBuilder } = cart;
-  const { lines: cartLines, shippingAddress } = await priceCartLines(env, cart, method);
   // #5135: a card payment carries what the shopper owes on their tab (the product is already theirs; this is its money). The tab's lines join the
   // order as extra lines and the tab goes to `charging` on this order, so the one payment collects it and the ordinary finalize settles it. A tab
   // already held by a sheet the shopper opened earlier is only matched against that sheet (below), never carried by a second order.
   const carry = await tabToCarry(env, db, user.user_id, method);
+  // #5814: under the price model the tab changes what the card adds to the cart (one card total for both), so the cart is priced with it.
+  const tabBankCents = carriedTabBankCents(env, carry);
+  const priced = await priceCartLines(env, cart, method, { tabBankCents });
+  let cartLines = priced.lines;
+  const { shippingAddress } = priced;
   let lines = carry ? [...cartLines, ...carry.lines] : cartLines;
   const cartChargeCents = lines.reduce((sum, line) => sum + line.chargeCents, 0); // the whole cart is one payment (the card charge and the tax included)
   if (method === 'bank') {
@@ -295,7 +308,7 @@ async function startCartPayment(env, cart, method) {
   const linesShippingCents = lines.reduce((sum, l) => sum + (l.shippingCents || 0), 0); // #4812: the part of the total that is shipping
   // #5116: and the part that is sales tax. The cart's own lines only: a carried tab's tax is inside the tab's own figure (`tabCents`), which is
   // what the shopper already owes, so the sheet's tax line and its tab line never count the same cents twice.
-  const linesTaxCents = cartLines.reduce((sum, l) => sum + (l.taxCents || 0), 0);
+  let linesTaxCents = cartLines.reduce((sum, l) => sum + (l.taxCents || 0), 0);
   // #5140: which kind of payment this is and what paying by bank took off, so the sheet shows a card field or collects a bank
   // account. Sent only with the payment switch on, so the answer is what it always was while it is off.
   const paidHow = paymentChoiceEnabled(env) ? { paymentMethod: method, bankDiscountCents: lines.reduce((sum, l) => sum + (l.bankDiscountCents || 0), 0) } : {};
@@ -339,16 +352,23 @@ async function startCartPayment(env, cart, method) {
   // The sheet that holds the tab did not match this cart (or can no longer be paid): this order goes without the tab, which a closed sheet frees.
   let carriesTab = !!carry;
   if (carry && carry.tab.state === 'charging') {
+    // #5814: under the price model the cart was priced with the tab in its payment; without the tab it is priced again as the cart alone
+    // (what a card adds, and so the tax on it, differ). Nothing else about the lines changes: the same products, addresses and shipping.
+    if (tabBankCents > 0) {
+      cartLines = (await priceCartLines(env, cart, method)).lines;
+      linesTaxCents = cartLines.reduce((sum, l) => sum + (l.taxCents || 0), 0);
+    }
     lines = cartLines;
     carriesTab = false;
     assertAboveCardMinimum(lines.reduce((sum, line) => sum + line.chargeCents, 0));
   }
   // #5139: the order's total is what its payment charges: the lines' prices, their tax and, with the payment switch on, the card charge.
   const { basketOrderId, totalCents } = await createBasketOrder(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, lines });
-  if (carriesTab && !(await holdTabForOrder(env, { tabId: carry.tab.tab_id, basketOrderId }))) {
-    // Another payment took the tab between the read and now (a double tap on two sheets): nothing was charged and the order is closed.
+  if (carriesTab && !(await holdTabForOrder(env, { tabId: carry.tab.tab_id, basketOrderId, owedCents: carry.lines.reduce((sum, line) => sum + line.chargeCents, 0) }))) {
+    // Another payment took the tab between the read and now (a double tap on two sheets), or (#5814) a product went on the tab in that moment,
+    // which this order does not carry: nothing was charged and the order is closed.
     await cancelPendingBasketOrder(env, basketOrderId);
-    throw new HttpError('Your tab is being paid in another window. Try again in a moment. You were not charged.', 409, { code: ERROR_CODES.TAB_BUSY });
+    throw new HttpError('Your tab changed while this payment was starting. Try again in a moment. You were not charged.', 409, { code: ERROR_CODES.TAB_BUSY });
   }
   const orderCode = await orderCodeFor(basketOrderId);
   const paymentIntent = await stripeRequest(env, 'POST', 'payment_intents', {

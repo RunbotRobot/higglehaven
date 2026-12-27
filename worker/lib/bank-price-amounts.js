@@ -122,9 +122,12 @@ export function bankPriceLineAmounts(template, { quantity, buyerLabel, shippingC
 //   Under the model the card total is worked out once on the sum of the bank prices (one flat 30 cents a payment) and what
 //   it adds is split by bank price; a payment of one priced line is charged what that line costs alone (its price in the world).
 //   Before the model it is the card companies' charge on the sum of the prices in the world, split by price (#5139).
-export function cardPartsOfPayment(commission, pricedAlone, keys) {
+//   `alsoCollectedCents` (#5814): bank prices the payment collects that are none of these lines, which is what the shopper's tab
+//   owes. The card total is then that of all of it and these lines carry the whole addition; one line is no longer "alone".
+export function cardPartsOfPayment(commission, pricedAlone, keys, { alsoCollectedCents = 0 } = {}) {
   if (commission?.bankPriceModel) {
     const lines = pricedAlone.map((amounts, i) => ({ bankCents: amounts.totalCents, key: keys[i] }));
+    if (alsoCollectedCents > 0) return cardPayment(lines, { alsoCollectedCents }).added;
     // A free line pays nothing and is not a second thing in the payment: one priced line is still "alone".
     const paying = pricedAlone.filter((amounts) => amounts.totalCents > 0);
     return cardPayment(lines, paying.length === 1 ? { chargedCents: paying[0].listedCents } : {}).added;

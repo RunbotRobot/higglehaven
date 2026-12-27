@@ -7,10 +7,12 @@
 // tab settles. The quote's `tabOffer` is advisory: the plan is recomputed here, at the moment of buying, from the live tab and card.
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { tabPurchasesEnabled } from './tab-state.js';
-import { tabOfferFor, smallProductTax } from './tab-offer.js';
+import { tabOfferFor, smallProductTax, tabPriceOf } from './tab-offer.js';
+import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5814
+import { TAB_CAP_BANK_CENTS } from './tab-model.js';
 import { addLineToTab } from './tab-ledger.js';
 import { chargeTab } from './tab-charge.js';
-import { tabLinesAsOrderLines } from './tab-settle.js';
+import { tabLinesAsOrderLines, collectingLinesUnderModel } from './tab-settle.js';
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 
 // The ownership an avatar or an animation grants, written after the line is on the tab (never before) and idempotent, so a retry that finds the
@@ -33,7 +35,8 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
   const offer = await tabOfferFor(env, db, { userId: user.user_id, template, tax });
   if (!offer) {
     // With its tax the product reaches the card minimum by itself, and nothing is owed to collect with it: a card can take it alone, on the sheet.
-    const cardCanTakeIt = tax && template.price_cents + tax.taxCents >= CARD_MINIMUM_CENTS;
+    // (Not under the price model: there the tax never decides it. A bank price of 18 cents or less cannot be charged to a card alone.)
+    const cardCanTakeIt = !bankPriceModelEnabled(env) && tax && template.price_cents + tax.taxCents >= CARD_MINIMUM_CENTS;
     throw new HttpError('This product cannot go on a tab.', 400, { code: ERROR_CODES.TAB_NOT_AVAILABLE, ...(cardCanTakeIt ? { reason: 'card_can_take_it' } : {}) });
   }
   // The offer says what would happen. A "charge" (the tab plus this product reaches the card minimum) collects the whole tab and this product in one card payment.
@@ -54,7 +57,9 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
     userId: user.user_id,
     purchaseId,
     sellerId: template.seller_id,
-    priceCents: template.price_cents,
+    // #5814: under the price model the line holds the product's bank price, and the tab's lines at most 18 cents of them.
+    priceCents: tabPriceOf(env, template),
+    capPriceCents: bankPriceModelEnabled(env) ? TAB_CAP_BANK_CENTS : null,
     tax,
     line: {
       instanceId: instance.instance_id,
@@ -86,13 +91,16 @@ export async function buyOnTab(env, db, { user, buyerBuilder, instance, template
 async function chargeOnTab(env, db, { user, buyerBuilder, instance, template, landlet, tax = null }) {
   const tab = await db.prepare("SELECT tab_id FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'failed')").bind(user.user_id).first();
   if (!tab) throw new HttpError('This purchase cannot go on your tab right now.', 409, { code: ERROR_CODES.TAB_BUSY, reason: 'tab_charging' });
-  const extraLines = tabLinesAsOrderLines(env, [{
-    amount_cents: template.price_cents, instance_id: instance.instance_id, template_id: template.template_id, seller_id: template.seller_id,
+  const row = {
+    amount_cents: tabPriceOf(env, template), instance_id: instance.instance_id, template_id: template.template_id, seller_id: template.seller_id,
     landlet_owner_builder_id: landlet.owner_builder_id, product_name: template.name, buyer_label: buyerBuilder.label,
     is_avatar_category: template.category === 'avatar' ? 1 : 0, is_animation_category: template.category === 'animation' ? 1 : 0,
     // The product that brings the tab to the minimum is taxed like the lines before it; its order line carries the tax on top of its price.
     tax_cents: tax ? tax.taxCents : 0, tax_rate_bps: tax ? tax.rateBps : null, tax_location_code: tax ? tax.locationCode : null,
-  }]);
+  };
+  // #5814: under the price model this product carries all of what the card adds to the payment and is taxed on its price and that together,
+  // so it is priced against the tab's lines once they are fixed (startTabSettlement calls this with them).
+  const extraLines = bankPriceModelEnabled(env) ? (tabLines) => collectingLinesUnderModel(env, tabLines, [row]) : tabLinesAsOrderLines(env, [row]);
   const out = await chargeTab(env, { userId: user.user_id, buyerBuilderId: buyerBuilder.builder_id, tabId: tab.tab_id, extraLines });
   if (out.paid) return json({ tab: { onTab: false, charged: true, productName: template.name, ...(tax && tax.taxCents > 0 ? { taxCents: tax.taxCents } : {}) } }, 201);
   if (out.reason === 'card_declined' || out.reason === 'needs_action') throw new HttpError('Your card did not go through.', 402, { code: ERROR_CODES.TAB_CARD_DECLINED });

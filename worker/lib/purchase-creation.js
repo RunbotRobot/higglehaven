@@ -57,7 +57,8 @@ import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import { PAYMENT_METHODS, paymentFigures, bankPaymentAvailable } from '../../shared/payment-price.js'; // #5139, #5140
-import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice, belowBankMinimumFields } from './bank-price-amounts.js'; // #5809, #5813
+import { bankPriceModelEnabled, BANK_PRICE_COMMISSION, bankPriceLineAmounts, bankPriceOfProduct, lacksBankPrice, belowBankMinimumFields, cardPartsOfPayment } from './bank-price-amounts.js'; // #5809, #5813
+import { tabToCarry } from './tab-settle.js'; // #5814
 import { takesSellerCarry, sellerCarryStatements } from './seller-carry.js'; // #5810
 import { consumeStockStatements, isBankPaymentIntent, recordBankPaymentStatus, recordStartedBankPayment } from './bank-payments.js'; // #5140
 import { equippableMismatch, EQUIPPABLE_MISMATCH_MESSAGE } from './equippable.js';
@@ -948,11 +949,22 @@ export async function handleInstancePayWays(request, env, instanceId) {
   const tax = await taxForPurchase(env, db, { userId: user.user_id, isDigitalGood: isDigitalGoodTemplate(template), shippingAddress, input });
   const shipping = { enabled: shippingCostsEnabled(env), destinationCountry: shippingAddress?.country, destinationPostalCode: shippingAddress?.postalCode };
   const priced = (method) => computePurchaseAmounts(template, input, null, shipping, commissionRatesFor(env), paymentChoiceFor(env, method), tax);
-  const card = priced('card');
+  // #5814: under the price model one product bought alone by card is a cart of one, and a card payment of a cart carries what the shopper
+  // owes on their tab: one card total for this product's bank price and the tab's together, all of what the card adds on this product.
+  // So the card way is priced the way that payment will be, and `card.tabCents` names the part that is the tab (what it owes, tax included).
+  const carry = bankPriceModelEnabled(env) ? await tabToCarry(env, db, user.user_id, 'card') : null;
+  const carried = carry && carry.tab.state !== 'charging' ? carry : null;
+  const tabBankCents = carried ? carried.lines.reduce((sum, line) => sum + line.totalCents, 0) : 0;
+  const tabCents = carried ? carried.lines.reduce((sum, line) => sum + line.chargeCents, 0) : 0;
+  const card = tabBankCents > 0
+    ? computePurchaseAmounts(template, input, null, shipping, commissionRatesFor(env), paymentChoiceFor(env, 'card', cardPartsOfPayment(
+      commissionRatesFor(env), [computePurchaseAmounts(template, input, null, shipping, commissionRatesFor(env), null, tax)], [instanceId], { alsoCollectedCents: tabBankCents },
+    )[0]), tax)
+    : priced('card');
   const bank = priced('bank');
   const bankOffer = await bankOfferFor(db, user.user_id, bankPaymentAvailable(bank.chargeCents));
   return json({
-    card: { totalCents: card.chargeCents, taxCents: card.taxCents },
+    card: { totalCents: card.chargeCents + tabCents, taxCents: card.taxCents, ...(tabCents > 0 ? { tabCents } : {}) },
     bank: {
       ...bankOffer, // #5141: `offered`, and why not after a returned payment
       ...(held ? { offered: false } : belowBankMinimumFields(env, bankOffer, bankPaymentAvailable(bank.chargeCents))), // #5272: a held sale is paid by card only (see createPurchaseCheckout); #5813: or why it is under the minimum
