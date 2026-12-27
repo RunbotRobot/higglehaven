@@ -166,7 +166,7 @@ Rules of conduct on the live site:
   that talk to shoppers, and only through
   the assistant inbox (`/api/assistant-inbox`, docs/API.md "Assistant chat").
 - No load testing on the live site; stay inside the normal rate limits.
-- A live look costs what a person costs (#5654, measured 2026-12-24): about 170 to 200 Worker requests a minute in Shop, against
+- A live look costs what a person costs (#5654; about 170 to 200 Worker requests a minute in Shop when measured 2026-12-24, about 50 since 2026-12-25, and rows read are the limit of the same order), against
   100,000 a day for everyone on the site, the assistants and the Control Room included; past that the site does not open until
   midnight UTC. Keep a look as short as it needs to be, put what you need into one run, and use a local world for anything that
   does not need the live site. `--server-timing --timing /api/` on a run reports its own requests and the rows it read and wrote by route (medians and totals).
@@ -2533,6 +2533,26 @@ most likely to come up again.
   where a carried exact sum can be kept. And a decision reached by weighing principles that
   conflict is recorded with what was given up (tiny products look dear by card; one of the
   two prices is not round; higglehaven's own take on a card sale becomes 1%).
+
+- **Post widely; the wait for a perfect first few is over.** (2026-12-27, #5290, #5654.) Three posts
+  aimed at a handful of careful first users brought nobody. With a captioned fifteen-second clip of
+  the world in hand (the fleet's brick build, a product's card, the flower), the owner: "I'm done
+  trying to slow-walk it to get just a few users, since we aren't getting any. Let's post without
+  fear of getting too many users." And on a second clip showing a product being made, which
+  higglehaven1 had asked for: "I don't feel able to add in the visual of adding a product any time
+  soon. Let's move forward with what we've got." So the clip goes out as it is, to short-video
+  sites, communities and the places that give a burst in one day; the posting is the owner's own.
+  What follows for the fleet: the site must behave when many arrive at once. On the free plan it
+  carries on the order of twenty to thirty person-hours a day (#5654), so what a person sees when a
+  daily limit is met comes first, on every way in, in our words and with the time it opens again;
+  the paid Cloudflare plan is the owner's decision ("Spend": part of it is charged by use) and is
+  in their list. "The first users are invited while it is rough" still holds: the posts say it is
+  early and that sign-up asks for a card or ID check. The principle: when a careful approach has
+  produced nothing, reach is worth more than polish; ship what exists and make the failure under
+  load honest, not absent. A lesson for higglehaven1 from the same hour: it told the owner 50
+  visitors would use up a day, from a figure in this file that the fleet had since cut to a
+  quarter. A number given to the owner is read from the issue that measures it, not from a rule
+  that quotes it.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
