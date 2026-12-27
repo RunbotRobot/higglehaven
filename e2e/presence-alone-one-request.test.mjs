@@ -65,7 +65,7 @@ const asking = alone.filter((r) => r.method === 'POST' && r.asks).length;
 const plain = alone.filter((r) => r.method === 'POST' && !r.asks).length;
 console.log(`NOTE: ten seconds standing alone: ${alone.length} presence requests (${gets} GET, ${asking} reports that ask, ${plain} plain reports)`);
 check(gets === 0, `a person alone sends no poll of their own (${gets} GET in ten seconds)`);
-check(asking >= 2 && asking <= 5, `their heartbeat asks who is near, about every three seconds (${asking} in ten seconds)`);
+check(asking >= 2 && asking <= 5, `their heartbeat asks who is near, about every four seconds (${asking} in ten seconds)`);
 check(plain === 0, `and every report asks while they are alone (${plain} plain)`);
 check(alone.length <= 5, `so ten seconds alone is at most five requests, where it was about seven (${alone.length})`);
 

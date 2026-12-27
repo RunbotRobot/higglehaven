@@ -214,7 +214,7 @@ const pass =
 // technique e2e/admin-dashboard-page.test.mjs's own #1877 test uses.
 //
 // B switches out of Shop mode first so its own client-side report loop
-// (reportOwnPresenceIfNeeded, on a 3000ms heartbeat -- SHOP_PRESENCE_
+// (reportOwnPresenceIfNeeded, on a 4000ms heartbeat -- SHOP_PRESENCE_
 // HEARTBEAT_INTERVAL_MS) can't independently re-report B's real (frozen,
 // unchanged) position mid-test and clobber the position this block sets
 // directly. From here on B's row is driven entirely via direct
