@@ -269,6 +269,9 @@
       "payment_method": "TEXT|1|'card'|0",
       "status": "TEXT|1|'pending'|0",
       "stripe_fee_cents": "INTEGER|0||0",
+      "tab_collected_cents": "INTEGER|1|0|0",
+      "tab_id": "TEXT|0||0",
+      "tab_transfer_attempts": "INTEGER|1|0|0",
       "total_cents": "INTEGER|1||0",
       "user_id": "TEXT|1||0"
     },
@@ -878,6 +881,7 @@
       "is_animation_category": "INTEGER|1|0|0",
       "is_avatar_category": "INTEGER|1|0|0",
       "landlet_owner_builder_id": "TEXT|0||0",
+      "order_purchase_id": "TEXT|0||0",
       "product_name": "TEXT|0||0",
       "purchase_id": "TEXT|0||1",
       "seller_id": "TEXT|0||0",
@@ -950,6 +954,7 @@
       "stripe_fee_cents": "INTEGER|0||0",
       "stripe_payout_id": "TEXT|0||0",
       "stripe_transfer_id": "TEXT|0||0",
+      "tab_id": "TEXT|0||0",
       "tax_cents": "INTEGER|1|0|0",
       "tax_location_code": "INTEGER|0||0",
       "tax_rate_bps": "INTEGER|0||0",
@@ -1050,6 +1055,7 @@
       "stripe_requirements_due": "TEXT|0||0",
       "stripe_requirements_eventually_due": "TEXT|0||0",
       "stripe_updated_at": "TEXT|0||0",
+      "tab_fronted_units": "INTEGER|1|0|0",
       "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "user_id": "TEXT|0||0"
     },
@@ -1447,6 +1453,10 @@
     "index:idx_basket_orders_status": {
       "tbl": "basket_orders",
       "sql": "CREATE INDEX idx_basket_orders_status ON basket_orders(status, created_at)"
+    },
+    "index:idx_basket_orders_tab": {
+      "tbl": "basket_orders",
+      "sql": "CREATE INDEX idx_basket_orders_tab ON basket_orders(tab_id) WHERE tab_id IS NOT NULL"
     },
     "index:idx_basket_orders_user": {
       "tbl": "basket_orders",
@@ -1915,6 +1925,10 @@
     "index:idx_purchases_seller_user_id": {
       "tbl": "purchases",
       "sql": "CREATE INDEX idx_purchases_seller_user_id ON purchases(seller_user_id, created_at) WHERE seller_user_id IS NOT NULL"
+    },
+    "index:idx_purchases_tab": {
+      "tbl": "purchases",
+      "sql": "CREATE INDEX idx_purchases_tab ON purchases(tab_id) WHERE tab_id IS NOT NULL"
     },
     "index:idx_purchases_template_id": {
       "tbl": "purchases",
