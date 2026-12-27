@@ -11008,8 +11008,17 @@ carries the tab the same way: one card total for the cart's bank prices and the 
 lines (`cardPartsOfPayment(..., { alsoCollectedCents })`), and `tabCents` in the answer is still what the tab owes. Both pay-ways
 answers price the card way as that payment will be and name the tab's part as `card.tabCents` (`POST /api/instances/:id/pay-ways` only
 under the model, where one product is a cart of one; `POST /api/basket/pay-ways` as before). A bank payment never carries a tab. A tab opened before the model holds prices in the world; what it holds is what the shopper owes, so it takes no more
-lines and the next purchase collects it. Every line is still paid at collection, as a tab line is with the model off; paying the seller
-at the sale is the next slice of #5814. Walked through the routes in `worker/tab-under-model.test.js`.
+lines and the next purchase collects it. Every line is still paid at collection, as a tab line is with the model off. Walked through the routes in `worker/tab-under-model.test.js`.
+
+Paying the seller at the sale is built as its own step and not yet called by any route (`frontTabSale` in `worker/lib/tab-front.js`,
+migration 0309). A fronted tab sale is a real order from the sale: a cart order of one line written `paid` with no payment, its
+`purchases` row carrying `tab_id` (with `payment_intent_id` NULL it is fronted and not yet collected, which is not the no-card path), the
+seller's cents decided by their carry, the builder credited, and the tab line pointing at it (`purchase_tab_lines.order_purchase_id`). The
+seller's Transfer is made from higglehaven's balance in the order's own transfer group; one Stripe refuses for want of balance leaves the
+order standing and is tried again under the next key (`basket_orders.tab_transfer_attempts`), and a sale that owes the seller under a cent
+makes no Transfer. A seller is fronted at most $5.00 of sales not yet collected (`sellers.tab_fronted_units`, in exact units of their 97%,
+held by one guarded UPDATE); past it, or when the seller cannot be paid, the sale stays a tab line paid at collection. Collection of
+fronted lines, a refund before collection and the readers of such an order are the next slices of #5814. `worker/tab-front.test.js`.
 
 **Refunds under the model (#5811).** The rule does not change: a refund returns 99% of the bank price and all of the sales tax,
 and never what the card companies took. Every order priced by the model is a cart's order, so its refund is the cart line's:
