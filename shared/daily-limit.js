@@ -32,3 +32,18 @@ export function dailyLimitMessage(reopensAt, { now = new Date(), locale } = {}) 
   const day = new Date(reopensAt).toDateString() === now.toDateString() ? 'today' : 'tomorrow';
   return `higglehaven is full for today. Everything already saved is safe. It opens again ${day} at ${time}.`;
 }
+
+// #5660: the day's 100,000 Worker requests is a limit Cloudflare answers itself, before any of our code runs: a 429 on an /api/ call
+// whose body is a page and not our JSON (our own 429s, the rate limits, are JSON with their numbers). Read as the same state: the next
+// midnight UTC. Returns that moment as an ISO string, or null when the response is anything else.
+export function spentRequestsReopensAt(response, now = new Date()) {
+  if (!response || response.status !== 429) return null;
+  const type = response.headers?.get?.('content-type') ?? '';
+  if (/json/i.test(type)) return null;
+  try {
+    if (!new URL(response.url, 'https://x.invalid').pathname.startsWith('/api/')) return null;
+  } catch {
+    return null;
+  }
+  return nextMidnightUtc(now).toISOString();
+}

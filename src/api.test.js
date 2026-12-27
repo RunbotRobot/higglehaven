@@ -745,3 +745,17 @@ describe('the message shown for a caught error (#4699)', () => {
     expect(shownErrorMessage(null, 'fallback')).toBe('fallback');
   });
 });
+
+describe('the day\'s Worker requests spent (#5660)', () => {
+  it('reads Cloudflare\'s own 429 page on an /api/ call as "full for today", not as a rate limit or a broken answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: false, status: 429, url: 'https://higglehaven.test/api/bundles', headers: new Headers({ 'content-type': 'text/html; charset=UTF-8' }),
+      json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+    })));
+    const error = await fetchBundles().catch((err) => err);
+    expect(error.status).toBe(429);
+    expect(error.message).toMatch(/^higglehaven is full for today\./);
+    expect(error.reopensAt).toMatch(/T00:00:00\.000Z$/);
+    expect(error.rateLimit).toBeUndefined();
+  });
+});

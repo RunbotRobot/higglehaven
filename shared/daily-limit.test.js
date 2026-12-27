@@ -25,3 +25,19 @@ describe('daily limit (#5654)', () => {
     expect(dailyLimitMessage(undefined)).toBe('higglehaven is full for today. Everything already saved is safe. It opens again tomorrow.');
   });
 });
+
+describe('the day\'s Worker requests spent (#5660)', () => {
+  const answer = (status, type, url = 'https://higglehaven.com/api/instances') => ({ status, url, headers: new Headers(type ? { 'content-type': type } : {}) });
+  it('reads Cloudflare\'s own 429 on an /api/ call as the same state, opening at the next midnight UTC', async () => {
+    const { spentRequestsReopensAt } = await import('./daily-limit.js');
+    const now = new Date('2026-12-27T20:00:00Z');
+    expect(spentRequestsReopensAt(answer(429, 'text/html; charset=UTF-8'), now)).toBe('2026-12-28T00:00:00.000Z');
+    expect(spentRequestsReopensAt(answer(429, ''), now)).toBe('2026-12-28T00:00:00.000Z');
+  });
+  it('leaves our own rate limits (JSON) and everything else alone', async () => {
+    const { spentRequestsReopensAt } = await import('./daily-limit.js');
+    expect(spentRequestsReopensAt(answer(429, 'application/json; charset=utf-8'))).toBeNull();
+    expect(spentRequestsReopensAt(answer(500, 'text/html'))).toBeNull();
+    expect(spentRequestsReopensAt(answer(429, 'text/html', 'https://higglehaven.com/assets/x.js'))).toBeNull();
+  });
+});

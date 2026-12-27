@@ -4,7 +4,7 @@
 // functions, not this module; nothing in here retries or caches.
 import { playerErrorMessage } from './errorCopy.js';
 import { rateLimitMessage } from './rateLimitNotice.js';
-import { DAILY_LIMIT_CODE, DAILY_LIMIT_HEADER, dailyLimitMessage } from '../shared/daily-limit.js'; // #5654
+import { DAILY_LIMIT_CODE, DAILY_LIMIT_HEADER, dailyLimitMessage, spentRequestsReopensAt } from '../shared/daily-limit.js'; // #5654, #5660
 
 const API_BASE = '/api';
 
@@ -44,9 +44,11 @@ function apiError(response, body, fallback) {
     try { adultGateHandler?.(body, response.url); } catch (handlerError) { console.warn('Adult-gate handler failed:', handlerError); }
   }
   // #5654: the free plan's daily allowance is spent: say when it opens again, in this person's own time.
-  const spent = body.code === DAILY_LIMIT_CODE;
-  const error = new Error(endedSession ? SESSION_ENDED_MESSAGE : spent ? dailyLimitMessage(body.reopensAt) : playerErrorMessage(body.code, body.error || fallback));
-  if (spent) error.reopensAt = body.reopensAt;
+  // #5660: the day's Worker requests spent is answered by Cloudflare itself (a 429 that is not our JSON), and it is the same state.
+  const reopensAt = body.code === DAILY_LIMIT_CODE ? body.reopensAt : spentRequestsReopensAt(response);
+  const spent = body.code === DAILY_LIMIT_CODE || !!reopensAt;
+  const error = new Error(endedSession ? SESSION_ENDED_MESSAGE : spent ? dailyLimitMessage(reopensAt) : playerErrorMessage(body.code, body.error || fallback));
+  if (spent) error.reopensAt = reopensAt;
   if (endedSession) {
     error.sessionEnded = true;
     try { sessionEndedHandler?.(); } catch (handlerError) { console.warn('Session-ended handler failed:', handlerError); }
@@ -111,7 +113,7 @@ async function apiFetch(url, options) {
   try {
     const response = await fetch(url, options);
     for (const listener of outcomeListeners) {
-      try { listener(response.status, { reopensAt: response.headers?.get?.(DAILY_LIMIT_HEADER) || null }); } catch (listenerError) { console.warn('API outcome listener failed:', listenerError); }
+      try { listener(response.status, { reopensAt: response.headers?.get?.(DAILY_LIMIT_HEADER) || spentRequestsReopensAt(response) }); } catch (listenerError) { console.warn('API outcome listener failed:', listenerError); }
     }
     return response;
   } catch (err) {
