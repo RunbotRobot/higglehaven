@@ -168,6 +168,9 @@ await page.evaluate(() => window.__testForceShopProximityCheck());
 const near = await stats();
 console.log('beside the wall:', JSON.stringify(near.batchTiers), 'triangles', near.triangles);
 check(near.batchedPlacements === COUNT, `all ${COUNT} placements are batched (${near.batchedPlacements})`);
+// #5904: Shop splits a product's placements by 8 m ground cell, so what is out of view is its own batch and is not drawn. This wall
+// runs from 7 m left of the lándlet's centre to 6.5 m right of it, across a cell line, so it is at least two batches of one product.
+check(near.batches >= 2, `the wall stands in more than one ground cell, so it is more than one batch (${near.batches})`);
 check(near.batchTiers.full === COUNT && sum(near.batchTiers) === COUNT, `beside the wall every placement is on the full model (${JSON.stringify(near.batchTiers)})`);
 check(near.triangles > COUNT * FULL_TRIANGLES * 0.8, `and the frame draws them all (${near.triangles} triangles of about ${COUNT * FULL_TRIANGLES})`);
 
