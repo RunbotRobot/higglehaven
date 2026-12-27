@@ -13,6 +13,7 @@ export { createPlacementHandle } from './placementHandle.js';
 import { applyShipDim, setShipDim } from '../shop/shipDim.js';
 import { isPhysicalProduct, doesNotShipToMe, onShippingDestinationChange } from '../shop/shippingDestination.js';
 import { markSharedModelResources, markSharedModelTextures, disposeOwnedMeshResources } from '../sharedModelResources.js';
+import { applyMetalEnvironment, hasMetalSurface } from './productEnvironment.js';
 
 // #2553 (part of #2504/#2500's src/main.js module split, see #2503's design
 // comment for the full dependency map): the catalog-template -> Object3D
@@ -222,6 +223,55 @@ export function setModelPreupload(fn) {
 
 function loadModelScene(url) {
   return loadModelGltf(url).then((gltf) => gltf.scene);
+}
+
+// #5767: a placed product's metal reflects the world's sky. Set once by the app (src/main.js) with a function that answers
+// the renderer's baked sky (src/world/productEnvironment.js productEnvironmentTexture), or null where it cannot be made;
+// left unset in tests and anywhere there is no renderer, where nothing is lit.
+let skyEnvironmentSource = null;
+export function setSkyEnvironmentSource(fn) {
+  skyEnvironmentSource = typeof fn === 'function' ? fn : null;
+  skyLightDecisions.clear();
+}
+
+// Decided once for a product (its model and its stored versions) and given to every copy as it is made, before the copy is
+// handed to whoever asked for it, so nothing changes brightness after it is on screen. The versions of a product are lit
+// where they are prepared (loadTierScenes), so their copies carry it too.
+//
+// "A change of version is never something a person can see": a product is lit only when its far version will be lit with
+// it. A far version made since #5767 carries its model's surface and a mark (src/skyLit.js), and one built here in the
+// browser is always such a version; a far version stored before that is a plain darkened colour, and would sit beside a
+// brighter full model, so a product with one stays exactly as it was until its versions are regenerated. A product with
+// no metal is never touched and never asks for the bake.
+//
+// The decision reads only what is already loaded: a product with a stored far version is judged by that version (a
+// distant lándlet draws far versions and must not fetch full models to find out), and one without by its full model,
+// which the caller has just loaded. It never adds a request for a model file (#2438's recovery counts them).
+const skyLightDecisions = new Map(); // versions key -> Promise<boolean>
+const versionsKeyOf = (template) => `${template.modelUrl}|${template.modelMidUrl ?? ''}|${template.modelFarUrl ?? ''}`;
+export function prepareSkyLight(template) {
+  if (!skyEnvironmentSource || !template?.modelUrl) return Promise.resolve(false);
+  const key = versionsKeyOf(template);
+  if (!skyLightDecisions.has(key)) {
+    const decision = decideSkyLight(template).catch(() => {
+      // A model that did not load says nothing about its surface: the next copy asks again.
+      if (skyLightDecisions.get(key) === decision) skyLightDecisions.delete(key);
+      return false;
+    });
+    skyLightDecisions.set(key, decision);
+  }
+  return skyLightDecisions.get(key);
+}
+async function decideSkyLight(template) {
+  const judged = await loadModelScene(template.modelFarUrl || template.modelUrl);
+  return hasMetalSurface(judged) && !!skyEnvironmentSource?.();
+}
+// Gives one copy of a product (or one of its prepared versions) the sky when the product is lit. Returns the copy.
+// A copy with no metal of its own is handed back at once, with nothing asked: most products, and a far version from before.
+async function lightIfSkyLit(object, template) {
+  if (!object || !skyEnvironmentSource || !hasMetalSurface(object)) return object;
+  if (await prepareSkyLight(template)) applyMetalEnvironment(object, skyEnvironmentSource?.());
+  return object;
 }
 
 // #5685: a promise that settles once the model an instance will be built from has been fetched and read (the same cached
@@ -512,7 +562,10 @@ async function loadTierScenesUncached(template) {
       console.warn(`Failed to load the ${name} model of "${template.templateId}" (${url}), building it instead:`, err);
     }
   }
-  if (stored.mid && stored.far) return stored;
+  if (stored.mid && stored.far) {
+    for (const scene of [stored.mid, stored.far]) await lightIfSkyLit(scene, template); // #5767
+    return stored;
+  }
   let built = null;
   let failed = false;
   try {
@@ -528,6 +581,9 @@ async function loadTierScenesUncached(template) {
   // back as itself: that tier is the full model, so there is nothing to add.
   const pick = (name) => stored[name] || (built && !built[name].sharesFullModel ? built[name].object : null);
   const tiers = { mid: pick('mid'), far: pick('far') };
+  // #5767: the versions of a product that is lit are lit with it (prepareSkyLight has the rule). Not after a failed
+  // load: there is nothing to judge by, and asking would fetch the model again.
+  if (!failed) for (const scene of [tiers.mid, tiers.far]) await lightIfSkyLit(scene, template);
   // #4309: a failed load is not an answer. loadTierScenes forgets this result after a pause.
   if (failed) Object.defineProperty(tiers, 'failed', { value: true });
   return tiers;
@@ -920,9 +976,10 @@ export async function createMeshForInstance(instance, knownTemplate = null) {
   const depth = effectiveLength(template, instance, 'y', 'depth');
   const height = effectiveLength(template, instance, 'z', 'height');
   let object;
-  const loadModel = () => (extensibleAxes(template)
+  // #5767: a copy takes the sky (when its product is lit) as part of being loaded, so the first load and a later recovery alike.
+  const loadModel = async () => lightIfSkyLit(await (extensibleAxes(template)
     ? loadCroppedModelInstance(template, instance)
-    : loadModelInstance(template.modelUrl, { template }));
+    : loadModelInstance(template.modelUrl, { template })), template);
   let modelFailed = false;
   if (template.modelUrl) {
     try {
@@ -993,7 +1050,7 @@ export async function createMeshForInstance(instance, knownTemplate = null) {
 export async function loadBatchSource(template) {
   let container;
   try {
-    container = await withOneModelLoadRetry(() => loadModelInstance(template.modelUrl, { template }), template.templateId);
+    container = await withOneModelLoadRetry(async () => lightIfSkyLit(await loadModelInstance(template.modelUrl, { template }), template), template.templateId); // #5767
   } catch (err) {
     console.warn(`Failed to load model for batch "${template.templateId}" (${template.modelUrl}):`, err);
     return null;

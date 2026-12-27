@@ -6,6 +6,7 @@ import {
   FAR_BUDGET_STEPS,
   FAR_DETAIL_CELL,
   FAR_DETAIL_DEFAULT,
+  FAR_SURFACE_MIN_ROUGHNESS,
   FAR_DETAIL_TEXTURE_NAME,
   FAR_MAX_TRIANGLES,
   MID_MAX_TRIANGLES,
@@ -677,18 +678,37 @@ describe('buildModelTiersSync', () => {
     expect(Math.abs(actual.b - expected.b)).toBeLessThan(0.12);
   });
 
-  it('draws a metal model darker than its base colour and adds emission, as the lit full model looks (#4111)', () => {
-    const farOf = (props) => {
+  it('a metal model\'s far version keeps its true colour and carries its metalness and roughness, so it is lit as the full model is (#5767); emission is added (#4111)', () => {
+    const farOf = (props, options) => {
       const model = chair();
       model.traverse((o) => { if (o.isMesh) Object.assign(o.material, props); });
-      return farAverageColor(buildModelTiersSync(model).far.object);
+      const far = buildModelTiersSync(model, options).far;
+      return { colour: farAverageColor(far.object), material: meshesOf(far.object)[0].material, surface: far.surface };
     };
     const plain = farOf({ metalness: 0 });
-    const metal = farOf({ metalness: 1 });
-    expect(metal.r).toBeLessThan(plain.r * 0.5);
-    expect(metal.r).toBeGreaterThan(plain.r * 0.2);
+    expect(plain.material.metalness).toBe(0);
+    expect(plain.material.roughness).toBe(1);
+    expect(plain.material.userData.skyLit).toBeUndefined();
+    expect(plain.surface).toBeUndefined();
+    const metal = farOf({ metalness: 1, roughness: 0.2 });
+    expect(metal.colour.r).toBeCloseTo(plain.colour.r, 5); // the base colour itself, not a darkened one
+    expect(metal.material.metalness).toBe(1);
+    expect(metal.material.roughness).toBe(FAR_SURFACE_MIN_ROUGHNESS); // never glossier than this: a flat far face would flash whole
+    expect(metal.material.userData.skyLit).toBe(true);
+    expect(metal.surface).toEqual({ metalness: 1, roughness: FAR_SURFACE_MIN_ROUGHNESS, skyLit: true });
+    expect(farOf({ metalness: 1, roughness: 0.9 }).material.roughness).toBeCloseTo(0.9, 5);
+    // A little metal, below what the world lights: the surface is carried, the mark is not.
+    const slight = farOf({ metalness: 0.2 });
+    expect(slight.material.metalness).toBeCloseTo(0.2, 5);
+    expect(slight.material.userData.skyLit).toBeUndefined();
+    // The old way, for a before and after: a darkened colour on a plain surface.
+    const before = farOf({ metalness: 1 }, { farSurface: false });
+    expect(before.colour.r).toBeLessThan(plain.colour.r * 0.5);
+    expect(before.colour.r).toBeGreaterThan(plain.colour.r * 0.2);
+    expect(before.material.metalness).toBe(0);
+    expect(before.material.userData.skyLit).toBeUndefined();
     const glowing = farOf({ metalness: 0, emissive: new THREE.Color(0.2, 0, 0), emissiveIntensity: 1 });
-    expect(glowing.r).toBeCloseTo(plain.r + 0.2, 1);
+    expect(glowing.colour.r).toBeCloseTo(plain.colour.r + 0.2, 1);
   });
 
   it('keeps every part of a multi-mesh model in the far version, merged into one mesh', () => {
@@ -1032,15 +1052,32 @@ describe('far colour of a model with a metalness map (#4111)', () => {
     albedo.needsUpdate = true;
     const metal = new THREE.DataTexture(new Uint8Array([0, 128, metalBlue, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
     metal.needsUpdate = true;
-    const material = new THREE.MeshStandardMaterial({ map: albedo, metalnessMap: metal, metalness: 1 });
+    // One picture for both, as a model file has it: metalness in blue, roughness in green.
+    const material = new THREE.MeshStandardMaterial({ map: albedo, metalnessMap: metal, roughnessMap: metal, metalness: 1 });
     const group = new THREE.Group();
     group.add(new THREE.Mesh(geometry, material));
     return group;
   }
 
-  it('is darker where the metalness map says metal than where it says not', () => {
-    const matte = farAverageColor(buildModelTiersSync(metalBox(0)).far.object);
-    const metallic = farAverageColor(buildModelTiersSync(metalBox(255)).far.object);
+  it('the far version carries the map\'s mean metalness and roughness and keeps the base colour (#5767)', () => {
+    const farOf = (metalBlue, options) => {
+      const far = buildModelTiersSync(metalBox(metalBlue), options).far;
+      return { colour: farAverageColor(far.object), material: meshesOf(far.object)[0].material };
+    };
+    const matte = farOf(0);
+    const metallic = farOf(255);
+    const half = farOf(128);
+    expect(metallic.colour.r).toBeCloseTo(matte.colour.r, 5);
+    expect(metallic.material.metalness).toBeCloseTo(1, 5);
+    expect(half.material.metalness).toBeCloseTo(128 / 255, 3);
+    expect(metallic.material.roughness).toBeCloseTo(128 / 255, 3); // the map's green channel, which is just above the floor
+    // A map that marks nothing as metal still makes a material the world lights, so its far version is marked too.
+    expect(matte.material.metalness).toBe(0);
+    for (const far of [matte, half, metallic]) expect(far.material.userData.skyLit).toBe(true);
+  });
+  it('made the old way it is darker where the map says metal than where it says not (#4111)', () => {
+    const matte = farAverageColor(buildModelTiersSync(metalBox(0), { farSurface: false }).far.object);
+    const metallic = farAverageColor(buildModelTiersSync(metalBox(255), { farSurface: false }).far.object);
     // Fully metal keeps 35% of the colour (1 - FAR_METAL_DARKENING); not metal keeps all of it.
     expect(metallic.r / matte.r).toBeGreaterThan(0.3);
     expect(metallic.r / matte.r).toBeLessThan(0.4);

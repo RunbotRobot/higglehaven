@@ -16,12 +16,19 @@
 //       for looking at a generator change before anything is regenerated); [--wall CxR[:gap]] compares a wall of C x R copies
 //       as placed instead of one model (#5019); [--only <text>] keeps the models whose name has <text>.
 //       [--no-far-detail] with --regenerate, builds the far version without its six sides' picture (#5747), as it was, for a before and after.
+//       [--no-far-surface] with --regenerate, builds a metal model's far version as it was before #5767 (a darkened colour, no metalness of its own).
 //       [--through-file] with --regenerate, each version is written as a model file and read back before it is compared, and the file's size is reported.
 //       [--metal-env] draws both versions as the world would with the sky environment on a product's metal materials (#5767), stood up
 //       as placed, and says whether each model has metal at all; [--as-placed] only stands them up, the like-for-like before.
+//       [--cache <dir>] keeps the catalogue's list and every model file it downloads in that folder and reads them from there on the
+//       next run, so trying a generator change again and again costs the live site one run's requests, not one per try (#5654, #5767).
+//       A cached run does not sign in at all. Delete the folder to read the catalogue afresh.
+//       [--file <a.glb,b.glb>] with --regenerate, compares model files on this machine and reads no catalogue at all (a fixture, a
+//       built-in model in public/models, a file saved from an earlier run).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { createCatalogueSession } from './catalogue-session-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +56,7 @@ const midFractionLadder = midLadderArg ? midLadderArg.split(',').map(Number) : n
 const slideArg = valueOf('--slide-ladder', null); // #5845: with --regenerate, the border-sliding tolerances (fractions of the diagonal) tried instead of the shipped ones
 const slideBorderLadder = slideArg ? slideArg.split(',').map(Number) : null;
 const unlockBorders = args.includes('--unlock-borders'); // #5845: with --regenerate, the middle version's open borders are not held in place while it is simplified
+const farSurface = !args.includes('--no-far-surface'); // #5767: with --regenerate, --no-far-surface builds a metal model's far version as it was (a darkened colour, no metalness), for a before and after
 const SIZES = { mid: Number(valueOf('--mid-px', 80)), far: Number(valueOf('--far-px', 24)) };
 const LIMITS = { colourShift: 0.08, pixelDiff: 0.12 }; // a first reading of "cannot be told apart"; tune against the stills
 // The catalogue is closed to a signed-out visitor (#5150): see scripts/catalogue-session-lib.mjs.
@@ -61,24 +69,50 @@ async function getJson(url) {
   return response.json();
 }
 const cache = new Map();
+// --cache <dir>: the catalogue's list and each model file, kept on disk between runs (see the header).
+const cacheDir = valueOf('--cache', null);
+const cachedFileOf = (url) => path.join(cacheDir, `${createHash('sha256').update(url).digest('hex').slice(0, 24)}.glb`);
 async function loadBase64(url) {
   if (cache.has(url)) return cache.get(url);
-  await sleep(150);
-  const response = await session.fetch(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  const text = Buffer.from(await response.arrayBuffer()).toString('base64');
+  let bytes = null;
+  if (localFiles) bytes = await fs.readFile(url);
+  if (cacheDir) bytes = await fs.readFile(cachedFileOf(url)).catch(() => null);
+  if (!bytes) {
+    await signInOnce();
+    await sleep(150);
+    const response = await session.fetch(url);
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    bytes = Buffer.from(await response.arrayBuffer());
+    if (cacheDir) await fs.writeFile(cachedFileOf(url), bytes);
+  }
+  const text = bytes.toString('base64');
   cache.set(url, text);
   return text;
 }
 
-try { await session.signIn(); } catch (error) { console.error(error.message); process.exit(1); }
-const templates = [];
-let cursor = null;
-do {
-  const page = await getJson('/api/catalog?limit=100' + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
-  templates.push(...page.templates);
-  cursor = page.nextCursor || null;
-} while (cursor);
+let signedIn = false;
+async function signInOnce() {
+  if (signedIn) return;
+  try { await session.signIn(); } catch (error) { console.error(error.message); process.exit(1); }
+  signedIn = true;
+}
+if (cacheDir) await fs.mkdir(cacheDir, { recursive: true });
+const cataloguePath = cacheDir ? path.join(cacheDir, 'catalogue.json') : null;
+const localFiles = valueOf('--file', null)?.split(',').map((file) => file.trim()).filter(Boolean) ?? null; // --file: no catalogue, no sign-in
+if (localFiles && !regenerate) { console.error('render-model-tiers: --file needs --regenerate (a file on this machine has no stored versions).'); process.exit(1); }
+let templates = localFiles ? localFiles.map((file) => ({ templateId: path.basename(file), name: path.basename(file), modelUrl: file, modelMidUrl: null, modelFarUrl: null })) : cataloguePath ? await fs.readFile(cataloguePath, 'utf8').then(JSON.parse).catch(() => null) : null;
+if (!templates) {
+  await signInOnce();
+  templates = [];
+  let cursor = null;
+  do {
+    const page = await getJson('/api/catalog?limit=100' + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
+    templates.push(...page.templates);
+    cursor = page.nextCursor || null;
+  } while (cursor);
+  // Only what a later run reads: which model files a product has, and its name.
+  if (cataloguePath) await fs.writeFile(cataloguePath, JSON.stringify(templates.map(({ templateId, name, modelUrl, modelMidUrl, modelFarUrl }) => ({ templateId, name, modelUrl, modelMidUrl, modelFarUrl }))));
+}
 
 const { createServer } = await import('vite');
 const { chromium } = await import('playwright');
@@ -103,7 +137,7 @@ try {
     try {
       const full = await loadBase64(template.modelUrl);
       if (regenerate) {
-        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions), [full, SIZES, Boolean(stillsDir), wall, { farDetail, ...(midFractionLadder ? { midFractionLadder } : {}), ...(slideBorderLadder ? { slideBorderLadder } : {}), ...(unlockBorders ? { lockBorders: false } : {}) }, throughFile, look]);
+        const generated = await page.evaluate(([b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions]) => window.compareGenerated(b, sizes, wantStills, wallOptions, tierOptions, viaFile, lookOptions), [full, SIZES, Boolean(stillsDir), wall, { farDetail, ...(farSurface ? {} : { farSurface: false }), ...(midFractionLadder ? { midFractionLadder } : {}), ...(slideBorderLadder ? { slideBorderLadder } : {}), ...(unlockBorders ? { lockBorders: false } : {}) }, throughFile, look]);
         row.stats = generated.stats;
         for (const [tier, result] of Object.entries(generated)) {
           if (tier === 'stats') continue;

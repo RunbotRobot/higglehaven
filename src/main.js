@@ -181,11 +181,14 @@ import {
   createMeshForInstance,
   disposeObject,
   setModelPreupload,
+  setSkyEnvironmentSource,
 } from './world/models.js';
 import { createTexturePreuploader } from './world/texturePreupload.js';
+import { productEnvironmentTexture, releaseMetalEnvironment } from './world/productEnvironment.js'; // #5767
 scene.add(landlet);
 // #5018: a loaded model's textures reach the graphics card one frame at a time, before its first draw, not all inside it.
 setModelPreupload(createTexturePreuploader({ renderer }));
+setSkyEnvironmentSource(() => productEnvironmentTexture(renderer)); // #5767: a placed product's metal reflects the world's sky
 // #2648 (sub-issue of #2562, part of #2504/#2500's src/main.js module
 // split): Sell mode's in-world showcase display now lives in
 // src/sell/showcase.js -- this file still owns the showcase click-handler
@@ -536,6 +539,9 @@ async function renderCatalogThumbnailNow(template) {
   });
   if (!previewObject) return null;
 
+  // #5767: this picture has its own renderer, which cannot read the world renderer's baked sky; the copy gives it up and the
+  // tile is drawn as it always was.
+  releaseMetalEnvironment(previewObject);
   const scene = new THREE.Scene();
   scene.add(new THREE.AmbientLight(0xffffff, 0.9));
   const sun = new THREE.DirectionalLight(0xffffff, 0.8);

@@ -10,6 +10,7 @@
 //
 // It fails open: a renderer that cannot bake (a test double, a context that does not support it) simply leaves the scene as it was.
 import * as THREE from 'three';
+import { METAL_THRESHOLD, reflectsSky } from '../skyLit.js';
 
 // The sky and ground the world draws (src/world/scene.js's 0x87ceeb sky; the standard grass), with a pale haze between, as on the dome's horizon.
 export const SKY_ENVIRONMENT = Object.freeze({ top: 0x87ceeb, horizon: 0xe4efe2, ground: 0x4a8a35 });
@@ -85,11 +86,10 @@ export function mountProductEnvironment(scene, renderer, { ambient = null, inten
   return true;
 }
 
-// A surface that needs something to reflect: a scalar metalness above a little, or a metalness map with a factor above zero.
-export const METAL_THRESHOLD = 0.3;
+// A surface that needs something to reflect (src/skyLit.js: metal by its own numbers, or a far version marked as made from one).
+export { METAL_THRESHOLD };
 export function isMetalMaterial(material) {
-  if (!material) return false;
-  return material.metalnessMap ? material.metalness > 0 : material.metalness > METAL_THRESHOLD;
+  return reflectsSky(material);
 }
 export function hasMetalSurface(root) {
   let found = false;
@@ -146,7 +146,31 @@ export function unmountProductEnvironment(scene, { ambient = null } = {}) {
 // The environment only for a product that has metal in it, so the bake (which compiles shaders, and stalls a slow machine) is paid when a
 // metal product is shown and never for the many that have none; a product without metal leaves the scene exactly as it was.
 export function mountProductEnvironmentForModel(scene, renderer, model, options = {}) {
+  // A product the world lights (src/world/models.js prepareSkyLight) hands its copies the world renderer's sky on their own
+  // materials. This scene has its own light for metal, and may be drawn by another renderer, so the copy gives that up first.
+  if (model) releaseMetalEnvironment(model);
   if (model && hasMetalSurface(model)) return mountProductEnvironment(scene, renderer, options);
   unmountProductEnvironment(scene, options);
   return false;
+}
+
+// Takes the baked sky off a model's own materials (applyMetalEnvironment put it there), leaving the scene's environment, or
+// nothing, to light them. A baked sky belongs to the renderer that made it: another renderer cannot read it and would draw
+// the reflection black. So anything that draws a copy of a product outside the world's own scene (a preview with its own
+// renderer, a thumbnail) calls this on its copy; the copy owns its materials, so the product in the world keeps its sky.
+// Returns how many materials it changed.
+export function releaseMetalEnvironment(root) {
+  if (!root) return 0;
+  let released = 0;
+  root.traverse((object) => {
+    if (!object.isMesh) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      if (!material || !material.envMap || !material.envMap.userData?.sharedEnvironment) continue;
+      material.envMap = null;
+      material.envMapIntensity = 1;
+      material.needsUpdate = true;
+      released += 1;
+    }
+  });
+  return released;
 }

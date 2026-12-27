@@ -165,7 +165,8 @@ async function throughFile(object) {
 window.compareGenerated = async (fullBase64, sizes, wantStills = false, wall = null, tierOptions = {}, viaFile = false, look = {}) => {
   const model = await parse(fullBase64);
   const { mid, far, stats } = await buildModelTiers(model, tierOptions);
-  const out = { stats: { ...stats } };
+  // #5767: the surface a metal model's far version carries, so a row says what it was lit as.
+  const out = { stats: { ...stats, ...(far?.surface ? { farMetalness: +far.surface.metalness.toFixed(3), farRoughness: +far.surface.roughness.toFixed(3), farSkyLit: far.surface.skyLit } : {}) } };
   for (const [tier, version] of [['mid', mid], ['far', far]]) {
     if (!version || version.sharesFullModel) { out[tier] = { sharesFullModel: true }; continue; }
     let object = version.object;
