@@ -147,6 +147,7 @@
       "credits_refundable": "INTEGER|1|0|0",
       "error_message": "TEXT|0||0",
       "failure_detail": "TEXT|0||0",
+      "front_turn_rad": "REAL|0||0",
       "job_id": "TEXT|0||1",
       "model_job_id": "TEXT|1||0",
       "model_url": "TEXT|0||0",

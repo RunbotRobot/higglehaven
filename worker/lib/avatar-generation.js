@@ -23,7 +23,8 @@ import { readJson } from './validation.js';
 import { fireNotification } from './notifications.js';
 import { avatarEngine, AVATAR_FAILURE, rigCheckFailure } from './avatar-engine.js';
 import { storeTripoModelOutput, TripoStoreFatalError, logProviderBalanceRefusal } from './video-generation.js';
-import { inspectAvatarGlb } from './avatar-glb.js';
+import { inspectAvatarGlb, readGlbJson } from './avatar-glb.js';
+import { avatarFrontTurnFromGlbJson } from './avatar-facing.js';
 
 // Rig 25 + two clips at 10 is 45 provider credits, about two and a half of a seller's rationed generation credits at 20 provider credits each; two
 // more are taken (the model step's own is the third).
@@ -150,16 +151,18 @@ export async function advanceAvatarGenerationJob(env, db, jobId, engine = avatar
 // Downloads the finished file, holds it to the avatar checks, keeps it. A refusal that retrying cannot fix fails the job (refunded); a one-off
 // storage trouble is counted and tried again at the next poll, up to AVATAR_STORE_MAX_ATTEMPTS.
 async function storeAvatarResult(env, db, jobId, task) {
+  let frontTurnRad = null; // #5867: which way the rig faces, read from the file as it is kept
   const inspect = (bytes) => {
     const report = inspectAvatarGlb(bytes);
     if (!report.ok) throw new TripoStoreFatalError('The avatar file lacks what an avatar needs', { reason: 'avatar_checks', missing: report.missing, clipNames: report.clipNames, joints: report.joints });
+    try { frontTurnRad = avatarFrontTurnFromGlbJson(readGlbJson(bytes)); } catch { frontTurnRad = null; } // never in the way of keeping the avatar
   };
   try {
     const stored = await storeTripoModelOutput(env, task.modelUrl, task.outputKeys, { inspect });
     await db.prepare(`
-      UPDATE avatar_generation_jobs SET status = 'complete', model_url = ?, processed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      UPDATE avatar_generation_jobs SET status = 'complete', model_url = ?, front_turn_rad = ?, processed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE job_id = ? AND processed_at IS NULL
-    `).bind(stored.modelUrl, jobId).run();
+    `).bind(stored.modelUrl, frontTurnRad, jobId).run();
   } catch (error) {
     if (error instanceof TripoStoreFatalError) {
       await failAvatarJob(db, jobId, AVATAR_FAILURE.clipsFailed, { step: 'storing', ...error.detail, message: error.message });
@@ -191,6 +194,8 @@ export async function sweepAvatarGenerationJobs(env, db, engine = avatarEngine()
 
 const publicJob = (job) => ({
   jobId: job.job_id, status: job.status, stage: job.stage, modelUrl: job.model_url, error: job.error_message, createdAt: job.created_at,
+  // #5867: the turn that stands the avatar the way it walks (the app's orientation), or null when it already does
+  orientation: Number.isFinite(job.front_turn_rad) && job.front_turn_rad !== 0 ? { rotationX: 0, rotationY: 0, rotationZ: job.front_turn_rad } : null,
 });
 
 // POST /api/avatar-generation-jobs  { modelJobId }: starts the skeleton steps on a finished model of the caller's. Idempotent for the same model.

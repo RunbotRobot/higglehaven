@@ -32,7 +32,7 @@ await page.route('**/api/avatar-generation-jobs', async (route) => {
 await page.route('**/api/avatar-generation-jobs/avatar-job-1', (route) => {
   avatarPolls += 1;
   const done = avatarPolls >= 3;
-  route.fulfill({ json: { jobId: 'avatar-job-1', status: done ? 'complete' : 'processing', stage: done ? 'storing' : 'clips', modelUrl: done ? '/fake/avatar.glb' : null, createdAt: now } });
+  route.fulfill({ json: { jobId: 'avatar-job-1', status: done ? 'complete' : 'processing', stage: done ? 'storing' : 'clips', modelUrl: done ? '/fake/avatar.glb' : null, createdAt: now, orientation: done ? { rotationX: 0, rotationY: 0, rotationZ: -Math.PI / 2 } : null } }); // #5867: the rig faces sideways: the server hands over the turn that stands it up
 });
 await page.route('**/fake/avatar.glb', (route) => route.fulfill({ body: glb, contentType: 'model/gltf-binary' }));
 await page.waitForSelector('#seller-modal.visible', { timeout: 30000 });
@@ -72,4 +72,8 @@ check(await page.evaluate(() => document.getElementById('upload-avatar-category-
 const offeredHeight = await page.inputValue('.upload-dimension-input[data-axis="z"]');
 console.log('height offered:', offeredHeight);
 check(/^(1\.[67]\d*|5\D+[67])/.test(offeredHeight.trim()), `the height offered is a person's (${offeredHeight})`);
+// #5867: the turn the server read from the rig is already on the preview and in what the product will be saved with, without the seller touching Turn.
+const turned = await page.evaluate(() => window.__testUploadOrientation());
+check(turned.orientation && Math.abs(turned.orientation.rotationZ + Math.PI / 2) < 1e-9 && turned.orientation.rotationX === 0, `the front is stored as a quarter turn about the vertical (${JSON.stringify(turned.orientation)})`);
+check(turned.previewTurnY !== null && Math.abs(turned.previewTurnY + Math.PI / 2) < 1e-9, `and the preview shows it (${turned.previewTurnY})`);
 await finish(browser, { pass, label: '#5758: an avatar from one picture', errors: errors.filter((e) => !/Failed to load resource/.test(e)) });
