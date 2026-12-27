@@ -414,6 +414,18 @@ function parseStepWithoutBurst(token, command, args) {
       if (!Number.isFinite(dx) || dx === 0) throw new Error(`step "${token}": swipe needs a non-zero distance in pixels, like swipe:140 or swipe:-140`);
       return { command, args: [dx, args.slice(1).join(':')] };
     }
+    case 'fingers': {
+      // fingers:<spread|squeeze|slide>[:<px>][:<selector>] (#5785): two real touches on a model preview; px is how far each finger goes.
+      need(1);
+      if (!['spread', 'squeeze', 'slide'].includes(args[0])) throw new Error(`step "${token}": fingers is spread, squeeze or slide, like fingers:spread:80`);
+      let rest = args.slice(1);
+      let px = 70;
+      if (rest.length > 0 && /^\d+$/.test(rest[0])) { px = Number(rest[0]); rest = rest.slice(1); }
+      return { command, args: [args[0], rest.join(':'), px] };
+    }
+    case 'dbltap':
+      // dbltap[:<selector>] (#5785): two quick real taps on a model preview.
+      return { command, args: [args.join(':')] };
     case 'tp': {
       // tp:<landletId>: stand in the middle of that lándlet (#4491), so presence runs there.
       need(1);
@@ -454,7 +466,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, nudge, pinch, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, far, fades, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, fingers, dbltap, nudge, pinch, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, far, fades, pos, marks)`);
   }
 }
 

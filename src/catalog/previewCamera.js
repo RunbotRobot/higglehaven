@@ -14,6 +14,18 @@ export function clampPanOffset(target, radius) {
   return { x: back(target.x), y: back(target.y), z: back(target.z) };
 }
 
+const DOUBLE_TAP_MS = 350; // two taps within this are a double tap
+const DOUBLE_TAP_SLOP_PX = 12; // a touch that moves further than this is a turn or a slide, not a tap
+
+// A touch that went down and came up: is it a still tap, and with the tap before it, a double tap? Pure, so the timing is tested without a page.
+// `down` and `up` are { x, y, t }; `lastTap` is the previous still tap's { x, y, t } or null. Returns { double, lastTap }: the tap to remember next.
+export function readTap(down, up, lastTap) {
+  const still = Math.hypot(up.x - down.x, up.y - down.y) <= DOUBLE_TAP_SLOP_PX && up.t - down.t <= 300;
+  if (!still) return { double: false, lastTap: null };
+  if (lastTap && up.t - lastTap.t <= DOUBLE_TAP_MS && Math.hypot(up.x - lastTap.x, up.y - lastTap.y) <= DOUBLE_TAP_SLOP_PX * 3) return { double: true, lastTap: null };
+  return { double: false, lastTap: { x: up.x, y: up.y, t: up.t } };
+}
+
 // Applies the gestures to an OrbitControls made for the preview. `render` draws a frame; the returned function takes the listeners off.
 export function enablePreviewPanAndZoom(controls, camera, canvas, radius, render) {
   controls.enablePan = true;
@@ -31,8 +43,39 @@ export function enablePreviewPanAndZoom(controls, camera, canvas, radius, render
   controls.addEventListener('change', keepModelInView);
   const reset = () => { controls.reset(); render(); };
   canvas.addEventListener('dblclick', reset);
+  // A double tap with a finger: a phone browser does not send dblclick for it (found in the phone-size walk of #5785: two real taps left the
+  // view where it was), so two quick still touches close together bring the whole model back, the same as the double click does.
+  let down = null;
+  let lastTap = null;
+  const onDown = (event) => {
+    if (event.pointerType === 'mouse') return;
+    down = { id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp };
+  };
+  const onUp = (event) => {
+    if (event.pointerType === 'mouse' || !down || down.id !== event.pointerId) return;
+    const result = readTap(down, { x: event.clientX, y: event.clientY, t: event.timeStamp }, lastTap);
+    down = null;
+    lastTap = result.lastTap;
+    if (result.double) reset();
+  };
+  const onCancel = () => { down = null; lastTap = null; };
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onCancel);
+  // Read by scripts/live-site.mjs (#5785: where the view stands and how far the camera is, before and after a pinch, a slide or a double tap).
+  // Only while a preview is attached; the newest one wins, the same way the shared canvas does.
+  const pose = () => ({
+    target: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+    distance: camera.position.distanceTo(controls.target),
+    radius,
+  });
+  if (typeof window !== 'undefined') window.__testPreviewPose = pose;
   return () => {
+    if (typeof window !== 'undefined' && window.__testPreviewPose === pose) delete window.__testPreviewPose;
     controls.removeEventListener('change', keepModelInView);
     canvas.removeEventListener('dblclick', reset);
+    canvas.removeEventListener('pointerdown', onDown);
+    canvas.removeEventListener('pointerup', onUp);
+    canvas.removeEventListener('pointercancel', onCancel);
   };
 }
