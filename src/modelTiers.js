@@ -461,7 +461,7 @@ function slideTolerancesFor(root, mesh, ladder) {
 function* buildMid(model, meshes, options, getPixels, rung = 0, slideStuck = null) {
   const makeImage = options.makeImage ?? canvasImageFromPixels;
   const total = meshes.reduce((sum, mesh) => sum + countTriangles(mesh.geometry), 0);
-  const fraction = MID_FRACTION_LADDER[rung] ?? MID_TRIANGLE_FRACTION;
+  const fraction = (options.midFractionLadder ?? MID_FRACTION_LADDER)[rung] ?? MID_TRIANGLE_FRACTION;
   const target = clamp(Math.round(total * fraction), MID_MIN_TRIANGLES, MID_MAX_TRIANGLES * (rung + 1));
 
   const clone = model.clone(true);
@@ -1437,7 +1437,8 @@ export function* modelTierSteps(model, options = {}) {
   const check = options.tierCheck ?? tierIsFaithful;
   let mid = null;
   const slide = { attempts: 0, used: false };
-  for (let rung = 0; rung < MID_FRACTION_LADDER.length && !mid; rung++) {
+  const midLadder = options.midFractionLadder ?? MID_FRACTION_LADDER; // #5845: a caller (scripts/render-model-tiers.mjs --mid-ladder) may try its own rungs to see what a lighter middle version would cost
+  for (let rung = 0; rung < midLadder.length && !mid; rung++) {
     const candidate = yield* buildMid(model, meshes, options, getPixels, rung);
     // #4302: the borders are what keep some mesh above its target: a second version slides them. It is an
     // extra candidate and only wins if it passes the check; otherwise the locked one is judged as ever.
