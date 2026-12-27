@@ -40,7 +40,13 @@ const FILES = {
   'http://models.test/metal-2.glb': () => tinyGlb({ metallicFactor: 1 }),
   'http://models.test/metal-3.glb': () => tinyGlb({ metallicFactor: 1 }),
   'http://models.test/metal-4.glb': () => tinyGlb({ metallicFactor: 1 }),
+  'http://models.test/metal-5.glb': () => tinyGlb({ metallicFactor: 1 }),
+  'http://models.test/metal-6.glb': () => tinyGlb({ metallicFactor: 1 }),
+  'http://models.test/metal-7.glb': () => tinyGlb({ metallicFactor: 1 }),
   'http://models.test/plain.glb': () => tinyGlb({ metallicFactor: 0 }),
+  'http://models.test/plain-2.glb': () => tinyGlb({ metallicFactor: 0 }),
+  'http://models.test/far-old-2.glb': () => tinyGlb({ metallicFactor: 0 }),
+  'http://models.test/far-marked-2.glb': () => tinyGlb({ metallicFactor: 0, extras: { skyLit: true } }),
   'http://models.test/far-old.glb': () => tinyGlb({ metallicFactor: 0 }), // a far version from before: a darkened colour, no metal, no mark
   'http://models.test/far-marked.glb': () => tinyGlb({ metallicFactor: 0, extras: { skyLit: true } }),
 };
@@ -50,9 +56,13 @@ const materialsOf = (root) => { const found = []; root.traverse((o) => { if (o.i
 const instanceOf = (template) => createMeshForInstance({ templateId: template.templateId, x: 0, y: 0, z: 0, crop: {} }, template);
 const templateOf = (id, modelUrl, modelFarUrl = null) => ({ templateId: id, modelUrl, modelFarUrl, modelMidUrl: null, dimensions: { width: 1, depth: 1, height: 1 }, color: '#888888' });
 
+const asked = []; // every model file asked for, in order
+let failNext = 0; // how many of the next requests are answered as a server that is down
 beforeAll(() => {
   vi.stubGlobal('fetch', vi.fn(async (input) => {
     const url = typeof input === 'string' ? input : input.url;
+    asked.push(url);
+    if (failNext > 0) { failNext -= 1; return new Response('', { status: 503 }); }
     const make = FILES[url];
     return make ? new Response(make(), { status: 200 }) : new Response('', { status: 404 });
   }));
@@ -70,8 +80,8 @@ describe('a placed product\'s metal reflects the world\'s sky (#5767)', () => {
   });
 
   it('a metal product with no stored far version is lit before its first copy, and every copy and version carries the sky', async () => {
-    const asked = vi.fn(() => sky);
-    setSkyEnvironmentSource(asked);
+    const source = vi.fn(() => sky);
+    setSkyEnvironmentSource(source);
     const template = templateOf('t-metal', 'http://models.test/metal-2.glb');
     const object = await instanceOf(template);
     expect(materialsOf(object).map((material) => material.envMap)).toEqual([sky]);
@@ -113,14 +123,49 @@ describe('a placed product\'s metal reflects the world\'s sky (#5767)', () => {
   });
 
   it('a product with no metal never asks for the sky', async () => {
-    const asked = vi.fn(() => sky);
-    setSkyEnvironmentSource(asked);
+    const source = vi.fn(() => sky);
+    setSkyEnvironmentSource(source);
     const template = templateOf('t-plain', 'http://models.test/plain.glb');
     expect(await prepareSkyLight(template)).toBe(false);
     const object = await instanceOf(template);
     expect(materialsOf(object).map((material) => material.envMap)).toEqual([null]);
-    expect(asked).not.toHaveBeenCalled();
+    expect(source).not.toHaveBeenCalled();
     disposeObject(object);
+  });
+
+  it('deciding never asks for a model file again: one request for a product, and one more for its stored far version (#2438)', async () => {
+    setSkyEnvironmentSource(() => sky);
+    const before = asked.length;
+    const template = templateOf('t-count', 'http://models.test/metal-5.glb');
+    for (const object of await Promise.all([instanceOf(template), instanceOf(template), instanceOf(template)])) {
+      expect(materialsOf(object).map((material) => material.envMap)).toEqual([sky]);
+      disposeObject(object);
+    }
+    expect(asked.slice(before)).toEqual(['http://models.test/metal-5.glb']);
+    const stored = templateOf('t-count-far', 'http://models.test/metal-6.glb', 'http://models.test/far-marked-2.glb');
+    const mark = asked.length;
+    disposeObject(await instanceOf(stored));
+    await loadTierScenes(stored);
+    expect(asked.slice(mark).sort()).toEqual(['http://models.test/far-marked-2.glb', 'http://models.test/metal-6.glb']);
+  });
+
+  it('a model that does not load is asked for exactly as often as before, and a product with no metal never has its far version fetched to decide', async () => {
+    setSkyEnvironmentSource(() => sky);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // The first try and the one retry both fail: a box stands in, and nothing else was asked for.
+    failNext = 2;
+    const mark = asked.length;
+    const failing = templateOf('t-fails', 'http://models.test/metal-7.glb');
+    const box = await instanceOf(failing);
+    expect(box.userData.fallbackBox).toBeTruthy();
+    expect(asked.slice(mark)).toEqual(['http://models.test/metal-7.glb', 'http://models.test/metal-7.glb']);
+    disposeObject(box);
+    // A plain product with a stored far version: making a copy asks for the model only.
+    const plain = templateOf('t-plain-far', 'http://models.test/plain-2.glb', 'http://models.test/far-old-2.glb');
+    const from = asked.length;
+    disposeObject(await instanceOf(plain));
+    expect(asked.slice(from)).toEqual(['http://models.test/plain-2.glb']);
+    vi.restoreAllMocks();
   });
 
   it('a copy drawn outside the world gives the world\'s sky up, and the product in the world keeps it', async () => {
