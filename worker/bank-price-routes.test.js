@@ -278,6 +278,30 @@ describe('one product under the price model (#5809; paid for and finished as a c
     });
   });
 
+  // #5817: a shipping amount stored before the switch is card-side ($1.83 with $12.17 is $14.00 in the world). The model reads the
+  // amount as bank-side, so left as it is the same product would cost $14.24 at the switch. Migration 0313 converts each stored amount
+  // once (worker/shipping-amounts-bank-side.test.js holds its arithmetic); this is the figure it stores for this product, met by the
+  // real routes on each side of the switch.
+  it('a product priced before the switch with $12.17 shipping is $14.00 before it, $14.24 after it unconverted, and $14.00 with the converted amount', async () => {
+    env.BASKET_CHECKOUT_ENABLED = 'true';
+    env.PAYMENT_CHOICE_ENABLED = 'true';
+    const { buyer, instanceIds: [instanceId], sellerIds: [sellerId], tag } = await world('shipkeep', [{ world: 183, physical: true, shipCents: 1217 }]);
+    env.SHIPPING_COSTS_ENABLED = 'true';
+    const cardTotal = async () => (await payWays(instanceId, buyer, { shippingAddress: TEST_SHIPPING_ADDRESS })).body.card.totalCents;
+    await withStripe(async (calls) => {
+      expect(await cardTotal()).toBe(1400); // today: the price in the world and the amount
+      env.BANK_PRICE_MODEL_ENABLED = 'true';
+      expect(await cardTotal()).toBe(1424); // the model, with the stored amount read as bank-side
+      await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?').bind(JSON.stringify({ shippingZones: ['us'], shippingZoneCosts: { us: 1193 } }), `bpr-t0-${tag}`).run();
+      expect(await cardTotal()).toBe(1400); // the model, with the amount the migration stores
+      const card = await buy(instanceId, buyer, { paymentMethod: 'card', shippingAddress: TEST_SHIPPING_ADDRESS, idempotencyKey: 'keep1' });
+      expect(card.body, JSON.stringify(card.body)).toMatchObject({ chargeCents: 1400 });
+      await finish(card.body, 1400, { shippingAddress: JSON.stringify(TEST_SHIPPING_ADDRESS) });
+      // The seller receives 97% of the bank price with its shipping: $1.49 and $11.93 is $13.42, of which $13.01 (and part of a cent carried).
+      expect(transfersOf(calls)).toEqual([{ amount: 1301, sellerId }]);
+    });
+  });
+
   it('a bank price of 40 cents (72 by card) is card only, and the answer says why, with the minimum from the server (#5813)', async () => {
     modelOn();
     const { buyer, instanceIds: [instanceId] } = await world('lowbank', [{ bank: 40, cardCents: 72 }]);

@@ -294,5 +294,6 @@
   "0309_tab_fronted_sales.sql": "14821419b6431eb818b0225b29dc9ee6f88f807d758514f8d79c80a175079638",
   "0310_avatar_job_facing.sql": "648a4e3975326c095f4cabee83fb01690869aa10f716e1323fce6a1476a2cda7",
   "0311_purchases_payment_per_order.sql": "a40225c1d92db12768b2cd58b026f8a79cb265f11a656b380946f30a88178321",
-  "0312_products_listing_fields_cleared.sql": "a13f26f410012a5c6fe1d790934aa294c3b8507f5becf7634e75698910c13a5c"
+  "0312_products_listing_fields_cleared.sql": "a13f26f410012a5c6fe1d790934aa294c3b8507f5becf7634e75698910c13a5c",
+  "0313_shipping_amounts_bank_side.sql": "ab12aed6d1a6cb8e6ac41908650edae7a635bd63c59c6e4e83b2921618d33ef8"
 }
