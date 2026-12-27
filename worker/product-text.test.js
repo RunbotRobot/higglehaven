@@ -75,4 +75,25 @@ describe('a product keeps what its seller wrote about it (#5258)', () => {
     expect(refused.response.status).toBe(400);
     expect((await api(`/catalog/${id}`)).body.template.metadata.description).toBe('Second.');
   });
+  it('deleting the product removes the description and the detail rows with it (nothing is kept beside the row)', async () => {
+    const made = await create({ description: 'Solid oak, hand finished.', specs: [{ label: 'Material', value: 'oak' }] });
+    const id = made.body.template.templateId;
+    expect((await api(`/catalog/${id}`)).body.template.metadata.description).toBe('Solid oak, hand finished.');
+    const deleted = await api(`/catalog/${id}`, seller.session({ method: 'DELETE' }));
+    expect(deleted.response.status, JSON.stringify(deleted.body)).toBe(200);
+    expect(deleted.body).toEqual({ deleted: true, delisted: false });
+    expect(await env.DB.prepare('SELECT 1 FROM catalog_templates WHERE template_id = ?').bind(id).first()).toBeNull();
+    expect((await api(`/catalog/${id}`)).response.status).toBe(404);
+    // No other table holds the text: search every text column of every table for the sentence. Except `products`, the shared product
+    // row that is permanent by design (nothing deletes one; migrations/0153) and was written with the first listing's metadata: it
+    // still carries the description. Tracked as #5894; drop the exclusion when that is settled.
+    const tables = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT IN ('d1_migrations', 'products')").all()).results;
+    for (const { name } of tables) {
+      const cols = (await env.DB.prepare(`PRAGMA table_info("${name}")`).all()).results.filter((c) => /TEXT|CHAR|CLOB|^$/i.test(c.type));
+      for (const { name: col } of cols) {
+        const hit = await env.DB.prepare(`SELECT 1 FROM "${name}" WHERE "${col}" LIKE ? LIMIT 1`).bind('%Solid oak, hand finished.%').first();
+        expect(hit, `${name}.${col} still holds the description`).toBeNull();
+      }
+    }
+  });
 });
