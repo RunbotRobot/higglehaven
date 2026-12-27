@@ -22,6 +22,9 @@
 //                                         flying: up rises, down sinks; flight is level (#4105)
 //   look:<dx>:<dy>                        drag the page by that many pixels
 //   swipe:<dx>[:<selector>]               a horizontal drag of dx px across the card's turning view (default #product-card-view), a real pointer drag; reports the box it started in (#5495)
+//   fingers:<spread|squeeze|slide>[:<px>][:<selector>]  two real touches on a model preview (default .seller-preview-canvas): spread or squeeze (px each, default 70)
+//                                         or slide together by px to the right; reports the preview's view centre and camera distance before and after (#5785)
+//   dbltap[:<selector>]                   two quick touch taps (pointer events from inside the page) on the preview (default .seller-preview-canvas); the whole model should come back; reports the same pose
 //   tap:<x>:<y> | tap:<css selector>      tap a point or a named control (the first visible match, scrolled into view first;
 //                                         `tap:text=Orders` works on a label too)
 //   type:<selector>:<text>                 tap a text box and type into it, replacing what is there (the selector holds no ":"; send with a tap step) (#4572, #3545)
@@ -739,6 +742,58 @@ async function runStepAction(step, index) {
       await page.mouse.up();
       return { box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) } };
     }
+    case 'fingers': {
+      // #5785: two real fingers (Chrome DevTools Protocol touches) on a model preview: spread or squeeze, or slide together.
+      const kind = a ?? 'spread';
+      if (!['spread', 'squeeze', 'slide'].includes(kind)) throw new Error('step "fingers:<spread|squeeze|slide>[:<selector>[:<px>]]"');
+      const selector = typeof b === 'string' && b ? b : '.seller-preview-canvas';
+      const px = typeof step.args[2] === 'number' ? step.args[2] : 70;
+      const box = await page.locator(selector).first().boundingBox({ timeout: 5000 });
+      if (!box) throw new Error(`step "fingers:${kind}": no visible "${selector}" (reach the Confirm dimensions step of Add a product first)`);
+      const cx = box.x + box.width / 2; const cy = box.y + box.height / 2;
+      const read = () => page.evaluate(() => window.__testPreviewPose?.() ?? null);
+      const before = await read();
+      const gap = kind === 'squeeze' ? px : 20; // fingers start this far either side of the centre
+      const f1 = { x: cx - gap, y: cy, id: 1 }; const f2 = { x: cx + gap, y: cy, id: 2 };
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q) => ({ x: q.x, y: q.y, id: q.id })) });
+      await touch('touchStart', [f1]);
+      await page.waitForTimeout(60);
+      await touch('touchStart', [f1, f2]);
+      for (let i = 1; i <= 8; i += 1) {
+        const t = i / 8;
+        const move = kind === 'spread' ? [{ ...f1, x: f1.x - px * t }, { ...f2, x: f2.x + px * t }]
+          : kind === 'squeeze' ? [{ ...f1, x: f1.x + (px - 20) * t }, { ...f2, x: f2.x - (px - 20) * t }]
+            : [{ ...f1, x: f1.x + px * t }, { ...f2, x: f2.x + px * t }];
+        await touch('touchMove', move);
+        await page.waitForTimeout(30);
+      }
+      await touch('touchEnd', []);
+      await page.waitForTimeout(500);
+      return { kind, px, box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) }, before, after: await read() };
+    }
+    case 'dbltap': {
+      // #5785: a double tap on the preview, two quick real taps; the whole model should come back.
+      const selector = typeof a === 'string' && a ? a : '.seller-preview-canvas';
+      const box = await page.locator(selector).first().boundingBox({ timeout: 5000 });
+      if (!box) throw new Error(`step "dbltap": no visible "${selector}"`);
+      const x = box.x + box.width / 2; const y = box.y + box.height / 2;
+      const read = () => page.evaluate(() => window.__testPreviewPose?.() ?? null);
+      const before = await read();
+      // Both taps go straight through the DevTools protocol, a hundred milliseconds apart: page.touchscreen.tap takes about half a second
+      // on its own on a loaded machine, which is not a double tap to the page.
+      // Two touch taps as pointer events sent from inside the page, in one go (pointerType 'touch'). A DevTools touch takes about 400 ms to reach a
+      // page on this machine's software-drawn frames, and the page's own timers stretch the same way (measured: gaps of 120 to 500 ms), which
+      // is a long press and a slow second tap, not a double tap. What is looked at here is the page's own double-tap logic, so the harness does
+      // not add its delay; on a phone the two taps are a hundred milliseconds apart.
+      await page.evaluate(([sel, px, py]) => {
+        const c = document.querySelector(sel);
+        const fire = (type) => c.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: px, clientY: py, bubbles: true }));
+        fire('pointerdown'); fire('pointerup'); fire('pointerdown'); fire('pointerup');
+      }, [selector, x, y]);
+      await page.waitForTimeout(500);
+      return { before, after: await read() };
+    }
     case 'tap':
       if (typeof a === 'number') await (device.hasTouch ? page.touchscreen.tap(a, b) : page.mouse.click(a, b));
       else await press(await controlOrFail(a, `"${a}"`));
@@ -1235,7 +1290,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'far' ? { far: value } : {}), ...(step.command === 'fades' ? { fades: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'far' ? { far: value } : {}), ...(step.command === 'fades' ? { fades: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'fingers' || step.command === 'dbltap' ? { preview: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;

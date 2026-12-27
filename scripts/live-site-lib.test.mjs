@@ -114,6 +114,12 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('swipe:-90:#x:first-child')).toEqual({ command: 'swipe', args: [-90, '#x:first-child'] });
     expect(() => parseStep('swipe:0')).toThrow(/non-zero/);
     expect(() => parseStep('swipe')).toThrow(/needs 1 argument/);
+    expect(parseStep('fingers:spread')).toEqual({ command: 'fingers', args: ['spread', '', 70] });
+    expect(parseStep('fingers:slide:60:.seller-preview-canvas')).toEqual({ command: 'fingers', args: ['slide', '.seller-preview-canvas', 60] });
+    expect(parseStep('fingers:squeeze:#a:b')).toEqual({ command: 'fingers', args: ['squeeze', '#a:b', 70] });
+    expect(() => parseStep('fingers:wiggle')).toThrow(/spread, squeeze or slide/);
+    expect(parseStep('dbltap')).toEqual({ command: 'dbltap', args: [''] });
+    expect(parseStep('dbltap:#c')).toEqual({ command: 'dbltap', args: ['#c'] });
     expect(parseStep('tp:120:-40.5')).toEqual({ command: 'tp', args: [120, -40.5] });
     expect(parseStep('tp:central-mosaic-012')).toEqual({ command: 'tp', args: ['central-mosaic-012'] });
     expect(() => parseStep('dance')).toThrow(/unknown step "dance"/);
