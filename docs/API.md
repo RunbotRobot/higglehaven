@@ -6938,6 +6938,8 @@ the lines as one order.
 
 `GET /api/purchases/mine` also carries `sellerCannotShip` on each order (#4823): true for a paid, unshipped, unrefunded, physical order whose seller has an unlifted suspension, so My purchases can say "The seller cannot ship it right now" in plain words (no reason, never the word suspended); it clears by itself when the suspension is lifted.
 
+`GET /api/purchases/mine` and the seller's `GET /api/purchases?mine=seller` also carry `description` (text) and `specs` (an array of `{ label, value }`) on an order (#5258), each only when the order has it: the product's description and detail rows as they were when it was bought, copied onto the order with it (`purchases.product_description`, `purchases.product_specs_json`, migration 0313, written in the same statement as the row). A later edit or removal of the product changes neither; an order made before, or of a product with neither, says nothing.
+
 `GET /api/purchases/mine` also carries `testPurchase` on each order (#5534): true for an order with a price and no payment on
 record, which is the no-card path only (an admin buying from a seller without finished payouts, #653); false for a card
 payment, a bank payment, each line of a cart order and a free product. My purchases shows "Test purchase: no card was asked

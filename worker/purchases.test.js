@@ -107,6 +107,38 @@ describe('Simulated purchases', () => {
     expect(record).toEqual({ product_name: 'Sellable Avatar', product_kind: 'avatar', unit_price_cents: 500 });
   });
 
+  // #5258: the order keeps its own copy of the description and detail rows, written with the purchase row, so an edit to the
+  // product afterwards changes neither what the buyer's My purchases nor the seller's orders say.
+  it('keeps the product description and detail rows on the order, whatever the product says later (#5258)', async () => {
+    const seller = await signupAdmin('order-text-seller');
+    await createGreenbeltLandletWithArea('order-text-landlet', 1000);
+    await claim('order-text-landlet', seller);
+    const specs = [{ label: 'Width', value: '2 m' }, { label: 'Wood', value: 'Oak' }];
+    await createTemplate('order-text-template', { priceCents: 500, metadata: { description: 'A sturdy oak table.', specs } });
+    await placeInstance('order-text-instance', 'order-text-landlet', 'order-text-template', seller);
+    const bare = await createTemplate('order-text-bare-template', { priceCents: 500 });
+    await placeInstance('order-text-bare-instance', 'order-text-landlet', bare, seller);
+
+    const purchased = await api('/instances/order-text-instance/purchase', seller.session({ method: 'POST' }));
+    expect(purchased.response.status).toBe(201);
+    const bareBought = await api('/instances/order-text-bare-instance/purchase', seller.session({ method: 'POST' }));
+    expect(bareBought.response.status).toBe(201);
+    const stored = await env.DB.prepare('SELECT product_description, product_specs_json FROM purchases WHERE purchase_id = ?')
+      .bind(purchased.body.purchase.purchaseId).first();
+    expect(stored).toEqual({ product_description: 'A sturdy oak table.', product_specs_json: JSON.stringify(specs) });
+
+    // The seller changes the product afterwards.
+    await env.DB.prepare('UPDATE catalog_templates SET metadata_json = ? WHERE template_id = ?')
+      .bind(JSON.stringify({ description: 'Something else entirely.', specs: [{ label: 'Width', value: '9 m' }] }), 'order-text-template').run();
+
+    const mine = await api('/purchases/mine', seller.session());
+    const mineRow = mine.body.purchases.find((p) => p.purchaseId === purchased.body.purchase.purchaseId);
+    expect(mineRow).toMatchObject({ description: 'A sturdy oak table.', specs });
+    const bareRow = mine.body.purchases.find((p) => p.purchaseId === bareBought.body.purchase.purchaseId);
+    expect(bareRow).not.toHaveProperty('description');
+    expect(bareRow).not.toHaveProperty('specs');
+  });
+
   it('404s purchasing an instance that does not exist', async () => {
     const account = await signupBuilder('purchase-missing-account');
     const rejected = await api('/instances/purchase-missing-instance/purchase', account.session({ method: 'POST' }));
