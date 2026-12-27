@@ -343,6 +343,20 @@ export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, 
       model.updateWorldMatrix(true, false);
       return new THREE.Vector3(0, 0, 1).transformDirection(model.matrixWorld).toArray();
     },
+    // #5867 (e2e diagnostic): how far the model's first bone stands from the avatar's own spot, along the ground, right now. A clip that
+    // carries the figure's travel on its root walks the mesh away from the person; played in place this stays near what the bind pose
+    // gives (a steady offset, not a growing one). null when the model has no bone.
+    modelRootOffsetM: () => {
+      const model = container.userData.model;
+      let bone = null;
+      model.traverse((node) => { if (!bone && node.isBone) bone = node; });
+      if (!bone) return null;
+      group.updateWorldMatrix(true, false);
+      model.updateWorldMatrix(true, true);
+      const at = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
+      const origin = new THREE.Vector3().setFromMatrixPosition(group.matrixWorld);
+      return Math.hypot(at.x - origin.x, at.y - origin.y);
+    },
   };
 }
 

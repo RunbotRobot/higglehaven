@@ -2072,6 +2072,7 @@ export function updateShopMovementCore(now) {
     // world space ([x, y, z], null for the default body), so a test can tell the
     // face leads from the face trails without reading pixels.
     modelFrontWorld: shopAvatar.modelFrontWorld ? shopAvatar.modelFrontWorld() : null,
+    modelRootOffsetM: shopAvatar.modelRootOffsetM ? shopAvatar.modelRootOffsetM() : null, // #5867: see createCustomShopAvatar
   };
   // #2744: same reasoning as window.__shopAvatarOrientation above — a
   // custom avatar's own idle/walk/fly crossfade (setShopAvatarAnimationState)

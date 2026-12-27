@@ -406,6 +406,7 @@
   "shop-camera-rigid-pair-at-dome.test.mjs": 68895,
   "shop-catalog-retries-after-failure.test.mjs": 45583,
   "shop-content-loads-from-altitude.test.mjs": 48437,
+  "shop-custom-avatar-clip-travel.test.mjs": 155,
   "shop-custom-avatar-facing-and-animation.test.mjs": 45063,
   "shop-default-bodies-share-geometry.test.mjs": 8451,
   "shop-enclosed-placements.test.mjs": 96083,
