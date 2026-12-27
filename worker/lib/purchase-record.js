@@ -30,7 +30,7 @@ export function refundAmountCents(totalCents) {
   return Math.round(totalCents * REFUND_PAYOUT_RATE);
 }
 
-// #5258: the product's description and detail rows as they were when it was bought, copied onto the order with it (migration 0312).
+// #5258: the product's description and detail rows as they were when it was bought, copied onto the order with it (migration 0313).
 // Said only when the order has them: an order made before, or of a product with neither, answers nothing. Never read from the live product.
 export function orderProductText(row) {
   const out = {};

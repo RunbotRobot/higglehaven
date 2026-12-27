@@ -3752,6 +3752,11 @@ Shared-products (#2745, #2747): lets a seller attach their own listing
 (price, stock) to a product someone *else* originally uploaded, without a
 model-upload step — the counterpart to `POST /api/catalog` above, which
 always creates a brand-new product plus its first listing in one row.
+The new listing starts from the product's shared metadata only: another
+seller's description, detail rows, shipping zones and shipping amounts are
+never copied (they belong to the listing that wrote them, and the product row
+does not keep them; `LISTING_ONLY_METADATA_KEYS` in `worker/lib/catalog.js`,
+migration 0313, #5894), so the new seller states their own.
 Requires a session logged in as a seller (`requireSessionSeller` —
 `401` if not logged in at all, `403` if logged in but not yet age/
 payment-verified) — unlike the sibling endpoint above, there's no
@@ -6931,7 +6936,7 @@ the lines as one order.
 
 `GET /api/purchases/mine` also carries `sellerCannotShip` on each order (#4823): true for a paid, unshipped, unrefunded, physical order whose seller has an unlifted suspension, so My purchases can say "The seller cannot ship it right now" in plain words (no reason, never the word suspended); it clears by itself when the suspension is lifted.
 
-`GET /api/purchases/mine` and the seller's `GET /api/purchases?mine=seller` also carry `description` (text) and `specs` (an array of `{ label, value }`) on an order (#5258), each only when the order has it: the product's description and detail rows as they were when it was bought, copied onto the order with it (`purchases.product_description`, `purchases.product_specs_json`, migration 0312, written in the same statement as the row). A later edit or removal of the product changes neither; an order made before, or of a product with neither, says nothing.
+`GET /api/purchases/mine` and the seller's `GET /api/purchases?mine=seller` also carry `description` (text) and `specs` (an array of `{ label, value }`) on an order (#5258), each only when the order has it: the product's description and detail rows as they were when it was bought, copied onto the order with it (`purchases.product_description`, `purchases.product_specs_json`, migration 0313, written in the same statement as the row). A later edit or removal of the product changes neither; an order made before, or of a product with neither, says nothing.
 
 `GET /api/purchases/mine` also carries `testPurchase` on each order (#5534): true for an order with a price and no payment on
 record, which is the no-card path only (an admin buying from a seller without finished payouts, #653); false for a card

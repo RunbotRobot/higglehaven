@@ -58,7 +58,7 @@ describe('the About page says what is kept from a sale, as the switch has it', (
     expect(commissionRatesFor({ PAYMENT_CHOICE_ENABLED: 'true' })).toBe(THREE_SHARE_COMMISSION);
     expect(text).toContain(commissionShareLine(percent)); // "Out of each sale, 3% goes to three equal partners: ..."
     // #5816: worded so that it is true whether the bank saves the card companies' whole charge (today) or the part of it a card adds (the price model).
-    expect(text).toContain("Every product has one price. Paying by bank costs less than paying by card, because a card payment carries the card companies' charge and a bank payment does not.");
+    expect(text).toContain('Every product has one price. Paying by bank costs less than paying by card, because a card payment carries the card companies’ charge and a bank payment does not.');
     expect(text).not.toMatch(/2%|half of it|fee/);
   });
 
