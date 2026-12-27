@@ -22,6 +22,7 @@
 //  - an expired or unknown session cookie: the same as no session; the handler answers 401 as before.
 //  - routes that are not the world: see ALLOWED_ROUTE_PREFIXES.
 import { json } from './http.js';
+import { isDailyLimitError, dailyLimitResponse } from './daily-limit.js'; // #5654
 import { parseCookies, sha256Hex, SESSION_COOKIE_NAME } from './auth.js';
 
 // /api/<first segment> values an unverified session may still reach.
@@ -79,7 +80,8 @@ export async function adultGate(request, db, route, env = null) {
       WHERE sessions.token_hash = ? AND sessions.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     `).bind(tokenHash).first();
   } catch (error) {
-    // Fail closed: if the account cannot be read, the request is not served.
+    // Fail closed: if the account cannot be read, the request is not served. #5654: when the cause is the day's spent allowance, say that.
+    if (isDailyLimitError(error)) return dailyLimitResponse();
     console.error('adult gate could not read the session', error);
     return json({ error: 'Could not check your account right now. Try again in a moment.', code: 'adult_gate_unavailable' }, 503);
   }

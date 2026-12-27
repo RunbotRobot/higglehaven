@@ -109,7 +109,7 @@ far: the concurrent-edit conflicts (`changed_concurrently`, `409`), the claim,
 ownership and auction-start errors on a lándlet (`landlet_not_found`,
 `landlet_not_claimable`, `landlet_ownership_lost`, `auction_already_active`,
 `auction_not_owner`), the Worker's catch-all `500` and every other `500`
-(`internal_error`), every `503` "not configured on this server yet"
+(`internal_error`), the free plan's spent daily allowance on any `/api/` or `/uploads/` route (`daily_limit`, `503`, with `reopensAt` (the next 00:00 UTC) and `retryAfterSeconds` in the body and the same moment in an `x-daily-limit-reopens` header; D1's own sentence never reaches a person, #5654), every `503` "not configured on this server yet"
 (`service_unavailable`), Stripe refusing payout-account creation for a platform-side reason (`payout_setup_unavailable`, `503`; the raw text goes to the server log only, #5173), a failed upstream call (`upstream_failed`, `502`), a
 stale reference after a reload (`stale_reference`), and a suspended seller's
 product (`seller_suspended`; the client matches this code, not the text). New

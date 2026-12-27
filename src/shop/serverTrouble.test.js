@@ -36,3 +36,16 @@ describe('serverTrouble', () => {
     expect(SERVER_TROUBLE_MESSAGE).not.toMatch(/500|d1|error|exception|#\d/i);
   });
 });
+
+describe('serverTrouble when the daily allowance is spent (#5654)', () => {
+  it('says so at once with the time it opens, once, and clears on the next good answer', () => {
+    const { note, say, clear } = setup();
+    note(503, { reopensAt: '2026-12-28T00:00:00.000Z' });
+    note(503, { reopensAt: '2026-12-28T00:00:00.000Z' });
+    expect(say).toHaveBeenCalledTimes(1);
+    expect(say.mock.calls[0][0]).toMatch(/^higglehaven is full for today\./);
+    expect(say.mock.calls[0][1]).toBe('Full today');
+    note(200);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+});

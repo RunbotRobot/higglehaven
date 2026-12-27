@@ -5,6 +5,7 @@
 // provider's words, and never on a timer alone: a refusal stays until it is no longer true (#3303).
 import { sayAtHead, clearSaying } from '../ui/headSaying.js';
 import { onApiOutcome } from '../api.js';
+import { dailyLimitMessage } from '../../shared/daily-limit.js'; // #5654
 
 export const SERVER_TROUBLE_KEY = 'server-trouble';
 export const SERVER_TROUBLE_AFTER_MS = 5000;
@@ -13,12 +14,22 @@ export const SERVER_TROUBLE_MESSAGE = 'higglehaven is having trouble right now, 
 export function createServerTroubleTracker({ say, clear, now = () => performance.now() }) {
   let failingSince = null;
   let showing = false;
-  return function note(status) {
+  return function note(status, detail) {
+    // #5654: the free plan's daily allowance is spent. That is not a fault that may mend in a moment, so it is said at once, with
+    // the time it opens again, and it stays until a call succeeds (it does, the moment the day turns over).
+    if (status === 503 && detail?.reopensAt) {
+      failingSince = failingSince ?? now();
+      if (showing !== 'limit') {
+        showing = 'limit';
+        say(dailyLimitMessage(detail.reopensAt), 'Full today');
+      }
+      return;
+    }
     if (status >= 500) {
       if (failingSince === null) failingSince = now();
       if (!showing && now() - failingSince >= SERVER_TROUBLE_AFTER_MS) {
         showing = true;
-        say();
+        say(SERVER_TROUBLE_MESSAGE, 'Trouble');
       }
       return;
     }
@@ -36,7 +47,7 @@ export function installServerTrouble() {
   if (installed) return;
   installed = true;
   onApiOutcome(createServerTroubleTracker({
-    say: () => sayAtHead(SERVER_TROUBLE_KEY, { word: 'Trouble', title: 'higglehaven is having trouble', message: SERVER_TROUBLE_MESSAGE }),
+    say: (message, word) => sayAtHead(SERVER_TROUBLE_KEY, { word, title: word === 'Trouble' ? 'higglehaven is having trouble' : 'higglehaven is full for today', message }),
     clear: () => clearSaying(SERVER_TROUBLE_KEY),
   }));
 }
