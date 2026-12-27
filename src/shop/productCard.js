@@ -40,7 +40,7 @@ import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4
 import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview, getPurchasePriceForMe } from '../api.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4958
 import { learnBankPriceModel } from './basketConfig.js'; // #5813
-import { cardPriceText, createCardPriceGate, withBankPrice } from './cardPrice.js'; // #4958
+import { cardPriceText, createCardPriceGate, withBankPrice, withTabPrice } from './cardPrice.js'; // #4958
 import { onSavedAddressesChange } from './addressChange.js'; // #4958
 import { formatPriceCents } from '../main.js';
 import { promptReportReason } from '../ui/reportReasonModal.js';
@@ -234,7 +234,7 @@ function refreshShippingIncludedPrice(review) {
     const template = review.mesh.userData.template;
     const { name, priceText } = productInfoParts(template);
     // Repainted to whatever the latest answer says: the marked figure, or the goods price when there is none to add.
-    const text = withBankPrice(cardPriceText(priceText, quote, formatPriceCents), quote, formatPriceCents); // #5813: the bank price beside it while the model is on
+    const text = withTabPrice(withBankPrice(cardPriceText(priceText, quote, formatPriceCents), quote, formatPriceCents), quote, formatPriceCents); // #5813: the bank price, or what goes on a tab, beside it while the model is on
     priceEl.textContent = text ?? '';
     buyBtn.setAttribute('aria-label', `Buy ${name}${text ? `, ${text}` : ''}`);
     card.markDirty();

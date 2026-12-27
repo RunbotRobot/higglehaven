@@ -91,3 +91,19 @@ describe('tabBoughtLine (#5135)', () => {
     expect(tabBoughtLine({ onTab: false, charged: true, taxCents: 1 }, money)).toBe('Yours now. $0.01 Washington sales tax was charged with it.');
   });
 });
+
+describe('tabBoughtLine under the price model (#5813)', () => {
+  it('says in dollars what went on the tab: the bank price, not the card price the product showed', () => {
+    expect(tabBoughtLine({ onTab: true, tabCents: 10, addedCents: 10 }, money)).toBe('Yours now. $0.10 went on your tab; nothing is charged yet.');
+    expect(tabBoughtLine({ onTab: true, tabCents: 21, addedCents: 11, taxCents: 1 }, money)).toBe('Yours now. $0.10 and $0.01 Washington sales tax went on your tab; nothing is charged yet.');
+  });
+  it('says what the card was charged when this purchase collected the tab', () => {
+    expect(tabBoughtLine({ onTab: false, charged: true, chargedCents: 54 }, money)).toBe('Yours now. Your card was charged $0.54 for this and what was on your tab.');
+    expect(tabBoughtLine({ onTab: false, charged: true, chargedCents: 58, taxCents: 4 }, money))
+      .toBe('Yours now. Your card was charged $0.58 for this and what was on your tab. $0.04 of that is Washington sales tax on this product.');
+  });
+  it('an answer without those figures (the model off) reads as it always did', () => {
+    expect(tabBoughtLine({ onTab: true, tabCents: 41 }, money)).toBe('Yours now.');
+    expect(tabBoughtLine({ onTab: false, charged: true, taxCents: 1 }, money)).toBe('Yours now. $0.01 Washington sales tax was charged with it.');
+  });
+});

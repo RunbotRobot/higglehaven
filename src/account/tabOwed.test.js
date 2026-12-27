@@ -26,3 +26,26 @@ describe('a tab still owed, in My purchases', () => {
     expect(tabOwedNote('failed', 50, money)).toBe('Your saved card did not go through for this. It is collected when you next pay for a cart by card, or with a small purchase that brings it to $0.50, where you can save a different card. Until then nothing new can go on your tab.');
   });
 });
+
+// #5813: under the price model a tab holds prices without what a card adds, and is paid with the next payment by card or when a purchase
+// would take it past its cap (18 cents). The answer carries the cap, and the words follow it.
+describe('a tab still owed, under the price model', () => {
+  it('says the two moments the server acts on, and that the card companies\' charge is added once', () => {
+    expect(tabOwedNote('open', 50, money, { capCents: 18 }))
+      .toBe("Nothing is charged yet. Your saved card is charged for this, with the card companies' charge added once, when a purchase would take your tab past $0.18, or with your next payment by card, whichever comes first.");
+    expect(tabOwedNote('charging', 50, money, { capCents: 18 })).toBe('Your card is being charged for this now.');
+    expect(tabOwedNote('failed', 50, money, { capCents: 18 }))
+      .toBe('Your saved card did not go through for this. It is collected with your next payment by card, or with a purchase that would take your tab past $0.18, where you can save a different card. Until then nothing new can go on your tab.');
+  });
+  it('the agreement says what goes on the tab and when the saved card is charged, before a card is saved', () => {
+    expect(tabAgreementSentence(50, money, { capCents: 18 })).toBe(
+      "A product priced under $0.50 is too small to charge to a card on its own, so it goes on a tab and is yours at once. It goes on at its price without the card companies' charge. "
+      + "Your saved card is charged for what you owe, with the card companies' charge added once to the whole payment, when a purchase would take your tab past $0.18, or with your next payment by card, whichever comes first. "
+      + 'Nothing is charged until then.',
+    );
+  });
+  it('with no cap in the answer (the model off) both read as they always did', () => {
+    expect(tabOwedNote('open', 50, money, { capCents: null })).toBe(tabOwedNote('open', 50, money));
+    expect(tabAgreementSentence(50, money, {})).toBe(tabAgreementSentence(50, money));
+  });
+});

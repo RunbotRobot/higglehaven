@@ -18,6 +18,7 @@ import { owedTabStatement, owedTabFromRows } from './tab-mine.js'; // #5135
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
 import { refundDetailsFor, refundCentsEach, cardChargeKeptOnRefund } from './refund-amounts.js'; // #4982
 import { undoUncollectedFrontedOrder, uncollectedTabRefundMessage } from './tab-front.js'; // #5814
+import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5813
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import {
@@ -151,7 +152,7 @@ async function handleMyPurchases(request, env, url) {
   const [purchaseRows, waitingRows, tabRows] = cursor
     ? [await purchasesStatement.all(), null, null]
     : await db.batch([purchasesStatement, waitingBankPaymentsStatement(db, user.user_id), owedTabStatement(db, user.user_id)]);
-  const owedTab = tabRows ? owedTabFromRows(tabRows.results) : null;
+  const owedTab = tabRows ? owedTabFromRows(tabRows.results, { model: bankPriceModelEnabled(env) }) : null; // #5813
   const results = purchaseRows.results;
   const hasMore = results.length > limit;
   const page = results.slice(0, limit);

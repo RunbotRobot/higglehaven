@@ -727,7 +727,7 @@ export async function handleShopProductBuyClick() {
     if (quote.tabOffer?.action === 'add' || quote.tabOffer?.action === 'charge') {
       if (!quote.tabOffer.hasCard) {
         productCardBuyButton().disabled = false;
-        const card = await askForTabCard();
+        const card = await askForTabCard({ capCents: quote.tabOffer.capCents ?? null });
         if (card.outcome === 'cancelled') return;
         productCardBuyButton().disabled = true;
       }
@@ -740,7 +740,7 @@ export async function handleShopProductBuyClick() {
         // is made once more. A saved card cannot be looked at or changed anywhere else, so this is the way out of a card that keeps refusing.
         askAnotherCard: async () => {
           productCardBuyButton().disabled = false;
-          const card = await askForTabCard({ refused: true });
+          const card = await askForTabCard({ refused: true, capCents: quote.tabOffer.capCents ?? null });
           if (card.outcome !== 'cancelled') productCardBuyButton().disabled = true;
           return card;
         },

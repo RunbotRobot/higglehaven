@@ -123,7 +123,8 @@ closeBtn.addEventListener('click', () => close({ outcome: 'cancelled' }));
 // Resolves with { outcome: 'saved', card: { brand, last4 } }, { outcome: 'simulated' } or { outcome: 'cancelled' } (the shopper closed it).
 // `refused: true` is the window opened because the saved card refused the tab's charge: it says so first, and the card saved replaces the
 // old one (the server detaches it at Stripe). The agreement and its tick are the same either way; the server asks for them on every set-up.
-export function askForTabCard({ refused = false } = {}) {
+// #5813: `capCents` is the tab offer's, present while the price model is on; the agreement is then said in the model's words.
+export function askForTabCard({ refused = false, capCents = null } = {}) {
   return new Promise((resolve) => {
     token += 1;
     settle = resolve;
@@ -133,7 +134,7 @@ export function askForTabCard({ refused = false } = {}) {
     busy = false;
     leadEl.textContent = refused ? TAB_CARD_REFUSED_LEAD : '';
     leadEl.hidden = !refused;
-    agreementEl.textContent = tabAgreementSentence(CARD_MINIMUM_CENTS, formatPriceCents);
+    agreementEl.textContent = tabAgreementSentence(CARD_MINIMUM_CENTS, formatPriceCents, { capCents });
     agreeTextEl.textContent = TAB_AGREE_LABEL;
     agreeEl.checked = false;
     cardElementEl.hidden = true;

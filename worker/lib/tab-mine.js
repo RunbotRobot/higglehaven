@@ -5,6 +5,7 @@
 // written-off one is owed nothing, so neither is here. Reads only; it does not look at the switch, because a tab that exists is
 // owed whether or not new ones can be opened.
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
+import { TAB_CAP_BANK_CENTS } from './tab-model.js'; // #5813
 
 export function owedTabStatement(db, userId) {
   return db.prepare(`
@@ -20,12 +21,15 @@ export function owedTabStatement(db, userId) {
 
 // The joined rows -> { state, owedCents, minimumCents, lines: [{ productName, sellerName, priceCents, taxCents, createdAt }] }, or null.
 // `owedCents` is the tab's own figure (every line's price plus its sales tax), which is what the card will be charged for it.
-export function owedTabFromRows(rows) {
+// #5813: `model` is whether the price model is on. A tab then holds bank prices and is paid with the next payment by card, or when a
+// purchase would take it past `capCents`; the answer says `capCents` so the page words it that way (shared/tab-copy.js tabOwedNote).
+export function owedTabFromRows(rows, { model = false } = {}) {
   if (!rows || rows.length === 0) return null;
   return {
     state: rows[0].state,
     owedCents: rows[0].owed_cents,
     minimumCents: CARD_MINIMUM_CENTS,
+    ...(model ? { capCents: TAB_CAP_BANK_CENTS } : {}),
     lines: rows.map((row) => ({
       productName: row.product_name || 'A product',
       sellerName: row.seller_name || null,

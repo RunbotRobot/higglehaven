@@ -11003,6 +11003,18 @@ way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07
 of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
 amount is what it was. Not yet under the model (their own leaves): the rest of what Shop shows, the readers of a tab order not yet collected, and the documents.
 
+**What a shopper reads about a tab under the model (#5813; both switches off).** A product's price in the world is its card price
+(a 10-cent bank price shows $0.41), and it goes on a tab at its bank price, so the page is told the figures to say so. Under the model
+`tabOffer` also says `bankCents` (what this product puts on the tab, before tax) and `capCents` (18, the most a tab holds of bank
+prices); a tab purchase answers `addedCents` (what went on the tab for it: its bank price and its tax) or, when it collected the tab,
+`chargedCents` (what the card was charged for it and the tab together, the collecting order's total) with `taxCents` then the tax that
+order line carries; and `tab` in `GET /api/purchases/mine` says `capCents`. None of these is sent with the model off. The page's words
+are in `shared/tab-copy.js` (the agreement before a card is saved and the note under a tab still owed, in the model's terms when
+`capCents` is given: the saved card is charged, with the card companies' charge added once, when a purchase would take the tab past the
+cap or with the next payment by card), `src/shop/tabBuy.js` `tabBoughtLine` ("$0.10 went on your tab; nothing is charged yet.", "Your
+card was charged $0.54 for this and what was on your tab.") and `src/shop/cardPrice.js` `withTabPrice` (the card's price reads
+"$0.41 · $0.10 on your tab" where the offer is `add`).
+
 **The tab under the model (#5814; both switches off).** With `BANK_PRICE_MODEL_ENABLED` and `TAB_PURCHASES_ENABLED` both on, a tab holds
 bank prices (`worker/lib/tab-model.js`). A product goes on it while its lines then hold 18 cents of bank prices or fewer (the largest
 amount whose card total is under what a card can be charged); a line keeps the sales tax it was sold with, worked out on its bank price,

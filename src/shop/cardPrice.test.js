@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bankPriceCentsOf, cardPriceText, createCardPriceGate, withBankPrice } from './cardPrice.js';
+import { bankPriceCentsOf, cardPriceText, createCardPriceGate, withBankPrice, withTabPrice } from './cardPrice.js';
 import { onSavedAddressesChange, notifySavedAddressesChanged } from './addressChange.js';
 
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -71,5 +71,21 @@ describe('withBankPrice (#5813)', () => {
     expect(bankPriceCentsOf({ unitBankPriceCents: 49 })).toBeNull();
     expect(bankPriceCentsOf({ unitBankPriceCents: 50 })).toBe(50);
     expect(withBankPrice(null, { unitBankPriceCents: 2000 }, money)).toBeNull();
+  });
+});
+
+describe('what goes on a tab, beside the card price (#5813)', () => {
+  it('a product the quote offers a tab for shows its price without what a card adds', () => {
+    const quote = { unitBankPriceCents: 10, tabOffer: { action: 'add', hasCard: true, tabCents: 0, newTabCents: 10, bankCents: 10, capCents: 18 } };
+    expect(withTabPrice('$0.41', quote, money)).toBe('$0.41 \u00b7 $0.10 on your tab');
+    // Under the bank minimum there is no bank price to show, so the two never stand together.
+    expect(withTabPrice(withBankPrice('$0.41', quote, money), quote, money)).toBe('$0.41 \u00b7 $0.10 on your tab');
+  });
+  it('adds nothing when the purchase would collect the tab, when the offer is the old kind, when there is none, or for no price', () => {
+    expect(withTabPrice('$0.43', { tabOffer: { action: 'charge', chargeCents: 54, bankCents: 12, capCents: 18 } }, money)).toBe('$0.43');
+    expect(withTabPrice('$0.30', { tabOffer: { action: 'add', hasCard: true, tabCents: 0, newTabCents: 30 } }, money)).toBe('$0.30');
+    expect(withTabPrice('$0.41', { tabOffer: { action: 'refuse', reason: 'tab_failed' } }, money)).toBe('$0.41');
+    expect(withTabPrice('$20.70', { unitBankPriceCents: 2000 }, money)).toBe('$20.70');
+    expect(withTabPrice(null, { tabOffer: { action: 'add', bankCents: 10 } }, money)).toBeNull();
   });
 });
