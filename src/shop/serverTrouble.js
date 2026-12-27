@@ -17,7 +17,7 @@ export function createServerTroubleTracker({ say, clear, now = () => performance
   return function note(status, detail) {
     // #5654: the free plan's daily allowance is spent. That is not a fault that may mend in a moment, so it is said at once, with
     // the time it opens again, and it stays until a call succeeds (it does, the moment the day turns over).
-    if (status === 503 && detail?.reopensAt) {
+    if ((status === 503 || status === 429) && detail?.reopensAt) {
       failingSince = failingSince ?? now();
       if (showing !== 'limit') {
         showing = 'limit';
