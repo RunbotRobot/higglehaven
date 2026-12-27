@@ -1635,6 +1635,10 @@ says why when there is no username (`no_row`: the seller row is gone; `no_accoun
 whatever the count; built for today's size, the response saying when rows were left out (`totalCount` above the rows
 returned) so the page can say the table needs paging. Remove and Give to a seller are separate routes (#5287, later slices).
 
+### `GET /api/auth/admin-orders?q=` and `GET /api/auth/admin-order?id=` (#5905)
+
+The admin dashboard's Orders read; admin or look-only, read-only. The list returns the newest 200 orders that match `q` (an order's id or code exactly, or part of its product name, the seller's name or the buyer's username; `%` and `_` are plain characters), each with its states, price and what the buyer was charged, plus `totalCount` and `limit` (built for today's size: past a few thousand it needs paging by `created_at`). The order read takes an id or an order code and returns its breakdown in dollars: what the buyer paid (price, sales tax, what a card added; their sum is `chargedCents`), where the price went (seller, builder, higglehaven, and the provider's fee where known; `addUp` says whether they sum to the price), and for a refunded order the amount the refund is worked out from, what was sent back (99% of it and all the tax), what did not come back, and what the card companies keep. Every line carries `source`: `stored` (a column of the order) or `worked_out` (the refund's own functions in `worker/lib/refund-amounts.js`; no second copy of the arithmetic). Never returned: an address, a tracking number, a delivery token, an email or a card detail.
+
 ### `POST /api/auth/admin-products-remove` (#5287)
 
 Remove, from the Products table. Full admin only (`requireAdmin`; a look-only admin gets `403`). Body `{ "templateIds": [...] }`,
