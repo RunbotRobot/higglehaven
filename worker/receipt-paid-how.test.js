@@ -163,6 +163,19 @@ describe('the receipt\'s own words (#5142)', () => {
     expect(text).toContain('Paid by bank.');
     expect(text).not.toContain('You saved');
   });
+  // #5813: an order priced by the bank-price model saved only the part of the card companies' charge that a card would have
+  // added (the processing share in its price already went toward the rest), so its receipt says that; every other order's
+  // receipt keeps the words it had.
+  it('a bank payment of an order priced by the model names the saving as the part of the charge a card would have added', () => {
+    const model = basketReceiptMessage(sections, 2000, null, 0, { method: 'bank', bankDiscountCents: 70, priceModel: true });
+    expect(model.text).toContain("Paid by bank. You saved $0.70, the part of the card companies' charge that a card would have added to this payment.");
+    expect(model.html).toContain('the part of the card companies');
+    const before = basketReceiptMessage(sections, 941, null, 0, { method: 'bank', bankDiscountCents: 59 });
+    expect(before.text).toContain(SAVED_59);
+    expect(basketReceiptMessage(sections, 941, null, 0, { method: 'bank', bankDiscountCents: 59, priceModel: false }).text).toBe(before.text);
+    // Nothing saved: the model has no more to say than "Paid by bank."
+    expect(basketReceiptMessage(sections, 941, null, 0, { method: 'bank', bankDiscountCents: 0, priceModel: true }).text).not.toContain('You saved');
+  });
   it('a card payment, and a receipt given no way of paying, read exactly alike', () => {
     expect(basketReceiptMessage(sections, 941, 'AB12', 0, { method: 'card', bankDiscountCents: 0 }).text).toBe(basketReceiptMessage(sections, 941, 'AB12').text);
   });

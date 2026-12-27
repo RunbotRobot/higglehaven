@@ -11003,6 +11003,13 @@ way; with a Washington rate of 10.35% the shopper pays $22.84 by card and $22.07
 of $12.00 and $7.50 is $20.20 by card and $19.50 by bank), and `worker/bank-price-amounts.test.js` pins that with the switch off every
 amount is what it was. Not yet under the model (their own leaves): the rest of what Shop shows, the readers of a tab order not yet collected, and the documents.
 
+**After the payment, under the model (#5813).** A purchase object in `GET /api/purchases/mine` carries `priceModel: true` when its
+order was priced by the model (only such an order has its seller's exact share recorded; the field is absent otherwise). It is a fact of
+the order, not of today's switch, so an order keeps the words of how it was priced. With it, a bank payment's `bankDiscountCents` is named
+as part of the card companies' charge ("$20.00 paid by bank (you saved $0.70 of the card companies' charge)"; the receipt: "Paid by bank.
+You saved $0.70, the part of the card companies' charge that a card would have added to this payment."), because under the model the
+saving is what a card would have added to the price, less than the card companies' whole charge. Every other order reads as it did.
+
 **What a shopper reads about a tab under the model (#5813; both switches off).** A product's price in the world is its card price
 (a 10-cent bank price shows $0.41), and it goes on a tab at its bank price, so the page is told the figures to say so. Under the model
 `tabOffer` also says `bankCents` (what this product puts on the tab, before tax) and `capCents` (18, the most a tab holds of bank

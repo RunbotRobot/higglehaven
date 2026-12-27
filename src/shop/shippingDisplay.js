@@ -26,8 +26,9 @@ export function checkoutSummaryLines({ name, totalCents, shippingCents = 0, taxC
 // charge, so a card payment's `chargedCents` (that price plus the charge, the price in the world) is what the buyer paid and
 // what is shown; an order from a server that does not send it reads its total, as before. An order paid by bank says so and
 // says what it did not cost, named as the card companies' charge.
-export function orderAmountText({ totalCents, chargedCents, taxCents = 0, paymentMethod = 'card', bankDiscountCents = 0 }, money) {
+export function orderAmountText({ totalCents, chargedCents, taxCents = 0, paymentMethod = 'card', bankDiscountCents = 0, priceModel = false }, money) {
   const paid = money(Number.isInteger(chargedCents) ? chargedCents : totalCents);
-  const amount = paymentMethod === 'bank' ? paidByBankAmountText(paid, Number.isInteger(bankDiscountCents) ? bankDiscountCents : 0) : paid;
+  // #5813: `priceModel` is the order's own (it was priced by the bank-price model), which changes how the saving is named.
+  const amount = paymentMethod === 'bank' ? paidByBankAmountText(paid, Number.isInteger(bankDiscountCents) ? bankDiscountCents : 0, { priceModel: priceModel === true }) : paid;
   return Number.isInteger(taxCents) && taxCents > 0 ? `${amount} + ${money(taxCents)} Washington sales tax` : amount;
 }

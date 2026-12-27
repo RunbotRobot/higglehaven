@@ -59,6 +59,7 @@ function fakeStripe() {
   const intents = new Map();
   const refunds = [];
   const transfers = new Map();
+  const emails = []; // every email handed to the mail provider (only sent where a test gives it a key)
   const book = { chargedCents: 0, feeCents: 0, transferredCents: 0, reversedCents: 0, refundedCents: 0 };
   const originalFetch = globalThis.fetch;
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
@@ -66,7 +67,10 @@ function fakeStripe() {
   globalThis.fetch = async (input, init) => {
     const url = String(typeof input === 'string' ? input : input.url);
     if (url.includes('webgis.dor.wa.gov')) return new Response('LocationCode=1726 Rate=0.1035 ResultCode=2', { status: 200 });
-    if (url.includes('api.resend.com')) return new Response('{}', { status: 200 });
+    if (url.includes('api.resend.com')) {
+      emails.push(JSON.parse(String(init?.body || '{}')));
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     if (!url.includes('stripe.com')) return originalFetch(input, init);
     const path = url.split('/v1/')[1];
     const method = init?.method || 'GET';
@@ -111,7 +115,7 @@ function fakeStripe() {
     return answer({ id: `obj_${calls.length}` });
   };
   return {
-    calls, intents, refunds, transfers, book,
+    calls, intents, refunds, transfers, book, emails,
     // The payment goes through: Stripe takes its fee of it (the card companies' modelled charge, or the bank's cost, unless told otherwise).
     pay(paymentIntentId, feeCents = undefined) {
       const intent = intents.get(paymentIntentId);
@@ -123,7 +127,7 @@ function fakeStripe() {
       return intent;
     },
     platformCents: () => book.chargedCents - book.feeCents - book.transferredCents + book.reversedCents - book.refundedCents,
-    restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; },
+    restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; env.RESEND_API_KEY = undefined; },
   };
 }
 async function withStripe(fn) {
@@ -143,6 +147,44 @@ const refundNotices = async (builderId) => (await env.DB.prepare("SELECT message
 const carryOf = async (sellerId) => (await env.DB.prepare('SELECT earnings_fraction_units AS units FROM sellers WHERE seller_id = ?').bind(sellerId).first()).units;
 const higglesOf = async (builderId) => env.DB.prepare('SELECT higgles_balance_cents AS cents, higgles_fraction_units AS units FROM builders WHERE builder_id = ?').bind(builderId).first();
 const sentBack = (stripe) => ({ refunds: stripe.refunds.map((r) => r.amount), reversals: stripe.calls.filter((c) => c.path.endsWith('/reversals')).map((c) => Number(c.body.get('amount'))) });
+
+// #5813 (leaf 7 of #5795): after the payment, the receipt and My purchases name a bank payment's saving by how the order was
+// priced. Under the model the saving is the part of the card companies' charge a card would have added ($0.70 on $20.00), not
+// their whole charge ($0.90), so the words of #5142 ("what the card companies would have charged") would be untrue of it.
+describe('what a buyer reads afterwards of an order priced by the model (#5813)', () => {
+  it('paid $20.00 by bank: the receipt and My purchases name the $0.70 as part of the card companies\' charge, and the order says it was priced by the model', async () => {
+    modelOn();
+    const { instanceIds: [instanceId] } = await world('readbank', [{ bank: 2000 }]);
+    const buyer = await signupBuilder('bprf-buyer-readbank');
+    await withStripe(async (stripe) => {
+      env.RESEND_API_KEY = 'test-resend-key';
+      const purchase = await bought(stripe, instanceId, buyer, { paymentMethod: 'bank' });
+      expect(purchase).toMatchObject({ total_cents: 2000, bank_discount_cents: 70, payment_method: 'bank' });
+      const receipts = stripe.emails.filter((mail) => mail.subject === 'Your higglehaven order');
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0].text).toContain("Paid by bank. You saved $0.70, the part of the card companies' charge that a card would have added to this payment.");
+      expect(receipts[0].text).not.toContain('would have charged');
+      const mine = (await api('/purchases/mine', buyer.session())).body.purchases.find((p) => p.purchaseId === purchase.purchase_id);
+      expect(mine).toMatchObject({ priceModel: true, paymentMethod: 'bank', bankDiscountCents: 70, chargedCents: 2000 });
+    });
+  });
+
+  it('paid $20.70 by card: the order says it was priced by the model and the receipt says what the card was charged', async () => {
+    modelOn();
+    const { instanceIds: [instanceId] } = await world('readcard', [{ bank: 2000 }]);
+    const buyer = await signupBuilder('bprf-buyer-readcard');
+    await withStripe(async (stripe) => {
+      env.RESEND_API_KEY = 'test-resend-key';
+      const purchase = await bought(stripe, instanceId, buyer, { paymentMethod: 'card' });
+      const receipts = stripe.emails.filter((mail) => mail.subject === 'Your higglehaven order');
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0].text).toContain('$20.70');
+      expect(receipts[0].text).not.toContain('You saved');
+      const mine = (await api('/purchases/mine', buyer.session())).body.purchases.find((p) => p.purchaseId === purchase.purchase_id);
+      expect(mine).toMatchObject({ priceModel: true, paymentMethod: 'card', chargedCents: 2070 });
+    });
+  });
+});
 
 describe('refunding one product priced by the model: the design\'s cases to the cent (#5811)', () => {
   it('$20.00 by bank, paid $20.70 by card: $19.80 goes back, the seller\'s $19.40 is pulled back, and higglehaven ends at nothing', async () => {
