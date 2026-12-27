@@ -10,6 +10,10 @@
 # build is a new name, so the same name always means the same bytes: keep it for a year.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
 
 # Unhashed images and the seed models. They rarely change and are not code, so the phone
 # uses its copy at once for an hour and refreshes it in the background for a day after.
@@ -25,6 +29,14 @@
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 /models/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+
+# #5660: the two directories above are also the ones wrangler.jsonc's run_worker_first leaves off the Worker, so the four security
+# headers the Worker sets on everything else (SECURITY_HEADERS in worker/index.js) are set here for them. Their values are pinned
+# to the Worker's by scripts/static-worker-first.test.mjs. (The Content-Security-Policy is for documents only, which stay on the Worker.)
 
 # Deliberately NOT listed, so they keep the default (revalidate on every open, a 304 when
 # unchanged): index.html and every other page, and viewport-refresh.js (a script in the
