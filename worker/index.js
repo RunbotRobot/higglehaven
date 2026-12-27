@@ -249,7 +249,7 @@ import { LANDLET_RELEASED_VIA_AUCTION_SQL, LAND_CAP_DISPLAY_ROUNDING_BUFFER_M2 }
 // omitted -- submitting to the HSTS preload list is a one-way, owner-level
 // operational commitment, not something a session should opt this domain
 // into unilaterally.
-const SECURITY_HEADERS = {
+export const SECURITY_HEADERS = {
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'x-content-type-options': 'nosniff',

@@ -374,6 +374,16 @@ export async function launchPage({ promptAnswer = 'E2E Tester', viewport = { wid
     // 403 (the browser logs each as "Failed to load resource"). That is the gate working, not a page error; a 403 from
     // anywhere else, and every other error, still counts.
     if (/Failed to load resource: the server responded with a status of 403/.test(msg.text()) && /\/api\//.test(msg.location().url ?? '')) return;
+    // Stripe's frames (the card box, the payment sheet) load their captcha provider inside the frame after several tries in a row, and
+    // in CI's browser that provider's own request is sometimes blocked: "Access to XMLHttpRequest at 'https://api.hcaptcha.com/...' from
+    // origin 'https://newassets.hcaptcha.com' ... blocked by CORS policy" and the browser's "Failed to load resource: net::ERR_FAILED" for it,
+    // with the card still accepted (seen in verify-card-refusal-real-stripe, which filtered it itself, and in tab-real-stripe on #5887's run,
+    // where every check of the test was right). It is told apart by where it comes from (a frame of hcaptcha.com or Stripe's own hosts, the same set as that test), or an hcaptcha.com address in the message, so a
+    // failure of this page's own is still an error; it is said in a NOTE, which run-all shows under a PASS, and not counted.
+    if (/^https:\/\/([a-z0-9-]+\.)*(hcaptcha\.com|stripe\.com|stripe\.network|stripecdn\.com)\//.test(msg.location().url ?? '') || /https:\/\/([a-z0-9-]+\.)*hcaptcha\.com/.test(msg.text())) {
+      console.log(`NOTE: a frame of Stripe's (or its captcha provider's) logged an error that is not this page's, not counted: ${msg.text().slice(0, 160)}`);
+      return;
+    }
     errors.push(msg.text());
   });
   page.on('dialog', async (dialog) => {

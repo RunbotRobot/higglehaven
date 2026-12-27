@@ -5,6 +5,7 @@
 // index.html or the unhashed script, and no two rules overlap.
 import { describe, it, expect } from 'vitest';
 import text from '../public/_headers?raw';
+import { SECURITY_HEADERS } from '../worker/index.js';
 
 function parse(source) {
   const rules = [];
@@ -38,9 +39,16 @@ describe('public/_headers', () => {
     for (const path of samples) expect(rules.filter((r) => matches(r, path)).length).toBeLessThanOrEqual(1);
   });
 
-  it('only ever sets Cache-Control, and nothing immutable outside /assets/', () => {
+  it('only ever sets Cache-Control, plus the four security headers on the two directories that skip the Worker (#5660), and nothing immutable outside /assets/', () => {
+    const securityOnlyHere = new Set(['/assets/*', '/models/*']);
     for (const rule of rules) {
-      expect(Object.keys(rule.headers)).toEqual(['cache-control']);
+      const names = Object.keys(rule.headers);
+      expect(names).toContain('cache-control');
+      for (const name of names) {
+        if (name === 'cache-control') continue;
+        expect(securityOnlyHere.has(rule.path)).toBe(true);
+        expect(Object.keys(SECURITY_HEADERS)).toContain(name);
+      }
       if (rule.path !== '/assets/*') expect(rule.headers['cache-control']).not.toMatch(/immutable/);
     }
   });

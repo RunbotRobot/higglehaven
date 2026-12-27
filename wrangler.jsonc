@@ -35,7 +35,14 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": true
+    // #5660 (part of #5654): the Worker runs first for everything (the adult gate, the admin files' gate, the pages that follow a
+    // switch, the 404 page, the headers), EXCEPT the two directories that are nobody's content and carry no gate: the
+    // content-hashed build files and the built-in models. A request for those is served by the assets service without invoking the
+    // Worker, so it is not one of the day's 100,000 Worker requests (static asset requests are free when the Worker is not
+    // invoked). A path matching a "!" pattern wins over "/*". Their security headers move to public/_headers (the same four the
+    // Worker sets; scripts/static-worker-first.test.mjs pins both lists to each other). Add a path here only if it is no one's
+    // content, needs no gate, and has its headers in public/_headers.
+    "run_worker_first": ["/*", "!/assets/*", "!/models/*"]
   },
   "d1_databases": [
     {
