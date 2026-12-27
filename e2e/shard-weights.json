@@ -456,6 +456,7 @@
   "shop-version-change-diff.test.mjs": 84370,
   "shop-walk-after-landing-on-object.test.mjs": 33699,
   "shop-wall-detail-change-fades.test.mjs": 70801,
+  "shop-wall-many-sets-walk.test.mjs": 230000,
   "shop-wall-walk-continuous.test.mjs": 105171,
   "shop-world-gestures.test.mjs": 25829,
   "simulated-purchases.test.mjs": 32666,
