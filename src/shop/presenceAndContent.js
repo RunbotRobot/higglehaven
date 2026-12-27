@@ -207,9 +207,11 @@ const SHOP_PRESENCE_HEADING_THRESHOLD_RAD = 0.05;
 // #1099's own PRESENCE_STALE_AFTER_MS (10s) passes with no fresh write —
 // that's exactly the "flicker out" migrations/0100 says a few merely-
 // missed reports shouldn't cause. This keeps a motionless player's row
-// fresh regardless of movement, with 3x margin under that 10s cutoff so
+// fresh regardless of movement, with a margin under that 10s cutoff so
 // even one dropped heartbeat doesn't go stale.
-const SHOP_PRESENCE_HEARTBEAT_INTERVAL_MS = 3000;
+// #5654: four seconds, not three. A person standing still was measured at about 20 reports a minute, nearly every row the site
+// writes for them; four is a quarter fewer requests and rows written, and one missed heartbeat (8 s) still stays under the cutoff.
+const SHOP_PRESENCE_HEARTBEAT_INTERVAL_MS = 4000;
 
 // Credit orbs (#1995, sub-issue of #1976) — a much tighter radius than
 // SIGN_INTERACT_RADIUS_M, since collection is automatic on proximity alone
