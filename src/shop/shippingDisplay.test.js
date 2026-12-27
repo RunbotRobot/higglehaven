@@ -42,6 +42,14 @@ describe('orderAmountText and how an order was paid (#5142)', () => {
     expect(orderAmountText({ totalCents: 941, chargedCents: 941, paymentMethod: 'bank', bankDiscountCents: 0 }, money)).toBe('$9.41 paid by bank');
     expect(orderAmountText({ totalCents: 941, chargedCents: 941, paymentMethod: 'bank', bankDiscountCents: 59, taxCents: 99 }, money)).toBe("$9.41 paid by bank (you saved the card companies' charge, $0.59) + $0.99 Washington sales tax");
   });
+  // #5813: an order priced by the bank-price model saved part of the card companies' charge, not all of it.
+  it('names the saving of an order priced by the model as part of the card companies\' charge', () => {
+    expect(orderAmountText({ totalCents: 2000, chargedCents: 2000, paymentMethod: 'bank', bankDiscountCents: 70, priceModel: true }, money)).toBe("$20.00 paid by bank (you saved $0.70 of the card companies' charge)");
+    expect(orderAmountText({ totalCents: 2000, chargedCents: 2000, paymentMethod: 'bank', bankDiscountCents: 70, priceModel: true, taxCents: 207 }, money)).toBe("$20.00 paid by bank (you saved $0.70 of the card companies' charge) + $2.07 Washington sales tax");
+    expect(orderAmountText({ totalCents: 2000, chargedCents: 2000, paymentMethod: 'bank', bankDiscountCents: 0, priceModel: true }, money)).toBe('$20.00 paid by bank');
+    // By card the flag changes nothing: the figure is what the card was charged.
+    expect(orderAmountText({ totalCents: 2000, chargedCents: 2070, paymentMethod: 'card', cardChargeCents: 70, priceModel: true }, money)).toBe('$20.70');
+  });
   it('reads as before for an order with no way of paying on record', () => {
     expect(orderAmountText({ totalCents: 2000 }, money)).toBe('$20.00');
     expect(orderAmountText({ totalCents: 2000, chargedCents: 2000, paymentMethod: 'card', bankDiscountCents: 0 }, money)).toBe('$20.00');

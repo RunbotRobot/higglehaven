@@ -57,6 +57,8 @@ export async function smallProductTaxForQuote(env, db, { userId, template }) {
 // bank prices or fewer; past that the purchase collects the tab, and `chargeCents` is the one card payment that does it (the card total of every
 // bank price in it, the tax the tab's lines were sold with, and this product's tax on its price and what the card adds), `taxCents` this
 // product's tax in that payment. `tabCents` and `newTabCents` stay what the tab owes in all (bank prices and their tax).
+// #5813: both answers then also say `bankCents` (what this product puts on the tab: its price without what a card adds) and `capCents`
+// (the most a tab holds of such prices), which is how the page knows to say the tab in the model's words (shared/tab-copy.js).
 export async function tabOfferFor(env, db, { userId, template, tax = null, taxUnknown = false }) {
   if (!tabPurchasesEnabled(env)) return null;
   const model = bankPriceModelEnabled(env);
@@ -80,10 +82,11 @@ export async function tabOfferFor(env, db, { userId, template, tax = null, taxUn
     const held = tab ? await tabLineSums(db, tab.tab_id) : { priceCents: 0, taxCents: 0 };
     const plan = planTabbedPurchaseUnderModel({ tabBankCents: held.priceCents, tabState: tab ? tab.state : null, bankCents: price, agreed: true });
     const unknown = taxUnknown ? { taxUnknown: true } : {};
-    if (plan.action === 'add') return { action: 'add', hasCard, tabCents, newTabCents: tabCents + price + taxCents, ...(taxCents > 0 ? { taxCents } : {}), ...unknown };
+    const said = { bankCents: price, capCents: TAB_CAP_BANK_CENTS };
+    if (plan.action === 'add') return { action: 'add', hasCard, tabCents, newTabCents: tabCents + price + taxCents, ...said, ...(taxCents > 0 ? { taxCents } : {}), ...unknown };
     if (plan.action === 'charge') {
       const collection = tabCollection({ tabBankCents: held.priceCents, tabTaxCents: held.taxCents, lines: [{ bankCents: price, taxRateBps: tax ? tax.rateBps : null, key: template.template_id }] });
-      return { action: 'charge', hasCard, tabCents, chargeCents: collection.chargeCents, ...(collection.taxCents > 0 ? { taxCents: collection.taxCents } : {}), ...unknown };
+      return { action: 'charge', hasCard, tabCents, chargeCents: collection.chargeCents, ...said, ...(collection.taxCents > 0 ? { taxCents: collection.taxCents } : {}), ...unknown };
     }
     if (plan.reason === 'not_tabbable') return null;
     return { action: 'refuse', hasCard, reason: plan.reason };

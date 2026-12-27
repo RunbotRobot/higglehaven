@@ -153,7 +153,7 @@ export function createTabOwedRow(tab) {
   }
   const note = document.createElement('div');
   note.className = 'my-purchase-note';
-  note.textContent = tabOwedNote(tab.state, tab.minimumCents, money);
+  note.textContent = tabOwedNote(tab.state, tab.minimumCents, money, { capCents: tab.capCents ?? null }); // #5813: the model's words while it is on
   row.appendChild(note);
   return row;
 }

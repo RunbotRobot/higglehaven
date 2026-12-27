@@ -33,14 +33,20 @@ export function commissionShareLine(commissionPercent) {
 // After the payment (#5142): what a receipt and My purchases say of an order that was paid by bank. The difference from the
 // one price is still named as the card companies' charge, never as a favour, and in the past tense: nothing is being offered.
 export const PAID_BY_BANK = 'Paid by bank.';
-export function bankSavedLine(discountCents) {
+// `priceModel` (#5813): the order was priced by the bank-price model, where the saving is less than the card companies' whole charge
+// (the processing share in every price already goes toward it), so it is named as the part of that charge a card would have added.
+// It is a fact of the order, not of today's switch: an order keeps the words of how it was priced.
+export function bankSavedLine(discountCents, { priceModel = false } = {}) {
+  if (priceModel) return `You saved ${formatCents(discountCents)}, the part of the card companies' charge that a card would have added to this payment.`;
   return `You saved ${formatCents(discountCents)}, which is what the card companies would have charged on this payment.`;
 }
-// The short form for one row of My purchases, after the amount: "$9.41 paid by bank (you saved the card companies' charge, $0.59)".
-export function paidByBankAmountText(amountText, discountCents) {
-  return discountCents > 0
-    ? `${amountText} paid by bank (you saved the card companies' charge, ${formatCents(discountCents)})`
-    : `${amountText} paid by bank`;
+// The short form for one row of My purchases, after the amount: "$9.41 paid by bank (you saved the card companies' charge, $0.59)",
+// or for an order priced by the model "$20.00 paid by bank (you saved $0.70 of the card companies' charge)".
+export function paidByBankAmountText(amountText, discountCents, { priceModel = false } = {}) {
+  if (!(discountCents > 0)) return `${amountText} paid by bank`;
+  return priceModel
+    ? `${amountText} paid by bank (you saved ${formatCents(discountCents)} of the card companies' charge)`
+    : `${amountText} paid by bank (you saved the card companies' charge, ${formatCents(discountCents)})`;
 }
 
 // What a seller receives from one sale at the price they are typing (#5142), from the figures of GET /api/seller-receives,

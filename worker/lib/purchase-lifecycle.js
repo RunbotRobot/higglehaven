@@ -18,6 +18,7 @@ import { owedTabStatement, owedTabFromRows } from './tab-mine.js'; // #5135
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
 import { refundDetailsFor, refundCentsEach, cardChargeKeptOnRefund } from './refund-amounts.js'; // #4982
 import { undoUncollectedFrontedOrder, uncollectedTabRefundMessage } from './tab-front.js'; // #5814
+import { bankPriceModelEnabled } from './bank-price-amounts.js'; // #5813
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
 import {
@@ -126,7 +127,7 @@ async function handleMyPurchases(request, env, url) {
   }
   const purchasesStatement = db.prepare(`
     SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.shipping_cents, p.is_digital_good,
-           p.payment_method, p.card_charge_cents, p.bank_discount_cents, p.payment_intent_id, p.tax_cents, p.tab_id,
+           p.payment_method, p.card_charge_cents, p.bank_discount_cents, p.payment_intent_id, p.tax_cents, p.tab_id, p.seller_share_units,
            p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
            p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name,
            p.template_id, p.delivery_confirmed_at, t.name AS live_name, s.label AS live_seller_name,
@@ -151,7 +152,7 @@ async function handleMyPurchases(request, env, url) {
   const [purchaseRows, waitingRows, tabRows] = cursor
     ? [await purchasesStatement.all(), null, null]
     : await db.batch([purchasesStatement, waitingBankPaymentsStatement(db, user.user_id), owedTabStatement(db, user.user_id)]);
-  const owedTab = tabRows ? owedTabFromRows(tabRows.results) : null;
+  const owedTab = tabRows ? owedTabFromRows(tabRows.results, { model: bankPriceModelEnabled(env) }) : null; // #5813
   const results = purchaseRows.results;
   const hasMore = results.length > limit;
   const page = results.slice(0, limit);
@@ -180,6 +181,9 @@ async function handleMyPurchases(request, env, url) {
         paymentMethod: row.payment_method ?? 'card',
         cardChargeCents: row.card_charge_cents ?? 0,
         bankDiscountCents: row.bank_discount_cents ?? 0,
+        // #5813: the order was priced by the bank-price model (only such an order has its seller's exact share recorded), so the
+        // page names a bank payment's saving the way that model means it. Said only when true.
+        ...(row.seller_share_units != null ? { priceModel: true } : {}),
         // #5534: an order with a price and no payment on record took the no-card path (an admin buying from a seller without
         // finished payouts, #653), and My purchases says so (#5120). Decided here, where the payment is known: the page was
         // deciding it from a payment id this route never sent, so every paid order read as a test. The id itself stays here.

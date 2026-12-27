@@ -625,7 +625,8 @@ async function sendBasketReceipt(env, order, purchases) {
   }
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
   await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code, purchases.reduce((sum, p) => sum + (p.tax_cents || 0), 0),
-    { method: order.payment_method || 'card', bankDiscountCents: order.bank_discount_cents || 0 }) }); // #5116: the tax, itemised
+    // #5813: `priceModel` is whether this order was priced by the bank-price model (its lines then record the seller's exact share).
+    { method: order.payment_method || 'card', bankDiscountCents: order.bank_discount_cents || 0, priceModel: purchases.some((p) => p.seller_share_units != null) }) }); // #5116: the tax, itemised
 }
 
 // #5810 (leaf 4 of #5795, slice c): the fee Stripe really took on an order's one payment, stored on the order

@@ -161,7 +161,8 @@ const emailMoney = formatCents; // #4681: the one formatter
 // from them, then the total. `sections`: [{ sellerName, lines: [{ name, quantity, totalCents }] }].
 // #5116: `taxCents` (0 while sales tax is off) is the Washington sales tax inside the total; it is itemised as its own line, as Washington
 // requires on a receipt, so the lines above and the tax add up to the total.
-// #5142: `payment` is how it was paid, `{ method, bankDiscountCents }` (left out, or a card: the receipt is as it was). A bank
+// #5142: `payment` is how it was paid, `{ method, bankDiscountCents, priceModel }` (left out, or a card: the receipt is as it was; `priceModel`,
+// #5813, is true when the order was priced by the bank-price model, which changes how the saving is named). A bank
 // payment says so and says what it did not cost, named as the card companies' charge; and its order code is given without the
 // sentence about a card statement, which a bank payment does not appear on.
 export function basketReceiptMessage(sections, totalCents, orderCode = null, taxCents = 0, payment = null) {
@@ -174,7 +175,7 @@ export function basketReceiptMessage(sections, totalCents, orderCode = null, tax
   if (Number.isInteger(taxCents) && taxCents > 0) paragraphs.push(`Washington sales tax: ${emailMoney(taxCents)}.`);
   paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
   if (byBank) {
-    const saved = Number.isInteger(payment.bankDiscountCents) && payment.bankDiscountCents > 0 ? ` ${bankSavedLine(payment.bankDiscountCents)}` : '';
+    const saved = Number.isInteger(payment.bankDiscountCents) && payment.bankDiscountCents > 0 ? ` ${bankSavedLine(payment.bankDiscountCents, { priceModel: payment.priceModel === true })}` : ''; // #5813
     paragraphs.push(`${PAID_BY_BANK}${saved}`);
   }
   // #5187: the code that follows the name on a card statement, so a charge can be matched to this order.

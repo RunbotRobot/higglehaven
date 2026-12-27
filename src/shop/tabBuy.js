@@ -38,8 +38,17 @@ export async function buyOnTab({ buy, askZip, askAnotherCard }) {
 
 // What the product's card says once it is bought. With no tax it is what it always was. With tax, the cost is named for what it is, in
 // dollars, where the result of the purchase is read: on the tab with the product, or charged with it when the tab was collected at once.
+// #5813, under the price model (the answer then says `addedCents` or `chargedCents`): the product's price in the world was its card price,
+// so the line says in dollars what went on the tab, or what the card was charged for this and the tab together.
 export function tabBoughtLine(tab, money) {
   const taxCents = Number.isInteger(tab?.taxCents) && tab.taxCents > 0 ? tab.taxCents : 0;
+  if (tab?.charged && Number.isInteger(tab.chargedCents)) {
+    return `Yours now. Your card was charged ${money(tab.chargedCents)} for this and what was on your tab.${taxCents > 0 ? ` ${money(taxCents)} of that is Washington sales tax on this product.` : ''}`;
+  }
+  if (!tab?.charged && Number.isInteger(tab?.addedCents)) {
+    const went = taxCents > 0 ? `${money(tab.addedCents - taxCents)} and ${money(taxCents)} Washington sales tax` : money(tab.addedCents);
+    return `Yours now. ${went} went on your tab; nothing is charged yet.`;
+  }
   if (taxCents === 0) return 'Yours now.';
   return tab.charged
     ? `Yours now. ${money(taxCents)} Washington sales tax was charged with it.`

@@ -102,3 +102,12 @@ export const ADULT_GATE_MESSAGE = 'Age attestation and credit-card (or governmen
 export function playerErrorMessage(code, fallback) {
   return (code && Object.hasOwn(PLAYER_ERROR_COPY, code) && PLAYER_ERROR_COPY[code]) || fallback;
 }
+
+// #5813 (leaf 7 of #5795): Buy on one product whose card price is under the card minimum, under the bank-price model with no tab
+// to take it. The limit is the same sentence; the way past it is named beside it, in the words the bank's own minimum uses
+// (bankBelowMinimumNote): several products in one cart are one payment, and that payment can reach the minimum. With the model
+// off the notice is what it always was.
+export function belowCardMinimumNotice({ priceModel = false } = {}) {
+  if (!priceModel) return PLAYER_ERROR_COPY.below_card_minimum;
+  return `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. A cart of several products can reach it. You were not charged.`;
+}
