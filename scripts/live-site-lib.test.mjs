@@ -118,6 +118,9 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('fingers:slide:60:.seller-preview-canvas')).toEqual({ command: 'fingers', args: ['slide', '.seller-preview-canvas', 60] });
     expect(parseStep('fingers:squeeze:#a:b')).toEqual({ command: 'fingers', args: ['squeeze', '#a:b', 70] });
     expect(() => parseStep('fingers:wiggle')).toThrow(/spread, squeeze or slide/);
+    expect(parseStep('savefile:/uploads/models/a.glb')).toEqual({ command: 'savefile', args: ['/uploads/models/a.glb'] });
+    expect(() => parseStep('savefile:/api/builders/me')).toThrow(/stored upload path/);
+    expect(() => parseStep('savefile:/uploads/../api/x')).toThrow(/stored upload path/);
     expect(parseStep('dbltap')).toEqual({ command: 'dbltap', args: [''] });
     expect(parseStep('dbltap:#c')).toEqual({ command: 'dbltap', args: ['#c'] });
     expect(parseStep('tp:120:-40.5')).toEqual({ command: 'tp', args: [120, -40.5] });

@@ -247,6 +247,12 @@ function parseStepWithoutBurst(token, command, args) {
       if (args[0] === '') throw new Error(`step "${token}": upload needs a file path (upload:/path/to/model.glb)`);
       return { command, args: args.length > 1 ? [args[0], args.slice(1).join(':')] : [args[0]] };
     }
+    case 'savefile': {
+      // #5867: savefile:<path>: save one stored upload (a model behind the sign-in) in the out directory, read through the page's own session.
+      need(1);
+      if (!/^\/uploads\/[A-Za-z0-9._\-\/]+$/.test(args.join(':')) || args.join(':').includes('..')) throw new Error(`step "${token}": savefile needs a stored upload path like /uploads/models/<name>.glb`);
+      return { command, args: [args.join(':')] };
+    }
     case 'dragitem': {
       // #4198: dragitem:<n>:<dx>:<dy>: select the n-th placed item on screen in Build and drag it dx, dy pixels.
       need(3);
@@ -466,7 +472,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, fingers, dbltap, nudge, pinch, place, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, far, fades, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, fingers, dbltap, nudge, pinch, place, savefile, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, far, fades, pos, marks)`);
   }
 }
 
