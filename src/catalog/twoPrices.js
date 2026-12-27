@@ -19,6 +19,10 @@ export function textFromCents(cents) {
 }
 
 const money = (cents) => '$' + (cents / 100).toFixed(2);
+// The two fields' own words. They live here, with the other words of the two prices, so the assistant handbook's test can
+// hold the handbook to them (#5816) without loading the page code that draws the fields.
+export const CARD_LABEL = 'Price in the world (by card)';
+export const BANK_LABEL = 'Price by bank';
 export const BELOW_LEAST_MESSAGE = 'A price in the world is free or at least ' + money(LEAST_CARD_PRICE_CENTS) + '. For a smaller price, type the bank price instead.';
 
 // Which field was typed ('card' = Price in the world, 'bank') and its text: { typedCents, otherText, bankCents } with the other field's text, or

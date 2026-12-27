@@ -395,6 +395,9 @@ ground.
 2. A small card blooms beside the product with its name, its price and any notes
    about it (for example that it ships to the United States only, or that it has no
    returns). If the price reads "(shipping included)", it already counts sending the product to the address you saved, and nothing more is added for shipping.
+   Where the price is followed by a second amount, as in "$20.70 · $20.00 by bank", the first is the price, which is
+   what a card pays, and the second is what the same product costs paid from a bank account (see "How do I pay by
+   bank, and what happens next?").
    If the seller wrote a description, the first two lines of it are on the card too; "More" shows
    the whole description and the seller's own rows of details (for example "Material" and "oak").
 3. When the product is for sale and you are standing near it, the card has a yellow
@@ -475,7 +478,7 @@ shows under "My purchases".
   assistant to work out: read back what the sheet or the order shows, and use the runbook's hand-off.
 - A notice titled "Too small for a card" says "Card payments start at $0.50, and this comes to less. You were not charged.":
   a card cannot be charged less than that. They add it to the cart with other things so the total reaches $0.50, or choose
-  something else.
+  something else. Where the notice also says "A cart of several products can reach it.", that is the same advice.
 - Today a purchase under $0.50 is not put on a tab: the shopper gets the "Too small for a card" notice above and is not
   charged. The tab is not switched on, so never promise it. If someone says a window titled "Small purchases" opened, or a
   notice mentions their tab, read back what it says, do not promise anything it does not, and use the runbook's hand-off.
@@ -526,7 +529,8 @@ label:has(#verify-age-attest) | at least 18
 
 1. Paying by bank is only there where the "Checkout" sheet shows two rows to choose from (see "How do I buy something?").
    Tap the row that starts "Pay by bank". It shows what the purchase costs by bank and says how much that saves, "which is
-   what the card companies charge on this payment."
+   what the card companies charge on this payment." Where the row instead says the saving is "the part of the card
+   companies' charge that a card adds to this payment", it is the same choice: paying by bank costs that much less.
 2. Type the name the account is in under "Name on the bank account", then tap "Choose your bank".
 3. A window from the payment provider opens. Sign in to your bank there, or type the account in. The bank details go
    straight to the payment provider; higglehaven does not see or keep them.
@@ -543,6 +547,11 @@ then an order like any other.
 **If something goes wrong:**
 - The sheet shows no rows to choose from: paying by bank is not offered for this purchase. It may not be open yet, or the
   total may be too small for a bank payment. They pay by card. Do not promise when it will be offered.
+- The card sheet says "Paying by bank starts at $0.50. A cart of several products can reach it.": this purchase is too
+  small for a bank payment. They pay by card, or put it in the cart with other products and pay for the cart by bank.
+- They ask why paying by bank costs less: a card payment carries the card companies' charge and a bank payment does not,
+  and the sheet names the difference in dollars. The difference is the card companies' charge, or part of it, and not a
+  favour from higglehaven. Read back what the sheet shows and do not work a figure out yourself.
 - The card sheet says "Paying by bank is off for your account because your bank returned an earlier payment. If your bank
   made a mistake, tell an assistant and it can be turned back on.": an earlier bank payment of theirs came back, and they
   can pay by card meanwhile. If they say their bank made a mistake, that is their account's standing: do not promise it
@@ -581,6 +590,9 @@ then an order like any other.
    "Total shown once we know where it is going." The "Checkout" sheet then opens for the whole cart and is paid like one
    product (see "How do I buy something?"). Where sales tax applies, the sheet shows it as one "Washington sales tax"
    line for the whole cart.
+4. Where the cart shows a line that starts "One card charge per payment" with an amount taken off, the cart is one
+   payment, so the card companies' flat charge is paid once and not once for each product; the total under it is what a
+   card pays. Where a row starts "By bank", that is what the whole cart costs paid from a bank account.
 
 **You will see:** the card says "Added to your cart." A cart holds up to 20 different products.
 Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mode and choose Add to cart to gather things here."
@@ -619,7 +631,10 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
    statement, so a charge on the statement can be matched to the purchase.
 6. Where an order was charged sales tax, its amount reads as the price and then the tax, for example
    "$19.99 + $2.11 Washington sales tax", and the emailed receipt has a line "Washington sales tax" with the amount.
-7. Where the list starts with "On your tab" and an amount, those are small products bought on a tab: they are yours
+7. An order paid from a bank account reads "paid by bank" after its amount and, where paying by bank cost less, how much
+   was saved, named as the card companies' charge or as part of it (for example "$20.00 paid by bank (you saved $0.70 of
+   the card companies' charge)"). The emailed receipt says "Paid by bank." and the same saving.
+8. Where the list starts with "On your tab" and an amount, those are small products bought on a tab: they are yours
    already and nothing has been charged for them yet. Each is listed with its price, and the line under them says when the
    card is charged.
 
@@ -1406,6 +1421,11 @@ price and stock. The original maker's listing is not changed.
   the payment arrives, and come back by themselves if it does not.
 - A line under the price box begins "You receive": it says what one sale at that price brings them. Read out what it
   says and do not work a figure out yourself; anything more about amounts is for the runbook's hand-off.
+- Where Sell shows two price boxes, "Price in the world (by card)" and "Price by bank", they are one price told two ways:
+  typing in either fills the other, and the "You receive" line under them says what one sale brings, which is the same
+  however the shopper pays. There, "A price in the world is free or at least $0.32. For a smaller price, type the bank
+  price instead." means what it says: they type the small amount in "Price by bank". Where Sell shows one price box,
+  that is the price in the world, and there is no second box to look for.
 - Something changed does not show up: close "My products" and open it again with
   the round logo at the top left, the Sell petal, then "My products"; if it is still wrong, ask
   what they see and offer to pass it on.
