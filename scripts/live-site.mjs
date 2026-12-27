@@ -32,6 +32,7 @@
 //   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
 //   fades                                  Shop: the batch fades so far (started, running, hard swaps and why), the versions placements show, order violations (#5845).
 //   far                                    Shop: how many far people the page is drawing now (the far ring, #5782).
+//   savefile:/uploads/<path>               Save one stored upload (a model behind the sign-in) in the out directory, read through this page's own session; a read, changes nothing (#5867).
 //   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
 //   dragitem:<n>:<dx>:<dy>                Build: select the n-th item, drag it dx,dy px, report where it stood before and after (#4198).
 //                                         n counts EVERY item on screen, other sessions' too: look first (a shot), and move only your own (#4489)
@@ -842,6 +843,25 @@ async function runStepAction(step, index) {
       await page.waitForTimeout(600);
       return null;
     }
+    case 'savefile': {
+      // #5867: a stored model file is behind the sign-in (a plain fetch answers 401), so a look at one (its axes, its clips, where its front is) reads it
+      // through this page's own session and saves the bytes in the out directory. A read of a file the site serves to any signed-in person; nothing is
+      // changed. Only a stored upload (/uploads/...), so the step cannot be used to fetch anything else.
+      const sitePath = String(a ?? '');
+      if (!/^\/uploads\/[A-Za-z0-9._\-\/]+$/.test(sitePath) || sitePath.includes('..')) throw new Error('step "savefile:<path>": a stored upload path such as /uploads/models/<name>.glb is needed');
+      const fetched = await page.evaluate(async (url) => {
+        const response = await fetch(url, { credentials: 'same-origin' });
+        if (!response.ok) return { status: response.status };
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return { status: response.status, base64: btoa(binary) };
+      }, sitePath);
+      if (!fetched.base64) throw new Error(`step "savefile:${sitePath}": the site answered ${fetched.status}`);
+      const file = path.join(outDir, `file-${path.basename(sitePath).replace(/[^A-Za-z0-9._-]/g, '_')}`);
+      fs.writeFileSync(file, Buffer.from(fetched.base64, 'base64'));
+      return { savedTo: file, bytes: fs.statSync(file).size };
+    }
     case 'dragitem': {
       // #4198: Build: select the n-th placed item on screen (left to right) with a real tap, then drag it by
       // dx, dy pixels with a real mouse and report where it stood before and after (lándlet-local metres), so
@@ -1290,7 +1310,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'far' ? { far: value } : {}), ...(step.command === 'fades' ? { fades: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'fingers' || step.command === 'dbltap' ? { preview: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'far' ? { far: value } : {}), ...(step.command === 'fades' ? { fades: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'savefile' ? { saved: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'fingers' || step.command === 'dbltap' ? { preview: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;
