@@ -1198,6 +1198,10 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
       window.__testTeleportShopAvatar(px, py, 0);
       window.__testForceShopProximityCheck();
     }, [x, y]);
+    // Where the avatar stands the moment after the teleport, to be compared with where it stands when the try ends: on CI both in-job
+    // attempts of shop-idle-lean-pose ended every try about a metre from the point, at the same spot, and nothing said whether it was
+    // moved after the teleport or never arrived (#5862's run, 2026-12-27).
+    const afterTeleport = await page.evaluate(() => (({ x: ax, y: ay }) => ({ x: Math.round(ax * 100) / 100, y: Math.round(ay * 100) / 100 }))(window.__testShopAvatarPosition()));
     // #4802 (again): the idle delay is counted in frames, each at most 0.1 s of simulated time, so a runner drawing a few
     // frames a second needs more than the real wait below to cross it (the lean-randomization test failed all six tries on
     // CI after its wall was findable). Wait until the target can be found where the avatar now stands (the landlet's items
@@ -1218,7 +1222,7 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
       findableNow: window.__testFindShopIdleInteractionTarget(px, py)?.kind ?? null,
       episodeTarget: window.__testShopIdleInteractionTarget()?.kind ?? null,
       wanted: k,
-    }), [kind, x, y]).then((state) => ({ try: attempt + 1, foundWithinWait: found, picked, ...state }), (error) => ({ try: attempt + 1, foundWithinWait: found, picked, unreadable: String(error.message).slice(0, 80) })));
+    }), [kind, x, y]).then((state) => ({ try: attempt + 1, foundWithinWait: found, picked, afterTeleport, ...state }), (error) => ({ try: attempt + 1, foundWithinWait: found, picked, unreadable: String(error.message).slice(0, 80) })));
   }
   throw new Error(`#4281: the idle episode never picked a ${kind} target at (${x}, ${y}) in ${tries} tries. What each try saw: ${JSON.stringify(seen)}`);
 }
