@@ -2059,7 +2059,7 @@ async function loadShopLandletInstances(entry, myToken) {
     // behavior for every landlet that existed before this feature).
     instances = loadedVersionId
       ? (await fetchLandletVersion(entry.record.landletId, loadedVersionId)).instances
-      : await fetchInstances(entry.record.landletId);
+      : await fetchInstances(entry.record.landletId, { forShop: true });
     instances = onlyOnSaleInstances(instances); // #5160
   } catch {
     if (myToken === entry.loadToken) entry.loaded = false; // allow a later pass to retry
@@ -2145,7 +2145,7 @@ async function applyShopVersionChange(entry) {
       if (versionId === entry.shownVersionId) return;
       instances = versionId
         ? (await fetchLandletVersion(entry.record.landletId, versionId)).instances
-        : await fetchInstances(entry.record.landletId);
+        : await fetchInstances(entry.record.landletId, { forShop: true });
       instances = onlyOnSaleInstances(instances); // #5160
     } catch {
       return; // nothing changed here: the next record refresh asks again

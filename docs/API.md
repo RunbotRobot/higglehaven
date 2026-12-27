@@ -5860,6 +5860,12 @@ Optional query parameters:
   exact catalog template.
 - `limit`: page size from 1 to 100; defaults to 100.
 - `cursor`: opaque `nextCursor` value from the preceding page.
+- `shop=1` (#5654): sent by Shop's read of a lándlet that was never published, which every shopper who arrives near it reads whole (one row a placed
+  copy). The answer is kept at the Workers edge cache for `SHOP_INSTANCES_CACHE_TTL_S` seconds (default 60, at most 600; `0` switches it off, as the
+  tests and the e2e runner pin it), per data centre and per page, so the shoppers of one arrival share a single read. The lándlet's own builder is
+  never served that copy and never fills it (a request from them reads the database as without the flag), and a request without `shop=1` (Build's
+  own reads) never reads or fills it. A visitor therefore sees another builder's edits to a draft lándlet up to that long late. The cached answer is
+  the same JSON, and a cache hit carries `x-shop-instances-cache: hit`.
 
 The response includes `nextCursor`, which is `null` after the final page. Keep
 the same `landletId` and `templateId` while following a cursor.
