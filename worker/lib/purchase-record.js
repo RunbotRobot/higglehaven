@@ -29,3 +29,17 @@ export const REFUND_PAYOUT_RATE = 0.99;
 export function refundAmountCents(totalCents) {
   return Math.round(totalCents * REFUND_PAYOUT_RATE);
 }
+
+// #5258: the product's description and detail rows as they were when it was bought, copied onto the order with it (migration 0312).
+// Said only when the order has them: an order made before, or of a product with neither, answers nothing. Never read from the live product.
+export function orderProductText(row) {
+  const out = {};
+  if (typeof row.product_description === 'string' && row.product_description) out.description = row.product_description;
+  if (typeof row.product_specs_json === 'string' && row.product_specs_json) {
+    try {
+      const specs = JSON.parse(row.product_specs_json);
+      if (Array.isArray(specs) && specs.length > 0) out.specs = specs;
+    } catch { /* a value that is not JSON is not said */ }
+  }
+  return out;
+}

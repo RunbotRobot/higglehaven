@@ -12,7 +12,7 @@
 // creation" leaf, #2614, since this leaf's own functions only call it, not
 // the other way around): purchaseFromRow, handlePurchaseFinalize, and
 // every other helper exclusive to that leaf.
-import { purchaseProductName, ORPHANED_PRODUCT_NAME, ORPHANED_SELLER_NAME } from './purchase-record.js';
+import { purchaseProductName, orderProductText, ORPHANED_PRODUCT_NAME, ORPHANED_SELLER_NAME } from './purchase-record.js';
 import { waitingBankPaymentsStatement, waitingBankPaymentFromRow } from './bank-payments.js'; // #5140
 import { owedTabStatement, owedTabFromRows } from './tab-mine.js'; // #5135
 import { shippingAddressFromRow } from './shipping-address.js'; // #4599
@@ -129,7 +129,7 @@ async function handleMyPurchases(request, env, url) {
     SELECT p.purchase_id, p.created_at, p.seller_id, p.quantity, p.total_cents, p.shipping_cents, p.is_digital_good,
            p.payment_method, p.card_charge_cents, p.bank_discount_cents, p.payment_intent_id, p.tax_cents, p.tab_id, p.seller_share_units,
            p.basket_order_id, p.shipped_at, p.shipping_carrier, p.tracking_number, p.refunded_at, p.refunded_amount_cents, p.paid_out_at, p.shipping_address_json, p.shipping_address_cleared_at,
-           p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name,
+           p.product_name AS recorded_name, p.product_kind AS recorded_kind, p.seller_name AS recorded_seller_name, p.product_description, p.product_specs_json,
            p.template_id, p.delivery_confirmed_at, t.name AS live_name, s.label AS live_seller_name,
            EXISTS (
              SELECT 1 FROM sellers su_s JOIN account_suspensions su ON su.user_id = su_s.user_id
@@ -169,6 +169,7 @@ async function handleMyPurchases(request, env, url) {
         // surviving reads plainly, beside the order's own date and price.
         productName: row.recorded_name || row.live_name || ORPHANED_PRODUCT_NAME,
         productKind: row.recorded_kind || null,
+        ...orderProductText(row), // #5258
         sellerName: row.recorded_seller_name || row.live_seller_name || ORPHANED_SELLER_NAME,
         quantity: row.quantity,
         totalCents: row.total_cents,
@@ -286,7 +287,7 @@ export async function handlePurchases(request, env, route, url) {
       return json({
         // #3776: the order's own recorded name first, then the live product, so a delisted product
         // is still named on the seller's side too.
-        purchases: page.map((row) => ({ ...purchaseFromRow(row), refundCents: row.payment_intent_id ? (refundOf.get(row.purchase_id) ?? purchaseFromRow(row).refundCents) : null, ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(row.template_metadata_json), productName: row.product_name || row.live_name || ORPHANED_PRODUCT_NAME, dispute: disputes.get(row.purchase_id) ?? null })),
+        purchases: page.map((row) => ({ ...purchaseFromRow(row), refundCents: row.payment_intent_id ? (refundOf.get(row.purchase_id) ?? purchaseFromRow(row).refundCents) : null, ...trackingFromRow(row), shippingAddress: shippingAddressFromRow(row.shipping_address_json), noReturns: templateNoReturns(row.template_metadata_json), productName: row.product_name || row.live_name || ORPHANED_PRODUCT_NAME, ...orderProductText(row), dispute: disputes.get(row.purchase_id) ?? null })),
         nextCursor: hasMore ? encodeCursor(last.created_at, last.purchase_id) : null,
         totalCount: total.count,
       });
