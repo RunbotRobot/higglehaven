@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import handbook from '../docs/assistant-handbook.md?raw';
 import { stockLimitMessage } from '../worker/stockLimit.js';
-import { cardPayLine, bankPayLine, bankSavingLine, BANK_NAME_LABEL, BANK_CHOOSE_LABEL, bankAgreeLabel } from '../shared/payment-copy.js';
+import { cardPayLine, bankPayLine, bankSavingLine, BANK_NAME_LABEL, BANK_CHOOSE_LABEL, bankAgreeLabel, bankBelowMinimumNote, paidByBankAmountText, PAID_BY_BANK } from '../shared/payment-copy.js';
+import { CARD_LABEL, BANK_LABEL, BELOW_LEAST_MESSAGE, youReceiveLine } from '../src/catalog/twoPrices.js';
+import { withBankPrice } from '../src/shop/cardPrice.js';
+import { basketModelRows } from '../src/shop/basketQuote.js';
+import { belowCardMinimumNotice } from '../src/errorCopy.js';
 import { parseHandbook, validateHandbook, controlMatches, looksCutOff, isHeadingSelector, NO_WORDS, SECTION_SEE, SECTION_WRONG } from './assistant-handbook-lib.mjs';
 
 // #3615 (part of #3614): the handbook assistants answer from stays in its format.
@@ -34,6 +38,28 @@ describe('docs/assistant-handbook.md', () => {
     expect(handbook).toContain(`"${BANK_NAME_LABEL}"`);
     expect(handbook).toContain(`"${BANK_CHOOSE_LABEL}"`);
     expect(handbook).toContain(`"${bankAgreeLabel(941).replace(/ \$[\d.]+$/, '')}`);
+  });
+
+  // #5816 (leaf 10 of #5795): the price model changes words on the card, the cart, the sheet, the order and Sell's price boxes. The
+  // handbook names each by what the person sees ("Where the row instead says ..."), so it is true with the model off and on; each
+  // quote is checked against the module that draws it, as the payment sheet's are above.
+  it('quotes the words of a bank price and a card price as the pages say them', () => {
+    const flat = handbook.replace(/\s+/g, ' ');
+    const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+    expect(flat).toContain(`"${withBankPrice('$20.70', { unitBankPriceCents: 2000 }, money)}"`);
+    expect(flat).toContain(bankSavingLine(70, { priceModel: true }).replace(/^You save \$[\d.]+, /, '').replace(/\.$/, ''));
+    expect(flat).toContain(`"${bankBelowMinimumNote(50)}"`);
+    expect(flat).toContain(`"${belowCardMinimumNotice({ priceModel: true }).match(/A cart[^.]*\./)[0]}"`);
+    const rows = basketModelRows({ payable: true, totals: { totalCents: 4109, oneChargeDiscountCents: 31, bankTotalCents: 4000 } }, money);
+    expect(flat).toContain(`"${rows.discount.slice(0, rows.discount.indexOf(':'))}"`);
+    expect(flat).toContain(`row starts "${rows.bank.replace(/ \$[\d.]+$/, '')}"`);
+    expect(flat).toContain(`"${paidByBankAmountText('$20.00', 70, { priceModel: true })}"`);
+    expect(flat).toContain(`"${PAID_BY_BANK}"`);
+    expect(flat).toContain(`"${CARD_LABEL}"`);
+    expect(flat).toContain(`"${BANK_LABEL}"`);
+    expect(flat).toContain(`"${BELOW_LEAST_MESSAGE}"`);
+    expect(youReceiveLine(2000).startsWith('You receive')).toBe(true);
+    expect(flat).toContain('begins "You receive"');
   });
 
   it('has an entry a person looking for a payment method finds by their own words', () => {

@@ -3,10 +3,7 @@
 // says what the seller receives, and reports which one was typed for the save. It does nothing at all until the server says the price model is on
 // (GET /api/basket-config bankPriceModel, the owner's yes): then the page is exactly what it was.
 import { bankPriceModelInForce, learnBankPriceModel } from '../shop/basketConfig.js';
-import { followTyped, centsFromText, priceFieldsForSave, youReceiveLine } from './twoPrices.js';
-
-const CARD_LABEL = 'Price in the world (by card)';
-const BANK_LABEL = 'Price by bank';
+import { followTyped, centsFromText, priceFieldsForSave, youReceiveLine, CARD_LABEL, BANK_LABEL } from './twoPrices.js';
 
 // Returns { ready, saveFields, problem, reset }:
 //   ready        a promise that settles once the answer is known and the field is drawn (or not)

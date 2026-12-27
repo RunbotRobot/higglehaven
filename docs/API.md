@@ -16236,7 +16236,7 @@ one variable, and no pull request that edits the pages has to be kept ready for 
 
 | | Switch off (what is live) | Switch on |
 | --- | --- | --- |
-| About | "higglehaven's fee is 2% of a sale, and half of it goes to the builder whose lándlet the sale came from." | "Out of each sale, 3% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money." (`commissionShareLine`) and "Every product has one price. Paying by bank costs less than paying by card, by what the card companies charge on the payment." |
+| About | "higglehaven's fee is 2% of a sale, and half of it goes to the builder whose lándlet the sale came from." | "Out of each sale, 3% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money." (`commissionShareLine`) and "Every product has one price. Paying by bank costs less than paying by card, because a card payment carries the card companies' charge and a bank payment does not." (worded to be true with the price model off and on, #5816) |
 | Terms, Buying | "The price you see is the price you pay. Shipping, when a product ships, is already inside it. A refund returns 99% of what you were charged." | "Every product has one price, and shipping, when a product ships, is already inside it. That price is what you pay by card. Paying by bank costs less, by what the card companies charge on the payment. A refund returns 99% of what the same purchase costs by bank. If you paid by card, what the card companies charged on the payment is not returned." |
 
 The Terms are a legal text and the owner's to approve: the "on" wording there is a proposal that goes to the owner with the
