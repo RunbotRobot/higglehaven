@@ -549,7 +549,9 @@ export function purchaseSellerShareCents(purchase) {
 }
 
 function isPurchaseEligibleForPayout(purchase) {
-  if (!purchase.payment_intent_id) return false; // simulated — no real Stripe balance to release
+  // simulated — no real Stripe balance to release. (#5814: an order sold on a tab is not that: its seller was sent their share at the
+  // sale, by a Transfer, before any payment exists; the next line holds it back until that Transfer does.)
+  if (!purchase.payment_intent_id && !purchase.tab_id) return false;
   // #4614: a line of a basket is paid by one charge on the platform's own account; the seller's share reaches their Stripe
   // balance only when its Transfer exists, so nothing is released before that.
   if (purchase.basket_order_id && !purchase.stripe_transfer_id) return false;
@@ -567,7 +569,7 @@ function isPurchaseEligibleForPayout(purchase) {
 export async function unpaidSellerPurchases(db, sellerId) {
   const { results } = await db.prepare(`
     SELECT * FROM purchases
-    WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND paid_out_at IS NULL AND refunded_at IS NULL
+    WHERE seller_id = ? AND (payment_intent_id IS NOT NULL OR tab_id IS NOT NULL) AND paid_out_at IS NULL AND refunded_at IS NULL
       -- #5272: a sale still held for this seller has put nothing in their Stripe balance yet (the late Transfer does), so it is not payable.
       AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = purchases.purchase_id AND h.state = 'held')
     ORDER BY created_at ASC

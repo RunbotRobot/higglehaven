@@ -104,6 +104,7 @@ import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/b
 import { handleAdminHeldSales } from './lib/held-sales-admin.js'; // #5272
 import { handleAdminHeldSalesReturn } from './lib/held-sales-return.js'; // #5272
 import { handleAdminStripeFees } from './lib/stripe-fees-admin.js'; // #5815
+import { handleAdminFrontedTabs } from './lib/tab-fronted-admin.js'; // #5815
 import { handleAdminSetViewer, handleAdminRole } from './lib/admin-viewer-grant.js';
 import { handleAdminOperatorAlerts, handleAdminSetOperatorAlerts } from './lib/operator-alert-settings.js'; // #5320
 import { handleAdminVideoJobs } from './lib/admin-video-jobs.js';
@@ -3549,6 +3550,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #5815: what Stripe really took on each payment beside what the price model reckoned (full admin only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-stripe-fees') {
     return handleAdminStripeFees(request, env, db);
+  }
+  // #5815: tab sales whose seller has been paid and whose shopper has not (full admin only).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-fronted-tabs') {
+    return handleAdminFrontedTabs(request, env, db);
   }
   // #4175: which dashboard the caller has (admin or look-only), asked by the page when it opens.
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-role') {

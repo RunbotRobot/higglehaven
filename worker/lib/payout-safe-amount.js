@@ -7,6 +7,16 @@
 // for refunds and disputes, and never below zero. If the balance is not known, nothing pays out.
 
 import { SHARE_UNITS_PER_CENT } from '../../shared/money.js';
+import { TAB_FLOAT_CENTS } from './tab-model.js'; // #5815
+import { tabPurchasesEnabled } from './tab-state.js';
+import { bankPriceModelEnabled } from './bank-price-amounts.js';
+
+// #5815 (leaf 9 of #5795): while a tab's seller is paid at the sale (tabs on under the price model), that Transfer comes out of this same
+// balance before the shopper's money arrives. A float is kept back so it does not fail for want of balance: one constant
+// (TAB_FLOAT_CENTS, $20.00 to start), and nothing while either switch is off. `env` left out counts as off.
+export function tabFloatCents(env) {
+  return env && tabPurchasesEnabled(env) && bankPriceModelEnabled(env) ? TAB_FLOAT_CENTS : 0;
+}
 
 // The cushion is the larger of a floor and the commission taken in the last CUSHION_WINDOW_DAYS: a refund or a dispute can only reach
 // back to a recent sale, and the commission of those sales is what the balance would be asked to give back.
@@ -66,14 +76,16 @@ export async function salesTaxNotYetDueCents(db, now = new Date()) {
 }
 
 // Pure: availableCents is Stripe's available USD balance, or null/undefined when the balance call failed or was not USD.
-export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion, heldCents = 0 }) {
+// `floatCents` (#5815): what stays for paying tab sellers at the sale (tabFloatCents above).
+export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion, heldCents = 0, floatCents = 0 }) {
   if (!Number.isFinite(availableCents) || availableCents == null) return { known: false, safeCents: 0 };
   const held = Math.max(Number(heldCents) || 0, 0);
-  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - held - Math.max(cushion, 0), 0);
-  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, heldCents: held, cushionCents: cushion };
+  const float = Math.max(Number(floatCents) || 0, 0);
+  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - held - Math.max(cushion, 0) - float, 0);
+  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, heldCents: held, cushionCents: cushion, floatCents: float };
 }
 
-export async function computeSafePayout(db, availableCents, now = new Date()) {
+export async function computeSafePayout(db, availableCents, now = new Date(), env = null) {
   const [owed, cushion, held, salesTaxCents] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db), salesTaxNotYetDueCents(db, now)]);
-  return { ...safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held }), salesTaxCents };
+  return { ...safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held, floatCents: tabFloatCents(env) }), salesTaxCents };
 }

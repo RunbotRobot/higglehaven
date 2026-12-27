@@ -19,3 +19,10 @@ export const TEST_PURCHASE_NOTE = 'Test purchase: no card was asked for and noth
 export function isTestPurchase(purchase) {
   return purchase?.testPurchase === true;
 }
+
+// #5814: an order bought on a tab that has not been collected yet (`onTab` on the row). It is the shopper's and its seller has been
+// paid; the shopper's card is charged for it when the tab is collected.
+export const ON_TAB_NOTE = 'On your tab: your card has not been charged for this yet.';
+export function isOnTab(purchase) {
+  return purchase?.onTab === true;
+}

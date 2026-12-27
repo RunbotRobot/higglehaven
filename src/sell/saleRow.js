@@ -14,6 +14,7 @@ import { shippingAddressLine, addressRemovedText } from '../account/myPurchases.
 import { disputeSentence } from './saleDispute.js'; // #4651
 import { BANK_RETURNED_SALE_STATUS } from '../../shared/payment-copy.js'; // #5142
 import { dateText, dateTimeText } from '../dateText.js';
+import { tabRefundConfirmText } from './saleEarnings.js'; // #5814
 import { orderOffersMessages, messageButtonText } from '../account/orderThreadText.js'; // #5602
 
 // #4600: the two optional boxes a seller can fill when they ship an order (and later correct): who carried it and the
@@ -226,7 +227,10 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false, onMessa
       const confirmed = await confirmDestructive({
         title: 'Refund this order?',
         // #4340: a card order sends back 99% of its total (the server says how much); say that figure.
-        message: `Refund ${purchase.buyerLabel || 'the buyer'} ${formatPriceCents(purchase.refundCents ?? purchase.totalCents)}${refundNote(purchase)} for ${purchase.productName || 'this order'}? This can't be undone.`,
+        // #5814: an order on the buyer's tab, not yet collected, has its own question: nothing is sent back to a buyer who has paid nothing.
+        message: purchase.onTab
+          ? tabRefundConfirmText(purchase)
+          : `Refund ${purchase.buyerLabel || 'the buyer'} ${formatPriceCents(purchase.refundCents ?? purchase.totalCents)}${refundNote(purchase)} for ${purchase.productName || 'this order'}? This can't be undone.`,
         confirmLabel: 'Refund',
         returnFocusEl: refundBtn,
         onConfirm: async () => {

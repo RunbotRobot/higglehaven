@@ -17,7 +17,7 @@ page.on('pageerror', (err) => errors.push(err.message));
 page.on('console', (msg) => { if (msg.type() === 'error' && !msg.text().includes('Failed to load resource')) errors.push(msg.text()); });
 await page.context().addCookies([{ name: 'hh_session', value: token, url: BASE_URL }]);
 
-let overview = { known: true, availableCents: 150000, owedToBuildersCents: 40000, cushionCents: 5000, salesTaxNotYetDueCents: 9420, safeCents: 105000, scheduleInterval: 'manual', scheduleIsManual: true, bankLast4: '6789' };
+let overview = { known: true, availableCents: 150000, owedToBuildersCents: 40000, cushionCents: 5000, tabFloatCents: 2000, salesTaxNotYetDueCents: 9420, safeCents: 105000, scheduleInterval: 'manual', scheduleIsManual: true, bankLast4: '6789' };
 let postAnswer = { status: 200, body: { paidOutCents: 105000, payoutId: 'po_1', status: 'pending', arrivalDate: 1893456000 } };
 const posts = [];
 await page.route('**/api/payouts', async (route) => {
@@ -53,6 +53,21 @@ const stripeFees = {
   ],
 };
 await page.route('**/api/auth/admin-stripe-fees', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ stripeFees }) }));
+// #5815: tab sales paid to their sellers and not yet collected. Two sales from one shopper: one sent and older than 30 days, one Stripe refused twice.
+const frontedTabs = {
+  enabled: true, floatCents: 2000, sellerCapCents: 500, notExpectedAfterDays: 30,
+  totals: {
+    orders: 2, shoppers: 1, owedByShoppersCents: 19, bankPriceCents: 18, taxCents: 1, sentToSellersCents: 10, waitingForTransferCents: 8, creditedToBuildersUnits: 180000,
+    notExpected: { orders: 1, owedByShoppersCents: 10, sentToSellersCents: 10, creditedToBuildersUnits: 100000 },
+  },
+  sellers: [{ sellerId: 's-tab', sellerName: 'Penny <i>Nails</i>', frontedUnits: 17460000 }],
+  shown: 2,
+  orders: [
+    { purchaseId: 'basket:o2:1', createdAt: '2026-12-26T11:00:00.000Z', productName: 'Brass nail', sellerName: 'Penny <i>Nails</i>', bankPriceCents: 8, taxCents: 1, sellerCents: 8, transferred: false, transferAttempts: 2, notExpected: false },
+    { purchaseId: 'basket:o1:1', createdAt: '2026-11-01T11:00:00.000Z', productName: 'Steel nail', sellerName: 'Penny <i>Nails</i>', bankPriceCents: 10, taxCents: 0, sellerCents: 10, transferred: true, transferAttempts: 0, notExpected: true },
+  ],
+};
+await page.route('**/api/auth/admin-fronted-tabs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ frontedTabs }) }));
 // #5272: the return action. The plan is read when the button is pressed; the press sends back the count and the total it showed.
 const returnPlan = { sellerId: 's1', sellerName: 'Brick Yard', maxDays: 120, refundCount: 2, refundCents: 1455, orderTotalCents: 1565, notRefundableCount: 1, notRefundableCents: 500 };
 let returnAnswer = { status: 200, body: { refunded: 2, refundedCents: 1455, failed: 0, firstError: null, heldReturn: { ...returnPlan, refundCount: 0, refundCents: 0 } } };
@@ -99,6 +114,20 @@ const feesTable = (await page.textContent('#stripeFeesTableWrap')).replace(/\s+/
 console.log('fees line:', feesLine, '; fees table:', feesTable);
 const feesOk = /Stripe took \$1\.37 on 2 payments; the model reckoned \$1\.06\. Difference \+\$0\.31/.test(feesLine) && /1 paid order has no fee stored yet/.test(feesLine)
   && /Card/.test(feesTable) && /\$20\.70/.test(feesTable) && /\$1\.21/.test(feesTable) && /\+\$0\.31/.test(feesTable) && /Bank/.test(feesTable) && /\$0\.16/.test(feesTable);
+
+// #5815: the float is a row of the figures while it is kept, and the Out on tabs list is read with the panel: what is out, the part not
+// expected, each seller against the limit, and one row per sale. A seller's name is text, never markup.
+await page.waitForFunction(() => /not collected yet/.test(document.getElementById('frontedTabsStatusLine').textContent), null, { timeout: 10000 });
+const frontedLine = await page.textContent('#frontedTabsStatusLine');
+const frontedTable = (await page.textContent('#frontedTabsTableWrap')).replace(/\s+/g, ' ');
+const frontedMarkupSafe = await page.evaluate(() => !document.querySelector('#frontedTabsTableWrap i'));
+console.log('fronted line:', frontedLine, '; fronted table:', frontedTable);
+const frontedOk = /Kept for paying tab sellers at the sale\s*\$20\.00/.test(figures)
+  && /2 tab sales are not collected yet, from 1 shopper\. Sellers have been sent \$0\.10 and builders credited \$0\.0018/.test(frontedLine)
+  && /shoppers owe \$0\.19 \(bank prices \$0\.18, sales tax \$0\.01\)/.test(frontedLine) && /\$0\.08 is still to be sent to sellers/.test(frontedLine)
+  && /Older than 30 days.*1 sale: \$0\.10 sent to sellers, \$0\.0010 credited to builders/.test(frontedTable)
+  && /Penny <i>Nails<\/i>\s*\$0\.1746\s*\$5\.00/.test(frontedTable) && frontedMarkupSafe
+  && /Brass nail/.test(frontedTable) && /Not yet \(2 tries refused\)/.test(frontedTable) && /\(not expected\)/.test(frontedTable) && /Steel nail/.test(frontedTable);
 
 // #5272: Return to buyers is drawn only on the row the server says can be returned. Cancel sends nothing; confirm sends what was shown.
 const shotDir = process.env.E2E_SHOT_DIR; // stills for a person to look at, when asked for
@@ -197,5 +226,5 @@ const pass = /\$1,500\.00/.test(figures) && /\$400\.00/.test(figures) && /\$50\.
   && /\$1,050\.00/.test(dialogText) && /ending 6789/.test(dialogText) && /\$400\.00/.test(dialogText)
   && postsAfterCancel === 0 && posts.length === 2 && posts[0].expectedCents === 105000 && /\$1,050\.00 is on its way/.test(result)
   && /Nothing was paid out/.test(conflict) && /daily/.test(scheduleNote) && /Manual/.test(scheduleNote)
-  && disabledWhenUnknown && disabledWhenZero && heldOk && feesOk && heldEmptyOk && heldFailOk && returnOk && errors.length === 0;
+  && disabledWhenUnknown && disabledWhenZero && heldOk && feesOk && frontedOk && heldEmptyOk && heldFailOk && returnOk && errors.length === 0;
 await finish(browser, { pass, label: '#5098: the admin Payouts panel shows the figures, confirms the amount and bank, and refuses to offer a payout it cannot stand behind', errors });

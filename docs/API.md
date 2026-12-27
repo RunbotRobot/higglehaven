@@ -3206,6 +3206,14 @@ The owner's list of what Stripe really took on each payment beside what the pric
 
 An order is a paid cart payment (a product bought alone is one under the model) whose `basket_orders.stripe_fee_cents` is stored (`storeStripeFee`, leaf 4c). `modelledFeeCents` is what the model reckoned the processor takes on `paidCents` (the amount charged, tax included): the card companies' charge for a card, the bank's for a bank payment. `differenceCents` is real less modelled; positive means Stripe took more, and the difference comes out of higglehaven's own 1%. `paidOrdersWithoutFee` counts paid orders with no fee stored (before the model, or a fee Stripe had not worked out): "not known", never counted as zero. Newest first, the latest 50 shown; the totals read the latest 500 orders that have a fee (built for today's size: past that the totals need a stored modelled charge and a SQL sum). No buyer, seller or email is in it. The fronted-tab list and the safe-payout float of the same leaf wait for the tab (#5135).
 
+### `GET /api/auth/admin-fronted-tabs` (#5815)
+
+The owner's list of tab sales whose seller has been paid and whose shopper has not (leaf 9 of the price model, #5795), shown in the admin dashboard's Payouts panel as "Out on tabs". Full admin only: it is orders and money, so a look-only admin is refused `403` (`worker/admin-viewer.test.js`). A plain GET, no writes; it reads whether or not the switches are on.
+
+`{ "frontedTabs": { "enabled", "floatCents": 2000, "sellerCapCents": 500, "notExpectedAfterDays": 30, "totals": { "orders", "shoppers", "owedByShoppersCents", "bankPriceCents", "taxCents", "sentToSellersCents", "waitingForTransferCents", "creditedToBuildersUnits", "notExpected": { "orders", "owedByShoppersCents", "sentToSellersCents", "creditedToBuildersUnits" } }, "sellers": [{ "sellerId", "sellerName", "frontedUnits" }], "shown", "orders": [{ "purchaseId", "createdAt", "productName", "sellerName", "bankPriceCents", "taxCents", "sellerCents", "transferred", "transferAttempts", "notExpected" }] } }`
+
+Under the price model a product that goes on a tab is an order at once and its seller is paid at the sale from higglehaven's balance (`worker/lib/tab-front.js`). An order counts here while it has a tab, no payment and no refund (`tab_id IS NOT NULL AND payment_intent_id IS NULL AND refunded_at IS NULL`): it leaves the list when its tab is collected (the order is given the collecting payment's id) or when it is refunded. `sentToSellersCents` sums price less commission over the orders that have their Transfer; `waitingForTransferCents` is the same for orders whose Transfer Stripe refused or that has not been made, which the tab sweep retries. `creditedToBuildersUnits` is the builders' 1% in exact units (1,000,000 to a cent). `owedByShoppersCents` is bank prices plus the sales tax worked out at the sale; what the card adds is worked out when a tab is collected, on all of it together. `notExpected` is the part older than `notExpectedAfterDays`: bookkeeping only (owner, 2026-12-25: a tab does not expire for the shopper; it may be written off in the books after 30 days), and nothing reads it to change a tab. `sellers` are the twenty with the most out now (`sellers.tab_fronted_units`, exact units) beside the limit `sellerCapCents`; `orders` are the latest fifty, while the totals count every such order. `enabled` is whether tabs are on under the price model; `floatCents` is what the safe-payout figure keeps back while they are (`GET /api/payouts`, `tabFloatCents`).
+
 ### `GET` and `POST /api/auth/admin-held-sales-return` (#5272)
 
 The owner's own tap that returns buyers' money for the sales held for one seller who never finished payout set-up ("Money that goes back to people after a wrong is sent by the owner's own tap, with the count and the total shown first; it is never automatic"). Full admin only on both methods; a look-only admin is refused `403`. The same shape as `refund-buyers` on a counterfeit flag and `refund-open-orders` on a suspended seller, whose batch of refunds it shares.
@@ -11027,8 +11035,19 @@ cart order, so the unique index on `purchases` names the order as well (migratio
 before collection (`POST /api/purchases/:id/refund` as for any order) sends the buyer nothing, because nothing was paid: the order comes
 off the tab (the tab owes that much less and is closed if it owes nothing), the seller's Transfer is reversed, the cap, the builder's
 credit, the carry and the ownership go back, and the buyer reads that they were not charged; while the tab is being collected it answers
-`409` and can be pressed again. After collection it is an ordinary cart-line refund. Readers of such an order (My purchases, the seller's
-Orders, the tax report, the admin lists) are the next slice. `worker/tab-front.test.js`, `worker/tab-under-model.test.js`.
+`409` and can be pressed again. After collection it is an ordinary cart-line refund. What reads such an order (slice f): `GET /api/purchases/mine` and the seller's
+order lists answer `onTab: true` for an order sold on a tab and not yet collected (the key is absent otherwise), and `testPurchase` is
+false for it; the seller's `refundCents` is null because a refund sends the buyer nothing, and the bulk refund totals count 0 for it. It
+is payable to the seller once its Transfer exists (`unpaidSellerPurchases`), it offers an order thread, and the quarterly sales tax report
+counts its tax in the quarter its tab was collected (`purchases.tab_collected_at`), not at the sale and not at all while it is uncollected.
+The 1099 sums still read only orders with a payment, so a fronted sale counts there once collected (at most $5.00 a seller is ever
+uncollected).
+
+One card is one account's tab (slice e): under the model `POST /api/tab/card-confirm` claims the saved card's fingerprint in
+`card_fingerprints`, the table the adult check at sign-up claims a credit card in. A card already another account's answers `409` with
+"This card is already in use on another account, so it cannot be saved for a tab here. Nothing was charged. Save a different card.",
+nothing is saved, and the card is detached from the account's Customer at Stripe (a failed detach is logged as
+`tab_payment_method_detach_failed`). With the model off the route is as it was. `worker/tab-card-claim.test.js`. `worker/tab-front.test.js`, `worker/tab-under-model.test.js`.
 
 **Refunds under the model (#5811).** The rule does not change: a refund returns 99% of the bank price and all of the sales tax,
 and never what the card companies took. Every order priced by the model is a cart's order, so its refund is the cart line's:
@@ -11521,7 +11540,7 @@ The platform's earnings reach the company bank only by the owner's own tap. The 
 of the larger of $50 and the last 30 days of commission). The automatic weekly sweep is built and OFF (below).
 
 ```
-GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, cushionCents, salesTaxNotYetDueCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
+GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, heldForSellersCents, cushionCents, tabFloatCents, salesTaxNotYetDueCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
 POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arrivalDate }
 ```
 
@@ -11533,6 +11552,11 @@ POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arriv
   in the quarters whose Washington return is not yet due (a quarter's is due at the end of the month after it). It is information:
   it is inside the balance and is NOT subtracted from `safeCents`, since the state is paid from the bank. Both are 0 while
   `SALES_TAX_ENABLED` is off.
+- #5815: `tabFloatCents` is what is kept back so that a tab's seller can be paid at the sale from this balance before the shopper's
+  money arrives (`tabFloatCents(env)` in `worker/lib/payout-safe-amount.js`): `TAB_FLOAT_CENTS`, $20.00, while `TAB_PURCHASES_ENABLED`
+  and the price model (`BANK_PRICE_MODEL_ENABLED` with `PAYMENT_CHOICE_ENABLED`) are both on, and 0 otherwise. It is subtracted from
+  `safeCents` with what is owed, held and cushioned, and written on each payout's admin-log row. `heldForSellersCents` (#5272) is the
+  held shares of sellers who have not finished payout set-up.
 - `POST` is a full admin only (a look-only admin gets `403`), limited to 10 an hour. `expectedCents` is the safe figure the admin
   confirmed: `409` if it has moved, `503` if the balance cannot be read, `400` if it is not a positive integer. The Stripe payout
   carries an idempotency key made from the balance and the amount, so a double tap pays once.

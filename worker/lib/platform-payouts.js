@@ -47,13 +47,15 @@ async function readPayoutSetup(env) {
 
 async function loadOverview(env) {
   const [availableCents, setup] = await Promise.all([readAvailableUsdCents(env), readPayoutSetup(env)]);
-  const safe = await computeSafePayout(env.DB, availableCents);
+  const safe = await computeSafePayout(env.DB, availableCents, new Date(), env);
   return {
     known: safe.known,
     availableCents: safe.known ? safe.availableCents : null,
     owedToBuildersCents: safe.known ? safe.owedCents : null,
     heldForSellersCents: safe.known ? safe.heldCents : null, // #5272: sellers' shares held until their payout set-up is complete
     cushionCents: safe.known ? safe.cushionCents : null,
+    // #5815: kept back so a tab seller's Transfer at the sale does not fail (0 unless tabs are on under the price model).
+    tabFloatCents: safe.known ? safe.floatCents : null,
     // #5636: sales tax collected and not yet due to the state. Inside the balance and not subtracted (it is paid to the state from the
     // bank); shown so a payout that carries it is seen for what it is. Read from the orders, so it is known even when the balance is not.
     salesTaxNotYetDueCents: safe.salesTaxCents,
@@ -100,6 +102,7 @@ export async function handlePlatformPayouts(request, env) {
     owedToBuildersCents: overview.owedToBuildersCents,
     heldForSellersCents: overview.heldForSellersCents,
     cushionCents: overview.cushionCents,
+    tabFloatCents: overview.tabFloatCents,
     bankLast4: overview.bankLast4,
     status: payout?.status ?? null,
     arrivalDate: payout?.arrival_date ?? null,
@@ -159,6 +162,7 @@ export async function runAutomaticPayout(env, now = new Date()) {
       owedToBuildersCents: overview.owedToBuildersCents,
       heldForSellersCents: overview.heldForSellersCents,
       cushionCents: overview.cushionCents,
+      tabFloatCents: overview.tabFloatCents,
       bankLast4: overview.bankLast4,
       status: payout?.status ?? null,
       arrivalDate: payout?.arrival_date ?? null,
