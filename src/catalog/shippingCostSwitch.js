@@ -84,12 +84,14 @@ export function shippingAmountField(input, caption, helper = null) {
     // #5812 (leaf 6 of #5795): with the two-price model on, a shipping amount is a bank-side amount like the price (the seller receives 97% of it).
     // Drawn only once the server has said the model is on; nothing is added while it is off.
     if (helper === SHIPPING_COST_HELPER) {
-      const note = document.createElement('span');
-      note.className = 'upload-shipping-amount-helper';
-      note.hidden = true;
-      note.textContent = SHIPPING_BANK_NOTE;
-      wrap.append(note);
-      Promise.resolve(learnBankPriceModel()).then(() => { note.hidden = bankPriceModelInForce() !== true; }).catch(() => {});
+      // The line is added only once the server has said the model is on (not hidden by an attribute: the helper's class sets its own display).
+      Promise.resolve(learnBankPriceModel()).then(() => {
+        if (bankPriceModelInForce() !== true) return;
+        const note = document.createElement('span');
+        note.className = 'upload-shipping-amount-helper';
+        note.textContent = SHIPPING_BANK_NOTE;
+        wrap.append(note);
+      }).catch(() => {});
     }
   }
   return wrap;
