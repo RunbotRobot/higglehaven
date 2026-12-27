@@ -279,7 +279,7 @@ describe('one product under the price model (#5809; paid for and finished as a c
   });
 
   // #5817: a shipping amount stored before the switch is card-side ($1.83 with $12.17 is $14.00 in the world). The model reads the
-  // amount as bank-side, so left as it is the same product would cost $14.24 at the switch. Migration 0313 converts each stored amount
+  // amount as bank-side, so left as it is the same product would cost $14.24 at the switch. Migration 0314 converts each stored amount
   // once (worker/shipping-amounts-bank-side.test.js holds its arithmetic); this is the figure it stores for this product, met by the
   // real routes on each side of the switch.
   it('a product priced before the switch with $12.17 shipping is $14.00 before it, $14.24 after it unconverted, and $14.00 with the converted amount', async () => {

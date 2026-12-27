@@ -2,7 +2,7 @@
 // hysteresis, and the budget.
 import { describe, expect, it } from 'vitest';
 import {
-  apparentSizePx, nextTier, nextSetTier, versionOverdue, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M, MAX_MID_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO,
+  apparentSizePx, nextTier, nextSetTier, versionOverdue, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M, MAX_MID_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO,
   LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, LOD_FAR_ENTER_PX, LOD_FAR_EXIT_PX, MAX_FULL_DETAIL_ITEMS, MAX_MID_DETAIL_ITEMS,
   TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations,
 } from './lodTier.js';
@@ -416,6 +416,62 @@ describe('the read-out says why each item ended where it did (#4113)', () => {
   it('leaves a call without a read-out untouched', () => {
     const items = [{ px: 50, wanted: TIER_MID, protected: false }];
     expect(budgetedTiers(items)).toEqual([TIER_MID]);
+  });
+});
+
+describe('a set whose far versions carry their sides\' picture is judged at a lone product\'s sizes (#5845)', () => {
+  it('between the cautious sizes and a lone product\'s, such a set stays on far where a set of flat far versions wants the middle version', () => {
+    for (const px of [LOD_SET_FAR_EXIT_PX + 1, 20, LOD_FAR_ENTER_PX - 1]) {
+      expect(nextSetTier(TIER_MID, px)).toBe(TIER_MID); // as before
+      expect(nextSetTier(TIER_MID, px, true)).toBe(TIER_FAR);
+      expect(nextSetTier(TIER_FAR, px, true)).toBe(TIER_FAR);
+      expect(nextSetTier(TIER_FAR, px, true)).toBe(nextTier(TIER_FAR, px));
+    }
+  });
+  it('it takes and leaves far exactly where a lone product does, with the same hysteresis', () => {
+    for (const current of [undefined, TIER_FULL, TIER_MID, TIER_FAR]) {
+      for (let px = 2; px <= 140; px += 1) expect(nextSetTier(current, px, true)).toBe(nextTier(current, px));
+    }
+    expect(nextSetTier(TIER_FAR, LOD_FAR_EXIT_PX - 1, true)).toBe(TIER_FAR);
+    expect(nextSetTier(TIER_FAR, LOD_FAR_EXIT_PX, true)).toBe(TIER_MID);
+  });
+  it('the live brick (0.414 m across, a 60 degree view 844 px tall): outside the 10 m ring a pictured wall asks for no middle version at all on the way in', () => {
+    // On the way in a brick is on far until it is 36 px, which is 8.4 m off: inside the ring, where it is the full model.
+    const pxAt = (m) => apparentSizePx(0.207, m, 60, 844);
+    let wantedMid = 0;
+    let tier = TIER_FAR;
+    for (let m = 60; m >= 10; m -= 0.25) {
+      tier = nextSetTier(tier, pxAt(m), true);
+      if (tier === TIER_MID) wantedMid++;
+    }
+    expect(wantedMid).toBe(0);
+    // The same wall with flat far versions asks for the middle version from about 21 m in: every brick between there and the ring.
+    tier = TIER_FAR;
+    let firstMidM = null;
+    for (let m = 60; m >= 10; m -= 0.25) {
+      tier = nextSetTier(tier, pxAt(m));
+      if (tier === TIER_MID && firstMidM === null) firstMidM = m;
+    }
+    expect(firstMidM).toBeGreaterThan(20);
+    expect(firstMidM).toBeLessThan(23);
+  });
+  it('such a set is judged by its biggest member seen from its nearest one, however little the whole set costs', () => {
+    // Twelve bricks, 1.5 m across as a set, 60 m off: 64,000 triangles whole, far under the whole-judgement limit.
+    const set = { sphere: { radiusM: 0.9 }, centerDistanceM: 60, maxMemberRadiusM: 0.207, nearestMemberDistanceM: 59.5, fullTriangles: 12 * 5320 };
+    const whole = setApparentPx(set, 60, 844);
+    const byMember = setApparentPx({ ...set, farPictured: true }, 60, 844);
+    expect(whole).toBeCloseTo(apparentSizePx(0.9, 60, 60, 844), 6);
+    expect(byMember).toBeCloseTo(apparentSizePx(0.207, 59.5, 60, 844), 6);
+    expect(nextSetTier(TIER_FAR, whole)).toBe(TIER_MID); // 22 px as a whole: past the cautious size, so it asked for the middle version
+    expect(nextSetTier(TIER_FAR, byMember, true)).toBe(TIER_FAR); // each brick is 5 px wide
+    // A flat set, or one whose versions are not in yet, is judged as before.
+    expect(setApparentPx({ ...set, farPictured: false }, 60, 844)).toBe(whole);
+  });
+  it('an upgrade is overdue at a lone product\'s size, not the cautious one', () => {
+    expect(versionOverdue('far', 'mid', LOD_SET_FAR_EXIT_PX * 1.5, true)).toBe(true);
+    expect(versionOverdue('far', 'mid', LOD_SET_FAR_EXIT_PX * 1.5, true, true)).toBe(false);
+    expect(versionOverdue('far', 'mid', LOD_FAR_EXIT_PX * 1.5 - 1, true, true)).toBe(false);
+    expect(versionOverdue('far', 'mid', LOD_FAR_EXIT_PX * 1.5, true, true)).toBe(true);
   });
 });
 

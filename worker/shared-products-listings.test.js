@@ -202,3 +202,62 @@ describe('POST /api/catalog/listings (#2747)', () => {
     expect(limited.response.status).toBe(429);
   });
 });
+
+// #5894: an attached physical listing states its own shipping while shipping costs are on, and nothing of another seller's comes with it.
+describe('Sell this too: the listing states its own shipping (#5894)', () => {
+  const attach = (seller, productId, extra = {}) => api('/catalog/listings', seller.session({ method: 'POST', body: JSON.stringify({ productId, priceCents: 500, ...extra }) }));
+  const on = () => { env.SHIPPING_COSTS_ENABLED = 'true'; };
+  const off = () => { env.SHIPPING_COSTS_ENABLED = 'false'; };
+
+  it('refuses a physical listing that states no amount while shipping costs are on, and names the places', async () => {
+    const seller = await signupSeller('attach-ship-missing');
+    const productId = await createProduct();
+    on();
+    try {
+      const result = await attach(seller, productId);
+      expect(result.response.status).toBe(400);
+      expect(result.body.error).toMatch(/^Say what shipping costs to .+ \(enter 0 for free shipping\)\.$/);
+    } finally { off(); }
+  });
+
+  it('stores the stated zones and amounts on the listing, an explicit 0 included, and the product row stays free of them', async () => {
+    const seller = await signupSeller('attach-ship-stated');
+    const productId = await createProduct();
+    on();
+    try {
+      const zonesProbe = await attach(seller, productId);
+      const names = zonesProbe.body.error.match(/costs to (.*) \(enter/)[1].split(', ');
+      expect(names.length).toBeGreaterThan(0);
+      const { SHIPPING_ZONES } = await import('../shared/shipping-zones.js');
+      const costs = Object.fromEntries(SHIPPING_ZONES.map((zone, index) => [zone.id, index * 100])); // the first is a stated 0
+      const result = await attach(seller, productId, { shipping: { shippingZoneCosts: costs, notAKey: 'ignored' } });
+      expect(result.response.status, JSON.stringify(result.body)).toBe(201);
+      expect(result.body.template.metadata.shippingZoneCosts).toEqual(costs);
+      expect(result.body.template.metadata.notAKey).toBeUndefined();
+      const product = await env.DB.prepare('SELECT metadata_json FROM products WHERE product_id = ?').bind(productId).first();
+      expect(JSON.parse(product.metadata_json || '{}').shippingZoneCosts).toBeUndefined();
+    } finally { off(); }
+  });
+
+  it('refuses a bad amount with the shipping rules\' own sentence', async () => {
+    const seller = await signupSeller('attach-ship-bad');
+    const productId = await createProduct();
+    on();
+    try {
+      const result = await attach(seller, productId, { shipping: { shippingZoneCosts: { us: -5 } } });
+      expect(result.response.status).toBe(400);
+    } finally { off(); }
+  });
+
+  it('asks for nothing while shipping costs are off, and for a digital good never', async () => {
+    const seller = await signupSeller('attach-ship-off');
+    const productId = await createProduct();
+    expect((await attach(seller, productId)).response.status).toBe(201);
+    const avatarSeller = await signupSeller('attach-ship-avatar');
+    const avatarId = await createProduct({ category: 'avatar' });
+    on();
+    try {
+      expect((await attach(avatarSeller, avatarId)).response.status).toBe(201);
+    } finally { off(); }
+  });
+});

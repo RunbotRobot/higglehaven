@@ -45,3 +45,28 @@ describe('GET /purchases?mine=seller pages by cursor (#4541)', () => {
     expect((await api('/purchases?mine=seller&cursor=nope', seller.session())).response.status).toBe(400);
   });
 });
+
+// #5258: the seller's order says the description and detail rows the order itself holds, never the product's current ones.
+describe('GET /purchases?mine=seller says the order\'s own description and details (#5258)', () => {
+  it('reads them from the order, and says nothing for an order that has none', async () => {
+    const seller = await signupSeller('orders-text-seller');
+    const host = await signupBuilder('orders-text-host');
+    await api('/catalog', seller.session({
+      method: 'POST',
+      body: JSON.stringify({ templateId: 'orders-text-t', name: 'Texted product', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 100, sellerId: seller.sellerId, metadata: { description: 'Changed since.', specs: [{ label: 'Width', value: '9 m' }] } }),
+    }));
+    const specs = [{ label: 'Width', value: '2 m' }];
+    for (const [id, description, specsJson] of [['orders-text-p1', 'As bought.', JSON.stringify(specs)], ['orders-text-p2', null, null]]) {
+      await env.DB.prepare(`
+        INSERT INTO purchases (purchase_id, instance_id, template_id, seller_id, builder_id, unit_price_cents, quantity,
+          total_cents, commission_cents, builder_share_cents, platform_share_cents, product_description, product_specs_json)
+        VALUES (?, 'orders-text-i', 'orders-text-t', ?, ?, 100, 1, 100, 2, 1, 1, ?, ?)
+      `).bind(id, seller.sellerId, host.builderId, description, specsJson).run();
+    }
+    const list = await api('/purchases?mine=seller', seller.session());
+    const byId = Object.fromEntries(list.body.purchases.map((p) => [p.purchaseId, p]));
+    expect(byId['orders-text-p1']).toMatchObject({ description: 'As bought.', specs });
+    expect(byId['orders-text-p2']).not.toHaveProperty('description');
+    expect(byId['orders-text-p2']).not.toHaveProperty('specs');
+  });
+});

@@ -36,7 +36,7 @@
     // amount that leaves 99% of the bank price after the card companies take 2.9% and 30 cents ($20.00 by bank is $20.70 by card).
     // It is in force while this is the string "true" and PAYMENT_CHOICE_ENABLED above is too. Merging the change that added this
     // line is the owner's own act (their tap on that pull request; no session merges it), and the same change carries migration
-    // 0313, which makes the shipping amounts stored before it bank-side so that no shopper's total moves. Switched off by reverting
+    // 0314, which makes the shipping amounts stored before it bank-side so that no shopper's total moves. Switched off by reverting
     // this line; the way back for the shipping amounts is on #5817. The test suites pin it off and the files about the model turn
     // it on themselves (vitest.config.js, e2e/run-all.mjs, the faked-Stripe walks).
     "BANK_PRICE_MODEL_ENABLED": "true"

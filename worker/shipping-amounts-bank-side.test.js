@@ -1,10 +1,10 @@
-// #5817 (leaf 11 of #5795): migration 0313 converts the shipping amounts stored before the price model from card-side to bank-side,
+// #5817 (leaf 11 of #5795): migration 0314 converts the shipping amounts stored before the price model from card-side to bank-side,
 // once, so that what a shopper sees does not move when the model is switched on. This runs the migration file's own statements over
 // products of many prices and amounts and holds each result to the JavaScript of shared/bank-price.js: nothing here is a second copy
 // of the SQL.
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
-import migration from '../migrations/0313_shipping_amounts_bank_side.sql?raw';
+import migration from '../migrations/0314_shipping_amounts_bank_side.sql?raw';
 import { bankPriceCents, cardTotalCents } from '../shared/bank-price.js';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });

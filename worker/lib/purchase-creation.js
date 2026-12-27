@@ -1398,7 +1398,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
          tax_cents, tax_rate_bps, tax_location_code,
          payment_method, card_charge_cents, bank_discount_cents,
-         seller_share_units, platform_share_units)
+         seller_share_units, platform_share_units, product_description, product_specs_json)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1424,7 +1424,11 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
         -- #5139: how it was paid, the card companies' charge on top of total_cents, and what a bank payment did not pay.
         ?, ?, ?,
         -- #5810: under the price model, the seller's and higglehaven's exact shares in units (NULL on every sale before it).
-        ?, ?)
+        ?, ?,
+        -- #5258: the product's description and detail rows as they were when it was bought, the order's own copy (read in this same
+        -- statement, from the template as it stands), so a later edit to the product changes nothing the order says.
+        (SELECT json_extract(metadata_json, '$.description') FROM catalog_templates WHERE template_id = ?),
+        (SELECT json_extract(metadata_json, '$.specs') FROM catalog_templates WHERE template_id = ?))
     `).bind(purchaseId, meta.instanceId, meta.templateId, builderId, sellerId, buyerLabel,
       buyerBuilderStillExists ? meta.buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
@@ -1432,7 +1436,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
       meta.templateId, meta.templateId, sellerId, meta.shippingAddress || null,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
       amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
-      ...paymentChoiceBinds(amounts), ...exactShareBinds(amounts)),
+      ...paymentChoiceBinds(amounts), ...exactShareBinds(amounts), meta.templateId, meta.templateId),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- commissionCreditClaimStatement's own live subquery
@@ -1718,7 +1722,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
          product_name, product_kind, seller_name, shipping_address_json, basket_order_id, basket_line_no, shipping_cents, builder_share_units,
          tax_cents, tax_rate_bps, tax_location_code,
          payment_method, card_charge_cents, bank_discount_cents,
-         seller_share_units, platform_share_units, tab_id)
+         seller_share_units, platform_share_units, tab_id, product_description, product_specs_json)
       -- #835: the seller's account id, captured now so a later seller-profile
       -- delete can't erase this sale from the 1099-K aggregation.
       -- #3195: likewise the buyer's account id, so a buyer's purchase history
@@ -1747,7 +1751,10 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
         ?, ?,
         -- #5814: the tab a fronted order was sold on (NULL on every other order), written with the row so the order is never read as
         -- one that took no payment for another reason.
-        ?)
+        ?,
+        -- #5258: the product's description and detail rows as they were when it was bought (see the other INSERT above).
+        (SELECT json_extract(metadata_json, '$.description') FROM catalog_templates WHERE template_id = ?),
+        (SELECT json_extract(metadata_json, '$.specs') FROM catalog_templates WHERE template_id = ?))
     `).bind(purchaseId, instance.instance_id, template.template_id, builderId, template.seller_id, buyerLabel,
       buyerBuilderStillExists ? buyerBuilderId : null,
       unitPriceCents, quantity, totalCents, commissionCents, builderShareCents, platformShareCents, paymentIntentId,
@@ -1755,7 +1762,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
       template.template_id, template.template_id, template.seller_id, shippingAddressJson,
       basket?.basketOrderId ?? null, basket?.lineNo ?? null, amounts.shippingCents ?? 0, shareUnits,
       amounts.taxCents ?? 0, amounts.taxRateBps ?? null, amounts.taxLocationCode ?? null,
-      ...paymentChoiceBinds(amounts), ...exactShareBinds(amounts), basket?.tabId ?? null),
+      ...paymentChoiceBinds(amounts), ...exactShareBinds(amounts), basket?.tabId ?? null, template.template_id, template.template_id),
   ];
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block

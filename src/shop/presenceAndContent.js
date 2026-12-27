@@ -72,6 +72,7 @@ import { advanceBatchEnclosure, MIN_ENCLOSURE_BATCH, ENCLOSURE_SLICE_MS } from '
 import { createFarView } from './farView.js';
 import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, TIER_MID, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
+import { partsCarrySidesPicture, objectCarriesSidesPicture, setFarPictured } from './farPicture.js'; // #5845
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
 import { pickAvatarClips } from '../avatarClipNames.js';
 import { closeClipLoop } from './loopClip.js';
@@ -721,6 +722,18 @@ function midTrianglesOf(object) {
   return batch.midTriangles;
 }
 
+// #5845: a placement's far version and whether it carries its sides' picture, each read once and kept (a batch's far
+// version is the same object for as long as the batch lives; a rebuilt batch is a new one).
+function farVersionOf(object) {
+  const batch = object.userData.batch;
+  return batch ? (batch.tiers.far ?? null) : (object.userData.lodTiers?.far ?? null);
+}
+function farVersionPictured(far) {
+  const kept = far.parts ? far : far.userData;
+  if (kept.sidesPictured === undefined) kept.sidesPictured = far.parts ? partsCarrySidesPicture(far.parts) : objectCarriesSidesPicture(far);
+  return kept.sidesPictured;
+}
+
 // #3920: the full-detail triangle budget; e2e-only hook to lower it so a small test scene can exceed it.
 let fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES;
 window.__testSetShopFullTriangleCap = (triangles) => { fullTriangleCap = triangles ?? MAX_FULL_DETAIL_TRIANGLES; };
@@ -731,6 +744,11 @@ window.__testSetShopFullTriangleCap = (triangles) => { fullTriangleCap = triangl
 const SHOP_MID_TRIANGLE_BUDGET = MAX_MID_DETAIL_TRIANGLES;
 let midTriangleCap = SHOP_MID_TRIANGLE_BUDGET;
 window.__testSetShopMidTriangleCap = (triangles) => { midTriangleCap = triangles ?? SHOP_MID_TRIANGLE_BUDGET; };
+
+// #5845: a set whose far versions carry their sides' picture is judged at a lone product's sizes. The hook turns that
+// off for one page (window.__testSetShopFarPictured(false)), for a figure or a still with and without it from one spot.
+let farPicturedOn = true;
+window.__testSetShopFarPictured = (enabled) => { farPicturedOn = enabled !== false; };
 
 // #4113: the read-out the issue asked for first: per set (and per item not in one), the version shown and
 // why, as of the last tick. e2e/console only; it costs nothing until it is asked for once.
@@ -743,7 +761,7 @@ window.__testShopSetTiers = () => {
   for (const row of lastTierReadout.items) {
     const key = row.object.userData.lodSetId ?? `item:${row.object.userData.instanceId ?? row.object.uuid}`;
     let group = groups.get(key);
-    if (!group) groups.set(key, group = { set: row.object.userData.lodSetId ? key : null, members: 0, px: row.px, near: row.near, wanted: row.wanted, tiers: {}, reasons: {} });
+    if (!group) groups.set(key, group = { set: row.object.userData.lodSetId ? key : null, members: 0, px: row.px, near: row.near, wanted: row.wanted, farPictured: row.farPictured, tiers: {}, reasons: {} });
     group.members += 1;
     group.tiers[row.tier] = (group.tiers[row.tier] ?? 0) + 1;
     group.reasons[row.reason] = (group.reasons[row.reason] ?? 0) + 1;
@@ -834,9 +852,12 @@ function updateInstanceLodTiers() {
         nearestSquared = Math.min(nearestSquared, mx * mx + my * my + mz * mz);
         fullTriangles += fullTrianglesOf(member);
       }
+      // #5845: a set whose far versions all carry their sides' picture is judged by its biggest member, at the sizes a
+      // lone product is (src/shop/lodTier.js setApparentPx, nextSetTier).
+      set.farPictured = farPicturedOn && setFarPictured(set.members, lodTiersStateOf, farVersionOf, farVersionPictured);
       set.px = setApparentPx({
         sphere, centerDistanceM: Math.hypot(dx, dy, dz), maxMemberRadiusM: set.maxMemberRadiusM,
-        nearestMemberDistanceM: Math.sqrt(nearestSquared), fullTriangles,
+        nearestMemberDistanceM: Math.sqrt(nearestSquared), fullTriangles, farPictured: set.farPictured,
       }, camera.fov, window.innerHeight);
     }
     for (const object of entry.objects) {
@@ -869,7 +890,7 @@ function updateInstanceLodTiers() {
       lodItemsScratch.push({
         px,
         protected: nearAvatar,
-        wanted: held ? (currentTier ?? TIER_FULL) : nearAvatar ? TIER_FULL : (set ? nextSetTier(currentTier, px) : nextTier(currentTier, px)),
+        wanted: held ? (currentTier ?? TIER_FULL) : nearAvatar ? TIER_FULL : (set ? nextSetTier(currentTier, px, set.farPictured) : nextTier(currentTier, px)),
         tris: fullTrianglesOf(object), // #3920: the triangle budget counts protected items too
         midTris: midTrianglesOf(object), // #5251: the middle version's real cost, where it is known
         dist: ownDistanceM,
@@ -886,7 +907,7 @@ function updateInstanceLodTiers() {
   for (let i = 0; i < lodItemsScratch.length; i++) {
     if (lodItemsScratch[i].held) tiers[i] = lodObjectsScratch[i].object.userData.lodTier ?? TIER_FULL;
   }
-  if (reasons) lastTierReadout = { items: lodObjectsScratch.map(({ object }, i) => ({ object, px: lodItemsScratch[i].px, near: lodItemsScratch[i].protected, wanted: lodItemsScratch[i].wanted, tier: tiers[i], reason: reasons[i] })) };
+  if (reasons) lastTierReadout = { items: lodObjectsScratch.map(({ object }, i) => ({ object, px: lodItemsScratch[i].px, near: lodItemsScratch[i].protected, wanted: lodItemsScratch[i].wanted, farPictured: lodItemsScratch[i].group?.farPictured === true, tier: tiers[i], reason: reasons[i] })) };
   // First note every item's wanted version (and ask for the reduced versions of
   // any that will need them); the ones due to change are collected to be applied
   // largest first.
@@ -908,7 +929,7 @@ function updateInstanceLodTiers() {
     // #4113: the order below (nearest upgrade first, farthest downgrade first, see largestFirst). A batched placement lands on the version its batch resolves the wanted one to.
     lodItemsScratch[i].upgrade = isTierUpgrade(object.userData.lodApplied, object.userData.batch ? resolveBatchTier(object.userData.batch, tier) : tier);
     // #4113: a version already well past its size does not wait for a fade; #5251: and is served before those that can.
-    lodItemsScratch[i].overdue = !!object.userData.batch && versionOverdue(object.userData.lodApplied, tier, lodItemsScratch[i].px, !!object.userData.lodSetId);
+    lodItemsScratch[i].overdue = !!object.userData.batch && versionOverdue(object.userData.lodApplied, tier, lodItemsScratch[i].px, !!object.userData.lodSetId, lodItemsScratch[i].group?.farPictured === true);
     lodFlipScratch.push(i);
   }
   // #3396: flipping hundreds of items in one tick is a batch like any other, so

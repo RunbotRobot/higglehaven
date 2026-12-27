@@ -331,6 +331,10 @@ function parseStepWithoutBurst(token, command, args) {
       need(1);
       if (!(Number(args[0]) > 0)) throw new Error(`step "${token}": seconds must be a positive number`);
       return { command, args: [Number(args[0])] };
+    case 'pictured': { // #5845: pictured:off judges every set as before the rule (a page hook), pictured:on puts it back
+      if (!['on', 'off'].includes(args[0])) throw new Error(`step "${token}": pictured takes on or off`);
+      return { command, args: [args[0]] };
+    }
     case 'slow': {
       // slow:<rate>: the page's CSS animations and transitions run at that fraction of their speed
       // (slow:0.1 is ten times slower), so a burst can catch a 300 ms unfold even where each still
@@ -472,7 +476,7 @@ function parseStepWithoutBurst(token, command, args) {
     case 'marks':
       return { command, args: [] };
     default:
-      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, fingers, dbltap, nudge, pinch, place, savefile, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, far, fades, pos, marks)`);
+      throw new Error(`unknown step "${token}" (steps: peer, walk, fail, unfail, aim, rise, look, tap, item, dragitem, upload, drag, swipe, fingers, dbltap, nudge, pinch, place, savefile, key, slow, cpuprofile, type, mode, menu, petal, leaf, fly, land, tp, station, pushpeer, settings, wait, probe, focus, shot, burst, idle, stats, lap, budget, cover, aria, mem, others, far, fades, pictured, pos, marks)`);
   }
 }
 

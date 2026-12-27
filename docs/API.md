@@ -3756,7 +3756,9 @@ The new listing starts from the product's shared metadata only: another
 seller's description, detail rows, shipping zones and shipping amounts are
 never copied (they belong to the listing that wrote them, and the product row
 does not keep them; `LISTING_ONLY_METADATA_KEYS` in `worker/lib/catalog.js`,
-migration 0312, #5894), so the new seller states their own.
+migration 0312, #5894), so the new seller states their own. The request may carry `"shipping": { shippingZones, shippingZoneCosts, shippingZoneAdditionalCosts, shippingUsRegionCosts, shippingUsRegionAdditionalCosts }`
+(the listing's own, validated like an edit of shipping; any other key in it is ignored). While `SHIPPING_COSTS_ENABLED` is `true`, a physical listing (not a digital
+good, an avatar or an animation) must state an amount for every place it ships, an explicit `0` included, or the answer is `400` "Say what shipping costs to ..." (#5894).
 Requires a session logged in as a seller (`requireSessionSeller` —
 `401` if not logged in at all, `403` if logged in but not yet age/
 payment-verified) — unlike the sibling endpoint above, there's no
@@ -6935,6 +6937,8 @@ the buyer one receipt email, a part per seller and the total, best effort: a mai
 the lines as one order.
 
 `GET /api/purchases/mine` also carries `sellerCannotShip` on each order (#4823): true for a paid, unshipped, unrefunded, physical order whose seller has an unlifted suspension, so My purchases can say "The seller cannot ship it right now" in plain words (no reason, never the word suspended); it clears by itself when the suspension is lifted.
+
+`GET /api/purchases/mine` and the seller's `GET /api/purchases?mine=seller` also carry `description` (text) and `specs` (an array of `{ label, value }`) on an order (#5258), each only when the order has it: the product's description and detail rows as they were when it was bought, copied onto the order with it (`purchases.product_description`, `purchases.product_specs_json`, migration 0313, written in the same statement as the row). A later edit or removal of the product changes neither; an order made before, or of a product with neither, says nothing.
 
 `GET /api/purchases/mine` also carries `testPurchase` on each order (#5534): true for an order with a price and no payment on
 record, which is the no-card path only (an admin buying from a seller without finished payouts, #653); false for a card
@@ -10939,7 +10943,7 @@ The owner's decision of 2026-12-26 ("A bank price and a card price; the seller g
 every figure, is on #5795. It was built leaf by leaf behind one Worker variable, `BANK_PRICE_MODEL_ENABLED`, which `wrangler.jsonc` sets: it is
 on only when it and `PAYMENT_CHOICE_ENABLED` are both the string `"true"` (`bankPriceModelEnabled(env)`). **It is on**: the pull request
 that added the variable was the owner's to merge (#5817), and reverting that line switches it off. With it off every figure and every
-answer below is exactly what the sections after this one describe. The same pull request carried migration 0313, which made the
+answer below is exactly what the sections after this one describe. The same pull request carried migration 0314, which made the
 shipping amounts stored before it bank-side, once, so that no shopper's total moved (what each product held before is kept in
 `shipping_amounts_before_price_model`). The arithmetic is `shared/bank-price.js` (leaf 1, #5807); the columns are migration 0308 (leaf 2, #5808): a product's
 `bank_price_cents` beside its price in the world (`price_cents`), kept in step by two triggers, and `price_typed` (`card` or `bank`).

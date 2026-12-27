@@ -136,7 +136,16 @@ export function nextTier(currentTier, apparentPx, farEnterPx = LOD_FAR_ENTER_PX,
 }
 
 // #4113: the tier a member of a set wants (see LOD_SET_FAR_ENTER_PX).
-export function nextSetTier(currentTier, apparentPx) {
+// #5845 (the owner's recording, 2026-12-26: one wall drawn in two versions with an edge that moved as they walked): the
+// cautious sizes above were set when a far version was an outline in one colour. They ask for the middle version on every
+// brick of a wall within about 30 m, and on a lot of 5,873 bricks only 823 fit the middle budget, so the budget, not
+// distance, decided where the wall changed. A far version made since #5747 carries a small picture of each of its
+// model's sides (the live brick: colour shift 0.06 and pixel difference 0.11 against the full model as a wall at 24, 36
+// and 54 px, inside both limits; the flat far version stored before it 0.14 and 0.17 at every size). `farPictured`: every
+// member's far version carries that picture. Such a set steps to far where a product standing alone does, no sooner
+// and no later; a set with any flat far version, or whose versions are not loaded yet, keeps the cautious sizes.
+export function nextSetTier(currentTier, apparentPx, farPictured = false) {
+  if (farPictured) return nextTier(currentTier, apparentPx);
   return nextTier(currentTier, apparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX);
 }
 
@@ -148,10 +157,11 @@ export function nextSetTier(currentTier, apparentPx) {
 // never something a person can see.
 export const LOD_OVERDUE_FACTOR = 1.5;
 const TIER_RANK = { [TIER_FAR]: 0, [TIER_MID]: 1, [TIER_FULL]: 2 };
-export function versionOverdue(currentTier, wantedTier, apparentPx, inSet = false) {
+// `farPictured` (#5845): the set's far versions carry their sides' picture, so it leaves far at the size a lone product does.
+export function versionOverdue(currentTier, wantedTier, apparentPx, inSet = false, farPictured = false) {
   if ((TIER_RANK[wantedTier] ?? 2) <= (TIER_RANK[currentTier] ?? 2)) return false;
   const limitPx = currentTier === TIER_FAR
-    ? (inSet ? LOD_SET_FAR_EXIT_PX : LOD_FAR_EXIT_PX)
+    ? (inSet && !farPictured ? LOD_SET_FAR_EXIT_PX : LOD_FAR_EXIT_PX)
     : currentTier === TIER_MID ? LOD_MID_EXIT_PX : Infinity;
   return apparentPx >= limitPx * LOD_OVERDUE_FACTOR;
 }
@@ -371,8 +381,14 @@ export const SET_WHOLE_JUDGEMENT_MAX_TRIANGLES = 300_000;
 // member's size at the nearest member's distance, which is never smaller than any member's own apparent
 // size (radius over distance), so no member loses detail it would have had alone; it is still one number
 // for the whole set, so all members still make one decision.
+// #5845: a set whose far versions all carry their sides' picture (`farPictured`, see nextSetTier) is judged by its biggest
+// member too, however little it costs. Judged whole, a dozen bricks a metre and a half across read as 100 px from 60 m and
+// asked for the middle or the full version there, each brick 7 px wide; a lot built of hundreds of such sets asked for
+// several times the middle budget from every distance (the fleet's: 823 of 5,873 fit), and the budget split its walls.
+// The whole-size rule kept a small set from going flat while it was still large on screen; a far version that carries
+// its picture is the model at the sizes a lone product shows it, so each member is held to its own size and no more.
 export function setApparentPx(set, fovDeg, viewportHeightPx) {
-  if (set.fullTriangles > SET_WHOLE_JUDGEMENT_MAX_TRIANGLES) {
+  if (set.fullTriangles > SET_WHOLE_JUDGEMENT_MAX_TRIANGLES || set.farPictured === true) {
     return apparentSizePx(set.maxMemberRadiusM, set.nearestMemberDistanceM, fovDeg, viewportHeightPx);
   }
   return apparentSizePx(set.sphere.radiusM, set.centerDistanceM, fovDeg, viewportHeightPx);
