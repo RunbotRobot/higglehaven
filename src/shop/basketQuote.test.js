@@ -192,6 +192,10 @@ describe('an admin\'s test purchase in the cart (#5784)', () => {
     expect(basketPriceView({ payable: true, lines: [test], totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }, m).pay).toBe('Buy as a test');
     expect(basketPriceView({ payable: true, lines: [{ instanceId: 'f', status: 'ok', unitPriceCents: 0, paysWithCard: false }], totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }, m).pay).toBe('Get for free');
   });
+  it('a shipped test product with no address yet still says so: nothing will be charged wherever it goes', () => {
+    expect(basketPriceView({ payable: true, needsDestination: true, lines: [{ ...test, requiresShippingAddress: true }], totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }, m))
+      .toEqual({ total: 'Total $0.00', pay: 'Buy as a test', totalNote: null });
+  });
   it('with a paid line beside it the button is the charge, which leaves the test line out', () => {
     expect(basketPriceView({ payable: true, lines: [test, { instanceId: 'p', status: 'ok', unitPriceCents: 2070, paysWithCard: true }], totals: { goodsCents: 2070, shippingCents: 0, totalCents: 2070 } }, m).pay).toBe('Pay $20.70');
   });
