@@ -304,6 +304,43 @@ describe('a card dispute with the switch on (#5921)', () => {
     } finally { stripe.restore(); }
   });
 
+  it('the admin list shows what each dispute took from its seller, and what card disputes have cost the platform', async () => {
+    const stripe = mockStripe();
+    try {
+      const read = async () => (await api('/auth/admin-purchase-disputes', host.session())).body;
+      const before = (await read()).exposure;
+      const taken = await paidOrder('listtaken', stripe);
+      const refused = await paidOrder('listrefused', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(taken.paymentIntent.id, taken.charged)).status).toBe(200);
+      stripe.behaviour.reversal = 'refuse';
+      expect((await opened(refused.paymentIntent.id, refused.charged)).status).toBe(200);
+      const body = await read();
+      const rowFor = (order) => body.disputes.find((d) => d.purchaseId === order.purchase.purchase_id);
+      expect(rowFor(taken).recovery).toEqual({ state: 'recovered', sellerShareCents: taken.share, takenBackCents: taken.share, putBackState: null, putBackCents: 0 });
+      expect(rowFor(refused).recovery).toEqual({ state: 'not_recovered', sellerShareCents: refused.share, takenBackCents: 0, putBackState: null, putBackCents: 0 });
+      // The two openings carry the provider's fee ($15 in these events), which the platform carries until the seller is charged for a loss.
+      // An open dispute's fee is in neither "won" nor "lost" yet; the share that could not be taken back is the exposure.
+      const after = body.exposure;
+      expect(after.recordedCount - before.recordedCount).toBe(2);
+      expect(after.takenBackCents - before.takenBackCents).toBe(taken.share);
+      expect(after.notTakenBackCents - before.notTakenBackCents).toBe(refused.share);
+      expect(after.waitingPutBackCents - before.waitingPutBackCents).toBe(0);
+      expect(after.exposureCents - before.exposureCents).toBe(refused.share);
+      // A win with the platform's balance short: the seller is owed their money back, and that is exposure until it is sent.
+      stripe.behaviour.reversal = 'made';
+      stripe.behaviour.transfer = 'refuse';
+      expect((await won(taken.paymentIntent.id, taken.charged)).status).toBe(200);
+      const won1 = await read();
+      expect(won1.disputes.find((d) => d.purchaseId === taken.purchase.purchase_id).recovery).toMatchObject({ putBackState: 'waiting' });
+      expect(won1.exposure.waitingPutBackCents - before.waitingPutBackCents).toBe(taken.share);
+      expect(won1.exposure.feesWonCents - before.feesWonCents).toBe(1500);
+      stripe.behaviour.transfer = 'made';
+      expect(await sweepDisputePutBacks(env)).toMatchObject({ sent: 1 });
+      expect((await read()).exposure.waitingPutBackCents - before.waitingPutBackCents).toBe(0);
+    } finally { stripe.restore(); }
+  });
+
   it('tells the seller a lost dispute stays taken, once; and says when the money could not be taken at the opening', async () => {
     const stripe = mockStripe();
     try {
