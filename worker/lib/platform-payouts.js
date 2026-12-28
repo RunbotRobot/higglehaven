@@ -18,13 +18,19 @@ import { stripeRequest } from '../index.js';
 
 const PLATFORM_PAYOUT_RATE_LIMIT_MAX = 10;
 
-// Stripe's available USD balance in cents, or null when it cannot be read (no key, Stripe down, no USD balance).
-async function readAvailableUsdCents(env) {
+// Stripe's USD balance, in cents: what is available, and the pending balance when it is below zero (null when the balance cannot be read:
+// no key, Stripe down, no USD balance). #5926: Stripe refuses a Transfer or a payout when the available balance, less whatever a negative
+// pending balance owes, does not cover it, so the figure that decides what can leave is `drawableCents`, not the available figure alone.
+// A positive pending balance is not yet money and is never added.
+async function readUsdBalance(env) {
   if (!env.STRIPE_SECRET_KEY) return null;
   try {
     const balance = await stripeRequest(env, 'GET', 'balance');
     const usd = (balance?.available || []).find((entry) => entry.currency === 'usd');
-    return usd && Number.isInteger(usd.amount) ? usd.amount : null;
+    if (!usd || !Number.isInteger(usd.amount)) return null;
+    const pendingUsd = (balance?.pending || []).filter((entry) => entry?.currency === 'usd').reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
+    const owedPendingCents = pendingUsd < 0 ? -pendingUsd : 0;
+    return { availableCents: usd.amount, owedPendingCents, drawableCents: usd.amount - owedPendingCents };
   } catch {
     return null;
   }
@@ -46,11 +52,15 @@ async function readPayoutSetup(env) {
 }
 
 async function loadOverview(env) {
-  const [availableCents, setup] = await Promise.all([readAvailableUsdCents(env), readPayoutSetup(env)]);
-  const safe = await computeSafePayout(env.DB, availableCents, new Date(), env);
+  const [balance, setup] = await Promise.all([readUsdBalance(env), readPayoutSetup(env)]);
+  const safe = await computeSafePayout(env.DB, balance ? balance.drawableCents : null, new Date(), env);
   return {
     known: safe.known,
+    // #5926: availableCents is what can be drawn: Stripe's available balance less a negative pending balance (shown apart below).
     availableCents: safe.known ? safe.availableCents : null,
+    stripeAvailableCents: balance ? balance.availableCents : null,
+    owedPendingCents: balance ? balance.owedPendingCents : null, // a negative pending balance at Stripe, as a positive number of cents
+
     owedToBuildersCents: safe.known ? safe.owedCents : null,
     heldForSellersCents: safe.known ? safe.heldCents : null, // #5272: sellers' shares held until their payout set-up is complete
     cushionCents: safe.known ? safe.cushionCents : null,
@@ -99,6 +109,7 @@ export async function handlePlatformPayouts(request, env) {
   await adminActionLogStatement(db, admin.user_id, 'platform_payout', 'stripe_payout', payout?.id ?? null, {
     amountCents: expectedCents,
     availableCents: overview.availableCents,
+    owedPendingCents: overview.owedPendingCents,
     owedToBuildersCents: overview.owedToBuildersCents,
     heldForSellersCents: overview.heldForSellersCents,
     cushionCents: overview.cushionCents,
