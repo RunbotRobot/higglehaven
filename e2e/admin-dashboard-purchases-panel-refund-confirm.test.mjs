@@ -140,20 +140,25 @@ const [, token] = sessionCookie.split('=');
 
 const page = await browser.newPage();
 page.on('pageerror', (err) => errors.push(err.message));
-page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+// The browser's own request for /favicon.ico on a page that names none shows up as a console 404; it is not ours.
+page.on('console', (msg) => { if (msg.type() === 'error' && !/favicon\.ico$/.test(msg.location().url || '')) errors.push(msg.text()); });
 await page.context().addCookies([{ name: 'hh_session', value: token, url: BASE_URL }]);
 
 await page.goto(`${BASE_URL}/admin/dashboard`, { waitUntil: 'networkidle' });
-await page.click('button[data-panel="purchases"]');
-
+// #5905 slice 3: the old Purchases (admin fallback) panel is gone; its refund lives in the Orders tab, inside the opened order of a deleted seller.
+await page.click('button[data-panel="orders"]');
+await page.check('#ordersSellerGoneInput');
 await page.waitForFunction(
-  (id) => document.querySelector(`tr[data-purchase-id="${id}"]`) != null,
+  (id) => document.querySelector(`tr[data-order-id="${id}"]`) != null,
   purchaseId,
   { timeout: 20000 },
 );
 
-const row = () => page.locator(`tr[data-purchase-id="${purchaseId}"]`);
-const statusCell = () => row().locator('td').nth(6);
+const row = () => page.locator(`tr[data-order-id="${purchaseId}"]`);
+const stateCell = () => row().locator('td').nth(7);
+await row().locator('.orders-open').click({ timeout: 30000 });
+const refundBtn = () => page.locator('#ordersDetail .orders-act[data-action="refund"]');
+await refundBtn().waitFor({ timeout: 30000 });
 
 // First click: dismiss the confirm, the same as a real user clicking
 // Cancel -- the refund must not fire at all. (Registering any 'dialog'
@@ -163,41 +168,41 @@ const statusCell = () => row().locator('td').nth(6);
 // #4522: the confirmation is the page's own dialog, never a browser confirm(): any native dialog fails this test.
 let nativeDialogs = 0;
 page.on('dialog', (dialog) => { nativeDialogs += 1; dialog.dismiss(); });
-await row().locator('.action-refund').click({ timeout: 30000 });
+await refundBtn().click({ timeout: 30000 });
 await page.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
 const dialogMessageSeen = await page.locator('dialog.admin-confirm-dialog p').textContent();
 await page.click('dialog.admin-confirm-dialog .admin-confirm-cancel');
 await page.waitForTimeout(1000);
 console.log('in-app dialog message on a cancelled click (should mention "Refund" and this purchase id):', dialogMessageSeen);
-const statusTextAfterDismiss = await statusCell().textContent();
-console.log('status cell after dismissing the confirm (should still be the pre-refund dash):', JSON.stringify(statusTextAfterDismiss));
+const statusTextAfterDismiss = await stateCell().textContent();
+console.log('state cell after dismissing the confirm (should not say refunded):', JSON.stringify(statusTextAfterDismiss));
 
 // Second click: accept the confirm -- the refund should actually go through.
-await row().locator('.action-refund').click({ timeout: 30000 });
+await refundBtn().click({ timeout: 30000 });
 await page.waitForSelector('dialog.admin-confirm-dialog[open]', { timeout: 10000 });
 await page.click('dialog.admin-confirm-dialog .admin-confirm-ok');
 await page.waitForFunction(
   (id) => {
-    const r = document.querySelector(`tr[data-purchase-id="${id}"]`);
-    const cell = r && r.querySelectorAll('td')[6];
-    return !!cell && cell.textContent.includes('Refunded');
+    const r = document.querySelector(`tr[data-order-id="${id}"]`);
+    const cell = r && r.querySelectorAll('td')[7];
+    return !!cell && cell.textContent.includes('refunded');
   },
   purchaseId,
   { timeout: 20000 },
 );
-const statusTextAfterAccept = await statusCell().textContent();
-console.log('status cell after accepting the confirm (should mention "Refunded"):', statusTextAfterAccept);
+const statusTextAfterAccept = await stateCell().textContent();
+console.log('state cell after accepting the confirm (should say refunded):', statusTextAfterAccept);
 
 const pass = !!template && purchased.status === 201 &&
   deleteResult.status === 200 &&
   nativeDialogs === 0 &&
   dialogMessageSeen != null && dialogMessageSeen.includes('Refund') && dialogMessageSeen.includes(purchaseId) &&
-  statusTextAfterDismiss.trim() === '—' &&
-  statusTextAfterAccept.includes('Refunded') &&
+  !statusTextAfterDismiss.includes('refunded') &&
+  statusTextAfterAccept.includes('refunded') &&
   seedErrors.length === 0 &&
   errors.length === 0;
 await finish(browser, {
   pass,
-  label: '#2081: Admin Purchases panel Refund requires confirmation',
+  label: '#2081: the admin Orders tab Refund (for a deleted seller\'s order) requires confirmation',
   errors,
 });
