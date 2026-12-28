@@ -886,6 +886,7 @@
       "evidence_due_by": "TEXT|0||0",
       "evidence_error": "TEXT|0||0",
       "evidence_submitted_at": "TEXT|0||0",
+      "fee_cents": "INTEGER|0||0",
       "last_event_at": "INTEGER|0||0",
       "opened_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "outcome": "TEXT|1|'open'|0",

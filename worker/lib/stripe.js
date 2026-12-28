@@ -80,6 +80,8 @@ const STRIPE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
 // funds actually changed hands, for a refund exactly as much as for a
 // dispute.
 const STRIPE_PURCHASE_REVERSAL_EVENT_TYPES = ['charge.refunded', 'charge.dispute.funds_withdrawn', 'charge.dispute.funds_reinstated'];
+// #5921: a closed dispute is only recorded (its outcome and fee); it moves no money and never reaches the clawback code.
+const STRIPE_DISPUTE_CLOSED_EVENT_TYPE = 'charge.dispute.closed';
 
 // #766: stripe_onboarding_status/stripe_requirements_due are only ever
 // written by a seller/builder actively resubmitting the onboarding form
@@ -240,6 +242,12 @@ export async function handleStripeWebhook(request, env, db) {
   }
   if (STRIPE_PURCHASE_REVERSAL_EVENT_TYPES.includes(event.type)) {
     await handlePurchaseReversalWebhookEvent(db, event, env);
+  } else if (event.type === STRIPE_DISPUTE_CLOSED_EVENT_TYPE) {
+    const piId = event.data?.object?.payment_intent;
+    if (piId) {
+      const { results: disputed } = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(piId).all();
+      for (const purchase of disputed) await recordDisputeEvent(db, purchase, event);
+    }
   }
   return json({ received: true });
 }
