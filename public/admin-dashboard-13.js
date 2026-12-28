@@ -43,7 +43,10 @@
     if (!o) { figures.innerHTML = ''; payBtn.disabled = true; scheduleNote.hidden = true; return; }
     statusLine.textContent = o.known ? 'Safe to pay out: ' + dollars(o.safeCents) : 'Stripe\'s balance could not be read, so nothing can be paid out right now.';
     figures.innerHTML = '<table><tbody>'
-      + '<tr><th>Stripe available balance</th><td>' + escapeHtml(dollars(o.availableCents)) + '</td></tr>'
+      + '<tr><th>Stripe available balance</th><td>' + escapeHtml(dollars(o.stripeAvailableCents != null ? o.stripeAvailableCents : o.availableCents)) + '</td></tr>'
+      // #5926: Stripe counts a negative pending balance against what a Transfer or a payout can draw, so it is shown and taken off.
+      + (o.owedPendingCents > 0 ? '<tr><th>Owed from a negative pending balance (Stripe takes it off what can be drawn)</th><td>' + escapeHtml(dollars(-o.owedPendingCents)) + '</td></tr>'
+        + '<tr><th>Can be drawn</th><td>' + escapeHtml(dollars(o.availableCents)) + '</td></tr>' : '')
       + '<tr><th>Owed to builders (unredeemed higgles)</th><td>' + escapeHtml(dollars(o.owedToBuildersCents)) + '</td></tr>'
       + '<tr><th>Held for sellers (payout set-up not finished)</th><td>' + escapeHtml(dollars(o.heldForSellersCents || 0)) + '</td></tr>'
       + '<tr><th>Cushion for refunds and disputes</th><td>' + escapeHtml(dollars(o.cushionCents)) + '</td></tr>'
@@ -95,7 +98,8 @@
     const confirmed = await window.adminConfirm({
       title: 'Pay out to the company bank',
       message: 'Pay out ' + dollars(fresh.safeCents) + ' to the bank account ending ' + (fresh.bankLast4 || 'unknown')
-        + '. Stripe\'s balance is ' + dollars(fresh.availableCents) + '; ' + dollars(fresh.owedToBuildersCents) + ' stays for builders\' higgles, '
+        + '. Stripe\'s balance that can be drawn is ' + dollars(fresh.availableCents)
+        + (fresh.owedPendingCents > 0 ? ' (after ' + dollars(fresh.owedPendingCents) + ' of negative pending balance)' : '') + '; ' + dollars(fresh.owedToBuildersCents) + ' stays for builders\' higgles, '
         + dollars(fresh.heldForSellersCents || 0) + ' for sellers\' held shares and '
         + dollars(fresh.cushionCents) + ' as a cushion for refunds and disputes.'
         + (fresh.tabFloatCents > 0 ? ' ' + dollars(fresh.tabFloatCents) + ' more stays for paying tab sellers at the sale.' : '')
