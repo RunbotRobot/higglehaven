@@ -27,9 +27,11 @@ import {
   ownRequirementsSentence, businessDetailsMessage, BUSINESS_ONLY_WHY, BUSINESS_ONLY_WORKING_LINE,
 } from '../payoutFormText.js';
 import {
-  fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, changeSellerBankAccount, correctSellerBusinessDetails,
+  fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, fetchSellerPayoutNow, takeSellerPayoutNow, changeSellerBankAccount, correctSellerBusinessDetails,
 } from '../api.js';
 import { payoutDestinationText } from './payoutDestinationLine.js'; // #5913
+import { payoutNowView } from './payoutNowLine.js'; // #5910 leaf 7
+import { confirmDestructive } from '../ui/confirmModal.js';
 import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
   businessDetailsDue,
@@ -540,6 +542,50 @@ function buildOwed(account) {
     block.append(cashOutBtn);
   }
 
+  // #5910 leaf 7: a payout sooner than the free one, for the payment provider's charge, named as theirs in dollars before it is confirmed.
+  // Nothing is drawn while the server says it is closed (the switch is off).
+  const nowBlock = el('div', 'payout-now');
+  nowBlock.hidden = true;
+  const nowText = el('p', 'payout-note');
+  const nowBtn = el('button', 'payout-btn', 'Take a payout now');
+  nowBtn.type = 'button';
+  nowBtn.hidden = true;
+  nowBlock.append(nowText, nowBtn);
+  block.append(nowBlock);
+  let nowView = null;
+  async function refreshPayoutNow() {
+    nowBlock.hidden = true;
+    if (!canCashOut) return;
+    try {
+      nowView = payoutNowView(await fetchSellerPayoutNow());
+    } catch { nowView = null; } // no line, never an error: the screen is whole without it
+    if (!nowView) return;
+    nowText.textContent = nowView.text;
+    nowBtn.hidden = !nowView.action;
+    if (nowView.action) nowBtn.textContent = nowView.confirmLabel;
+    nowBlock.hidden = false;
+  }
+  nowBtn.addEventListener('click', async () => {
+    if (!nowView?.action) return;
+    const view = nowView;
+    const confirmed = await confirmDestructive({
+      title: 'Take a payout now', message: view.confirmMessage, confirmLabel: view.confirmLabel, variant: 'primary', returnFocusEl: nowBtn,
+    });
+    if (!confirmed) return;
+    nowBtn.disabled = true;
+    showInlineActionStatus(nowBlock, '');
+    try {
+      await takeSellerPayoutNow(view.chargeCents);
+      await refresh();
+      showInlineActionStatus(nowBlock, 'Payout requested.', { error: false });
+    } catch (err) {
+      showInlineActionStatus(nowBlock, err.message || 'Couldn\'t take a payout just now.');
+      await refreshPayoutNow(); // the charge may have moved: the new figure is shown
+    } finally {
+      nowBtn.disabled = false;
+    }
+  });
+
   async function refresh() {
     try {
       const payouts = await fetchSellerPayouts();
@@ -567,6 +613,7 @@ function buildOwed(account) {
         note.append(waiting);
       }
       note.classList.remove('error');
+      refreshPayoutNow();
       if (cashOutBtn) cashOutBtn.hidden = payouts.availableCents <= 0;
       // #5492: said instead of a button that would only be refused.
       else if (account.connected && payouts.availableCents > 0) {

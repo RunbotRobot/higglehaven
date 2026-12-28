@@ -341,6 +341,8 @@ async function handlePayoutNow(request, env, db) {
   const seller = await getOrCreateSellerForUser(db, user);
   await checkRateLimit(db, `seller-payout-now:${seller.seller_id}`, STRIPE_RATE_LIMIT_MAX);
   if (request.method === 'GET') {
+    // `closed`: the switch is off, so the screen draws nothing at all (a refusal sentence would be a line about something that does not exist yet).
+    if (!sellerPayoutScheduleEnabled(env)) return json({ available: false, closed: true });
     const quote = await paidPayoutQuote(env, db, seller);
     return json(quote.available
       ? { available: true, balanceCents: quote.availableCents, chargeCents: quote.chargeCents, sendCents: quote.sendCents }
