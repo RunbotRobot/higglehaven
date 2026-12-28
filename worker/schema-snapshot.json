@@ -1068,6 +1068,13 @@
       "token_hash": "TEXT|0||1",
       "user_id": "TEXT|1||0"
     },
+    "shipping_amounts_before_price_model": {
+      "bank_price_cents": "INTEGER|0||0",
+      "metadata_json": "TEXT|1||0",
+      "price_cents": "INTEGER|0||0",
+      "saved_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "template_id": "TEXT|0||1"
+    },
     "sign_post_reports": {
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "reason": "TEXT|0||0",
