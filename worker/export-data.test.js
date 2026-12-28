@@ -147,6 +147,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       avatarGenerationJobs: [],
       higglesRedemptions: [],
       higglesEarningsEvents: [],
+      higglesBalanceChanges: [],
       bundles: [],
       commissionHolds: [],
       auctionsRun: [],
@@ -175,6 +176,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       avatarGenerationJobs: [],
       higglesRedemptions: [],
       higglesEarningsEvents: [],
+      higglesBalanceChanges: [],
       bundles: [],
       commissionHolds: [],
       auctionsRun: [],
@@ -258,6 +260,8 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents) VALUES (?, ?, 250)
     `).bind(eventId, builder.builderId).run();
 
+    await env.DB.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + 250 WHERE builder_id = ?').bind(builder.builderId).run(); // #5912: the ledger writes the line itself
+
     const result = await api('/auth/export-data', builder.session());
     expect(result.body.commerce.videoGenerationJobs).toEqual([{
       jobId: 'export-data-job', providerTaskId: 'export-data-task', status: 'complete',
@@ -269,6 +273,10 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
     }]);
     expect(result.body.commerce.higglesEarningsEvents).toEqual([{
       eventId, amountCents: 250, amountUnits: 0, createdAt: expect.any(String), // #5248: the part under a cent, 0 here
+    }]);
+    expect(result.body.commerce.higglesBalanceChanges).toEqual([{
+      changeId: expect.any(Number), deltaUnits: 250 * 1000000, balanceAfterCents: expect.any(Number), fractionAfterUnits: 0,
+      kind: null, purchaseId: null, redemptionId: null, bidId: null, landletId: null, createdAt: expect.any(String),
     }]);
   });
 

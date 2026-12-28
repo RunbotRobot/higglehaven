@@ -4539,6 +4539,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       avatarGenerationJobs: [],
       higglesRedemptions: [],
       higglesEarningsEvents: [],
+      higglesBalanceChanges: [],
       bundles: [],
       commissionHolds: [],
       auctionsRun: [],
@@ -4591,6 +4592,11 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
 
   const higglesEarningsEvents = await db.prepare(`
     SELECT * FROM higgles_earnings_events WHERE builder_id = ? ORDER BY created_at DESC
+  `).bind(builderId).all();
+
+  // #5912: every change to the builder's higgle balance, newest first (the history starts when the ledger did).
+  const higglesBalanceChanges = await db.prepare(`
+    SELECT * FROM higgles_balance_changes WHERE builder_id = ? ORDER BY change_id DESC
   `).bind(builderId).all();
 
   const bundles = await db.prepare(`
@@ -4658,6 +4664,18 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       eventId: row.event_id,
       amountCents: row.amount_cents,
       amountUnits: row.amount_units ?? 0, // #5248: the part of the earning under a cent, in millionths of a cent
+      createdAt: row.created_at,
+    })),
+    higglesBalanceChanges: higglesBalanceChanges.results.map((row) => ({
+      changeId: row.change_id,
+      deltaUnits: row.delta_units, // millionths of a cent, signed
+      balanceAfterCents: row.balance_after_cents,
+      fractionAfterUnits: row.fraction_after_units,
+      kind: row.kind,
+      purchaseId: row.purchase_id,
+      redemptionId: row.redemption_id,
+      bidId: row.bid_id,
+      landletId: row.landlet_id,
       createdAt: row.created_at,
     })),
     bundles: bundles.results.map(bundleFromRow),
