@@ -942,6 +942,8 @@ function updateInstanceLodTiers() {
   // so they are the ones that get a cross-fade (few can run at once) and the
   // ones served before the slice runs out.
   const flipStartMs = performance.now();
+  // #5904: fades that have run their time end now, so the room they held is there for what this tick admits.
+  if (lodFlipScratch.length) batchCrossfades.update();
   for (const i of largestFirst(lodFlipScratch, lodItemsScratch)) {
     const object = lodObjectsScratch[i].object;
     const tier = tiers[i];
@@ -973,8 +975,19 @@ const tierCrossfades = createTierCrossfades({ durationMs: TIER_CROSSFADE_MS * fa
 // #4062: the same for batched placements (src/shop/batchCrossfade.js).
 // The arrival dissolve (#3407) and a cross-fade both swap the materials under a batch's root: no
 // cross-fade starts for a batch while its landlet's arrival is running.
+// #5904: the batch fades count time by the frame, not by the clock at the moment a placement happens to be moved, and the
+// tick that asks for changes first lets the fades that have run their time end (updateInstanceLodTiers). A fade lasts as
+// long as a tick is apart (0.4 s), and the tick used to run before the fades' own update in the frame, reading a clock a
+// few milliseconds on: so the tick after a fade started always found it still counted as running, its triangles still
+// held against the ceiling, and admitted nothing. A wall whose changes fill the ceiling took two ticks a group where one
+// would do (frame records of e2e/shop-wall-walk-continuous: 132 to the full version, a tick of nothing, 132 more, a tick
+// of nothing, then the 535 that want the middle version, which by then were sometimes far enough past their size that
+// they could not wait and changed in one frame, all 532 of them, in 3 runs of 20).
+let shopFrameNowMs = null;
+export function setShopFrameNow(nowMs) { shopFrameNowMs = nowMs; }
 const batchCrossfades = createBatchCrossfades({
   durationMs: BATCH_CROSSFADE_MS * fadeStretch(),
+  clock: () => shopFrameNowMs ?? performance.now(),
   isArriving: (batch) => !!batch.arrivalRun && !batch.arrivalRun.settled(),
 });
 // A batch about to be unloaded settles its fades first.
