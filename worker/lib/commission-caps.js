@@ -1,3 +1,4 @@
+import { ledgerNote } from './higgles-ledger.js'; // #5912
 // #1109 (owner decision, 2026-10-27): velocity-based limits on commission
 // cash outs, to close the chargeback fraud gap a plain refund's own
 // REFUND_PAYOUT_RATE haircut (migrations/0052) can't reach -- see
@@ -267,11 +268,16 @@ async function releaseOrRevokeHold(db, hold) {
 // concurrent-purchase race above.
 export function releaseHoldAndCreditStatements(db, { hold, amountCents, releaseStatement }) {
   const stillClaimable = `EXISTS (SELECT 1 FROM commission_holds WHERE hold_id = ? AND released_at IS NULL AND revoked_at IS NULL)`;
+  // #5912: the history of the balance names the credit a released hold makes (`sale_released`, with the sale's id): the note goes in
+  // just before the credit and out just after the batch's last statement. The statements themselves and their guards are unchanged.
+  const { open, close } = ledgerNote(db, hold.builder_id, { kind: 'sale_released', purchaseId: hold.purchase_id });
   return [
+    open,
     db.prepare(`UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ? AND ${stillClaimable}`)
       .bind(amountCents, hold.builder_id, hold.hold_id),
     db.prepare(`INSERT INTO higgles_earnings_events (event_id, builder_id, amount_cents, purchase_id) SELECT ?, ?, ?, ? WHERE ${stillClaimable}`)
       .bind(`earnings-${crypto.randomUUID()}`, hold.builder_id, amountCents, hold.purchase_id, hold.hold_id),
     releaseStatement,
+    close,
   ];
 }
