@@ -1,6 +1,6 @@
 // #4664: Add to basket and the Basket petal are drawn only while the server says a basket can be paid for
 // (GET /api/basket-config). With the answer "no", or no answer at all, the Shop stem is Friends, My purchases, Chat,
-// Nearby and a product's card offers Buy and nothing about a basket; with "yes" both appear (e2e/shop-basket.test.mjs
+// Nearby and a product's card offers no Add to cart (#5784: it says buying is not available right now); with "yes" both appear (e2e/shop-basket.test.mjs
 // covers using them). The answer is mocked here, whatever the e2e server's own switch says.
 import { launchPage, chooseIdentity, finish } from './helpers.mjs';
 

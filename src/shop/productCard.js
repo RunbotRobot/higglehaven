@@ -36,7 +36,7 @@ import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket, openBasketLeaf } from './basketLeaf.js';
 import { BUD_PANEL_OPENED } from '../ui/budPanels.js';
 import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
-import { basketCheckoutEnabled, onBasketConfig } from './basketConfig.js'; // #4664
+import { basketCheckoutEnabled, onBasketConfig, retryBasketConfig } from './basketConfig.js'; // #4664
 import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview, getPurchasePriceForMe } from '../api.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4958
 import { learnBankPriceModel } from './basketConfig.js'; // #5813
@@ -249,6 +249,8 @@ export function openProductCard(review) {
   openReview = review;
   if (!reopened) {
     noteProductCardOpened(performance.now());
+    // #5784: the cart is the one way to buy; a card that opens while the page does not know the cart can be paid for asks again.
+    if (!basketCheckoutEnabled()) void retryBasketConfig();
     fillCard(review);
     cardView.open(review.mesh.userData.template);
     refreshShippingIncludedPrice(review);
