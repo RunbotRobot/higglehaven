@@ -2147,6 +2147,9 @@ export function updateShopWorldServices(now, dt) {
   }
   updateConfettiBursts(dt);
   updateShopAttention(dt);
+  // #5904: outside a frame the frame's time is stale by however long the frame took, so a fade started from
+  // there (a forced check) would be dated into the past and could be over before it was ever drawn.
+  setShopFrameNow(null);
 }
 
 // Every frame's own nearest-in-view-and-range placed item, with how long

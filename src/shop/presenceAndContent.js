@@ -983,6 +983,8 @@ const tierCrossfades = createTierCrossfades({ durationMs: TIER_CROSSFADE_MS * fa
 // would do (frame records of e2e/shop-wall-walk-continuous: 132 to the full version, a tick of nothing, 132 more, a tick
 // of nothing, then the 535 that want the middle version, which by then were sometimes far enough past their size that
 // they could not wait and changed in one frame, all 532 of them, in 3 runs of 20).
+// It is null outside a frame (the frame clears it when it ends), where the real clock is read: the last frame's
+// time is stale there by however long that frame took.
 let shopFrameNowMs = null;
 export function setShopFrameNow(nowMs) { shopFrameNowMs = nowMs; }
 const batchCrossfades = createBatchCrossfades({

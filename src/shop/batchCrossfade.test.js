@@ -109,6 +109,20 @@ describe('a batched placement changes version through a dissolve (#4062)', () =>
     expect(batch.fadeMeshes.size).toBe(0);
   });
 
+  it('is never drawn behind where it started when a frame\'s time is a little before the fade\'s start (#5904)', () => {
+    // A fade begun outside a frame is dated by the real clock; the next frame's own time can be just before it.
+    const { batch, handles } = makeBatch(4);
+    const { fades, state } = makeFades();
+    fades.move(batch, handles[1], BATCH_TIER_MID);
+    state.now -= 12;
+    fades.update();
+    expect(state.dissolves[0].level).toBe(0);
+    expect(fades.inFlightCount).toBe(1);
+    state.now += 12 + BATCH_CROSSFADE_MS / 2;
+    fades.update();
+    expect(state.dissolves[0].level).toBeCloseTo(0.5, 5);
+  });
+
   it('rebuilds the set\'s bounds when the fade ends, so it is neither culled nor missed by a tap on stale ones', () => {
     const { batch, handles } = makeBatch(3);
     const { fades, state } = makeFades();

@@ -204,7 +204,9 @@ export function createBatchCrossfades({
   }
 
   // How far a cohort's incoming version has dissolved in: where it started plus the time since.
-  const cohortLevel = (cohort, nowMs) => cohort.startLevel + (nowMs - cohort.startMs) / durationMs;
+  // Never behind where it started: a fade begun outside a frame is dated by the real clock, and the next
+  // frame's own time can be a few milliseconds before that (#5904).
+  const cohortLevel = (cohort, nowMs) => cohort.startLevel + Math.max(0, nowMs - cohort.startMs) / durationMs;
 
   // A cap says no fade for this placement now. With `canWait`, and when room will come back (a fade is
   // running and ends, or the frame's one start is spent) and it has not waited long, it WAITS; otherwise it
