@@ -313,7 +313,7 @@ export async function createCustomShopAvatar(modelUrl, appliedAnimation = null, 
     // #3287: same role matching as other players' bodies and the upload wizard.
     const picked = pickAvatarClips(animations, ['idle', 'walk', 'fly'], animationIsCompatible ? null : clipRoles);
     for (const state of ['idle', 'walk', 'fly']) {
-      if (picked[state]) actions[state] = mixer.clipAction(closeClipLoop(playInPlace(picked[state], container.userData.model))); // #5024: a loop that does not close restarts with a cut; #5867: played in place, the travel taken off the root
+      if (picked[state]) actions[state] = mixer.clipAction(closeClipLoop(playInPlace(picked[state], container.userData.model, picked.idle))); // #5024: a loop that does not close restarts with a cut; #5867: played in place, the travel taken off the root
     }
     if (Object.keys(actions).length === 0) { mixer = null; actions = null; }
   }
