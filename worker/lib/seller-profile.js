@@ -36,6 +36,7 @@ import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #527
 // handleSellerPayouts out of worker/index.js -- import it from its real
 // home instead of back through index.js.
 import { handleSellerPayouts, unpaidProceedsBlockMessage, sellerHasHeldShares } from './seller-payouts-tax.js';
+import { sellerPayoutScheduleEnabled, setManualPayoutSchedule } from './seller-payout-schedule.js'; // #5910
 import {
   sellerFromRow, getOrCreateSellerForUser, stripeAccountStatusJson, stripeConfigured, stripeRequest,
   stripeRequestV2, deriveStripeOnboardingStatus, requireSessionSeller, integerValue, selectRowsByIdsChunked,
@@ -770,6 +771,9 @@ async function createOrUpdateStripeAccountInner(env, v2AccountParams, v1External
       // Read the account again so the status and what is still due include the person just added.
       account = await stripeRequest(env, 'GET', `accounts/${accountId}`);
     }
+    // #5910 (leaf 3): a new seller account starts on a manual payout schedule while the switch is on (off by default). Best effort: a failure
+    // here never stops the onboarding; the admin tool that applies the schedule to every account is the way to fix one.
+    if (createdNewAccount && sellerPayoutScheduleEnabled(env)) await setManualPayoutSchedule(env, accountId);
     return { account, createdNewAccount };
   } catch (error) {
     if (createdNewAccount) {

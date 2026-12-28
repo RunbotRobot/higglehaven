@@ -2430,6 +2430,11 @@ best-effort: if Stripe cannot be reached the stored status is returned
 unchanged rather than an error. The client sends it once after Stripe sends
 the person back (the `?stripe=return` marker on the return URL).
 
+While the Worker variable `SELLER_PAYOUT_SCHEDULE_ENABLED` is the string `"true"` (off unless set; #5910), creating a new account also
+puts it on a manual payout schedule (`POST /v1/balance_settings` for that account, `payments[payouts][schedule][interval]=manual`), so
+the provider stops sending it a payout every day; the platform's payout job (a later leaf) pays it out instead. It is best effort and
+never changes the answer: a failure is logged and the account is created as before. It does nothing to an existing account.
+
 ### `POST /api/sellers/me/stripe-account/bank`
 ### `POST /api/builders/me/stripe-account/bank`
 
