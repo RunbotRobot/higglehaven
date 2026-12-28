@@ -18,13 +18,15 @@ export function sellerPayoutScheduleEnabled(env) {
 }
 
 // Sets the account to manual. Returns true when the provider accepted it, false when it did not (the reason goes to the log, never to a person).
-export async function setManualPayoutSchedule(env, stripeAccountId) {
+// `attempt` makes the idempotency key per attempt (the admin tool passes one): the provider replays a saved result, a refusal included, for 24 hours,
+// so a retry under the same key would replay the refusal. Onboarding passes none and keeps the constant key.
+export async function setManualPayoutSchedule(env, stripeAccountId, attempt) {
   if (typeof stripeAccountId !== 'string' || !stripeAccountId.startsWith('acct_')) return false;
   try {
     await stripeRequest(
       env, 'POST', 'balance_settings',
       { payments: { payouts: { schedule: { interval: 'manual' } } } },
-      `payout-schedule-manual:${stripeAccountId}`, stripeAccountId,
+      attempt ? `payout-schedule-manual:${stripeAccountId}:${attempt}` : `payout-schedule-manual:${stripeAccountId}`, stripeAccountId,
     );
     return true;
   } catch (error) {
