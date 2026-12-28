@@ -1,5 +1,5 @@
 import { withNotFoundPage } from './lib/not-found-page.js';
-import { withLedgerNote } from './lib/higgles-ledger.js'; // #5912
+import { withLedgerNote, ledgerNote } from './lib/higgles-ledger.js'; // #5912
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
 import { validateSignStyle, isDefaultSignStyle, normalizeSignStyle } from '../shared/sign-style.js'; // #5026 leaf b
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer, looseUsernamesAllowed } from './lib/username-rules.js';
@@ -2430,6 +2430,7 @@ export function auctionSettlementEventId(auctionId) {
 // crash-resume path below can build the exact same batch from a winning
 // bid, whichever call actually determined it.
 function buildAuctionWinnerSettlementStatements(db, auction, winner) {
+  const auctionSaleNote = ledgerNote(db, auction.seller_builder_id, { kind: 'auction_sale', landletId: auction.landlet_id }); // #5912
   return [
     // #809: this transfer is the true, final say on who owns this landlet
     // now — but handleStartAuction's own atomic ownership re-check (added
@@ -2456,9 +2457,12 @@ function buildAuctionWinnerSettlementStatements(db, auction, winner) {
     // as the three deletes just above, for sold_out_markers -- missed when
     // #2068 introduced the table, after this cleanup shape was established.
     db.prepare('DELETE FROM sold_out_markers WHERE landlet_id = ?').bind(auction.landlet_id),
+    // #5912: the seller's credit is named an auction sale in the balance history (the note brackets only this statement).
+    auctionSaleNote.open,
     db.prepare(`
       UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?
     `).bind(winner.amount_cents, auction.seller_builder_id),
+    auctionSaleNote.close,
     // Land cap (docs/SPEC.md §3, migrations/0050) grows off a genuine
     // trailing-30-day earnings WINDOW, not the lifetime
     // higgles_balance_cents total above — this per-event ledger is what
