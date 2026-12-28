@@ -11,15 +11,24 @@ export const LEDGER_KINDS = Object.freeze([
   'bid_held', 'bid_returned', 'auction_sale', 'admin_grant',
 ]);
 
-export function withLedgerNote(db, builderId, { kind, purchaseId = null, redemptionId = null, bidId = null, landletId = null }, statements) {
-  if (!LEDGER_KINDS.includes(kind)) throw new TypeError(`withLedgerNote: unknown kind ${kind}`);
-  if (!builderId) return statements;
-  return [
-    db.prepare(`
+// The two statements that bracket a stretch of a batch: `open` puts the note in, `close` takes it out. Use this where the balance
+// statements are pushed one by one among others (a sale); use withLedgerNote where they are already a list. Statements between
+// the two that change the builder's balance are all named by the note; changes to any other builder are not.
+export function ledgerNote(db, builderId, { kind, purchaseId = null, redemptionId = null, bidId = null, landletId = null }) {
+  if (!LEDGER_KINDS.includes(kind)) throw new TypeError(`ledgerNote: unknown kind ${kind}`);
+  return {
+    // Only for a builder who still exists: the note references builders, so a plain INSERT for a builder who has just gone would
+    // fail the whole batch (a paid sale's receipt with it) where every other statement here is meant to do nothing (second read of #5930).
+    open: db.prepare(`
       INSERT OR REPLACE INTO higgles_change_notes (builder_id, kind, purchase_id, redemption_id, bid_id, landlet_id)
-      VALUES (?, ?, ?, ?, ?, ?)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM builders WHERE builder_id = ?1)
     `).bind(builderId, kind, purchaseId, redemptionId, bidId, landletId),
-    ...statements,
-    db.prepare('DELETE FROM higgles_change_notes WHERE builder_id = ?').bind(builderId),
-  ];
+    close: db.prepare('DELETE FROM higgles_change_notes WHERE builder_id = ?').bind(builderId),
+  };
+}
+
+export function withLedgerNote(db, builderId, note, statements) {
+  if (!builderId) return statements;
+  const { open, close } = ledgerNote(db, builderId, note);
+  return [open, ...statements, close];
 }
