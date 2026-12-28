@@ -9,7 +9,7 @@ import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFr
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
-import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult, testLineNote } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
@@ -51,6 +51,15 @@ function lineRow(line, { maxQuantity, onChange, quoteLine, quote, onAccept }) {
     note.className = sentence ? 'orders-note error basket-line-note' : 'orders-note basket-line-price';
     note.textContent = sentence || linePriceText(quoteLine, quote, formatPriceCents);
     notes.push(note);
+    // #5784: an admin's test purchase (a seller whose payouts are not finished) says so on its line, in the sentence Buy's own
+    // confirmation used, so the order it becomes is never read as a real card payment.
+    const testNote = testLineNote(quoteLine);
+    if (testNote) {
+      const test = document.createElement('div');
+      test.className = 'orders-note basket-line-test';
+      test.textContent = testNote;
+      notes.push(test);
+    }
     if (quoteLine.status === 'price_changed') {
       notes.push(button('Accept new price', `Accept the new price for ${line.productName || 'this'}`, () => onAccept(line.instanceId, quoteLine.unitPriceCents), 'accept'));
     }
