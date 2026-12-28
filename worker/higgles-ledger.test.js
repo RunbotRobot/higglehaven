@@ -3,7 +3,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SHARE_UNITS_PER_CENT as U } from '../shared/money.js';
 import { creditFractionStatement, debitFractionStatement } from './lib/builder-share.js';
-import { withLedgerNote, LEDGER_KINDS } from './lib/higgles-ledger.js';
+import { withLedgerNote, ledgerNote, LEDGER_KINDS } from './lib/higgles-ledger.js';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
 
@@ -72,6 +72,14 @@ describe('higgles_balance_changes (#5912)', () => {
     expect(() => withLedgerNote(env.DB, 'b', { kind: 'nonsense' }, [])).toThrow(TypeError);
     const stmts = [{}];
     expect(withLedgerNote(env.DB, null, { kind: LEDGER_KINDS[0] }, stmts)).toBe(stmts);
+  });
+
+  it('does nothing, rather than failing the batch, for a builder who has just gone (second read of #5930)', async () => {
+    const { open, close } = ledgerNote(env.DB, 'builder-that-is-gone', { kind: 'sale', purchaseId: 'p-gone' });
+    const other = env.DB.prepare('SELECT 1 AS ok');
+    const results = await env.DB.batch([open, other, close]);
+    expect(results[1].results[0].ok).toBe(1);
+    expect((await env.DB.prepare('SELECT count(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind('builder-that-is-gone').first()).n).toBe(0);
   });
 
   it('goes with the builder when the builder is deleted', async () => {

@@ -17,9 +17,11 @@ export const LEDGER_KINDS = Object.freeze([
 export function ledgerNote(db, builderId, { kind, purchaseId = null, redemptionId = null, bidId = null, landletId = null }) {
   if (!LEDGER_KINDS.includes(kind)) throw new TypeError(`ledgerNote: unknown kind ${kind}`);
   return {
+    // Only for a builder who still exists: the note references builders, so a plain INSERT for a builder who has just gone would
+    // fail the whole batch (a paid sale's receipt with it) where every other statement here is meant to do nothing (second read of #5930).
     open: db.prepare(`
       INSERT OR REPLACE INTO higgles_change_notes (builder_id, kind, purchase_id, redemption_id, bid_id, landlet_id)
-      VALUES (?, ?, ?, ?, ?, ?)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM builders WHERE builder_id = ?1)
     `).bind(builderId, kind, purchaseId, redemptionId, bidId, landletId),
     close: db.prepare('DELETE FROM higgles_change_notes WHERE builder_id = ?').bind(builderId),
   };
