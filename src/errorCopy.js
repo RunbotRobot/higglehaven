@@ -48,7 +48,9 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   payment_unconfirmed: "We couldn't confirm your payment yet. If your card was charged, the order appears in My purchases shortly. Check there before paying again.",
   // #4456: refused before any card is touched: the price moved between the one the shopper saw and now.
   // #5135: refused before any card is touched; the figure is the one shared constant, never a second copy.
-  below_card_minimum: `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. You were not charged.`,
+  // #5784: it is met in the cart now (the card's one way to buy), so it names the way past the limit, in the words the bank's
+  // own minimum uses (bankBelowMinimumNote): several products in one cart are one payment, and that payment can reach it.
+  below_card_minimum: `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. A cart of several products can reach it. You were not charged.`,
   // #5135: Buy on a tab refused; nothing was added to the tab and nothing was charged.
   tab_not_available: "This product can't go on a tab. You were not charged.",
   tab_needs_card: 'Save a card for your tab first. You were not charged.',
@@ -103,11 +105,3 @@ export function playerErrorMessage(code, fallback) {
   return (code && Object.hasOwn(PLAYER_ERROR_COPY, code) && PLAYER_ERROR_COPY[code]) || fallback;
 }
 
-// #5813 (leaf 7 of #5795): Buy on one product whose card price is under the card minimum, under the bank-price model with no tab
-// to take it. The limit is the same sentence; the way past it is named beside it, in the words the bank's own minimum uses
-// (bankBelowMinimumNote): several products in one cart are one payment, and that payment can reach the minimum. With the model
-// off the notice is what it always was.
-export function belowCardMinimumNotice({ priceModel = false } = {}) {
-  if (!priceModel) return PLAYER_ERROR_COPY.below_card_minimum;
-  return `Card payments start at ${formatCents(CARD_MINIMUM_CENTS)}, and this comes to less. A cart of several products can reach it. You were not charged.`;
-}

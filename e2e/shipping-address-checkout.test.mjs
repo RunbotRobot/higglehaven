@@ -1,12 +1,13 @@
-// #4599 (shipping, 2/8): Buy on a shipped product asks where it goes before anything is sent. The form names what is
-// missing where the person is typing, Cancel leaves the card open and buys nothing, and a filled-in form carries the
+// #4599 (shipping, 2/8): paying for a shipped product asks where it goes before anything is sent. The form names what is
+// missing where the person is typing, Cancel leaves the cart as it was and buys nothing, and a filled-in form carries the
 // address through to the order, which keeps its own copy (My Purchases shows "Ships to"). A digital good never asks.
-// The seller has no payments set up and the buyer is an admin, so the no-card path is the one taken: the address is
-// asked first, then the usual "Buy this product?" confirmation.
+// #5784: the card's one way to buy is Add to cart, and paying is the cart's own button. The seller has no payments set up
+// and the buyer is an admin, so this is the admin's test purchase, which the cart now takes: the cart's line says it is a
+// test and nothing is charged (#5120), the button says "Buy as a test", and the address is asked before the order is made.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin, openCartFromCard } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -92,12 +93,22 @@ await page.waitForFunction(() => window.__testShopLoadedInstanceCount() >= 1, nu
 await page.waitForTimeout(800);
 await page.evaluate((id) => window.__testTapShopProductByInstanceId(id), SHIPPED_ID);
 await page.waitForFunction(() => !document.getElementById('product-card').hidden, null, { timeout: 8000 });
-await page.waitForSelector('#product-card-buy-btn.visible', { timeout: 8000 });
+check(await page.evaluate(() => document.getElementById('product-card-buy-btn') === null), 'the card has no Buy button (#5784)');
+const press = async (selector) => { try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); } };
+// From the open card to the cart's pay button, ready and not yet pressed.
+const toCart = () => openCartFromCard(page, press);
+const pressPay = () => press('#bud-leaf-basket .basket-pay-button');
+const cartRows = () => page.locator('#bud-leaf-basket .basket-row').count();
 
-// Buy asks for the address first.
-await page.click('#product-card-buy-btn');
+// The cart says this is a test purchase, and its button says so too; paying asks for the address first.
+const cart = await toCart();
+const testNote = await page.evaluate(() => document.querySelector('#bud-leaf-basket .basket-line-test')?.textContent.trim() ?? '');
+check(/test purchase.*nothing is charged/.test(testNote), `the cart's line says this is a test purchase and nothing is charged (${testNote})`);
+check(cart.pay === 'Buy as a test', `the cart's button says it is a test (${cart.pay})`);
+await shot('cart-test-line');
+await pressPay();
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 10000 });
-check((await page.locator('#confirm-modal.visible').count()) === 0, 'the address is asked before any confirmation');
+check((await page.locator('#confirm-modal.visible').count()) === 0 && (await page.locator('#checkout-modal.visible').count()) === 0, 'the address is asked before anything else, and no payment sheet opens');
 // #4979 walk: the title never runs under the Close button (at doubled text it wraps to a second line).
 const titleClear = await page.evaluate(() => {
   document.documentElement.style.fontSize = '32px'; // doubled text, as a browser's own setting scales it
@@ -128,15 +139,15 @@ await page.click('#shipping-address-continue-btn');
 await page.waitForTimeout(200);
 check((await modalOpen()) === 1 && /postal code does not look right/i.test(await page.textContent('#shipping-address-error')), 'a postal code that does not look right is refused on the form, saying what a good one looks like');
 
-// Cancel buys nothing and leaves the card open.
+// Cancel buys nothing and leaves the cart as it was.
 await page.click('#shipping-address-cancel-btn');
 await page.waitForFunction(() => !document.getElementById('shipping-address-modal').classList.contains('visible'), null, { timeout: 5000 });
-check((await page.locator('#product-card:not([hidden])').count()) === 1, 'cancelling leaves the product card open');
+check((await cartRows()) === 1, 'cancelling leaves the product in the cart');
 check((await pageFetchJson('/api/purchases/mine')).body?.purchases?.length === 0, 'cancelling buys nothing');
 
-// Fill it in, then confirm.
-await page.waitForFunction(() => !document.getElementById('product-card-buy-btn').disabled, null, { timeout: 5000 });
-await page.click('#product-card-buy-btn');
+// Fill it in: the order is made.
+await page.waitForSelector('#bud-leaf-basket .basket-pay-button:not([disabled])', { timeout: 8000 });
+await pressPay();
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 10000 });
 await page.fill('#shipping-address-name', 'Ship Tester');
 await page.fill('#shipping-address-line1', '12 Orchard Lane');
@@ -145,24 +156,6 @@ await page.fill('#shipping-address-region', 'OR');
 await page.fill('#shipping-address-postal', '97201');
 await shot('filled');
 await page.click('#shipping-address-continue-btn');
-await page.waitForSelector('#confirm-modal.visible', { timeout: 10000 });
-// #5118: "product" not "item"; the refund sentence is its own smaller line under the question, with "Return policy" a link
-// that opens the policy over the dialog without losing the purchase.
-check((await page.textContent('#confirm-modal-title')).trim() === 'Buy this product?', 'the Buy dialog says product, not item');
-check(!/Refunds return/.test(await page.textContent('#confirm-modal-message')), 'the refund sentence is not in the question line');
-// #5120: this is the admin no-card path (the seller has no payouts), so the question says it is a test and nothing is charged.
-check(/test purchase.*nothing is charged/.test(await page.textContent('#confirm-modal-message')), 'the Buy dialog says this is a test purchase and nothing is charged');
-check(/^Refunds return 99% — see Return policy\.$/.test((await page.textContent('#confirm-modal-note')).trim()), 'the refund sentence stands on its own line');
-const noteSize = await page.evaluate(() => [getComputedStyle(document.getElementById('confirm-modal-note')).fontSize, getComputedStyle(document.getElementById('confirm-modal-message')).fontSize].map(parseFloat));
-check(noteSize[0] < noteSize[1], 'and is smaller than the question');
-await shot('buy-dialog');
-await page.click('#confirm-modal-note-link');
-await page.waitForSelector('#refund-policy-modal.visible', { timeout: 5000 });
-check(await page.evaluate(() => document.getElementById('confirm-modal').classList.contains('visible')), 'the Buy dialog stays open under the policy');
-await page.click('#refund-policy-close-btn');
-await page.waitForFunction(() => !document.getElementById('refund-policy-modal').classList.contains('visible'), null, { timeout: 5000 });
-check(await page.evaluate(() => document.getElementById('confirm-modal').classList.contains('visible')), 'closing the policy leaves the Buy dialog to confirm');
-await page.click('#confirm-modal-confirm-btn');
 // The no-card path ends in a celebration, not a notice; the order is the thing to wait for.
 await page.waitForFunction(async () => (await (await fetch('/api/purchases/mine')).json()).purchases?.length === 1, null, { timeout: 15000 });
 
@@ -171,21 +164,25 @@ check(mine.length === 1, 'one order was made');
 check(mine[0]?.testPurchase === true, 'the order is marked as one that took no payment (My purchases says it is a test purchase, #5120, #5534)');
 check(mine[0]?.shippingAddress?.line1 === '12 Orchard Lane' && mine[0]?.shippingAddress?.country === 'US', 'the order keeps the address it was bought with');
 
+check((await pageFetchJson('/api/basket')).body?.lines?.length === 0, 'the product left the cart when the order was made');
+
 // #4674: the address typed at checkout was kept on the account (the box is ticked when none is kept yet), and the next
-// Buy offers it: the form opens filled in with a chooser of kept addresses.
+// payment offers it: the form opens filled in with a chooser of kept addresses.
 const kept = (await pageFetchJson('/api/addresses')).body?.addresses || [];
 check(kept.length === 1 && kept[0].line1 === '12 Orchard Lane', 'the address typed at checkout is kept on the account');
+if (await page.locator('#bud-leaf-basket .bud-leaf-close').isVisible().catch(() => false)) await press('#bud-leaf-basket .bud-leaf-close');
+await page.waitForTimeout(600);
 await page.keyboard.press('Escape');
 await page.waitForTimeout(600);
 await page.evaluate((id) => window.__testTapShopProductByInstanceId(id), SHIPPED_ID);
-await page.waitForSelector('#product-card-buy-btn.visible', { timeout: 8000 });
-await page.waitForFunction(() => !document.getElementById('product-card-buy-btn').disabled, null, { timeout: 8000 });
-await page.click('#product-card-buy-btn');
+await page.waitForFunction(() => !document.getElementById('product-card').hidden, null, { timeout: 8000 });
+await toCart();
+await pressPay();
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 10000 });
 await page.waitForSelector('#shipping-address-saved-label:not([hidden])', { timeout: 8000 });
-check((await page.inputValue('#shipping-address-name')) === 'Ship Tester', 'the next Buy opens with the kept address filled in');
+check((await page.inputValue('#shipping-address-name')) === 'Ship Tester', 'the next payment opens with the kept address filled in');
 check((await page.inputValue('#shipping-address-line1')) === '12 Orchard Lane', 'including the street');
 await shot('kept-address');
 await page.click('#shipping-address-cancel-btn');
 
-await finish(browser, { pass, label: '#4599: Buy on a shipped product asks for an address, and the order keeps it', errors });
+await finish(browser, { pass, label: '#4599: paying for a shipped product asks for an address, and the order keeps it', errors });

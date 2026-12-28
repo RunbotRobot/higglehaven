@@ -1,5 +1,5 @@
 // #4602 (Shipping 5/8, part of #4394): with "Dim what cannot ship to me" on, a product that ships to the United States only is
-// washed toward cream where it stands (the real model, still there and still tappable) and its card offers no Buy and says
+// washed toward cream where it stands (the real model, still there and still tappable) and its card offers no Add to cart (#5784: the card's one buying button) and says
 // why; a product with no such limit is untouched. Both are judged for a shopper whose country is France.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -134,7 +134,7 @@ if (!domesticPoint) await finish(browser, { pass: false, label: '#4602: ship dim
 const cardState = () => page.evaluate(() => ({
   name: document.getElementById('product-card-name').textContent.trim(),
   state: document.getElementById('product-card-state').textContent.trim(),
-  buyShown: document.getElementById('product-card-buy-btn').classList.contains('visible'),
+  buyShown: document.getElementById('product-card-basket-btn').classList.contains('visible'),
 }));
 
 // The dim is one number per product (its template), so two products sharing one model file can differ.
@@ -150,7 +150,7 @@ await page.waitForTimeout(1200);
 const domestic = await cardState();
 console.log('domestic crate card:', JSON.stringify(domestic));
 check(/does not ship to your country/.test(domestic.state), `the card says it does not ship (${domestic.state})`);
-check(!domestic.buyShown, 'no Buy for a product that does not ship here');
+check(!domestic.buyShown, 'no Add to cart for a product that does not ship here');
 
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => document.getElementById('product-card').hidden, null, { timeout: 5000 });
@@ -159,6 +159,6 @@ await page.waitForFunction(() => !document.getElementById('product-card').hidden
 await page.waitForTimeout(1200);
 const plain = await cardState();
 check(!/does not ship/.test(plain.state), 'a product with no limit is not called unshippable');
-check(plain.buyShown, 'a product that ships here still offers Buy');
+check(plain.buyShown, 'a product that ships here still offers Add to cart');
 
-await finish(browser, { pass: pass && errors.length === 0, label: '#4602: a product that does not ship to the shopper offers no Buy and says why; one that does is untouched', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#4602: a product that does not ship to the shopper offers no Add to cart and says why; one that does is untouched', errors });

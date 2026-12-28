@@ -1257,7 +1257,7 @@ export async function fetchVideoGenerationJobStatus(jobId) {
   return requestJson(`/video-generation-jobs/${encodeURIComponent(jobId)}`); // { jobId, status, modelUrl, error }
 }
 
-// #1728: unlike the retry key a single purchase kept (#473; that call is gone with the Buy button, #5784) (scoped by an existing
+// #1728: unlike the retry key a single purchase once kept (#473) (scoped by an existing
 // instanceId), a brand-new catalog template has no pre-existing resource
 // id to scope by -- the closest stable value known before the create
 // call is the model the seller already uploaded (modelUrl). The server
@@ -1558,7 +1558,7 @@ export async function fetchUnreadDirectMessageCount() {
 }
 
 // #1719: same "mint+persist a raw key across a retry of what the client
-// considers the same attempt" pattern as the retry key a single purchase kept (#473; that call is gone with the Buy button, #5784) —
+// considers the same attempt" pattern as the retry key a single purchase once kept (#473) —
 // dmComposeInput's text isn't cleared on error (src/main.js's compose-form
 // handler), so a dropped response after the message already landed
 // server-side invites an innocent resubmit of the exact same text. A much
@@ -1671,7 +1671,7 @@ export async function fetchLandletVersions(landletId, { limit, cursor } = {}) {
   return requestJson(`/landlets/${encodeURIComponent(landletId)}/versions${qs ? `?${qs}` : ''}`);
 }
 
-// #1721: same #473 pattern as the retry key a single purchase kept (#473; that call is gone with the Buy button, #5784) -- a lost
+// #1721: same #473 pattern as the retry key a single purchase once kept (#473) -- a lost
 // response after this POST already landed (a network drop, not a
 // double-click: the Publish button already disables itself for the
 // duration, same as every other owner-gated save in this file) looks,
@@ -1822,7 +1822,7 @@ export async function fetchBundles() {
   }
 }
 
-// #1720: same shape as the retry key a single purchase kept (#473; that call is gone with the Buy button, #5784) (#473/#974) — persist
+// #1720: same shape as the retry key a single purchase once kept (#473) (#473/#974) — persist
 // a key across a retry of what the caller considers the same save attempt
 // (most commonly a dropped response after the server's INSERT already
 // landed, leading to a second "Save bundle" click with the same content).
@@ -2025,7 +2025,7 @@ export async function fetchCalendarEvents(instanceId) {
 // own profile instead of trusting client-supplied free text.
 
 // #1716: same "a lost response looks identical to never having reached the
-// server" protection as the retry key a single purchase kept (#473; that call is gone with the Buy button, #5784) (#473) — a dropped
+// server" protection as the retry key a single purchase once kept (#473) (#473) — a dropped
 // POST response and the innocent manual retry it invites would otherwise
 // create a second, fully duplicate calendar event that independently
 // re-fires its own one-shot trigger effect. Scoped per instanceId (not

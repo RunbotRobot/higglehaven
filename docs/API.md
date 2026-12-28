@@ -3290,6 +3290,8 @@ The cart's free lines (#5769) are taken once every priced line is the shopper's,
 `POST /api/basket/checkout/cancel { basketOrderId }` (behind the cart switch): the shopper closed the sheet of a cart payment that carries their tab. For an order of the caller's own that is `pending` and holds a tab (`charge_mode: interactive`), it cancels the PaymentIntent at Stripe, closes the order and sends the tab back to `open`: `{ cancelled: true }`. A payment that already succeeded is finalized instead (`{ cancelled: false, paid: true }`), one still `processing` is left alone, and anything else (another shopper's order, an order with no tab, one already closed) answers `{ cancelled: false }` and changes nothing. A refused Stripe cancel is re-read before anything is closed, and an unanswered cancel is left to the pending-order sweep, which frees the tab the same way.
 `hasCard` is whether a card the shopper agreed to is saved. Nothing is written or charged by the quote.
 
+**Nothing on the page leads to `POST /api/instances/:id/purchase` any more (#5784).** The product card's one way to buy is Add to cart, and every purchase a person makes is the cart's (`POST /api/basket/checkout`): a paid cart, a free one, an admin's test purchase, a cart on the tab. The route is kept, with its quote's read (`GET .../purchase-quote?priceForMe=1`, which the card still asks for its price) and its pay-ways twin, because the worker's tests, the e2e walks that buy by request, the local seed (`scripts/seed-local-world.mjs`) and the simulated paid purchase seam call it, and because the cart's own no-card and one-product paths are its functions (`writeNoCardPurchase`, `startOneProductAsCart`). It checks what it always checked for whoever calls it; nothing about it is looser for having no button.
+
 **Buy on a tab (#5135): `POST /api/instances/:id/purchase` with `"payOnTab": true`.** `404` while `TAB_PURCHASES_ENABLED` is off. The offer above is advisory: the route
 recomputes it. For a plain `add` with a saved, agreed card it answers `201 { "tab": { "onTab": true, "tabId", "tabCents", "productName" } }` (`200` with the same body for a
 retry of the same line) and has written exactly two things: a `purchase_tab_lines` row (with the snapshot a real purchase will need) and, for an avatar or animation, the ownership
@@ -8660,7 +8662,7 @@ rather than its own floating pill — #1813 removed the original
 version was, but the owner flagged that as noisy (N42): since every
 instance is reviewable, a purely-proximity hint would show near almost
 anything a shopper walks up to. `updateReviewFade` gates its visibility
-(and the card's Buy button, below) on `shopTappedProduct`
+(and the card's Add to cart button, below; it stood in for Buy from #5784) on `shopTappedProduct`
 instead — the same tap-to-inspect state that opens the card in
 the first place — so a shopper has to deliberately tap the product first,
 still re-checking `SIGN_INTERACT_RADIUS_M` every frame so walking away
@@ -10535,8 +10537,18 @@ it; its action buttons' visibility is driven by `updateReviewFade` in
 `src/shop/worldSprites.js`, shared with "Product reviews" and "Product
 pricing" above — see "Product reviews"' own note on why this is
 tap-driven, not proximity, and `productCardState` in
-`src/shop/productCardLayout.js` for exactly when each petal shows) has a
-yellow "Buy" button (`#product-card-buy-btn`, `handleShopProductBuyClick`),
+`src/shop/productCardLayout.js` for exactly when each petal shows) had a
+yellow "Buy" button (`#product-card-buy-btn`, `handleShopProductBuyClick`) until #5784 (owner, 2026-12-26: "I'd like to
+get rid of the Buy button"). **The card now has one way to buy, a yellow "Add to cart" button
+(`#product-card-basket-btn`), with "Open cart" (`#product-card-opencart-btn`) under it once something is in the cart;
+paying is the cart's own button (`src/shop/basketLeaf.js`, `POST /api/basket/checkout`), which does everything Buy did:
+the address step, the ZIP question, the way of paying, a free product, an admin's test purchase, the tab (off), and the
+step that fixes a refusal about the person's own account. The Buy button, `handleShopProductBuyClick`, the "Buy this
+product?" confirmation and the page's `purchaseInstance`, `getPurchaseQuote` and `getPurchasePayWays` calls are gone.
+While the page does not know that the cart can be paid for (its switch could not be read, or is off) a product that is
+for sale says "Buying isn't available right now. Close this card and open it again in a moment." and offers no button, so
+switching the cart off now switches buying off.** What follows describes the Buy button as it was, kept for the history
+of the checkout sheet it opened, which the cart's payment still uses. It was
 shown only when the tapped instance's template has a price set, is not a
 test model and is not out of stock (`stockQuantity` 0), and the shopper
 stands within `SIGN_INTERACT_RADIUS_M` of it. Clicking it
@@ -14331,11 +14343,12 @@ no pointer). It shows the name and price (`#product-card-name`,
 `#product-card-price`; `productInfoParts` in `src/shop/worldSprites.js`), every
 disclosure a buyer must see before buying as always-visible notes
 (`#product-card-notes`: test model, digital good, ships to the United States
-only, no returns, animation compatibility), and one yellow Buy petal
-(`#product-card-buy-btn`). "More" (`#product-card-more-btn`) opens Rate this
-Product and Return Policy. When it offers no Buy petal it says why in plain
+only, no returns, animation compatibility), and one yellow petal, Add to cart
+(`#product-card-basket-btn`; #5784: it took the place of the Buy petal, `#product-card-buy-btn`, which is gone). "More"
+(`#product-card-more-btn`) opens Rate this
+Product and Return Policy. When it offers no Add to cart petal it says why in plain
 words (`#product-card-state`): "Out of stock.",
-"Not for sale.", or the testing-model line. `productCardState` is the one place
+"Not for sale.", "You already own this.", the testing-model line, or that buying is not available right now. `productCardState` is the one place
 that decides this, and distance is not an input to it (#5496): the card shows the same details and buttons wherever the shopper
 stands, and the server never refused a purchase or a cart add for distance. This replaced the earlier isolated 3D preview modal (a
 second copy of the product in its own Three.js scene), and before that a

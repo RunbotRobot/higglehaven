@@ -400,8 +400,8 @@ ground.
    bank, and what happens next?").
    If the seller wrote a description, the first two lines of it are on the card too; "More" shows
    the whole description and the seller's own rows of details (for example "Material" and "oak").
-3. When the product is for sale and you are standing near it, the card has a yellow
-   "Buy" button. "More" opens "Rate this product" and "Return policy". If you have turned on "Dim what cannot ship to me" (see "How do I keep a shipping address?"), a product the seller does not send to your country is drawn pale, and its card has no "Buy" and says "This does not ship to your country. Choose a different address in Settings to change that."
+3. When the product is for sale, the card has a yellow "Add to cart" button: it is the one way to buy (see "How do I buy
+   something?"). "More" opens "Rate this product" and "Return policy". If you have turned on "Dim what cannot ship to me" (see "How do I keep a shipping address?"), a product the seller does not send to your country is drawn pale, and its card has no "Add to cart" and says "This does not ship to your country. Choose a different address in Settings to change that."
 4. Tap anywhere else in the world, or the cross at the top right of the card, when
    you are done.
 5. Without tapping (on a keyboard, or with a screen reader): press N to open the card
@@ -417,41 +417,49 @@ behind it.
 **If something goes wrong:**
 - Nothing opens when tapping: you may have tapped the ground beside it. Tap the
   product itself, or move closer.
-- The card has no "Buy" button: it says why in a line of its own. "Out of stock." and
-  "Not for sale." mean it cannot be bought right now. A card shows the same details and
-  buttons wherever the person stands, so distance is never the reason.
+- The card has no "Add to cart" button: it says why in a line of its own. "Out of stock." and
+  "Not for sale." mean it cannot be bought right now, and "You already own this." means it is theirs. A card shows the
+  same details and buttons wherever the person stands, so distance is never the reason. "Buying isn't available right
+  now. Close this card and open it again in a moment." means the page could not reach the cart: they close the card and
+  open it again; if it stays, pass it to the team.
+- They look for a "Buy" button: there is none. "Add to cart" and then the cart's own button is how everything is bought.
 - "Return policy" tells the person what the seller says about returns, which can
   differ by product. Read it with them, and do not promise more than it says.
 
 ```controls any
 #product-card-more-btn | More
 #product-card-review-btn | Rate this product
-#product-card-buy-btn | Buy
+#product-card-basket-btn | Add to cart
 #product-card-return-policy-btn | Return policy
 #bud-petal-shop-nearby | Nearby
 ```
 
 ### How do I buy something?
 
-1. Open the product's card (see the entry above) and tap "Buy".
-2. A product that is sent by post (anything that is not an avatar, an animation or another
+1. Open the product's card (see the entry above) and tap "Add to cart". The card says "Added to your cart." and an
+   "Open cart" button appears under it. There is no separate "Buy" button: everything is bought from the cart.
+2. Tap "Open cart" (or open "Cart" from the menu: see "How do I put things in a cart and pay for them together?"). To buy
+   just this, tap the button under the list that says "Pay" with the total; to buy more in the same payment, add the other
+   products first. A cart of products that cost nothing has a button that says "Get for free": tapping it takes them, and
+   nothing more is asked.
+3. A product that is sent by post (anything that is not an avatar, an animation or another
    digital good) first opens a small window titled "Where should it go?" with "Name", "Street address",
    "Apartment, suite, etc. (optional)", "City", "State or region", "Postal code" and "Country". Fill it
    in and tap "Continue". Nothing is charged yet, and the order keeps its own copy of the address, so
    changing or removing an address in Settings later does not change an order already made.
-3. An avatar, an animation or another digital good is not sent anywhere. Where a small window asks "Enter your ZIP code
+4. An avatar, an animation or another digital good is not sent anywhere. Where a small window asks "Enter your ZIP code
    so we can work out sales tax.", type your ZIP code under "ZIP code" and tap "Continue". Nothing is charged yet.
-4. A sheet titled "Checkout" shows what you are buying, with one line under the price saying what a refund returns.
+5. A sheet titled "Checkout" shows what you are buying, with one line under the price saying what a refund returns.
    Where the sheet's price reads "(shipping included)", that one price is what the card is charged: there is no separate shipping line.
    Where the sheet has a line that reads "Washington sales tax" with an amount, that tax is added to the price: it is
    charged on an order going to Washington State (for a digital good, where the buyer's ZIP code is there). Prices in the
    world do not include sales tax, and any other order has no such line.
-5. Where the sheet shows two rows to choose from, "Pay by card" and a row that starts "Pay by bank", tap one. Paying by bank
+6. Where the sheet shows two rows to choose from, "Pay by card" and a row that starts "Pay by bank", tap one. Paying by bank
    has its own steps (see "How do I pay by bank, and what happens next?"). Where the sheet shows no rows to choose from, it
    goes straight to the card box and paying by bank is not offered for this purchase.
-6. Enter your card in the card box and tap "Pay".
+7. Enter your card in the card box and tap "Pay".
 
-**You will see:** the sheet closes when the payment goes through, and the product
+**You will see:** the sheet closes when the payment goes through, the cart is empty, and the product
 shows under "My purchases".
 
 **If something goes wrong:**
@@ -460,8 +468,8 @@ shows under "My purchases".
   It is shown once, and the tick to confirm they are at least 18 only appears if they never
   gave it when signing up. They tap "Continue" once they have. If it will not complete, use the runbook's hand-off. The
   person can also tap "Log out instead".
-- The sheet says "Your session ended, so nothing was bought. You were not charged. Sign in again to buy this.": they were
-  signed out; they sign in again from the menu and tap "Buy" again. "Verify your age and add a card before buying. You
+- A notice says "Your session ended, so nothing was bought. You were not charged. Sign in again to buy this.": they were
+  signed out; they sign in again and tap the cart's "Pay" button again. "Verify your age and add a card before buying. You
   were not charged." means the adult check above is not finished.
 - "Where should it go?" says "Add a name." (or a street address, a city, a postal code, a state): the first line still
   missing; they fill it in and tap "Continue". For a product the seller sends to some places only, the window
@@ -471,15 +479,15 @@ shows under "My purchases".
 - The ZIP code window says "Enter a five-digit ZIP code, like 98101.": what was typed is not a ZIP code; they type it
   again and tap "Continue". Closing the window stops the purchase, and nothing is charged.
 - "We couldn't work out sales tax for this order just now. You were not charged. Try again in a moment.": the tax for that
-  address could not be worked out at that moment. They tap "Buy" again shortly; if it keeps happening, pass it to the team.
+  address could not be worked out at that moment. They tap the cart's "Pay" button again shortly; if it keeps happening, pass it to the team.
 - They ask why sales tax was added, or why it was not: it is added only where the order goes to Washington State (for an
   avatar, an animation or another digital good, where the buyer is), and it is the line on the sheet, the receipt and the
   order. A refund of an order returns the sales tax charged on it. Whether an amount of tax is right is not for the
   assistant to work out: read back what the sheet or the order shows, and use the runbook's hand-off.
-- A notice titled "Too small for a card" says "Card payments start at $0.50, and this comes to less. You were not charged.":
-  a card cannot be charged less than that. They add it to the cart with other things so the total reaches $0.50, or choose
-  something else. Where the notice also says "A cart of several products can reach it.", that is the same advice.
-- Today a purchase under $0.50 is not put on a tab: the shopper gets the "Too small for a card" notice above and is not
+- A notice says "Card payments start at $0.50, and this comes to less. A cart of several products can reach it. You were not charged.":
+  a card cannot be charged less than that. They add other things to the cart so the total reaches $0.50, or choose
+  something else.
+- Today a purchase under $0.50 is not put on a tab: the shopper gets the notice above and is not
   charged. The tab is not switched on, so never promise it. If someone says a window titled "Small purchases" opened, or a
   notice mentions their tab, read back what it says, do not promise anything it does not, and use the runbook's hand-off.
 - "You already own this, so it was not bought again. You were not charged.": avatars and animations can only be bought
@@ -487,13 +495,14 @@ shows under "My purchases".
 - "Your payment went through, but we couldn't finish your purchase yet. Tap "Finish purchase" to try again -- your card
   won't be charged again.": tap "Finish purchase". If it says the order will appear in My purchases once it is
   confirmed, it will; the card is not charged again.
-- A notice titled "The price changed" says "The price is now $X. You were not charged. Review it and buy again if you still want it.": the seller changed the price after the checkout sheet opened. Nothing was bought and nothing was charged; the card now shows the new price, and they tap "Buy" again if they still want it.
+- The cart's row for a product says "The price changed: now $X." and has an "Accept new price" button: the seller changed the price after it went in the cart. Nothing was bought and nothing was charged; they tap "Accept new price" to keep it at the new price, or "Remove".
 - The payment fails, the person is charged twice, or they want a refund: that is
   money. Say plainly that you cannot do it yourself, say you are sending it to the
   team, and use the runbook's hand-off.
 
 ```controls any
-#product-card-buy-btn | Buy
+#product-card-basket-btn | Add to cart
+#product-card-opencart-btn | Open cart
 #checkout-modal-title | Checkout
 #checkout-pay-btn | Pay
 #verify-modal h2 | Verify to continue
@@ -505,7 +514,7 @@ label:has(#verify-age-attest) | at least 18
 ### Where do I choose how to pay, and can I change my payment method?
 
 1. There is no payment method to set in Settings, and nothing saved to change. The choice is made on the "Checkout" sheet,
-   each time they buy: tap the product's "Buy" (or "Checkout" in the cart), and the sheet shows "Pay by card" and, where it is
+   each time they buy: tap the cart's "Pay" button, and the sheet shows "Pay by card" and, where it is
    offered, a row that starts "Pay by bank" (see "How do I buy something?").
 2. To pay from a bank account, tap the row that starts "Pay by bank" on that sheet; the steps are in "How do I pay by bank,
    and what happens next?". It is chosen again for every purchase.
@@ -581,8 +590,8 @@ then an order like any other.
 ### How do I gather several things in a cart?
 
 1. Open a product's card (see "How do I look at a product and read about it?") and tap "Add to cart".
-   Tapping it again for the same product adds one more.
-2. To see the cart, tap the round higglehaven logo at the top left ("Account menu"), make sure you are in Shop, and tap
+   Tapping it again for the same product adds one more. "Open cart" appears under it and opens the cart in one tap.
+2. To see the cart at any other time, tap the round higglehaven logo at the top left ("Account menu"), make sure you are in Shop, and tap
    "Cart" in the stem of leaves. Things are grouped by seller. Each has "+" and "−" to change how many, and
    "Remove" to take it out.
 3. To pay for everything in one payment, tap the button under the list that says "Pay" with the total. If anything in
@@ -598,11 +607,10 @@ then an order like any other.
 Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mode and choose Add to cart to gather things here."
 
 **If something goes wrong:**
-- The card has no "Add to cart" button: it is only there when "Buy" is, so the card's own line says why
-  (out of stock, not for sale, or already owned). It is also not there, and the menu has no "Cart", while paying for a
-  cart is not open yet: say so, and offer "Buy" on the product's card instead.
+- The card has no "Add to cart" button: the card's own line says why (out of stock, not for sale, already owned, or that
+  buying is not available right now).
 - "A cart holds up to 20 different products. Remove one to add another." means the cart is full.
-- An avatar or an animation can go in the cart too, one of each: the cart keeps it at one (its line in the cart has "Remove" and no plus or minus), and tapping "Add to cart" on one that is already there says "This is already in your cart." One the person already owns shows "You already own this." on its card and has no "Add to cart" or "Buy".
+- An avatar or an animation can go in the cart too, one of each: the cart keeps it at one (its line in the cart has "Remove" and no plus or minus), and tapping "Add to cart" on one that is already there says "This is already in your cart." One the person already owns shows "You already own this." on its card and has no "Add to cart".
 - The "Pay" button is greyed and says "Fix the products marked above, then you can pay.": a product in the cart
   cannot be bought as it stands, and its own row says why (for example "Sold out." or "Not for sale right now."). They
   take it out with "Remove", and the button comes back. A row that says "The price changed" has an "Accept new price"
@@ -659,7 +667,7 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
 1. Tap the round higglehaven logo at the top left, then "Settings", then the "General" tab, and open the closed row "Account and tax". "Addresses" is inside it, and is there once you are signed in.
 2. "Add an address" opens a form with "Name", "Address", "Apartment, suite or unit (optional)", "City", "State or region", "Postal code" and "Country". Nothing in it is filled in to begin with. Tap "Add address" to keep it; the first one is the default.
 3. Each address shows a "Default" mark on the default one, and "Edit", "Make default" and "Remove". "Remove" asks "Remove this address?" first, in its own window, and the default passes to the oldest one left. You can keep up to ten.
-4. "Dim what cannot ship to me" is on the "Shop" tab of Settings, under "Shipping". It is off until you tick it. With it on, a product the seller does not send to your country is drawn pale in the world, and its card says so and has no "Buy". Your country is the one on your default address. With no address, choose one under "Country I ship to" on the same tab instead.
+4. "Dim what cannot ship to me" is on the "Shop" tab of Settings, under "Shipping". It is off until you tick it. With it on, a product the seller does not send to your country is drawn pale in the world, and its card says so and has no "Add to cart". Your country is the one on your default address. With no address, choose one under "Country I ship to" on the same tab instead.
 
 **You will see:** the address under "Addresses" with "Default" on it; after you tick "Dim what cannot ship to me", products that do not ship to you look pale.
 

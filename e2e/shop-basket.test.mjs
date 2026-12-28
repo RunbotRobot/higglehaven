@@ -1,7 +1,7 @@
 // #4612 (Basket 2/7, part of #4604): a shopper gathers things in a basket. Seeds a claimed lándlet with a plain
 // crate and an avatar, then, in Shop mode at phone width with real taps on the products:
 //   - the crate's card offers "Add to basket" and tapping it says so in the card's own line;
-//   - the avatar's card offers Buy and "Add to basket" too (#5256: one of each; the server keeps the quantity at one);
+//   - the avatar's card offers "Add to cart" too (#5256: one of each; the server keeps the quantity at one), and no card has a Buy button (#5784);
 //   - the Basket leaf of the Shop stem lists the crate under its seller, "+" and "−" change the quantity, and
 //     Remove empties it to the one sentence an empty basket shows.
 import fs from 'node:fs/promises';
@@ -116,7 +116,7 @@ if (!plainPoint) await finish(browser, { pass: false, label: '#4612: basket (cou
 const card = () => page.evaluate(() => ({
   name: document.getElementById('product-card-name').textContent.trim(),
   state: document.getElementById('product-card-state').textContent.trim(),
-  buyShown: document.getElementById('product-card-buy-btn').classList.contains('visible'),
+  buyButtonGone: document.getElementById('product-card-buy-btn') === null,
   basketShown: document.getElementById('product-card-basket-btn').classList.contains('visible'),
 }));
 const openCardOf = async (point, name) => {
@@ -125,11 +125,11 @@ const openCardOf = async (point, name) => {
   await page.waitForTimeout(1500);
 };
 
-// The avatar offers Buy and the basket too (#5256).
+// The avatar goes in the cart too (#5256); Add to cart is the card's one buying button (#5784).
 await openCardOf(avatarPoint, 'Basket Avatar');
 const avatarCard = await card();
 console.log('avatar card:', JSON.stringify(avatarCard));
-check(avatarCard.buyShown, 'the avatar still offers Buy');
+check(avatarCard.buyButtonGone, 'the card has no Buy button (#5784)');
 check(avatarCard.basketShown, 'an avatar offers Add to basket too (#5256)');
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => document.getElementById('product-card').hidden, null, { timeout: 5000 });

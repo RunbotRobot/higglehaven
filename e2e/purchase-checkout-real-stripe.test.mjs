@@ -48,7 +48,7 @@
 // REAL_STRIPE_TEST_FILES gate) when CI's own repo secrets are configured.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchPage, emailForLabel, shopStickBox, goToMode, openAddProductLeaf } from './helpers.mjs';
+import { launchPage, emailForLabel, shopStickBox, goToMode, openAddProductLeaf, payFromCard } from './helpers.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CRATE_MODEL_PATH = path.join(REPO_ROOT, 'public', 'models', 'crate.glb');
@@ -400,9 +400,10 @@ await page.waitForFunction(
 // same "log it so the CI log itself can carry the detail" reasoning the
 // Stripe Connect poll loop above already documents.
 try {
-  await page.waitForFunction(() => document.getElementById('product-card-buy-btn').classList.contains('visible'), null, { timeout: 15000 });
+  // #5784: the card's one way to buy is Add to cart (there is no Buy button); paying is the cart's own button.
+  await page.waitForFunction(() => document.getElementById('product-card-basket-btn').classList.contains('visible'), null, { timeout: 15000 });
 } catch (err) {
-  console.log('product-card-buy-btn never became visible -- last buy-hint debug:', await page.evaluate(() => window.__lastShopBuyHintDebug));
+  console.log('product-card-basket-btn never became visible -- last buy-hint debug:', await page.evaluate(() => window.__lastShopBuyHintDebug));
   // #2934: raw ground truth to settle whether the product's real world
   // position actually moved after anchoring it at landlet.center's own
   // negation (this landlet object, its own center, and the avatar's own
@@ -412,7 +413,7 @@ try {
   throw err;
 }
 
-// #4599: a shipped product asks for an address after Buy; fill it in when the form comes up.
+// #4599: a shipped product asks for an address after the cart's pay button; fill it in when the form comes up.
 async function fillShippingAddressIfAsked() {
   // Whichever comes first: the address form (a shipped product) or the payment sheet. A fixed
   // 4 s wait for the form alone lost the race on a slow CI runner and left the sheet unfilled.
@@ -428,12 +429,12 @@ async function fillShippingAddressIfAsked() {
   await page.click('#shipping-address-continue-btn');
 }
 
-// #3946: a purchase that takes a card opens the one payment sheet straight from Buy -- no
-// "Buy this item?" confirm first -- and the sheet says the price, the refund line and Pay with the
-// amount. Closing the sheet charges nothing and leaves the product card open and armed. (This file
+// #3946, #5784: a purchase that takes a card opens the one payment sheet straight from the cart's pay button -- no
+// confirm first -- and the sheet says the price, the refund line and Pay with the
+// amount. Closing the sheet charges nothing and leaves the product in the cart, its button armed. (This file
 // still adds a dialog listener as a tripwire: the "Purchase complete" result is the in-app notice
 // modal, #3249, so any native dialog here means a purchase step regressed to confirm()/alert().)
-await page.click('#product-card-buy-btn');
+await payFromCard(page); // Add to cart, Open cart, the cart's pay button
 await fillShippingAddressIfAsked();
 await page.waitForSelector('#checkout-modal.visible', { timeout: 15000 });
 const noConfirmBeforeSheet = (await page.locator('#confirm-modal.visible').count()) === 0;
@@ -442,10 +443,10 @@ const sheetSaysRefund = /Refunds return 99%/.test(await page.textContent('#check
 const payNamesAmount = /^Pay \$\d/.test((await page.textContent('#checkout-pay-btn')).trim());
 await page.click('#checkout-cancel-btn');
 await page.waitForFunction(() => !document.getElementById('checkout-modal').classList.contains('visible'), null, { timeout: 5000 });
-const previewStillOpen = (await page.locator('#product-card:not([hidden])').count()) === 1;
-console.log('no confirm before the sheet / sheet names a price / refund line / Pay names the amount / card still open after closing:', noConfirmBeforeSheet, sheetNamesPrice, sheetSaysRefund, payNamesAmount, previewStillOpen);
-await page.waitForFunction(() => !document.getElementById('product-card-buy-btn').disabled, null, { timeout: 5000 });
-await page.click('#product-card-buy-btn');
+await page.waitForSelector('#bud-leaf-basket .basket-pay-button:not([disabled])', { timeout: 15000 });
+const previewStillOpen = (await page.locator('#bud-leaf-basket .basket-row').count()) === 1;
+console.log('no confirm before the sheet / sheet names a price / refund line / Pay names the amount / product still in the cart after closing:', noConfirmBeforeSheet, sheetNamesPrice, sheetSaysRefund, payNamesAmount, previewStillOpen);
+await page.click('#bud-leaf-basket .basket-pay-button');
 await fillShippingAddressIfAsked();
 await page.waitForSelector('#checkout-modal.visible', { timeout: 15000 });
 await page.waitForFunction(() => !document.getElementById('checkout-pay-btn').disabled, null, { timeout: 30000 });

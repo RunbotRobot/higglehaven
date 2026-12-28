@@ -29,7 +29,7 @@
 //                                         `tap:text=Orders` works on a label too)
 //   type:<selector>:<text>                 tap a text box and type into it, replacing what is there (the selector holds no ":"; send with a tap step) (#4572, #3545)
 //   item[:n]                              Build: tap the n-th placed item on screen, left to right (#3930)
-//   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and Buy) can be walked (#4575)
+//   product[:n]                           Shop: tap the n-th loaded product on screen, left to right, with a real touch, so its card (and buying: Add to cart, Open cart, the cart's button; there is no Buy button, #5784) can be walked (#4575)
 //   fades                                  Shop: the batch fades so far (started, running, hard swaps and why), the versions placements show, order violations (#5845).
 //   pictured:<on|off>                      Shop: off judges every set as before #5845 (by its whole size, at the cautious sizes) for a figure or a still from the same spot; on puts the rule back.
 //   far                                    Shop: how many far people the page is drawing now (the far ring, #5782).
