@@ -90,3 +90,16 @@ describe('higgles_balance_changes (#5912)', () => {
     expect(await lines(id)).toEqual([]);
   });
 });
+
+// #5912 slice 3: a redemption the builder cannot cover claims nothing, writes no line and leaves no note behind.
+describe('redemption (#5912)', () => {
+  it('a claim the balance does not cover leaves no line and no note', async () => {
+    const { claimOrResumeBuilderRedemption } = await import('./lib/seller-payouts-tax.js');
+    const id = await makeBuilder(100, 0);
+    const out = await claimOrResumeBuilderRedemption(env.DB, id, 300);
+    expect(out).toEqual({ redemption: null, resumed: false });
+    expect(await lines(id)).toEqual([]);
+    expect((await env.DB.prepare('SELECT count(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(id).first()).n).toBe(0);
+    expect((await env.DB.prepare('SELECT count(*) AS n FROM higgles_redemptions WHERE builder_id = ?').bind(id).first()).n).toBe(0);
+  });
+});
