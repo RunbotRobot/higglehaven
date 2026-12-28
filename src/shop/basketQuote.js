@@ -1,6 +1,7 @@
 // #4666 (Basket 8/8, slice 1, part of #4604): pure helpers for showing what the server quoted for a basket
 // (GET /api/basket/quote, #4613), apart from the leaf so they test without a page. The server prices and judges
 // every line; this only reads what it answered and says it plainly. Nothing here moves money.
+import { testPurchaseSentence } from '../account/testPurchase.js'; // #5784
 
 // The sentence for a line whose status is not "ok", or null for an ok line. `money` formats cents (the leaf passes
 // formatPriceCents). A status this build does not know says the server's own message, never nothing.
@@ -54,10 +55,22 @@ export function basketPriceView(quote, money) {
   return {
     total: showTotal ? `Total ${money(totals.totalCents)}${marked ? ' (shipping included)' : ''}` : null,
     // #5769: a cart whose total is 0 takes its products with nothing to pay, so the button says that, not "Pay $0.00".
-    pay: quote.payable && !open ? (totals.totalCents === 0 ? 'Get for free' : `Pay ${money(totals.totalCents)}`) : 'Pay',
+    // #5784: unless what it takes is an admin's test purchase of a priced product, which is not free: the button says it is a test.
+    pay: quote.payable && !open ? (totals.totalCents === 0 ? (hasTestLine(quote) ? 'Buy as a test' : 'Get for free') : `Pay ${money(totals.totalCents)}`) : 'Pay',
     // #5138: where the Total would be, say why it is not there (a surface never looks unfinished without saying why).
     totalNote: open && quote.payable ? 'Total shown once we know where it is going.' : null,
   };
+}
+
+// #5784: an admin's test purchase in the cart (`testPurchase` on a quote line: a priced product from a seller whose payouts are not
+// finished, which only an admin is ever offered). The line says so, with why, in the sentence Buy's confirmation used (#5120, #5493);
+// such a line is in no total, and nothing is charged for it.
+function hasTestLine(quote) {
+  return (quote?.lines || []).some((line) => line.status === 'ok' && line.testPurchase === true);
+}
+export function testLineNote(quoteLine) {
+  if (!quoteLine || quoteLine.status !== 'ok' || quoteLine.testPurchase !== true) return null;
+  return testPurchaseSentence(quoteLine.payoutsState);
 }
 
 // #5813 (part of #5795, the price model): the two extra rows of a cart's totals, only while the quote carries the model's figures

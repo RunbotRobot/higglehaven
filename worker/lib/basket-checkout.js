@@ -15,7 +15,7 @@ import { orderCodeFor, stampOrderCode } from './order-code.js'; // #5187
 import { checkRateLimit } from './rate-limit.js';
 import { requireVerifiedSession } from './auth.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
-import { priceBasket, shippingAmountsFor, basketShippingShares, isFreeCartLine } from './basket-quote.js';
+import { priceBasket, shippingAmountsFor, basketShippingShares, isNoCardCartLine } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
 import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, cancelPendingBasketOrder, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
@@ -77,7 +77,8 @@ async function readCartForPayment(request, env, rateLimitName = 'basket-checkout
   }
   // #5769: a line priced 0 from a real seller moves no money, so it never reaches a payment: it is taken with no card (written as an order of its
   // own) and a cart that mixes free and priced lines charges only the priced ones. Any other line that cannot be paid by card still stops the cart.
-  const isFree = isFreeCartLine; // the one rule, shared with the quote (#5809)
+  // #5784: and an admin's test purchase of a priced product (a seller whose payouts are not finished) is taken the same way; it was Buy's alone.
+  const isFree = isNoCardCartLine; // the one rule, shared with the quote (#5809)
   if (!quote.lines.every((l) => l.paysWithCard || isFree(l))) {
     throw new HttpError('Your cart has a product that cannot be paid for with a card. You were not charged.', 409, { code: ERROR_CODES.NOT_FOR_SALE, lines: quote.lines });
   }
@@ -91,10 +92,13 @@ async function readCartForPayment(request, env, rateLimitName = 'basket-checkout
 
 // #5769: the free lines of a cart, each recorded as an order of its own through the no-card write Buy uses, then taken out of the cart. A total of 0 never
 // reaches a payment provider. A line refused here (sold out, already owned) throws before anything after it is written; the ones before it stay taken.
-async function takeFreeCartLines(env, { db, user, input, buyerBuilder, freeLines }) {
+export async function takeFreeCartLines(env, { db, user, input, buyerBuilder, freeLines }) {
   const purchases = [];
   for (const line of freeLines) {
-    const { instance, template, landlet } = await resolvePurchaseTarget(env, db, user, line.instance_id, null, { allowHeld: false });
+    const { instance, template, landlet, paysWithCard } = await resolvePurchaseTarget(env, db, user, line.instance_id, null, { allowHeld: false });
+    // #5784: looked at afresh, it must still be a line that takes no card. One that changed since the cart was judged (a price put on a
+    // free product, a seller whose payouts were just finished) is never written as an order nobody paid for.
+    if (paysWithCard !== false) throw new HttpError(`"${template.name}" changed while you were paying. You were not charged. Look at your cart and try again.`, 409, { code: ERROR_CODES.PRICE_CHANGED });
     const shippingAddress = shippingAddressForPurchase(template, input);
     const response = await writeNoCardPurchase(env, { instance, template, landlet, buyerBuilder, input: { quantity: line.quantity, idempotencyKey: undefined }, shippingAddress });
     const body = await response.json();
