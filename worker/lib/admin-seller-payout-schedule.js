@@ -32,10 +32,11 @@ export async function handleAdminSellerPayoutSchedule(request, db, env) {
     `SELECT seller_id, stripe_account_id FROM sellers WHERE ${WITH_ACCOUNT} ORDER BY seller_id LIMIT ? OFFSET ?`,
   ).bind(SCHEDULE_TOOL_BATCH, offset).all();
 
+  const attempt = crypto.randomUUID();
   let applied = 0;
   const failed = [];
   for (const row of results) {
-    if (await setManualPayoutSchedule(env, row.stripe_account_id)) applied += 1;
+    if (await setManualPayoutSchedule(env, row.stripe_account_id, attempt)) applied += 1;
     else failed.push(row.seller_id);
   }
   const next = offset + results.length;
