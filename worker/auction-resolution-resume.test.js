@@ -137,7 +137,7 @@ describe('#968 interrupted auction resolution is resumable', () => {
 
   // #5912: the debit of a bid, and the return of it when the land could not be transferred, are named in the higgle history.
   it('names the bid it debits and the bid it returns in the higgle balance history, and leaves no note standing', async () => {
-    const { auctionId, bidders } = await setup('ledger', [3000, 4000]);
+    const { owner, auctionId, bidders } = await setup('ledger', [3000, 4000]);
     // The top bidder (4000) is over their land cap, so the transfer fails and their debit goes back; the next bid wins.
     await env.DB.prepare('UPDATE builders SET land_cap_m2 = 0 WHERE builder_id = ?').bind(bidders[1].builderId).run();
     const r = await api(`/auctions/${auctionId}/resolve`, { method: 'POST' });
@@ -150,7 +150,10 @@ describe('#968 interrupted auction resolution is resumable', () => {
     ]);
     const winner = (await lines(bidders[0])).filter((l) => l.bid_id);
     expect(winner.map((l) => [l.kind, l.bid_id, l.delta_units])).toEqual([['bid_held', bidders[0].bidId, -3000 * 1_000_000]]);
-    for (const b of bidders) {
+    // The seller's credit is named an auction sale, for the land it sold.
+    const seller = (await lines(owner)).filter((l) => l.kind === 'auction_sale');
+    expect(seller.map((l) => l.delta_units)).toEqual([3000 * 1_000_000]);
+    for (const b of [...bidders, owner]) {
       expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(b.builderId).first()).n).toBe(0);
     }
   });
