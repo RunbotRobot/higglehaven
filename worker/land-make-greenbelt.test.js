@@ -74,4 +74,26 @@ describe('Admin make-greenbelt (#4075)', () => {
     const still = await env.DB.prepare('SELECT status FROM landlets WHERE landlet_id = ?').bind('mg-auction').first();
     expect(still.status).toBe('claimed');
   });
+  // #5958: the live "Starter lándlet" is claimed by the seed builder row from 0001_initial.sql,
+  // which has no account behind it (builders.user_id is null). Releasing it must not need one.
+  it('releases a lándlet whose owner builder has no account', async () => {
+    await env.DB.prepare("INSERT INTO builders (builder_id, label) VALUES ('mg-seed-builder', 'Cell')").run();
+    await createGreenbeltLandletAs(adminSession, 'mg-seed');
+    await env.DB.prepare("UPDATE landlets SET status = 'claimed', owner_builder_id = 'mg-seed-builder' WHERE landlet_id = 'mg-seed'").run();
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO catalog_templates (template_id, name, category, color, width_m, depth_m, height_m) VALUES ('mg-tpl', 'Fixture', 'mg', '#123456', 1, 1, 1)",
+    ).run();
+    await env.DB.prepare('INSERT INTO placed_instances (instance_id, landlet_id, template_id, x_m, y_m) VALUES (?, ?, ?, 1, 1)')
+      .bind('mg-seed-inst', 'mg-seed', 'mg-tpl').run();
+
+    const res = await post('mg-seed', adminSession);
+    expect(res.response.status).toBe(200);
+    expect(res.body.landlet).toMatchObject({ status: 'greenbelt', ownerBuilderId: null });
+    const log = await env.DB.prepare('SELECT detail_json FROM admin_action_log WHERE action_type = ? AND target_id = ?')
+      .bind('landlet_made_greenbelt', 'mg-seed').first();
+    expect(JSON.parse(log.detail_json)).toMatchObject({ previousOwnerBuilderId: 'mg-seed-builder', instanceCount: 1 });
+    // Nobody to tell, and nothing breaks: the notice is written to the builder row and never read.
+    const claim = await api('/landlets/mg-seed/claim', (await signupBuilder('mg-seed-claimer')).session({ method: 'POST' }));
+    expect(claim.response.status).toBe(200);
+  });
 });

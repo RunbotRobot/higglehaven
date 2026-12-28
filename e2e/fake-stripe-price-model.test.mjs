@@ -170,6 +170,7 @@ await typeBankPrice(sellerN, crate, 2000);
 
 browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {});
 const pageErrors = [];
+const serverFailures = []; // every 5xx a page was answered, by name (the browser's own console line for one carries no route)
 // One signed-in person on a phone, with Stripe.js stubbed and answered from the fake.
 async function openAs(name) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -178,6 +179,7 @@ async function openAs(name) {
   const page = await context.newPage();
   page.on('pageerror', (err) => pageErrors.push(`${name}: pageerror: ${err.message}`));
   page.on('console', (msg) => { if (msg.type() === 'error') pageErrors.push(`${name}: ${msg.text()}`); });
+  page.on('response', (res) => { if (res.status() >= 500) serverFailures.push(`${name}: ${res.status()} ${res.request().method()} ${new URL(res.url()).pathname}`); });
   const plan = { asked: [], webhooks: [], cardIntents: [] };
   await page.exposeFunction('__walkStripe', stripeJsAnswers({ plan, control, base }));
   await page.addInitScript(STRIPE_JS_STUB);
@@ -519,7 +521,21 @@ const state = await fakeState();
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500), `the fake answered every Stripe call (${state.calls.length} calls, ${state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path} ${c.status}`).join('; ') || 'none refused'})`);
 console.log('outbound requests the faked world refused (none reach the network):', JSON.stringify([...new Set(state.refusedOutbound.map((r) => `${r.method} ${r.url}`))]));
 check(!state.refusedOutbound.some((r) => /stripe\.com/.test(r.url)), 'no request to Stripe fell through to the refusal list');
-const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[1234]/.test(text));
+// This walk reads the local database by hand while a page is open (the money is checked row by row, between the page's own steps), and a
+// read that lands on one of the page's background requests locks the file under it: the server answers that one request 500 and says
+// "database is locked" in its own output (it failed PR #5956's run that way, twice, with every money check passing). That is the walk's
+// hand on the database, not the app. So a 500 is set aside only when the server's own output says the database was locked, at most one for
+// each time it says so, and each is printed by name; any other 5xx, or one more than the locks account for, still fails the walk.
+// (Both sentences the server has said for it; each is said once for a request that failed this way, with a held lock reproduced by hand.)
+const lockedTimes = (serverLog.match(/D1_ERROR: (?:database is locked|Failed to get session commit token)/g) || []).length;
+const SERVER_ERROR_LINE = /Failed to load resource: the server responded with a status of 5\d\d/;
+let setAside = 0;
+const errors = pageErrors.filter((text) => {
+  if (/Failed to load resource: the server responded with a status of 40[1234]/.test(text)) return false;
+  if (SERVER_ERROR_LINE.test(text) && setAside < lockedTimes && serverFailures.length <= lockedTimes) { setAside += 1; return false; }
+  return true;
+});
+if (serverFailures.length) console.log(`NOTE: ${serverFailures.length} request(s) of a page were answered 5xx (${serverFailures.join('; ')}); the server's output says the database was locked ${lockedTimes} time(s) by this walk's own reads, so ${setAside} were set aside`);
 console.log('page errors:', errors.length ? errors : 'none');
 check(errors.length === 0, 'the page logged no errors');
 

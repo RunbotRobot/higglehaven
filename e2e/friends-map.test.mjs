@@ -1,5 +1,5 @@
 // #1205 (owner idea, via Control Room, same conversation that resolved
-// #1195): a single map plotting every accepted friend's lándlet at once,
+// #1195): a single map plotting every accepted friend at once (#5957: where their avatar is, not their lándlet),
 // on top of the existing per-friend inline location text. Two independent
 // browser pages stand in for two different builders, the same pattern
 // e2e/friends.test.mjs already uses for a friend request.
@@ -60,6 +60,13 @@ await openAccountMenu(alicePage);
 await alicePage.click('#friends-btn');
 await alicePage.waitForFunction(() => document.querySelectorAll('#friends-accepted-list .friend-row').length > 0, null, { timeout: 30000 });
 
+// #5957: the map plots where a friend's AVATAR is, from the presence row Bob's client would be writing in Shop mode (fresh for ten seconds),
+// so Bob reports a place right before Alice opens the map; their lándlets are not on it.
+const bobReport = await fetchJson(bobPage, '/api/presence', {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x: 30, y: 40, z: 0, heading: 0, landletId: null }),
+});
+console.log('Bob reported a place so he is in the world (status should be 200):', bobReport.status);
+
 // The map button opens a separate modal in place of the list one (see
 // index.html's own comment on why it's a swap, not a stacked modal).
 await alicePage.click('#friends-map-btn');
@@ -75,7 +82,7 @@ console.log('"no friends located" message hidden once a point exists (should be 
 
 const bobPoints = points.filter((p) => p.builderId === bobBuilder.builderId);
 // #4794: the person's own mark is on the map, and a screen reader hears each friend with how far they are (the dot itself is a
-// picture): "Friends map. <name>: <lándlet> · 12 m, ahead".
+// picture): "Friends map. <name>: 12 m, ahead".
 const me = await alicePage.evaluate(() => window.__friendsMapMe);
 console.log('Alice\'s own mark is on the map (should be numbers):', me);
 const mapLabel = await alicePage.getAttribute('#friends-map-canvas', 'aria-label');
@@ -124,6 +131,7 @@ console.log('Bob\'s old plotted pixel is actually cleared (should be true):', bo
 // freeze on the still-empty source arrays and never see a real error.
 const errors = [...aliceSession.errors, ...bobSession.errors];
 const pass =
+  bobReport.status === 200 &&
   friendsModalHiddenWhileMapOpen &&
   points.length === 1 &&
   bobPoints.length === 1 &&
@@ -140,4 +148,4 @@ const pass =
   bobOldPixelCleared &&
   errors.length === 0;
 await bobSession.browser.close();
-await finish(aliceSession.browser, { pass, label: 'Friends map: plots every accepted friend\'s lándlet at once (#1205), clears stale render on going back to zero (#1252)', errors });
+await finish(aliceSession.browser, { pass, label: 'Friends map: plots every accepted friend who is in the world at once (#1205, #5957), clears stale render on going back to zero (#1252)', errors });

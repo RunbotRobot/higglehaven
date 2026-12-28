@@ -1,5 +1,5 @@
 import { withNotFoundPage } from './lib/not-found-page.js';
-import { withLedgerNote } from './lib/higgles-ledger.js'; // #5912
+import { withLedgerNote, ledgerNote } from './lib/higgles-ledger.js'; // #5912
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
 import { validateSignStyle, isDefaultSignStyle, normalizeSignStyle } from '../shared/sign-style.js'; // #5026 leaf b
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer, looseUsernamesAllowed } from './lib/username-rules.js';
@@ -199,7 +199,7 @@ import {
 // #2537: presence/friendships/direct-messages/notifications route handlers,
 // extracted into worker/lib/social.js -- see that module's own header
 // comment for why handleNotifications lives there too, and for what stayed
-// here instead (labelsByBuilderId/ownedLandletsByBuilderId, and
+// here instead (labelsByBuilderId, and
 // exportSocialSection's use of the three *FromRow formatters below,
 // imported back the same way builder-profile.js/auth-routes.js already do).
 import {
@@ -2065,8 +2065,8 @@ export async function sellerDeletionStatements(db, sellerId) {
 // avatarPresenceFromRow, handleFriendships/friendshipFromRow, and
 // handleDirectMessages/directMessageFromRow all moved to
 // worker/lib/social.js -- see that module's own header comment for
-// what deliberately stayed here instead (labelsByBuilderId/
-// ownedLandletsByBuilderId just below, and exportSocialSection's own
+// what deliberately stayed here instead (labelsByBuilderId
+// just below, and exportSocialSection's own
 // use of the three *FromRow formatters, imported back from there).
 // Exported for worker/lib/social.js (#2537) -- handleFriendships' own GET/
 // POST/PATCH branches need these same lookups, but neither moves there:
@@ -2092,26 +2092,6 @@ export async function labelsByBuilderId(db, builderIds) {
     for (const row of results) byId.set(row.builder_id, row.label);
   }
   return byId;
-}
-
-export async function ownedLandletsByBuilderId(db, builderIds) {
-  const uniqueIds = [...new Set(builderIds)];
-  const byOwner = new Map();
-  for (let i = 0; i < uniqueIds.length; i += D1_MAX_BOUND_PARAMETERS) {
-    const chunk = uniqueIds.slice(i, i + D1_MAX_BOUND_PARAMETERS);
-    const placeholders = chunk.map(() => '?').join(', ');
-    const { results } = await db.prepare(
-      `SELECT * FROM landlets WHERE owner_builder_id IN (${placeholders})`,
-    ).bind(...chunk).all();
-    for (const row of results) {
-      // A builder can own more than one lándlet (auctions can transfer extra
-      // ones in) — the first one found is good enough for this feature's
-      // "where do my friends live" purpose, not a definitive "their one true
-      // home."
-      if (!byOwner.has(row.owner_builder_id)) byOwner.set(row.owner_builder_id, landletFromRow(row));
-    }
-  }
-  return byOwner;
 }
 
 // docs/SPEC.md §1's vertical construction (issue #167/#168): matches
@@ -2430,6 +2410,7 @@ export function auctionSettlementEventId(auctionId) {
 // crash-resume path below can build the exact same batch from a winning
 // bid, whichever call actually determined it.
 function buildAuctionWinnerSettlementStatements(db, auction, winner) {
+  const auctionSaleNote = ledgerNote(db, auction.seller_builder_id, { kind: 'auction_sale', landletId: auction.landlet_id }); // #5912
   return [
     // #809: this transfer is the true, final say on who owns this landlet
     // now — but handleStartAuction's own atomic ownership re-check (added
@@ -2456,9 +2437,12 @@ function buildAuctionWinnerSettlementStatements(db, auction, winner) {
     // as the three deletes just above, for sold_out_markers -- missed when
     // #2068 introduced the table, after this cleanup shape was established.
     db.prepare('DELETE FROM sold_out_markers WHERE landlet_id = ?').bind(auction.landlet_id),
+    // #5912: the seller's credit is named an auction sale in the balance history (the note brackets only this statement).
+    auctionSaleNote.open,
     db.prepare(`
       UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?
     `).bind(winner.amount_cents, auction.seller_builder_id),
+    auctionSaleNote.close,
     // Land cap (docs/SPEC.md §3, migrations/0050) grows off a genuine
     // trailing-30-day earnings WINDOW, not the lifetime
     // higgles_balance_cents total above — this per-event ledger is what
@@ -5568,10 +5552,7 @@ export function instanceFromRow(row) {
   };
 }
 
-// Exported for worker/lib/social.js (#2537) -- friendshipFromRow's own
-// otherLandlet field needs this same shape, but landletFromRow itself can't
-// move there: 15+ call sites span landlet listing/claim/auction handlers
-// well outside the social domain.
+// Shared by 15+ call sites across landlet listing/claim/auction handlers.
 export function landletFromRow(row) {
   return {
     landletId: row.landlet_id,

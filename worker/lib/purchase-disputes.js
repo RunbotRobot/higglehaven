@@ -100,15 +100,64 @@ export async function latestDisputesByPurchase(db, purchaseIds) {
 // that this needs paging (#4060's rule). evidenceError is shown here and never to the seller.
 export const ADMIN_DISPUTES_LIMIT = 200;
 
+// #5921 leaf 6: what higglehaven is out, or owes, because of card disputes, in cents, over every dispute (one aggregate over the two
+// tables, built for today's size like the list). Read from the records, never typed:
+//   notTakenBackCents    a seller's share a dispute's opening could not take back at Stripe (the whole share when Stripe refused, the
+//                        rest when it took part): the platform bears it unless the seller's later sales make it up. Not counted once the
+//                        dispute is won: Stripe returned the whole amount to the platform then
+//   waitingPutBackCents  taken from a seller who then won, not yet sent back: money the platform owes them
+//   feesWonCents         the provider's fee on disputes that were won; it is generally not returned, and the platform carries it
+//   feesLostCents        the provider's fee on disputes that were lost; the platform carries it until leaf 3 charges it to the seller
+// exposureCents is the sum of the four: what the platform is holding or has absorbed today.
+export async function disputeExposure(db) {
+  const recoveries = await db.prepare(`
+    SELECT COUNT(*) AS n,
+      COALESCE(SUM(recovered_cents), 0) AS taken,
+      -- A won dispute returned the whole disputed amount to the platform, so what its opening could not take back is no loss.
+      COALESCE(SUM(CASE WHEN r.recovery_state IN ('partly', 'not_recovered') AND COALESCE(d.outcome, 'open') != 'won'
+        THEN MAX(r.seller_share_cents - r.recovered_cents, 0) ELSE 0 END), 0) AS not_taken,
+      COALESCE(SUM(CASE WHEN r.put_back_state = 'waiting' THEN r.recovered_cents ELSE 0 END), 0) AS waiting
+    FROM dispute_recoveries r LEFT JOIN purchase_disputes d ON d.dispute_id = r.dispute_id
+  `).first();
+  const fees = await db.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN d.outcome = 'won' THEN d.fee_cents ELSE 0 END), 0) AS won,
+           COALESCE(SUM(CASE WHEN d.outcome = 'lost' THEN d.fee_cents ELSE 0 END), 0) AS lost
+    FROM purchase_disputes d LEFT JOIN purchases p ON p.purchase_id = d.purchase_id
+    WHERE d.fee_cents > 0 AND COALESCE(p.payment_method, 'card') != 'bank'
+  `).first(); // a returned bank payment's fee is in the bank returns list
+  const notTakenBackCents = recoveries?.not_taken ?? 0;
+  const waitingPutBackCents = recoveries?.waiting ?? 0;
+  const feesWonCents = fees?.won ?? 0;
+  const feesLostCents = fees?.lost ?? 0;
+  return {
+    recordedCount: recoveries?.n ?? 0,
+    takenBackCents: recoveries?.taken ?? 0,
+    notTakenBackCents, waitingPutBackCents, feesWonCents, feesLostCents,
+    exposureCents: notTakenBackCents + waitingPutBackCents + feesWonCents + feesLostCents,
+  };
+}
+
 export async function handleAdminPurchaseDisputes(request, db) {
   await requireAdmin(request, db);
   const { results } = await db.prepare(`
-    SELECT d.*, p.product_name, p.seller_name, p.shipped_at, p.tracking_number, p.is_digital_good, p.payment_method
+    SELECT d.*, p.product_name, p.seller_name, p.shipped_at, p.tracking_number, p.is_digital_good, p.payment_method,
+      r.recovery_state AS rec_state, r.seller_share_cents AS rec_share_cents, r.recovered_cents AS rec_recovered_cents,
+      r.put_back_state AS rec_put_back_state, r.put_back_cents AS rec_put_back_cents
     FROM purchase_disputes d LEFT JOIN purchases p ON p.purchase_id = d.purchase_id
+      LEFT JOIN (
+        -- One row per dispute: a cart's dispute has a recovery for each line (its own seller), shown here as their sum.
+        SELECT dispute_id, COUNT(*) AS lines, SUM(seller_share_cents) AS seller_share_cents, SUM(recovered_cents) AS recovered_cents,
+          SUM(put_back_cents) AS put_back_cents,
+          CASE WHEN MIN(recovery_state) = MAX(recovery_state) THEN MIN(recovery_state) ELSE 'partly' END AS recovery_state,
+          CASE WHEN SUM(put_back_state = 'waiting') > 0 THEN 'waiting' WHEN SUM(put_back_state = 'sent') > 0 THEN 'sent'
+               WHEN SUM(put_back_state = 'none') > 0 THEN 'none' END AS put_back_state
+        FROM dispute_recoveries GROUP BY dispute_id
+      ) r ON r.dispute_id = d.dispute_id
     ORDER BY (d.outcome = 'open' AND COALESCE(p.payment_method, 'card') != 'bank') DESC, d.evidence_due_by IS NULL, d.evidence_due_by ASC, d.opened_at DESC
     LIMIT ?
   `).bind(ADMIN_DISPUTES_LIMIT).all();
   const total = await db.prepare('SELECT COUNT(*) AS count FROM purchase_disputes').first();
+  const exposure = await disputeExposure(db);
   return json({
     disputes: results.map((row) => ({
       ...disputeFromRow(row),
@@ -123,7 +172,14 @@ export async function handleAdminPurchaseDisputes(request, db) {
       // #5141: a bank payment returned by the buyer's bank. It is final at once (nothing to answer, no evidence), so it is
       // not among the open ones that come first; its money is in the bank returns list (GET /api/auth/admin-bank-returns).
       paidByBank: row.payment_method === 'bank',
+      // #5921 leaf 6: what this dispute took from the seller at Stripe, and what was sent back on a win. Null when nothing was taken
+      // for it (the switch was off when it opened, or it is a bank return, whose money is in the bank returns list).
+      recovery: row.rec_state ? {
+        state: row.rec_state, sellerShareCents: row.rec_share_cents, takenBackCents: row.rec_recovered_cents,
+        putBackState: row.rec_put_back_state ?? null, putBackCents: row.rec_put_back_cents,
+      } : null,
     })),
+    exposure,
     totalCount: total.count,
     limit: ADMIN_DISPUTES_LIMIT,
   });
