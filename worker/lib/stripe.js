@@ -424,7 +424,7 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null, dispu
       buyerMessage: (name) => bankReturnBuyerNotice(name, bankReturn.returned_cents),
     }
     : isDisputeWithdrawal
-      ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null, disputeRecovery) }
+      ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null, disputeRecovery), ledgerKind: 'dispute' } // #5912
       : {};
   // #5139: a whole refund made in Stripe's dashboard, or a dispute, returns the whole charge to the buyer, so their notice
   // names that (the price, a card payment's card charge and any tax, less what earlier refunds sent) and not the price alone.
@@ -506,12 +506,14 @@ async function handleDisputeFundsReinstatedWebhookEvent(db, purchase, putBack = 
   const creditBackCents = Math.max(creditedCents - alreadyClawedBackCents, 0);
   // #5248: the part of the share under a cent that the reversal took comes back as well (what earlier partial refunds had
   // taken stays taken). A small sale has no whole cent at all, so this runs before the "nothing to give back" return.
-  const fractionBackUnits = -(await settlePurchaseFraction(db, purchase.purchase_id, { refundedCents: preDisputeRefundedCents, giveBack: true }));
+  const fractionBackUnits = -(await settlePurchaseFraction(db, purchase.purchase_id, { refundedCents: preDisputeRefundedCents, giveBack: true, ledgerKind: 'reinstatement' })); // #5912
   if (creditBackCents <= 0 && fractionBackUnits <= 0) return;
 
   if (creditBackCents > 0) {
-    await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
-      .bind(creditBackCents, purchase.builder_id).run();
+    await db.batch(withLedgerNote(db, purchase.builder_id, { kind: 'reinstatement', purchaseId: purchase.purchase_id }, [ // #5912
+      db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
+        .bind(creditBackCents, purchase.builder_id),
+    ]));
   }
   // #836: the clawback removed this sale's earnings-ledger rows; the
   // reinstated sale counts toward the land-cap window again.

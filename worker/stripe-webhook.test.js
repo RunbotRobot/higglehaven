@@ -632,6 +632,15 @@ describe('Stripe purchase-reversal webhooks (#1086)', () => {
     expect(purchaseRow.refunded_amount_cents).toBe(0);
     const afterReinstated = await builderRow(builder.builderId);
     expect(afterReinstated.higgles_balance_cents).toBe(before.higgles_balance_cents);
+    // #5912: the history names the dispute's takeback and the won dispute's return, each with its sale, and leaves no note.
+    const named = (await env.DB.prepare("SELECT kind, delta_units FROM higgles_balance_changes WHERE builder_id = ? AND purchase_id = ? AND kind IN ('dispute','reinstatement','refund') ORDER BY change_id")
+      .bind(builder.builderId, purchaseId).all()).results;
+    expect(named.filter((l) => l.kind === 'refund')).toEqual([]);
+    const taken = named.filter((l) => l.kind === 'dispute').reduce((n, l) => n + l.delta_units, 0);
+    const back = named.filter((l) => l.kind === 'reinstatement').reduce((n, l) => n + l.delta_units, 0);
+    expect(taken).toBeLessThan(0);
+    expect(back + taken).toBe(0);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(builder.builderId).first()).n).toBe(0);
   });
 
   // #2901: a partial refund that happened BEFORE the dispute is a separate,

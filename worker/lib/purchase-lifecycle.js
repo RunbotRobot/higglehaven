@@ -746,7 +746,7 @@ export function sellerDisputeLostNotice(recovery) {
 // seller's earnings stay as paid, so they are not told they were reduced.
 // #5141: `buyerMessage` replaces the buyer's refund notice with a sentence of its own, for a reversal that is not a refund
 // (a bank payment returned by the buyer's bank: nothing is "on its way back").
-export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null, cardChargeKeptCents = 0, buyerMessage = null } = {}) {
+export async function clawBackPurchaseCommission(db, purchase, templateName, { buyerReason = '', buyerRefundCents = null, sellerKeepsEarnings = false, sellerNotice: sellerNoticeOverride = null, refundGrossCents = null, cardChargeKeptCents = 0, buyerMessage = null, ledgerKind = 'refund' } = {}) { // #5912: 'dispute' when a dispute withdrew the funds
   // #5811: the seller's under-a-cent part of this sale (the carry) comes back with the refund, whole or in proportion to what was
   // returned (#4982), once however often this runs. It does not depend on a builder, so it runs before the builder's part.
   await settleSellerFraction(db, purchase.purchase_id, {
@@ -814,7 +814,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
       : 0;
     const clawbackAmountCents = creditedCents - alreadyClawedBackCents;
     if (clawbackAmountCents > 0) {
-      await db.batch(withLedgerNote(db, purchase.builder_id, { kind: 'refund', purchaseId: purchase.purchase_id }, [ // #5912
+      await db.batch(withLedgerNote(db, purchase.builder_id, { kind: ledgerKind, purchaseId: purchase.purchase_id }, [ // #5912
         db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
           .bind(clawbackAmountCents, purchase.builder_id),
       ]));
@@ -824,7 +824,7 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
     // already took (the purchase keeps its own running figure, so a repeated delivery changes nothing).
     const fractionTakenUnits = await settlePurchaseFraction(db, purchase.purchase_id, {
       refundedCents: refundShare < 1 ? refundGrossCents : Infinity,
-      ledgerKind: 'refund', // #5912
+      ledgerKind, // #5912
     });
     // #836 (owner decisions on the issue): the refunded sale no longer
     // counts toward land-cap-raising earnings -- remove the ledger rows it
