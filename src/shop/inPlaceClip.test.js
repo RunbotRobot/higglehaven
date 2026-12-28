@@ -71,3 +71,29 @@ describe('a worn avatar plays its clips in place (#5867)', () => {
     expect(playInPlace(walk, null)).toBe(walk);
   });
 });
+
+describe('a clip taken in place stands where the idle clip stands (#5914)', () => {
+  it('blends out to idle without a sidestep: the walk\'s sideways position is where the idle starts, not its own first key', () => {
+    const { model } = rigged();
+    // the figure's front is +x; the idle starts at z = -0.127 while the walk's first key stands at z = -0.023 (the owner's avatar, in metres)
+    const idle = new THREE.AnimationClip('idle', 1, [track('Hips', [[0.007, 0.527, -0.127], [0.007, 0.527, 0.0], [0.007, 0.527, -0.127]])]);
+    const walk = new THREE.AnimationClip('walk', 1, [track('Hips', [[0.007, 0.5, -0.023], [0.76, 0.52, -0.01], [1.5, 0.5, -0.023]])]);
+    const own = playInPlace(walk, model);
+    rowsOf(own.tracks[0]).forEach((r) => expect(r[2]).toBeCloseTo(-0.023, 5)); // as before: its own line
+    const beside = playInPlace(walk, model, idle);
+    rowsOf(beside.tracks[0]).forEach((r, i) => {
+      expect(r[2]).toBeCloseTo(-0.127, 5); // the sideways place idle starts at
+      expect(r[0]).toBeCloseTo(0.007, 5);
+      expect(r[1]).toBeCloseTo([0.5, 0.52, 0.5][i], 5); // the bob is as authored
+    });
+    expect(rootTravel(beside, model)).toBeLessThan(1e-6);
+  });
+
+  it('plays the idle clip as it is, and keeps the first-key fallback when there is no idle', () => {
+    const { model } = rigged();
+    const idle = new THREE.AnimationClip('idle', 1, [track('Hips', [[0, 1, 0], [0, 1.02, 0.001]])]);
+    expect(playInPlace(idle, model, idle)).toBe(idle);
+    const walk = new THREE.AnimationClip('walk', 1, [track('Hips', [[0, 1, 0.2], [0, 1.05, 1.0], [0, 1, 1.8]])]);
+    rowsOf(playInPlace(walk, model, null).tracks[0]).forEach((r) => expect(r[2]).toBeCloseTo(0.2, 5));
+  });
+});

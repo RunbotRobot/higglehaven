@@ -138,11 +138,41 @@ await signUpAndVerifyWithRealCard(page, BUYER_LABEL, '5555555555554444');
 // takes its own fee from the charge, which is more than the commission: #5126), and this test account's balance is whatever other runs
 // left. So the balance is topped up first the way Stripe documents for test mode: a payment on the platform with the test method whose
 // money is available at once. This is the test's own Stripe call, like the card confirmation below; the app has no route for it.
+//
+// #5920: a fixed $20 was not always enough. On 2026-12-28 the account's available balance fell by about $8,500 within an hour while
+// its pending balance stood near -$1,510, and from then on Stripe refused every late Transfer ("insufficient available funds") although
+// the available figure printed here was positive. So the top-up is sized by what is short: the account's money by where it came from is
+// read first (a Transfer with no source charge draws on the card part), money owed back out of pending is counted against it, and the
+// payment is as large as it takes to leave the Transfer covered with room to spare. What was read is printed, with the account's last
+// payouts, so a run that is still refused says which of the two it was.
+const TRANSFER_ROOM_CENTS = CRATE.priceCents + 1400;
+const usdRows = (list) => (list || []).filter((b) => b.currency === 'usd');
+const partOf = (rows, type) => rows.reduce((sum, b) => sum + (b.source_types && Number.isInteger(b.source_types[type]) ? b.source_types[type] : (b.source_types ? 0 : b.amount)), 0);
+async function balanceBySource() {
+  const { body } = await stripe('GET', 'balance');
+  const available = usdRows(body?.available); const pending = usdRows(body?.pending);
+  const all = (rows) => rows.reduce((sum, b) => sum + b.amount, 0);
+  return {
+    available: all(available), pending: all(pending), cardAvailable: partOf(available, 'card'), cardPending: partOf(pending, 'card'),
+    bankAvailable: partOf(available, 'bank_account'), bankPending: partOf(pending, 'bank_account'), reserved: all(usdRows(body?.connect_reserved)),
+  };
+}
+// What a Transfer from the balance can count on, read the cautious way: the smaller of the whole and the card part, each less what its pending owes.
+const transferCover = (b) => Math.min(b.available + Math.min(0, b.pending), b.cardAvailable + Math.min(0, b.cardPending));
+const balanceAtStart = await balanceBySource();
+const shortCents = Math.max(0, TRANSFER_ROOM_CENTS - transferCover(balanceAtStart));
+// The payment that leaves `shortCents` after Stripe's own fee on it (2.9% and 30 cents), never under $20, never over $9,000.
+const topUpCents = Math.min(900000, Math.max(2000, Math.ceil((shortCents + 30) / 0.971)));
+const lastPayouts = await stripe('GET', 'payouts?limit=3');
+console.log(`NOTE: the platform's test balance by source before the top-up ${JSON.stringify(balanceAtStart)}; a Transfer could count on ${transferCover(balanceAtStart)}, short by ${shortCents}, so the top-up is ${topUpCents}`);
+console.log(`NOTE: the test account's last payouts (${lastPayouts.status}):`, JSON.stringify((lastPayouts.body?.data || []).map((p) => ({ amount: p.amount, status: p.status, automatic: p.automatic, created: new Date(p.created * 1000).toISOString(), source_type: p.source_type }))));
 const topUp = await stripe('POST', 'payment_intents', {
-  amount: '2000', currency: 'usd', payment_method: 'pm_card_bypassPending', confirm: 'true',
+  amount: String(topUpCents), currency: 'usd', payment_method: 'pm_card_bypassPending', confirm: 'true',
   'automatic_payment_methods[enabled]': 'true', 'automatic_payment_methods[allow_redirects]': 'never', description: 'e2e held-sale: test balance top-up',
 });
 console.log('test balance top-up (should be succeeded):', topUp.body?.status, topUp.body?.error?.message || '');
+const balanceToppedUp = await balanceBySource();
+console.log(`NOTE: after the top-up ${JSON.stringify(balanceToppedUp)}; a Transfer could count on ${transferCover(balanceToppedUp)}`);
 
 // 1. Buy: one charge on the platform, marked held; a ledger row; nothing transferred.
 const platformBefore = await balanceOf();
@@ -224,6 +254,7 @@ for (let attempt = 0; attempt < 8 && sellerAccountComplete && late.length === 0;
   console.log(`waiting for the late Transfer, round ${attempt + 1}: read ${read.status} ${read.body?.status ?? ''}; transfers in the sale's group: ${late.length}`);
 }
 const platformAfterTransfer = await balanceOf();
+console.log(`NOTE: the platform's test balance by source after the wait for the late Transfer ${JSON.stringify(await balanceBySource())}`);
 const heldAfterSetup = purchaseId ? heldRows() : [];
 console.log(`NOTE: the platform's test balance (available/pending) before the sale ${platformBefore.available}/${platformBefore.pending}, after it ${platformPaid.available}/${platformPaid.pending}, after the late Transfer ${platformAfterTransfer.available}/${platformAfterTransfer.pending}; late Transfers found: ${JSON.stringify(late.map((t) => ({ amount: t.amount, toTheSeller: t.destination === sellerAccountId, source: t.source_transaction ?? null })))}`);
 const paidLate = sellerAccountComplete && late.length === 1 && late[0].destination === sellerAccountId && late[0].amount === share && !late[0].source_transaction

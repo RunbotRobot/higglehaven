@@ -1,6 +1,6 @@
 // #3400: the pure batching rules.
 import { describe, expect, it } from 'vitest';
-import { MIN_BATCH_SIZE, batchKey, groupPlacements, handleForInstanceHit, placementTopZ, placementUserData } from './instanceBatching.js';
+import { MIN_BATCH_SIZE, SHOP_BATCH_CELL_M, batchKey, groupPlacements, handleForInstanceHit, placementTopZ, placementUserData } from './instanceBatching.js';
 
 const brick = { templateId: 'brick', modelUrl: '/m/brick.glb', metadata: {} };
 const chair = { templateId: 'chair', modelUrl: '/m/chair.glb', metadata: {} };
@@ -69,6 +69,71 @@ describe('groupPlacements', () => {
   it('tolerates empty and missing input', () => {
     expect(groupPlacements([], templateFor)).toEqual({ batches: new Map(), singles: [] });
     expect(groupPlacements(undefined, templateFor)).toEqual({ batches: new Map(), singles: [] });
+  });
+});
+
+describe('groupPlacements split by ground cell (#5904)', () => {
+  // A row of bricks along x, one every metre from `from`, on the line y.
+  const row = (prefix, from, count, y = 1) => Array.from({ length: count }, (_, i) => place(`${prefix}${i}`, 'brick', { x: from + i, y }));
+
+  it('with no cell size it is one batch a product, as before', () => {
+    const instances = row('a', 0, 20);
+    const { batches, singles } = groupPlacements(instances, templateFor, 2);
+    expect([...batches.values()]).toEqual([instances]);
+    expect(singles).toEqual([]);
+  });
+
+  it('one batch a cell, each holding the placements that stand in it, in file order', () => {
+    const instances = row('a', 0, 24); // x 0 to 23 with 8 m cells: three cells of eight
+    const { batches, singles } = groupPlacements(instances, templateFor, 2, 8);
+    expect(batches.size).toBe(3);
+    expect([...batches.values()].map((members) => members.map((m) => m.instanceId))).toEqual([
+      instances.slice(0, 8).map((m) => m.instanceId), instances.slice(8, 16).map((m) => m.instanceId), instances.slice(16).map((m) => m.instanceId),
+    ]);
+    expect(singles).toEqual([]);
+    // Every key is its own, and still says which product it is.
+    const keys = [...batches.keys()];
+    expect(new Set(keys).size).toBe(3);
+    for (const key of keys) expect(key.startsWith(batchKey(instances[0], brick))).toBe(true);
+  });
+
+  it('cells are square on the ground: y splits as x does, and negative coordinates fall in their own cells', () => {
+    const instances = [...row('a', -8, 8, -3), ...row('b', 0, 8, -3), ...row('c', 0, 8, 5), ...row('d', 0, 8, 13)];
+    const { batches } = groupPlacements(instances, templateFor, 2, 8);
+    expect([...batches.values()].map((members) => members[0].instanceId[0]).sort()).toEqual(['a', 'b', 'c', 'd']);
+    for (const members of batches.values()) expect(new Set(members.map((m) => m.instanceId[0])).size).toBe(1);
+  });
+
+  it('a product that stands in one cell keeps its plain key (nothing to split)', () => {
+    const instances = row('a', 0, 6);
+    const { batches } = groupPlacements(instances, templateFor, 2, 8);
+    expect([...batches.keys()]).toEqual([batchKey(instances[0], brick)]);
+  });
+
+  it('cells too thin to batch share one batch of leftovers, in file order, so nothing goes back to a mesh of its own', () => {
+    // Three in the first cell, one in each of three more: with a minimum of 3 the three strays batch together.
+    const instances = [place('a0', 'brick', { x: 1, y: 1 }), place('s0', 'brick', { x: 9, y: 1 }), place('a1', 'brick', { x: 2, y: 1 }), place('s1', 'brick', { x: 17, y: 1 }), place('a2', 'brick', { x: 3, y: 1 }), place('s2', 'brick', { x: 25, y: 1 })];
+    const { batches, singles } = groupPlacements(instances, templateFor, 3, 8);
+    expect(singles).toEqual([]);
+    expect([...batches.values()].map((members) => members.map((m) => m.instanceId))).toEqual([['a0', 'a1', 'a2'], ['s0', 's1', 's2']]);
+  });
+
+  it('only leftovers too few to batch at all become singles, and every placement still lands in exactly one place', () => {
+    const instances = [...row('a', 0, 8), place('s0', 'brick', { x: 30, y: 1 }), place('chair0', 'chair', { x: 2, y: 2 }), ...row('b', 8, 8)];
+    const { batches, singles } = groupPlacements(instances, templateFor, 3, 8);
+    expect(singles.map((m) => m.instanceId)).toEqual(['s0', 'chair0']);
+    const seen = [...[...batches.values()].flat(), ...singles].map((m) => m.instanceId).sort();
+    expect(seen).toEqual(instances.map((m) => m.instanceId).sort());
+  });
+
+  it('a placement with no position counts as standing at the origin', () => {
+    const instances = [place('a', 'brick'), place('b', 'brick', { x: 1, y: 1 }), place('c', 'brick', { x: 9, y: 1 }), place('d', 'brick', { x: 10, y: 1 })];
+    const { batches } = groupPlacements(instances, templateFor, 2, 8);
+    expect([...batches.values()].map((members) => members.map((m) => m.instanceId))).toEqual([['a', 'b'], ['c', 'd']]);
+  });
+
+  it('Shop splits by eight metres', () => {
+    expect(SHOP_BATCH_CELL_M).toBe(8);
   });
 });
 

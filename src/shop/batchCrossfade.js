@@ -25,9 +25,9 @@
 // A landlet at rest has no cohorts and costs one comparison per frame.
 //
 // Both versions draw while a cohort runs, so the work is bounded, in the three things a fade costs:
-// COHORTS (at most 48 at once, and at most 16 started per frame, because starting one allocates
+// COHORTS (at most 96 at once, and as many started per frame, because starting one allocates
 // instance buffers, creates the transient meshes and clones the incoming materials), DRAW CALLS (at
-// most 128 transient meshes alive at once: a cohort adds one per part of the old version and one
+// most 256 transient meshes alive at once: a cohort adds one per part of the old version and one
 // per part of the new one), and TRIANGLES (the old version, the new version, and the new set's hidden
 // slot, which still costs its vertex work, may not pass 1.2 million together). A placement over any
 // bound swaps instantly, as it always did; the caller flips the biggest first, so those are the ones
@@ -58,10 +58,17 @@ export const BATCH_CROSSFADE_MS = 400;
 // by 1.5 times their exit size may not wait). Measured on that walk (e2e/shop-wall-many-sets-walk.test.mjs, 13 frames a second on a
 // software-drawn page, where a cohort takes joiners for one frame; a phone at 60 takes them for five and needs fewer starts): 4 starts,
 // 32 cohorts, 96 meshes still changed 435 in one frame; 16, 48 and 128 changed none, with at most 14 cohorts alive at once.
-export const BATCH_CROSSFADE_MAX_COHORTS = 48;
-export const BATCH_CROSSFADE_MAX_STARTS_PER_FRAME = 16;
+export const BATCH_CROSSFADE_MAX_COHORTS = 96;
+// #5904: 48 cohorts, 16 starts and 128 meshes until Shop's batches were split by ground cell (src/shop/instanceBatching.js).
+// A product is then a batch a cell, and a wall crossing a boundary wants a start for each (batch, pair) on the same tick: on
+// the walk above, 24 batches where there were 6, 16 starts refused 717 tries and 212 balls changed in one frame; at 32 starts
+// the 48 cohorts ran out instead (59 refusals, 66 changed in one frame). These are backstops against a runaway, not the bound
+// on what a fade costs to draw: that is the triangle ceiling below, which is unchanged. What a start costs in script, timed
+// with the real dissolve: about 1 ms for 16 in one frame, 2 ms for 32 and 4 ms for 48 on the test machine (a 1 ms clock), so
+// about four times that on a phone, once, on the tick a whole wall crosses.
+export const BATCH_CROSSFADE_MAX_STARTS_PER_FRAME = 96;
 // Transient InstancedMeshes alive at once (each is a draw call while its fade runs).
-export const BATCH_CROSSFADE_MAX_TRANSIENT_MESHES = 128;
+export const BATCH_CROSSFADE_MAX_TRANSIENT_MESHES = 256;
 // Triangles of the outgoing and incoming versions of everything fading at once (the same size as the
 // full-detail budget, src/shop/lodTier.js MAX_FULL_DETAIL_TRIANGLES).
 export const BATCH_CROSSFADE_MAX_TRIANGLES = 1_200_000;
@@ -197,7 +204,9 @@ export function createBatchCrossfades({
   }
 
   // How far a cohort's incoming version has dissolved in: where it started plus the time since.
-  const cohortLevel = (cohort, nowMs) => cohort.startLevel + (nowMs - cohort.startMs) / durationMs;
+  // Never behind where it started: a fade begun outside a frame is dated by the real clock, and the next
+  // frame's own time can be a few milliseconds before that (#5904).
+  const cohortLevel = (cohort, nowMs) => cohort.startLevel + Math.max(0, nowMs - cohort.startMs) / durationMs;
 
   // A cap says no fade for this placement now. With `canWait`, and when room will come back (a fade is
   // running and ends, or the frame's one start is spent) and it has not waited long, it WAITS; otherwise it

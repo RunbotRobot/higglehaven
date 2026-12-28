@@ -157,6 +157,13 @@
   /* #4495: a table drawn into one of these wrappers scrolls inside it instead of widening the whole page (on a phone the
      R2 model list made the page 980 px wide and the admin roster 472 px, so everything beside the table slid off screen). */
   [id$="TableWrap"], #ncmecReportsWrap, #videoJobsWrap, #ringDetailWrap, #outsideItemsWrap, #userDetailWrap { overflow-x: auto; max-width: 100%; }
+  /* #5905: one order's breakdown under the Orders table: a label and a dollar amount on each line, the amount right-aligned. */
+  #ordersDetail { margin: 8px 0 24px; padding: 12px 16px; border: 1px solid #cfdac3; border-radius: 12px; }
+  #ordersDetail h3, #ordersDetail h4 { margin: 12px 0 6px; }
+  .orders-lines { margin: 0; width: 100%; max-width: 640px; }
+  .orders-lines th { text-align: left; font-weight: 400; padding: 4px 8px 4px 0; }
+  .orders-lines td { text-align: right; white-space: nowrap; padding: 4px 0; font-variant-numeric: tabular-nums; }
+  #ordersTableWrap tr.selected td { background: #eef5e6; }
   /* #5322: the box a table scrolls in, so its header can stay in view (the Users table and the Products table). */
   .users-scroll, .admin-scroll { overflow: auto; max-height: calc(100vh - 150px); margin-bottom: 16px; border-radius: 12px; }
   /* #4073: fixed layout, each column a set width from its kind (the script sets the table's and each <col>'s

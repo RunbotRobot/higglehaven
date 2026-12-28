@@ -919,6 +919,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "videoGenerationJobs": [{ "jobId": "...", "status": "completed", "modelUrl": "...", "...": "..." }],
     "higglesRedemptions": [{ "redemptionId": "...", "amountCents": 1000, "...": "..." }],
     "higglesEarningsEvents": [{ "eventId": "...", "amountCents": 50, "createdAt": "..." }],
+    "higglesBalanceChanges": [{ "changeId": 1, "deltaUnits": 250000000, "balanceAfterCents": 250, "fractionAfterUnits": 0, "kind": null, "purchaseId": null, "redemptionId": null, "bidId": null, "landletId": null, "createdAt": "..." }],
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
     "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
     "tabCard": null,
@@ -1634,6 +1635,10 @@ look-only admin (`requireAdminOrViewer`; a username is shown, never anything of 
 says why when there is no username (`no_row`: the seller row is gone; `no_account`: it has no user). A fixed number of queries
 whatever the count; built for today's size, the response saying when rows were left out (`totalCount` above the rows
 returned) so the page can say the table needs paging. Remove and Give to a seller are separate routes (#5287, later slices).
+
+### `GET /api/auth/admin-orders?q=` and `GET /api/auth/admin-order?id=` (#5905)
+
+The admin dashboard's Orders read; admin or look-only, read-only. The list returns the newest 200 orders that match `q` (an order's id or code exactly, or part of its product name, the seller's name or the buyer's username; `%` and `_` are plain characters), each with its states, price and what the buyer was charged, plus `totalCount` and `limit` (built for today's size: past a few thousand it needs paging by `created_at`). The order read takes an id or an order code and returns its breakdown in dollars: what the buyer paid (price, sales tax, what a card added; their sum is `chargedCents`), where the price went (seller, builder, higglehaven, and the provider's fee where known; `addUp` says whether they sum to the price), and for a refunded order the amount the refund is worked out from, what was sent back (99% of it and all the tax), what did not come back, and what the card companies keep. Every line carries `source`: `stored` (a column of the order) or `worked_out` (the refund's own functions in `worker/lib/refund-amounts.js`; no second copy of the arithmetic). Never returned: an address, a tracking number, a delivery token, an email or a card detail.
 
 ### `POST /api/auth/admin-products-remove` (#5287)
 
@@ -10937,13 +10942,15 @@ POST /api/suspensions/:userId/refund-open-orders   { line?: "seller"|"platform",
 - Admin log: `suspended_seller_refund_orders` (and `suspended_seller_refund_platform` with `platformFundedCents`).
   `worker/suspended-seller-refund-orders.test.js` owns the contract.
 
-### The price model, behind `BANK_PRICE_MODEL_ENABLED` (off): a bank price and a card price (#5795)
+### The price model, behind `BANK_PRICE_MODEL_ENABLED` (on): a bank price and a card price (#5795)
 
 The owner's decision of 2026-12-26 ("A bank price and a card price; the seller gets a plain 97% of the bank price"); the design, with
-every figure, is on #5795. It is built leaf by leaf behind one Worker variable, `BANK_PRICE_MODEL_ENABLED`, which nothing sets: it is
-on only when it and `PAYMENT_CHOICE_ENABLED` are both the string `"true"` (`bankPriceModelEnabled(env)`), and switching it on is the
-owner's yes. **While it is off, which is what is live, every figure and every answer below is exactly what the sections after this one
-describe.** The arithmetic is `shared/bank-price.js` (leaf 1, #5807); the columns are migration 0308 (leaf 2, #5808): a product's
+every figure, is on #5795. It was built leaf by leaf behind one Worker variable, `BANK_PRICE_MODEL_ENABLED`, which `wrangler.jsonc` sets: it is
+on only when it and `PAYMENT_CHOICE_ENABLED` are both the string `"true"` (`bankPriceModelEnabled(env)`). **It is on**: the pull request
+that added the variable was the owner's to merge (#5817), and reverting that line switches it off. With it off every figure and every
+answer below is exactly what the sections after this one describe. The same pull request carried migration 0314, which made the
+shipping amounts stored before it bank-side, once, so that no shopper's total moved (what each product held before is kept in
+`shipping_amounts_before_price_model`). The arithmetic is `shared/bank-price.js` (leaf 1, #5807); the columns are migration 0308 (leaf 2, #5808): a product's
 `bank_price_cents` beside its price in the world (`price_cents`), kept in step by two triggers, and `price_typed` (`card` or `bank`).
 
 **What is priced by it so far (leaf 3, #5809).** `commissionRatesFor(env)` hands `computePurchaseAmounts` the model's rates while the
@@ -11025,7 +11032,7 @@ as part of the card companies' charge ("$20.00 paid by bank (you saved $0.70 of 
 You saved $0.70, the part of the card companies' charge that a card would have added to this payment."), because under the model the
 saving is what a card would have added to the price, less than the card companies' whole charge. Every other order reads as it did.
 
-**What a shopper reads about a tab under the model (#5813; both switches off).** A product's price in the world is its card price
+**What a shopper reads about a tab under the model (#5813; the tab's own switch is off).** A product's price in the world is its card price
 (a 10-cent bank price shows $0.41), and it goes on a tab at its bank price, so the page is told the figures to say so. Under the model
 `tabOffer` also says `bankCents` (what this product puts on the tab, before tax) and `capCents` (18, the most a tab holds of bank
 prices); a tab purchase answers `addedCents` (what went on the tab for it: its bank price and its tax) or, when it collected the tab,
@@ -11037,7 +11044,7 @@ cap or with the next payment by card), `src/shop/tabBuy.js` `tabBoughtLine` ("$0
 card was charged $0.54 for this and what was on your tab.") and `src/shop/cardPrice.js` `withTabPrice` (the card's price reads
 "$0.41 · $0.10 on your tab" where the offer is `add`).
 
-**The tab under the model (#5814; both switches off).** With `BANK_PRICE_MODEL_ENABLED` and `TAB_PURCHASES_ENABLED` both on, a tab holds
+**The tab under the model (#5814; the tab's own switch is off).** With `BANK_PRICE_MODEL_ENABLED` and `TAB_PURCHASES_ENABLED` both on, a tab holds
 bank prices (`worker/lib/tab-model.js`). A product goes on it while its lines then hold 18 cents of bank prices or fewer (the largest
 amount whose card total is under what a card can be charged); a line keeps the sales tax it was sold with, worked out on its bank price,
 so what the tab owes is the bank prices and that tax. `tabOffer` in the purchase quote answers the same shapes: `add` with `tabCents` and
@@ -16246,7 +16253,7 @@ one variable, and no pull request that edits the pages has to be kept ready for 
 | | Switch off (what is live) | Switch on |
 | --- | --- | --- |
 | About | "higglehaven's fee is 2% of a sale, and half of it goes to the builder whose lándlet the sale came from." | "Out of each sale, 3% goes to three equal partners: the builder whose lándlet it came from, higglehaven, and the bank that moves the money." (`commissionShareLine`) and "Every product has one price. Paying by bank costs less than paying by card, because a card payment carries the card companies' charge and a bank payment does not." (worded to be true with the price model off and on, #5816) |
-| Terms, Buying | "The price you see is the price you pay. Shipping, when a product ships, is already inside it. A refund returns 99% of what you were charged." | "Every product has one price, and shipping, when a product ships, is already inside it. That price is what you pay by card. Paying by bank costs less, by what the card companies charge on the payment. A refund returns 99% of what the same purchase costs by bank. If you paid by card, what the card companies charged on the payment is not returned." |
+| Terms, Buying | "The price you see is the price you pay. Shipping, when a product ships, is already inside it. A refund returns 99% of what you were charged." | "Every product has one price, and shipping, when a product ships, is already inside it. That price is what you pay by card. Paying by bank costs less, by the part of the card companies' charge that a card adds to the payment. A refund returns 99% of what the same purchase costs by bank. If you paid by card, what the card companies charged on the payment is not returned." (the bank clause is the price model's, #5795: it read "by what the card companies charge on the payment" until the model was switched on) |
 
 The Terms are a legal text and the owner's to approve: the "on" wording there is a proposal that goes to the owner with the
 switch, and it is sent to nobody while the switch is off. These two pages are asked for from the assets binding without the

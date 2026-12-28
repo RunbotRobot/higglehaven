@@ -30,7 +30,16 @@
     // while this is the string "true". The owner's own yes (typed in chat, 2026-12-25: "Yes, please switch on sales tax."). Switched
     // off by reverting this line. The test suites pin it off and the files about sales tax turn it on themselves (vitest.config.js,
     // e2e/run-all.mjs, the faked-Stripe walks).
-    "SALES_TAX_ENABLED": "true"
+    "SALES_TAX_ENABLED": "true",
+    // #5795: the price model. Every product has a bank price; its seller receives exactly 97% of it however the shopper pays; the
+    // other 3% is three equal shares of the bank price (the builder, higglehaven, processing); by card the shopper pays the least
+    // amount that leaves 99% of the bank price after the card companies take 2.9% and 30 cents ($20.00 by bank is $20.70 by card).
+    // It is in force while this is the string "true" and PAYMENT_CHOICE_ENABLED above is too. Merging the change that added this
+    // line is the owner's own act (their tap on that pull request; no session merges it), and the same change carries migration
+    // 0314, which makes the shipping amounts stored before it bank-side so that no shopper's total moves. Switched off by reverting
+    // this line; the way back for the shipping amounts is on #5817. The test suites pin it off and the files about the model turn
+    // it on themselves (vitest.config.js, e2e/run-all.mjs, the faked-Stripe walks).
+    "BANK_PRICE_MODEL_ENABLED": "true"
   },
   "assets": {
     "directory": "./dist",
