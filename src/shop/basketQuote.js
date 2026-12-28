@@ -36,6 +36,19 @@ export function expectedPrices(quote, accepted = new Map()) {
   return [...seen].slice(0, 20);
 }
 
+// #5969 (from the second read of #5784): the price a person saw on the product's card when they tapped Add to cart. The cart sends it as
+// the expected price of that line, so a price that moved before the cart opened is marked "The price changed" like one that moves while it is
+// open (the Buy button used to send the card's price for the same purpose). Kept for this page's life, newest last, and no more than the
+// 20 the quote route reads; a price the person accepted in the cart replaces it, so a second opening does not mark it again.
+export const SEEN_PRICES_LIMIT = 20;
+export function rememberSeenPrice(seen, instanceId, cents) {
+  if (!instanceId || !Number.isInteger(cents) || cents < 0) return seen;
+  seen.delete(instanceId);
+  seen.set(instanceId, cents);
+  while (seen.size > SEEN_PRICES_LIMIT) seen.delete(seen.keys().next().value);
+  return seen;
+}
+
 // One seller's figures from the quote, or null when the quote has none for that seller (every line refused).
 export function sellerTotals(quote, sellerId) {
   return (quote?.sellers || []).find((seller) => (seller.sellerId ?? '') === (sellerId ?? '')) || null;

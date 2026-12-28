@@ -379,7 +379,7 @@ basketBtn.addEventListener('click', async () => {
   if (!currentAuthUser && !(await requireLogin('signup', 'Log in or sign up to keep a cart.'))) return;
   basketBtn.disabled = true;
   try {
-    stateEl.textContent = await addInstanceToBasket(review.mesh.userData.instanceId);
+    stateEl.textContent = await addInstanceToBasket(review.mesh.userData.instanceId, review.mesh.userData.template?.priceCents); // #5969: the price the card showed
     if (review === openReview) openCartBtn.classList.add('visible'); // #5784
   } catch (err) {
     if (review === openReview) stateEl.textContent = err.message || 'That did not work. Try again.';
