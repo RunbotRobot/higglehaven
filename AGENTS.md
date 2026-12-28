@@ -168,7 +168,8 @@ Rules of conduct on the live site:
 - No load testing on the live site; stay inside the normal rate limits.
 - A live look costs what a person costs (#5654; about 170 to 200 Worker requests a minute in Shop when measured 2026-12-24, about 50 since 2026-12-25, and rows read are the limit of the same order), against
   100,000 a day for everyone on the site, the assistants and the Control Room included; past that the site does not open until
-  midnight UTC. Keep a look as short as it needs to be, put what you need into one run, and use a local world for anything that
+  midnight UTC. (Since 2026-12-28 the account is known to be on the paid Workers plan: that daily cut-off is gone, and a cap of $15 a
+  month set by the owner stands in its place; see "Spend". A look still costs what it costs.) Keep a look as short as it needs to be, put what you need into one run, and use a local world for anything that
   does not need the live site. `--server-timing --timing /api/` on a run reports its own requests and the rows it read and wrote by route (medians and totals).
 - Clean up what you place anywhere other than the fleet's own landlet.
 - Building on the fleet's lándlet, where up to twelve sessions share one
@@ -524,6 +525,24 @@ most likely to come up again.
   never make this repo private without an owner decision — public repos
   get standard Actions runners free; private would bill the fleet's
   ~450k e2e job-minutes a month.
+
+  **Cloudflare is on the paid Workers plan, under a hard cap of the
+  owner's (2026-12-28, #5654).** Asked to decide on the $5-a-month plan
+  before posting widely, the owner opened the dashboard and found the
+  account already on it: the allowance shown is 10 million requests and
+  30 million ms of CPU a month, of which December had used about 6% and
+  11%. They set Cloudflare's own spend limit to block usage at $15 a
+  month, with an email to them at $10. So the free plan's daily cut-off
+  no longer closes the site; what can close it now is that cap, until the
+  owner raises it or the billing month turns over (on the 30th). Nobody
+  but the owner raises the cap or changes the plan. The fleet still
+  builds cheaply ("Use Cloudflare free-tier-compatible designs" stands):
+  a change that multiplies requests, CPU time or database rows per person
+  is measured and said before it merges, because the cost of waste is now
+  the site stopping for the rest of a month, not a day. Not verified by a
+  session: when the plan changed, what a visitor is served once the cap
+  blocks usage, and the database's allowances on this plan (read them
+  from Cloudflare's own pricing page before relying on a figure).
 
   **The voice relay is on a paid Google Cloud account (2026-11-30).** The
   relay for proximity voice chat is one small Google Cloud server
@@ -2548,7 +2567,7 @@ most likely to come up again.
   carries on the order of twenty to thirty person-hours a day (#5654), so what a person sees when a
   daily limit is met comes first, on every way in, in our words and with the time it opens again;
   the paid Cloudflare plan is the owner's decision ("Spend": part of it is charged by use) and is
-  in their list. "The first users are invited while it is rough" still holds: the posts say it is
+  in their list (settled 2026-12-28: the account is on it, under a $15 cap; see "Spend"). "The first users are invited while it is rough" still holds: the posts say it is
   early and that sign-up asks for a card or ID check. The principle: when a careful approach has
   produced nothing, reach is worth more than polish; ship what exists and make the failure under
   load honest, not absent. A lesson for higglehaven1 from the same hour: it told the owner 50
