@@ -4509,6 +4509,20 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     updatedAt: row.updated_at,
   })) : [];
 
+  // #5921 leaf 3: what they owe higglehaven for a card dispute they lost (the provider's fee), and what has been taken from them toward it.
+  const sellerDebts = sellerId ? (await db.prepare(`
+    SELECT d.fee_cents, d.collected_cents, d.state, d.created_at, d.updated_at, p.product_name
+    FROM seller_debts d LEFT JOIN purchases p ON p.purchase_id = d.purchase_id
+    WHERE d.seller_id = ? ORDER BY d.created_at DESC
+  `).bind(sellerId).all()).results.map((row) => ({
+    productName: row.product_name,
+    feeCents: row.fee_cents,
+    collectedCents: row.collected_cents,
+    state: row.state,
+    recordedAt: row.created_at,
+    updatedAt: row.updated_at,
+  })) : [];
+
   // #5141: avatars and animations that were theirs to use while a bank payment for them was on its way, keyed on the account.
   // `endedAt` is when that payment arrived (the purchase in purchasesAsBuyer then backs it) or did not go through (it left).
   const bankEarlyUse = (await db.prepare(`
@@ -4587,6 +4601,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       bankPayments,
       bankReturns,
       disputeRecoveries,
+      sellerDebts,
       bankEarlyUse,
       tabCard,
     };
@@ -4762,6 +4777,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     bankPayments,
     bankReturns,
     disputeRecoveries,
+    sellerDebts,
     bankEarlyUse,
     tabCard,
   };

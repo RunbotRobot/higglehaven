@@ -1,0 +1,55 @@
+// #5921 leaf 3, slice 1: what a seller owes for a card dispute they lost (migration 0323). RECORD ONLY: nothing here moves money.
+//
+// The provider debits its fee (about $15) from the platform when a dispute opens and, outside a few countries, does not return it, won or lost.
+// The owner's decision: "a lost dispute's $15 goes to the seller". So when a dispute closes LOST, each seller whose sale it reached (a dispute_recoveries
+// row, which exists only if the dispute cost was on the seller when it opened) owes the fee, or their part of it when a cart held several sellers' lines.
+// A dispute that is won costs the seller nothing and records no debt. Collecting it is the next slice; until it exists the debt only shows in the admin
+// disputes list, and the platform carries the fee, as its exposure already says.
+import { disputeCostToSellerEnabled } from './dispute-recovery.js';
+
+// Pure: split `feeCents` among sellers in proportion to their shares of the dispute, to the cent, the remainder going to the biggest share (ties: the
+// first). `shares` is [{ sellerId, shareCents }]; a seller with nothing at stake owes nothing, and with nobody at stake nobody owes. The parts always sum
+// to the fee, so no seller is charged more, and the platform is never left holding a rounding cent of a fee it decided to pass on.
+export function splitFee(feeCents, shares) {
+  const owing = shares.filter((s) => s.shareCents > 0);
+  if (!(feeCents > 0) || owing.length === 0) return [];
+  const total = owing.reduce((sum, s) => sum + s.shareCents, 0);
+  const parts = owing.map((s) => ({ sellerId: s.sellerId, feeCents: Math.floor((feeCents * s.shareCents) / total) }));
+  let top = 0;
+  owing.forEach((s, i) => { if (s.shareCents > owing[top].shareCents) top = i; });
+  parts[top].feeCents += feeCents - parts.reduce((sum, p) => sum + p.feeCents, 0);
+  return parts.filter((p) => p.feeCents > 0);
+}
+
+// Called when a dispute closes lost. Reads the fee the dispute record holds (purchase_disputes.fee_cents, from the provider's own balance
+// transaction) and the recovery rows, writes one debt per seller, and returns what it wrote. Safe to call again: a debt that exists is left alone. Never
+// throws: the webhook that called it has already done its own work.
+export async function recordSellerDebtsForLostDispute(env, db, disputeId) {
+  const written = [];
+  try {
+    if (!disputeCostToSellerEnabled(env) || typeof disputeId !== 'string' || !disputeId) return written;
+    const dispute = await db.prepare("SELECT fee_cents, outcome FROM purchase_disputes WHERE dispute_id = ?").bind(disputeId).first();
+    if (!dispute || dispute.outcome !== 'lost' || !(dispute.fee_cents > 0)) return written;
+    const { results: rows } = await db.prepare(
+      'SELECT purchase_id, seller_id, seller_share_cents FROM dispute_recoveries WHERE dispute_id = ? AND seller_id IS NOT NULL ORDER BY created_at, purchase_id',
+    ).bind(disputeId).all();
+    // One entry per seller: their shares over the dispute's lines added up, and the first of their lines as the debt's order.
+    const bySeller = new Map();
+    for (const row of rows) {
+      const have = bySeller.get(row.seller_id) || { sellerId: row.seller_id, shareCents: 0, purchaseId: row.purchase_id };
+      have.shareCents += Math.max(Number(row.seller_share_cents) || 0, 0);
+      bySeller.set(row.seller_id, have);
+    }
+    const parts = splitFee(dispute.fee_cents, [...bySeller.values()]);
+    for (const part of parts) {
+      const result = await db.prepare(`
+        INSERT INTO seller_debts (dispute_id, seller_id, purchase_id, fee_cents) VALUES (?, ?, ?, ?)
+        ON CONFLICT (dispute_id, seller_id) DO NOTHING
+      `).bind(disputeId, part.sellerId, bySeller.get(part.sellerId).purchaseId, part.feeCents).run();
+      if (result.meta.changes === 1) written.push({ sellerId: part.sellerId, feeCents: part.feeCents });
+    }
+  } catch (error) {
+    console.error('recordSellerDebtsForLostDispute failed', disputeId, error);
+  }
+  return written;
+}

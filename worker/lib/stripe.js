@@ -17,6 +17,7 @@
 import { purchaseProductName } from './purchase-record.js';
 import { operatorAlert } from './operator-alerts.js';
 import { operatorDisputeAlert } from './dispute-alerts.js'; // #5921
+import { recordSellerDebtsForLostDispute } from './seller-debts.js'; // #5921
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { timingSafeEqual, bytesToHex } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -261,6 +262,8 @@ export async function handleStripeWebhook(request, env, db) {
           if (notice) await notifySellerOfSaleChange(db, purchase, notice);
         }
       }
+      // #5921 leaf 3: a lost dispute's fee is the seller's: record the debt (record only; once per dispute and seller, however often this runs).
+      if (env && event.data.object.status === 'lost') await recordSellerDebtsForLostDispute(env, db, event.data.object.id);
     }
   }
   return json({ received: true });

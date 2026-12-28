@@ -108,6 +108,7 @@ export const ADMIN_DISPUTES_LIMIT = 200;
 //   waitingPutBackCents  taken from a seller who then won, not yet sent back: money the platform owes them
 //   feesWonCents         the provider's fee on disputes that were won; it is generally not returned, and the platform carries it
 //   feesLostCents        the provider's fee on disputes that were lost; the platform carries it until leaf 3 charges it to the seller
+// owedBySellersCents (#5921 leaf 3) is the part of feesLostCents that a seller owes and has not paid: a receivable, still carried by the platform until collected.
 // exposureCents is the sum of the four: what the platform is holding or has absorbed today.
 export async function disputeExposure(db) {
   const recoveries = await db.prepare(`
@@ -125,6 +126,7 @@ export async function disputeExposure(db) {
     FROM purchase_disputes d LEFT JOIN purchases p ON p.purchase_id = d.purchase_id
     WHERE d.fee_cents > 0 AND COALESCE(p.payment_method, 'card') != 'bank'
   `).first(); // a returned bank payment's fee is in the bank returns list
+  const debts = await db.prepare("SELECT COALESCE(SUM(fee_cents - collected_cents), 0) AS owed FROM seller_debts WHERE state = 'open'").first();
   const notTakenBackCents = recoveries?.not_taken ?? 0;
   const waitingPutBackCents = recoveries?.waiting ?? 0;
   const feesWonCents = fees?.won ?? 0;
@@ -134,6 +136,8 @@ export async function disputeExposure(db) {
     takenBackCents: recoveries?.taken ?? 0,
     notTakenBackCents, waitingPutBackCents, feesWonCents, feesLostCents,
     exposureCents: notTakenBackCents + waitingPutBackCents + feesWonCents + feesLostCents,
+    // #5921 leaf 3: of the lost disputes' fees in exposureCents, what sellers owe and have not paid (a debt, not a loss, until it is written off).
+    owedBySellersCents: debts?.owed ?? 0,
   };
 }
 
@@ -142,7 +146,9 @@ export async function handleAdminPurchaseDisputes(request, db) {
   const { results } = await db.prepare(`
     SELECT d.*, p.product_name, p.seller_name, p.shipped_at, p.tracking_number, p.is_digital_good, p.payment_method,
       r.recovery_state AS rec_state, r.seller_share_cents AS rec_share_cents, r.recovered_cents AS rec_recovered_cents,
-      r.put_back_state AS rec_put_back_state, r.put_back_cents AS rec_put_back_cents
+      r.put_back_state AS rec_put_back_state, r.put_back_cents AS rec_put_back_cents,
+      (SELECT SUM(fee_cents) FROM seller_debts s WHERE s.dispute_id = d.dispute_id) AS debt_cents,
+      (SELECT SUM(fee_cents - collected_cents) FROM seller_debts s WHERE s.dispute_id = d.dispute_id AND s.state = 'open') AS debt_open_cents
     FROM purchase_disputes d LEFT JOIN purchases p ON p.purchase_id = d.purchase_id
       LEFT JOIN (
         -- One row per dispute: a cart's dispute has a recovery for each line (its own seller), shown here as their sum.
@@ -178,6 +184,8 @@ export async function handleAdminPurchaseDisputes(request, db) {
         state: row.rec_state, sellerShareCents: row.rec_share_cents, takenBackCents: row.rec_recovered_cents,
         putBackState: row.rec_put_back_state ?? null, putBackCents: row.rec_put_back_cents,
       } : null,
+      // #5921 leaf 3: the provider's fee on a lost dispute, owed by its seller(s): the whole of it, and what is still uncollected. Null when none is recorded.
+      sellerDebt: row.debt_cents ? { feeCents: row.debt_cents, owedCents: row.debt_open_cents ?? 0 } : null,
     })),
     exposure,
     totalCount: total.count,
