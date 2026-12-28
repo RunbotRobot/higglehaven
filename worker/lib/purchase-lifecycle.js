@@ -35,6 +35,7 @@ import { latestDisputesByPurchase } from './purchase-disputes.js'; // #4651
 import { sessionIsPurchaseBuyer, BUYER_PURCHASES_MATCH_SQL } from './purchase-buyer.js';
 import { handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete } from './reputation.js';
 import { utcDayText } from '../../shared/date-text.js';
+import { withLedgerNote } from './higgles-ledger.js'; // #5912
 import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
 import { settleSellerFraction } from './seller-carry.js'; // #5811
 import { formatCentsExact } from '../../shared/money.js'; // #5248
@@ -780,14 +781,17 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
       : 0;
     const clawbackAmountCents = creditedCents - alreadyClawedBackCents;
     if (clawbackAmountCents > 0) {
-      await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
-        .bind(clawbackAmountCents, purchase.builder_id).run();
+      await db.batch(withLedgerNote(db, purchase.builder_id, { kind: 'refund', purchaseId: purchase.purchase_id }, [ // #5912
+        db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
+          .bind(clawbackAmountCents, purchase.builder_id),
+      ]));
     }
     // #5248: the part of the builder's share under a cent comes back too, to the last unit: all of it for a whole refund,
     // the refunded proportion when less than the line's total is returned (#4982), and never what an earlier partial refund
     // already took (the purchase keeps its own running figure, so a repeated delivery changes nothing).
     const fractionTakenUnits = await settlePurchaseFraction(db, purchase.purchase_id, {
       refundedCents: refundShare < 1 ? refundGrossCents : Infinity,
+      ledgerKind: 'refund', // #5912
     });
     // #836 (owner decisions on the issue): the refunded sale no longer
     // counts toward land-cap-raising earnings -- remove the ledger rows it
