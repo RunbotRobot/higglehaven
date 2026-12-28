@@ -1075,6 +1075,16 @@
       "reviewed_by_admin_user_id": "TEXT|0||0",
       "status": "TEXT|1|'pending'|0"
     },
+    "seller_debts": {
+      "collected_cents": "INTEGER|1|0|0",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "dispute_id": "TEXT|1||1",
+      "fee_cents": "INTEGER|1||0",
+      "purchase_id": "TEXT|1||0",
+      "seller_id": "TEXT|1||2",
+      "state": "TEXT|1|'open'|0",
+      "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+    },
     "seller_feedback": {
       "author_label": "TEXT|1||0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -2042,6 +2052,10 @@
     "index:idx_self_dealing_flags_status": {
       "tbl": "self_dealing_flags",
       "sql": "CREATE INDEX idx_self_dealing_flags_status ON self_dealing_flags(status, created_at)"
+    },
+    "index:idx_seller_debts_open": {
+      "tbl": "seller_debts",
+      "sql": "CREATE INDEX idx_seller_debts_open ON seller_debts (seller_id) WHERE state = 'open'"
     },
     "index:idx_seller_feedback_seller_id": {
       "tbl": "seller_feedback",

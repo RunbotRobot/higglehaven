@@ -305,5 +305,6 @@
   "0320_seller_payout_runs_paid.sql": "ebaa47ec7b89f2976c64f251a2cfc34e5e82eb6de1076a6acc21251365530a6d",
   "0321_seller_payout_runs_plan.sql": "a3f680e1b294a25ed696ab14b2d626065423e84d5bfeffd3619c2a32a1d25dbf",
   "0322_operator_alert_dispute.sql": "9615f94d23f92d590dc6afa8212cef65ecb296b385fcff697c4737076eb36e5c",
-  "0323_higgles_redemptions_charge.sql": "d7f9232352e3df2c617f87616263370b686cfd15586163bfef31c779b8ad40ed"
+  "0323_higgles_redemptions_charge.sql": "d7f9232352e3df2c617f87616263370b686cfd15586163bfef31c779b8ad40ed",
+  "0324_seller_debts.sql": "26fe7c90d91fdc0c10bbe8ba276a4d6e381c6b0258a1e7c8f698921b01d3ab71"
 }

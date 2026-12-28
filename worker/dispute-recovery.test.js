@@ -5,6 +5,7 @@ import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
+import { splitFee } from './lib/seller-debts.js';
 import {
   disputeCostToSellerEnabled, disputedFraction, standingChargeCents, recoverForDispute, putBackForDispute, sweepDisputePutBacks,
   putBackKey, putBackTryDue, PUT_BACK_FAST_TRIES,
@@ -413,6 +414,50 @@ describe('a card dispute with the switch on (#5921)', () => {
     } finally { stripe.restore(); }
   });
 
+  it('records the provider\'s fee as the seller\'s debt when a dispute closes lost, once, never for a win or with the switch off (#5921 leaf 3, record only)', async () => {
+    const stripe = mockStripe();
+    try {
+      const read = async () => (await api('/auth/admin-purchase-disputes', host.session())).body;
+      const debtsFor = (order) => env.DB.prepare('SELECT * FROM seller_debts WHERE purchase_id = ?').bind(order.purchase.purchase_id).all().then((r) => r.results);
+      const before = (await read()).exposure;
+      // Lost with the dispute cost on the seller: the $15 fee in the event's balance transaction becomes a debt of that seller.
+      const lostOne = await paidOrder('debtlost', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(lostOne.paymentIntent.id, lostOne.charged)).status).toBe(200);
+      expect(await debtsFor(lostOne)).toEqual([]); // nothing is owed while it is open
+      expect((await lost(lostOne.paymentIntent.id, lostOne.charged)).status).toBe(200);
+      expect((await lost(lostOne.paymentIntent.id, lostOne.charged)).status).toBe(200); // a redelivery
+      const debts = await debtsFor(lostOne);
+      expect(debts).toHaveLength(1);
+      expect(debts[0]).toMatchObject({ dispute_id: disputeIdOf(lostOne.paymentIntent.id), seller_id: seller.sellerId, fee_cents: 1500, collected_cents: 0, state: 'open' });
+      // The admin list and its exposure say what is owed; the seller's own export carries it.
+      const body = await read();
+      expect(body.disputes.find((d) => d.purchaseId === lostOne.purchase.purchase_id).sellerDebt).toEqual({ feeCents: 1500, owedCents: 1500 });
+      expect(body.exposure.owedBySellersCents - before.owedBySellersCents).toBe(1500);
+      expect((await api('/auth/export-data', seller.session())).body.commerce.sellerDebts.find((d) => d.productName === 'Thing debtlost'))
+        .toMatchObject({ feeCents: 1500, collectedCents: 0, state: 'open' });
+      // Won: nothing is owed.
+      const wonOne = await paidOrder('debtwon', stripe);
+      expect((await opened(wonOne.paymentIntent.id, wonOne.charged)).status).toBe(200);
+      expect((await won(wonOne.paymentIntent.id, wonOne.charged)).status).toBe(200);
+      expect(await debtsFor(wonOne)).toEqual([]);
+      // The switch was off when it opened (so there is no recovery row), or is off when it closes: no debt.
+      const offOne = await paidOrder('debtoff', stripe);
+      delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+      expect((await opened(offOne.paymentIntent.id, offOne.charged)).status).toBe(200); // switch off: no recovery row
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await lost(offOne.paymentIntent.id, offOne.charged)).status).toBe(200); // on at the close: still no debt, nothing was taken
+      expect(await debtsFor(offOne)).toEqual([]);
+      delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+      const lateOne = await paidOrder('debtlate', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(lateOne.paymentIntent.id, lateOne.charged)).status).toBe(200);
+      delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+      expect((await lost(lateOne.paymentIntent.id, lateOne.charged)).status).toBe(200);
+      expect(await debtsFor(lateOne)).toEqual([]);
+    } finally { stripe.restore(); }
+  });
+
   it('says the money will be sent back as soon as it can when Stripe refuses the Transfer on a win', async () => {
     const stripe = mockStripe();
     try {
@@ -578,5 +623,22 @@ describe('the figures behind it (#5921)', () => {
     expect(putBackTryDue(PUT_BACK_FAST_TRIES - 1, Date.UTC(2027, 0, 1, 10, 30))).toBe(true);
     expect(putBackTryDue(PUT_BACK_FAST_TRIES, Date.UTC(2027, 0, 1, 10, 30))).toBe(false);
     expect(putBackTryDue(PUT_BACK_FAST_TRIES, Date.UTC(2027, 0, 1, 10, 5))).toBe(true);
+  });
+});
+
+describe('splitting a lost dispute\'s fee among sellers (#5921 leaf 3)', () => {
+  it('gives one seller the whole fee, and several sellers their share to the cent, the remainder to the largest', () => {
+    expect(splitFee(1500, [{ sellerId: 'a', shareCents: 1940 }])).toEqual([{ sellerId: 'a', feeCents: 1500 }]);
+    const parts = splitFee(1500, [{ sellerId: 'a', shareCents: 1000 }, { sellerId: 'b', shareCents: 2000 }, { sellerId: 'c', shareCents: 3000 }]);
+    expect(parts).toEqual([{ sellerId: 'a', feeCents: 250 }, { sellerId: 'b', feeCents: 500 }, { sellerId: 'c', feeCents: 750 }]);
+    const odd = splitFee(1000, [{ sellerId: 'a', shareCents: 1 }, { sellerId: 'b', shareCents: 1 }, { sellerId: 'c', shareCents: 1 }]);
+    expect(odd.reduce((sum, p) => sum + p.feeCents, 0)).toBe(1000);
+    expect(odd.map((p) => p.feeCents)).toEqual([334, 333, 333]);
+  });
+  it('charges nobody when there is no fee or nobody has anything at stake', () => {
+    expect(splitFee(0, [{ sellerId: 'a', shareCents: 100 }])).toEqual([]);
+    expect(splitFee(1500, [])).toEqual([]);
+    expect(splitFee(1500, [{ sellerId: 'a', shareCents: 0 }])).toEqual([]);
+    expect(splitFee(1500, [{ sellerId: 'a', shareCents: 0 }, { sellerId: 'b', shareCents: 500 }])).toEqual([{ sellerId: 'b', feeCents: 1500 }]);
   });
 });

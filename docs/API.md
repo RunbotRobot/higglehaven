@@ -928,6 +928,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "bankPayments": [{ "productName": "...", "productCount": 1, "quantity": 1, "amountCents": 941, "status": "processing", "startedAt": "...", "updatedAt": "..." }],
     "bankEarlyUse": [{ "productName": "...", "kind": "avatar", "amountCents": 941, "startedAt": "...", "endedAt": null }],
     "disputeRecoveries": [{ "productName": "...", "disputedCents": 1000, "takenBackCents": 913, "takenBackState": "recovered", "sentBackCents": 0, "sentBackState": null, "openedAt": "...", "updatedAt": "..." }],
+    "sellerDebts": [{ "productName": "...", "feeCents": 1500, "collectedCents": 0, "state": "open", "recordedAt": "...", "updatedAt": "..." }],
     "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
@@ -1547,7 +1548,7 @@ has `exposure`: `{ "recordedCount", "takenBackCents", "notTakenBackCents", "wait
 "feesLostCents", "exposureCents" }` over every dispute, read from the records: `notTakenBackCents` is the share a seller's
 opening could not take back, `waitingPutBackCents` money taken from a seller who won and not yet sent back (owed to them),
 a won dispute no longer counts there (Stripe returned the whole amount), a cart's dispute shows the sum of its lines' recoveries, the two fees are the provider's charge on won and on lost card disputes (a returned bank payment's fee is in the bank
-returns list), and `exposureCents` is the sum. Built for today's size, like the list. The panel shows it on its status line.
+returns list), and `exposureCents` is the sum. **A lost dispute's fee (#5921 leaf 3, record only):** each row also has `sellerDebt` (`null`, or `{ feeCents, owedCents }`) and the exposure block `owedBySellersCents`: when a card dispute closes `lost` with a provider fee, and its opening took money from the seller (a `dispute_recoveries` row), `seller_debts` (migration 0324) records one debt per seller, the whole fee or, for a cart with several sellers, their part in proportion to their shares to the cent. Nothing is collected yet and no money moves; a won dispute records none. It needs the switch on at the close as well as at the opening (turning the switch off while a dispute is open drops its debt), and a fee on the dispute record (an event with no balance transaction records none). A failed write throws, so Stripe redelivers the event and the write is made again. A seller's data export carries theirs as `commerce.sellerDebts` (`productName`, `feeCents`, `collectedCents`, `state`, `recordedAt`, `updatedAt`). Built for today's size, like the list. The panel shows it on its status line.
 
 ### `GET /api/auth/admin-bank-returns` (#5141)
 
