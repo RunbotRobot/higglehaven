@@ -16,7 +16,7 @@ const MODEL_UP = new THREE.Vector3(0, 1, 0); // a glTF model's up, in the model'
 const ROOT_BONE_NAME = /(^|[^a-z])(root|hips?|pelvis|cog)([^a-z]|$)/i;
 const MOVES_SIDEWAYS_M = 0.02; // below this much travel on a track the clip is already in place
 
-const done = new WeakMap(); // source clip -> the clip to play (the same one when nothing moved sideways)
+const done = new WeakMap(); // source clip -> (idle clip it stands beside, or null) -> the clip to play (the same one when nothing moved sideways)
 
 // A bone whose position the clip may move the whole figure with: the top bone of the skeleton, or one named for the hips or root.
 function carriesRootMotion(node) {
@@ -43,23 +43,35 @@ function sidewaysTravel(values, up) {
   return largest;
 }
 
-function keepOnlyUp(track, up) {
+// #5914: where the figure stands sideways while the clip plays. A clip taken in place used to stand where ITS OWN first key stood,
+// and that is not where the idle clip stands: the owner's picture-made avatar showed it as a sidestep of about a tenth of a metre
+// when the walk blended out to idle (walk hips 0.023 m off the figure's line, idle 0.064 m on the other side). So when the model has an
+// idle clip, the sideways position is where the idle's first key stands for that bone (a state is entered from its start, `reset().fadeIn`, so the idle the walk blends out to begins there); the clip's own first key is only the fallback.
+function startPosition(track) {
+  return new THREE.Vector3(track.values[0], track.values[1], track.values[2]);
+}
+
+function keepOnlyUp(track, up, anchor) {
   const values = Array.from(track.values);
-  const x0 = values[0];
-  const y0 = values[1];
-  const z0 = values[2];
+  const base = anchor ?? new THREE.Vector3(values[0], values[1], values[2]);
+  const sideways = base.clone().addScaledVector(up, -base.dot(up)); // where the figure stands, without any height
+  const v = new THREE.Vector3();
   for (let i = 0; i < values.length; i += 3) {
-    const along = (values[i] - x0) * up.x + (values[i + 1] - y0) * up.y + (values[i + 2] - z0) * up.z;
-    values[i] = x0 + along * up.x;
-    values[i + 1] = y0 + along * up.y;
-    values[i + 2] = z0 + along * up.z;
+    v.set(values[i], values[i + 1], values[i + 2]);
+    const height = v.dot(up); // the bob is as authored
+    values[i] = sideways.x + height * up.x;
+    values[i + 1] = sideways.y + height * up.y;
+    values[i + 2] = sideways.z + height * up.z;
   }
   return new THREE.VectorKeyframeTrack(track.name, Array.from(track.times), values, track.getInterpolation());
 }
 
-export function playInPlace(clip, model) {
+export function playInPlace(clip, model, idleClip = null) {
   if (!clip || !model || !Array.isArray(clip.tracks)) return clip;
-  if (done.has(clip)) return done.get(clip);
+  const reference = idleClip && idleClip !== clip && Array.isArray(idleClip.tracks) ? idleClip : null;
+  let byReference = done.get(clip);
+  if (!byReference) { byReference = new Map(); done.set(clip, byReference); }
+  if (byReference.has(reference)) return byReference.get(reference);
   let changed = false;
   const tracks = clip.tracks.map((track) => {
     if (track.ValueTypeName !== 'vector' || !track.name.endsWith('.position') || track.times.length < 2) return track;
@@ -68,10 +80,11 @@ export function playInPlace(clip, model) {
     const up = upInParentFrame(node, model);
     if (!(sidewaysTravel(track.values, up) > MOVES_SIDEWAYS_M)) return track;
     changed = true;
-    return keepOnlyUp(track, up);
+    const idleTrack = reference?.tracks.find((t) => t.name === track.name && t.ValueTypeName === 'vector' && t.values.length >= 3);
+    return keepOnlyUp(track, up, idleTrack ? startPosition(idleTrack) : null);
   });
   const result = changed ? new THREE.AnimationClip(clip.name, clip.duration, tracks, clip.blendMode) : clip;
-  done.set(clip, result);
+  byReference.set(reference, result);
   return result;
 }
 

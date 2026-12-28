@@ -1851,7 +1851,7 @@ async function setUpOtherAvatarClips(entry, body, appliedAnimation, animationId,
     // they apply only when this body plays its own clips, not an applied animation's.
     const picked = pickAvatarClips(animations, ['idle', 'walk', 'engaged'], source === 'own' ? JSON.parse(rolesKey) : null);
     for (const state of ['idle', 'walk', 'engaged']) { // #4960: engaged is optional
-      if (picked[state]) actions[state] = mixer.clipAction(closeClipLoop(playInPlace(picked[state], body.userData.clipRoot))); // #5024: the same seam as the shopper's own avatar; #5867: and the same in-place walk
+      if (picked[state]) actions[state] = mixer.clipAction(closeClipLoop(playInPlace(picked[state], body.userData.clipRoot, picked.idle))); // #5024: the same seam as the shopper's own avatar; #5867: and the same in-place walk
     }
     if (Object.keys(actions).length === 0) { mixer = null; actions = null; }
   }

@@ -98,6 +98,7 @@ import { handleAdminSalesByState } from './lib/admin-sales-by-state.js'; // #511
 import { checkStateSalesTaxThresholds } from './lib/state-threshold-alerts.js'; // #5745
 import { handleAvatarGenerationJobCreate, handleAvatarGenerationJobStatus, sweepAvatarGenerationJobs } from './lib/avatar-generation.js'; // #5758
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
+import { handleAdminOrders, handleAdminOrder } from './lib/admin-orders.js'; // #5905
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/bank-returns.js';
@@ -3518,6 +3519,13 @@ async function handleAuth(request, env, db, route, url, ctx) {
   // #5287: the admin dashboard's table of every product listing (admin or look-only).
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-products') {
     return handleAdminProducts(request, db);
+  }
+  // #5905: the Orders read, a list and one order's breakdown in dollars (admin or look-only; read-only).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-orders') {
+    return handleAdminOrders(request, db, url);
+  }
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-order') {
+    return handleAdminOrder(request, db, url);
   }
   // #5287: Remove, from that table (full admin only; a look-only admin is refused).
   if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-products-remove') {

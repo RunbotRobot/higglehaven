@@ -81,7 +81,9 @@ describe('the Terms say what a refund returns, as the switch has it', () => {
   it('with the switch on, say the one price, the bank\'s lower cost and that the card companies\' charge is not returned', async () => {
     const text = plain((await page('/terms', 'true')).html);
     expect(text).toContain('Every product has one price, and shipping, when a product ships, is already inside it. That price is what you pay by card.');
-    expect(text).toContain('Paying by bank costs less, by what the card companies charge on the payment.');
+    // #5795: under the price model the saving is the part of the card companies' charge a card adds (70 cents of their 90 on $20.00 by bank),
+    // so the Terms say that; this clause changes in the same pull request that switches the model on, which is the owner's to merge.
+    expect(text).toContain('Paying by bank costs less, by the part of the card companies’ charge that a card adds to the payment.');
     expect(text).toContain('A refund returns 99% of what the same purchase costs by bank. If you paid by card, what the card companies charged on the payment is not returned.');
     expect(text).not.toContain('99% of what you were charged');
     expect(text).not.toMatch(/\bfee\b|favou?r|discount/i);

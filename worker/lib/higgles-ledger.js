@@ -1,4 +1,4 @@
-// #5912: the history of a builder's higgle balance. The ledger itself is written by a trigger on `builders` (migration 0314), so
+// #5912: the history of a builder's higgle balance. The ledger itself is written by a trigger on `builders` (migration 0315), so
 // no statement that changes the balance can miss it. This file only lets the code that knows WHY the balance changes say so.
 //
 // withLedgerNote wraps the statements of one db.batch: a note naming the change goes in just before them and comes out just
