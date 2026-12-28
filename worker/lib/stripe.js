@@ -24,14 +24,14 @@ import { readJson, stringValue } from './validation.js';
 // #2615 moved clawBackPurchaseCommission out of worker/index.js into
 // worker/lib/purchase-lifecycle.js -- this webhook's own chargeback path
 // still needs it, just from its new home.
-import { clawBackPurchaseCommission, notifyBuyerOfRefund, notifySellerOfSaleChange, sellerDisputeNotice } from './purchase-lifecycle.js';
+import { clawBackPurchaseCommission, notifyBuyerOfRefund, notifySellerOfSaleChange, sellerDisputeNotice, sellerDisputeWonNotice, sellerDisputeLostNotice } from './purchase-lifecycle.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 import { fireNotification } from './notifications.js';
 import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
 import { isBankPaymentIntent, recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import { recordDisputeEvent, disputeRowFromEvent } from './purchase-disputes.js';
 import { handleBankReturn } from './bank-returns.js'; // #5141
-import { disputeCostToSellerEnabled, disputedFraction, recoverForDispute, putBackForDispute } from './dispute-recovery.js';
+import { disputeCostToSellerEnabled, disputedFraction, recoverForDispute, putBackForDispute, disputeRecoveryFor } from './dispute-recovery.js';
 import { bankReturnSellerNotice, bankReturnBuyerNotice } from '../../shared/payment-copy.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
@@ -247,7 +247,18 @@ export async function handleStripeWebhook(request, env, db) {
     const piId = event.data?.object?.payment_intent;
     if (piId) {
       const { results: disputed } = await db.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(piId).all();
-      for (const purchase of disputed) await recordDisputeEvent(db, purchase, event);
+      for (const purchase of disputed) {
+        const before = await db.prepare('SELECT outcome FROM purchase_disputes WHERE dispute_id = ?').bind(event.data.object.id ?? '').first();
+        await recordDisputeEvent(db, purchase, event);
+        // #5921 leaf 4: a dispute decided against a seller whose opening took money from them tells them it stays taken, once
+        // (a redelivered event finds the dispute already lost). Only with a record of something taken, so with the switch
+        // off nothing changes.
+        if (event.data.object.status === 'lost' && before?.outcome !== 'lost' && typeof event.data.object.id === 'string') {
+          const recovery = await disputeRecoveryFor(db, purchase.purchase_id, event.data.object.id);
+          const notice = sellerDisputeLostNotice(recovery);
+          if (notice) await notifySellerOfSaleChange(db, purchase, notice);
+        }
+      }
     }
   }
   return json({ received: true });
@@ -345,8 +356,8 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null, dispu
     // #5921: what the dispute's opening took from the seller at Stripe is sent back to them, before the order is restored
     // below: if Stripe cannot be reached this throws, the webhook is redelivered, and the redelivery does both. Only an order
     // with a record of something taken is touched, however the switch stands now (worker/lib/dispute-recovery.js).
-    if (env && stripeConfigured(env)) await putBackForDispute(env, purchase, event.data?.object?.id);
-    await handleDisputeFundsReinstatedWebhookEvent(db, purchase);
+    const putBack = env && stripeConfigured(env) ? await putBackForDispute(env, purchase, event.data?.object?.id) : null;
+    await handleDisputeFundsReinstatedWebhookEvent(db, purchase, putBack);
     return;
   }
 
@@ -389,8 +400,9 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null, dispu
   // #5921: a card dispute. Stripe has debited the platform and taken nothing from the seller, so, while the switch is on, the
   // seller's share of the disputed part is taken back at Stripe first and recorded, in the same place and for the same reason
   // as the bank return just above: a failure to reach Stripe throws before anything is marked.
+  let disputeRecovery = null;
   if (isDisputeWithdrawal && purchase.payment_method !== 'bank' && env && disputeCostToSellerEnabled(env) && stripeConfigured(env)) {
-    await recoverForDispute(env, purchase, event.data?.object, disputedPart);
+    disputeRecovery = await recoverForDispute(env, purchase, event.data?.object, disputedPart);
   }
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), refunded_amount_cents = ?, pre_dispute_refunded_amount_cents = ?
@@ -408,7 +420,7 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null, dispu
       buyerMessage: (name) => bankReturnBuyerNotice(name, bankReturn.returned_cents),
     }
     : isDisputeWithdrawal
-      ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null) }
+      ? { sellerNotice: sellerDisputeNotice(purchase, disputeRowFromEvent(event)?.evidenceDueBy ?? null, disputeRecovery) }
       : {};
   // #5139: a whole refund made in Stripe's dashboard, or a dispute, returns the whole charge to the buyer, so their notice
   // names that (the price, a card payment's card charge and any tax, less what earlier refunds sent) and not the price alone.
@@ -451,7 +463,7 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null, dispu
 // (the exact mirror of clawBackPurchaseCommission's own alreadyClawedBackCents)
 // avoids crediting back money this dispute's own withdrawal never actually
 // took in the first place.
-async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
+async function handleDisputeFundsReinstatedWebhookEvent(db, purchase, putBack = null) {
   const preDisputeRefundedCents = purchase.pre_dispute_refunded_amount_cents || 0;
   const guard = await db.prepare(
     'UPDATE purchases SET refunded_at = NULL, refund_gross_cents = NULL, refunded_amount_cents = ?, pre_dispute_refunded_amount_cents = NULL WHERE purchase_id = ? AND refunded_at IS NOT NULL',
@@ -469,8 +481,8 @@ async function handleDisputeFundsReinstatedWebhookEvent(db, purchase) {
   // #3072: the sale counts toward the seller's earnings again.
   const restoredCents = purchaseSellerShareCents({ ...purchase, refunded_amount_cents: preDisputeRefundedCents });
   if (restoredCents > 0) {
-    await notifySellerOfSaleChange(db, purchase, (name) =>
-      `A dispute over a sale of "${name}" was resolved in your favor, so ${formatCents(restoredCents)} counts toward your earnings from it again.`);
+    await notifySellerOfSaleChange(db, purchase, sellerDisputeWonNotice(putBack, restoredCents) || ((name) =>
+      `A dispute over a sale of "${name}" was resolved in your favor, so ${formatCents(restoredCents)} counts toward your earnings from it again.`));
   }
 
   await settleSellerFraction(db, purchase.purchase_id, { refundedCents: preDisputeRefundedCents, giveBack: true }); // #5811: the seller's carry gets back what the reversal took
