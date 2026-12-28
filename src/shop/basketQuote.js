@@ -49,14 +49,16 @@ export function sellerTotals(quote, sellerId) {
 export function basketPriceView(quote, money) {
   const totals = quote?.totals;
   if (!totals) return { total: null, pay: 'Pay', totalNote: null };
-  const open = quote.needsDestination === true;
+  // #5784: a cart of nothing but an admin's test purchases (and free products) charges nothing wherever it is sent, so its Total is
+  // not waiting on a destination, and its button says it is a test: such a product is priced, so "Get for free" would not be true.
+  const testOnly = quote.payable === true && totals.totalCents === 0 && hasTestLine(quote);
+  const open = quote.needsDestination === true && !testOnly;
   const marked = quote.shippingIncluded === true && totals.shippingCents > 0;
   const showTotal = !open && (quote.payable || totals.totalCents > 0);
   return {
     total: showTotal ? `Total ${money(totals.totalCents)}${marked ? ' (shipping included)' : ''}` : null,
     // #5769: a cart whose total is 0 takes its products with nothing to pay, so the button says that, not "Pay $0.00".
-    // #5784: unless what it takes is an admin's test purchase of a priced product, which is not free: the button says it is a test.
-    pay: quote.payable && !open ? (totals.totalCents === 0 ? (hasTestLine(quote) ? 'Buy as a test' : 'Get for free') : `Pay ${money(totals.totalCents)}`) : 'Pay',
+    pay: quote.payable && !open ? (totals.totalCents === 0 ? (testOnly ? 'Buy as a test' : 'Get for free') : `Pay ${money(totals.totalCents)}`) : 'Pay',
     // #5138: where the Total would be, say why it is not there (a surface never looks unfinished without saying why).
     totalNote: open && quote.payable ? 'Total shown once we know where it is going.' : null,
   };
