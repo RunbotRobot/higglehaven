@@ -2967,6 +2967,14 @@ source — see `POST /api/instances/:instanceId/purchase`'s "Two paths"
 below, now three. The pause is gone; redemption behaves exactly like any
 other Stripe-gated flow on this endpoint.
 
+**The payment provider's charge (#5910 leaf 6, behind `SELLER_PAYOUT_SCHEDULE_ENABLED`, off).** While it is off a redemption is paid in full, at the
+platform's cost, as before (`chargeCents` 0). While it is on, a redemption at or above the break-even floor (`payoutFloorCents()`) that is the
+builder's first of the month is free; any other carries the provider's charge (`providerPayoutChargeCents`, the $2 for the month's first payout to the
+account only once). `GET` adds `redemptionChargeCents` (what redeeming everything available would cost). `POST` must then carry `expectedChargeCents`
+equal to the charge now (else `409` with the figure and nothing is debited), is refused `400` if less than $1 would be left to send, debits the full
+higgles, and makes the Transfer and the payout for the amount less the charge (`higgles_redemptions.charge_cents` keeps it for a resume). The answer
+adds `chargeCents` and `sentCents`.
+
 Both require a session (`401` otherwise) and act on the calling account's
 own builder profile.
 

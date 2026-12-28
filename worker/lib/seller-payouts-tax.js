@@ -34,6 +34,8 @@ import {
   getOrCreateSellerForUser, nonnegativeInteger, formatCents, stripeConfigured, stripeRequest,
 } from '../index.js';
 import { readPayoutDestination } from './payout-destination.js'; // #5913
+import { builderRedemptionChargeCents, MIN_REDEEMED_SENT_CENTS } from './builder-redemption-charge.js'; // #5910 leaf 6
+import { payoutFloorCents } from './provider-payout-charges.js';
 
 // Same reasoning as worker/lib/stripe.js's own duplicate -- see this
 // module's own header comment above.
@@ -194,7 +196,7 @@ export async function getUserTaxJurisdiction(env, user) {
 // (Stripe is never configured there), the same limitation
 // claimPurchasesForPayout's own tests above already accept for the
 // seller side.
-export async function claimOrResumeBuilderRedemption(db, builderId, amountCents) {
+export async function claimOrResumeBuilderRedemption(db, builderId, amountCents, chargeCents = 0) {
   const pending = await db.prepare(`
     SELECT * FROM higgles_redemptions WHERE builder_id = ? AND stripe_payout_id IS NULL
     ORDER BY created_at DESC LIMIT 1
@@ -241,9 +243,9 @@ export async function claimOrResumeBuilderRedemption(db, builderId, amountCents)
   // (resumeBuilderRedemption) targets the account the first attempt may
   // already have paid rather than whatever the builder has connected later.
   await db.prepare(`
-    INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, stripe_transfer_id, stripe_payout_id, destination_account_id)
-    VALUES (?, ?, ?, NULL, NULL, (SELECT stripe_account_id FROM builders WHERE builder_id = ?))
-  `).bind(redemptionId, builderId, amountCents, builderId).run();
+    INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, stripe_transfer_id, stripe_payout_id, destination_account_id, charge_cents)
+    VALUES (?, ?, ?, NULL, NULL, (SELECT stripe_account_id FROM builders WHERE builder_id = ?), ?)
+  `).bind(redemptionId, builderId, amountCents, builderId, chargeCents).run();
   const redemption = await db.prepare('SELECT * FROM higgles_redemptions WHERE redemption_id = ?')
     .bind(redemptionId).first();
   return { redemption, resumed: false };
@@ -276,9 +278,13 @@ export async function handleBuilderRedeem(request, env, db) {
     const pending = await db.prepare(
       'SELECT amount_cents FROM higgles_redemptions WHERE builder_id = ? AND stripe_payout_id IS NULL ORDER BY created_at DESC LIMIT 1',
     ).bind(sessionBuilder.builder_id).first();
+    // #5910 leaf 6: what redeeming everything available would cost in the payment provider's charge, so the screen can show it before a confirm
+    // (0 while the switch is off or when the redemption is free).
+    const redemptionChargeCents = await builderRedemptionChargeCents(env, db, sessionBuilder, availableCents);
     return json({
       ...stripeAccountStatusJson(env, sessionBuilder),
       availableCents,
+      redemptionChargeCents,
       pendingRedemption: pending ? { amountCents: pending.amount_cents } : null,
     });
   }
@@ -307,17 +313,29 @@ export async function handleBuilderRedeem(request, env, db) {
       'SELECT 1 FROM higgles_redemptions WHERE builder_id = ? AND stripe_payout_id IS NULL LIMIT 1',
     ).bind(sessionBuilder.builder_id).first());
     let amountCents = 0;
+    let chargeCents = 0;
+    let input = {};
     if (!hasPendingRedemption) {
       if (availableCents <= 0) {
         throw new HttpError('Nothing is available to redeem yet.', 400);
       }
       // An empty {} body means "redeem everything available" — amountCents
       // only needs specifying to redeem a smaller amount.
-      const input = await readJson(request);
+      input = await readJson(request);
       amountCents = input.amountCents === undefined ? availableCents : nonnegativeInteger(input.amountCents, 'amountCents');
       if (amountCents <= 0) throw new HttpError('amountCents must be greater than 0', 400);
       if (amountCents > availableCents) {
         throw new HttpError(`Only ${formatCents(availableCents)} is available to redeem.`, 400);
+      }
+      // #5910 leaf 6: the payment provider's charge for sending this, named as the provider's; the builder confirms the figure they saw.
+      chargeCents = await builderRedemptionChargeCents(env, db, sessionBuilder, amountCents);
+      if (chargeCents > 0) {
+        if (amountCents - chargeCents < MIN_REDEEMED_SENT_CENTS) {
+          throw new HttpError(`The payment provider charges ${formatCents(chargeCents)} to send a payout, which would leave too little of ${formatCents(amountCents)} to send. Redeem more at once, or wait until your higgles reach ${formatCents(payoutFloorCents())} for a free payout.`, 400);
+        }
+        if (input.expectedChargeCents !== chargeCents) {
+          throw new HttpError(`The payment provider's charge for this payout is ${formatCents(chargeCents)}. Look at it, then confirm.`, 409, { code: ERROR_CODES.CHANGED_CONCURRENTLY });
+        }
       }
     }
 
@@ -346,7 +364,7 @@ export async function handleBuilderRedeem(request, env, db) {
     // this builder's own last incomplete redemption left behind instead,
     // so the same redemption_id (and the same Idempotency-Key header)
     // reaches Stripe on both the original attempt and the retry.
-    const { redemption, resumed } = await claimOrResumeBuilderRedemption(db, sessionBuilder.builder_id, amountCents);
+    const { redemption, resumed } = await claimOrResumeBuilderRedemption(db, sessionBuilder.builder_id, amountCents, chargeCents);
     if (!redemption) {
       throw new HttpError('Your higgles balance changed — try again.', 409, { code: ERROR_CODES.CHANGED_CONCURRENTLY });
     }
@@ -397,14 +415,14 @@ export async function handleBuilderRedeem(request, env, db) {
       stripeCallStarted = true;
       const transfer = await stripeRequest(
         env, 'POST', 'transfers',
-        { amount: amountCents, currency: 'usd', destination: sessionBuilder.stripe_account_id },
+        { amount: amountCents - chargeCents, currency: 'usd', destination: sessionBuilder.stripe_account_id },
         `builder-redeem-transfer:${redemptionId}`,
       );
       transferred = true;
       await db.prepare('UPDATE higgles_redemptions SET stripe_transfer_id = ? WHERE redemption_id = ?')
         .bind(transfer.id, redemptionId).run();
       payout = await stripeRequest(
-        env, 'POST', 'payouts', { amount: amountCents, currency: 'usd' },
+        env, 'POST', 'payouts', { amount: amountCents - chargeCents, currency: 'usd' },
         `builder-redeem-payout:${redemptionId}`, sessionBuilder.stripe_account_id,
       );
       await db.prepare('UPDATE higgles_redemptions SET stripe_payout_id = ? WHERE redemption_id = ?')
@@ -433,7 +451,7 @@ export async function handleBuilderRedeem(request, env, db) {
       throw err;
     }
 
-    return json({ redeemedCents: amountCents, stripePayoutId: payout.id });
+    return json({ redeemedCents: amountCents, chargeCents, sentCents: amountCents - chargeCents, stripePayoutId: payout.id });
   }
 
   return json({ error: 'Not found' }, 404);
@@ -480,7 +498,7 @@ async function resumeBuilderRedemption(env, db, sessionBuilder, pending) {
     if (!transferId) {
       const transfer = await stripeRequest(
         env, 'POST', 'transfers',
-        { amount: pending.amount_cents, currency: 'usd', destination },
+        { amount: pending.amount_cents - (pending.charge_cents || 0), currency: 'usd', destination },
         `builder-redeem-transfer:${pending.redemption_id}`,
       );
       transferId = transfer.id;
@@ -488,7 +506,7 @@ async function resumeBuilderRedemption(env, db, sessionBuilder, pending) {
         .bind(transferId, pending.redemption_id).run();
     }
     payout = await stripeRequest(
-      env, 'POST', 'payouts', { amount: pending.amount_cents, currency: 'usd' },
+      env, 'POST', 'payouts', { amount: pending.amount_cents - (pending.charge_cents || 0), currency: 'usd' },
       `builder-redeem-payout:${pending.redemption_id}`, destination,
     );
     await db.prepare('UPDATE higgles_redemptions SET stripe_payout_id = ? WHERE redemption_id = ?')
@@ -502,7 +520,7 @@ async function resumeBuilderRedemption(env, db, sessionBuilder, pending) {
     // of risking yet another stranded duplicate on the next retry.
     throw err;
   }
-  return json({ redeemedCents: pending.amount_cents, stripePayoutId: payout.id });
+  return json({ redeemedCents: pending.amount_cents, chargeCents: pending.charge_cents || 0, sentCents: pending.amount_cents - (pending.charge_cents || 0), stripePayoutId: payout.id });
 }
 
 // #454: real-money sale proceeds already sit in the seller's own Stripe
