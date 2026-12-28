@@ -1548,7 +1548,7 @@ has `exposure`: `{ "recordedCount", "takenBackCents", "notTakenBackCents", "wait
 "feesLostCents", "exposureCents" }` over every dispute, read from the records: `notTakenBackCents` is the share a seller's
 opening could not take back, `waitingPutBackCents` money taken from a seller who won and not yet sent back (owed to them),
 a won dispute no longer counts there (Stripe returned the whole amount), a cart's dispute shows the sum of its lines' recoveries, the two fees are the provider's charge on won and on lost card disputes (a returned bank payment's fee is in the bank
-returns list), and `exposureCents` is the sum. **A lost dispute's fee (#5921 leaf 3, record only):** each row also has `sellerDebt` (`null`, or `{ feeCents, owedCents }`) and the exposure block `owedBySellersCents`: when a card dispute closes `lost` with a provider fee, and its opening took money from the seller (a `dispute_recoveries` row), `seller_debts` (migration 0323) records one debt per seller, the whole fee or, for a cart with several sellers, their part in proportion to their shares to the cent. Nothing is collected yet and no money moves; a won dispute records none. A seller's data export carries theirs as `commerce.sellerDebts` (`productName`, `feeCents`, `collectedCents`, `state`, `recordedAt`, `updatedAt`). Built for today's size, like the list. The panel shows it on its status line.
+returns list), and `exposureCents` is the sum. **A lost dispute's fee (#5921 leaf 3, record only):** each row also has `sellerDebt` (`null`, or `{ feeCents, owedCents }`) and the exposure block `owedBySellersCents`: when a card dispute closes `lost` with a provider fee, and its opening took money from the seller (a `dispute_recoveries` row), `seller_debts` (migration 0324) records one debt per seller, the whole fee or, for a cart with several sellers, their part in proportion to their shares to the cent. Nothing is collected yet and no money moves; a won dispute records none. It needs the switch on at the close as well as at the opening (turning the switch off while a dispute is open drops its debt), and a fee on the dispute record (an event with no balance transaction records none). A failed write throws, so Stripe redelivers the event and the write is made again. A seller's data export carries theirs as `commerce.sellerDebts` (`productName`, `feeCents`, `collectedCents`, `state`, `recordedAt`, `updatedAt`). Built for today's size, like the list. The panel shows it on its status line.
 
 ### `GET /api/auth/admin-bank-returns` (#5141)
 
@@ -2969,6 +2969,14 @@ purchase from dev sellers") closed the exploit upstream, at its own
 source — see `POST /api/instances/:instanceId/purchase`'s "Two paths"
 below, now three. The pause is gone; redemption behaves exactly like any
 other Stripe-gated flow on this endpoint.
+
+**The payment provider's charge (#5910 leaf 6, behind `SELLER_PAYOUT_SCHEDULE_ENABLED`, off).** While it is off a redemption is paid in full, at the
+platform's cost, as before (`chargeCents` 0). While it is on, a redemption at or above the break-even floor (`payoutFloorCents()`) that is the
+builder's first of the month is free; any other carries the provider's charge (`providerPayoutChargeCents`, the $2 for the month's first payout to the
+account only once). `GET` adds `redemptionChargeCents` (what redeeming everything available would cost). `POST` must then carry `expectedChargeCents`
+equal to the charge now (else `409` with the figure and nothing is debited), is refused `400` if less than $1 would be left to send, debits the full
+higgles, and makes the Transfer and the payout for the amount less the charge (`higgles_redemptions.charge_cents` keeps it for a resume). The answer
+adds `chargeCents` and `sentCents`.
 
 Both require a session (`401` otherwise) and act on the calling account's
 own builder profile.

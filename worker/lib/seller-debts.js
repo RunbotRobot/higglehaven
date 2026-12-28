@@ -1,4 +1,4 @@
-// #5921 leaf 3, slice 1: what a seller owes for a card dispute they lost (migration 0323). RECORD ONLY: nothing here moves money.
+// #5921 leaf 3, slice 1: what a seller owes for a card dispute they lost (migration 0324). RECORD ONLY: nothing here moves money.
 //
 // The provider debits its fee (about $15) from the platform when a dispute opens and, outside a few countries, does not return it, won or lost.
 // The owner's decision: "a lost dispute's $15 goes to the seller". So when a dispute closes LOST, each seller whose sale it reached (a dispute_recoveries
@@ -22,34 +22,33 @@ export function splitFee(feeCents, shares) {
 }
 
 // Called when a dispute closes lost. Reads the fee the dispute record holds (purchase_disputes.fee_cents, from the provider's own balance
-// transaction) and the recovery rows, writes one debt per seller, and returns what it wrote. Safe to call again: a debt that exists is left alone. Never
-// throws: the webhook that called it has already done its own work.
+// transaction) and the recovery rows, writes one debt per seller, and returns what it wrote. Safe to call again: a debt that exists is left alone, so a
+// failure is NOT swallowed: it throws, the webhook answers with an error and Stripe redelivers the event, which writes whatever is still missing (the
+// second read of #5968: a debt lost to one transient database failure would stay on the platform for good). Two limits, said plainly:
+//   - It needs the switch on at the CLOSE (not only at the opening): turning DISPUTE_COST_TO_SELLER_ENABLED off while a dispute is open drops its debt.
+//     That is the cautious direction, a new obligation on a seller is only made while the owner has it on.
+//   - It needs a fee on the dispute record: an event that carried no balance transaction records no debt and nothing records it later.
 export async function recordSellerDebtsForLostDispute(env, db, disputeId) {
   const written = [];
-  try {
-    if (!disputeCostToSellerEnabled(env) || typeof disputeId !== 'string' || !disputeId) return written;
-    const dispute = await db.prepare("SELECT fee_cents, outcome FROM purchase_disputes WHERE dispute_id = ?").bind(disputeId).first();
-    if (!dispute || dispute.outcome !== 'lost' || !(dispute.fee_cents > 0)) return written;
-    const { results: rows } = await db.prepare(
-      'SELECT purchase_id, seller_id, seller_share_cents FROM dispute_recoveries WHERE dispute_id = ? AND seller_id IS NOT NULL ORDER BY created_at, purchase_id',
-    ).bind(disputeId).all();
-    // One entry per seller: their shares over the dispute's lines added up, and the first of their lines as the debt's order.
-    const bySeller = new Map();
-    for (const row of rows) {
-      const have = bySeller.get(row.seller_id) || { sellerId: row.seller_id, shareCents: 0, purchaseId: row.purchase_id };
-      have.shareCents += Math.max(Number(row.seller_share_cents) || 0, 0);
-      bySeller.set(row.seller_id, have);
-    }
-    const parts = splitFee(dispute.fee_cents, [...bySeller.values()]);
-    for (const part of parts) {
-      const result = await db.prepare(`
-        INSERT INTO seller_debts (dispute_id, seller_id, purchase_id, fee_cents) VALUES (?, ?, ?, ?)
-        ON CONFLICT (dispute_id, seller_id) DO NOTHING
-      `).bind(disputeId, part.sellerId, bySeller.get(part.sellerId).purchaseId, part.feeCents).run();
-      if (result.meta.changes === 1) written.push({ sellerId: part.sellerId, feeCents: part.feeCents });
-    }
-  } catch (error) {
-    console.error('recordSellerDebtsForLostDispute failed', disputeId, error);
+  if (!disputeCostToSellerEnabled(env) || typeof disputeId !== 'string' || !disputeId) return written;
+  const dispute = await db.prepare('SELECT fee_cents, outcome FROM purchase_disputes WHERE dispute_id = ?').bind(disputeId).first();
+  if (!dispute || dispute.outcome !== 'lost' || !(dispute.fee_cents > 0)) return written;
+  const { results: rows } = await db.prepare(
+    'SELECT purchase_id, seller_id, seller_share_cents FROM dispute_recoveries WHERE dispute_id = ? AND seller_id IS NOT NULL ORDER BY created_at, purchase_id',
+  ).bind(disputeId).all();
+  // One entry per seller: their shares over the dispute's lines added up, and the first of their lines as the debt's order.
+  const bySeller = new Map();
+  for (const row of rows) {
+    const have = bySeller.get(row.seller_id) || { sellerId: row.seller_id, shareCents: 0, purchaseId: row.purchase_id };
+    have.shareCents += Math.max(Number(row.seller_share_cents) || 0, 0);
+    bySeller.set(row.seller_id, have);
+  }
+  for (const part of splitFee(dispute.fee_cents, [...bySeller.values()])) {
+    const result = await db.prepare(`
+      INSERT INTO seller_debts (dispute_id, seller_id, purchase_id, fee_cents) VALUES (?, ?, ?, ?)
+      ON CONFLICT (dispute_id, seller_id) DO NOTHING
+    `).bind(disputeId, part.sellerId, bySeller.get(part.sellerId).purchaseId, part.feeCents).run();
+    if (result.meta.changes === 1) written.push({ sellerId: part.sellerId, feeCents: part.feeCents });
   }
   return written;
 }

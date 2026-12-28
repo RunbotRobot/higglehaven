@@ -262,7 +262,7 @@ export async function handleStripeWebhook(request, env, db) {
           if (notice) await notifySellerOfSaleChange(db, purchase, notice);
         }
       }
-      // #5921 leaf 3: a lost dispute's fee is the seller's: record the debt (record only; once per dispute and seller, however often this runs).
+      // #5921 leaf 3: a lost dispute's fee is the seller's: record the debt (record only; once per dispute and seller, however often this runs; a failure throws so Stripe redelivers).
       if (env && event.data.object.status === 'lost') await recordSellerDebtsForLostDispute(env, db, event.data.object.id);
     }
   }
