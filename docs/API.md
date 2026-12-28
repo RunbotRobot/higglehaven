@@ -109,7 +109,7 @@ far: the concurrent-edit conflicts (`changed_concurrently`, `409`), the claim,
 ownership and auction-start errors on a lándlet (`landlet_not_found`,
 `landlet_not_claimable`, `landlet_ownership_lost`, `auction_already_active`,
 `auction_not_owner`), the Worker's catch-all `500` and every other `500`
-(`internal_error`), the free plan's spent daily allowance on any `/api/` or `/uploads/` route (`daily_limit`, `503`, with `reopensAt` (the next 00:00 UTC) and `retryAfterSeconds` in the body and the same moment in an `x-daily-limit-reopens` header; D1's own sentence never reaches a person, #5654), every `503` "not configured on this server yet"
+(`internal_error`), the free plan's spent daily allowance on any `/api/` or `/uploads/` route (only while the account is on the free plan, which has a daily allowance; the paid plan has monthly ones and this does not occur; the Workers spend limit is Cloudflare's own rejection before the Worker runs and carries none of this) (`daily_limit`, `503`, with `reopensAt` (the next 00:00 UTC) and `retryAfterSeconds` in the body and the same moment in an `x-daily-limit-reopens` header; D1's own sentence never reaches a person, #5654), every `503` "not configured on this server yet"
 (`service_unavailable`), Stripe refusing payout-account creation for a platform-side reason (`payout_setup_unavailable`, `503`; the raw text goes to the server log only, #5173), a failed upstream call (`upstream_failed`, `502`), a
 stale reference after a reload (`stale_reference`), and a suspended seller's
 product (`seller_suspended`; the client matches this code, not the text). New
@@ -3163,7 +3163,8 @@ changes nothing else about the response, and a request without the header gets
 no `Server-Timing` at all. Two more metrics follow the first: `d1rows` (rows the
 request read, #4542) and `d1written` (rows it wrote, #5654), each as
 `<name>;dur=0;desc="<n> rows read|written"`; both have a daily allowance on the
-free plan. `scripts/live-site.mjs --server-timing` sends it for the same-origin
+free plan and a monthly included amount plus a per-million charge on the paid plan
+(the account is on the paid plan since before 2026-12-28; figures on #5654). `scripts/live-site.mjs --server-timing` sends it for the same-origin
 API calls and reports medians and totals per timed route.
 
 ### `GET /api/instances/:id/purchase-quote` (#3946)

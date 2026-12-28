@@ -1,6 +1,7 @@
 // #5654: the Worker's half of shared/daily-limit.js: turn D1's spent-allowance error into one plain 503 on every way in.
 import { HttpError, json } from './http.js';
 import { errorMessages } from './validation.js';
+// #5654: dormant on the paid Workers plan (no daily D1 or Workers cut-off; see shared/daily-limit.js). Kept for a lapse to the free plan.
 import { DAILY_LIMIT_CODE, DAILY_LIMIT_HEADER, isDailyLimitMessage, nextMidnightUtc } from '../../shared/daily-limit.js';
 
 export function isDailyLimitError(error) {
