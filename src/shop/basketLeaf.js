@@ -9,7 +9,7 @@ import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFr
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
-import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult, testLineNote } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult, testLineNote, rememberSeenPrice } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig, onBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
@@ -230,10 +230,13 @@ function payControl(quote, repaint) {
   return wrap;
 }
 
+// #5969: the prices people saw at Add to cart, and the ones they accepted in the cart; every opening of the cart starts from them.
+const seenPrices = new Map();
+
 export function openBasketLeaf() {
   let token = 0;
   let lastQuote = null;
-  const accepted = new Map();
+  const accepted = seenPrices;
   // #4750: every change redraws the whole basket, which used to drop a keyboard user's place onto the page behind it.
   // `focusOn` names the control that was pressed ({ instanceId, action }, or just { action: 'pay' }); it gets focus back
   // on the redrawn basket, or the nearest control still enabled in its row, or the first one.
@@ -279,7 +282,7 @@ export function openBasketLeaf() {
     }
     if (mine !== token) return;
     const quoted = quoteLinesByInstance(quote);
-    const onAccept = (instanceId, cents) => { accepted.set(instanceId, cents); paint(body, { instanceId, action: 'accept' }); };
+    const onAccept = (instanceId, cents) => { rememberSeenPrice(accepted, instanceId, cents); paint(body, { instanceId, action: 'accept' }); };
     const list = document.createElement('div');
     list.className = 'basket-list';
     for (const group of groupBasketLines(result.lines)) {
@@ -354,8 +357,9 @@ export function openBasketLeaf() {
 }
 
 // "Add to basket" on a product card. Resolves to a sentence for the card to show: what happened, or why not.
-export async function addInstanceToBasket(instanceId) {
+export async function addInstanceToBasket(instanceId, seenPriceCents) {
   await addToBasket(instanceId, 1);
+  rememberSeenPrice(seenPrices, instanceId, seenPriceCents); // #5969: what the card said, for the cart to compare with when it opens
   return 'Added to your cart.';
 }
 

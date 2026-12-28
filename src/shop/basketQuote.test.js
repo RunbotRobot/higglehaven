@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult, testLineNote } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult, testLineNote, rememberSeenPrice, SEEN_PRICES_LIMIT } from './basketQuote.js';
 
 // #4666
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -198,5 +198,38 @@ describe('an admin\'s test purchase in the cart (#5784)', () => {
   });
   it('with a paid line beside it the button is the charge, which leaves the test line out', () => {
     expect(basketPriceView({ payable: true, lines: [test, { instanceId: 'p', status: 'ok', unitPriceCents: 2070, paysWithCard: true }], totals: { goodsCents: 2070, shippingCents: 0, totalCents: 2070 } }, m).pay).toBe('Pay $20.70');
+  });
+});
+
+// #5969: the price seen on the card at Add to cart is what the cart's first quote expects.
+describe('rememberSeenPrice', () => {
+  it('keeps the price the card showed, and the cart sends it as that line expected price', () => {
+    const seen = new Map();
+    rememberSeenPrice(seen, 'a', 500);
+    expect(expectedPrices(null, seen)).toEqual([['a', 500]]);
+    // The first quote then finds the line at 900: it is flagged, and the flagged price is not forgotten.
+    const quote = { lines: [{ instanceId: 'a', status: 'price_changed', unitPriceCents: 900 }] };
+    expect(expectedPrices(quote, seen)).toEqual([['a', 500]]);
+    // Accepting it replaces what was seen, so the next opening does not mark it again.
+    rememberSeenPrice(seen, 'a', 900);
+    expect(expectedPrices(quote, seen)).toEqual([['a', 900]]);
+  });
+  it('a free product is remembered at 0; a missing or invalid price is not', () => {
+    const seen = new Map();
+    rememberSeenPrice(seen, 'free', 0);
+    rememberSeenPrice(seen, 'none', undefined);
+    rememberSeenPrice(seen, 'bad', -1);
+    rememberSeenPrice(seen, 'frac', 1.5);
+    rememberSeenPrice(seen, '', 100);
+    expect([...seen]).toEqual([['free', 0]]);
+  });
+  it('is bounded to the twenty the quote route reads, dropping the oldest, and adding again moves a product to the end', () => {
+    const seen = new Map();
+    for (let i = 0; i < SEEN_PRICES_LIMIT + 3; i += 1) rememberSeenPrice(seen, `p${i}`, i);
+    expect(seen.size).toBe(SEEN_PRICES_LIMIT);
+    expect(seen.has('p0')).toBe(false);
+    expect(seen.has(`p${SEEN_PRICES_LIMIT + 2}`)).toBe(true);
+    rememberSeenPrice(seen, 'p3', 77);
+    expect([...seen].at(-1)).toEqual(['p3', 77]);
   });
 });
