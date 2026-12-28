@@ -2584,7 +2584,9 @@ async function resolveAuction(db, auction) {
     }
     if (candidate.resolution !== 'debited') {
       const token = crypto.randomUUID();
-      const [marked] = await db.batch([
+      // #5912: the debit is named in the higgle history (`bid_held`, with the bid); the note goes in just before the statements and out
+      // just after, in the same batch, and no statement, guard or order of them changes.
+      const heldStatements = [
         db.prepare(`
           UPDATE auction_bids SET resolution = 'debited', resolution_token = ?
           WHERE bid_id = ? AND resolution IS NULL
@@ -2595,7 +2597,9 @@ async function resolveAuction(db, auction) {
           WHERE builder_id = ? AND higgles_balance_cents >= ?
             AND EXISTS (SELECT 1 FROM auction_bids WHERE bid_id = ? AND resolution = 'debited' AND resolution_token = ?)
         `).bind(candidate.amount_cents, candidate.bidder_builder_id, candidate.amount_cents, candidate.bid_id, token),
-      ]);
+      ];
+      const heldBatch = withLedgerNote(db, candidate.bidder_builder_id, { kind: 'bid_held', bidId: candidate.bid_id }, heldStatements);
+      const marked = (await db.batch(heldBatch))[heldBatch.indexOf(heldStatements[0])];
       if (marked.meta.changes === 0) {
         await db.prepare(`UPDATE auction_bids SET resolution = 'skipped' WHERE bid_id = ? AND resolution IS NULL`)
           .bind(candidate.bid_id).run();
@@ -2669,7 +2673,8 @@ async function resolveAuction(db, auction) {
     if (transferred.meta.changes === 0) {
       // #968: refund gated on the bid still being 'debited' and flipped to
       // 'skipped' in the same atomic batch, so a refund can't repeat.
-      await db.batch([
+      // #5912: named `bid_returned` in the higgle history, with the bid.
+      await db.batch(withLedgerNote(db, candidate.bidder_builder_id, { kind: 'bid_returned', bidId: candidate.bid_id }, [
         db.prepare(`
           UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ?
           WHERE builder_id = ?
@@ -2677,7 +2682,7 @@ async function resolveAuction(db, auction) {
         `).bind(candidate.amount_cents, candidate.bidder_builder_id, candidate.bid_id),
         db.prepare(`UPDATE auction_bids SET resolution = 'skipped' WHERE bid_id = ? AND resolution = 'debited'`)
           .bind(candidate.bid_id),
-      ]);
+      ]));
       skippedCandidateBuilderIds.push(candidate.bidder_builder_id);
       continue;
     }
