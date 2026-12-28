@@ -1,5 +1,5 @@
 // #4483 (part of #3396, "Moving, looking and drawing never wait on loading"): how long does a loose wall of
-// identical placements take to build into one instanced batch, and does a frame wait for it? The batch build
+// identical placements take to build into instanced batches (one a ground cell since #5904), and does a frame wait for it? A batch build
 // (buildAndAttachBatch) allocates the instanced meshes, sets every matrix and partitions the placements into
 // versions in one call; the loader's other work is sliced inside a per-frame budget, so this measures whether
 // the batch is the exception. It seeds BATCH_COUNT loose bricks (default 3,000: more than the 800 of the walk
@@ -155,8 +155,11 @@ await page.waitForTimeout(100);
 
 // The claimed landlet loads as Shop opens (the page reloads on the mode switch, so nothing can be reset first):
 // the wall is built then. The frame monitor's figures therefore cover the whole opening, not only the batch.
+// #5904: Shop splits a product's placements by 8 m ground cell, so the wall is several batches, each built the same
+// sliced way; wait for all of them.
 let timings = [];
-for (let attempt = 0; attempt < 240 && timings.length === 0; attempt++) {
+const builtOf = (list) => list.reduce((sum, x) => sum + x.placements, 0);
+for (let attempt = 0; attempt < 240 && builtOf(timings) < PER_PRODUCT; attempt++) {
   await page.waitForTimeout(250);
   timings = await page.evaluate(() => window.__shopBatchBuildTimings ?? []);
 }
@@ -164,7 +167,8 @@ await page.waitForTimeout(1500);
 const state = await page.evaluate(() => ({ loaded: window.__testShopLoadedInstanceCount?.(), tiers: window.__testShopBatchTierCounts?.() }));
 console.log('state after the wait:', JSON.stringify(state));
 const frame = await page.evaluate(() => ({ gap: window.__frameMonitor.longestFrameGapMs(), tasks: window.__frameMonitor.longTasks() }));
-const t = timings[0] ?? null;
+// The figures below are of the biggest batch (the most work one build does) unless they say every batch.
+const t = timings.length ? timings.reduce((biggest, x) => (x.placements > biggest.placements ? x : biggest)) : null;
 console.log('batch build timings:', JSON.stringify(timings.map((x) => ({ placements: x.placements, slices: x.slices, syncMs: +x.syncMs.toFixed(1), longestSliceMs: +x.longestSliceMs.toFixed(1) }))));
 console.log(`frame monitor while it loaded: longest frame gap ${Math.round(frame.gap)} ms; long tasks ${frame.tasks.count} (longest ${Math.round(frame.tasks.longestMs)} ms)`);
 
@@ -174,19 +178,20 @@ if (process.env.BATCH_REPORT_FILE) {
 }
 let pass = true;
 const check = (ok, message) => { console.log(`${ok ? 'PASS' : 'FAIL'}: ${message}`); if (!ok) pass = false; };
-check(t !== null && t.placements === PER_PRODUCT, `the ${PER_PRODUCT}-placement wall was built as one batch`);
+check(t !== null && builtOf(timings) === PER_PRODUCT, `every one of the ${PER_PRODUCT} placements was built into a batch (${timings.length} batches, the biggest ${t ? t.placements : 'n/a'})`);
 // The figure the frame budget is about: the most batch-build work done in any one slice (a slice is its own unit of the
 // world work queue, about 3 ms of work in chunks of 64 placements; a stage that is one call, such as the final attach,
 // sets the floor). At 4x CPU the build used to be ONE unit of about 110 ms (3,000 placements): the bound is well under
 // that, and above what a loaded runner measures (about 15 to 20 ms).
 const MAX_SLICE_MS = Number(process.env.E2E_MAX_BATCH_SLICE_MS || (CPU_THROTTLE >= 4 ? 40 : 15));
-check(t !== null && t.longestSliceMs < MAX_SLICE_MS, `no slice of the batch build does ${MAX_SLICE_MS} ms or more (${t ? Math.round(t.longestSliceMs) : 'n/a'} ms in the longest of ${t ? t.slices : 'n/a'}; ${t ? Math.round(t.syncMs) : 'n/a'} ms in total)`);
+const longestSliceMs = timings.reduce((worst, x) => Math.max(worst, x.longestSliceMs), 0);
+check(t !== null && longestSliceMs < MAX_SLICE_MS, `no slice of any batch's build does ${MAX_SLICE_MS} ms or more (${Math.round(longestSliceMs)} ms in the longest; the biggest batch took ${t ? t.slices : 'n/a'} slices and ${t ? Math.round(t.syncMs) : 'n/a'} ms in all)`);
 const stages = t?.stages ?? {};
 const stageLine = Object.entries(stages).map(([name, v]) => `${name} ${v.totalMs.toFixed(1)} (longest ${v.longestMs.toFixed(1)})`).join(', ');
 console.log(`stages, ms total (longest unbroken stretch): ${stageLine}`);
-const worstStage = Object.entries(stages).reduce((worst, [name, v]) => (v.longestMs > worst.ms ? { name, ms: v.longestMs } : worst), { name: 'none', ms: 0 });
-check(t !== null && worstStage.ms < MAX_SLICE_MS, `every stage's longest stretch is under ${MAX_SLICE_MS} ms (worst: ${worstStage.name} ${worstStage.ms.toFixed(1)} ms)`);
-check(t !== null && t.slices >= 3 && t.syncMs > 2 * t.longestSliceMs, `the build was spread over several slices (${t ? t.slices : 'n/a'} slices; the whole is more than twice the longest slice)`);
+const worstStage = timings.flatMap((x) => Object.entries(x.stages ?? {})).reduce((worst, [name, v]) => (v.longestMs > worst.ms ? { name, ms: v.longestMs } : worst), { name: 'none', ms: 0 });
+check(t !== null && worstStage.ms < MAX_SLICE_MS, `every stage's longest stretch, in every batch, is under ${MAX_SLICE_MS} ms (worst: ${worstStage.name} ${worstStage.ms.toFixed(1)} ms)`);
+check(t !== null && t.slices >= 3 && t.syncMs > 2 * t.longestSliceMs, `the biggest batch's build was spread over several slices (${t ? t.slices : 'n/a'} slices; the whole is more than twice the longest slice)`);
 check(frame.tasks.longestMs < 1500, `no single task of 1500 ms or more while the batch loaded (longest ${Math.round(frame.tasks.longestMs)} ms)`);
 
-await finish(browser, { pass: pass && errors.length === 0, label: '#4483: a loose wall of identical placements builds into one batch without a long stall', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#4483: a loose wall of identical placements builds into its batches without a long stall', errors });

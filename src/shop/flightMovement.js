@@ -98,7 +98,7 @@ import { shopDomeRiseM } from './sky.js';
 // see that module's own comment for its dependency notes.
 import {
   shopLandlets, shopOtherAvatars,
-  reportOwnPresenceIfNeeded, pollNearbyPresenceIfNeeded, updateOtherShopAvatars, updateShopArrivals, shopPendingSolid,
+  reportOwnPresenceIfNeeded, pollNearbyPresenceIfNeeded, updateOtherShopAvatars, updateShopArrivals, setShopFrameNow, shopPendingSolid,
   updateCreditOrbs, updateCreditOrbPopEffects,
   updateShopProximity, updateShopLandletInfo, shopTerrainHeightAtM,
   refreshShopLandletRecordsIfNeeded,
@@ -2108,6 +2108,7 @@ export function updateShopMovementCore(now) {
 // signs/calendars/reviews, credit orbs, confetti, attention). Takes the
 // same `now` and the dt updateShopMovementCore computed for this frame.
 export function updateShopWorldServices(now, dt) {
+  setShopFrameNow(now); // #5904: the version fades count time by the frame the tick below counts by
   if (now - shopLastProximityCheck >= SHOP_PROXIMITY_INTERVAL_MS) {
     shopLastProximityCheck = now;
     updateShopProximity();
@@ -2146,6 +2147,9 @@ export function updateShopWorldServices(now, dt) {
   }
   updateConfettiBursts(dt);
   updateShopAttention(dt);
+  // #5904: outside a frame the frame's time is stale by however long the frame took, so a fade started from
+  // there (a forced check) would be dated into the past and could be over before it was ever drawn.
+  setShopFrameNow(null);
 }
 
 // Every frame's own nearest-in-view-and-range placed item, with how long

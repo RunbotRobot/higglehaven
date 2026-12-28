@@ -64,7 +64,7 @@ import { createTierCrossfades, TIER_CROSSFADE_MS } from './tierCrossfade.js';
 import { createBatchCrossfades, BATCH_WAITING, BATCH_CROSSFADE_MS } from './batchCrossfade.js';
 import { fadeStretch } from './fadeStretch.js'; // #5251: ?fadeSlow=N runs every version fade N times slower, for stills
 import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, modelReadyFor, batchReadyFor, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
-import { groupPlacements, placementTopZ } from './instanceBatching.js';
+import { groupPlacements, placementTopZ, SHOP_BATCH_CELL_M } from './instanceBatching.js';
 import { allocateInstancedBatch, fillInstancedBatch } from './instancedBatches.js';
 import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
@@ -742,6 +742,10 @@ window.__testSetShopFullTriangleCap = (triangles) => { fullTriangleCap = triangl
 // 3 m out in the densest spot) keeps its shape and colour and loses its surface shading. To undo, set this to
 // Infinity. The hook sets it for one page, for a still or a figure with and without it from the same spot.
 const SHOP_MID_TRIANGLE_BUDGET = MAX_MID_DETAIL_TRIANGLES;
+// #5904: the ground cell Shop's batches are split by (src/shop/instanceBatching.js); the hook is for a still or a figure
+// with and without the split (0 is one batch a product, as before) and takes effect for lándlets loaded after it is called.
+let shopBatchCellM = SHOP_BATCH_CELL_M;
+window.__testSetShopBatchCellM = (metres) => { shopBatchCellM = metres ?? SHOP_BATCH_CELL_M; };
 let midTriangleCap = SHOP_MID_TRIANGLE_BUDGET;
 window.__testSetShopMidTriangleCap = (triangles) => { midTriangleCap = triangles ?? SHOP_MID_TRIANGLE_BUDGET; };
 
@@ -938,6 +942,8 @@ function updateInstanceLodTiers() {
   // so they are the ones that get a cross-fade (few can run at once) and the
   // ones served before the slice runs out.
   const flipStartMs = performance.now();
+  // #5904: fades that have run their time end now, so the room they held is there for what this tick admits.
+  if (lodFlipScratch.length) batchCrossfades.update();
   for (const i of largestFirst(lodFlipScratch, lodItemsScratch)) {
     const object = lodObjectsScratch[i].object;
     const tier = tiers[i];
@@ -969,8 +975,21 @@ const tierCrossfades = createTierCrossfades({ durationMs: TIER_CROSSFADE_MS * fa
 // #4062: the same for batched placements (src/shop/batchCrossfade.js).
 // The arrival dissolve (#3407) and a cross-fade both swap the materials under a batch's root: no
 // cross-fade starts for a batch while its landlet's arrival is running.
+// #5904: the batch fades count time by the frame, not by the clock at the moment a placement happens to be moved, and the
+// tick that asks for changes first lets the fades that have run their time end (updateInstanceLodTiers). A fade lasts as
+// long as a tick is apart (0.4 s), and the tick used to run before the fades' own update in the frame, reading a clock a
+// few milliseconds on: so the tick after a fade started always found it still counted as running, its triangles still
+// held against the ceiling, and admitted nothing. A wall whose changes fill the ceiling took two ticks a group where one
+// would do (frame records of e2e/shop-wall-walk-continuous: 132 to the full version, a tick of nothing, 132 more, a tick
+// of nothing, then the 535 that want the middle version, which by then were sometimes far enough past their size that
+// they could not wait and changed in one frame, all 532 of them, in 3 runs of 20).
+// It is null outside a frame (the frame clears it when it ends), where the real clock is read: the last frame's
+// time is stale there by however long that frame took.
+let shopFrameNowMs = null;
+export function setShopFrameNow(nowMs) { shopFrameNowMs = nowMs; }
 const batchCrossfades = createBatchCrossfades({
   durationMs: BATCH_CROSSFADE_MS * fadeStretch(),
+  clock: () => shopFrameNowMs ?? performance.now(),
   isArriving: (batch) => !!batch.arrivalRun && !batch.arrivalRun.settled(),
 });
 // A batch about to be unloaded settles its fades first.
@@ -2120,7 +2139,7 @@ async function loadShopLandletInstances(entry, myToken) {
   // #3402: placements that look exactly the same (same product, same size, no
   // crop) are drawn by one instanced mesh per model part instead of one cloned
   // mesh each; everything else is built one by one as before.
-  const { batches, singles } = groupPlacements(instances, findTemplate);
+  const { batches, singles } = groupPlacements(instances, findTemplate, undefined, shopBatchCellM);
   const batchCounter = (entry.batchBuildCounter ??= { n: 0 }); // #4483: counted from the moment a build is queued
   // Nearest first, so the downloads their units wait for are asked for in that order (#5685).
   const prioritised = [...batches.values()]
@@ -2241,7 +2260,7 @@ async function applyShopVersionChange(entry) {
       });
       (entry.versionRuns ??= []).push(run);
       const group = entry.loadGroup ?? (entry.loadGroup = {});
-      const { batches, singles } = groupPlacements(arriving, findTemplate);
+      const { batches, singles } = groupPlacements(arriving, findTemplate, undefined, shopBatchCellM);
       const batchCounter = (entry.batchBuildCounter ??= { n: 0 });
       for (const members of batches.values()) {
         const priority = Math.min(...members.map((instance) => instanceLoadPriority(entry, instance)));
