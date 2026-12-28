@@ -14,6 +14,7 @@ import { cardPartsOfPayment, lacksBankPrice, noBankPriceError } from './bank-pri
 import { requiresShippingAddress, shippingCostCentsOf, shippingAdditionalCostCentsOf, shipsToCountryOf } from './shipping-address.js';
 import { startingAddressPriceFieldsFor } from './addresses.js'; // #4970
 import { isOnceOnlyCategory, DIGITAL_ONCE_MESSAGE } from './basket.js'; // #5256
+import { tabOfferForCartLines } from './tab-offer.js'; // #5784
 
 const BASKET_QUOTE_RATE_LIMIT_MAX = 60;
 
@@ -161,6 +162,8 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
     const refused = await heldCartLinesRefused(db, heldBuyable.map((r) => ({ key: r.base.instanceId, sellerId: r.template.seller_id, shareCents: heldShare(r) })), heldMaxDays(env));
     for (const r of heldBuyable) if (refused.has(r.base.instanceId)) r.error = new HttpError(HELD_CAP_MESSAGE, 403, { code: ERROR_CODES.HELD_CAP_REACHED });
   }
+  // #5784: the lines as judged, for a caller that asks (the quote's tab offer reads the products without looking them up again).
+  if (report) report.judged = resolved.map((r) => ({ ok: !r.error && !r.changed, template: r.template ?? null, paysWithCard: r.paysWithCard, held: r.held === true, quantity: r.base.quantity }));
   const priced = resolved.map((r) => {
     if (r.error) return { ...r.base, status: statusFor(r.error), code: r.error.code, message: r.error.message, shipping: null };
     const amounts = computePurchaseAmounts(r.template, { quantity: r.base.quantity }, null, { fixedCents: r.shippingCents, enabled: shippingOn }, commissionRatesFor(env));
@@ -260,7 +263,12 @@ export async function handleBasketQuote(request, env) {
   const quote = await priceBasket(env, user, results, expected, destinationCountry, destinationZip, report);
   // #5140: with the payment switch on the cart says so, and the leaf then asks pay-ways before paying. Nothing is added while it is
   // off, so the answer is what it always was and the page never asks a route that would answer 404.
-  const choice = paymentChoiceEnabled(env) ? { choosesHowToPay: true } : {};
+  // #5784: while tabs are on (off today), a cart too small for a card, of products a tab takes, says what its pay button will do (`tabOffer`,
+  // the product quote's own shape: worker/lib/tab-offer.js). Nothing is added otherwise, so the answer is what it always was.
+  const tabOffer = quote.payable && Array.isArray(report.judged) && report.judged.every((line) => line.ok)
+    ? await tabOfferForCartLines(env, db, { userId: user.user_id, lines: report.judged })
+    : null;
+  const choice = { ...(paymentChoiceEnabled(env) ? { choosesHowToPay: true } : {}), ...(tabOffer ? { tabOffer } : {}) };
   if (!priceForMe) return json({ ...quote, ...choice });
   const shipped = quote.lines.some((line) => line.status === 'ok' && line.requiresShippingAddress);
   return json({ ...quote, ...choice, shippingIncluded: quote.totals.shippingCents > 0, needsDestination: (shipped && !destinationCountry) || report.cannotShipThere === true });

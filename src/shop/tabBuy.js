@@ -29,7 +29,8 @@ export async function buyOnTab({ buy, askZip, askAnotherCard }) {
       result = await attempt();
     }
     if (result === null || result === undefined) return { outcome: 'cancelled' };
-    return { outcome: 'bought', tab: result.tab ?? null };
+    // #5784: a cart on the tab may have taken its free products with it; they are handed on for the same celebration.
+    return { outcome: 'bought', tab: result.tab ?? null, ...(Array.isArray(result.freePurchases) ? { freePurchases: result.freePurchases } : {}) };
   } catch (err) {
     if (err?.code === 'tab_not_available' && err?.body?.reason === 'card_can_take_it') return { outcome: 'use_card', taxZip: typedZip };
     throw err;

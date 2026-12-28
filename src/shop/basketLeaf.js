@@ -9,7 +9,7 @@ import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFr
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
-import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
 import { loadBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
@@ -20,6 +20,9 @@ import { showNotice } from '../ui/noticeModal.js';
 import { refreshOwnedAfterPurchase } from './productCard.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4970
 import { onSavedAddressesChange } from './addressChange.js'; // #4970
+import { buyOnTab } from './tabBuy.js'; // #5784
+import { askForTabCard } from './tabCardModal.js'; // #5784
+import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 
 function button(label, ariaLabel, onClick, action) {
   const btn = document.createElement('button');
@@ -91,11 +94,19 @@ function deliveryLinksText(links) {
 function payControl(quote, repaint) {
   const wrap = document.createElement('div');
   wrap.className = 'basket-pay';
-  const payLabel = basketPriceView(quote, formatPriceCents).pay;
-  const pay = button(payLabel, `${payLabel} for your cart`, () => run(), 'pay');
+  // #5784: a cart the server offers the tab for (too small for a card, of products a tab takes) says so on its button and in one line under it.
+  const tabView = basketTabView(quote, formatPriceCents, CARD_MINIMUM_CENTS);
+  const payLabel = tabView ? tabView.pay : basketPriceView(quote, formatPriceCents).pay;
+  const pay = button(payLabel, tabView ? payLabel : `${payLabel} for your cart`, () => run(), 'pay');
   pay.classList.add('basket-pay-button');
   pay.disabled = !quote.payable;
   wrap.append(pay);
+  if (tabView) {
+    const tabNote = document.createElement('p');
+    tabNote.className = 'orders-note basket-tab-note';
+    tabNote.textContent = tabView.note;
+    wrap.append(tabNote);
+  }
   if (!quote.payable) {
     const why = document.createElement('p');
     why.className = 'orders-note basket-pay-reason';
@@ -114,16 +125,52 @@ function payControl(quote, repaint) {
         pay.disabled = true;
       }
       const expected = Object.fromEntries(expectedPrices(quote));
+      // #5784: the tab's door in the cart, which does for the cart what Buy does for one small product. A card is saved first when there is
+      // none (the agreement is given there); then the cart goes on the tab, or the saved card is charged once for the tab and the cart. With
+      // sales tax the server may ask for one ZIP, and a cart whose tax takes it to the card minimum by itself goes on to the sheet below.
+      let tabTaxZip;
+      if (tabView) {
+        const capCents = quote.tabOffer.capCents ?? null;
+        if (!quote.tabOffer.hasCard) {
+          pay.disabled = false;
+          const card = await askForTabCard({ capCents });
+          if (card.outcome === 'cancelled') return;
+          pay.disabled = true;
+        }
+        const tabbed = await buyOnTab({
+          buy: (taxZip) => startBasketCheckout({ expected, payOnTab: true, taxZip }),
+          askZip: askForTaxZip,
+          // The saved card refused the charge that collects the tab: the tab's own window says so and takes another card, and the same
+          // payment is made once more.
+          askAnotherCard: async () => {
+            pay.disabled = false;
+            const card = await askForTabCard({ refused: true, capCents });
+            if (card.outcome !== 'cancelled') pay.disabled = true;
+            return card;
+          },
+        });
+        if (tabbed.outcome === 'cancelled') return;
+        if (tabbed.outcome === 'bought') {
+          // What became the shopper's: the cart's priced lines in the order the server took them, less any it says are still in the cart.
+          const priced = quote.lines.filter((line) => line.status === 'ok' && line.paysWithCard !== false);
+          const took = priced.slice(0, priced.length - (tabbed.tab?.remaining || 0));
+          celebrateBoughtProducts([...took, ...(tabbed.freePurchases || [])]);
+          refreshOwnedAfterPurchase();
+          await showNotice({ ...basketTabResult(tabbed.tab, formatPriceCents), returnFocusEl: pay });
+          return;
+        }
+        tabTaxZip = tabbed.taxZip; // `use_card`: the ordinary card payment takes it, with the ZIP already typed
+      }
       // #5140: first what each way of paying costs; when the server offers both, the sheet opens on the choice and the cart's one
       // payment is made for the way chosen, exactly as for one product. No choice is drawn while the payment switch is off.
-      const asked = quote.choosesHowToPay && quote.totals?.totalCents > 0 ? await askPayWays((taxZip) => getBasketPayWays({ expected, shippingAddress, taxZip }), askForTaxZip) : { ways: null };
+      const asked = quote.choosesHowToPay && quote.totals?.totalCents > 0 ? await askPayWays((taxZip) => getBasketPayWays({ expected, shippingAddress, taxZip: taxZip ?? tabTaxZip }), askForTaxZip) : { ways: null };
       if (!asked) return;
       const paymentMethod = asked.ways ? await chooseHowToPay({ name: 'Your cart', ways: asked.ways }) : undefined;
       // #5116: a cart with a digital line and no address on file asks for the one ZIP, then goes ahead; cancelling stops it, nothing charged.
       const intent = await withTaxZip(async (taxZip) => {
         pay.disabled = true;
         try {
-          return await startBasketCheckout({ expected, shippingAddress, taxZip: taxZip ?? asked.taxZip, paymentMethod });
+          return await startBasketCheckout({ expected, shippingAddress, taxZip: taxZip ?? asked.taxZip ?? tabTaxZip, paymentMethod });
         } catch (err) {
           abandonCheckoutSheet(); // the sheet the choice left open, if any: the payment it was waiting for was not made
           pay.disabled = false;

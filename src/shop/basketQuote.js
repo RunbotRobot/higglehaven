@@ -85,3 +85,53 @@ export function linePriceText(quoteLine, quote, money) {
   const total = quoteLine.lineTotalCents + ship;
   return `${money(quoteLine.unitPriceCents)} each · ${money(total)}${ship > 0 ? ' (shipping included)' : ''}`;
 }
+
+// #5784: what the cart's pay button and the line under it say when the server offers the tab for this cart (`quote.tabOffer`, sent only
+// while tabs are on and the cart is too small for a card and made of products a tab takes), or null (then the cart pays as it always did).
+// `add`: the cart goes on the tab and nothing is charged; the figure is what it adds to the tab (its prices without what a card adds, and
+// their tax), left out while the tax is not known yet. `charge`: with the tab it reaches a payment a card can take, and the saved card is
+// charged once for both, with no sheet in between, which is why the line says so before the tap. `capCents` (the price model's tabs) picks
+// the model's words. A `refuse` (a tab being charged, or one whose card refused) draws nothing here: the cart's own refusal says it.
+export function basketTabView(quote, money, minimumCents) {
+  const offer = quote?.tabOffer;
+  if (!offer || quote.payable !== true || (offer.action !== 'add' && offer.action !== 'charge')) return null;
+  const model = Number.isInteger(offer.capCents);
+  const taxNote = Number.isInteger(offer.taxCents) && offer.taxCents > 0 ? ` ${money(offer.taxCents)} of that is Washington sales tax.` : '';
+  if (offer.action === 'add') {
+    const adds = Number.isInteger(offer.newTabCents) && Number.isInteger(offer.tabCents) ? offer.newTabCents - offer.tabCents : null;
+    const known = adds !== null && adds > 0 && offer.taxUnknown !== true;
+    return {
+      pay: known ? `Put ${money(adds)} on my tab` : 'Put on my tab',
+      note: (model
+        ? "This is too small to charge to a card on its own, so it goes on your tab at its price without the card companies' charge, and is yours at once. Nothing is charged yet."
+        : 'This is too small to charge to a card on its own, so it goes on your tab and is yours at once. Nothing is charged yet.')
+        + (known ? taxNote : ''),
+    };
+  }
+  const known = Number.isInteger(offer.chargeCents) && offer.taxUnknown !== true;
+  const card = offer.hasCard ? 'your saved card' : 'the card you save for your tab';
+  const why = model ? `This takes your tab past ${money(offer.capCents)}` : `With what is on your tab this reaches ${money(minimumCents)}`;
+  return {
+    pay: known ? `Pay ${money(offer.chargeCents)}` : 'Pay',
+    note: `${why}, so ${card} is charged once for what is on your tab and this cart.${known ? taxNote : ''}`,
+  };
+}
+
+// #5784: what the shopper is told once a cart went on the tab or collected it (the server's `tab` answer). The products are theirs; the
+// money is said in dollars where the result is read. `remaining`: a line that could not go on (another purchase reached the tab first).
+export function basketTabResult(tab, money) {
+  const taxCents = Number.isInteger(tab?.taxCents) && tab.taxCents > 0 ? tab.taxCents : 0;
+  const tax = taxCents > 0 ? ` ${money(taxCents)} of that is Washington sales tax.` : '';
+  if (tab?.charged) {
+    return {
+      title: 'Yours now',
+      message: Number.isInteger(tab.chargedCents)
+        ? `Your saved card was charged ${money(tab.chargedCents)} for this cart and what was on your tab.${tax}`
+        : `Your saved card was charged for this cart and what was on your tab.${tax}`,
+    };
+  }
+  const went = Number.isInteger(tab?.addedCents) ? `${money(tab.addedCents)} went on your tab` : 'It went on your tab';
+  const owed = Number.isInteger(tab?.tabCents) ? ` Your tab is now ${money(tab.tabCents)}.` : '';
+  const rest = Number.isInteger(tab?.remaining) && tab.remaining > 0 ? ' The rest of your cart could not go on your tab right now and is still in your cart.' : '';
+  return { title: 'Yours now', message: `${went}; nothing is charged yet.${tax}${owed}${rest}` };
+}
