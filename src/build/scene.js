@@ -144,6 +144,7 @@ import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
 } from '../stripeStep.js';
 import { renderHigglesEarningsField } from './higglesEarnings.js'; // #4709
+import { renderHigglesHistoryField } from './higglesHistory.js'; // #5912
 import { alignedXY } from './alignmentPolicy.js'; // #5556
 import { startAxisPress, noteAxisPress, isArrowTap, isStartOfPinch } from './axisTap.js'; // #5741, #5756
 import { noteLiftSample, restPointAtLift } from './liftOff.js'; // #5741
@@ -6621,6 +6622,10 @@ async function renderRedeemHigglesField() {
   const earningsSlot = document.createElement('div');
   higglesHost().appendChild(earningsSlot);
   renderHigglesEarningsField(earningsSlot, { isCurrent: () => myToken === settingsRenderToken });
+  // #5912: and every change to the balance itself, named, under it.
+  const historySlot = document.createElement('div');
+  higglesHost().appendChild(historySlot);
+  renderHigglesHistoryField(historySlot, { isCurrent: () => myToken === settingsRenderToken });
 
   const formField = document.createElement('div');
   formField.className = 'settings-field';

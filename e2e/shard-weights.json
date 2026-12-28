@@ -507,5 +507,6 @@
   "webgl-context-loss-notice.test.mjs": 15849,
   "wordmark-picker.test.mjs": 11156,
   "wordmark-renderer.test.mjs": 8989,
-  "world-hint-under-dialog-leaves.test.mjs": 15951
+  "world-hint-under-dialog-leaves.test.mjs": 15951,
+  "settings-higgles-history.test.mjs": 117452
 }

@@ -2447,6 +2447,16 @@ puts it on a manual payout schedule (`POST /v1/balance_settings` for that accoun
 the provider stops sending it a payout every day; the platform's payout job (a later leaf) pays it out instead. It is best effort and
 never changes the answer: a failure is logged and the account is created as before. It does nothing to an existing account.
 
+### `GET` and `POST /api/sellers/me/payout-now` (#5910 leaf 5)
+
+A seller's payout sooner than the free one, for the payment provider's charge. Off (`available: false`, "Payouts on request are not open yet.") while
+`SELLER_PAYOUT_SCHEDULE_ENABLED` is off. `GET` answers `{ available: true, balanceCents, chargeCents, sendCents }` read from the provider's balance now,
+or `{ available: false, reason }` in our words (payouts not set up, paused, one already taken this month, a payout in flight, or a balance too small to
+send at least $1 after the charge). `POST { expectedChargeCents }` must name the charge the seller saw: a different charge now answers `409` and takes
+nothing. It then takes the charge by reversing part of the seller's newest Transfers (each reversal carries the run id in its metadata, so a try cut off
+part-way neither loses nor repeats one; if the Transfers cannot cover the whole charge nothing is taken), and sends the rest as a payout. One a month
+per seller (`seller_payout_runs`, kind `paid`). Answers `{ sentCents, chargeCents }`. The provider's words never reach the seller.
+
 ### `POST /api/auth/admin-seller-payout-schedule` (#5910)
 
 Full admin only (a look-only admin gets `403`). Puts the sellers who already have a provider account on the manual payout schedule, the
