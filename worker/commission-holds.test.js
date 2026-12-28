@@ -351,6 +351,13 @@ describe('Refund clawback interaction with an active hold (#1109)', () => {
     const afterReleaseBalance = (await builderRow(seller.builderId)).higgles_balance_cents;
     expect(afterReleaseBalance - beforeBalance).toBe(bigPurchase.builderShareCents);
 
+    // #5912: the history of the balance names the release, with the sale it belongs to, and no note is left standing.
+    const releasedHold = await env.DB.prepare('SELECT amount_cents FROM commission_holds WHERE purchase_id = ?').bind(bigPurchase.purchaseId).first();
+    const releaseLines = (await env.DB.prepare("SELECT delta_units, purchase_id FROM higgles_balance_changes WHERE builder_id = ? AND kind = 'sale_released'")
+      .bind(seller.builderId).all()).results;
+    expect(releaseLines).toEqual([{ delta_units: releasedHold.amount_cents * 1_000_000, purchase_id: bigPurchase.purchaseId }]);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(seller.builderId).first()).n).toBe(0);
+
     const refunded = await api(`/purchases/${bigPurchase.purchaseId}/refund`, adminSession({ method: 'POST' }));
     expect(refunded.response.status).toBe(200);
     const afterRefundBalance = (await builderRow(seller.builderId)).higgles_balance_cents;
