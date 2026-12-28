@@ -15729,6 +15729,30 @@ that is not a sale's fraction), so the earning is `amountCents + amountUnits / 1
 }
 ```
 
+### `GET /api/builders/me/higgles-history`
+
+(#5912.) Every change to the session-authenticated builder's higgle balance, newest first, each line naming what changed it.
+Needs only a signed-in account; a builder reads only their own. Read-only. Lines start the day the ledger began (migration
+0315); nothing before it is invented, so the lines add up to the balance only from that day.
+
+Cursor-paginated like the earnings list: `?limit=` (1–100, default 100) and `?cursor=` (the previous `nextCursor`, `null` on the
+last page; a cursor that is not one this route made is a `400`). A line: `changeId`, `createdAt`, `deltaUnits` (the exact signed
+change in millionths of a cent, #5248), `deltaCents` (the same in whole cents, truncated toward zero), `balanceAfterCents` and
+`balanceAfterUnits` (the part under a cent, so the balance after is `balanceAfterCents * 1000000 + balanceAfterUnits` units),
+`kind` (`sale`, `sale_released`, `refund`, `dispute`, `reinstatement`, `redemption`, `redemption_returned`, `bid_held`,
+`bid_returned`, `auction_sale`, `admin_grant`, or `null` for a change no site has named yet, worded "balance change"),
+`productName` (a sale's product, from the order's own record) and the ids the line carries (`purchaseId`, `redemptionId`,
+`bidId`, `landletId`, each `null` when absent). Nothing about a buyer is included.
+
+```json
+{
+  "changes": [{ "changeId": 12, "createdAt": "2026-12-28T10:00:00.000Z", "deltaUnits": 5000000, "deltaCents": 5,
+    "balanceAfterCents": 105, "balanceAfterUnits": 0, "kind": "sale", "productName": "Oak Bookshelf",
+    "purchaseId": "…", "redemptionId": null, "bidId": null, "landletId": null }],
+  "nextCursor": null
+}
+```
+
 ### `GET /api/builders/me/avatar`
 ### `PUT /api/builders/me/avatar`
 
