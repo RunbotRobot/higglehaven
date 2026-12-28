@@ -7593,8 +7593,12 @@
         padding-bottom: var(--space-sm);
       }
       /* Only a card that scrolls needs the foot to hide what passes under it; on a whole card a backing would show as a box. */
+      /* #5911: the fade lives in the foot's own top padding, above the buttons, so the row itself (Buy, the gap, More, Add to cart) always has the
+         card's colour behind it. With the fade running down through the row, a line scrolling under it (at doubled text, the last line of the
+         notes) showed through between Buy and More and through the translucent More button. */
       .world-card[data-capped='true'] #product-card-foot {
-        background: linear-gradient(to bottom, transparent, rgb(var(--panel-rgb) / 0.92) 30%);
+        padding-top: var(--space-lg);
+        background: linear-gradient(to bottom, transparent, rgb(var(--panel-rgb) / 0.97) var(--space-lg));
       }
       #product-card-actions {
         display: flex;
