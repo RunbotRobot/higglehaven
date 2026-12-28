@@ -21,6 +21,8 @@ import { refreshOwnedAfterPurchase } from './productCard.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4970
 import { onSavedAddressesChange } from './addressChange.js'; // #4970
 import { buyOnTab } from './tabBuy.js'; // #5784
+import { buyTimeAccountRefusal } from './buyAccountRefusal.js'; // #4461
+import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser } from '../account/auth.js';
 import { askForTabCard } from './tabCardModal.js'; // #5784
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 
@@ -210,11 +212,15 @@ function payControl(quote, repaint) {
       }
     } catch (err) {
       if (err.message !== 'Checkout cancelled.') {
+        // #4461, #5784: a refusal that is about the person's own account (the session ended, the age and card step is not done) says so,
+        // says nothing was charged (it comes before any payment exists), and then offers the step that fixes it. It was Buy's; paying is here now.
+        const accountRefusal = paymentStarted ? null : buyTimeAccountRefusal(err, { requireLogin, requireVerification, currentAuthUser: () => currentAuthUser, setCurrentAuthUser });
         await showNotice({
           title: err.chargedClosed ? 'Your payment went through' : "Payment didn't go through",
-          message: (!paymentStarted && err.body?.lines ? err.serverMessage : err.message) || "Couldn't complete this payment.",
+          message: accountRefusal?.message || (!paymentStarted && err.body?.lines ? err.serverMessage : err.message) || "Couldn't complete this payment.",
           returnFocusEl: pay,
         });
+        if (accountRefusal) await accountRefusal.fix().catch(() => {});
       }
     } finally {
       pay.disabled = false;

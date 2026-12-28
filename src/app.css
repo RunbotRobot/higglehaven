@@ -4548,10 +4548,6 @@
       #refund-policy-modal.visible {
         display: flex;
       }
-      /* #5118: opened from the Buy dialog (z-index 35), so only then does it stand over it. */
-      #refund-policy-modal.over-confirm {
-        z-index: 36;
-      }
       #refund-policy-modal-content {
         position: relative;
         width: 100%;
@@ -7606,11 +7602,10 @@
         align-items: center;
         margin-top: var(--space-xs);
       }
-      /* The one yellow Buy petal. Hidden unless the product is for sale and the
-         shopper stands next to it (productCardState in productCardLayout.js);
-         src/shop/worldSprites.js sets .visible every frame, as it did for the
-         old panel's Purchase button. */
-      #product-card-buy-btn {
+      /* The one yellow petal: Add to cart (#5784: it is the card's one way to buy, in the
+         place Buy had beside More). Hidden unless the product can be bought
+         (productCardState in productCardLayout.js). */
+      #product-card-basket-btn {
         display: none;
         flex: 1;
         min-height: 44px; /* #3824: a tap target of at least 44px */
@@ -7624,26 +7619,13 @@
         -webkit-user-select: none;
         user-select: none;
       }
-      #product-card-buy-btn.visible {
-        display: block;
-      }
-      #product-card-buy-btn:disabled {
-        opacity: 0.6;
-      }
-      /* #4612: on its own row under Buy and More, so neither is squeezed below a 44px hit square. */
-      #product-card-basket-btn {
-        display: none;
-        width: 100%;
-        min-height: 44px;
-        margin-top: var(--space-xs);
-      }
       #product-card-basket-btn.visible {
         display: block;
       }
       #product-card-basket-btn:disabled {
         opacity: 0.6;
       }
-      /* #5784: after Add to cart the cart is one tap away, on its own row like Add to cart. */
+      /* #5784: after Add to cart the cart is one tap away, on its own row under it. */
       #product-card-opencart-btn {
         display: none;
         width: 100%;
@@ -7654,7 +7636,6 @@
         display: block;
       }
       #product-card-more-btn,
-      #product-card-basket-btn,
       #product-card-opencart-btn,
       #product-card-more button {
         padding: var(--space-xs) var(--space-lg);

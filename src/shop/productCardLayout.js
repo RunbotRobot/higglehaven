@@ -201,9 +201,11 @@ export function clampAnchorRadius(radiusPx) {
 }
 
 // What the card says and offers for a product, given what the client knows.
-// Plain words, never internals. A card shows the Buy petal only when this says
-// `canBuy`; every other case says why in a sentence (the issue: nothing that is
-// not for sale shows a Buy petal).
+// Plain words, never internals. #5784: the card's one way to buy is Add to cart
+// (the Buy button is gone). `canBuy` says the product is one that can be bought;
+// the Add to cart petal shows when it is and the cart can be paid for
+// (`canAddToBasket`). Every other case says why in a sentence (the issue: nothing
+// that is not for sale shows a petal to buy it).
 //   Distance is not an input (#5496): the same details and buttons show wherever the shopper stands.
 //   canReview: a product is rated from an order (#3775), so only when the shopper
 //   has an order of it that is not rated yet (`hasUnratedOrder`); otherwise the
@@ -233,6 +235,8 @@ export function sellerLine(label, rating = null) {
 export function isSceneryProduct(template) {
   return template?.sellerId === null && !template?.isTestModel;
 }
+
+export const CART_NOT_READY_TEXT = "Buying isn't available right now. Close this card and open it again in a moment.";
 
 // #5496 (owner, 2026-12-21): a card shows the same details and the same buttons at any distance ("A product's card is the same at any
 // distance"). Distance used to hide Buy, Rate and Return policy behind "Walk closer to buy this."; nothing here reads it any more, and the
@@ -265,6 +269,8 @@ export function productCardState({ template, owned = false, hasUnratedOrder = fa
   }
   // #4612 / #5256: an avatar or an animation goes in the cart too, one of each (the server keeps the quantity at one and refuses a
   // second add, in words the card shows). #4664: and only while a basket can be paid for (src/shop/basketConfig.js).
+  // #5784: with Buy gone the cart is the one way to buy, so while the page does not know the cart can be paid for (its switch could
+  // not be read yet, or is off) the card says so in a line: never a product that is for sale with no button and no reason.
   const canAddToBasket = basketEnabled;
-  return { canBuy: true, canAddToBasket, canReview: canRate, canReturnPolicy: true, stateText: '' };
+  return { canBuy: true, canAddToBasket, canReview: canRate, canReturnPolicy: true, stateText: canAddToBasket ? '' : CART_NOT_READY_TEXT };
 }

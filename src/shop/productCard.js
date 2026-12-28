@@ -13,9 +13,9 @@
 // page behind it and drew a second 3D copy of the product. Nothing here is a
 // modal: no focus trap, no scrim, and the world keeps moving behind it.
 //
-// Buy leads into the existing checkout unchanged: the button's click handler is
-// still handleShopProductBuyClick in src/shop/productCheckout.js, which calls
-// purchaseInstance and runCheckoutFlow exactly as before. Nothing about money
+// #5784 (owner, 2026-12-26: "I'd like to get rid of the Buy button"): the card has
+// one way to buy, Add to cart, and Open cart beside it once something is in it;
+// paying is the cart's own button (src/shop/basketLeaf.js). Nothing about money
 // lives in this file, and the card never says money has moved: that notice is
 // the checkout's own, after the server has said so.
 //
@@ -60,7 +60,6 @@ const detailsEl = document.getElementById('product-card-details');
 const descriptionFullEl = document.getElementById('product-card-description-full');
 const specsEl = document.getElementById('product-card-specs');
 const stateEl = document.getElementById('product-card-state');
-const buyBtn = document.getElementById('product-card-buy-btn');
 const basketBtn = document.getElementById('product-card-basket-btn'); // #4612
 const openCartBtn = document.getElementById('product-card-opencart-btn'); // #5784: shown after Add to cart
 const moreBtn = document.getElementById('product-card-more-btn');
@@ -80,10 +79,6 @@ const card = createWorldCard(cardEl);
 const scratchWorld = new THREE.Vector3();
 
 let openReview = null;
-
-export function productCardBuyButton() {
-  return buyBtn;
-}
 
 export function productCardReviewButton() {
   return reviewBtn;
@@ -177,11 +172,10 @@ function fillCard(review) {
   fillSellerTextOnCard(review.mesh.userData.template);
   cardEl.setAttribute('aria-label', name);
   viewCanvas.setAttribute('aria-label', `Turning view of ${name}. Swipe it, or press the left or right arrow key on the card, to turn it.`); // #5495
-  // #3824: the Buy button names what it buys and for how much; the visible word "Buy" stays first.
-  buyBtn.setAttribute('aria-label', `Buy ${name}${priceText ? `, ${priceText}` : ''}`);
-  basketBtn.setAttribute('aria-label', `Add ${name} to your cart`);
+  // #3824, #5784: the one buying button names what it adds and for how much; the visible words "Add to cart" stay first.
+  basketBtn.setAttribute('aria-label', `Add to cart: ${name}${priceText ? `, ${priceText}` : ''}`);
   stateEl.textContent = '';
-  for (const btn of [buyBtn, basketBtn, openCartBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
+  for (const btn of [basketBtn, openCartBtn, reviewBtn, returnPolicyBtn]) btn.classList.remove('visible');
   moreEl.hidden = true;
   viewCanvas.hidden = false; // #5495
   clearCardPhotos();
@@ -208,7 +202,6 @@ export function syncProductCardActions(review, inRange) {
   lastInRange = inRange;
   const template = review.mesh.userData.template;
   const state = productCardState({ template, inRange, owned: isOwnedProduct(template?.templateId), hasUnratedOrder: hasUnratedOrder(template?.templateId), unshippable: doesNotShipToMe(template), basketEnabled: basketCheckoutEnabled() });
-  buyBtn.classList.toggle('visible', state.canBuy);
   basketBtn.classList.toggle('visible', !!state.canAddToBasket);
   reviewBtn.classList.toggle('visible', state.canReview);
   returnPolicyBtn.classList.toggle('visible', state.canReturnPolicy);
@@ -236,7 +229,7 @@ function refreshShippingIncludedPrice(review) {
     // Repainted to whatever the latest answer says: the marked figure, or the goods price when there is none to add.
     const text = withTabPrice(withBankPrice(cardPriceText(priceText, quote, formatPriceCents), quote, formatPriceCents), quote, formatPriceCents); // #5813: the bank price, or what goes on a tab, beside it while the model is on
     priceEl.textContent = text ?? '';
-    buyBtn.setAttribute('aria-label', `Buy ${name}${text ? `, ${text}` : ''}`);
+    basketBtn.setAttribute('aria-label', `Add to cart: ${name}${text ? `, ${text}` : ''}`);
     card.markDirty();
   };
   // Asked when shipping costs are on, or (#5813) when the price model is, which adds the bank price beside the card price.

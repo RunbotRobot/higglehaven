@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CARD_DOCK_MAX_SHARE, CARD_GAP_PX, CARD_MARGIN_PX, CARD_MAX_ANCHOR_RADIUS_PX, CARD_MIN_ANCHOR_RADIUS_PX, CARD_TOP_CLEAR_PX,
-  clampAnchorRadius, isSceneryProduct, placeProductCard, productCardState, sellerLine,
-} from './productCardLayout.js';
+  clampAnchorRadius, isSceneryProduct, placeProductCard, productCardState, sellerLine, CART_NOT_READY_TEXT } from './productCardLayout.js';
 
 const PHONE = { width: 390, height: 844 };
 const CARD = { width: 200, height: 120 };
@@ -225,16 +224,23 @@ describe('clampAnchorRadius (#3651)', () => {
 describe('productCardState (#3651)', () => {
   const priced = { priceCents: 1200, isTestModel: false, stockQuantity: null };
 
-  it('offers Buy for a priced, in-stock product the shopper stands next to, and Rate only with an unrated order (#3775)', () => {
-    expect(productCardState({ template: priced, inRange: true })).toEqual({
-      canBuy: true, canAddToBasket: false, canReview: false, canReturnPolicy: true, stateText: '',
+  it('offers Add to cart for a priced, in-stock product, and Rate only with an unrated order (#3775, #5784)', () => {
+    expect(productCardState({ template: priced, inRange: true, basketEnabled: true })).toEqual({
+      canBuy: true, canAddToBasket: true, canReview: false, canReturnPolicy: true, stateText: '',
     });
-    expect(productCardState({ template: priced, inRange: true, hasUnratedOrder: true })).toEqual({
-      canBuy: true, canAddToBasket: false, canReview: true, canReturnPolicy: true, stateText: '',
+    expect(productCardState({ template: priced, inRange: true, hasUnratedOrder: true, basketEnabled: true })).toEqual({
+      canBuy: true, canAddToBasket: true, canReview: true, canReturnPolicy: true, stateText: '',
     });
   });
 
-  it('offers Add to cart wherever Buy is, an avatar or an animation included (#4612, #5256)', () => {
+  it('a product that is for sale while the cart cannot be paid for says so: never a card with no button and no reason (#5784)', () => {
+    expect(productCardState({ template: priced, inRange: true })).toEqual({
+      canBuy: true, canAddToBasket: false, canReview: false, canReturnPolicy: true, stateText: CART_NOT_READY_TEXT,
+    });
+    expect(CART_NOT_READY_TEXT).toBe("Buying isn't available right now. Close this card and open it again in a moment.");
+  });
+
+  it('offers Add to cart for anything that can be bought, an avatar or an animation included (#4612, #5256)', () => {
     expect(productCardState({ template: { ...priced, category: 'building' }, inRange: true, basketEnabled: true }).canAddToBasket).toBe(true);
     for (const category of ['avatar', 'animation']) {
       const state = productCardState({ template: { ...priced, category }, inRange: true, basketEnabled: true });
