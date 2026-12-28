@@ -49,7 +49,8 @@ function fakeStripe(balances, transfers, calls, { payoutStatus = 200, reversalSt
       const body = new URLSearchParams(String(init.body));
       const amount = Number(body.get('amount'));
       calls.push({ what: 'reversal', transfer: m[1], amount, run: body.get('metadata[payoutRun]'), key: headers['idempotency-key'] });
-      if (reversalStatus !== 200) return new Response(JSON.stringify({ error: { message: 'no' } }), { status: reversalStatus });
+      const answer = typeof reversalStatus === 'function' ? reversalStatus(m[1]) : reversalStatus;
+      if (answer !== 200) return new Response(JSON.stringify({ error: { message: 'no' } }), { status: answer });
       transfers[m[1]].reversed += amount;
       transfers[m[1]].list.push({ id: `trr_${amount}`, amount, metadata: { payoutRun: body.get('metadata[payoutRun]') } });
       return new Response(JSON.stringify({ id: 'trr_1' }), { status: 200 });
@@ -92,7 +93,7 @@ describe('the paid payout', () => {
     turnOn();
     const s = await seller('pdgo', 'acct_pd_go', [{ id: 'tr_go1' }, { id: 'tr_go2' }]);
     const calls = [];
-    // The newest purchase is p2 (tr_go2): its Transfer holds only 100, so the charge (about $2.37) spills onto the older one.
+    // The newest purchase is p2 (tr_go2): its Transfer holds only 100, so the charge (about $2.38) spills onto the older one.
     const transfers = { tr_go1: t(1000), tr_go2: t(100) };
     fakeStripe({ acct_pd_go: 5000 }, transfers, calls);
     const quote = await paidPayoutQuote(env, env.DB, s.row, NOW);
@@ -157,6 +158,46 @@ describe('the paid payout', () => {
     expect(calls.filter((c) => c.what === 'reversal')).toEqual([]);
     expect(calls.filter((c) => c.what === 'payout')).toHaveLength(1);
     expect(await runRow(s.sellerId)).toMatchObject({ state: 'sent', attempts: 2 });
+  });
+
+  it('two requests at once take the charge once and send one payout', async () => {
+    turnOn();
+    const s = await seller('pdrace', 'acct_pd_race', [{ id: 'tr_rc1' }, { id: 'tr_rc2' }]);
+    const calls = [];
+    fakeStripe({ acct_pd_race: 5000 }, { tr_rc1: t(1000), tr_rc2: t(100) }, calls);
+    const quote = await paidPayoutQuote(env, env.DB, s.row, NOW);
+    const both = await Promise.allSettled([
+      takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW),
+      takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW),
+    ]);
+    expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(calls.filter((c) => c.what === 'payout')).toHaveLength(1);
+    expect(calls.filter((c) => c.what === 'reversal').reduce((sum, r) => sum + r.amount, 0)).toBe(quote.chargeCents);
+  });
+
+  it('a run that stops part-way keeps what was taken, says so, and finishes later without taking it again', async () => {
+    turnOn();
+    const s = await seller('pdpart', 'acct_pd_part', [{ id: 'tr_pt1' }, { id: 'tr_pt2' }]);
+    const calls = [];
+    const transfers = { tr_pt1: t(1000), tr_pt2: t(100) };
+    let refuse = true;
+    fakeStripe({ acct_pd_part: 5000 }, transfers, calls, { reversalStatus: (id) => (refuse && id === 'tr_pt1' ? 400 : 200) });
+    const quote = await paidPayoutQuote(env, env.DB, s.row, NOW);
+    // the newest Transfer (tr_pt2, $1.00) is taken from first; the older one then refuses
+    await expect(takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW)).rejects.toThrow(/took \$1\.00 of the payment provider's charge/);
+    expect(await runRow(s.sellerId)).toMatchObject({ state: 'failed', fee_taken_cents: 100 });
+    expect(calls.filter((c) => c.what === 'payout')).toEqual([]);
+    // later: the older Transfer accepts, only the rest is taken, and the payout goes out under the same charge
+    refuse = false;
+    calls.length = 0;
+    const balanceAfter = 5000 - 100;
+    fakeStripe({ acct_pd_part: balanceAfter }, transfers, calls);
+    const again = await paidPayoutQuote(env, env.DB, s.row, NOW);
+    expect(again).toMatchObject({ available: true, chargeCents: quote.chargeCents, sendCents: balanceAfter - (quote.chargeCents - 100) });
+    await takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW);
+    expect(calls.filter((c) => c.what === 'reversal').reduce((sum, r) => sum + r.amount, 0)).toBe(quote.chargeCents - 100);
+    expect(calls.filter((c) => c.what === 'payout')).toHaveLength(1);
+    expect(await runRow(s.sellerId)).toMatchObject({ state: 'sent', fee_taken_cents: quote.chargeCents });
   });
 
   it('the route answers a quote, and a person with no payout account is told to finish setting up', async () => {
