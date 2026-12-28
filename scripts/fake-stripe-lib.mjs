@@ -139,6 +139,10 @@ export function createFakeStripe() {
       state.feeRefunds.push(r);
       return [200, r];
     }
+    // #5913: where a connected account's payouts go. Stripe's own test bank, as a seller's account in test mode shows it.
+    if (resource === 'accounts' && method === 'GET' && a && b === 'external_accounts') {
+      return [200, { object: 'list', data: [{ id: 'ba_walk', object: 'bank_account', bank_name: 'STRIPE TEST BANK', last4: '6789', default_for_currency: true, currency: 'usd', country: 'US' }], has_more: false }];
+    }
     // #5926: the platform's balance is settable (state.balance), and a Transfer is refused as Stripe refuses it: when the available balance,
     // less what a negative pending balance owes, does not cover it. Only a Transfer from the platform balance (no source_transaction) draws on it.
     if (resource === 'balance') return [200, { object: 'balance', available: [{ amount: state.balance.available, currency: 'usd' }], pending: [{ amount: state.balance.pending, currency: 'usd' }] }];

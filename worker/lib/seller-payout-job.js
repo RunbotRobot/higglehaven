@@ -10,13 +10,16 @@
 //
 // Safe to run twice and to lose an answer: one row per seller per month (unique), the payout carries that row's id in its metadata and the
 // provider's idempotency key, and a row left `started` is first looked for among the account's recent payouts before another is made.
-// Not here yet: the two-year limit on how long a balance may sit (leaf 4b), the paid payout (leaf 5), builder redemption (leaf 6).
+// A payout the provider accepted is looked at each day until it is paid; one that failed or was cancelled afterwards puts its run back so the seller
+// is paid again (the second read of #5935). Not here yet: the two-year limit on how long a balance may sit, the paid payout (leaf 5), builder
+// redemption (leaf 6).
 import { stripeConfigured, stripeRequest } from '../index.js';
-import { isUserSuspended } from './account-moderation.js';
 import { sellerPayoutScheduleEnabled } from './seller-payout-schedule.js';
 import { payoutFloorCents, providerPayoutChargeCents } from './provider-payout-charges.js';
 
 export const SELLERS_LOOKED_AT_PER_RUN = 5;
+export const PAYOUTS_CONFIRMED_PER_RUN = 5;
+const BAD_PAYOUT_STATUSES = new Set(['failed', 'canceled']);
 
 export const payoutMonth = (now = Date.now()) => new Date(now).toISOString().slice(0, 7);
 export const payoutRunId = (sellerId, month) => `payout-${sellerId}-${month}`;
@@ -33,13 +36,50 @@ export async function readAvailableCents(env, stripeAccountId) {
   }
 }
 
+async function markRunFailed(db, runId, why) {
+  await db.prepare(`UPDATE seller_payout_runs SET state = 'failed', last_error = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE run_id = ?`).bind(String(why).slice(0, 200), runId).run();
+}
+
+// Looks at a few payouts the provider accepted and not yet seen paid. Paid: confirmed. Failed or cancelled: the run goes back to `failed`, and the
+// seller's next look pays again under a new key. A payout still on its way is looked at again tomorrow.
+export async function confirmSentPayouts(env, db) {
+  const { results } = await db.prepare(`SELECT run_id, stripe_account_id, stripe_payout_id FROM seller_payout_runs
+    WHERE state = 'sent' AND paid_confirmed_at IS NULL AND stripe_payout_id IS NOT NULL ORDER BY updated_at, run_id LIMIT ${PAYOUTS_CONFIRMED_PER_RUN}`).all();
+  let reopened = 0;
+  for (const run of results) {
+    let payout;
+    try {
+      payout = await stripeRequest(env, 'GET', `payouts/${encodeURIComponent(run.stripe_payout_id)}`, undefined, undefined, run.stripe_account_id);
+    } catch (error) {
+      console.error('seller payout: status not read', run.run_id, error?.message);
+      continue;
+    }
+    if (payout?.status === 'paid') {
+      await db.prepare(`UPDATE seller_payout_runs SET paid_confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE run_id = ?`).bind(run.run_id).run();
+    } else if (BAD_PAYOUT_STATUSES.has(payout?.status)) {
+      await markRunFailed(db, run.run_id, `the payout ${run.stripe_payout_id} ${payout.status} after it was accepted`);
+      reopened += 1;
+    } else {
+      await db.prepare(`UPDATE seller_payout_runs SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE run_id = ?`).bind(run.run_id).run(); // still on its way: later in the order tomorrow
+    }
+  }
+  return reopened;
+}
+
 // Sends the payout for one run row (state started or failed), once. Returns 'sent', 'failed' or 'unknown' (the answer was lost: asked again later).
-async function sendPayout(env, db, run, afterRefusal) {
+async function sendPayout(env, db, run, resumed) {
   // A payout the provider made earlier whose answer never reached us is found by the run id in its metadata, and not made again.
-  if (run.attempts > 1) {
+  if (resumed) {
     try {
       const recent = await stripeRequest(env, 'GET', 'payouts?limit=10', undefined, undefined, run.stripe_account_id);
-      const made = (recent?.data || []).find((p) => p?.metadata?.run_id === run.run_id && p.status !== 'canceled' && p.status !== 'failed');
+      const ours = (recent?.data || []).filter((p) => p?.metadata?.run_id === run.run_id && p?.metadata?.attempt === String(run.attempts));
+      const made = ours.find((p) => !BAD_PAYOUT_STATUSES.has(p.status));
+      if (!made && ours.length) {
+        // The only payout this run made has failed or been cancelled: it is a refusal, and the next look pays again under a new key
+        // (a POST under the old key would only be answered with that same failed payout).
+        await markRunFailed(db, run.run_id, `the payout ${ours[0].id} ${ours[0].status}`);
+        return 'failed';
+      }
       if (made) {
         await db.prepare(`UPDATE seller_payout_runs SET state = 'sent', stripe_payout_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE run_id = ?`).bind(made.id, run.run_id).run();
         return 'sent';
@@ -52,9 +92,13 @@ async function sendPayout(env, db, run, afterRefusal) {
   try {
     const payout = await stripeRequest(
       env, 'POST', 'payouts',
-      { amount: run.amount_cents, currency: 'usd', metadata: { run_id: run.run_id } },
-      afterRefusal ? `seller-payout:${run.run_id}:${run.attempts}` : `seller-payout:${run.run_id}`, run.stripe_account_id,
+      { amount: run.amount_cents, currency: 'usd', metadata: { run_id: run.run_id, attempt: String(run.attempts) } },
+      run.attempts > 1 ? `seller-payout:${run.run_id}:${run.attempts}` : `seller-payout:${run.run_id}`, run.stripe_account_id,
     );
+    if (BAD_PAYOUT_STATUSES.has(payout.status)) {
+      await markRunFailed(db, run.run_id, `the payout ${payout.id} ${payout.status}`);
+      return 'failed';
+    }
     await db.prepare(`UPDATE seller_payout_runs SET state = 'sent', stripe_payout_id = ?, last_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE run_id = ?`).bind(payout.id, run.run_id).run();
     return 'sent';
   } catch (error) {
@@ -74,46 +118,46 @@ export async function sweepSellerPayouts(env, now = Date.now()) {
   const db = env.DB;
   const month = payoutMonth(now);
   const floorCents = payoutFloorCents();
+  await confirmSentPayouts(env, db); // a payout that failed after it was accepted puts its run back to `failed` before sellers are chosen below
   const { results: sellers } = await db.prepare(`
     SELECT s.seller_id, s.user_id, s.stripe_account_id
     FROM sellers s
     LEFT JOIN seller_payout_checks c ON c.seller_id = s.seller_id
     WHERE s.stripe_account_id IS NOT NULL AND s.stripe_onboarding_status = 'complete'
       AND NOT EXISTS (SELECT 1 FROM closed_sellers x WHERE x.seller_id = s.seller_id)
+      AND NOT EXISTS (SELECT 1 FROM account_suspensions a WHERE a.user_id = s.user_id AND a.lifted_at IS NULL AND a.escalated_at IS NULL)
       AND NOT EXISTS (SELECT 1 FROM seller_payout_runs r WHERE r.seller_id = s.seller_id AND r.month = ?1 AND r.kind = 'free' AND r.state = 'sent')
     ORDER BY COALESCE(c.last_checked_at, '') ASC, s.seller_id
     LIMIT ${SELLERS_LOOKED_AT_PER_RUN}
   `).bind(month).all();
   const stamp = new Date(now).toISOString();
   for (const seller of sellers) {
-    if (await isUserSuspended(db, seller.user_id)) continue; // a stopped seller is not paid; the money stays theirs for a person to decide
     result.looked += 1;
+    // Stamped before anything else, so a seller whose lookup keeps failing goes to the back of the line and cannot fill the five slots for ever.
+    await db.prepare(`INSERT INTO seller_payout_checks (seller_id, last_checked_at) VALUES (?1, ?2) ON CONFLICT(seller_id) DO UPDATE SET last_checked_at = ?2`).bind(seller.seller_id, stamp).run();
     const runId = payoutRunId(seller.seller_id, month);
     let run = await db.prepare(`SELECT * FROM seller_payout_runs WHERE run_id = ?`).bind(runId).first();
-    let afterRefusal = false; // the provider keeps its answer to a key for a day, a refusal included, so a try after one carries a new key
+    let resumed = false;
     if (run && run.state === 'started') {
-      // A try whose answer was lost: the same amount and the same key, after a look for the payout it may have made.
-      await db.prepare(`UPDATE seller_payout_runs SET attempts = attempts + 1 WHERE run_id = ?`).bind(runId).run();
-      run = { ...run, attempts: run.attempts + 1 };
+      // A try whose answer was lost: the same attempt, amount and key, after a look for the payout it may have made.
+      resumed = true;
     } else {
       // No payout yet this month, or the provider refused the last one (nothing was sent): look at the balance as it stands now.
       const available = await readAvailableCents(env, seller.stripe_account_id);
-      await db.prepare(`INSERT INTO seller_payout_checks (seller_id, last_checked_at, last_available_cents) VALUES (?1, ?2, ?3)
-        ON CONFLICT(seller_id) DO UPDATE SET last_checked_at = ?2, last_available_cents = ?3`).bind(seller.seller_id, stamp, available).run();
+      await db.prepare(`UPDATE seller_payout_checks SET last_available_cents = ? WHERE seller_id = ?`).bind(available, seller.seller_id).run();
       if (available === null || available < floorCents) continue;
       const chargeCents = providerPayoutChargeCents(available, { firstThisMonth: true });
       if (!run) {
         await db.prepare(`INSERT OR IGNORE INTO seller_payout_runs (run_id, seller_id, stripe_account_id, month, kind, amount_cents, provider_charge_cents, state)
           VALUES (?1, ?2, ?3, ?4, 'free', ?5, ?6, 'started')`).bind(runId, seller.seller_id, seller.stripe_account_id, month, available, chargeCents).run();
       } else if (run.state === 'failed') {
-        afterRefusal = true;
         await db.prepare(`UPDATE seller_payout_runs SET state = 'started', amount_cents = ?, provider_charge_cents = ?, attempts = attempts + 1 WHERE run_id = ? AND state = 'failed'`)
           .bind(available, chargeCents, runId).run();
       }
       run = await db.prepare(`SELECT * FROM seller_payout_runs WHERE run_id = ?`).bind(runId).first();
       if (!run || run.state !== 'started') continue;
     }
-    if (await sendPayout(env, db, run, afterRefusal) === 'sent') result.paid += 1;
+    if (await sendPayout(env, db, run, resumed) === 'sent') result.paid += 1;
   }
   return result;
 }

@@ -3039,6 +3039,8 @@ Redeem button surfacing #653's real pause message).
 ### `GET /api/sellers/me/payouts`
 ### `POST /api/sellers/me/payouts`
 
+**#5913:** the `GET` answer carries `payoutDestination` when the seller has a payout account and the provider could say where payouts go, read from the provider on each call and never stored or logged (`worker/lib/payout-destination.js`): `{ state: 'set', kind: 'bank_account' | 'card', bankName: string | null, last4: 'dddd' }` (the default external account for the currency, else the first bank account, else the first card; only the bank's name, trimmed to 60 characters, and four digits are read) or `{ state: 'none' }` when the provider's record holds no external account. It is absent when the seller has no account, Stripe is not configured, the provider fails, or the seller is over the allowance for this read (the same `STRIPE_RATE_LIMIT_MAX` every seller Stripe call has, keyed `seller-payout-destination:<seller>`): the rest of the answer is whole either way. Sell's Payouts leaf shows "Payouts go to <bank> ending 1234" beside "Change bank account"; absent, it shows no line. The look-only admin role and the admin dashboard do not read it.
+
 **#5160:** the `GET` answer also carries `payoutsNeededToCharge` (boolean): true when a priced product of this seller is "not on sale yet"
 
 **#5272:** with held sales on, `payoutsNeededToCharge` is false for a seller who is still setting up and on sale as held (their product IS on sale; the price step must not say "not on sale yet"), and true again once a cap, the longest hold, a return of their held sales or Stripe stopping the account has taken them off sale (`sellerOnSaleAsHeld`). The `GET` answer also carries `heldWaiting` `{ count, cents, stopped }`: the sales made before payouts were set up whose share is still held for this seller (both 0 when nothing is held, always the case while `HELD_SALES_ENABLED` is off). `stopped` is true when nothing more can be held for them, a cap or the longest hold (below), so their priced products are "not on sale yet" until payout set-up is complete; the Payouts leaf then adds "and sell again. Your priced products are not on sale until you do." When the late Transfer pays them, the seller gets one notice ("Your payouts are set up, so $X from N sales made before is on its way to you.") per run that paid something.
@@ -3371,7 +3373,7 @@ owner's):
   still held across every order on it). The reversal carries `disputeFor: <dispute id>:<purchase id>` and an
   idempotency key, so a redelivery finds it. A failure to reach Stripe fails the webhook (nothing is marked; Stripe
   redelivers); a refusal by Stripe is recorded.
-- **The record** is `dispute_recoveries` (migration 0318), one row per order and dispute: `disputed_cents`,
+- **The record** is `dispute_recoveries` (migration 0319), one row per order and dispute: `disputed_cents`,
   `seller_share_cents`, `recovered_cents`, `recovery_state` (`recovered`, `partly`, `not_recovered`,
   `nothing_to_recover`), and the put-back columns below. Ids and amounts only.
 - **When it is won** (`charge.dispute.funds_reinstated`), before the order is restored, exactly `recovered_cents` is
