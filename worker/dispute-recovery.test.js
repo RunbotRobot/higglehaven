@@ -110,11 +110,11 @@ async function paidOrder(tag, stripe) {
 let eventCount = 0;
 const disputeIdOf = (paymentIntentId) => `dp_dpr_${paymentIntentId}`;
 // The events Stripe sends for a card dispute: funds_withdrawn when it opens, funds_reinstated when it is won.
-async function postDispute(type, paymentIntentId, amountCents, created = Math.floor(Date.now() / 1000) + eventCount) {
+async function postDispute(type, paymentIntentId, amountCents, created = Math.floor(Date.now() / 1000) + eventCount, status = null) {
   eventCount += 1;
   const dispute = {
     id: disputeIdOf(paymentIntentId), object: 'dispute', payment_intent: paymentIntentId, charge: 'ch_dpr', amount: amountCents,
-    status: type === 'charge.dispute.funds_reinstated' ? 'won' : 'needs_response', reason: 'fraudulent',
+    status: status || (type === 'charge.dispute.funds_reinstated' ? 'won' : 'needs_response'), reason: 'fraudulent',
     balance_transactions: [{ amount: -amountCents, fee: 1500, type: 'adjustment' }], evidence_details: { due_by: created + 9 * 86400 },
   };
   const rawBody = JSON.stringify({ id: `evt_dpr_${eventCount}`, type, created, data: { object: dispute } });
@@ -128,6 +128,13 @@ async function postDispute(type, paymentIntentId, amountCents, created = Math.fl
 }
 const opened = (paymentIntentId, amountCents, created) => postDispute('charge.dispute.funds_withdrawn', paymentIntentId, amountCents, created);
 const won = (paymentIntentId, amountCents, created) => postDispute('charge.dispute.funds_reinstated', paymentIntentId, amountCents, created);
+const lost = (paymentIntentId, amountCents, created) => postDispute('charge.dispute.closed', paymentIntentId, amountCents, created, 'lost');
+// What the seller has been told about disputes, oldest first (#5921 leaf 4; a tap on one opens Orders).
+const sellerNotices = async () => (await env.DB.prepare(`
+  SELECT n.message FROM notifications n JOIN builders b ON b.builder_id = n.builder_id JOIN sellers s ON s.user_id = b.user_id
+  WHERE s.seller_id = ? AND n.kind = 'orders' AND n.message LIKE '%dispute%' ORDER BY n.rowid
+`).bind(seller.sellerId).all()).results.map((row) => row.message);
+const dollarsOf = (cents) => `$${(cents / 100).toFixed(2)}`;
 const recoveryRow = (purchaseId) => env.DB.prepare('SELECT * FROM dispute_recoveries WHERE purchase_id = ?').bind(purchaseId).first();
 const purchaseRow = (purchaseId) => env.DB.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
 
@@ -180,6 +187,12 @@ describe('a card dispute with the switch on (#5921)', () => {
         disputed_cents: charged, seller_share_cents: share, recovered_cents: share, recovery_state: 'recovered', put_back_state: null, put_back_cents: 0,
       });
       expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      // #5921 leaf 4: the seller is told what was really taken from their balance (not that it is "held back"), and that it returns on a win.
+      const noticesBefore = (await sellerNotices()).length;
+      const openedNotice = (await sellerNotices()).at(-1);
+      expect(openedNotice.startsWith(`A dispute was opened over a sale of "Thing whole". ${dollarsOf(share)} was taken back from your balance while it is decided, and is sent back to you if it is decided in your favor. Evidence is due `)).toBe(true);
+      expect(openedNotice.endsWith(' Open Orders to see it.')).toBe(true);
+      expect(openedNotice).not.toContain('held back');
 
       // Won: Stripe has returned the money to the platform, and the seller is sent what was taken.
       expect((await won(paymentIntent.id, charged)).status).toBe(200);
@@ -192,9 +205,12 @@ describe('a card dispute with the switch on (#5921)', () => {
       expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'sent', put_back_cents: share, put_back_transfer_id: 'tr_back_1' });
       expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
 
-      // A redelivery of either event moves nothing more.
+      expect((await sellerNotices()).at(-1)).toBe(`A dispute over a sale of "Thing whole" was decided in your favor. ${dollarsOf(share)} was sent back to you, and the sale counts toward your earnings again.`);
+
+      // A redelivery of either event moves nothing more, and tells nobody twice.
       expect((await won(paymentIntent.id, charged)).status).toBe(200);
       expect(stripe.made(/^transfers$/)).toHaveLength(1);
+      expect((await sellerNotices()).length).toBe(noticesBefore + 1);
       expect(stripe.reversals).toHaveLength(1);
 
       // The seller's own data export says what the dispute did to their money (and a buyer's says nothing of it).
@@ -285,6 +301,48 @@ describe('a card dispute with the switch on (#5921)', () => {
       expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'sent', put_back_cents: share });
       expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
       expect(stripe.transfers).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('tells the seller a lost dispute stays taken, once; and says when the money could not be taken at the opening', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('lostone', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      const before = (await sellerNotices()).length;
+      expect((await lost(paymentIntent.id, charged)).status).toBe(200);
+      expect((await lost(paymentIntent.id, charged)).status).toBe(200); // a redelivery
+      const notices = await sellerNotices();
+      expect(notices).toHaveLength(before + 1);
+      expect(notices.at(-1)).toBe(`A dispute over a sale of "Thing lostone" was decided against you, so the ${dollarsOf(share)} taken from your balance stays taken.`);
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect(stripe.made(/^transfers$/)).toHaveLength(0);
+
+      // Stripe refused the reversal at the opening: the seller is told it could not be taken yet, and a loss says nothing more.
+      const refused = await paidOrder('lostrefused', stripe);
+      stripe.behaviour.reversal = 'refuse';
+      expect((await opened(refused.paymentIntent.id, refused.charged)).status).toBe(200);
+      const refusedNotice = (await sellerNotices()).at(-1);
+      expect(refusedNotice.startsWith('A dispute was opened over a sale of "Thing lostrefused". We could not take its money back from your balance yet. Evidence is due ')).toBe(true);
+      const afterOpen = (await sellerNotices()).length;
+      expect((await lost(refused.paymentIntent.id, refused.charged)).status).toBe(200);
+      expect(await sellerNotices()).toHaveLength(afterOpen);
+    } finally { stripe.restore(); }
+  });
+
+  it('says the money will be sent back as soon as it can when Stripe refuses the Transfer on a win', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, share, charged } = await paidOrder('waits', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      stripe.behaviour.transfer = 'refuse';
+      expect((await won(paymentIntent.id, charged)).status).toBe(200);
+      expect((await sellerNotices()).at(-1)).toBe(`A dispute over a sale of "Thing waits" was decided in your favor. ${dollarsOf(share)} will be sent back to you as soon as it can be, and the sale counts toward your earnings again.`);
+      // Leave nothing waiting for the cron test below (this file shares one database).
+      stripe.behaviour.transfer = 'made';
+      expect(await sweepDisputePutBacks(env)).toMatchObject({ sent: 1 });
     } finally { stripe.restore(); }
   });
 

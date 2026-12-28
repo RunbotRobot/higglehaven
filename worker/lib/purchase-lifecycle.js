@@ -687,11 +687,44 @@ export function sellerReversalNotice(purchase, refundGrossCents = null) {
 
 // #4651: the seller's notice when a dispute opens, in place of the generic "refunded or disputed" one: it says what it is
 // and when evidence is due. `evidenceDueBy` is an ISO time or null. Tapping the notice opens Orders (kind 'orders').
-export function sellerDisputeNotice(purchase, evidenceDueBy) {
-  const heldCents = purchaseSellerShareCents(purchase);
+export function sellerDisputeNotice(purchase, evidenceDueBy, recovery = null) {
   const dueDay = utcDayText(evidenceDueBy);
   const dueText = dueDay ? ` Evidence is due ${dueDay}.` : '';
+  // #5921 leaf 4: with the dispute cost on the seller, money really was taken from their balance at the provider when the dispute
+  // opened (worker/lib/dispute-recovery.js), so the notice says what was taken, and that it comes back if they win. "Held back"
+  // would be untrue then: it described only our own accounting. `recovery` is the dispute_recoveries row, null with the switch off.
+  if (recovery) {
+    const takenCents = Number(recovery.recovered_cents) || 0;
+    if (takenCents > 0) {
+      const rest = recovery.recovery_state === 'partly' ? ' The rest could not be taken from your balance yet.' : '';
+      return (name) => `A dispute was opened over a sale of "${name}". ${formatCents(takenCents)} was taken back from your balance while it is decided, and is sent back to you if it is decided in your favor.${rest}${dueText} Open Orders to see it.`;
+    }
+    if (recovery.recovery_state === 'not_recovered' && Number(recovery.seller_share_cents) > 0) {
+      return (name) => `A dispute was opened over a sale of "${name}". We could not take its money back from your balance yet.${dueText} Open Orders to see it.`;
+    }
+    return (name) => `A dispute was opened over a sale of "${name}".${dueText} Open Orders to see it.`;
+  }
+  const heldCents = purchaseSellerShareCents(purchase);
   return (name) => `A dispute was opened over a sale of "${name}"${heldCents > 0 ? `, so ${formatCents(heldCents)} is held back from your earnings while it is decided` : ''}.${dueText} Open Orders to see it.`;
+}
+
+// #5921 leaf 4: a dispute decided for the seller, when its opening took money from them: what was sent back, or that it will
+// be as soon as it can (Stripe refused it, or the seller cannot be paid just now). Null when nothing was taken, so the
+// ordinary "counts toward your earnings again" notice stands.
+export function sellerDisputeWonNotice(recovery, restoredCents) {
+  const takenCents = Number(recovery?.recovered_cents) || 0;
+  if (takenCents <= 0 || !['sent', 'waiting'].includes(recovery.put_back_state)) return null;
+  const counts = restoredCents > 0 ? ', and the sale counts toward your earnings again' : '';
+  return (name) => recovery.put_back_state === 'sent'
+    ? `A dispute over a sale of "${name}" was decided in your favor. ${formatCents(Number(recovery.put_back_cents) || takenCents)} was sent back to you${counts}.`
+    : `A dispute over a sale of "${name}" was decided in your favor. ${formatCents(takenCents)} will be sent back to you as soon as it can be${counts}.`;
+}
+
+// #5921 leaf 4: a dispute decided against the seller, when its opening took money from them: it stays taken.
+export function sellerDisputeLostNotice(recovery) {
+  const takenCents = Number(recovery?.recovered_cents) || 0;
+  if (takenCents <= 0) return null;
+  return (name) => `A dispute over a sale of "${name}" was decided against you, so the ${formatCents(takenCents)} taken from your balance stays taken.`;
 }
 
 // #1086: the builder-commission clawback a reversed purchase needs —

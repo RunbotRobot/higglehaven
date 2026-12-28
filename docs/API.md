@@ -3368,6 +3368,15 @@ evidence is due ("A dispute was opened over a sale of ..., so $X is held back fr
 Evidence is due Dec 3, 2026. Open Orders to see it.") in place of the generic "refunded or disputed" sentence; a tap
 opens Orders. A refund keeps the generic sentence.
 
+**A card dispute's notices (#5921 leaf 4).** Only for an order with a `dispute_recoveries` row (so only while
+`DISPUTE_COST_TO_SELLER_ENABLED` was on when the dispute opened); without a row every sentence above is unchanged. Opening:
+"A dispute was opened over a sale of ... $X was taken back from your balance while it is decided, and is sent back to you
+if it is decided in your favor." (with "The rest could not be taken from your balance yet." when part was taken, or "We
+could not take its money back from your balance yet." when none was). Won: "... was decided in your favor. $X was sent
+back to you" (or "will be sent back to you as soon as it can be" while the Transfer waits), and the sale counts toward
+the earnings again. Lost (`charge.dispute.closed`, once): "... was decided against you, so the $X taken from your balance
+stays taken." The provider's fee is not mentioned: it is a later leaf.
+
 **A card dispute's money (#5921 leaf 2, behind `DISPUTE_COST_TO_SELLER_ENABLED`, off).** Sales are destination charges
 or Transfers of the seller's share, so when a dispute opens Stripe debits the platform and takes nothing from the
 seller. With the switch off that is all that happens at Stripe: the order is cancelled in our records and the seller
