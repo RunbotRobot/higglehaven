@@ -170,6 +170,7 @@ export async function runAutomaticPayout(env, now = new Date()) {
     await adminActionLogStatement(env.DB, null, 'platform_payout_auto', 'stripe_payout', payout?.id ?? null, {
       amountCents: amount,
       availableCents: overview.availableCents,
+      owedPendingCents: overview.owedPendingCents, // #5926: the same detail as the button's row
       owedToBuildersCents: overview.owedToBuildersCents,
       heldForSellersCents: overview.heldForSellersCents,
       cushionCents: overview.cushionCents,
