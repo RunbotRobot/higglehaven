@@ -55,7 +55,7 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   tab_busy: "This can't go on your tab right now. You were not charged.",
   // #5135: met only when the card saved in its place refused too (the first refusal opens the window that takes another card), or
   // where no window can be offered. It names the other way a tab is collected, because a saved card cannot be looked at anywhere.
-  tab_card_declined: "Your card didn't go through, so nothing was bought and you were not charged. Tap Buy again to save a different card, or pay what is on your tab with a cart paid by card.",
+  tab_card_declined: "Your card didn't go through, so nothing was bought and you were not charged. Try again to save a different card, or pay what is on your tab with a cart paid by card.",
   // #5608: not the card: the payment could not be completed on our side. Nothing was bought and nothing was charged.
   tab_payment_unavailable: "We couldn't complete this purchase right now. Nothing was bought and you were not charged. Please try again in a little while.",
   // #5140: asked to pay by bank where that is not offered (the seller cannot take it yet, or the amount is under a bank payment's minimum).

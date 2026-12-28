@@ -2,16 +2,17 @@
 //
 // A purchase under the card minimum goes on a tab; a saved card is charged when the tab reaches the minimum. The money side is
 // held by the unit suite and by e2e/tab-real-stripe.test.mjs (Stripe's test mode, through the API). What nothing else drives is
-// the page: the "Small purchases" window, the line on the product's card, "On your tab" in My purchases, and what a shopper
-// meets when the saved card refuses. This file walks those, on the faked world of #5543 (scripts/local-fake-stripe.mjs), whose
+// the page: the cart's button for a cart too small for a card (#5784: the cart is the tab's door, as it is every purchase's), the
+// "Small purchases" window, what is said once the product is theirs, "On your tab" in My purchases, and what a shopper meets when
+// the saved card refuses. This file walks those, on the faked world of #5543 (scripts/local-fake-stripe.mjs), whose
 // tab pieces (a card saved on a set-up, a payment confirmed with it off-session, a card that refuses) it also keeps from rotting:
 //
-//   1. A shopper buys a 30-cent avatar: the window, the tick, a card saved, "Yours now.", nothing charged, "On your tab" in
-//      My purchases.
-//   2. They buy a 25-cent animation: the saved card is charged for both, the seller is sent the prices less the commission, and
-//      My purchases shows two orders and no tab.
+//   1. A shopper puts a 30-cent avatar in their cart: the cart's button says it goes on their tab; the window, the tick, a card
+//      saved, "Yours now", nothing charged, the cart empty, "On your tab" in My purchases.
+//   2. They put a 25-cent animation in the cart: the button says the saved card is charged for the tab and the cart; it is, for
+//      both, the seller is sent the prices less the commission, and My purchases shows two orders and no tab.
 //   3. A second shopper's saved card refuses when the tab is collected: the window opens again saying so, another card is
-//      saved there, the same Buy goes through, and the refused card is no longer attached.
+//      saved there, the same payment goes through, and the refused card is no longer attached.
 //
 // No Stripe key exists here and none is needed: the keys below are made-up text the fake never checks, and the server refuses
 // every outbound request but the ones it fakes. TAB_PURCHASES_ENABLED is set for this file's own server process only; the live
@@ -21,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
+import { openCartFromCard } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -166,9 +168,19 @@ async function saveCardInWindow(page) {
   await page.waitForSelector('#tab-card-modal:not(.visible)', { state: 'attached', timeout: 20000 });
   return { lead, agreement, saveOffBeforeTick };
 }
-// "Yours now." is what the card says as the purchase lands; once what the shopper owns has been read again it says "You already
-// own this." instead. Either means the product is theirs: on a slow run the card had moved on before this looked (#5143's run).
-const boughtLine = (page) => page.waitForFunction(() => /Yours now\.|You already own this/.test(document.getElementById('product-card')?.innerText || ''), null, { timeout: 30000 }).then(() => true).catch(() => false);
+// #5784: the product's card to the cart's pay button (Add to cart, Open cart), which is read before it is pressed.
+const toCart = (page) => openCartFromCard(page, (selector) => press(page, selector));
+const pressPay = (page) => press(page, '#bud-leaf-basket .basket-pay-button');
+// What the shopper is told once the cart's products are theirs (a notice over the cart), then the notice and the cart are closed
+// so the world can be touched again. '' when no such notice came.
+async function boughtNotice(page) {
+  const came = await page.waitForFunction(() => document.getElementById('notice-modal')?.classList.contains('visible') && /Yours now/.test(document.getElementById('notice-modal').innerText), null, { timeout: 30000 }).then(() => true).catch(() => false);
+  const text = came ? (await page.textContent('#notice-modal')).replace(/\s+/g, ' ').trim() : '';
+  if (await page.locator('#notice-modal-ok-btn').isVisible().catch(() => false)) { await press(page, '#notice-modal-ok-btn'); await page.waitForTimeout(400); }
+  const empty = await page.waitForFunction(() => !document.querySelector('#bud-leaf-basket .basket-row'), null, { timeout: 15000 }).then(() => true).catch(() => false);
+  if (await page.locator('#bud-leaf-basket .bud-leaf-close').isVisible().catch(() => false)) { await press(page, '#bud-leaf-basket .bud-leaf-close'); await page.waitForTimeout(600); }
+  return { text, empty };
+}
 async function myPurchasesText(page) {
   for (const sel of ['#notice-modal-ok-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(page, sel); await page.waitForTimeout(400); }
   if ((await page.locator('#account-menu-toggle').getAttribute('aria-expanded')) !== 'true') { await page.locator('#account-menu-toggle').click(); await page.waitForTimeout(1200); }
@@ -184,11 +196,14 @@ async function myPurchasesText(page) {
 // 4. The first shopper: a 30-cent avatar goes on a tab.
 const first = await openAs('shopper');
 check(await openCard(first.page, walker), 'the avatar\'s card opens');
-await press(first.page, '#product-card-buy-btn');
+let cart = await toCart(first.page);
+check(cart.pay === 'Put $0.30 on my tab' && /too small to charge to a card on its own, so it goes on your tab and is yours at once\. Nothing is charged yet\./.test(cart.tabNote), `the cart's button says the avatar goes on a tab (${cart.pay} | ${cart.tabNote})`);
+await pressPay(first.page);
 const firstWindow = await saveCardInWindow(first.page);
 check(firstWindow.lead === '' && /too small to charge to a card on its own/.test(firstWindow.agreement) && /\$0\.50/.test(firstWindow.agreement) && /when you next pay for a cart by card/.test(firstWindow.agreement), `the window says what a tab is and when the card is charged (${firstWindow.agreement.slice(0, 90)}...)`);
 check(firstWindow.saveOffBeforeTick, 'Save cannot be tapped before the tick');
-check(await boughtLine(first.page), `the avatar is theirs at once (${(await cardText(first.page)).slice(-60)})`);
+let told = await boughtNotice(first.page);
+check(/It went on your tab; nothing is charged yet\. Your tab is now \$0\.30\./.test(told.text) && told.empty, `the avatar is theirs at once, and the cart is empty (${told.text})`);
 let state = await fakeState();
 check(Object.keys(state.paymentMethods).length === 1 && Object.keys(state.intents).length === 0, `a card is saved at the fake and nothing is charged (${Object.keys(state.paymentMethods).length} cards, ${Object.keys(state.intents).length} payments)`);
 check(first.plan.asked.map((a) => a.op).join() === 'confirmSetup', `the page asked the stub to save one card (${first.plan.asked.map((a) => a.op).join()})`);
@@ -199,9 +214,12 @@ check(/On your tab · \$0\.30/.test(shown) && /Nothing is charged yet\./.test(sh
 
 // 5. A 25-cent animation brings the tab to the minimum: the saved card is charged for both, with no window and no sheet.
 check(await openCard(first.page, sway), 'the animation\'s card opens');
-await press(first.page, '#product-card-buy-btn');
-check(await boughtLine(first.page), 'the animation is theirs');
-check(!(await first.page.locator('#tab-card-modal.visible').isVisible().catch(() => false)), 'the window is not shown again once a card is saved');
+cart = await toCart(first.page);
+check(cart.pay === 'Pay $0.55' && /^With what is on your tab this reaches \$0\.50, so your saved card is charged once for what is on your tab and this cart\.$/.test(cart.tabNote), `the cart's button says the saved card is charged for the tab and the cart (${cart.pay} | ${cart.tabNote})`);
+await pressPay(first.page);
+told = await boughtNotice(first.page);
+check(/Your saved card was charged for this cart and what was on your tab\./.test(told.text) && told.empty, `the animation is theirs (${told.text})`);
+check(!(await first.page.locator('#tab-card-modal.visible').isVisible().catch(() => false)) && first.plan.asked.map((a) => a.op).join() === 'confirmSetup', 'the window is not shown again once a card is saved, and no sheet opened');
 state = await fakeState();
 let payments = Object.values(state.intents);
 check(payments.length === 1 && payments[0].amount === 55 && payments[0].status === 'succeeded' && payments[0].payment_method_types.join() === 'card', `the saved card was charged 55 cents, once (${JSON.stringify(payments.map((p) => ({ amount: p.amount, status: p.status })))})`);
@@ -218,20 +236,24 @@ await first.context.close();
 await nextCardRefuses();
 const second = await openAs(SECOND);
 check(await openCard(second.page, walker), 'the second shopper opens the avatar\'s card');
-await press(second.page, '#product-card-buy-btn');
+await toCart(second.page);
+await pressPay(second.page);
 await saveCardInWindow(second.page);
-check(await boughtLine(second.page), 'the avatar is theirs, on a tab');
+told = await boughtNotice(second.page);
+check(/went on your tab; nothing is charged yet/.test(told.text), `the avatar is theirs, on a tab (${told.text})`);
 state = await fakeState();
 const refusingCard = Object.values(state.paymentMethods).find((pm) => pm.refuses);
 check(Boolean(refusingCard?.customer), `the card saved at the fake is one that refuses (${JSON.stringify(refusingCard && { id: refusingCard.id, refuses: refusingCard.refuses })})`);
 
 // 7. The animation would collect the tab; the saved card refuses. The window opens again and says so; another card is saved in it
-// and the same Buy goes through.
+// and the same payment goes through.
 check(await openCard(second.page, sway), 'the second shopper opens the animation\'s card');
-await press(second.page, '#product-card-buy-btn');
+await toCart(second.page);
+await pressPay(second.page);
 const again = await saveCardInWindow(second.page);
 check(/^Your saved card didn't go through, so nothing was bought and you were not charged\. Save another card/.test(again.lead), `the window says the saved card did not go through (${again.lead})`);
-check(await boughtLine(second.page), 'with another card saved, the animation is theirs');
+told = await boughtNotice(second.page);
+check(/Your saved card was charged for this cart and what was on your tab\./.test(told.text) && told.empty, `with another card saved, the animation is theirs (${told.text})`);
 state = await fakeState();
 payments = Object.values(state.intents);
 const refused = payments.filter((p) => p.last_payment_error?.code === 'card_declined');

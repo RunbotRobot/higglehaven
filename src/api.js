@@ -2473,12 +2473,13 @@ export async function finalizePurchase(paymentIntentId) {
 
 // #4666 slice 2: starts the one card payment for the whole basket (POST /api/basket/checkout, #4614). `expected` is
 // { <instanceId>: <unitPriceCents> } of what the person last saw; a refusal is a 409 whose body carries `lines`.
-export async function startBasketCheckout({ expected, shippingAddress, taxZip, paymentMethod }) {
+export async function startBasketCheckout({ expected, shippingAddress, taxZip, paymentMethod, payOnTab }) {
   return requestJson('/basket/checkout', {
     method: 'POST',
     headers: JSON_HEADERS,
     // #5116: the one ZIP, only after the server asked. #5140: the way of paying, only when the sheet offered the choice.
-    body: JSON.stringify({ expected, ...(shippingAddress ? { shippingAddress } : {}), ...(taxZip ? { taxZip } : {}), ...(paymentMethod ? { paymentMethod } : {}) }),
+    // #5784: `payOnTab`, only when the cart's quote offered the tab (a cart too small for a card, of products a tab takes).
+    body: JSON.stringify({ expected, ...(shippingAddress ? { shippingAddress } : {}), ...(taxZip ? { taxZip } : {}), ...(paymentMethod ? { paymentMethod } : {}), ...(payOnTab ? { payOnTab: true } : {}) }),
   });
 }
 

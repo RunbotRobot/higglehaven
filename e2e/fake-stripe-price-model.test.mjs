@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
 import { cardTotalCents, bankPriceCents, sharesOfBankPrice } from '../shared/bank-price.js';
-import { goToMode, payFromCard } from './helpers.mjs';
+import { goToMode, payFromCard, openCartFromCard } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -457,7 +457,15 @@ async function saveCardInWindow(page) {
   await page.waitForSelector('#tab-card-modal:not(.visible)', { state: 'attached', timeout: 20000 });
   return agreement;
 }
-const boughtLine = (page) => page.waitForFunction(() => /Yours now\.|You already own this/.test(document.getElementById('product-card')?.innerText || ''), null, { timeout: 30000 }).then(() => true).catch(() => false);
+// #5784: the tab's door is the cart. What the shopper is told once the cart's products are theirs (a notice over the cart); the notice
+// and the cart are then closed so the world can be touched again.
+async function boughtNotice(page) {
+  const came = await page.waitForFunction(() => document.getElementById('notice-modal')?.classList.contains('visible') && /Yours now/.test(document.getElementById('notice-modal').innerText), null, { timeout: 30000 }).then(() => true).catch(() => false);
+  const text = came ? (await page.textContent('#notice-modal')).replace(/\s+/g, ' ').trim() : '';
+  if (await page.locator('#notice-modal-ok-btn').isVisible().catch(() => false)) { await press('#notice-modal-ok-btn'); await page.waitForTimeout(400); }
+  if (await page.locator('#bud-leaf-basket .bud-leaf-close').isVisible().catch(() => false)) { await press('#bud-leaf-basket .bud-leaf-close'); await page.waitForTimeout(600); }
+  return text;
+}
 {
   await standOn(shop.page, walker.landlet_id, [walker.instance_id, sway.instance_id]);
   let stateBefore = await fakeState();
@@ -465,11 +473,13 @@ const boughtLine = (page) => page.waitForFunction(() => /Yours now\.|You already
   const transfersBefore = Object.keys(stateBefore.transfers).length;
   check(await openCard(shop.page, walker), 'the avatar\'s card opens');
   check((await cardText(shop.page)).includes('$0.41 · $0.10 on your tab'), `the card shows the price and what goes on the tab (${(await cardText(shop.page)).slice(0, 100)})`);
-  await press('#product-card-buy-btn');
+  let cart = await openCartFromCard(shop.page, press);
+  check(cart.pay === 'Put $0.10 on my tab' && /goes on your tab at its price without the card companies' charge, and is yours at once\. Nothing is charged yet\./.test(cart.tabNote), `the cart's button says the avatar goes on the tab at its bank price (${cart.pay} | ${cart.tabNote})`);
+  await press('#bud-leaf-basket .basket-pay-button');
   const agreement = await saveCardInWindow(shop.page);
   check(/goes on at its price without the card companies' charge/.test(agreement) && /past \$0\.18/.test(agreement) && /with your next payment by card/.test(agreement), `the window says the tab in the model's words (${agreement})`);
-  check(await boughtLine(shop.page), 'the avatar is theirs at once');
-  check(/Yours now\. \$0\.10 went on your tab; nothing is charged yet\./.test(await cardText(shop.page)) || /You already own this/.test(await cardText(shop.page)), `the card says what went on the tab (${(await cardText(shop.page)).slice(-90)})`);
+  let told = await boughtNotice(shop.page);
+  check(/\$0\.10 went on your tab; nothing is charged yet\. Your tab is now \$0\.10\./.test(told), `the avatar is theirs at once, and the shopper is told what went on the tab (${told})`);
   let state = await fakeState();
   same(Object.keys(state.intents).length - paymentsBefore, 0, 'nothing was charged');
   const fronted = Object.values(state.transfers).slice(transfersBefore);
@@ -480,9 +490,11 @@ const boughtLine = (page) => page.waitForFunction(() => /Yours now\.|You already
   check(/On your tab · \$0\.10/.test(shown) && /past \$0\.18/.test(shown), `My purchases starts with the tab, in the model's words (${shown.slice(0, 220)})`);
 
   check(await openCard(shop.page, sway), 'the animation\'s card opens');
-  await press('#product-card-buy-btn');
-  check(await boughtLine(shop.page), 'the animation is theirs');
-  check(/Your card was charged \$0\.50 for this and what was on your tab\./.test(await cardText(shop.page)) || /You already own this/.test(await cardText(shop.page)), `the card says what the card was charged (${(await cardText(shop.page)).slice(-110)})`);
+  cart = await openCartFromCard(shop.page, press);
+  check(cart.pay === 'Pay $0.50' && /^This takes your tab past \$0\.18, so your saved card is charged once for what is on your tab and this cart\.$/.test(cart.tabNote), `the cart's button says the saved card is charged for the tab and the cart (${cart.pay} | ${cart.tabNote})`);
+  await press('#bud-leaf-basket .basket-pay-button');
+  told = await boughtNotice(shop.page);
+  check(/Your saved card was charged \$0\.50 for this cart and what was on your tab\./.test(told), `the animation is theirs, and the shopper is told what the card was charged (${told})`);
   state = await fakeState();
   const collected = Object.values(state.intents).slice(paymentsBefore);
   same(collected.map((p) => [p.amount, p.status, p.payment_method_types.join()]), [[50, 'succeeded', 'card']], 'the saved card was charged 50 cents, once, for the 19 cents of bank prices');

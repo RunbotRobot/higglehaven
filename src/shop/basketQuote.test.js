@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, basketModelRows, linePriceText } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult } from './basketQuote.js';
 
 // #4666
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -113,5 +113,64 @@ describe('basketModelRows (#5813)', () => {
   });
   it('is not drawn while the Total is not (the destination is still open)', () => {
     expect(basketModelRows(priced({ oneChargeDiscountCents: 30, bankTotalCents: 1950 }, { needsDestination: true }), m)).toEqual({ discount: null, bank: null });
+  });
+});
+
+describe('basketTabView (#5784): the pay button of a cart the server offers the tab for', () => {
+  const m = (c) => `$${(c / 100).toFixed(2)}`;
+  const cart = (tabOffer, extra = {}) => ({ payable: true, totals: { totalCents: 46 }, ...(tabOffer ? { tabOffer } : {}), ...extra });
+  it('is nothing without an offer, for a cart that cannot be paid, or for a refusal (the cart then pays, and is refused, as it always was)', () => {
+    expect(basketTabView(cart(null), m, 50)).toBeNull();
+    expect(basketTabView(cart({ action: 'add', hasCard: true, tabCents: 0, newTabCents: 15 }, { payable: false }), m, 50)).toBeNull();
+    expect(basketTabView(cart({ action: 'refuse', hasCard: true, reason: 'tab_failed' }), m, 50)).toBeNull();
+    expect(basketTabView(null, m, 50)).toBeNull();
+  });
+  it('a cart that goes on the tab, under the price model: the button names what goes on, and the line says why and that nothing is charged', () => {
+    const view = basketTabView(cart({ action: 'add', hasCard: true, tabCents: 3, newTabCents: 18, bankCents: 15, capCents: 18 }), m, 50);
+    expect(view.pay).toBe('Put $0.15 on my tab');
+    expect(view.note).toBe("This is too small to charge to a card on its own, so it goes on your tab at its price without the card companies' charge, and is yours at once. Nothing is charged yet.");
+  });
+  it('names the sales tax in it, and names no figure while the tax is not known yet', () => {
+    expect(basketTabView(cart({ action: 'add', hasCard: true, tabCents: 0, newTabCents: 20, bankCents: 18, capCents: 18, taxCents: 2 }), m, 50))
+      .toMatchObject({ pay: 'Put $0.20 on my tab', note: expect.stringMatching(/ \$0\.02 of that is Washington sales tax\.$/) });
+    const open = basketTabView(cart({ action: 'add', hasCard: true, tabCents: 0, newTabCents: 18, bankCents: 18, capCents: 18, taxUnknown: true }), m, 50);
+    expect(open.pay).toBe('Put on my tab');
+    expect(open.note).not.toMatch(/sales tax/);
+  });
+  it('a cart that collects the tab: the button is the one charge, and the line says the saved card is charged for the tab and the cart', () => {
+    expect(basketTabView(cart({ action: 'charge', hasCard: true, tabCents: 10, chargeCents: 50, bankCents: 9, capCents: 18 }), m, 50)).toEqual({
+      pay: 'Pay $0.50',
+      note: 'This takes your tab past $0.18, so your saved card is charged once for what is on your tab and this cart.',
+    });
+    expect(basketTabView(cart({ action: 'charge', hasCard: false, tabCents: 10, chargeCents: 50, bankCents: 9, capCents: 18, taxUnknown: true }), m, 50)).toEqual({
+      pay: 'Pay',
+      note: 'This takes your tab past $0.18, so the card you save for your tab is charged once for what is on your tab and this cart.',
+    });
+  });
+  it('before the price model (no cap in the offer) the words are the tab as built: prices in the world, collected at the card minimum', () => {
+    expect(basketTabView(cart({ action: 'add', hasCard: true, tabCents: 0, newTabCents: 40 }), m, 50)).toEqual({
+      pay: 'Put $0.40 on my tab',
+      note: 'This is too small to charge to a card on its own, so it goes on your tab and is yours at once. Nothing is charged yet.',
+    });
+    expect(basketTabView(cart({ action: 'charge', hasCard: true, tabCents: 40, chargeCents: 55 }), m, 50).note)
+      .toBe('With what is on your tab this reaches $0.50, so your saved card is charged once for what is on your tab and this cart.');
+  });
+});
+
+describe('basketTabResult (#5784): what is said once the cart went on the tab or collected it', () => {
+  const m = (c) => `$${(c / 100).toFixed(2)}`;
+  it('on the tab: what went on, in dollars, that nothing is charged, and what the tab is now', () => {
+    expect(basketTabResult({ onTab: true, tabCents: 18, addedCents: 15 }, m)).toEqual({ title: 'Yours now', message: '$0.15 went on your tab; nothing is charged yet. Your tab is now $0.18.' });
+    expect(basketTabResult({ onTab: true, tabCents: 20, addedCents: 20, taxCents: 2 }, m).message).toBe('$0.20 went on your tab; nothing is charged yet. $0.02 of that is Washington sales tax. Your tab is now $0.20.');
+    expect(basketTabResult({ onTab: true, tabCents: 40 }, m).message).toBe('It went on your tab; nothing is charged yet. Your tab is now $0.40.');
+  });
+  it('says so when part of the cart could not go on', () => {
+    expect(basketTabResult({ onTab: true, tabCents: 14, addedCents: 9, remaining: 1 }, m).message)
+      .toBe('$0.09 went on your tab; nothing is charged yet. Your tab is now $0.14. The rest of your cart could not go on your tab right now and is still in your cart.');
+  });
+  it('collected: what the saved card was charged for the cart and the tab together', () => {
+    expect(basketTabResult({ onTab: false, charged: true, chargedCents: 50 }, m).message).toBe('Your saved card was charged $0.50 for this cart and what was on your tab.');
+    expect(basketTabResult({ onTab: false, charged: true, chargedCents: 55, taxCents: 4 }, m).message).toBe('Your saved card was charged $0.55 for this cart and what was on your tab. $0.04 of that is Washington sales tax.');
+    expect(basketTabResult({ onTab: false, charged: true }, m).message).toBe('Your saved card was charged for this cart and what was on your tab.');
   });
 });

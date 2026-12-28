@@ -27,8 +27,8 @@ export async function tabLineSums(db, tabId) {
 // ZIP they type (`input.taxZip`). Throws the refusals of any purchase when the tax cannot be worked out (a ZIP is needed, the ZIP is not one, the
 // rate is unavailable), so a Buy stops before anything is written. The tax is on the price alone: a tab line is one unit with no shipping.
 // (#5814: under the price model that price is the bank price, which is what the line puts on the tab.)
-export async function smallProductTax(env, db, { userId, template, input = {} }) {
-  const tax = await taxForPurchase(env, db, { userId, isDigitalGood: true, shippingAddress: null, input });
+export async function smallProductTax(env, db, { userId, template, input = {}, memo = undefined }) {
+  const tax = await taxForPurchase(env, db, { userId, isDigitalGood: true, shippingAddress: null, input, ...(memo ? { memo } : {}) });
   return tax ? { taxCents: salesTaxCents(tabPriceOf(env, template), tax.rateBps), rateBps: tax.rateBps, locationCode: tax.locationCode ?? null } : null;
 }
 
@@ -60,24 +60,44 @@ export async function smallProductTaxForQuote(env, db, { userId, template }) {
 // #5813: both answers then also say `bankCents` (what this product puts on the tab: its price without what a card adds) and `capCents`
 // (the most a tab holds of such prices), which is how the page knows to say the tab in the model's words (shared/tab-copy.js).
 export async function tabOfferFor(env, db, { userId, template, tax = null, taxUnknown = false }) {
+  return tabOfferForProducts(env, db, { userId, templates: [template], taxes: [tax], taxUnknown });
+}
+
+// A product a tab could ever take, its price apart: an avatar or an animation with no stock count, from a seller.
+// Avatars and animations only: they are the products that are the shopper's at once through an ownership row. Any other digital good would get a
+// tab line and nothing to show for it, so it waits until it is decided what such a buyer owns before the page says "yours at once".
+function isTabKind(template) {
+  if (!isDigitalGoodTemplate(template) || !template.seller_id) return false;
+  if (template.stock_quantity != null) return false; // a stocked product is bought through the stock-checked path, not on a tab (yet)
+  return template.category === 'avatar' || template.category === 'animation';
+}
+
+// #5784: the same offer for several products bought together (a cart's lines), which is how a cart does what Buy does for one product:
+// Buy of one tab product is a tab cart of one. Every product must be one a tab takes, from a seller who takes tabs, and together they must be
+// too small for a card alone (under the model: their bank prices at most the tab's cap; before it: their prices under the card minimum, and
+// the plan then made on prices plus tax). The plan is made once, on the sum: together they go on the tab, or together they collect it in one
+// card payment. `taxes` is each product's sales tax in the order of `templates` (null where none); `bankCents` and `taxCents` are sums.
+export async function tabOfferForProducts(env, db, { userId, templates, taxes = [], taxUnknown = false }) {
   if (!tabPurchasesEnabled(env)) return null;
+  if (!Array.isArray(templates) || templates.length === 0) return null;
   const model = bankPriceModelEnabled(env);
-  const price = tabPriceOf(env, template);
-  if (!Number.isInteger(price) || price <= 0 || (model ? price > TAB_CAP_BANK_CENTS : price >= CARD_MINIMUM_CENTS)) return null;
-  if (!isDigitalGoodTemplate(template) || !template.seller_id) return null;
-  if (template.stock_quantity != null) return null; // a stocked product is bought through the stock-checked path, not on a tab (yet)
-  // Avatars and animations only: they are the products that are the shopper's at once through an ownership row. Any other digital good would get a
-  // tab line and nothing to show for it, so it waits until it is decided what such a buyer owns before the page says "yours at once".
-  if (template.category !== 'avatar' && template.category !== 'animation') return null;
-  const seller = await db.prepare('SELECT accepts_tab FROM sellers WHERE seller_id = ?').bind(template.seller_id).first();
-  if (!seller || seller.accepts_tab !== 1) return null;
+  const prices = templates.map((template) => tabPriceOf(env, template));
+  if (prices.some((cents) => !Number.isInteger(cents) || cents <= 0)) return null;
+  const price = prices.reduce((sum, cents) => sum + cents, 0);
+  if (model ? price > TAB_CAP_BANK_CENTS : price >= CARD_MINIMUM_CENTS) return null;
+  if (!templates.every(isTabKind)) return null;
+  for (const sellerId of new Set(templates.map((template) => template.seller_id))) {
+    const seller = await db.prepare('SELECT accepts_tab FROM sellers WHERE seller_id = ?').bind(sellerId).first();
+    if (!seller || seller.accepts_tab !== 1) return null;
+  }
   const [tab, card] = await Promise.all([
     db.prepare("SELECT tab_id, state, amount_cents FROM purchase_tabs WHERE user_id = ? AND state IN ('open', 'charging', 'failed')").bind(userId).first(),
     db.prepare('SELECT 1 AS ok FROM tab_cards WHERE user_id = ? AND payment_method_id IS NOT NULL AND confirmed_at IS NOT NULL').bind(userId).first(),
   ]);
   const hasCard = Boolean(card);
   const tabCents = tab ? tab.amount_cents : 0;
-  const taxCents = tax && Number.isInteger(tax.taxCents) && tax.taxCents > 0 ? tax.taxCents : 0;
+  const taxOf = (i) => (taxes[i] && Number.isInteger(taxes[i].taxCents) && taxes[i].taxCents > 0 ? taxes[i].taxCents : 0);
+  const taxCents = templates.reduce((sum, _template, i) => sum + taxOf(i), 0);
   if (model) {
     const held = tab ? await tabLineSums(db, tab.tab_id) : { priceCents: 0, taxCents: 0 };
     const plan = planTabbedPurchaseUnderModel({ tabBankCents: held.priceCents, tabState: tab ? tab.state : null, bankCents: price, agreed: true });
@@ -85,7 +105,10 @@ export async function tabOfferFor(env, db, { userId, template, tax = null, taxUn
     const said = { bankCents: price, capCents: TAB_CAP_BANK_CENTS };
     if (plan.action === 'add') return { action: 'add', hasCard, tabCents, newTabCents: tabCents + price + taxCents, ...said, ...(taxCents > 0 ? { taxCents } : {}), ...unknown };
     if (plan.action === 'charge') {
-      const collection = tabCollection({ tabBankCents: held.priceCents, tabTaxCents: held.taxCents, lines: [{ bankCents: price, taxRateBps: tax ? tax.rateBps : null, key: template.template_id }] });
+      const collection = tabCollection({
+        tabBankCents: held.priceCents, tabTaxCents: held.taxCents,
+        lines: templates.map((template, i) => ({ bankCents: prices[i], taxRateBps: taxes[i] ? taxes[i].rateBps : null, key: template.template_id })),
+      });
       return { action: 'charge', hasCard, tabCents, chargeCents: collection.chargeCents, ...said, ...(collection.taxCents > 0 ? { taxCents: collection.taxCents } : {}), ...unknown };
     }
     if (plan.reason === 'not_tabbable') return null;
@@ -97,4 +120,31 @@ export async function tabOfferFor(env, db, { userId, template, tax = null, taxUn
   if (plan.action === 'charge') return { action: 'charge', hasCard, tabCents, chargeCents: plan.chargeCents, ...said };
   if (plan.reason === 'not_tabbable') return null;
   return { action: 'refuse', hasCard, reason: plan.reason };
+}
+
+// #5784: what the cart's quote says about a tab, from the lines the quote itself judged (worker/lib/basket-quote.js hands them over, so
+// nothing is looked up twice). `lines` are the cart's buyable lines, [{ template, paysWithCard, held, quantity }]. A line the checkout takes
+// with no payment (priced 0, no card) is not part of any payment and is left out; any other line must be one unit of a product bought by
+// card and not held. Null when tabs are off or the cart is not a tab cart, and then the quote is what it always was. Never a refusal: a tax
+// that cannot be worked out yet is `taxUnknown`, and paying asks for the ZIP.
+export async function tabOfferForCartLines(env, db, { userId, lines }) {
+  if (!tabPurchasesEnabled(env) || !Array.isArray(lines)) return null;
+  const paying = lines.filter((line) => !(line.paysWithCard === false && line.template.price_cents === 0 && line.template.seller_id));
+  if (paying.length === 0 || paying.some((line) => line.paysWithCard !== true || line.held === true || line.quantity !== 1)) return null;
+  const templates = paying.map((line) => line.template);
+  // Settled on price first, so a cart no tab could take costs no tax lookup.
+  if (!(await tabOfferForProducts(env, db, { userId, templates }))) return null;
+  const taxes = [];
+  let taxUnknown = false;
+  const memo = new Map();
+  for (const template of templates) {
+    try {
+      taxes.push(await smallProductTax(env, db, { userId, template, memo }));
+    } catch (err) {
+      if (!(err instanceof HttpError) || ![ERROR_CODES.TAX_ZIP_NEEDED, ERROR_CODES.TAX_ZIP_INVALID, ERROR_CODES.TAX_UNAVAILABLE].includes(err.code)) throw err;
+      taxes.push(null);
+      taxUnknown = true;
+    }
+  }
+  return tabOfferForProducts(env, db, { userId, templates, taxes, taxUnknown });
 }

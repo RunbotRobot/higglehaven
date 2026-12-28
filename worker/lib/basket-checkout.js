@@ -28,6 +28,8 @@ import { bankPaymentAvailable } from '../../shared/payment-price.js'; // #5140
 import { cardPartsOfPayment, bankPriceModelEnabled, belowBankMinimumFields } from './bank-price-amounts.js'; // #5139, #5809, #5812
 import { isOnceOnlyCategory } from './basket.js'; // #5256, #5810
 import { completeTabSettlement, tabToCarry, holdTabForOrder, releaseTabOfClosedOrder } from './tab-settle.js';
+import { tabPurchasesEnabled } from './tab-state.js'; // #5784
+import { putProductsOnTab } from './tab-buy.js'; // #5784
 import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
 import { isUserSuspended } from './account-moderation.js';
@@ -256,7 +258,28 @@ export async function handleBasketCheckout(request, env) {
   const method = requestedPaymentMethod(env, cart.input);
   // #5769: a cart of only free lines is done once they are taken (nothing to pay, no payment sheet).
   if (!cart.basketLines.length) return json({ requiresPayment: false, purchases: await takeFreeCartLines(env, cart) });
+  // #5784: `payOnTab: true` is the cart's own way onto the tab (#5135), which is what Buy does for one small product. 404 while tabs are off.
+  if (cart.input.payOnTab === true) return json(await putCartOnTab(env, cart));
   return json(await startCartPayment(env, cart, method));
+}
+
+// #5784: a cart too small for a card, of products a tab takes, bought on the shopper's tab: the same function a Buy of one such product runs
+// (worker/lib/tab-buy.js), with the cart's lines as its products. Together they go on the tab (each is the shopper's at once and leaves the cart;
+// nothing is charged), or together they collect it in one payment on the saved card. Everything is recomputed here from the live cart, tab and
+// card; the quote's `tabOffer` is advisory. A line that is not one unit of a product bought by card (a held sale, a quantity) is not a tab's.
+// The cart's free lines are taken only once every priced line is the shopper's, so a refusal never leaves the cart half taken unsaid.
+async function putCartOnTab(env, cart) {
+  if (!tabPurchasesEnabled(env)) throw new HttpError('Not found', 404);
+  const { db, user, input, buyerBuilder, basketLines } = cart;
+  const entries = [];
+  for (const line of basketLines) {
+    const { instance, template, landlet, paysWithCard, held } = await resolvePurchaseTarget(env, db, user, line.instance_id, null, { allowHeld: true });
+    if (paysWithCard !== true || held === true || line.quantity !== 1) throw new HttpError('This cart cannot go on a tab.', 400, { code: ERROR_CODES.TAB_NOT_AVAILABLE });
+    entries.push({ instance, template, landlet });
+  }
+  const out = await putProductsOnTab(env, db, { user, buyerBuilder, entries, input, fromCart: true, taxMemo: cart.taxMemo });
+  const freeTaken = cart.freeLines.length && !out.tab.remaining ? await takeFreeCartLines(env, cart) : [];
+  return { requiresPayment: false, tab: out.tab, ...(freeTaken.length ? { freePurchases: freeTaken } : {}) };
 }
 
 // #5810 (leaf 4 of #5795, slice b): one product bought alone, under the price model, is paid for and finished as a cart of one.
