@@ -6,9 +6,9 @@
 // reachable without real camera movement (see docs/API.md's own testing
 // note for this feature, same convention as product reviews/pricing); this
 // test covers the seller's own upload → priced product → placed instance →
-// purchase → commission-credited flow through the real API the hint calls
-// (purchaseInstance in src/api.js), with the product actually created and
-// priced through the real Seller-modal UI.
+// purchase → commission-credited flow through the single-purchase route
+// (the page itself buys through the cart since #5784), with the product
+// actually created and priced through the real Seller-modal UI.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin, openAddProductLeaf } from './helpers.mjs';
@@ -77,8 +77,7 @@ console.log('instance placed (status should be 201):', placed.status);
 // already built up under this session's own cookie.
 await grantAdmin(emailForLabel(LABEL));
 
-// Purchase it through the exact API the in-world hint calls
-// (purchaseInstance in src/api.js) — quantity 2, a named buyer.
+// Purchase it through the single-purchase route — quantity 2, a named buyer.
 const purchased = await fetchJson(`/api/instances/${instanceId}/purchase`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
