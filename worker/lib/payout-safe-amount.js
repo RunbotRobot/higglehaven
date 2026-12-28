@@ -46,6 +46,16 @@ export async function heldSharesCents(db) {
   return Math.max(Number(row?.cents) || 0, 0);
 }
 
+// #5921 leaf 6: a card dispute that was won returns the disputed money to the platform's balance, and what its opening had taken
+// from the seller is sent back to them by a Transfer out of that same balance. A put-back still waiting (Stripe refused it, or the
+// seller cannot be paid just now) is money owed to a seller and sitting in the balance, so it stays. An open dispute needs nothing
+// here: Stripe has already debited it from the balance, which is why the available figure is lower. 0 until the dispute cost
+// is on, and counted without looking at the switch.
+export async function disputePutBacksOwedCents(db) {
+  const row = await db.prepare("SELECT COALESCE(SUM(recovered_cents), 0) AS cents FROM dispute_recoveries WHERE put_back_state = 'waiting'").first();
+  return Math.max(Number(row?.cents) || 0, 0);
+}
+
 // #5636: with sales tax on, the tax a buyer paid sits in this same balance (no share is taken on it and no seller is sent it) and a
 // refund returns all of it from here. So the cushion counts it with the commission: the tax of the window's sales that have not been
 // refunded is exactly what refunds of those sales would take back on top. 0 while SALES_TAX_ENABLED is off (no order carries tax), and
@@ -77,15 +87,17 @@ export async function salesTaxNotYetDueCents(db, now = new Date()) {
 
 // Pure: availableCents is Stripe's available USD balance, or null/undefined when the balance call failed or was not USD.
 // `floatCents` (#5815): what stays for paying tab sellers at the sale (tabFloatCents above).
-export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion, heldCents = 0, floatCents = 0 }) {
+// `disputeOwedCents` (#5921): put-backs to sellers who won a dispute and are waiting (disputePutBacksOwedCents above).
+export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion, heldCents = 0, floatCents = 0, disputeOwedCents = 0 }) {
   if (!Number.isFinite(availableCents) || availableCents == null) return { known: false, safeCents: 0 };
   const held = Math.max(Number(heldCents) || 0, 0);
   const float = Math.max(Number(floatCents) || 0, 0);
-  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - held - Math.max(cushion, 0) - float, 0);
-  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, heldCents: held, cushionCents: cushion, floatCents: float };
+  const disputeOwed = Math.max(Number(disputeOwedCents) || 0, 0);
+  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - held - Math.max(cushion, 0) - float - disputeOwed, 0);
+  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, heldCents: held, cushionCents: cushion, floatCents: float, disputeOwedCents: disputeOwed };
 }
 
 export async function computeSafePayout(db, availableCents, now = new Date(), env = null) {
-  const [owed, cushion, held, salesTaxCents] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db), salesTaxNotYetDueCents(db, now)]);
-  return { ...safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held, floatCents: tabFloatCents(env) }), salesTaxCents };
+  const [owed, cushion, held, salesTaxCents, disputeOwed] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db), salesTaxNotYetDueCents(db, now), disputePutBacksOwedCents(db)]);
+  return { ...safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held, floatCents: tabFloatCents(env), disputeOwedCents: disputeOwed }), salesTaxCents };
 }

@@ -13,7 +13,8 @@ import { sendEmail, appBaseUrl } from '../index.js';
 import { renderEmail } from './email-layout.js';
 
 // 'state_threshold' (#5745): the daily check of worker/lib/state-threshold-alerts.js, its own switch, counted in the same daily cap.
-export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival', 'state_threshold'];
+// 'dispute_opened' (#5921): a card dispute opens (worker/lib/dispute-alerts.js), its own switch, one email per dispute, counted in the same cap.
+export const OPERATOR_ALERT_KINDS = ['new_account', 'arrival', 'state_threshold', 'dispute_opened'];
 export const ARRIVAL_QUIET_MS = 30 * 60 * 1000;
 // Mail providers' free plans allow about 100 emails a day, shared with the verification emails real people wait for. Past this many in any
 // rolling 24 hours (counted per alert, so with two admin recipients that is up to twice as many emails: halve it then) the alerts stop and one notice a day (below) says so; a person's own mail is never counted here.

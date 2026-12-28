@@ -16,6 +16,7 @@
 // templateFromRow/recomputeLandCap imports (#2535).
 import { purchaseProductName } from './purchase-record.js';
 import { operatorAlert } from './operator-alerts.js';
+import { operatorDisputeAlert } from './dispute-alerts.js'; // #5921
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { timingSafeEqual, bytesToHex } from './crypto.js';
 import { checkRateLimit } from './rate-limit.js';
@@ -410,6 +411,8 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null, dispu
      WHERE purchase_id = ? AND refunded_at IS NULL`,
   ).bind(purchase.total_cents, isDisputeWithdrawal ? purchase.refunded_amount_cents : null, purchase.purchase_id).run();
   if (guard.meta.changes === 0) return;
+  // #5921 leaf 6: the operator is told a card dispute opened (one email per dispute, however many lines of a cart it reaches).
+  if (isDisputeWithdrawal && purchase.payment_method !== 'bank' && env) await operatorDisputeAlert(env, db, purchase, event.data?.object);
 
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
   // #4651: a dispute tells the seller what it is and when evidence is due, not just that a sale was "refunded or disputed".
