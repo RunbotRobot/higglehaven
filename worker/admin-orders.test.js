@@ -113,4 +113,22 @@ describe('the Orders routes', () => {
     expect((await api('/auth/admin-order?id=nope', admin.session())).response.status).toBe(404);
     expect((await api('/auth/admin-order', admin.session())).response.status).toBe(400);
   });
+
+  it('marks the orders whose seller deleted their account, offers only the actions that apply, and can list just those', async () => {
+    await addOrder('ord-gone', { code: 'HH-GONE', name: 'Orphan lamp' });
+    await env.DB.prepare("UPDATE purchases SET seller_id = 'deleted-seller' WHERE purchase_id = 'ord-gone'").run();
+    await addOrder('ord-live', { code: 'HH-LIVE', name: 'Live lamp' });
+    const gone = await api('/auth/admin-order?id=ord-gone', admin.session());
+    expect(gone.body.sellerGone).toBe(true);
+    expect(gone.body.actions).toEqual({ refund: true, markShipped: true });
+    expect(gone.body.states).toContain('seller account deleted');
+    expect((await api('/auth/admin-order?id=ord-live', admin.session())).body.actions).toBeUndefined();
+    const only = await api('/auth/admin-orders?sellerGone=1', admin.session());
+    expect(only.body.orders.map((o) => o.purchaseId)).toEqual(['ord-gone']);
+    expect(only.body.totalCount).toBe(1);
+    await env.DB.prepare("UPDATE purchases SET refunded_at = '2026-12-28T00:00:00Z' WHERE purchase_id = 'ord-gone'").run();
+    expect((await api('/auth/admin-order?id=ord-gone', admin.session())).body.actions).toEqual({ refund: false, markShipped: false });
+    await env.DB.prepare("UPDATE purchases SET refunded_at = NULL, is_digital_good = 1 WHERE purchase_id = 'ord-gone'").run();
+    expect((await api('/auth/admin-order?id=ord-gone', admin.session())).body.actions.markShipped).toBe(false);
+  });
 });

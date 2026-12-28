@@ -11,6 +11,7 @@
   const searchInput = document.getElementById('ordersSearchInput');
   const searchBtn = document.getElementById('ordersSearchBtn');
   const refreshBtn = document.getElementById('ordersRefreshBtn');
+  const sellerGoneInput = document.getElementById('ordersSellerGoneInput');
   if (!statusLine || !tableWrap || !detailWrap) return;
 
   function escapeHtml(value) {
@@ -93,10 +94,42 @@
     if (o.refund) {
       parts.push('<h4>Refund' + (o.refund.refundedAt ? ' · ' + escapeHtml(when(o.refund.refundedAt)) : '') + '</h4>' + linesTable(o.refund.lines));
     }
+    // #5905 slice 2b: the refund and ship actions of the old Purchases (admin fallback) panel, for an order whose seller deleted their account.
+    if (o.actions) {
+      parts.push('<h4>This order\'s seller deleted their account</h4><p class="sub">Their own refund and shipping screen is gone, so an admin does both here.</p>'
+        + '<div class="toolbar"><button class="danger orders-act" type="button" data-action="refund" data-id="' + escapeHtml(o.purchaseId) + '"' + (o.actions.refund ? '' : ' disabled') + '>Refund</button>'
+        + '<button class="secondary orders-act" type="button" data-action="mark-shipped" data-id="' + escapeHtml(o.purchaseId) + '"' + (o.actions.markShipped ? '' : ' disabled') + '>Mark shipped</button>'
+        + '<span class="row-status" id="ordersActionStatus" role="status"></span></div>');
+    }
     if (o.stripeRefundedCents) parts.push('<p class="sub">The payment provider records ' + escapeHtml(dollars(o.stripeRefundedCents)) + ' refunded in total.</p>');
     detailWrap.innerHTML = parts.join('');
     detailWrap.hidden = false;
   }
+
+  detailWrap.addEventListener('click', async (event) => {
+    const btn = event.target.closest && event.target.closest('.orders-act');
+    if (!btn || btn.disabled) return;
+    const id = btn.dataset.id;
+    const action = btn.dataset.action;
+    const statusEl = document.getElementById('ordersActionStatus');
+    // #2081: a refund is a real, unconditional payment-provider refund, so it is confirmed first, in the app's own dialog.
+    if (action === 'refund' && !(await window.adminConfirm({ title: 'Refund purchase', message: 'Refund purchase ' + id + '? This cannot be undone.', confirmLabel: 'Refund purchase' }))) return;
+    statusEl.classList.remove('error');
+    statusEl.textContent = 'Working…';
+    try {
+      const response = await fetch('/api/purchases/' + encodeURIComponent(id) + '/' + action, { method: 'POST', headers: { 'content-type': 'application/json' } });
+      let body = null;
+      try { body = await response.json(); } catch (_) { body = null; }
+      if (!response.ok) throw new Error((body && body.error) || ('Request failed (' + response.status + ')'));
+      await openOrder(id);
+      const again = document.getElementById('ordersActionStatus');
+      if (again) again.textContent = action === 'refund' ? 'Refunded.' : 'Marked shipped.';
+      load();
+    } catch (error) {
+      statusEl.classList.add('error');
+      statusEl.textContent = error.message;
+    }
+  });
 
   let openToken = 0;
   async function openOrder(id) {
@@ -123,11 +156,12 @@
   async function load() {
     const mine = ++token;
     const q = (searchInput.value || '').trim();
+    const goneOnly = !!(sellerGoneInput && sellerGoneInput.checked);
     errLine.hidden = true;
     statusLine.textContent = 'Loading…';
     let body;
     try {
-      const response = await fetch('/api/auth/admin-orders' + (q ? '?q=' + encodeURIComponent(q) : ''));
+      const response = await fetch('/api/auth/admin-orders' + (q || goneOnly ? '?' + [q ? 'q=' + encodeURIComponent(q) : '', goneOnly ? 'sellerGone=1' : ''].filter(Boolean).join('&') : ''));
       try { body = await response.json(); } catch (_) { body = null; }
       if (!response.ok) throw new Error((body && body.error) || ('Request failed (' + response.status + ')'));
     } catch (error) {
@@ -144,6 +178,7 @@
     draw();
   }
 
+  if (sellerGoneInput) sellerGoneInput.addEventListener('change', load);
   searchBtn.addEventListener('click', load);
   refreshBtn.addEventListener('click', load);
   searchInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') load(); });
