@@ -102,7 +102,7 @@ const ORDER_SELECT = `
          p.platform_share_cents, p.tax_cents, p.card_charge_cents, p.bank_discount_cents, p.payment_method, p.payment_intent_id,
          p.stripe_fee_cents, p.refunded_at, p.refund_gross_cents, p.refunded_amount_cents, p.platform_refund_cents,
          p.pre_dispute_refunded_amount_cents, p.last_dispute_event_at, p.shipped_at, p.delivery_confirmed_at, p.paid_out_at,
-         p.stripe_transfer_id, p.tab_id, p.tab_collected_at, p.created_at,
+         p.stripe_transfer_id, p.seller_share_units, p.tab_id, p.tab_collected_at, p.created_at,
          COALESCE(su.username, p.seller_name) AS seller_label, bu.username AS buyer_username
   FROM purchases p
   LEFT JOIN users su ON su.user_id = p.seller_user_id

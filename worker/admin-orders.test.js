@@ -46,6 +46,13 @@ describe('orderBreakdown', () => {
     expect(out.states).toContain('refunded');
   });
 
+  it('a price-model card order: the card companies keep the card charge and the part of the price not sent back, and the lines agree', () => {
+    const out = orderBreakdown({ ...cardOrder, total_cents: 2000, card_charge_cents: 70, commission_cents: 60, builder_share_cents: 20, platform_share_cents: 40, seller_share_units: 1940, refunded_at: 'x' });
+    const kept = lineOf(out.refund.lines, 'card_companies_keep').cents;
+    expect(kept).toBe(90);
+    expect(lineOf(out.refund.lines, 'not_back').cents).toBe(kept);
+  });
+
   it('returns all the sales tax on a refund and starts from the gross the refund recorded', () => {
     const out = orderBreakdown({ ...cardOrder, tax_cents: 130, refunded_at: 'x', refund_gross_cents: 1000 });
     expect(lineOf(out.refund.lines, 'gross').cents).toBe(1000);
