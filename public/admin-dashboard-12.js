@@ -51,17 +51,30 @@
     const disputes = body.disputes || [];
     // #5141: a bank payment returned by the buyer's bank is final at once, so it is not one of the open ones.
     const open = disputes.filter((d) => d.outcome === 'open' && !d.paidByBank).length;
+    // #5921 leaf 6: what card disputes have cost or owe higglehaven so far, read from the records.
+    const ex = body.exposure || {};
+    const exposureText = ex.exposureCents > 0
+      ? ' · exposed ' + dollars(ex.exposureCents) + ' (' + dollars(ex.notTakenBackCents) + ' not taken back from sellers, ' + dollars(ex.waitingPutBackCents)
+        + ' owed back to sellers who won, ' + dollars(ex.feesWonCents + ex.feesLostCents) + ' in Stripe fees)'
+      : '';
     statusLine.textContent = disputes.length
-      ? open + ' open · ' + disputes.length + ' shown' + (body.totalCount > disputes.length ? ' of ' + body.totalCount : '')
+      ? open + ' open · ' + disputes.length + ' shown' + (body.totalCount > disputes.length ? ' of ' + body.totalCount : '') + exposureText
       : 'No disputes.';
     if (!disputes.length) { tableWrap.innerHTML = ''; return; }
     tableWrap.innerHTML = '<table><thead><tr><th>Evidence due</th><th>Product</th><th>Seller</th><th>Reason</th><th>Amount</th>'
-      + '<th>Outcome</th><th>Evidence</th><th>Purchase id</th></tr></thead><tbody>'
+      + '<th>Outcome</th><th>Evidence</th><th>Taken from seller</th><th>Purchase id</th></tr></thead><tbody>'
       + disputes.map((d) => '<tr data-dispute-id="' + escapeHtml(d.disputeId) + '"><td>' + escapeHtml(when(d.evidenceDueBy)) + '</td><td>'
         + escapeHtml(d.productName || '') + '</td><td>' + escapeHtml(d.sellerName || '') + '</td><td>' + escapeHtml(d.reason || '')
         + '</td><td>' + escapeHtml(dollars(d.amountCents)) + '</td><td>' + escapeHtml(d.paidByBank && d.outcome === 'open' ? 'returned by the bank' : d.outcome) + '</td><td>'
-        + escapeHtml(evidenceText(d)) + '</td><td>' + escapeHtml(d.purchaseId) + '</td></tr>').join('')
+        + escapeHtml(evidenceText(d)) + '</td><td>' + escapeHtml(recoveryText(d.recovery)) + '</td><td>' + escapeHtml(d.purchaseId) + '</td></tr>').join('')
       + '</tbody></table>';
+  }
+  // #5921 leaf 6: what this dispute took from the seller at Stripe, and what went back on a win.
+  function recoveryText(r) {
+    if (!r) return '';
+    const taken = r.takenBackCents > 0 ? dollars(r.takenBackCents) + ' taken' : (r.state === 'nothing_to_recover' ? 'nothing to take' : 'not taken back');
+    const back = r.putBackState === 'sent' ? ', ' + dollars(r.putBackCents) + ' sent back' : r.putBackState === 'waiting' ? ', sending back is waiting' : '';
+    return taken + (r.state === 'partly' ? ' (part)' : '') + back;
   }
 
   // #5141: bank payments returned by the buyer's bank (GET /api/auth/admin-bank-returns), under the disputes in the same

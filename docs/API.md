@@ -1538,6 +1538,15 @@ seller. A plain GET, no writes. Each row also carries `paidByBank` (#5141): a ba
 recorded as a dispute too, but it is lost at once, so it does not sort with the open ones, the page shows it as "returned by
 the bank" with no evidence needed, and the evidence cron never sends anything for it.
 
+**Card disputes' money (#5921 leaf 6).** Each row also carries `recovery`: `null`, or `{ "state", "sellerShareCents",
+"takenBackCents", "putBackState", "putBackCents" }` from the order's `dispute_recoveries` row (what the dispute's opening took
+from the seller at Stripe, and what was sent back on a win; `putBackState` is `sent`, `waiting` or `none`). The response also
+has `exposure`: `{ "recordedCount", "takenBackCents", "notTakenBackCents", "waitingPutBackCents", "feesWonCents",
+"feesLostCents", "exposureCents" }` over every dispute, read from the records: `notTakenBackCents` is the share a seller's
+opening could not take back, `waitingPutBackCents` money taken from a seller who won and not yet sent back (owed to them),
+a won dispute no longer counts there (Stripe returned the whole amount), a cart's dispute shows the sum of its lines' recoveries, the two fees are the provider's charge on won and on lost card disputes (a returned bank payment's fee is in the bank
+returns list), and `exposureCents` is the sum. Built for today's size, like the list. The panel shows it on its status line.
+
 ### `GET /api/auth/admin-bank-returns` (#5141)
 
 The owner's view of bank payments returned by the buyer's bank (`bank_returns`), shown under the disputes in the admin
