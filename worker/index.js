@@ -98,6 +98,7 @@ import { handleAdminSalesByState } from './lib/admin-sales-by-state.js'; // #511
 import { checkStateSalesTaxThresholds } from './lib/state-threshold-alerts.js'; // #5745
 import { handleAvatarGenerationJobCreate, handleAvatarGenerationJobStatus, sweepAvatarGenerationJobs } from './lib/avatar-generation.js'; // #5758
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
+import { handleAdminOrders, handleAdminOrder } from './lib/admin-orders.js'; // #5905
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/bank-returns.js';
@@ -3519,6 +3520,13 @@ async function handleAuth(request, env, db, route, url, ctx) {
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-products') {
     return handleAdminProducts(request, db);
   }
+  // #5905: the Orders read, a list and one order's breakdown in dollars (admin or look-only; read-only).
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-orders') {
+    return handleAdminOrders(request, db, url);
+  }
+  if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-order') {
+    return handleAdminOrder(request, db, url);
+  }
   // #5287: Remove, from that table (full admin only; a look-only admin is refused).
   if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-products-remove') {
     return handleAdminProductsRemove(request, db);
@@ -4531,6 +4539,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       avatarGenerationJobs: [],
       higglesRedemptions: [],
       higglesEarningsEvents: [],
+      higglesBalanceChanges: [],
       bundles: [],
       commissionHolds: [],
       auctionsRun: [],
@@ -4583,6 +4592,11 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
 
   const higglesEarningsEvents = await db.prepare(`
     SELECT * FROM higgles_earnings_events WHERE builder_id = ? ORDER BY created_at DESC
+  `).bind(builderId).all();
+
+  // #5912: every change to the builder's higgle balance, newest first (the history starts when the ledger did).
+  const higglesBalanceChanges = await db.prepare(`
+    SELECT * FROM higgles_balance_changes WHERE builder_id = ? ORDER BY change_id DESC
   `).bind(builderId).all();
 
   const bundles = await db.prepare(`
@@ -4650,6 +4664,18 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       eventId: row.event_id,
       amountCents: row.amount_cents,
       amountUnits: row.amount_units ?? 0, // #5248: the part of the earning under a cent, in millionths of a cent
+      createdAt: row.created_at,
+    })),
+    higglesBalanceChanges: higglesBalanceChanges.results.map((row) => ({
+      changeId: row.change_id,
+      deltaUnits: row.delta_units, // millionths of a cent, signed
+      balanceAfterCents: row.balance_after_cents,
+      fractionAfterUnits: row.fraction_after_units,
+      kind: row.kind,
+      purchaseId: row.purchase_id,
+      redemptionId: row.redemption_id,
+      bidId: row.bid_id,
+      landletId: row.landlet_id,
       createdAt: row.created_at,
     })),
     bundles: bundles.results.map(bundleFromRow),

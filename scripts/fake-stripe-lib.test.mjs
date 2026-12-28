@@ -74,6 +74,19 @@ describe('the fake Stripe', () => {
     expect(list.data[0].metadata).toEqual({ purchaseId: 'p1' });
   });
 
+  // #5926: Stripe refuses a Transfer when the available balance, less a negative pending balance, does not cover it.
+  it('refuses a Transfer from the platform balance that the available balance less a negative pending balance does not cover', () => {
+    const fake = createFakeStripe();
+    expect(post(fake, 'transfers', { amount: '588', destination: 'acct_s1' })[0]).toBe(200);
+    fake.state.balance = { available: 40000, pending: -151000 };
+    const [status, body] = post(fake, 'transfers', { amount: '588', destination: 'acct_s1' });
+    expect(status).toBe(400);
+    expect(body.error.code).toBe('balance_insufficient');
+    fake.state.balance = { available: 154092, pending: -152120 };
+    expect(post(fake, 'transfers', { amount: '588', destination: 'acct_s1' })[0]).toBe(200);
+    expect(post(fake, 'transfers', { amount: '588', destination: 'acct_s1', source_transaction: 'ch_1' })[0]).toBe(200); // from a charge, not the balance
+  });
+
   it('keeps a transfer\'s reversals and refuses to cancel a payment that is processing or paid', () => {
     const fake = createFakeStripe();
     const [, t] = post(fake, 'transfers', { amount: '500', destination: 'acct_s1' });

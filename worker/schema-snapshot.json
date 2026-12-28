@@ -544,6 +544,27 @@
       "sent_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "stopped_told_at": "TEXT|0||0"
     },
+    "higgles_balance_changes": {
+      "balance_after_cents": "INTEGER|1||0",
+      "bid_id": "TEXT|0||0",
+      "builder_id": "TEXT|1||0",
+      "change_id": "INTEGER|0||1",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "delta_units": "INTEGER|1||0",
+      "fraction_after_units": "INTEGER|1||0",
+      "kind": "TEXT|0||0",
+      "landlet_id": "TEXT|0||0",
+      "purchase_id": "TEXT|0||0",
+      "redemption_id": "TEXT|0||0"
+    },
+    "higgles_change_notes": {
+      "bid_id": "TEXT|0||0",
+      "builder_id": "TEXT|0||1",
+      "kind": "TEXT|1||0",
+      "landlet_id": "TEXT|0||0",
+      "purchase_id": "TEXT|0||0",
+      "redemption_id": "TEXT|0||0"
+    },
     "higgles_earnings_events": {
       "amount_cents": "INTEGER|1||0",
       "amount_units": "INTEGER|1|0|0",
@@ -865,6 +886,7 @@
       "evidence_due_by": "TEXT|0||0",
       "evidence_error": "TEXT|0||0",
       "evidence_submitted_at": "TEXT|0||0",
+      "fee_cents": "INTEGER|0||0",
       "last_event_at": "INTEGER|0||0",
       "opened_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "outcome": "TEXT|1|'open'|0",
@@ -1067,6 +1089,13 @@
       "expires_at": "TEXT|1||0",
       "token_hash": "TEXT|0||1",
       "user_id": "TEXT|1||0"
+    },
+    "shipping_amounts_before_price_model": {
+      "bank_price_cents": "INTEGER|0||0",
+      "metadata_json": "TEXT|1||0",
+      "price_cents": "INTEGER|0||0",
+      "saved_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "template_id": "TEXT|0||1"
     },
     "sign_post_reports": {
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1637,6 +1666,10 @@
       "tbl": "held_seller_shares",
       "sql": "CREATE INDEX idx_held_seller_shares_seller ON held_seller_shares(seller_id, state)"
     },
+    "index:idx_higgles_balance_changes_builder": {
+      "tbl": "higgles_balance_changes",
+      "sql": "CREATE INDEX idx_higgles_balance_changes_builder ON higgles_balance_changes(builder_id, change_id DESC)"
+    },
     "index:idx_higgles_earnings_events_builder_id": {
       "tbl": "higgles_earnings_events",
       "sql": "CREATE INDEX idx_higgles_earnings_events_builder_id ON higgles_earnings_events(builder_id, created_at)"
@@ -2092,6 +2125,10 @@
     "trigger:catalog_templates_bank_price_update": {
       "tbl": "catalog_templates",
       "sql": "CREATE TRIGGER catalog_templates_bank_price_update AFTER UPDATE OF price_cents ON catalog_templates WHEN NEW.price_cents IS NOT NULL AND NEW.price_typed = 'card' BEGIN UPDATE catalog_templates SET bank_price_cents = (100 * (NEW.price_cents - MIN(NEW.price_cents, ((NEW.price_cents * 58 + 1000) / 2000) + 30))) / 99 WHERE template_id = NEW.template_id; END"
+    },
+    "trigger:higgles_balance_changes_ledger": {
+      "tbl": "builders",
+      "sql": "CREATE TRIGGER higgles_balance_changes_ledger AFTER UPDATE OF higgles_balance_cents, higgles_fraction_units ON builders WHEN NEW.higgles_balance_cents * 1000000 + NEW.higgles_fraction_units != OLD.higgles_balance_cents * 1000000 + OLD.higgles_fraction_units BEGIN INSERT INTO higgles_balance_changes (builder_id, delta_units, balance_after_cents, fraction_after_units, kind, purchase_id, redemption_id, bid_id, landlet_id) SELECT NEW.builder_id, (NEW.higgles_balance_cents * 1000000 + NEW.higgles_fraction_units) - (OLD.higgles_balance_cents * 1000000 + OLD.higgles_fraction_units), NEW.higgles_balance_cents, NEW.higgles_fraction_units, n.kind, n.purchase_id, n.redemption_id, n.bid_id, n.landlet_id FROM (SELECT 1) LEFT JOIN higgles_change_notes n ON n.builder_id = NEW.builder_id; END"
     },
     "trigger:ncmec_evidence_no_update": {
       "tbl": "ncmec_evidence",

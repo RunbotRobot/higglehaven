@@ -1302,6 +1302,12 @@ describe('Higgles redemption (#625)', () => {
     const row = await env.DB.prepare('SELECT higgles_balance_cents FROM builders WHERE builder_id = ?')
       .bind(builder.builderId).first();
     expect(row.higgles_balance_cents).toBe(3000);
+
+    // #5912: the history of the balance names the claim and says which redemption it was.
+    const line = await env.DB.prepare("SELECT delta_units, kind, redemption_id FROM higgles_balance_changes WHERE builder_id = ? AND kind = 'redemption'")
+      .bind(builder.builderId).first();
+    expect(line).toEqual({ delta_units: -2000 * 1000000, kind: 'redemption', redemption_id: redemption.redemption_id });
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(builder.builderId).first()).n).toBe(0);
   });
 
   it('claimOrResumeBuilderRedemption resumes an existing incomplete redemption instead of claiming a second one', async () => {
@@ -1369,29 +1375,35 @@ describe('Higgles redemption (#625)', () => {
     };
 
     const originalPrepare = env.DB.prepare.bind(env.DB);
+    const originalBatch = env.DB.batch.bind(env.DB);
     let armed = true;
+    // The balance claim runs inside a batch since #5912 (a note naming the change goes in just before it and out just after), so the
+    // statement is marked when it is bound and the reset commits just before the batch that holds it, the same window as before.
+    const claimStatements = new WeakSet();
     env.DB.prepare = (sql) => {
       const stmt = originalPrepare(sql);
-      if (armed && sql.includes('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ?')) {
-        armed = false;
+      if (sql.includes('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ?')) {
         const originalBind = stmt.bind.bind(stmt);
         stmt.bind = (...bindArgs) => {
           const bound = originalBind(...bindArgs);
-          const originalRun = bound.run.bind(bound);
-          bound.run = async () => {
-            // The admin's own reset commits here, in the window between
-            // sessionBuilder's own capture (already resolved by this
-            // point) and the real Stripe calls still to come.
-            await originalPrepare(`
-              UPDATE builders SET stripe_account_id = NULL, stripe_onboarding_status = 'not_started', stripe_requirements_due = NULL
-              WHERE builder_id = ?
-            `).bind(builder.builderId).run();
-            return originalRun();
-          };
+          claimStatements.add(bound);
           return bound;
         };
       }
       return stmt;
+    };
+    env.DB.batch = async (statements) => {
+      if (armed && statements.some((statement) => claimStatements.has(statement))) {
+        armed = false;
+        // The admin's own reset commits here, in the window between
+        // sessionBuilder's own capture (already resolved by this
+        // point) and the real Stripe calls still to come.
+        await originalPrepare(`
+          UPDATE builders SET stripe_account_id = NULL, stripe_onboarding_status = 'not_started', stripe_requirements_due = NULL
+          WHERE builder_id = ?
+        `).bind(builder.builderId).run();
+      }
+      return originalBatch(statements);
     };
     let redeemed;
     try {
@@ -1400,6 +1412,7 @@ describe('Higgles redemption (#625)', () => {
       }));
     } finally {
       env.DB.prepare = originalPrepare;
+      env.DB.batch = originalBatch;
       globalThis.fetch = originalFetch;
       env.STRIPE_SECRET_KEY = undefined;
     }
@@ -1413,6 +1426,13 @@ describe('Higgles redemption (#625)', () => {
     const row = await env.DB.prepare('SELECT higgles_balance_cents FROM builders WHERE builder_id = ?')
       .bind(builder.builderId).first();
     expect(row.higgles_balance_cents).toBe(5000);
+
+    // #5912: the history names both halves, the claim and its return, under the same redemption.
+    const named = (await env.DB.prepare("SELECT delta_units, kind, redemption_id FROM higgles_balance_changes WHERE builder_id = ? AND kind LIKE 'redemption%' ORDER BY change_id")
+      .bind(builder.builderId).all()).results;
+    expect(named.map((l) => [l.kind, l.delta_units])).toEqual([['redemption', -2000 * 1000000], ['redemption_returned', 2000 * 1000000]]);
+    expect(named[0].redemption_id).toBeTruthy();
+    expect(named[1].redemption_id).toBe(named[0].redemption_id);
 
     // No dangling redemption row left behind either.
     const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_redemptions WHERE builder_id = ?')

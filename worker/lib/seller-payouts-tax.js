@@ -22,6 +22,7 @@ import { payoutsRequiredToCharge } from './payouts-to-charge.js';
 import { keptGrossSql } from './kept-gross.js'; // #4997, shared since #5571
 import { json, HttpError, ERROR_CODES } from './http.js';
 import { checkRateLimit } from './rate-limit.js';
+import { withLedgerNote } from './higgles-ledger.js'; // #5912
 import { readJson, stringValue, labelValue } from './validation.js';
 import { requireCurrentUser, sha256Hex } from './auth.js';
 import { adminActionLogStatement } from './admin-log.js';
@@ -211,10 +212,17 @@ export async function claimOrResumeBuilderRedemption(db, builderId, amountCents)
   // "claim first, guard on the current value" idiom claimPurchasesForPayout
   // above uses for sellers, closing the same double-redemption race two
   // concurrent requests would otherwise hit.
-  const claim = await db.prepare(`
-    UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    WHERE builder_id = ? AND higgles_balance_cents >= ?
-  `).bind(amountCents, builderId, amountCents).run();
+  // #5912: the id is made before the claim so the history of the balance can name the line (the note goes in just before the
+  // claim and comes out just after, in the one batch: no amount, guard or order of the money statements changes).
+  const redemptionId = `redemption-${crypto.randomUUID()}`;
+  const claimBatch = await db.batch(withLedgerNote(db, builderId, { kind: 'redemption', redemptionId }, [
+    db.prepare(`
+      UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE builder_id = ? AND higgles_balance_cents >= ?
+    `).bind(amountCents, builderId, amountCents),
+  ]));
+  // The claim is the one statement between the note's two; its result is the middle one.
+  const claim = claimBatch[claimBatch.length === 3 ? 1 : 0];
   if (claim.meta.changes === 0) {
     return { redemption: null, resumed: false };
   }
@@ -229,7 +237,6 @@ export async function claimOrResumeBuilderRedemption(db, builderId, amountCents)
   // move with the INSERT then failing outright on the now-missing
   // builder_id's FK, and the catch block's own refund below silently
   // no-op (0 rows) against a builder that no longer exists.
-  const redemptionId = `redemption-${crypto.randomUUID()}`;
   // #3079: the Transfer's destination is recorded with the claim, so a resume
   // (resumeBuilderRedemption) targets the account the first attempt may
   // already have paid rather than whatever the builder has connected later.
@@ -417,8 +424,10 @@ export async function handleBuilderRedeem(request, env, db) {
       // strands real higgles the builder still has, the same undo-on-failure
       // pattern releasePurchaseClaim uses, and drop the claim row since
       // there is nothing to keep a record of.
-      await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
-        .bind(amountCents, sessionBuilder.builder_id).run();
+      await db.batch(withLedgerNote(db, sessionBuilder.builder_id, { kind: 'redemption_returned', redemptionId }, [ // #5912
+        db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?')
+          .bind(amountCents, sessionBuilder.builder_id),
+      ]));
       await db.prepare('DELETE FROM higgles_redemptions WHERE redemption_id = ? AND stripe_transfer_id IS NULL')
         .bind(redemptionId).run();
       throw err;

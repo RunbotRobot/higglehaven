@@ -168,7 +168,8 @@ Rules of conduct on the live site:
 - No load testing on the live site; stay inside the normal rate limits.
 - A live look costs what a person costs (#5654; about 170 to 200 Worker requests a minute in Shop when measured 2026-12-24, about 50 since 2026-12-25, and rows read are the limit of the same order), against
   100,000 a day for everyone on the site, the assistants and the Control Room included; past that the site does not open until
-  midnight UTC. Keep a look as short as it needs to be, put what you need into one run, and use a local world for anything that
+  midnight UTC. (Since 2026-12-28 the account is known to be on the paid Workers plan: that daily cut-off is gone, and a cap of $15 a
+  month set by the owner stands in its place; see "Spend". A look still costs what it costs.) Keep a look as short as it needs to be, put what you need into one run, and use a local world for anything that
   does not need the live site. `--server-timing --timing /api/` on a run reports its own requests and the rows it read and wrote by route (medians and totals).
 - Clean up what you place anywhere other than the fleet's own landlet.
 - Building on the fleet's lándlet, where up to twelve sessions share one
@@ -524,6 +525,24 @@ most likely to come up again.
   never make this repo private without an owner decision — public repos
   get standard Actions runners free; private would bill the fleet's
   ~450k e2e job-minutes a month.
+
+  **Cloudflare is on the paid Workers plan, under a hard cap of the
+  owner's (2026-12-28, #5654).** Asked to decide on the $5-a-month plan
+  before posting widely, the owner opened the dashboard and found the
+  account already on it: the allowance shown is 10 million requests and
+  30 million ms of CPU a month, of which December had used about 6% and
+  11%. They set Cloudflare's own spend limit to block usage at $15 a
+  month, with an email to them at $10. So the free plan's daily cut-off
+  no longer closes the site; what can close it now is that cap, until the
+  owner raises it or the billing month turns over (on the 30th). Nobody
+  but the owner raises the cap or changes the plan. The fleet still
+  builds cheaply ("Use Cloudflare free-tier-compatible designs" stands):
+  a change that multiplies requests, CPU time or database rows per person
+  is measured and said before it merges, because the cost of waste is now
+  the site stopping for the rest of a month, not a day. Not verified by a
+  session: when the plan changed, what a visitor is served once the cap
+  blocks usage, and the database's allowances on this plan (read them
+  from Cloudflare's own pricing page before relying on a figure).
 
   **The voice relay is on a paid Google Cloud account (2026-11-30).** The
   relay for proximity voice chat is one small Google Cloud server
@@ -2524,7 +2543,9 @@ most likely to come up again.
   design works the commission out exactly and each party's total is right to within a cent
   over any number of sales. It is designed on #5795 first, built behind one switch that is
   off, read by a second session, and switched on by the owner's yes; until then what is live
-  is unchanged and the Sell price step says the true figure. The principles. A share is
+  is unchanged and the Sell price step says the true figure. (That yes came on 2026-12-28,
+  "Okay, let's switch the new model on.", and #5902 was merged on their word at 02:39Z; revert it to
+  switch off. Not verified by anyone: a real payment under the model.) The principles. A share is
   stated on a figure the person it is stated to can see and check: "97% of the price you
   typed", never 97% of a figure worked out behind it. A cost is added only where it is
   incurred: a share named for a processor is spent on whichever processor moved the money,
@@ -2546,13 +2567,55 @@ most likely to come up again.
   carries on the order of twenty to thirty person-hours a day (#5654), so what a person sees when a
   daily limit is met comes first, on every way in, in our words and with the time it opens again;
   the paid Cloudflare plan is the owner's decision ("Spend": part of it is charged by use) and is
-  in their list. "The first users are invited while it is rough" still holds: the posts say it is
+  in their list (settled 2026-12-28: the account is on it, under a $15 cap; see "Spend"). "The first users are invited while it is rough" still holds: the posts say it is
   early and that sign-up asks for a card or ID check. The principle: when a careful approach has
   produced nothing, reach is worth more than polish; ship what exists and make the failure under
   load honest, not absent. A lesson for higglehaven1 from the same hour: it told the owner 50
   visitors would use up a day, from a figure in this file that the fleet had since cut to a
   quarter. A number given to the owner is read from the issue that measures it, not from a rule
   that quotes it.
+
+- **No payout costs higglehaven more than it earned on that money; a provider's charge that follows
+  from a person's own choice is theirs, named as the provider's; and the platform carries no cost that
+  can grow without a bound.** (2026-12-28, #5910, #5921, #5924, #5922, #5925.) The first real payout to
+  a seller arrived unasked, and the owner asked whether anyone pays a fee on each one. higglehaven does:
+  the provider's published price for a platform built this way is $2 for each seller in a month they
+  are paid, plus 0.25% and 25 cents a payout, against a share of about 1% of a sale. Nothing in the
+  commission arithmetic had counted it, and every seller was on the provider's default of a payout each
+  day. The owner: "There are a lot of Stripe costs that I didn't know would exist." "I'm wary of ending
+  up suddenly with expenses I can't cover." "If I have a lot of casual sellers who sell very few
+  products per month, I worry about losing money on them." Decided in that conversation:
+  - **Payouts.** A payout is free to the seller only when higglehaven's share on that balance covers the
+    provider's charge for sending it: the floor is worked out from the rates, never typed (about $289
+    today). Below it the seller waits, spends the money on higglehaven, or cashes out at the provider's
+    charge, named as the provider's and shown in dollars first. "If we set it at break-even, I'll feel
+    much more comfortable moving forward." (#5910.)
+  - **Disputes.** "I agree with charging a lost dispute's $15 to the seller." The disputed amount and
+    the fee go to the seller, and what the platform can be left holding when a seller has already been
+    paid is bounded by a rule stated in dollars. (#5921.)
+  - **Spending earnings.** "It should definitely be part of our plan to give sellers the option to
+    spend their earnings on higglehaven as shoppers, assuming that's legal and doesn't violate Stripe's
+    terms." It is the seller's own money, in dollars, and never higgles. (#5924.)
+  - **Ruled out:** the provider billing each seller directly, which would have removed these charges.
+    "It's too important to me to be in control of the UI and seller's customer experience, so we can't
+    go there." Do not propose it again.
+  - **Later, on the owner's word only:** higglehaven paying sellers itself. "I am highly inclined to
+    pursue paying sellers directly, cutting out Stripe as the middleman. I agree the complexity makes it
+    a later build." Holding and sending other people's money is a question for a lawyer before any
+    design; until then payouts stay behind one seam in the code so who sends the money can change.
+    (#5925.)
+  - **The rate.** The owner is "not averse to increasing the higglehaven commission if need be, or
+    perhaps adding a flat fee per sale". Neither is done now: with the floor at break-even the payout
+    charges no longer fall on the platform. A change of rate is the owner's.
+  Each of the first three is built behind its own switch, off, and switched on by the owner's yes. The
+  principles. Before a way for money to move goes live, every charge the provider can make on the
+  platform is found and stated in dollars against what the platform earns: per sale, per person, per
+  month and per incident, not only the percentage on a sale. A cost the platform would bear for a
+  person whatever that person brings in is removed by a rule, not hoped small. A cost that follows from
+  a person's choice of when to be paid is theirs, named for what it is, with a free way round it (the
+  same shape as the card companies' fee). And a session that finds such a cost says so the same day,
+  with what it has read and what it has not: this one was found by the owner's question, weeks after
+  the code that incurs it was live.
 
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
@@ -2925,7 +2988,7 @@ sessions on 2026-12-11 is what overshot. Until higglehaven1 replaces this paragr
   dropshipper (#5573: supplier research, ten test models, then the design). From their list:
   Undo in Build goes back only one step (#5594), unread notices are hard to tell from read
   (#5595), a message thread between a buyer and a seller on an order (#5596, design first).
-  Paying by bank (#5143) has been live since 2026-12-25 17:30Z (#5714; revert it to switch off). A fleet account is refused at Buy on the live site while payments are real, so the payment sheet is walked only on a local world with Stripe faked, never worked round. Washington sales tax (#1402) has been live since 2026-12-26 00:41Z (#5748; revert it to switch off). The price model the owner decided on 2026-12-26 (#5795: a bank price and a card price, the seller a plain 97%) comes first among money work: its design comment, then its leaves, one switch, off. The tab (#5135) follows that design (its switch pull request #5776 stays open and unmerged), and held sales (#5272) still waits for a yes of its own.
+  Paying by bank (#5143) has been live since 2026-12-25 17:30Z (#5714; revert it to switch off). A fleet account is refused at Buy on the live site while payments are real, so the payment sheet is walked only on a local world with Stripe faked, never worked round. Washington sales tax (#1402) has been live since 2026-12-26 00:41Z (#5748; revert it to switch off). The price model (#5795: a bank price and a card price, the seller a plain 97%) has been live since 2026-12-28 02:39Z (#5902; revert it to switch off). Next among money work, each behind its own switch, off: the payout rule (#5910: free at the break-even floor, sooner at the provider's charge), a lost dispute's cost (#5921), a seller spending earnings here (#5924). The tab (#5135) follows the price model's design (its switch pull request #5776 stays open and unmerged), and held sales (#5272) still waits for a yes of its own.
 - **First, what a stranger meets (#5290).** The preview lock came off the live site on
   2026-12-15 and the owner is looking for sellers of any kind of product ("The first people
   to find are sellers"). So first: what was relying on the lock, sign-up limits before

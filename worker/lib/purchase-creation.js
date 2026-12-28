@@ -53,6 +53,7 @@ import {
 import { finalizeBasketPaymentIntent, startOneProductAsCart } from './basket-checkout.js'; // #4614, #5810
 import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
 import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractionStatement } from './builder-share.js'; // #5248
+import { ledgerNote } from './higgles-ledger.js'; // #5912: names a balance change in the higgle history
 import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
@@ -1442,6 +1443,9 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   // the same batch -- commissionCreditClaimStatement's own live subquery
   // relies on this sale's own row already existing (so it can exclude
   // it) by the time this statement runs.
+  // #5912: every change to the builder's balance from here to the close below is named as this sale in the higgle history.
+  const saleLedgerNote = builderId ? ledgerNote(db, builderId, { kind: 'sale', purchaseId }) : null;
+  if (saleLedgerNote) statements.push(saleLedgerNote.open);
   let claimIndex = -1;
   if (newBuilderClaim) {
     claimIndex = statements.length;
@@ -1473,6 +1477,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   if (builderId && fractionUnits > 0) {
     statements.push(creditFractionStatement(db, builderId, fractionUnits));
   }
+  if (saleLedgerNote) statements.push(saleLedgerNote.close);
   if (!newBuilderClaim && builderId && escrowCents > 0) {
     statements.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
   }
@@ -1767,6 +1772,9 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
   // for why.
+  // #5912: every change to the builder's balance from here to the close below is named as this sale in the higgle history.
+  const saleLedgerNote = builderId ? ledgerNote(db, builderId, { kind: 'sale', purchaseId }) : null;
+  if (saleLedgerNote) statements.push(saleLedgerNote.open);
   let claimIndex = -1;
   if (newBuilderClaim) {
     claimIndex = statements.length;
@@ -1797,6 +1805,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
   if (builderId && fractionUnits > 0) {
     statements.push(creditFractionStatement(db, builderId, fractionUnits));
   }
+  if (saleLedgerNote) statements.push(saleLedgerNote.close);
   if (!newBuilderClaim && builderId && escrowCents > 0) {
     statements.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
   }
@@ -2101,6 +2110,11 @@ export function purchaseFromRow(row) {
     // comment for why this is the durable record the owner's decision
     // asked for, closing finding 3 ("zero audit trail") of that issue.
     refundedAmountCents: row.refunded_amount_cents,
+    // #5905: a whole refund records the amount it was worked out from (refund_gross_cents), not refunded_amount_cents, so the
+    // seller's row could not tell how much of the price had gone back. This is the price part sent back to the buyer (99% of the
+    // gross, the same figure the refund used), null for an order not refunded or refunded before the gross was kept.
+    refundGrossCents: row.refunded_at && Number.isInteger(row.refund_gross_cents) ? row.refund_gross_cents : null,
+    refundPriceBackCents: row.refunded_at && Number.isInteger(row.refund_gross_cents) ? refundAmountCents(row.refund_gross_cents) : null,
     paymentIntentId: row.payment_intent_id,
     // #454: never expose delivery_confirm_token_hash itself — same
     // discipline as password_reset_tokens never exposing its hash either.

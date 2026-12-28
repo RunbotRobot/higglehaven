@@ -44,6 +44,10 @@ const cardMode = args.includes('--card'); // #5495
 const stationsArg = flag('--stations', null); // #5577: Shop, on the ground at fixed spots round a lándlet: --stations "x,y,yawDeg;x,y,yawDeg" with --tp <landletId> or --at <landletId>
 const descendArg = flag('--descend', null); // #5251: Shop, above a lándlet: --descend "66,22[,3]" sinks from 66 m to 22 m (at 3 m/s) and climbs back, with --at <landletId>
 const fadeSlow = flag('--fade-slow', null); // #5251: opens Shop with ?fadeSlow=N, every version fade N times slower (1 to 30), for stills
+// #5904: --batch-cell <metres> opens the page with Shop's batches split by that ground cell (0 is one batch a product, as before
+// the split), for a figure with and without it from the same spots. The page's own hook is called the moment the page defines it,
+// which is before any lándlet loads.
+const batchCell = flag('--batch-cell', null);
 const tpLandlet = flag('--tp', null); // #5018: Shop only: stand the avatar at the middle of this lándlet and take off, then report each second
 if (maxTriangles !== null && !(Number(maxTriangles) > 0)) { console.error('live-frame-cost: --max-triangles needs a number above zero'); process.exit(1); }
 
@@ -65,6 +69,13 @@ if (phone) {
   console.log(`Profile: phone (CPU ${PHONE_PROFILE.cpuSlowdown}x slower, ${PHONE_PROFILE.latencyMs} ms, ${PHONE_PROFILE.downKbps / 1000}/${PHONE_PROFILE.upKbps / 1000} Mbps). ${PHONE_PROFILE.limits}`);
 } else {
   console.log('Profile: none (a cloud machine: fast CPU, software GL). Add --phone for a phone-like CPU and connection.');
+}
+if (batchCell !== null) {
+  await page.addInitScript((metres) => {
+    let hook;
+    Object.defineProperty(window, '__testSetShopBatchCellM', { configurable: true, get: () => hook, set: (fn) => { hook = fn; fn(metres); } });
+  }, Number(batchCell));
+  console.log(`Batches split by a ground cell of ${Number(batchCell)} m (0 is one batch a product).`);
 }
 await page.addInitScript(() => {
   const state = window.__frameCost = { draws: [], frames: [] };
