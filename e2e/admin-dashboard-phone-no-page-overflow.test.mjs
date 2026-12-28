@@ -18,7 +18,7 @@ await page.goto(`${BASE_URL}/admin/dashboard`, { waitUntil: 'networkidle' });
 let pass = true;
 const check = (ok, msg) => { if (!ok) { pass = false; console.log(`FAIL check: ${msg}`); } };
 
-for (const panel of ['roster', 'models', 'accounts', 'purchases', 'flags']) {
+for (const panel of ['roster', 'models', 'accounts', 'orders', 'flags']) {
   await page.click(`nav button[data-panel="${panel}"]`);
   await page.waitForTimeout(1500);
   const sw = await page.evaluate(() => document.documentElement.scrollWidth);

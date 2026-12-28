@@ -132,90 +132,79 @@ const [, token] = sessionCookie.split('=');
 
 const page = await browser.newPage();
 page.on('pageerror', (err) => errors.push(err.message));
-page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+// The browser's own request for /favicon.ico on a page that names none shows up as a console 404; it is not ours.
+page.on('console', (msg) => { if (msg.type() === 'error' && !/favicon\.ico$/.test(msg.location().url || '')) errors.push(msg.text()); });
 await page.context().addCookies([{ name: 'hh_session', value: token, url: BASE_URL }]);
 
-// Delay only the *response* to the 2nd GET for this panel (the manual
-// Refresh click below) -- the 1st (the panel's own auto-load on page load)
-// and 3rd (fired by the Mark Shipped action's own success path) both pass
-// straight through immediately. Critically, this fetches the real response
-// right away (so it reflects pre-ship data, same as a real slow-network
-// reply the server already answered) and only delays *handing it back* to
-// the page -- delaying before route.continue() instead would delay sending
-// the request itself, so by the time it reached the server the mark-shipped
-// POST would have already landed and the "stale" response would come back
-// already fresh, never actually exercising the race at all. The single '*'
-// here can't cross a '/', so this never matches the POST to
-// /api/purchases/<id>/mark-shipped.
-let getCount = 0;
-await page.route('**/api/purchases*', async (route) => {
+// Delay only the *response* to the list GET made by the manual Refresh click below (`delayNextListRead` is switched on just before it): the tab's
+// own loads before it and the one fired by the Mark shipped action's own success path pass straight through. It fetches the real response right away (pre-ship data,
+// as a slow network would hand back) and only delays handing it to the page, so the stale answer really is stale. The single '*'
+// cannot cross a '/', so this never matches the POST to /api/purchases/<id>/mark-shipped nor the one-order read.
+let delayNextListRead = false;
+await page.route('**/api/auth/admin-orders*', async (route) => {
   if (route.request().method() !== 'GET') {
     await route.continue();
     return;
   }
-  getCount += 1;
   const response = await route.fetch();
-  if (getCount === 2) {
+  if (delayNextListRead) {
+    delayNextListRead = false;
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
   await route.fulfill({ response });
 });
 
 await page.goto(`${BASE_URL}/admin/dashboard`, { waitUntil: 'networkidle' });
-await page.click('button[data-panel="purchases"]');
-
-// The panel's own script fires its first load() as soon as it's parsed
-// (not lazily on tab-open), so by now request #1 has already resolved --
-// wait for the seeded purchase's row to actually be there before racing it.
+// #5905 slice 3: the old Purchases (admin fallback) panel is gone; Mark shipped for a deleted seller's order lives in the Orders tab.
+await page.click('button[data-panel="orders"]');
+await page.check('#ordersSellerGoneInput');
 await page.waitForFunction(
-  (id) => document.querySelector(`tr[data-purchase-id="${id}"]`) != null,
+  (id) => document.querySelector(`tr[data-order-id="${id}"]`) != null,
   purchaseId,
-  { timeout: 10000 },
+  { timeout: 20000 },
 );
 
-// Column 7 (0-indexed: When, Purchase id, Template, Seller, Buyer, Total,
-// Status, Actions) -- the Status cell specifically. The row's full
-// textContent is no good for this check: the Actions cell's own "Mark
-// Shipped" button label always contains the substring "Shipped" whether or
-// not the button is actually enabled, so checking the whole row would
-// "pass" even on a reverted/stale row.
-const row = () => page.locator(`tr[data-purchase-id="${purchaseId}"]`);
-const statusCell = () => row().locator('td').nth(6);
-const shipBtnCountBefore = await row().locator('.action-ship').count();
-console.log('Mark Shipped button present before any action (should be 1):', shipBtnCountBefore);
+const row = () => page.locator(`tr[data-order-id="${purchaseId}"]`);
+// The State column (0-indexed 7) is the one that must not revert: the row's full text also holds the Breakdown button.
+const stateCell = () => row().locator('td').nth(7);
+await row().locator('.orders-open').click();
+const shipBtn = () => page.locator('#ordersDetail .orders-act[data-action="mark-shipped"]');
+await shipBtn().waitFor({ timeout: 20000 });
+const shipBtnEnabledBefore = await shipBtn().isEnabled();
+console.log('Mark shipped button enabled before any action (should be true):', shipBtnEnabledBefore);
 
-await page.click('#purchasesRefreshBtn'); // request #2 -- delayed 2s
+delayNextListRead = true;
+await page.click('#ordersRefreshBtn'); // this read is delayed 2s
 await page.waitForTimeout(200);
-await row().locator('.action-ship').click(); // POST mark-shipped, then its own request #3 (undelayed)
+await shipBtn().click(); // POST mark-shipped, then the order is re-read and the list is read again (undelayed)
 
 await page.waitForFunction(
   (id) => {
-    const r = document.querySelector(`tr[data-purchase-id="${id}"]`);
-    const cell = r && r.querySelectorAll('td')[6];
-    return !!cell && cell.textContent.includes('Shipped');
+    const r = document.querySelector(`tr[data-order-id="${id}"]`);
+    const cell = r && r.querySelectorAll('td')[7];
+    return !!cell && cell.textContent.includes('shipped');
   },
   purchaseId,
   { timeout: 10000 },
 );
-const statusTextAfterShip = await statusCell().textContent();
-console.log('status cell right after marking shipped (should mention "Shipped"):', statusTextAfterShip);
+const statusTextAfterShip = await stateCell().textContent();
+console.log('state cell right after marking shipped (should say shipped):', statusTextAfterShip);
 
-// Wait out the delayed Refresh response too, and confirm it didn't land
-// late and revert the status cell back to its pre-ship ("-") state.
+// Wait out the delayed Refresh response too, and confirm it did not land late and revert the row to its pre-ship state.
 await page.waitForTimeout(2200);
-const statusTextFinal = await statusCell().textContent();
-console.log('status cell after the stale, delayed Refresh response also lands (should still mention "Shipped"):', statusTextFinal);
+const statusTextFinal = await stateCell().textContent();
+console.log('state cell after the stale, delayed Refresh response also lands (should still say shipped):', statusTextFinal);
 
 const pass = !!template && purchased.status === 201 &&
   !!purchased.body.purchase?.paymentIntentId &&
   deleteResult.status === 200 &&
-  shipBtnCountBefore === 1 &&
-  statusTextAfterShip.includes('Shipped') &&
-  statusTextFinal.includes('Shipped') &&
+  shipBtnEnabledBefore &&
+  statusTextAfterShip.includes('shipped') &&
+  statusTextFinal.includes('shipped') &&
   seedErrors.length === 0 &&
   errors.length === 0;
 await finish(browser, {
   pass,
-  label: '#1928: a stale, delayed Refresh response does not revert a fresher Mark-Shipped row',
+  label: '#1928: in the admin Orders tab a stale, delayed Refresh response does not revert a fresher Mark shipped row',
   errors,
 });
