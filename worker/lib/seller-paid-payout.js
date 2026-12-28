@@ -43,7 +43,10 @@ export async function paidPayoutQuote(env, db, seller, now = Date.now()) {
   const thisMonthRow = carried || await db.prepare(`SELECT * FROM seller_payout_runs WHERE run_id = ?`).bind(paidRunId(seller.seller_id, month)).first();
   const earlier = thisMonthRow;
   const keepsCharge = !!carried; // a failed run with nothing taken is worked out afresh
-  const sentThisMonth = await db.prepare(`SELECT 1 AS x FROM seller_payout_runs WHERE seller_id = ? AND month = ? AND state = 'sent'`).bind(seller.seller_id, month).first();
+  // The $2 for the month's first payout to an account is charged once: a payout of any kind to this connected account counts, a builder's redemption
+  // to the same account included (second read of #5965).
+  const sentThisMonth = await db.prepare(`SELECT 1 AS x FROM seller_payout_runs WHERE stripe_account_id = ? AND month = ? AND state = 'sent'`).bind(seller.stripe_account_id, month).first()
+    || await db.prepare(`SELECT 1 AS x FROM higgles_redemptions WHERE destination_account_id = ? AND substr(created_at, 1, 7) = ? LIMIT 1`).bind(seller.stripe_account_id, month).first();
   // The charge is worked out on the whole balance, a hair above what it will be on what is sent, so the platform never ends up short.
   const chargeCents = keepsCharge ? carried.provider_charge_cents : providerPayoutChargeCents(availableCents, { firstThisMonth: !sentThisMonth });
   const sendCents = availableCents - (chargeCents - (keepsCharge ? carried.fee_taken_cents : 0));
