@@ -1067,6 +1067,26 @@
       "seller_id": "TEXT|1||0",
       "text": "TEXT|0||0"
     },
+    "seller_payout_checks": {
+      "last_available_cents": "INTEGER|0||0",
+      "last_checked_at": "TEXT|1||0",
+      "seller_id": "TEXT|0||1"
+    },
+    "seller_payout_runs": {
+      "amount_cents": "INTEGER|1||0",
+      "attempts": "INTEGER|1|1|0",
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "kind": "TEXT|1||0",
+      "last_error": "TEXT|0||0",
+      "month": "TEXT|1||0",
+      "provider_charge_cents": "INTEGER|1||0",
+      "run_id": "TEXT|0||1",
+      "seller_id": "TEXT|1||0",
+      "state": "TEXT|1||0",
+      "stripe_account_id": "TEXT|1||0",
+      "stripe_payout_id": "TEXT|0||0",
+      "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+    },
     "sellers": {
       "accepts_tab": "INTEGER|1|1|0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1997,6 +2017,10 @@
     "index:idx_seller_feedback_seller_id": {
       "tbl": "seller_feedback",
       "sql": "CREATE INDEX idx_seller_feedback_seller_id ON seller_feedback(seller_id, created_at)"
+    },
+    "index:idx_seller_payout_runs_seller_month": {
+      "tbl": "seller_payout_runs",
+      "sql": "CREATE UNIQUE INDEX idx_seller_payout_runs_seller_month ON seller_payout_runs(seller_id, month, kind)"
     },
     "index:idx_sellers_user_id": {
       "tbl": "sellers",

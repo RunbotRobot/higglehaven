@@ -298,5 +298,6 @@
   "0313_purchase_product_text.sql": "7f86b2ef1ca9c1906d399c1d9f93f47c3c96e2aef19abeb2fe8a3f7483a030ea",
   "0314_shipping_amounts_bank_side.sql": "ab12aed6d1a6cb8e6ac41908650edae7a635bd63c59c6e4e83b2921618d33ef8",
   "0315_higgles_balance_changes.sql": "7cb3da69a3864d999c2b5873055b9eb59b9f87848f68296961f993f5539b197b",
-  "0316_purchase_disputes_fee.sql": "5b043b3960e67eefbe2e2a930c87337d3597e1b140fdcff83e134470e47e1abd"
+  "0316_purchase_disputes_fee.sql": "5b043b3960e67eefbe2e2a930c87337d3597e1b140fdcff83e134470e47e1abd",
+  "0317_seller_payout_runs.sql": "7f5164e5af7d692403424a8491e7e8e352c9dd840b78d2273a83bee95ba59029"
 }
