@@ -94,6 +94,17 @@ export function basketShippingShares(lines) {
 export function isFreeCartLine(line) {
   return line.paysWithCard === false && line.unitPriceCents === 0 && !!line.sellerId;
 }
+// #5784: a priced line that takes no card is an admin's test purchase from a seller whose payouts are not finished (#653, #5120): the
+// order is recorded, nothing is charged and nobody is paid. Only an admin is ever answered `paysWithCard: false` for a priced product
+// (resolvePurchaseTarget refuses everyone else), so this needs no second check of who is asking. It was Buy's alone; the cart now
+// takes it the way it takes a free line, and counts it in no total. A product with no seller (scenery) is never one.
+export function isTestCartLine(line) {
+  return line.paysWithCard === false && Number.isInteger(line.unitPriceCents) && line.unitPriceCents > 0 && !!line.sellerId;
+}
+// Either kind: a line the checkout takes with no payment.
+export function isNoCardCartLine(line) {
+  return isFreeCartLine(line) || isTestCartLine(line);
+}
 
 // What a refusal from the shared purchase checks means for one line of a basket.
 function statusFor(error) {
@@ -122,14 +133,14 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
     const base = { instanceId: line.instance_id, quantity: line.quantity };
     try {
       // #5272: `allowHeld`: with held sales on, a seller who has not finished payout set-up is sold from in a cart as from Buy (`held`).
-      const { template, paysWithCard, held } = await resolvePurchaseTarget(env, db, user, line.instance_id, null, { allowHeld: true });
+      const { template, paysWithCard, held, payoutsState } = await resolvePurchaseTarget(env, db, user, line.instance_id, null, { allowHeld: true });
       if (isOnceOnlyCategory(template.category)) {
         if (line.quantity > 1 || onceSeen.has(template.template_id)) throw new HttpError(DIGITAL_ONCE_MESSAGE, 409);
         onceSeen.add(template.template_id);
       }
       const expected = expectedUnitPriceCents.get(line.instance_id);
       const changed = Number.isInteger(expected) && expected !== template.price_cents;
-      resolved.push({ base, template, paysWithCard, held: held === true, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
+      resolved.push({ base, template, paysWithCard, payoutsState: payoutsState ?? null, held: held === true, changed, expected, shipping: shippingAmountsFor(template, destinationCountry, shippingOn, destinationPostalCode) });
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
       resolved.push({ base, error });
@@ -181,6 +192,8 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
       paysWithCard: r.paysWithCard,
       requiresShippingAddress: requiresShippingAddress(r.template),
     };
+    // #5784: an admin's test purchase says so on its line, with why (the seller's payouts), and is counted in no total below.
+    if (isTestCartLine(common)) Object.assign(common, { testPurchase: true, payoutsState: r.payoutsState ?? 'none' });
     return r.changed
       ? { ...common, status: 'price_changed', code: ERROR_CODES.PRICE_CHANGED, previousUnitPriceCents: r.expected, shippingCentsOfLine: r.shippingCents }
       : { ...common, status: 'ok', shippingCentsOfLine: r.shippingCents, amounts };
@@ -189,7 +202,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   // Only lines that can be bought count toward the totals; a line that cannot is still listed, with its status.
   const bySeller = new Map();
   for (const line of priced) {
-    if (line.status !== 'ok') continue;
+    if (line.status !== 'ok' || line.testPurchase === true) continue; // #5784: a test purchase charges nothing
     const key = line.sellerId ?? '';
     if (!bySeller.has(key)) bySeller.set(key, { sellerId: line.sellerId, goodsCents: 0, commissionCents: 0, lineCount: 0, shippingCents: 0 });
     const group = bySeller.get(key);
@@ -209,7 +222,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
   const rates = commissionRatesFor(env);
   let modelTotals = null;
   if (rates.bankPriceModel) {
-    const paying = priced.filter((line) => line.status === 'ok' && !isFreeCartLine(line));
+    const paying = priced.filter((line) => line.status === 'ok' && !isNoCardCartLine(line));
     const bankTotalCents = paying.reduce((sum, line) => sum + line.amounts.totalCents, 0);
     const cardTotalCents = bankTotalCents + cardPartsOfPayment(rates, paying.map((line) => line.amounts), paying.map((line) => line.instanceId)).reduce((sum, cents) => sum + cents, 0);
     const linesCents = paying.reduce((sum, line) => sum + line.amounts.listedCents, 0);
