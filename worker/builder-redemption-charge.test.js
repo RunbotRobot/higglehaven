@@ -89,6 +89,25 @@ describe('a redemption and the payment provider\'s charge (#5910 leaf 6)', () =>
     expect(second.body.chargeCents).toBeLessThan(providerPayoutChargeCents(floor, { firstThisMonth: true }));
   });
 
+  it('GET quotes a smaller amount when asked, and the too-little message does not promise a free payout after a redemption this month', async () => {
+    env.STRIPE_SECRET_KEY = 'test-stripe-key';
+    env.SELLER_PAYOUT_SCHEDULE_ENABLED = 'true';
+    const b = await builderWith(5000);
+    const calls = [];
+    fakeStripe(calls);
+    const small = await api('/builders/me/redeem?amountCents=1000', b.session());
+    expect(small.body).toMatchObject({ redemptionQuotedCents: 1000, redemptionChargeCents: providerPayoutChargeCents(1000, { firstThisMonth: true }) });
+    expect((await api('/builders/me/redeem?amountCents=999999', b.session())).body.redemptionQuotedCents).toBe(5000);
+    const first = await redeem(b, { amountCents: 2000, expectedChargeCents: providerPayoutChargeCents(2000, { firstThisMonth: true }) });
+    expect(first.response.status).toBe(200);
+    // a balance of $1.20 left over for the next ask: a redemption this month, so the free-payout hint is not given
+    await env.DB.prepare('UPDATE builders SET higgles_balance_cents = 120 WHERE builder_id = ?').bind(b.builderId).run();
+    const tiny = await redeem(b, { expectedChargeCents: 1 });
+    expect(tiny.response.status).toBe(400);
+    expect(tiny.body.error).toMatch(/Wait until next month/);
+    expect(tiny.body.error).not.toMatch(/free payout/);
+  });
+
   it('refuses a redemption that would leave less than a dollar after the charge', async () => {
     env.STRIPE_SECRET_KEY = 'test-stripe-key';
     env.SELLER_PAYOUT_SCHEDULE_ENABLED = 'true';

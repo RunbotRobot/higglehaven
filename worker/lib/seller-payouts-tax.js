@@ -34,7 +34,7 @@ import {
   getOrCreateSellerForUser, nonnegativeInteger, formatCents, stripeConfigured, stripeRequest,
 } from '../index.js';
 import { readPayoutDestination } from './payout-destination.js'; // #5913
-import { builderRedemptionChargeCents, MIN_REDEEMED_SENT_CENTS } from './builder-redemption-charge.js'; // #5910 leaf 6
+import { builderRedemptionChargeCents, MIN_REDEEMED_SENT_CENTS, redeemedThisMonth } from './builder-redemption-charge.js'; // #5910 leaf 6
 import { payoutFloorCents } from './provider-payout-charges.js';
 
 // Same reasoning as worker/lib/stripe.js's own duplicate -- see this
@@ -280,11 +280,15 @@ export async function handleBuilderRedeem(request, env, db) {
     ).bind(sessionBuilder.builder_id).first();
     // #5910 leaf 6: what redeeming everything available would cost in the payment provider's charge, so the screen can show it before a confirm
     // (0 while the switch is off or when the redemption is free).
-    const redemptionChargeCents = await builderRedemptionChargeCents(env, db, sessionBuilder, availableCents);
+    // `?amountCents=` quotes a smaller amount than everything available (second read of #5965); an unusable or too-large figure falls back to everything.
+    const asked = Number(new URL(request.url).searchParams.get('amountCents'));
+    const quotedCents = Number.isInteger(asked) && asked > 0 && asked <= availableCents ? asked : availableCents;
+    const redemptionChargeCents = await builderRedemptionChargeCents(env, db, sessionBuilder, quotedCents);
     return json({
       ...stripeAccountStatusJson(env, sessionBuilder),
       availableCents,
       redemptionChargeCents,
+      redemptionQuotedCents: quotedCents,
       pendingRedemption: pending ? { amountCents: pending.amount_cents } : null,
     });
   }
@@ -331,7 +335,7 @@ export async function handleBuilderRedeem(request, env, db) {
       chargeCents = await builderRedemptionChargeCents(env, db, sessionBuilder, amountCents);
       if (chargeCents > 0) {
         if (amountCents - chargeCents < MIN_REDEEMED_SENT_CENTS) {
-          throw new HttpError(`The payment provider charges ${formatCents(chargeCents)} to send a payout, which would leave too little of ${formatCents(amountCents)} to send. Redeem more at once, or wait until your higgles reach ${formatCents(payoutFloorCents())} for a free payout.`, 400);
+          throw new HttpError(`The payment provider charges ${formatCents(chargeCents)} to send a payout, which would leave too little of ${formatCents(amountCents)} to send. ${await redeemedThisMonth(db, sessionBuilder.builder_id) ? 'Wait until next month, or redeem more at once.' : `Redeem more at once, or wait until your higgles reach ${formatCents(payoutFloorCents())} for a free payout.`}`, 400);
         }
         if (input.expectedChargeCents !== chargeCents) {
           throw new HttpError(`The payment provider's charge for this payout is ${formatCents(chargeCents)}. Look at it, then confirm.`, 409, { code: ERROR_CODES.CHANGED_CONCURRENTLY });

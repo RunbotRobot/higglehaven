@@ -11,6 +11,11 @@ import { payoutMonth } from './seller-payout-job.js';
 
 export const MIN_REDEEMED_SENT_CENTS = 100; // less than a dollar sent is not worth a redemption
 
+// Whether this builder has already redeemed in the current month (a second one is never free).
+export async function redeemedThisMonth(db, builderId, now = Date.now()) {
+  return !!(await db.prepare(`SELECT 1 AS x FROM higgles_redemptions WHERE builder_id = ? AND substr(created_at, 1, 7) = ? LIMIT 1`).bind(builderId, payoutMonth(now)).first());
+}
+
 // The charge, in cents, for redeeming `amountCents` now (0 when it is free or the switch is off).
 export async function builderRedemptionChargeCents(env, db, builder, amountCents, now = Date.now()) {
   if (!sellerPayoutScheduleEnabled(env) || !(amountCents > 0)) return 0;
