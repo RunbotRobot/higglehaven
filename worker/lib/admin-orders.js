@@ -59,6 +59,16 @@ export function orderBreakdown(row) {
     shares: { lines: shares, addUp: sharesAddUp },
     states: orderStates(row),
   };
+  // #5905 slice 2b: the actions the old Purchases (admin fallback) panel had, for the one case they exist for: an order whose seller deleted
+  // their account (an ordinary order's refund and shipping are the seller's own, in their own screen). The same two rules the routes check
+  // (handlePurchaseRefund, handleMarkShipped), only to say which button is live; the server still decides.
+  if (row.seller_gone) {
+    out.sellerGone = true;
+    out.actions = {
+      refund: !row.refunded_at,
+      markShipped: !row.refunded_at && !row.shipped_at && !row.is_digital_good && !!row.payment_intent_id,
+    };
+  }
 
   if (row.refunded_at) {
     const grossCents = Number.isInteger(row.refund_gross_cents) ? row.refund_gross_cents : price;
@@ -93,6 +103,7 @@ export function orderStates(row) {
   if (row.delivery_confirmed_at) states.push('delivery confirmed');
   if (row.paid_out_at) states.push('seller paid out');
   else if (row.stripe_transfer_id) states.push('sent to the seller');
+  if (row.seller_gone) states.push('seller account deleted');
   if (row.last_dispute_event_at) states.push(row.pre_dispute_refunded_amount_cents != null ? 'dispute: money withdrawn' : 'dispute');
   return states;
 }
@@ -102,7 +113,8 @@ const ORDER_SELECT = `
          p.platform_share_cents, p.tax_cents, p.card_charge_cents, p.bank_discount_cents, p.payment_method, p.payment_intent_id,
          p.stripe_fee_cents, p.refunded_at, p.refund_gross_cents, p.refunded_amount_cents, p.platform_refund_cents,
          p.pre_dispute_refunded_amount_cents, p.last_dispute_event_at, p.shipped_at, p.delivery_confirmed_at, p.paid_out_at,
-         p.stripe_transfer_id, p.seller_share_units, p.tab_id, p.tab_collected_at, p.created_at,
+         p.stripe_transfer_id, p.seller_share_units, p.is_digital_good, p.tab_id, p.tab_collected_at, p.created_at,
+         (p.seller_id IS NOT NULL AND p.seller_id NOT IN (SELECT seller_id FROM sellers)) AS seller_gone,
          COALESCE(su.username, p.seller_name) AS seller_label, bu.username AS buyer_username
   FROM purchases p
   LEFT JOIN users su ON su.user_id = p.seller_user_id
@@ -113,9 +125,11 @@ export async function handleAdminOrders(request, db, url) {
   await requireAdminOrViewer(request, db);
   const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const where = q
-    ? `WHERE p.purchase_id = ?1 OR p.order_code = ?1 OR p.product_name LIKE ?2 ESCAPE '\\' OR su.username LIKE ?2 ESCAPE '\\' OR p.seller_name LIKE ?2 ESCAPE '\\' OR bu.username LIKE ?2 ESCAPE '\\'`
-    : '';
+  const conditions = [];
+  if (q) conditions.push(`(p.purchase_id = ?1 OR p.order_code = ?1 OR p.product_name LIKE ?2 ESCAPE '\\' OR su.username LIKE ?2 ESCAPE '\\' OR p.seller_name LIKE ?2 ESCAPE '\\' OR bu.username LIKE ?2 ESCAPE '\\')`);
+  // #5905 slice 2b: only the orders whose seller deleted their account (the ones the refund and ship actions here exist for).
+  if (url.searchParams.get('sellerGone')) conditions.push('(p.seller_id IS NOT NULL AND p.seller_id NOT IN (SELECT seller_id FROM sellers))');
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const bind = q ? [q, like] : [];
   const { results } = await db.prepare(`${ORDER_SELECT} ${where} ORDER BY p.created_at DESC, p.purchase_id LIMIT ${ADMIN_ORDERS_LIMIT}`).bind(...bind).all();
   const total = await db.prepare(`SELECT COUNT(*) AS count FROM purchases p LEFT JOIN users su ON su.user_id = p.seller_user_id LEFT JOIN users bu ON bu.user_id = p.buyer_user_id ${where}`).bind(...bind).first();
