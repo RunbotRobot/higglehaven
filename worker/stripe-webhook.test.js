@@ -479,6 +479,11 @@ describe('Stripe purchase-reversal webhooks (#1086)', () => {
     expect(expectedClawbackCents).toBeGreaterThan(0);
     const after = await builderRow(builder.builderId);
     expect(after.higgles_balance_cents).toBe(before.higgles_balance_cents - expectedClawbackCents);
+    // #5912: the history names it a refund of this sale, and no note is left standing.
+    const named = (await env.DB.prepare("SELECT delta_units FROM higgles_balance_changes WHERE builder_id = ? AND kind = 'refund' AND purchase_id = ?")
+      .bind(builder.builderId, purchaseId).all()).results;
+    expect(named.reduce((n, r) => n + r.delta_units, 0)).toBeLessThanOrEqual(-expectedClawbackCents * 1_000_000);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(builder.builderId).first()).n).toBe(0);
   });
 
   // A second, later partial refund on the same purchase must claw back

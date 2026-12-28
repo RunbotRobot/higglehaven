@@ -37,6 +37,7 @@ import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
 import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #5272
 import { cardNotAcceptedMessage, CARD_ALREADY_USED_MESSAGE } from './card-refusal.js';
+import { withLedgerNote } from './higgles-ledger.js'; // #5912
 import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
 import { settleSellerFraction } from './seller-carry.js'; // #5811
 import { formatCentsExact } from '../../shared/money.js'; // #5248
@@ -623,7 +624,7 @@ async function handlePartialRefundWebhookEvent(db, purchase, charge, previousRef
   // #5248: the part of the share under a cent is taken back in the same proportion, cumulatively (the purchase keeps how much
   // has been taken, so a repeated delivery changes nothing). It runs before the cents returns below: a small sale may have
   // nothing but a fraction.
-  const fractionTakenUnits = await settlePurchaseFraction(db, purchase.purchase_id, { refundedCents: newRefundedCents });
+  const fractionTakenUnits = await settlePurchaseFraction(db, purchase.purchase_id, { refundedCents: newRefundedCents, ledgerKind: 'refund' }); // #5912
   if (creditedCents <= 0 && fractionTakenUnits <= 0) return;
   // Clawed back as the DIFFERENCE between two cumulative proportions
   // (rounded against the full refunded total each time), not a per-event
@@ -640,8 +641,10 @@ async function handlePartialRefundWebhookEvent(db, purchase, charge, previousRef
   if (clawbackCents <= 0 && fractionTakenUnits <= 0) return;
 
   if (clawbackCents > 0) {
-    await db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
-      .bind(clawbackCents, purchase.builder_id).run();
+    await db.batch(withLedgerNote(db, purchase.builder_id, { kind: 'refund', purchaseId: purchase.purchase_id }, [ // #5912
+      db.prepare('UPDATE builders SET higgles_balance_cents = higgles_balance_cents - ? WHERE builder_id = ?')
+        .bind(clawbackCents, purchase.builder_id),
+    ]));
   }
   const template = { name: await purchaseProductName(db, purchase) }; // #3776: the order's own record
   await fireNotification(db, purchase.builder_id,

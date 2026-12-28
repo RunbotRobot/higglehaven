@@ -15,6 +15,7 @@
 // request or decides who is paid.
 
 import { SHARE_UNITS_PER_CENT } from '../../shared/money.js';
+import { withLedgerNote } from './higgles-ledger.js'; // #5912
 
 // One cent is SHARE_UNITS_PER_CENT units (a million; defined in shared/money.js so what a person reads uses the same unit).
 // Always an integer, never a float: a third of a cent (the 3% in three shares, #5139) loses under a millionth of a cent per
@@ -145,7 +146,7 @@ export function saleShareParts(amounts) {
 // `giveBack: true` is the dispute won, where the reversal's own taking is returned and the figure falls to what earlier
 // partial refunds had taken. Reads the purchase fresh (the caller's copy may be older than a concurrent delivery) and tries
 // once more if another delivery moved the figure in between. Returns the units taken from the builder (negative: given back).
-export async function settlePurchaseFraction(db, purchaseId, { refundedCents, giveBack = false }) {
+export async function settlePurchaseFraction(db, purchaseId, { refundedCents, giveBack = false, ledgerKind = null }) { // #5912: ledgerKind names the change in the higgle history
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const row = await db.prepare(
       'SELECT builder_id, total_cents, builder_share_cents, builder_share_units, builder_fraction_taken_units FROM purchases WHERE purchase_id = ?',
@@ -159,8 +160,9 @@ export async function settlePurchaseFraction(db, purchaseId, { refundedCents, gi
     const statements = settleFractionStatements(db, {
       purchaseId, builderId: row.builder_id, fromTakenUnits: row.builder_fraction_taken_units, toTakenUnits: target,
     });
-    const results = await db.batch(statements);
-    if (results[1].meta.changes === 1) return target - row.builder_fraction_taken_units;
+    const named = ledgerKind ? withLedgerNote(db, row.builder_id, { kind: ledgerKind, purchaseId }, statements) : statements;
+    const results = await db.batch(named);
+    if (results[1 + (named.length - statements.length > 0 ? 1 : 0)].meta.changes === 1) return target - row.builder_fraction_taken_units;
   }
   return 0;
 }

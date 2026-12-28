@@ -362,6 +362,12 @@ describe('Refund clawback interaction with an active hold (#1109)', () => {
     expect(refunded.response.status).toBe(200);
     const afterRefundBalance = (await builderRow(seller.builderId)).higgles_balance_cents;
     expect(afterRefundBalance).toBe(beforeBalance);
+    // #5912: the full refund's takeback is named a refund, with its sale, and leaves no note standing.
+    const refundLines = (await env.DB.prepare("SELECT delta_units FROM higgles_balance_changes WHERE builder_id = ? AND kind = 'refund' AND purchase_id = ?")
+      .bind(seller.builderId, bigPurchase.purchaseId).all()).results;
+    expect(refundLines.length).toBeGreaterThan(0);
+    expect(refundLines.reduce((n, r) => n + r.delta_units, 0)).toBeLessThan(0);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(seller.builderId).first()).n).toBe(0);
   });
 });
 
