@@ -292,18 +292,26 @@ describe('overlapping and piled bricks', () => {
     let seed = 7;
     const random = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
     const boxes = Array.from({ length: 700 }, () => boxAt(random() * 1.2, random() * 1.2, random() * 1.2));
+    // The number of steps is counted on a made-up clock that moves a fixed amount each time it is read, so every step does the same few units
+    // on any machine (#5961: counted on the real clock, a fast runner finished the 700 boxes in exactly five 1 ms steps and the count failed main).
     const job = createEnclosureJob(boxes);
-    let worstStep = 0;
+    let tick = 0;
+    const fakeNow = () => { tick += 0.25; return tick; };
     let steps = 0;
+    while (!job.step(1, fakeNow)) steps++;
+    steps++;
+    expect(steps).toBeGreaterThan(5);
+    // What a person feels, "Moving, looking and drawing never wait on loading": the longest a step takes on the real clock, on a job of its own.
+    const timed = createEnclosureJob(boxes);
+    let worstStep = 0;
     for (;;) {
       const start = performance.now();
-      const done = job.step(1);
+      const done = timed.step(1);
       worstStep = Math.max(worstStep, performance.now() - start);
-      steps++;
       if (done) break;
     }
     expect(worstStep).toBeLessThan(25);
-    expect(steps).toBeGreaterThan(5);
+    expect(timed.enclosed.size).toBe(job.enclosed.size);
     // More than MAX_NEIGHBOURS neighbours: drawn, never culled.
     expect(job.enclosed.size).toBe(0);
     expect(MAX_NEIGHBOURS).toBeLessThan(700);
