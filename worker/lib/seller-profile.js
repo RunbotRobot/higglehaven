@@ -37,6 +37,7 @@ import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #527
 // home instead of back through index.js.
 import { handleSellerPayouts, unpaidProceedsBlockMessage, sellerHasHeldShares } from './seller-payouts-tax.js';
 import { sellerPayoutScheduleEnabled, setManualPayoutSchedule } from './seller-payout-schedule.js'; // #5910
+import { paidPayoutQuote, takePaidPayout } from './seller-paid-payout.js'; // #5910 leaf 5
 import {
   sellerFromRow, getOrCreateSellerForUser, stripeAccountStatusJson, stripeConfigured, stripeRequest,
   stripeRequestV2, deriveStripeOnboardingStatus, requireSessionSeller, integerValue, selectRowsByIdsChunked,
@@ -89,6 +90,11 @@ async function handleSellers(request, env, db, route, url) {
 
   if (route.length === 3 && route[1] === 'me' && route[2] === 'stripe-onboarding-link') {
     return handleStripeOnboardingLink(request, env, db, 'seller');
+  }
+
+  // #5910 leaf 5: a payout sooner than the free one, for the payment provider's charge (GET what it would cost, POST to take it).
+  if (route.length === 3 && route[1] === 'me' && route[2] === 'payout-now') {
+    return handlePayoutNow(request, env, db);
   }
 
   if (route.length === 3 && route[1] === 'me' && route[2] === 'payouts') {
@@ -327,6 +333,22 @@ async function requireSeller(db, sellerId) {
   const row = await db.prepare('SELECT * FROM sellers WHERE seller_id = ?').bind(sellerId).first();
   if (!row) throw new HttpError('Seller not found', 404);
   return row;
+}
+
+async function handlePayoutNow(request, env, db) {
+  if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  const user = await requireCurrentUser(request, db);
+  const seller = await getOrCreateSellerForUser(db, user);
+  await checkRateLimit(db, `seller-payout-now:${seller.seller_id}`, STRIPE_RATE_LIMIT_MAX);
+  if (request.method === 'GET') {
+    const quote = await paidPayoutQuote(env, db, seller);
+    return json(quote.available
+      ? { available: true, balanceCents: quote.availableCents, chargeCents: quote.chargeCents, sendCents: quote.sendCents }
+      : { available: false, reason: quote.reason, ...(Number.isInteger(quote.availableCents) ? { balanceCents: quote.availableCents, chargeCents: quote.chargeCents } : {}) });
+  }
+  const body = await readJson(request);
+  const done = await takePaidPayout(env, db, seller, body?.expectedChargeCents);
+  return json({ sentCents: done.sentCents, chargeCents: done.chargeCents });
 }
 
 async function handleMySeller(request, env, db) {
