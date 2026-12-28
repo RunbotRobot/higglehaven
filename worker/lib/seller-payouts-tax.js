@@ -32,6 +32,7 @@ import {
   encryptTaxIdPayload, decryptTaxIdPayload, stripeAccountStatusJson,
   getOrCreateSellerForUser, nonnegativeInteger, formatCents, stripeConfigured, stripeRequest,
 } from '../index.js';
+import { readPayoutDestination } from './payout-destination.js'; // #5913
 
 // Same reasoning as worker/lib/stripe.js's own duplicate -- see this
 // module's own header comment above.
@@ -772,7 +773,22 @@ export async function handleSellerPayouts(request, env, db) {
     const heldWaiting = await heldTotalsFor(db, sessionSeller.seller_id);
     // `stopped`: nothing more can be held for them (a cap, or their oldest held sale has passed the longest hold), so their priced products
     // are "not on sale yet" again until payout set-up is complete; Sell says so beside the amount.
-    return json({ ...summary, payoutsNeededToCharge, heldWaiting: { count: heldWaiting.heldCount, cents: heldWaiting.heldCents, stopped: heldSellingStopped(heldWaiting, heldMaxDays(env)) } });
+    // #5913: where payouts go (the bank's name and last four digits), read from the provider now and not kept; absent when there is no account
+    // to ask about or the provider could not say, so the screen simply leaves the line off.
+    // It is a real outbound call on the shared key, so it has its own allowance (the same one every seller Stripe call has); past it the line is
+    // left off, never the screen refused.
+    let payoutDestination = null;
+    if (sessionSeller.stripe_account_id) {
+      try {
+        await checkRateLimit(db, `seller-payout-destination:${sessionSeller.seller_id}`, STRIPE_RATE_LIMIT_MAX);
+        payoutDestination = await readPayoutDestination(env, sessionSeller.stripe_account_id);
+      } catch { /* over the allowance or unknown: no line */ }
+    }
+    return json({
+      ...summary, payoutsNeededToCharge,
+      heldWaiting: { count: heldWaiting.heldCount, cents: heldWaiting.heldCents, stopped: heldSellingStopped(heldWaiting, heldMaxDays(env)) },
+      ...(payoutDestination ? { payoutDestination } : {}),
+    });
   }
 
   if (request.method === 'POST') {

@@ -138,6 +138,10 @@ export function createFakeStripe() {
       return [200, r];
     }
     if (resource === 'balance') return [200, { object: 'balance', available: [{ amount: 5000000, currency: 'usd' }], pending: [{ amount: 0, currency: 'usd' }] }];
+    // #5913: where a connected account's payouts go. Stripe's own test bank, as a seller's account in test mode shows it.
+    if (resource === 'accounts' && method === 'GET' && a && b === 'external_accounts') {
+      return [200, { object: 'list', data: [{ id: 'ba_walk', object: 'bank_account', bank_name: 'STRIPE TEST BANK', last4: '6789', default_for_currency: true, currency: 'usd', country: 'US' }], has_more: false }];
+    }
     if (resource === 'accounts' && method === 'GET' && a && !b) {
       return [200, { id: a, object: 'account', charges_enabled: true, payouts_enabled: true, details_submitted: true, capabilities: { transfers: 'active', card_payments: 'active' }, requirements: { currently_due: [], past_due: [], eventually_due: [], disabled_reason: null, pending_verification: [] }, future_requirements: { currently_due: [], past_due: [], eventually_due: [] } }];
     }

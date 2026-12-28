@@ -29,6 +29,7 @@ import {
 import {
   fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, changeSellerBankAccount, correctSellerBusinessDetails,
 } from '../api.js';
+import { payoutDestinationText } from './payoutDestinationLine.js'; // #5913
 import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
   businessDetailsDue,
@@ -520,6 +521,7 @@ function buildForm(account, onSubmitted) {
 // #4042: what is owed, first in the leaf, whether or not an account exists to be paid into: the server's own
 // figures (GET /api/sellers/me/payouts answers for any seller). Cash out only where there is an account.
 function buildOwed(account) {
+  let lastPayouts = null;
   const block = el('div', 'payout-balance');
   block.append(el('h3', 'payout-step-title', 'Owed to you'));
   const total = el('p', 'payout-owed', 'Loading…');
@@ -541,6 +543,7 @@ function buildOwed(account) {
   async function refresh() {
     try {
       const payouts = await fetchSellerPayouts();
+      lastPayouts = payouts; // #5913: the line that says where payouts go reads it from the same answer
       total.textContent = `${formatPriceCents(payouts.availableCents + payouts.heldCents)} owed to you so far`;
       const parts = [`Available to cash out: ${formatPriceCents(payouts.availableCents)}`];
       if (payouts.heldCents > 0) parts.push(`Held: ${formatPriceCents(payouts.heldCents)}`);
@@ -594,7 +597,7 @@ function buildOwed(account) {
     }
   });
 
-  return { block, refresh };
+  return { block, refresh, payouts: () => lastPayouts };
 }
 
 // `known`: an account view just read from Stripe (the checking watch below), drawn as it is instead of being read again.
@@ -706,7 +709,11 @@ async function renderPayouts(body, known = null) {
   open.addEventListener('click', () => { for (const other of openers) other.hidden = true; });
   if (business) body.append(business.opener, business.short);
   body.append(open, form);
-  if (bank) body.append(bank.opener, bank.short);
+  // #5913: where payouts go, read from the provider when this screen opened (never kept here), beside the control that changes it. Left off
+  // when the provider could not say; nothing about it is an error on the screen.
+  const bankLine = el('p', 'payout-note payout-bank-line');
+  bankLine.hidden = true;
+  if (bank) body.append(bankLine, bank.opener, bank.short);
 
   // #5228: while Stripe is still checking, ask again a few times and show the answer when it has one. A form the person
   // has opened is never redrawn under them: only the status line and the Stripe step change then.
@@ -723,6 +730,12 @@ async function renderPayouts(body, known = null) {
   }
 
   await owed.refresh();
+  if (stale()) return;
+  const destinationText = account.configured && account.connected ? payoutDestinationText(owed.payouts()?.payoutDestination) : null;
+  if (destinationText) {
+    bankLine.textContent = destinationText;
+    bankLine.hidden = false;
+  }
 }
 
 export function openPayoutsLeaf() {

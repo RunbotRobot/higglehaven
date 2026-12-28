@@ -46,6 +46,15 @@ describe('the fake Stripe', () => {
   });
 
   // #5135: the app once made a tab's payment unconfirmed with off_session set; Stripe refuses that, and a fake that took it hid the bug.
+  // #5913: the Payouts screen reads where a seller's payouts go (the bank's name and last four digits) from the provider.
+  it('lists a connected account\'s bank as Stripe\'s own test bank, with the digits and nothing more', () => {
+    const fake = createFakeStripe();
+    const [status, list] = get(fake, 'accounts/acct_s1/external_accounts?limit=10');
+    expect(status).toBe(200);
+    expect(list.data).toEqual([expect.objectContaining({ object: 'bank_account', bank_name: 'STRIPE TEST BANK', last4: '6789', default_for_currency: true })]);
+    expect(JSON.stringify(list)).not.toMatch(/account_number|routing_number/);
+  });
+
   it('refuses off_session on a payment that is not confirmed in the same call, as Stripe does', () => {
     const fake = createFakeStripe();
     const [status, body] = post(fake, 'payment_intents', { amount: '61', off_session: 'true', confirm: 'false' });
