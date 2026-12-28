@@ -214,6 +214,7 @@ import { sweepTabs } from './lib/tab-sweeps.js'; // #5135
 import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-payment-sweeps.js'; // #5140, #5141
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { sweepHeldShares } from './lib/held-sales-transfer.js'; // #5272
+import { sweepDisputePutBacks } from './lib/dispute-recovery.js'; // #5921
 import { sweepSellerPayouts } from './lib/seller-payout-job.js'; // #5910
 import { sweepHeldReminders } from './lib/held-sales-reminders.js'; // #5272
 import { handleOrderThreads, handleAdminOrderMessageReport } from './lib/order-threads.js'; // #5600
@@ -659,6 +660,11 @@ export default {
     // #5272: sales held for a seller whose payouts are now complete are paid (a Transfer that failed is tried again here). One indexed read when none.
     ctx.waitUntil(sweepHeldShares(env).catch((error) => {
       console.error('sweepHeldShares failed', error);
+    }));
+    // #5921: money taken from a seller when a dispute opened, and owed back to them since it was won, is sent again when the
+    // first try was refused or the seller could not be paid then. One indexed read when none is waiting.
+    ctx.waitUntil(sweepDisputePutBacks(env).catch((error) => {
+      console.error('sweepDisputePutBacks failed', error);
     }));
     // #5910: sellers on a manual payout schedule are paid out once their balance reaches the break-even floor (daily cron only; nothing
     // happens while SELLER_PAYOUT_SCHEDULE_ENABLED is off).
@@ -4491,6 +4497,23 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     settledAt: row.settled_at,
   }));
 
+  // #5921: what was taken from them, as a seller, when a card dispute opened on one of their sales, and what was sent back when
+  // it was won. The sale itself is among their sales; this says what the dispute did to their money. Amounts and states only.
+  const disputeRecoveries = sellerId ? (await db.prepare(`
+    SELECT d.disputed_cents, d.recovered_cents, d.recovery_state, d.put_back_state, d.put_back_cents, d.created_at, d.updated_at, p.product_name
+    FROM dispute_recoveries d LEFT JOIN purchases p ON p.purchase_id = d.purchase_id
+    WHERE d.seller_id = ? ORDER BY d.created_at DESC
+  `).bind(sellerId).all()).results.map((row) => ({
+    productName: row.product_name,
+    disputedCents: row.disputed_cents,
+    takenBackCents: row.recovered_cents,
+    takenBackState: row.recovery_state,
+    sentBackCents: row.put_back_cents,
+    sentBackState: row.put_back_state,
+    openedAt: row.created_at,
+    updatedAt: row.updated_at,
+  })) : [];
+
   // #5141: avatars and animations that were theirs to use while a bank payment for them was on its way, keyed on the account.
   // `endedAt` is when that payment arrived (the purchase in purchasesAsBuyer then backs it) or did not go through (it left).
   const bankEarlyUse = (await db.prepare(`
@@ -4568,6 +4591,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       purchaseTabs,
       bankPayments,
       bankReturns,
+      disputeRecoveries,
       bankEarlyUse,
       tabCard,
     };
@@ -4742,6 +4766,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     purchaseTabs,
     bankPayments,
     bankReturns,
+    disputeRecoveries,
     bankEarlyUse,
     tabCard,
   };

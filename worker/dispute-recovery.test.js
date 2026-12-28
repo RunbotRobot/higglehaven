@@ -1,0 +1,442 @@
+// #5921 leaf 2: a card dispute takes the seller's share back at Stripe when it opens, and sends it back when it is won
+// (worker/lib/dispute-recovery.js, migration 0319), behind DISPUTE_COST_TO_SELLER_ENABLED. With the switch off a card dispute
+// is handled exactly as before. Stripe is faked at the fetch boundary, as in worker/bank-returns.test.js. Own file (own D1).
+import { applyD1Migrations, env, SELF } from 'cloudflare:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
+import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
+import {
+  disputeCostToSellerEnabled, disputedFraction, standingChargeCents, recoverForDispute, putBackForDispute, sweepDisputePutBacks,
+  putBackKey, putBackTryDue, PUT_BACK_FAST_TRIES,
+} from './lib/dispute-recovery.js';
+
+let seller;
+let host;
+let landletId;
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  env.STRIPE_WEBHOOK_SECRET = 'test-stripe-webhook-secret';
+  const adminSession = (await signupAdmin('dpr-admin')).session;
+  seller = await signupSeller('dpr-seller');
+  host = await signupAdmin('dpr-host');
+  landletId = 'dpr-landlet';
+  expect((await api('/landlets', adminSession({ method: 'POST', body: JSON.stringify({ landletId, name: landletId, areaM2: 1000, status: 'greenbelt' }) }))).response.status).toBe(201);
+  expect((await api(`/landlets/${landletId}/claim`, host.session({ method: 'POST' }))).response.status).toBe(200);
+  await env.DB.prepare("UPDATE sellers SET stripe_account_id = 'acct_dpr', stripe_onboarding_status = 'complete', stripe_updated_at = ? WHERE seller_id = ?")
+    .bind(new Date().toISOString(), seller.sellerId).run();
+});
+afterEach(() => { delete env.PAYMENT_CHOICE_ENABLED; delete env.DISPUTE_COST_TO_SELLER_ENABLED; });
+afterAll(() => { env.STRIPE_WEBHOOK_SECRET = undefined; });
+
+// Stripe, faked. One transfer and one application fee stand behind every payment (a destination charge). `behaviour.reversal`
+// and `behaviour.transfer` say how a reversal and a new Transfer are answered: 'made' (the default), 'refuse' (Stripe says no)
+// or 'down' (it cannot be reached).
+function mockStripe(behaviour = {}) {
+  const calls = [];
+  const reversals = [];
+  const transfers = [];
+  const originalFetch = globalThis.fetch;
+  env.STRIPE_SECRET_KEY = 'test-stripe-key';
+  const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (input, init) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    if (!url.includes('stripe.com')) return originalFetch(input, init);
+    const path = url.split('/v1/')[1];
+    const method = init?.method || 'GET';
+    const body = new URLSearchParams(String(init?.body || ''));
+    calls.push({ path, method, body, key: new Headers(init?.headers || {}).get('idempotency-key') });
+    if (method === 'GET' && path.startsWith('payment_intents/') && behaviour.intent === 'missing') return answer({ error: { message: 'No such payment_intent' } }, 404);
+    if (method === 'GET' && path.startsWith('payment_intents/')) return answer({ id: path.split('/')[1].split('?')[0], latest_charge: { id: 'ch_dpr', transfer: 'tr_dpr', application_fee: 'fee_dpr' } });
+    if (method === 'GET' && /^transfers\/[^/]+\/reversals/.test(path)) return answer({ data: reversals.filter((r) => r.transfer === path.split('/')[1]) });
+    if (method === 'GET' && path.startsWith('transfers?')) {
+      const group = new URLSearchParams(path.split('?')[1]).get('transfer_group');
+      return answer({ data: transfers.filter((t) => t.transfer_group === group) });
+    }
+    if (method === 'GET' && path.startsWith('transfers/')) {
+      const id = path.split('/')[1];
+      return answer({ id, amount: behaviour.transferCents ?? 100000, amount_reversed: reversals.filter((r) => r.transfer === id).reduce((sum, r) => sum + r.amount, 0) });
+    }
+    if (method === 'POST' && /^transfers\/[^/]+\/reversals$/.test(path)) {
+      if (behaviour.reversal === 'down') return answer({}, 500);
+      if (behaviour.reversal === 'refuse') return answer({ error: { message: 'Insufficient funds in Stripe account.' } }, 400);
+      const made = { id: `trr_${reversals.length + 1}`, transfer: path.split('/')[1], amount: Number(body.get('amount')), metadata: { purchaseId: body.get('metadata[purchaseId]'), disputeFor: body.get('metadata[disputeFor]') } };
+      reversals.push(made);
+      return answer(made);
+    }
+    if (method === 'POST' && path === 'transfers') {
+      if (behaviour.transfer === 'down') return answer({}, 500);
+      if (behaviour.transfer === 'refuse') return answer({ error: { message: 'You have insufficient available funds in your Stripe account.', code: 'balance_insufficient' } }, 400);
+      const made = { id: `tr_back_${transfers.length + 1}`, amount: Number(body.get('amount')), destination: body.get('destination'), transfer_group: body.get('transfer_group') };
+      transfers.push(made);
+      return answer(made);
+    }
+    if (method === 'POST' && path === 'payment_intents') return answer({ id: `pi_dpr_${crypto.randomUUID().slice(0, 8)}`, client_secret: 'cs_dpr' });
+    return answer({ id: `obj_${calls.length}` });
+  };
+  return {
+    calls, reversals, transfers, behaviour,
+    made: (pattern) => calls.filter((c) => c.method === 'POST' && pattern.test(c.path)),
+    restore() { globalThis.fetch = originalFetch; env.STRIPE_SECRET_KEY = undefined; },
+  };
+}
+const metadataOf = (sent) => Object.fromEntries([...sent.entries()].filter(([key]) => key.startsWith('metadata[')).map(([key, value]) => [key.slice(9, -1), value]));
+
+// A $10.00 avatar bought by card: the order exists, its seller was sent their share by the destination charge.
+async function paidOrder(tag, stripe) {
+  env.PAYMENT_CHOICE_ENABLED = 'true';
+  const templateId = `dpr-template-${tag}`;
+  const made = await api('/catalog', seller.session({ method: 'POST', body: JSON.stringify({
+    templateId, name: `Thing ${tag}`, category: 'avatar', color: '#123456', dimensions: { width: 1, depth: 1, height: 1 }, priceCents: 1000, sellerId: seller.sellerId,
+  }) }));
+  expect(made.response.status, JSON.stringify(made.body)).toBe(201);
+  const instanceId = `dpr-instance-${tag}`;
+  expect((await api('/instances', host.session({ method: 'POST', body: JSON.stringify({ instanceId, landletId, templateId, x: 1, y: 0 }) }))).response.status).toBe(201);
+  const buyer = await signupBuilder(`dpr-buyer-${tag}`);
+  const started = await api(`/instances/${instanceId}/purchase`, buyer.session({ method: 'POST', body: JSON.stringify({ paymentMethod: 'card' }) }));
+  expect(started.response.status, JSON.stringify(started.body)).toBe(200);
+  const sent = stripe.calls.find((c) => c.path === 'payment_intents' && c.method === 'POST' && c.body.get('metadata[instanceId]') === instanceId).body;
+  const paymentIntent = { id: started.body.paymentIntentId, status: 'succeeded', amount: Number(sent.get('amount')), metadata: metadataOf(sent) };
+  await finalizeSucceededPaymentIntent(env, paymentIntent);
+  const purchase = await env.DB.prepare('SELECT * FROM purchases WHERE payment_intent_id = ?').bind(paymentIntent.id).first();
+  expect(purchase.payment_method).toBe('card');
+  // What every test below reads: the price the shares were taken on, the commission, the seller's share, the whole charge.
+  const share = purchase.total_cents - purchase.commission_cents;
+  const charged = purchase.total_cents + (purchase.card_charge_cents || 0) + (purchase.tax_cents || 0);
+  expect(charged).toBe(paymentIntent.amount);
+  return { buyer, paymentIntent, purchase, share, charged };
+}
+
+let eventCount = 0;
+const disputeIdOf = (paymentIntentId) => `dp_dpr_${paymentIntentId}`;
+// The events Stripe sends for a card dispute: funds_withdrawn when it opens, funds_reinstated when it is won.
+async function postDispute(type, paymentIntentId, amountCents, created = Math.floor(Date.now() / 1000) + eventCount) {
+  eventCount += 1;
+  const dispute = {
+    id: disputeIdOf(paymentIntentId), object: 'dispute', payment_intent: paymentIntentId, charge: 'ch_dpr', amount: amountCents,
+    status: type === 'charge.dispute.funds_reinstated' ? 'won' : 'needs_response', reason: 'fraudulent',
+    balance_transactions: [{ amount: -amountCents, fee: 1500, type: 'adjustment' }], evidence_details: { due_by: created + 9 * 86400 },
+  };
+  const rawBody = JSON.stringify({ id: `evt_dpr_${eventCount}`, type, created, data: { object: dispute } });
+  const ts = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${rawBody}`)));
+  const hex = [...sig].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return SELF.fetch('https://higglehaven.test/api/auth/stripe-webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${hex}` }, body: rawBody,
+  });
+}
+const opened = (paymentIntentId, amountCents, created) => postDispute('charge.dispute.funds_withdrawn', paymentIntentId, amountCents, created);
+const won = (paymentIntentId, amountCents, created) => postDispute('charge.dispute.funds_reinstated', paymentIntentId, amountCents, created);
+const recoveryRow = (purchaseId) => env.DB.prepare('SELECT * FROM dispute_recoveries WHERE purchase_id = ?').bind(purchaseId).first();
+const purchaseRow = (purchaseId) => env.DB.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(purchaseId).first();
+
+describe('the switch (#5921)', () => {
+  it('is on only for the exact string "true"', () => {
+    expect(disputeCostToSellerEnabled({ DISPUTE_COST_TO_SELLER_ENABLED: 'true' })).toBe(true);
+    for (const value of [undefined, '', 'false', 'TRUE', '1', true]) expect(disputeCostToSellerEnabled({ DISPUTE_COST_TO_SELLER_ENABLED: value })).toBe(false);
+    expect(disputeCostToSellerEnabled(undefined)).toBe(false);
+  });
+
+  it('off: a card dispute moves nothing at the seller and writes no record, when it opens and when it is won', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, charged } = await paidOrder('off', stripe);
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect((await won(paymentIntent.id, charged)).status).toBe(200);
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+      expect(stripe.made(/reversals$/)).toHaveLength(0);
+      expect(stripe.made(/^application_fees\//)).toHaveLength(0);
+      expect(stripe.made(/^transfers$/)).toHaveLength(0);
+      expect(await recoveryRow(purchase.purchase_id)).toBeNull();
+    } finally { stripe.restore(); }
+  });
+});
+
+describe('a card dispute with the switch on (#5921)', () => {
+  it('takes the seller\'s share back when it opens and sends exactly that back when it is won, once', async () => {
+    const stripe = mockStripe();
+    try {
+      const { buyer, paymentIntent, purchase, share, charged } = await paidOrder('whole', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      const disputeId = disputeIdOf(paymentIntent.id);
+
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      // At Stripe: the transfer is reversed for the price the shares were taken on and the commission handed back to the
+      // seller, so the seller is out exactly their share. The card charge and any tax stay where they were.
+      const reversal = stripe.made(/^transfers\/tr_dpr\/reversals$/);
+      expect(reversal).toHaveLength(1);
+      expect(reversal[0].body.get('amount')).toBe(String(purchase.total_cents));
+      expect(reversal[0].body.get('metadata[disputeFor]')).toBe(`${disputeId}:${purchase.purchase_id}`);
+      expect(reversal[0].key).toBe(`dispute-reversal:${disputeId}:${purchase.purchase_id}`);
+      const feeBack = stripe.made(/^application_fees\/fee_dpr\/refunds$/);
+      expect(feeBack).toHaveLength(1);
+      expect(feeBack[0].body.get('amount')).toBe(String(purchase.commission_cents));
+      expect(feeBack[0].key).toBe(`dispute-fee-back:${disputeId}:${purchase.purchase_id}`);
+      expect(stripe.made(/^refunds$/)).toHaveLength(0); // the buyer's bank already took the money
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({
+        dispute_id: disputeId, payment_intent_id: paymentIntent.id, seller_id: seller.sellerId,
+        disputed_cents: charged, seller_share_cents: share, recovered_cents: share, recovery_state: 'recovered', put_back_state: null, put_back_cents: 0,
+      });
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+
+      // Won: Stripe has returned the money to the platform, and the seller is sent what was taken.
+      expect((await won(paymentIntent.id, charged)).status).toBe(200);
+      const back = stripe.made(/^transfers$/);
+      expect(back).toHaveLength(1);
+      expect(back[0].body.get('amount')).toBe(String(share));
+      expect(back[0].body.get('destination')).toBe('acct_dpr');
+      expect(back[0].body.get('transfer_group')).toBe(`dispute-won-${disputeId}-${purchase.purchase_id}`);
+      expect(back[0].key).toBe(`dispute-put-back:${disputeId}:${purchase.purchase_id}`);
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'sent', put_back_cents: share, put_back_transfer_id: 'tr_back_1' });
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+
+      // A redelivery of either event moves nothing more.
+      expect((await won(paymentIntent.id, charged)).status).toBe(200);
+      expect(stripe.made(/^transfers$/)).toHaveLength(1);
+      expect(stripe.reversals).toHaveLength(1);
+
+      // The seller's own data export says what the dispute did to their money (and a buyer's says nothing of it).
+      const mine = (await api('/auth/export-data', seller.session())).body.commerce.disputeRecoveries;
+      expect(mine.find((r) => r.productName === 'Thing whole')).toMatchObject({ disputedCents: charged, takenBackCents: share, takenBackState: 'recovered', sentBackCents: share, sentBackState: 'sent' });
+      expect((await api('/auth/export-data', buyer.session())).body.commerce.disputeRecoveries).toEqual([]);
+    } finally { stripe.restore(); }
+  });
+
+  it('marks nothing while Stripe cannot be reached at the opening, so the redelivered event does the whole thing, once', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('down', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      stripe.behaviour.reversal = 'down';
+      expect((await opened(paymentIntent.id, charged, 1_900_000_000)).status).toBeGreaterThanOrEqual(500);
+      expect(await recoveryRow(purchase.purchase_id)).toBeNull();
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+      stripe.behaviour.reversal = 'made';
+      expect((await opened(paymentIntent.id, charged, 1_900_000_000)).status).toBe(200);
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ recovered_cents: share, recovery_state: 'recovered' });
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect((await opened(paymentIntent.id, charged, 1_900_000_000)).status).toBe(200);
+      expect(stripe.reversals).toHaveLength(1);
+      expect((await env.DB.prepare('SELECT count(*) AS n FROM dispute_recoveries WHERE purchase_id = ?').bind(purchase.purchase_id).first()).n).toBe(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('records what Stripe refused to give back, still cancels the order, and sends nothing on a win because nothing was taken', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('refused', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      stripe.behaviour.reversal = 'refuse';
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ seller_share_cents: share, recovered_cents: 0, recovery_state: 'not_recovered' });
+      expect(stripe.made(/^application_fees\//)).toHaveLength(0);
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect((await won(paymentIntent.id, charged)).status).toBe(200);
+      expect(stripe.made(/^transfers$/)).toHaveLength(0);
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'none', put_back_cents: 0 });
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+    } finally { stripe.restore(); }
+  });
+
+  it('records the dispute as not recovered when the payment cannot be found at Stripe', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('gone', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      stripe.behaviour.intent = 'missing';
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ seller_share_cents: share, recovered_cents: 0, recovery_state: 'not_recovered' });
+    } finally { stripe.restore(); }
+  });
+
+  it('takes back only the disputed part when the buyer\'s bank disputes part of the payment, and sends that part back on a win', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('half', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      const half = Math.floor(charged / 2);
+      expect((await opened(paymentIntent.id, half)).status).toBe(200);
+      const fraction = half / charged;
+      const halfShare = Math.round(share * fraction);
+      const priceAsked = Math.round((purchase.total_cents * halfShare) / share);
+      const feeBack = Math.round((purchase.commission_cents * priceAsked) / purchase.total_cents);
+      expect(stripe.made(/^transfers\/tr_dpr\/reversals$/)[0].body.get('amount')).toBe(String(priceAsked));
+      expect(stripe.made(/^application_fees\/fee_dpr\/refunds$/)[0].body.get('amount')).toBe(String(feeBack));
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ disputed_cents: Math.round(charged * fraction), seller_share_cents: halfShare, recovered_cents: priceAsked - feeBack, recovery_state: 'recovered' });
+      expect((await won(paymentIntent.id, half)).status).toBe(200);
+      expect(stripe.made(/^transfers$/)[0].body.get('amount')).toBe(String(priceAsked - feeBack));
+    } finally { stripe.restore(); }
+  });
+
+  it('restores nothing while Stripe cannot be reached at the win, so the redelivered event sends the money and restores the order', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('windown', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(paymentIntent.id, charged, 1_900_001_000)).status).toBe(200);
+      stripe.behaviour.transfer = 'down';
+      expect((await won(paymentIntent.id, charged, 1_900_001_100)).status).toBeGreaterThanOrEqual(500);
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: null, put_back_attempts: 0 });
+      stripe.behaviour.transfer = 'made';
+      expect((await won(paymentIntent.id, charged, 1_900_001_100)).status).toBe(200);
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'sent', put_back_cents: share });
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+      expect(stripe.transfers).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('when Stripe refuses the Transfer on a win the order is restored, the money waits, and the cron sends it under the next key, once', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('short', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      const disputeId = disputeIdOf(paymentIntent.id);
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      stripe.behaviour.transfer = 'refuse';
+      expect((await won(paymentIntent.id, charged)).status).toBe(200);
+      expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'waiting', put_back_attempts: 1, put_back_cents: 0 });
+      // The switch can be off by now: money taken is still owed.
+      delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+      expect(await sweepDisputePutBacks(env)).toMatchObject({ sent: 0 }); // still refused; the count moves on
+      expect((await recoveryRow(purchase.purchase_id)).put_back_attempts).toBe(2);
+      stripe.behaviour.transfer = 'made';
+      expect(await sweepDisputePutBacks(env)).toMatchObject({ sent: 1 });
+      const sent = stripe.made(/^transfers$/);
+      expect(sent.map((c) => c.key)).toEqual([
+        `dispute-put-back:${disputeId}:${purchase.purchase_id}`,
+        `dispute-put-back:${disputeId}:${purchase.purchase_id}:1`,
+        `dispute-put-back:${disputeId}:${purchase.purchase_id}:2`,
+      ]);
+      expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'sent', put_back_cents: share });
+      expect(stripe.transfers).toHaveLength(1);
+      expect(await sweepDisputePutBacks(env)).toMatchObject({ waiting: 0, sent: 0 });
+      expect(stripe.transfers).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+
+  it('finds a Transfer that was made before the record was written, and does not make it again', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, share, charged } = await paidOrder('landed', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      const disputeId = disputeIdOf(paymentIntent.id);
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      stripe.transfers.push({ id: 'tr_earlier', amount: share, destination: 'acct_dpr', transfer_group: `dispute-won-${disputeId}-${purchase.purchase_id}` });
+      const row = await putBackForDispute(env, await purchaseRow(purchase.purchase_id), disputeId);
+      expect(row).toMatchObject({ put_back_state: 'sent', put_back_transfer_id: 'tr_earlier', put_back_cents: share });
+      expect(stripe.made(/^transfers$/)).toHaveLength(0);
+    } finally { stripe.restore(); }
+  });
+
+  it('does not send a stopped seller their money by a rule: it waits for a person', async () => {
+    const stripe = mockStripe();
+    try {
+      const { paymentIntent, purchase, charged } = await paidOrder('stopped', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(paymentIntent.id, charged)).status).toBe(200);
+      const owner = await env.DB.prepare('SELECT user_id FROM sellers WHERE seller_id = ?').bind(seller.sellerId).first();
+      await env.DB.prepare('INSERT INTO closed_sellers (seller_id, user_id) VALUES (?, ?)').bind(seller.sellerId, owner.user_id).run();
+      try {
+        expect((await won(paymentIntent.id, charged)).status).toBe(200);
+        expect(stripe.made(/^transfers$/)).toHaveLength(0);
+        expect(await recoveryRow(purchase.purchase_id)).toMatchObject({ put_back_state: 'waiting', put_back_attempts: 0 });
+        expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeNull();
+      } finally {
+        await env.DB.prepare('DELETE FROM closed_sellers WHERE seller_id = ?').bind(seller.sellerId).run();
+      }
+      // Once the seller is no longer stopped, the cron sends it.
+      expect(await sweepDisputePutBacks(env)).toMatchObject({ sent: 1 });
+    } finally { stripe.restore(); }
+  });
+
+  it('leaves an order that was already refunded in full alone: the refund took the seller\'s share', async () => {
+    const stripe = mockStripe();
+    try {
+      const { purchase } = await paidOrder('refunded', stripe);
+      const row = await recoverForDispute(env, { ...purchase, refunded_at: new Date().toISOString(), refunded_amount_cents: purchase.total_cents }, { id: 'dp_dpr_refunded' });
+      expect(row).toMatchObject({ disputed_cents: 0, seller_share_cents: 0, recovered_cents: 0, recovery_state: 'nothing_to_recover' });
+      expect(stripe.made(/reversals$/)).toHaveLength(0);
+    } finally { stripe.restore(); }
+  });
+
+  it('for a cart line, and a sale on a tab, reverses the seller\'s own Transfer by their share, with no fee to hand back', async () => {
+    const stripe = mockStripe();
+    try {
+      const first = await paidOrder('cart1', stripe);
+      const second = await paidOrder('cart2', stripe);
+      const asLine = (purchase, lineNo) => ({ ...purchase, payment_intent_id: 'pi_dpr_cart', basket_order_id: 'bko_dpr', basket_line_no: lineNo, stripe_transfer_id: `tr_line_${lineNo}` });
+      const lines = [asLine(first.purchase, 1), asLine(second.purchase, 2)];
+      const dispute = { id: 'dp_dpr_cart', amount: first.charged + second.charged };
+      expect(disputedFraction(dispute, lines)).toBe(1);
+      const rowOne = await recoverForDispute(env, lines[0], dispute, 1);
+      const rowTwo = await recoverForDispute(env, lines[1], dispute, 1);
+      expect(stripe.made(/^transfers\/tr_line_1\/reversals$/)[0].body.get('amount')).toBe(String(first.share));
+      expect(stripe.made(/^transfers\/tr_line_2\/reversals$/)[0].body.get('amount')).toBe(String(second.share));
+      expect(stripe.made(/^application_fees\//)).toHaveLength(0);
+      expect(rowOne).toMatchObject({ recovered_cents: first.share, recovery_state: 'recovered', disputed_cents: first.charged });
+      expect(rowTwo).toMatchObject({ recovered_cents: second.share, recovery_state: 'recovered' });
+      // A line whose seller was never sent anything has nothing to take back.
+      const third = await paidOrder('cart3', stripe);
+      const unpaid = await recoverForDispute(env, { ...asLine(third.purchase, 3), stripe_transfer_id: null }, dispute, 1);
+      expect(unpaid).toMatchObject({ seller_share_cents: 0, recovered_cents: 0, recovery_state: 'nothing_to_recover' });
+    } finally { stripe.restore(); }
+  });
+
+  it('for a sale held before payouts, reverses the late Transfer if it was made and finds nothing at the seller if it was not', async () => {
+    const stripe = mockStripe();
+    try {
+      const paid = await paidOrder('heldpaid', stripe);
+      await env.DB.prepare("INSERT INTO held_seller_shares (purchase_id, seller_id, amount_cents, state, transfer_id) VALUES (?, ?, ?, 'transferred', 'tr_late')")
+        .bind(paid.purchase.purchase_id, seller.sellerId, paid.share).run();
+      const row = await recoverForDispute(env, { ...paid.purchase, stripe_transfer_id: 'tr_late' }, { id: 'dp_dpr_heldpaid' }, 1);
+      expect(stripe.made(/^transfers\/tr_late\/reversals$/)[0].body.get('amount')).toBe(String(paid.share));
+      expect(stripe.made(/^application_fees\//)).toHaveLength(0); // the charge was the platform's own
+      expect(row).toMatchObject({ recovered_cents: paid.share, recovery_state: 'recovered' });
+
+      const waiting = await paidOrder('heldwaiting', stripe);
+      await env.DB.prepare("INSERT INTO held_seller_shares (purchase_id, seller_id, amount_cents, state) VALUES (?, ?, ?, 'held')")
+        .bind(waiting.purchase.purchase_id, seller.sellerId, waiting.share).run();
+      const none = await recoverForDispute(env, waiting.purchase, { id: 'dp_dpr_heldwaiting' }, 1);
+      expect(none).toMatchObject({ seller_share_cents: 0, recovered_cents: 0, recovery_state: 'nothing_to_recover' });
+      expect(stripe.reversals).toHaveLength(1);
+    } finally { stripe.restore(); }
+  });
+});
+
+describe('the figures behind it (#5921)', () => {
+  const order = (over = {}) => ({ total_cents: 1000, card_charge_cents: 60, tax_cents: 40, refunded_amount_cents: 0, refunded_at: null, pre_dispute_refunded_amount_cents: null, ...over });
+
+  it('reads what a charge still held for an order, before this dispute, in the charge\'s own terms', () => {
+    expect(standingChargeCents(order())).toBe(1100);
+    expect(standingChargeCents(order({ refunded_amount_cents: 500 }))).toBe(550); // half the price refunded: half the charge stands
+    // Already marked by this dispute (the withdrawal sets the order refunded in full and keeps what stood before): read as before.
+    expect(standingChargeCents(order({ refunded_at: 'x', refunded_amount_cents: 1000, pre_dispute_refunded_amount_cents: 0 }))).toBe(1100);
+    expect(standingChargeCents(order({ refunded_at: 'x', refunded_amount_cents: 1000, pre_dispute_refunded_amount_cents: 500 }))).toBe(550);
+    // Refunded in full by a real refund: nothing stands.
+    expect(standingChargeCents(order({ refunded_at: 'x', refunded_amount_cents: 1000 }))).toBe(0);
+  });
+
+  it('works out the disputed part over every order on the payment, the same on a redelivery', () => {
+    const lines = [order(), order({ total_cents: 3000, card_charge_cents: 0, tax_cents: 0 })]; // 1100 + 3000
+    expect(disputedFraction({ amount: 4100 }, lines)).toBe(1);
+    expect(disputedFraction({ amount: 2050 }, lines)).toBe(0.5);
+    expect(disputedFraction({ amount: 9999 }, lines)).toBe(1); // never more than the whole
+    const marked = [{ ...lines[0], refunded_at: 'x', refunded_amount_cents: 1000, pre_dispute_refunded_amount_cents: 0 }, lines[1]];
+    expect(disputedFraction({ amount: 2050 }, marked)).toBe(0.5);
+    // No usable amount on the event: the whole.
+    expect(disputedFraction({}, lines)).toBe(1);
+    expect(disputedFraction({ amount: 100 }, [])).toBe(1);
+  });
+
+  it('uses a new key for a put-back only after a refusal, and tries a much-refused one once an hour', () => {
+    expect(putBackKey({ dispute_id: 'dp_1', purchase_id: 'p_1', put_back_attempts: 0 })).toBe('dispute-put-back:dp_1:p_1');
+    expect(putBackKey({ dispute_id: 'dp_1', purchase_id: 'p_1', put_back_attempts: 3 })).toBe('dispute-put-back:dp_1:p_1:3');
+    expect(putBackTryDue(PUT_BACK_FAST_TRIES - 1, Date.UTC(2027, 0, 1, 10, 30))).toBe(true);
+    expect(putBackTryDue(PUT_BACK_FAST_TRIES, Date.UTC(2027, 0, 1, 10, 30))).toBe(false);
+    expect(putBackTryDue(PUT_BACK_FAST_TRIES, Date.UTC(2027, 0, 1, 10, 5))).toBe(true);
+  });
+});

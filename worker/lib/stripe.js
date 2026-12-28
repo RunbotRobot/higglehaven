@@ -31,6 +31,7 @@ import { finalizeSucceededPaymentIntent } from './purchase-creation.js';
 import { isBankPaymentIntent, recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import { recordDisputeEvent, disputeRowFromEvent } from './purchase-disputes.js';
 import { handleBankReturn } from './bank-returns.js'; // #5141
+import { disputeCostToSellerEnabled, disputedFraction, recoverForDispute, putBackForDispute } from './dispute-recovery.js';
 import { bankReturnSellerNotice, bankReturnBuyerNotice } from '../../shared/payment-copy.js';
 import { refreshStoredStripeStatus } from './seller-profile.js';
 import { notifyPayoutSetupNeedsAttention, notifyProductsNowOnSale } from './stripe-payout-notice.js';
@@ -287,13 +288,15 @@ async function handlePurchaseReversalWebhookEvent(db, event, env = null) {
       console.warn('basket: charge.refunded for a basket payment is recorded per line when this app refunds it', paymentIntentId);
       return;
     }
-    for (const purchase of purchases) await applyPurchaseReversalEvent(db, event, purchase, env);
+    // #5921: what part of the payment the dispute took, worked out once over every line before any of them is marked.
+    const disputedPart = event.type === 'charge.dispute.funds_withdrawn' ? disputedFraction(event.data?.object, purchases) : 1;
+    for (const purchase of purchases) await applyPurchaseReversalEvent(db, event, purchase, env, disputedPart);
     return;
   }
-  await applyPurchaseReversalEvent(db, event, purchases[0], env);
+  await applyPurchaseReversalEvent(db, event, purchases[0], env, event.type === 'charge.dispute.funds_withdrawn' ? disputedFraction(event.data?.object, purchases) : 1);
 }
 
-async function applyPurchaseReversalEvent(db, event, purchase, env = null) {
+async function applyPurchaseReversalEvent(db, event, purchase, env = null, disputedPart = 1) {
 
   // #3060: Stripe does not guarantee webhook delivery order, and a failed
   // delivery is retried for days. funds_withdrawn and funds_reinstated are
@@ -339,6 +342,10 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null) {
       console.error('bank return: Stripe reinstated the funds of a returned bank payment; nothing was restored, a person must look', purchase.purchase_id);
       return;
     }
+    // #5921: what the dispute's opening took from the seller at Stripe is sent back to them, before the order is restored
+    // below: if Stripe cannot be reached this throws, the webhook is redelivered, and the redelivery does both. Only an order
+    // with a record of something taken is touched, however the switch stands now (worker/lib/dispute-recovery.js).
+    if (env && stripeConfigured(env)) await putBackForDispute(env, purchase, event.data?.object?.id);
     await handleDisputeFundsReinstatedWebhookEvent(db, purchase);
     return;
   }
@@ -379,6 +386,12 @@ async function applyPurchaseReversalEvent(db, event, purchase, env = null) {
   const bankReturn = isDisputeWithdrawal && purchase.payment_method === 'bank' && env
     ? await handleBankReturn(env, purchase, event.data?.object)
     : null;
+  // #5921: a card dispute. Stripe has debited the platform and taken nothing from the seller, so, while the switch is on, the
+  // seller's share of the disputed part is taken back at Stripe first and recorded, in the same place and for the same reason
+  // as the bank return just above: a failure to reach Stripe throws before anything is marked.
+  if (isDisputeWithdrawal && purchase.payment_method !== 'bank' && env && disputeCostToSellerEnabled(env) && stripeConfigured(env)) {
+    await recoverForDispute(env, purchase, event.data?.object, disputedPart);
+  }
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), refunded_amount_cents = ?, pre_dispute_refunded_amount_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL`,

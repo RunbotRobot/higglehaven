@@ -221,6 +221,7 @@
   "extensibility-trim.test.mjs": 75203,
   "fake-stripe-bank-payment.test.mjs": 160000,
   "fake-stripe-card-step.test.mjs": 95000,
+  "fake-stripe-dispute.test.mjs": 150000,
   "fake-stripe-held-sale.test.mjs": 170000,
   "fake-stripe-price-model.test.mjs": 380000,
   "fake-stripe-tab.test.mjs": 170000,

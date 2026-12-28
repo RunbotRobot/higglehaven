@@ -18,6 +18,7 @@
 //   POST /settle/<id> {status}        'processing' | 'succeeded' | 'failed' (see settle in the library)
 //   POST /setup/<id>  {refuses?}      the page saved a card on this SetupIntent (see saveCard in the library); an empty body takes /next-card's
 //   POST /next-card   {refuses}       the next card saved is one that refuses every off-session payment ('card_declined' | 'authentication_required')
+//   POST /balance     {available, pending}  the platform's balance in cents; a Transfer from the balance is refused while it is short (#5921, #5926)
 //                     {funding, fingerprint, declinedAtSetup}   or, for the adult check at sign-up (#5646): a debit or prepaid card, "the same card"
 //                                     as an earlier one (name the fingerprint twice), or a card the provider refuses outright
 //   POST /fail-next  {path, message}  the next call whose path starts with `path` answers 400 with that message
@@ -101,6 +102,8 @@ async function main() {
       return held ? send(200, held) : send(404, { error: 'no such card set-up' });
     }
     if (url.pathname === '/next-card' && request.method === 'POST') { state.nextCard = body; return send(200, { ok: true }); }
+    // #5921: the platform's balance, as a walk needs it to stand ({ available, pending } in cents): a Transfer from the balance is refused while it is short.
+    if (url.pathname === '/balance' && request.method === 'POST') { Object.assign(state.balance, body); return send(200, state.balance); }
     if (url.pathname === '/stop') { send(200, { ok: true }); await worker.dispose(); process.exit(0); }
     return send(404, { error: 'not found' });
   }).listen(CONTROL_PORT, '127.0.0.1', () => console.log('control on', CONTROL_PORT));

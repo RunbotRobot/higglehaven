@@ -925,6 +925,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "tabCard": null,
     "bankPayments": [{ "productName": "...", "productCount": 1, "quantity": 1, "amountCents": 941, "status": "processing", "startedAt": "...", "updatedAt": "..." }],
     "bankEarlyUse": [{ "productName": "...", "kind": "avatar", "amountCents": 941, "startedAt": "...", "endedAt": null }],
+    "disputeRecoveries": [{ "productName": "...", "disputedCents": 1000, "takenBackCents": 913, "takenBackState": "recovered", "sentBackCents": 0, "sentBackState": null, "openedAt": "...", "updatedAt": "..." }],
     "purchaseTabs": [{ "tabId": "...", "state": "open", "amountCents": 30, "firstLineAt": "...", "settledAt": null, "writtenOffAt": null, "createdAt": "..." }]
   }
 }
@@ -3366,6 +3367,37 @@ due date. When a dispute opens (`charge.dispute.funds_withdrawn`) the seller's n
 evidence is due ("A dispute was opened over a sale of ..., so $X is held back from your earnings while it is decided.
 Evidence is due Dec 3, 2026. Open Orders to see it.") in place of the generic "refunded or disputed" sentence; a tap
 opens Orders. A refund keeps the generic sentence.
+
+**A card dispute's money (#5921 leaf 2, behind `DISPUTE_COST_TO_SELLER_ENABLED`, off).** Sales are destination charges
+or Transfers of the seller's share, so when a dispute opens Stripe debits the platform and takes nothing from the
+seller. With the switch off that is all that happens at Stripe: the order is cancelled in our records and the seller
+keeps what they were sent. With the switch on (the Worker variable is the exact string `"true"`; switching it on is the
+owner's):
+
+- **When it opens** (`charge.dispute.funds_withdrawn`, card payments), before the order is marked, the seller's share
+  of the disputed part is taken back at Stripe by the same code that takes back a returned bank payment
+  (`worker/lib/seller-share-recovery.js`): one product bought alone has its transfer reversed for the price still
+  standing and the commission's share of the application fee refunded; a cart line or a sale on a tab has the seller's
+  own Transfer reversed by their share; a sale held before payouts has its late Transfer reversed if it was made. When
+  the buyer's bank disputed part of the payment, only that part is asked back (the disputed amount over what the charge
+  still held across every order on it). The reversal carries `disputeFor: <dispute id>:<purchase id>` and an
+  idempotency key, so a redelivery finds it. A failure to reach Stripe fails the webhook (nothing is marked; Stripe
+  redelivers); a refusal by Stripe is recorded.
+- **The record** is `dispute_recoveries` (migration 0319), one row per order and dispute: `disputed_cents`,
+  `seller_share_cents`, `recovered_cents`, `recovery_state` (`recovered`, `partly`, `not_recovered`,
+  `nothing_to_recover`), and the put-back columns below. Ids and amounts only.
+- **When it is won** (`charge.dispute.funds_reinstated`), before the order is restored, exactly `recovered_cents` is
+  sent to the seller again: a Transfer from the platform's balance in its own group
+  (`dispute-won-<dispute id>-<purchase id>`, looked for before any try) with its own key. `put_back_state` becomes
+  `sent`, or `none` when nothing had been taken. When Stripe refuses the Transfer (the platform's balance is short) or
+  the seller cannot be paid now (no payout account, stopped, or suspended), the order is still restored and the row
+  says `waiting`; the ten-minute cron tries again, with the next key after each refusal, and after six refusals once
+  an hour. A row that exists is honoured however the switch stands.
+- A dispute that is lost needs nothing more: what was taken stays taken. The provider's fee, the seller's notices in
+  these terms, the payout delay, and the owner's list are later leaves of #5921; until they are in, the switch stays
+  off.
+- A seller's data export carries theirs as `commerce.disputeRecoveries` (`productName`, `disputedCents`,
+  `takenBackCents`, `takenBackState`, `sentBackCents`, `sentBackState`, `openedAt`, `updatedAt`).
 
 ### Purchase delivery confirmation
 

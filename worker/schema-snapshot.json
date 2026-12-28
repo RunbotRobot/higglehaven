@@ -473,6 +473,22 @@
       "claimed_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "purchase_id": "TEXT|1||0"
     },
+    "dispute_recoveries": {
+      "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "dispute_id": "TEXT|1||2",
+      "disputed_cents": "INTEGER|1|0|0",
+      "payment_intent_id": "TEXT|0||0",
+      "purchase_id": "TEXT|1||1",
+      "put_back_attempts": "INTEGER|1|0|0",
+      "put_back_cents": "INTEGER|1|0|0",
+      "put_back_state": "TEXT|0||0",
+      "put_back_transfer_id": "TEXT|0||0",
+      "recovered_cents": "INTEGER|1|0|0",
+      "recovery_state": "TEXT|1||0",
+      "seller_id": "TEXT|0||0",
+      "seller_share_cents": "INTEGER|1|0|0",
+      "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
+    },
     "email_change_undos": {
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "expires_at": "TEXT|1||0",
@@ -1662,6 +1678,14 @@
     "index:idx_direct_messages_sender_user": {
       "tbl": "direct_messages",
       "sql": "CREATE INDEX idx_direct_messages_sender_user ON direct_messages(sender_user_id, created_at, message_id)"
+    },
+    "index:idx_dispute_recoveries_seller": {
+      "tbl": "dispute_recoveries",
+      "sql": "CREATE INDEX idx_dispute_recoveries_seller ON dispute_recoveries (seller_id)"
+    },
+    "index:idx_dispute_recoveries_waiting": {
+      "tbl": "dispute_recoveries",
+      "sql": "CREATE INDEX idx_dispute_recoveries_waiting ON dispute_recoveries (put_back_state) WHERE put_back_state = 'waiting'"
     },
     "index:idx_email_change_undos_user": {
       "tbl": "email_change_undos",
