@@ -919,6 +919,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "videoGenerationJobs": [{ "jobId": "...", "status": "completed", "modelUrl": "...", "...": "..." }],
     "higglesRedemptions": [{ "redemptionId": "...", "amountCents": 1000, "...": "..." }],
     "higglesEarningsEvents": [{ "eventId": "...", "amountCents": 50, "createdAt": "..." }],
+    "higglesBalanceChanges": [{ "changeId": 1, "deltaUnits": 250000000, "balanceAfterCents": 250, "fractionAfterUnits": 0, "kind": null, "purchaseId": null, "redemptionId": null, "bidId": null, "landletId": null, "createdAt": "..." }],
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
     "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
     "tabCard": null,
