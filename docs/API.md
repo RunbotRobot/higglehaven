@@ -2437,6 +2437,15 @@ puts it on a manual payout schedule (`POST /v1/balance_settings` for that accoun
 the provider stops sending it a payout every day; the platform's payout job (a later leaf) pays it out instead. It is best effort and
 never changes the answer: a failure is logged and the account is created as before. It does nothing to an existing account.
 
+### `POST /api/auth/admin-seller-payout-schedule` (#5910)
+
+Full admin only (a look-only admin gets `403`). Puts the sellers who already have a provider account on the manual payout schedule, the
+owner's tap from the admin dashboard's Payouts panel. Refused `409` while `SELLER_PAYOUT_SCHEDULE_ENABLED` is off, and while payments are not
+configured. `{ "dryRun": true }` answers `{ total, batch }` and changes nothing; `{ "offset": n }` sets the next `batch` (10) accounts in
+seller-id order and answers `{ total, applied, failed: [sellerId], next, done }`. Setting the schedule again is harmless, so a repeat is
+idempotent; each step writes one `admin_action_log` row (`set_manual_payout_schedule`). Built for today's size: a walk by offset, to be
+replaced by a stored per-account marker at a few thousand sellers.
+
 ### `POST /api/sellers/me/stripe-account/bank`
 ### `POST /api/builders/me/stripe-account/bank`
 

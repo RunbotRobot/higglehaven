@@ -356,6 +356,44 @@
   refreshBtn.addEventListener('click', loadHeld);
   refreshBtn.addEventListener('click', loadFees);
   refreshBtn.addEventListener('click', loadFronted);
+  // #5910: put existing sellers on the manual payout schedule. Counts first, one confirmation naming the count, then a few at a time.
+  const schedBtn = document.getElementById('sellerScheduleBtn');
+  const schedErr = document.getElementById('sellerScheduleErr');
+  const schedResult = document.getElementById('sellerScheduleResult');
+  async function setSchedules() {
+    if (!schedBtn || schedBtn.disabled) return;
+    schedBtn.disabled = true;
+    schedErr.hidden = true;
+    schedResult.hidden = true;
+    try {
+      const counted = await call('/api/auth/admin-seller-payout-schedule', { method: 'POST', body: JSON.stringify({ dryRun: true }) });
+      if (!counted.total) { schedResult.hidden = false; schedResult.textContent = 'No seller has a Stripe account yet, so there is nothing to set.'; return; }
+      const confirmed = await window.adminConfirm({
+        title: 'Set manual payouts',
+        message: 'Put ' + counted.total + ' seller account' + (counted.total === 1 ? '' : 's') + ' on Stripe\'s manual payout schedule. '
+          + 'Their money then stays in their Stripe balance until the payout job pays it out. It is written to the admin log.',
+        confirmLabel: 'Set manual payouts',
+      });
+      if (!confirmed) return;
+      let offset = 0; let applied = 0; const failed = [];
+      for (;;) {
+        const step = await call('/api/auth/admin-seller-payout-schedule', { method: 'POST', body: JSON.stringify({ offset }) });
+        applied += step.applied; failed.push(...step.failed);
+        if (step.done) break;
+        offset = step.next;
+      }
+      schedResult.hidden = false;
+      schedResult.textContent = applied + ' of ' + counted.total + ' seller account' + (counted.total === 1 ? ' is' : 's are') + ' on the manual schedule.'
+        + (failed.length ? ' Stripe refused ' + failed.length + ' (' + failed.join(', ') + '); press the button again to retry them.' : '');
+    } catch (error) {
+      schedErr.hidden = false;
+      schedErr.textContent = error.message;
+    } finally {
+      schedBtn.disabled = false;
+    }
+  }
+  if (schedBtn) schedBtn.addEventListener('click', setSchedules);
+
   payBtn.addEventListener('click', payOut);
   // Read when the panel is first opened (admin-dashboard-1.js), like the other panels.
   window.__adminDashboardPanels = window.__adminDashboardPanels || {};

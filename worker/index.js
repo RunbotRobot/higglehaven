@@ -101,6 +101,7 @@ import { handleAvatarGenerationJobCreate, handleAvatarGenerationJobStatus, sweep
 import { handleAdminProducts } from './lib/admin-products-table.js'; // #5287
 import { handleAdminOrders, handleAdminOrder } from './lib/admin-orders.js'; // #5905
 import { handleAdminProductsRemove, handleAdminProductsGive } from './lib/admin-products-actions.js'; // #5287
+import { handleAdminSellerPayoutSchedule } from './lib/admin-seller-payout-schedule.js'; // #5910
 import { handleAdminPurchaseDisputes } from './lib/purchase-disputes.js';
 import { handleAdminBankReturns, handleAdminBankReturnsAllowBank } from './lib/bank-returns.js';
 import { handleAdminHeldSales } from './lib/held-sales-admin.js'; // #5272
@@ -3538,6 +3539,10 @@ async function handleAuth(request, env, db, route, url, ctx) {
   }
   if (request.method === 'GET' && route.length === 2 && route[1] === 'admin-order') {
     return handleAdminOrder(request, db, url);
+  }
+  // #5910: put existing seller accounts on the manual payout schedule (full admin only; refused while the switch is off).
+  if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-seller-payout-schedule') {
+    return handleAdminSellerPayoutSchedule(request, db, env);
   }
   // #5287: Remove, from that table (full admin only; a look-only admin is refused).
   if (request.method === 'POST' && route.length === 2 && route[1] === 'admin-products-remove') {
