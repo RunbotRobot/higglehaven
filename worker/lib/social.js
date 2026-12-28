@@ -42,10 +42,10 @@ async function userBlocks(db, blockerUserId, blockedUserId) {
     .bind(blockerUserId, blockedUserId).first();
   return !!row;
 }
-// requireLandlet/assertReferenceExists/labelsByBuilderId/
-// ownedLandletsByBuilderId all stay in worker/index.js -- each is shared
-// well outside the social domain, or, for labelsByBuilderId/
-// ownedLandletsByBuilderId, is also needed by exportSocialSection
+// requireLandlet/assertReferenceExists/labelsByBuilderId
+// all stay in worker/index.js -- each is shared
+// well outside the social domain, or, for labelsByBuilderId,
+// is also needed by exportSocialSection
 // (handleExportData), which itself stays in worker/index.js. See each
 // symbol's own comment there for why it can't move here instead. This is
 // the same intentional, safe circular import worker/lib/builder-profile.js
@@ -59,7 +59,7 @@ async function userBlocks(db, blockerUserId, blockedUserId) {
 // from there above, not re-imported back from index.js.
 import {
   requireLandlet, assertReferenceExists,
-  labelsByBuilderId, ownedLandletsByBuilderId,
+  labelsByBuilderId,
 } from '../index.js';
 
 // Builder-facing notifications (see notifyBuildersOfDimensionChange) — a
@@ -1423,7 +1423,7 @@ export async function handleFriendships(request, db, route, url) {
     `).bind(...bindings, limit + 1).all();
     const hasMore = results.length > limit;
     const page = results.slice(0, limit);
-    const context = await friendshipContext(db, page, viewerUserId);
+    const context = await friendshipContext(db, page, viewerUserId, { withPlaces: true });
     const last = page.at(-1);
     return json({
       friendships: page.map((row) => friendshipFromRow(row, viewerUserId, context)),
@@ -1649,14 +1649,17 @@ export async function handleFriendships(request, db, route, url) {
 // speaks in builder profiles until the other #3141 sub-issues land, so each
 // person is resolved to their CURRENT builder profile. A person without one
 // right now still has a friendship; they just have no builder id to show.
-export async function friendshipContext(db, rows, viewerUserId) {
+// #5957: `withPlaces` (the friends list only, never the data export or a request's own answer) also reads where each ACCEPTED friend's
+// avatar stands right now, from the presence rows already written for everyone (#5500): one indexed read of at most one row per friend, no
+// second position store. A row is used only when it is fresh (the same cut-off as the nearby read), the friend is not flying (a flying
+// avatar is shown to nobody, so the map does not reveal it either), and neither of them has blocked the other ("A block is silent").
+export async function friendshipContext(db, rows, viewerUserId, { withPlaces = false } = {}) {
   const userIds = rows.flatMap((row) => [row.requester_user_id, row.recipient_user_id]).filter(Boolean);
   const builderByUser = await builderIdsForUsers(db, userIds);
   const otherUserIds = rows.map((row) => (row.requester_user_id === viewerUserId
     ? row.recipient_user_id : row.requester_user_id)).filter(Boolean);
   const otherBuilderIds = otherUserIds.map((userId) => builderByUser.get(userId)).filter(Boolean);
   const labelsById = await labelsByBuilderId(db, otherBuilderIds);
-  const landletsById = await ownedLandletsByBuilderId(db, otherBuilderIds);
   // The one alias a person has is their account's username (#3142); a
   // friend with no builder profile at the moment still gets a name.
   const usernameByUser = new Map();
@@ -1668,26 +1671,33 @@ export async function friendshipContext(db, rows, viewerUserId) {
     ).bind(...chunk).all();
     for (const row of results) usernameByUser.set(row.user_id, row.username);
   }
-  return { builderByUser, labelsById, landletsById, usernameByUser };
+  const placeByUser = new Map();
+  if (withPlaces) {
+    const acceptedFriendIds = [...new Set(rows
+      .filter((row) => row.status === 'accepted')
+      .map((row) => (row.requester_user_id === viewerUserId ? row.recipient_user_id : row.requester_user_id))
+      .filter((userId) => userId && builderByUser.has(userId)))];
+    const staleBefore = new Date(Date.now() - PRESENCE_STALE_AFTER_MS).toISOString();
+    for (let i = 0; i < acceptedFriendIds.length; i += RESOLVER_CHUNK_SIZE) {
+      const chunk = acceptedFriendIds.slice(i, i + RESOLVER_CHUNK_SIZE);
+      const { results } = await db.prepare(`
+        SELECT user_id, x, y FROM avatar_presence
+        WHERE user_id IN (${chunk.map(() => '?').join(', ')}) AND flying = 0 AND updated_at >= ?
+          AND ${notBlockedEitherWayByUserSql('?', 'avatar_presence.user_id')}
+      `).bind(...chunk, staleBefore, viewerUserId).all();
+      for (const row of results) placeByUser.set(row.user_id, { x: row.x, y: row.y });
+    }
+  }
+  return { builderByUser, labelsById, placeByUser, usernameByUser };
 }
 
 // Exported for worker/index.js's own exportSocialSection (handleExportData)
 // -- see that function's own call site for why it stays there.
 export function friendshipFromRow(row, viewerUserId, context) {
-  const { builderByUser, labelsById, landletsById, usernameByUser } = context;
+  const { builderByUser, labelsById, placeByUser, usernameByUser } = context;
   const viewerIsRequester = row.requester_user_id === viewerUserId;
   const otherUserId = viewerIsRequester ? row.recipient_user_id : row.requester_user_id;
   const otherBuilderId = builderByUser.get(otherUserId) ?? null;
-  // Owner (#610): "It's public knowledge who owns a lánd when you're
-  // already looking at it. But it seems like a further invasion of
-  // privacy to be able to provide a path from a stranger to their lánd.
-  // Let's not show the pending friend's lánd location until the friend
-  // request is accepted." A landlet's owner is discoverable in-world by
-  // walking up to it, but a pending friend request (sent OR received,
-  // before either side has actually agreed to connect) shouldn't hand
-  // either party a shortcut straight to the other's home before that
-  // consent exists.
-  const landlet = row.status === 'accepted' && otherBuilderId ? (landletsById.get(otherBuilderId) ?? null) : null;
   return {
     friendshipId: row.friendship_id,
     // Current builder profile of each side (null if that person has none right
@@ -1703,7 +1713,9 @@ export function friendshipFromRow(row, viewerUserId, context) {
     otherUserId,
     otherLabel: (otherBuilderId ? labelsById.get(otherBuilderId) : null) ?? usernameByUser.get(otherUserId) ?? null,
     direction: viewerIsRequester ? 'outgoing' : 'incoming',
-    otherLandlet: landlet ? { landletId: landlet.landletId, name: landlet.name, center: landlet.center } : null,
+    // #5957: where this friend's avatar stands right now ({x, y} in the world's metres), only on the friends list, only for an accepted
+    // friend who is in the world and not flying; null otherwise. Nothing about their lándlet: the map locates people, not places.
+    otherPlace: row.status === 'accepted' ? (placeByUser?.get(otherUserId) ?? null) : null,
   };
 }
 

@@ -1716,19 +1716,15 @@ describe('Friendships', () => {
     expect(aliceList.body.friendships).toHaveLength(1);
     expect(aliceList.body.friendships[0].direction).toBe('outgoing');
     expect(aliceList.body.friendships[0].status).toBe('pending');
-    // #610 (owner): a pending request shouldn't hand either side a
-    // shortcut straight to the other's lándlet before they've actually
-    // agreed to connect — Bob already claimed one above, but it stays
-    // hidden from Alice's view of this still-pending request.
-    expect(aliceList.body.friendships[0].otherLandlet).toBeNull();
+    // #610 (owner), #5957: a pending request shows no place of the other side at all, and a friend list never names a lándlet.
+    expect(aliceList.body.friendships[0].otherPlace).toBeNull();
+    expect(aliceList.body.friendships[0]).not.toHaveProperty('otherLandlet');
 
     const bobList = await api('/friendships', bob.session());
     expect(bobList.body.friendships).toHaveLength(1);
     expect(bobList.body.friendships[0].direction).toBe('incoming');
     expect(bobList.body.friendships[0].otherLabel).toBe('friendship-alice');
-    // Bob hasn't claimed anything yet at this point in the test — Alice
-    // (the one being looked up from Bob's list) has no lándlet.
-    expect(bobList.body.friendships[0].otherLandlet).toBeNull();
+    expect(bobList.body.friendships[0].otherPlace).toBeNull();
 
     // Only the recipient (Bob) can accept.
     const acceptedByRequester = await api(`/friendships/${friendshipId}`, alice.session({
@@ -1746,12 +1742,11 @@ describe('Friendships', () => {
     expect(aliceNoticesAfterAccept.body.notifications.some(
       (n) => n.message === 'friendship-bob accepted your friend request.')).toBe(true);
 
-    // From Alice's side, the reported location is Bob's claimed lándlet.
+    // #5957: Bob's claimed lándlet is not reported; with Bob not in the world there is no place to show.
     const aliceListAfter = await api('/friendships', alice.session());
     expect(aliceListAfter.body.friendships[0].status).toBe('accepted');
-    expect(aliceListAfter.body.friendships[0].otherLandlet).toMatchObject({
-      landletId: 'friendship-bob-landlet',
-    });
+    expect(aliceListAfter.body.friendships[0].otherPlace).toBeNull();
+    expect(aliceListAfter.body.friendships[0]).not.toHaveProperty('otherLandlet');
   });
 
   // #369: the existing-pair 409 guard only blocks a repeat against the

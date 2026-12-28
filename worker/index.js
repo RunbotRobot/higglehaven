@@ -199,7 +199,7 @@ import {
 // #2537: presence/friendships/direct-messages/notifications route handlers,
 // extracted into worker/lib/social.js -- see that module's own header
 // comment for why handleNotifications lives there too, and for what stayed
-// here instead (labelsByBuilderId/ownedLandletsByBuilderId, and
+// here instead (labelsByBuilderId, and
 // exportSocialSection's use of the three *FromRow formatters below,
 // imported back the same way builder-profile.js/auth-routes.js already do).
 import {
@@ -2065,8 +2065,8 @@ export async function sellerDeletionStatements(db, sellerId) {
 // avatarPresenceFromRow, handleFriendships/friendshipFromRow, and
 // handleDirectMessages/directMessageFromRow all moved to
 // worker/lib/social.js -- see that module's own header comment for
-// what deliberately stayed here instead (labelsByBuilderId/
-// ownedLandletsByBuilderId just below, and exportSocialSection's own
+// what deliberately stayed here instead (labelsByBuilderId
+// just below, and exportSocialSection's own
 // use of the three *FromRow formatters, imported back from there).
 // Exported for worker/lib/social.js (#2537) -- handleFriendships' own GET/
 // POST/PATCH branches need these same lookups, but neither moves there:
@@ -2092,26 +2092,6 @@ export async function labelsByBuilderId(db, builderIds) {
     for (const row of results) byId.set(row.builder_id, row.label);
   }
   return byId;
-}
-
-export async function ownedLandletsByBuilderId(db, builderIds) {
-  const uniqueIds = [...new Set(builderIds)];
-  const byOwner = new Map();
-  for (let i = 0; i < uniqueIds.length; i += D1_MAX_BOUND_PARAMETERS) {
-    const chunk = uniqueIds.slice(i, i + D1_MAX_BOUND_PARAMETERS);
-    const placeholders = chunk.map(() => '?').join(', ');
-    const { results } = await db.prepare(
-      `SELECT * FROM landlets WHERE owner_builder_id IN (${placeholders})`,
-    ).bind(...chunk).all();
-    for (const row of results) {
-      // A builder can own more than one lándlet (auctions can transfer extra
-      // ones in) — the first one found is good enough for this feature's
-      // "where do my friends live" purpose, not a definitive "their one true
-      // home."
-      if (!byOwner.has(row.owner_builder_id)) byOwner.set(row.owner_builder_id, landletFromRow(row));
-    }
-  }
-  return byOwner;
 }
 
 // docs/SPEC.md §1's vertical construction (issue #167/#168): matches
@@ -5568,10 +5548,7 @@ export function instanceFromRow(row) {
   };
 }
 
-// Exported for worker/lib/social.js (#2537) -- friendshipFromRow's own
-// otherLandlet field needs this same shape, but landletFromRow itself can't
-// move there: 15+ call sites span landlet listing/claim/auction handlers
-// well outside the social domain.
+// Shared by 15+ call sites across landlet listing/claim/auction handlers.
 export function landletFromRow(row) {
   return {
     landletId: row.landlet_id,

@@ -816,11 +816,12 @@ your messages when you tap "Message". Until then the panel says "No friends yet.
 - Like chat and voice, messages are only for people whose age and identity the app
   has checked.
 - "Show map" in the Friends panel draws a picture of the whole world: a green dot marked "You"
-  and a blue dot with the name of each friend, for every friend who has claimed a lándlet. It
-  is a picture only: tapping a dot does nothing, so to get to a friend, read the line under
-  their name in the Friends panel. It says their lándlet and how far and which way from where
-  you are looking, like "Moss lándlet · 340 m, ahead and to the left". With no friends
-  who have a lándlet, the map says: None of your friends have claimed a lándlet yet. There is no way
+  and a blue dot with the name of each friend who is in the world right now, where their avatar
+  stands (not their lándlet). It is a picture only: tapping a dot does nothing, so to get to a
+  friend, read the line under their name in the Friends panel. It says how far and which way from
+  where you are looking, like "340 m, ahead and to the left", or "Not in the world right now" for a
+  friend who is not here (or is flying). With no friend in the world, the map says: None of your
+  friends are in the world right now. There is no way
   yet to search for a lándlet, a builder or a product by name; Nearby lists only products close by.
 
 ```controls any

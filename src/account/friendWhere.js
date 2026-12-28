@@ -1,5 +1,5 @@
-// #4794 (found by the #4753 walk): where a friend's lándlet is, in the words Nearby already uses for a product ("9 m, ahead
-// and to the left"), from where the person is and which way they face. The Friends row used to print the lándlet's raw (x, y) in
+// #4794 (found by the #4753 walk): where a friend is (#5957: their avatar, not a lándlet), in the words Nearby already uses for a product ("9 m, ahead
+// and to the left"), from where the person is and which way they face. The Friends row used to print a raw (x, y) in
 // metres from the world's centre, which nobody can use because nothing tells them their own position. Pure, so it is
 // unit-tested; src/account/menu.js reads the camera and calls it.
 import { directionWords } from '../shop/nearbyProducts.js';

@@ -28,7 +28,7 @@ await page.route('**/api/voice/friend-channels*', async (route) => {
 await page.route('**/api/friendships*', async (route) => {
   const friendships = [{
     friendshipId: 'fake-friendship-report', otherBuilderId: FRIEND_BUILDER_ID, otherLabel: FRIEND_LABEL,
-    status: 'accepted', direction: 'outgoing', otherLandlet: null,
+    status: 'accepted', direction: 'outgoing', otherPlace: null,
   }];
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ friendships, nextCursor: null }) });
 });

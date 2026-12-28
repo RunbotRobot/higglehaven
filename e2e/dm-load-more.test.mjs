@@ -65,7 +65,7 @@ await page.route('**/api/friendships*', async (route) => {
     otherLabel: FRIEND_LABEL,
     status: 'accepted',
     direction: 'outgoing',
-    otherLandlet: null,
+    otherPlace: null,
   }];
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ friendships, nextCursor: null }) });
 });

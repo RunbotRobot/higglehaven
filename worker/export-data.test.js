@@ -423,9 +423,9 @@ describe('GET /auth/export-data -- social section (#1986)', () => {
     expect(aliceExport.body.social.friendships).toHaveLength(1);
     expect(aliceExport.body.social.friendships[0].otherBuilderId).toBe(bob.builderId);
     expect(aliceExport.body.social.friendships[0].otherLabel).toBe('export-social-bob');
-    expect(aliceExport.body.social.friendships[0].otherLandlet).toMatchObject({
-      landletId: 'export-social-bob-landlet',
-    });
+    // #5957: a friend's lándlet is no longer reported, and a live position is never part of an export.
+    expect(aliceExport.body.social.friendships[0].otherPlace).toBeNull();
+    expect(aliceExport.body.social.friendships[0]).not.toHaveProperty('otherLandlet');
     expect(aliceExport.body.social.directMessages).toHaveLength(1);
     expect(aliceExport.body.social.directMessages[0].text).toBe('Hi Bob, from the export test');
 

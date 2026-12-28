@@ -64,9 +64,16 @@ await openAccountMenu(alicePage);
 await alicePage.click('#friends-btn');
 await alicePage.waitForFunction(() => document.querySelectorAll('#friends-accepted-list .friend-row').length > 0, null, { timeout: 30000 });
 
+// #5957: the map plots where a friend's AVATAR is, from the presence row Bob's client would be writing in Shop mode (fresh for ten seconds),
+// so Bob reports a place right before Alice opens the map; their lándlets are not on it.
+const bobReport = await fetchJson(bobPage, '/api/presence', {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x: 30, y: 40, z: 0, heading: 0, landletId: null }),
+});
+console.log('Bob reported a place so he is in the world (status should be 200):', bobReport.status);
+
 // Delay only the FIRST GET /api/world response's delivery -- it still gets
 // sent (and genuinely answered by the server) right away, so it captures
-// real state as of now (Bob still located); every later request to this
+// real state as of now (Bob still in the world, so located); every later request to this
 // same endpoint passes straight through unmodified.
 let worldRequestCount = 0;
 await alicePage.route('**/api/world', async (route) => {
@@ -119,6 +126,7 @@ console.log('"no friends located" message still shown after the stale response l
 // freeze on the still-empty source arrays and never see a real error.
 const errors = [...aliceSession.errors, ...bobSession.errors];
 const pass =
+  bobReport.status === 200 &&
   worldRequestCount >= 2 &&
   (removed.status === 200 || removed.status === 204) &&
   emptyShownRightAfterOpenTwo &&

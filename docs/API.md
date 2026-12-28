@@ -6423,31 +6423,16 @@ rather than deleting and recreating the row on accept. `PATCH` (accept) is
 gated to the recipient's own session, and `DELETE` to either party's — see
 each endpoint's own note below.
 
-**"Social map" is deliberately simplified** to each accepted friend's own
-claimed lándlet center — exact coordinates, not fuzzed (owner decision,
-#1195: a mutual accept is a real consent step, so there's no reason to
-withhold precision once it's happened; a still-*pending* request shows no
-location at all, see `otherLandlet`'s own note below) — and not a live
-position either. This predates #1095's own `avatar_presence` table
-("Avatar presence" below) — now that live position tracking exists, this
-could in principle be upgraded to a friend's actual current position, but
-that's #1044's own remit (friend "follow"/"stay with"), not a change made
-here. A builder's claimed lándlet remains the one stable, already-known
-location the backend reports for this feature.
-The frontend renders this as plain text per friend in the Friends modal
-(`friendLocationText`). **#1205** adds a graphical view on top of that —
-a "Show Map" button opens a separate modal plotting every accepted
-friend's lándlet at once (`drawFriendsMap`, `src/main.js`). Deliberately a
-plain 2D `<canvas>`, not the claim flyover's three.js/WebGL scene: that
-renderer draws every landlet's real polygon with click-to-select/confirm
-wiring because claiming genuinely needs that, where this only needs to
-plot a handful of already-known `(x, y)` points with labels — a 2D
-context does that directly, with a linear world-radius-scaled transform
-in place of a 3D camera. A friend with no claimed lándlet (`otherLandlet`
-null) is simply omitted, same as `friendLocationText`'s own "hasn't
-claimed a lándlet yet" case. View-only in this first pass — no
-tap-a-pin-to-jump-there (that implies real in-world navigation, a bigger
-piece on its own).
+**The friends map locates friends' avatars, not their lándlets (#5957, owner, 2026-12-28).** It used to plot each accepted friend's claimed
+lándlet; that is gone from the API and the app ("One model, not a hybrid"). `GET /api/friendships` now carries `otherPlace`, `{ "x", "y" }` in the
+world's metres, read from the presence rows everyone already writes (#5500, `avatar_presence`; no second position store), and only on that
+list (a request's own answer and the data export carry `null`, so a live position is never stored or exported). It is set only for an
+`accepted` friend whose row is fresh (the nearby read's ten-second cut-off), who is not flying (a flying avatar is shown to nobody), and with
+no block either way ("A block is silent": a blocker or blocked person is simply absent). Otherwise it is `null`, and the app says "Not in the
+world right now" (nobody's last place is kept). Cost: one extra indexed read of at most one row per friend when the Friends list opens,
+nothing more. The frontend says it in words per friend in the Friends modal (`friendLocationText`: how far and which way, as Nearby says
+it), and a "Show map" button opens a modal plotting every accepted friend who is in the world at once (`drawFriendsMap`, `src/account/menu.js`),
+a plain 2D `<canvas>` with a linear world-radius-scaled transform. View-only: no tap-a-pin-to-jump (that is #1044's "follow").
 
 ### Friendship object
 
@@ -6478,23 +6463,14 @@ the owner's account; a builder with no account cannot be befriended.
   "otherUserId": "user-bob",
   "otherLabel": "Bob",
   "direction": "outgoing",
-  "otherLandlet": { "landletId": "starter-landlet", "name": "Starter landlet", "center": { "x": 0, "y": 0 } }
+  "otherPlace": { "x": 120.5, "y": -40.25 }
 }
 ```
 
-The `other*` fields, `direction` and `otherLandlet` are computed relative to
+The `other*` fields, `direction` and `otherPlace` are computed relative to
 whichever account the request was made as — the same row looks different depending on who's asking (see
-`GET` below). `otherLandlet` is `null` if that builder hasn't claimed a
-lándlet yet, and picks the first one found if they somehow own more than
-one (auctions can transfer extra ones in) — good enough for this feature's
-"where do my friends live" purpose, not a claim about which one is their
-"real" home.
-
-**`otherLandlet` is also `null` while `status` is still `pending`**
-(owner, #610): a lándlet's owner is discoverable in-world just by walking
-up to it, but a pending request — before either side has actually agreed
-to connect — shouldn't hand either party a shortcut straight to a
-stranger's home. It only populates once `status` becomes `accepted`.
+`GET` below). `otherPlace` is `null` unless `status` is `accepted` (a pending request, before either side has agreed to connect, shows
+no position at all, owner #610) and the friend is in the world, as described above.
 
 ### `GET /api/friendships?builderId=X`
 
@@ -6589,7 +6565,7 @@ anywhere else in this app either.
 
 `worker/profiles.test.js`'s "Friendships" describe block owns the full
 contract: self-request rejection, unknown-builder rejection, the send/
-list/accept lifecycle with direction and `otherLandlet` verified from both
+list/accept lifecycle with direction and `otherPlace` verified from both
 sides, duplicate-request rejection in either direction, decline (`DELETE`
 while pending) freeing the pair to request again, removing an accepted
 friendship, the invalid-status-transition `400`, and (#1197) a concurrent
