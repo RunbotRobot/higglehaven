@@ -2444,8 +2444,10 @@ A seller's payout sooner than the free one, for the payment provider's charge. O
 `SELLER_PAYOUT_SCHEDULE_ENABLED` is off. `GET` answers `{ available: true, balanceCents, chargeCents, sendCents }` read from the provider's balance now,
 or `{ available: false, reason }` in our words (payouts not set up, paused, one already taken this month, a payout in flight, or a balance too small to
 send at least $1 after the charge). `POST { expectedChargeCents }` must name the charge the seller saw: a different charge now answers `409` and takes
-nothing. It then takes the charge by reversing part of the seller's newest Transfers (each reversal carries the run id in its metadata, so a try cut off
-part-way neither loses nor repeats one; if the Transfers cannot cover the whole charge nothing is taken), and sends the rest as a payout. One a month
+nothing. It then takes the charge by reversing part of the seller's newest Transfers by a plan that is stored before the first reversal (`fee_plan_json`; every
+reversal carries the run id and a fixed idempotency key, so a try cut off part-way, or two requests at once, neither lose nor repeat one; one request at a
+time works on a run, `locked_at`; if the Transfers cannot cover what is still needed nothing more is taken). A run that stops part-way keeps what it took and
+is finished by the next try, in whatever month, without taking it again, and sends the rest as a payout. One a month
 per seller (`seller_payout_runs`, kind `paid`). Answers `{ sentCents, chargeCents }`. The provider's words never reach the seller.
 
 ### `POST /api/auth/admin-seller-payout-schedule` (#5910)
