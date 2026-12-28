@@ -45,8 +45,8 @@ await page.waitForTimeout(500);
 const banner = await page.textContent('.viewer-banner');
 const landedOn = await page.evaluate(() => document.querySelector('nav button.nav-item.active')?.dataset.panel);
 
-const OPEN = ['roster', 'models', 'world', 'landlets', 'tax-education', 'accounts', 'video-jobs', 'payouts']; // payouts: #5098, read open, Pay out disabled
-const CLOSED = ['tax', 'purchases', 'disputes', 'flags'];
+const OPEN = ['roster', 'models', 'world', 'landlets', 'tax-education', 'accounts', 'video-jobs', 'payouts', 'orders']; // payouts: #5098, read open, Pay out disabled; orders: #5905, read open (its Refund and Mark shipped are locked)
+const CLOSED = ['tax', 'disputes', 'flags'];
 const sections = {};
 for (const name of [...OPEN, ...CLOSED, 'fixtures']) {
   await page.click(`nav button[data-panel="${name}"]`);
