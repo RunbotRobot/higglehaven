@@ -338,6 +338,12 @@ describe('a card dispute with the switch on (#5921)', () => {
       stripe.behaviour.transfer = 'made';
       expect(await sweepDisputePutBacks(env)).toMatchObject({ sent: 1 });
       expect((await read()).exposure.waitingPutBackCents - before.waitingPutBackCents).toBe(0);
+      // Second read of #5951: a dispute that is won has returned the whole amount to the platform, so a share its opening could not
+      // take back is no loss any more and leaves the figure.
+      expect((await won(refused.paymentIntent.id, refused.charged)).status).toBe(200);
+      const wonRefused = await read();
+      expect(wonRefused.exposure.notTakenBackCents - before.notTakenBackCents).toBe(0);
+      expect(wonRefused.disputes.find((d) => d.purchaseId === refused.purchase.purchase_id).recovery).toMatchObject({ state: 'not_recovered', putBackState: 'none' });
     } finally { stripe.restore(); }
   });
 
