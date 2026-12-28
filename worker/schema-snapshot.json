@@ -1079,6 +1079,7 @@
       "kind": "TEXT|1||0",
       "last_error": "TEXT|0||0",
       "month": "TEXT|1||0",
+      "paid_confirmed_at": "TEXT|0||0",
       "provider_charge_cents": "INTEGER|1||0",
       "run_id": "TEXT|0||1",
       "seller_id": "TEXT|1||0",
