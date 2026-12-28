@@ -741,13 +741,7 @@ export async function refreshDmBadge() {
   }
 }
 
-// "Social map" (see worker/index.js's own comment on handleFriendships for
-// why this is simplified to a friend's claimed lándlet rather than a live
-// position — exact coordinates, not fuzzed, per #1195's owner decision) —
-// rendered here as plain text, not an actual map widget. A real map would
-// need its own renderer/camera the way the claim flyover does (a full
-// WebGL scene, not something to spin up just for a small modal list) —
-// this ships the underlying "where do my friends live" data first.
+// "Social map" (#5957: it locates friends' AVATARS, not their lándlets) — the Friends rows say it in words, and the map below plots it.
 // #4794: where the person is and which way they face, from the camera (the same point Nearby measures from). Not in Sell, whose
 // showroom is not a real place on the map.
 function myPlace() {
@@ -756,16 +750,17 @@ function myPlace() {
   return { me: { x: camera.position.x, y: camera.position.y }, forward: { x: -e[8], y: -e[9] } };
 }
 
+// #5957: where a friend's AVATAR is now, in Nearby's words; never anything about their lándlet. The server sends `otherPlace` only for an
+// accepted friend who is in the world and not flying, so a friend with none is simply not here right now.
 function friendWhere(friendship) {
   const place = myPlace();
-  return place ? friendWhereWords(place.me, place.forward, friendship.otherLandlet.center) : '';
+  return place ? friendWhereWords(place.me, place.forward, friendship.otherPlace) : '';
 }
 
 function friendLocationText(friendship) {
-  if (!friendship.otherLandlet) return "Hasn't claimed a lándlet yet";
-  // #4794: how far and which way from here, in Nearby's words, in place of the lándlet's raw (x, y) in metres.
-  const where = friendWhere(friendship);
-  return where ? `${friendship.otherLandlet.name} · ${where}` : friendship.otherLandlet.name;
+  if (!friendship.otherPlace) return 'Not in the world right now';
+  // #4794: how far and which way from here, in Nearby's words, in place of a raw (x, y) in metres.
+  return friendWhere(friendship) || 'In the world';
 }
 
 function friendLabelByBuilderId(otherBuilderId, accepted) {
@@ -1137,7 +1132,7 @@ async function renderBlockedPeople(myLoadToken) {
   }
 }
 
-// #1205: plots every accepted friend's claimed lándlet at once, rather
+// #1205: plots every accepted friend who is in the world right now at once (#5957: where their avatar stands), rather
 // than the per-friend inline text friendLocationText already shows.
 // Deliberately a plain 2D canvas, not a three.js scene like the claim
 // flyover's own world map (loadLandletMap) — that one needs a full WebGL
@@ -1146,9 +1141,8 @@ async function renderBlockedPeople(myLoadToken) {
 // (x, y) points with labels, which a 2D canvas context does directly with
 // no scene/camera/renderer setup at all. World-radius-scaled the same way
 // the claim flyover sizes itself, just via a linear 2D transform instead of
-// a 3D camera. A friend with no claimed lándlet (otherLandlet null) is
-// simply omitted, same as friendLocationText's own "hasn't claimed a
-// lándlet yet" case — there's no position to plot for them.
+// a 3D camera. A friend who is not in the world right now (otherPlace null) is
+// simply omitted, same as friendLocationText's own "Not in the world right now" case — there's no position to plot for them.
 //
 // #1348: closing and quickly reopening the map modal fires a second
 // drawFriendsMap() before the first's own fetch has resolved — the same
@@ -1172,7 +1166,7 @@ async function drawFriendsMap() {
     return;
   }
   if (myLoadToken !== friendsMapLoadToken) return; // superseded while loading — a newer call owns the map now
-  const located = friendships.filter((f) => f.status === 'accepted' && f.otherLandlet);
+  const located = friendships.filter((f) => f.status === 'accepted' && f.otherPlace);
   friendsMapEmptyEl.hidden = located.length > 0;
   // #1252: clear any stale canvas content/points from a previous render
   // before the early return below -- otherwise reopening the map after
@@ -1243,7 +1237,7 @@ async function drawFriendsMap() {
   friendsMapCanvas.setAttribute('role', 'img');
   friendsMapCanvas.setAttribute('aria-label', 'Friends map. ' + located.map((f) => `${f.otherLabel ?? 'A friend'}: ${friendLocationText(f)}`).join('. '));
   for (const friendship of located) {
-    const { x, y } = worldToCanvas(friendship.otherLandlet.center.x, friendship.otherLandlet.center.y);
+    const { x, y } = worldToCanvas(friendship.otherPlace.x, friendship.otherPlace.y);
     ctx.fillStyle = '#2f7de1';
     ctx.beginPath();
     ctx.arc(x, y, 5, 0, Math.PI * 2);
@@ -1322,8 +1316,7 @@ document.addEventListener('click', (event) => {
 // a land's name/size were visible while standing on it in Shop mode
 // (updateShopLandletInfo above) but nowhere in Build mode at all, and a
 // builder who owns more than one claimed landlet (auctions can transfer
-// extra ones in — see ownedLandletsByBuilderId's own comment in
-// worker/index.js, and resolveLandletId's own comment above) had no way to
+// extra ones in — see resolveLandletId's own comment above) had no way to
 // see or switch between them. Same modal shell/row-reuse shape as the
 // Settings > Build version-history list just above (.version-row/
 // .version-action-btn), and the same plain prompt()-based rename flow as
