@@ -74,5 +74,23 @@ export function loadBasketConfig() {
   return loading;
 }
 
+// #5784: with the Buy button gone the cart is the one way to buy, so a read that failed (or said off) is not the page's last word:
+// it is asked again when a product card opens and still has no cart, which is what makes the card's line ("open it again in a
+// moment") true. One request at a time, and none while the cart is on. Whoever listens (the card, the Cart petal) hears when it turns on.
+let retrying = null;
+export function retryBasketConfig() {
+  if (enabled) return Promise.resolve(true);
+  if (!retrying) {
+    retrying = Promise.resolve(loading)
+      .then(() => {
+        if (enabled) return true;
+        loading = null;
+        return loadBasketConfig();
+      })
+      .finally(() => { retrying = null; });
+  }
+  return retrying;
+}
+
 // For tests only.
-export function forgetBasketConfig() { enabled = false; loading = null; paymentChoice = null; relearning = null; bankPriceModel = null; }
+export function forgetBasketConfig() { enabled = false; loading = null; paymentChoice = null; relearning = null; bankPriceModel = null; retrying = null; }

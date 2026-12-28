@@ -1257,7 +1257,7 @@ export async function fetchVideoGenerationJobStatus(jobId) {
   return requestJson(`/video-generation-jobs/${encodeURIComponent(jobId)}`); // { jobId, status, modelUrl, error }
 }
 
-// #1728: unlike purchaseIdempotencyKey above (scoped by an existing
+// #1728: unlike the retry key a single purchase once kept (#473) (scoped by an existing
 // instanceId), a brand-new catalog template has no pre-existing resource
 // id to scope by -- the closest stable value known before the create
 // call is the model the seller already uploaded (modelUrl). The server
@@ -1558,7 +1558,7 @@ export async function fetchUnreadDirectMessageCount() {
 }
 
 // #1719: same "mint+persist a raw key across a retry of what the client
-// considers the same attempt" pattern as purchaseIdempotencyKey above —
+// considers the same attempt" pattern as the retry key a single purchase once kept (#473) —
 // dmComposeInput's text isn't cleared on error (src/main.js's compose-form
 // handler), so a dropped response after the message already landed
 // server-side invites an innocent resubmit of the exact same text. A much
@@ -1671,7 +1671,7 @@ export async function fetchLandletVersions(landletId, { limit, cursor } = {}) {
   return requestJson(`/landlets/${encodeURIComponent(landletId)}/versions${qs ? `?${qs}` : ''}`);
 }
 
-// #1721: same #473 pattern as purchaseIdempotencyKey above -- a lost
+// #1721: same #473 pattern as the retry key a single purchase once kept (#473) -- a lost
 // response after this POST already landed (a network drop, not a
 // double-click: the Publish button already disables itself for the
 // duration, same as every other owner-gated save in this file) looks,
@@ -1822,7 +1822,7 @@ export async function fetchBundles() {
   }
 }
 
-// #1720: same shape as purchaseIdempotencyKey above (#473/#974) — persist
+// #1720: same shape as the retry key a single purchase once kept (#473) (#473/#974) — persist
 // a key across a retry of what the caller considers the same save attempt
 // (most commonly a dropped response after the server's INSERT already
 // landed, leading to a second "Save bundle" click with the same content).
@@ -2025,7 +2025,7 @@ export async function fetchCalendarEvents(instanceId) {
 // own profile instead of trusting client-supplied free text.
 
 // #1716: same "a lost response looks identical to never having reached the
-// server" protection as purchaseIdempotencyKey above (#473) — a dropped
+// server" protection as the retry key a single purchase once kept (#473) (#473) — a dropped
 // POST response and the innocent manual retry it invites would otherwise
 // create a second, fully duplicate calendar event that independently
 // re-fires its own one-shot trigger effect. Scoped per instanceId (not
@@ -2364,89 +2364,15 @@ export async function resolveAuctionNow(auctionId) {
   return auction;
 }
 
-// Buying a priced, placed product (migrations/0051_purchases.sql). Most
-// sellers have no Stripe Connect account (or haven't finished onboarding),
-// in which case this stays exactly the dev-mode simulation it always was —
-// no real payment, but the real commission math still credits the
-// builder, completing the earning loop land cap (migrations/0050) is
-// normalized against. For a seller who HAS fully connected (#452), this
-// instead returns `{ requiresPayment: true, clientSecret, paymentIntentId,
-// publishableKey }` — the caller must collect real payment via Stripe
-// Elements (see runCheckoutFlow in src/main.js) and then call
-// finalizePurchase below once Stripe confirms it succeeded, before the
-// purchase is actually recorded (#453).
-// #473: a lost response after Stripe already created a real PaymentIntent
-// (a network drop between the server and this browser, not a Stripe-side
-// failure) looks, from here, identical to the request never having
-// reached the server at all — the buyer just sees an error and naturally
-// tries "Buy" again. Persisting one key per instance (not globally) means
-// that retry reuses the same key the server forwards to Stripe (see
-// purchaseIdempotencyKey in worker/index.js), while a genuine, separate
-// later purchase of the SAME item still gets its own fresh one, since
-// clearPurchaseIdempotencyKey below is called once a purchase actually
-// finalizes. The TTL is a safety net against a key stuck forever behind
-// an abandoned tab or a browser crash mid-checkout.
-const PURCHASE_IDEMPOTENCY_TTL_MS = 30 * 60 * 1000;
-
-function purchaseIdempotencyStorageKey(instanceId) {
-  return `higglehaven-purchase-idempotency-${instanceId}`;
-}
-
-function purchaseIdempotencyKey(instanceId) {
-  const storageKey = purchaseIdempotencyStorageKey(instanceId);
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-    if (saved && typeof saved.key === 'string' && Date.now() - saved.at < PURCHASE_IDEMPOTENCY_TTL_MS) {
-      return saved.key;
-    }
-  } catch (e) { /* private-browsing/blocked storage, or corrupt value — mint a fresh one below */ }
-  const key = crypto.randomUUID();
-  try { localStorage.setItem(storageKey, JSON.stringify({ key, at: Date.now() })); } catch (e) { /* ignore */ }
-  return key;
-}
-
-// Called once a purchase of this instance actually finalizes (see
-// src/main.js's Buy handler) so the NEXT purchase attempt — a real,
-// separate one, whether of this same item again or after this one simply
-// expired off the shop floor — mints its own fresh key instead of
-// colliding with this completed one.
-export function clearPurchaseIdempotencyKey(instanceId) {
-  try { localStorage.removeItem(purchaseIdempotencyStorageKey(instanceId)); } catch (e) { /* ignore */ }
-}
-
-// #3946: what Buy would do, read-only: `paysWithCard` says whether the purchase
-// opens a card payment or completes on the spot. Creates and charges nothing.
-export async function getPurchaseQuote(instanceId) {
-  return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase-quote`);
-}
-
+// #5784: the page buys through the cart only (startBasketCheckout below; the product card's one button is Add to cart). The
+// single-purchase calls that Buy used (the quote before Buy, its pay-ways, the purchase request and its retry key) are gone
+// from the page; the server's POST /api/instances/:id/purchase stays for the tests, the local seed and the admin and
+// free-product writes the cart itself makes (docs/API.md says which). What is left here is the product card's price.
 // #4958: the figure a shipped product costs this signed-in buyer, shipping included, for their saved default address (the product
 // card's price). Answers `shippingIncluded: { totalCents }` only when the server's shipping switch is on and there is one to
-// say; never the address. Asked apart from Buy's own quote so looking at products does not use up its allowance.
+// say; never the address. It has its own allowance, so looking at products is never refused for buying too often.
 export async function getPurchasePriceForMe(instanceId) {
   return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase-quote?priceForMe=1`);
-}
-
-// #5140: what this purchase costs by card and by bank, so the sheet can offer the choice before any payment exists. Takes what the
-// purchase takes and creates nothing. The server answers 404 while the payment switch is off; the caller then offers no choice.
-export async function getPurchasePayWays(instanceId, { quantity, shippingAddress, taxZip } = {}) {
-  return requestJson(`/instances/${encodeURIComponent(instanceId)}/pay-ways`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ quantity, shippingAddress, ...(taxZip ? { taxZip } : {}) }),
-  });
-}
-
-export async function purchaseInstance(instanceId, { quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, taxZip, paymentMethod, payOnTab } = {}) {
-  return requestJson(`/instances/${encodeURIComponent(instanceId)}/purchase`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    // #4456: the price the shopper saw; the server refuses, uncharged, if it has changed since.
-    // #4599: where a shipped product goes (left out for a digital good); the server checks it and keeps a copy on the order.
-    // #5116: the one ZIP a sale with no address on file is taxed at (only sent after the server asked for it; left out otherwise).
-    // #5140: how the shopper chose to pay, sent only when the sheet offered the choice (nothing is sent while the switch is off).
-    body: JSON.stringify({ quantity, buyerLabel, expectedUnitPriceCents, shippingAddress, ...(taxZip ? { taxZip } : {}), ...(paymentMethod ? { paymentMethod } : {}), ...(payOnTab ? { payOnTab: true } : {}), idempotencyKey: purchaseIdempotencyKey(instanceId) }),
-  });
 }
 
 // Called once stripe.confirmCardPayment resolves successfully client-side

@@ -1,7 +1,7 @@
 // #1954: the server's stable error codes and the player copy for them.
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES, HttpError } from '../worker/lib/http.js';
-import { PLAYER_ERROR_COPY, playerErrorMessage, belowCardMinimumNotice } from './errorCopy.js';
+import { PLAYER_ERROR_COPY, playerErrorMessage } from './errorCopy.js';
 
 describe('player copy for server error codes (#1954)', () => {
   it('has copy for every code the server can send, and no orphaned copy', () => {
@@ -45,13 +45,9 @@ describe('HttpError codes on the server (#1954)', () => {
   });
 });
 
-// #5813 (leaf 7 of #5795): one product too small for a card, under the bank-price model.
-describe('the too-small-for-a-card notice (#5135, #5813)', () => {
-  it('is what it always was with the model off', () => {
-    expect(belowCardMinimumNotice()).toBe(PLAYER_ERROR_COPY.below_card_minimum);
-    expect(belowCardMinimumNotice({ priceModel: false })).toBe('Card payments start at $0.50, and this comes to less. You were not charged.');
-  });
-  it('under the model names the way past the limit, in the words the bank minimum uses', () => {
-    expect(belowCardMinimumNotice({ priceModel: true })).toBe('Card payments start at $0.50, and this comes to less. A cart of several products can reach it. You were not charged.');
+// #5135, #5813, #5784: a payment too small for a card. It is met in the cart, so it names the way past the limit.
+describe('the too-small-for-a-card refusal', () => {
+  it('states the limit, the way past it in the words the bank minimum uses, and that nothing was charged', () => {
+    expect(PLAYER_ERROR_COPY.below_card_minimum).toBe('Card payments start at $0.50, and this comes to less. A cart of several products can reach it. You were not charged.');
   });
 });

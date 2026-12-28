@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // returns is the wording in force. Unknown is its own state: a page that could not learn it says neither wording.
 const fetchBasketConfig = vi.fn();
 vi.mock('../api.js', () => ({ fetchBasketConfig: (...args) => fetchBasketConfig(...args) }));
-const { basketCheckoutEnabled, forgetBasketConfig, learnPaymentChoice, loadBasketConfig, paymentChoiceInForce, bankPriceModelInForce, learnBankPriceModel } = await import('./basketConfig.js');
+const { basketCheckoutEnabled, forgetBasketConfig, learnPaymentChoice, loadBasketConfig, paymentChoiceInForce, bankPriceModelInForce, learnBankPriceModel, retryBasketConfig, onBasketConfig } = await import('./basketConfig.js');
 const { refundNoteFor, REFUND_NOTE, REFUND_NOTE_PAYMENT_CHOICE } = await import('../../shared/payment-copy.js');
 
 beforeEach(() => { forgetBasketConfig(); fetchBasketConfig.mockReset(); });
@@ -105,5 +105,45 @@ describe('the price model switch, as the page knows it (#5812)', () => {
     forgetBasketConfig();
     fetchBasketConfig.mockResolvedValue({ checkoutEnabled: true, paymentChoice: true });
     expect(await learnBankPriceModel()).toBeNull();
+  });
+});
+
+// #5784: the cart is the one way to buy, so a first read that failed is asked again (when a product card opens).
+describe('asking for the cart again after a read that failed (#5784)', () => {
+  it('a failed read leaves the cart off; asking again turns it on and tells whoever listens, once', async () => {
+    fetchBasketConfig.mockRejectedValueOnce(new Error('offline'));
+    expect(await loadBasketConfig()).toBe(false);
+    const heard = vi.fn();
+    const stop = onBasketConfig(heard);
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: true, paymentChoice: true });
+    expect(await retryBasketConfig()).toBe(true);
+    expect(basketCheckoutEnabled()).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(fetchBasketConfig).toHaveBeenCalledTimes(2);
+    stop();
+  });
+  it('asks nothing while the cart is on', async () => {
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: true });
+    await loadBasketConfig();
+    expect(await retryBasketConfig()).toBe(true);
+    expect(fetchBasketConfig).toHaveBeenCalledTimes(1);
+  });
+  it('two cards opening at once ask once, and a server that says off stays off until asked again', async () => {
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: false });
+    await loadBasketConfig();
+    const [a, b] = await Promise.all([retryBasketConfig(), retryBasketConfig()]);
+    expect([a, b]).toEqual([false, false]);
+    expect(fetchBasketConfig).toHaveBeenCalledTimes(2);
+    expect(basketCheckoutEnabled()).toBe(false);
+  });
+  it('waits for a first read still on its way instead of asking a second time', async () => {
+    let answer;
+    fetchBasketConfig.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const first = loadBasketConfig();
+    const again = retryBasketConfig();
+    answer({ checkoutEnabled: true });
+    expect(await first).toBe(true);
+    expect(await again).toBe(true);
+    expect(fetchBasketConfig).toHaveBeenCalledTimes(1);
   });
 });

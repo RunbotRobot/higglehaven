@@ -4,8 +4,10 @@
 // post-purchase confetti, and the buy/review-button and refund-policy click
 // handlers. (The tap-to-inspect product-preview modal that used to be first
 // in this list is gone: #3651 replaced it with the product card in
-// src/shop/productCard.js, which blooms beside the product. Buy still ends
-// here, in handleShopProductBuyClick, unchanged.)
+// src/shop/productCard.js, which blooms beside the product. #5784: the card's
+// one way to buy is Add to cart, and paying is the cart's own button
+// (src/shop/basketLeaf.js); the Buy button and its click handler that ended
+// here are gone. What stays is what the cart's payment uses.)
 //
 // Depends on shop/worldSprites.js (#2627, already landed) -- reads
 // shopTappedProduct (the tap-to-inspect listener's own state, still owned
@@ -26,27 +28,16 @@
 // src/shop/mode.js extraction) -- imported back below for runCheckoutFlow.
 // formatPriceCents also stays in main.js (shared well beyond Shop mode),
 // imported back the same way.
-import { isSceneryProduct } from './productCardLayout.js';
 import * as THREE from 'three';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { openProductReviewModal } from '../ui/productReviewModal.js';
-import { confirmDestructive, rearmConfirmModal } from '../ui/confirmModal.js';
-import { showNotice } from '../ui/noticeModal.js';
-import { PLAYER_ERROR_COPY, belowCardMinimumNotice } from '../errorCopy.js'; // #5135, #5813
-import {
-  createProductReview,
-  purchaseInstance, getPurchaseQuote, getPurchasePayWays, clearPurchaseIdempotencyKey, finalizePurchase, cancelBasketCheckout,
-} from '../api.js';
+import { createProductReview, finalizePurchase, cancelBasketCheckout } from '../api.js';
 import { ensureBuilderIdentity } from '../account/identity.js';
-import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser } from '../account/auth.js';
-import { buyTimeAccountRefusal } from './buyAccountRefusal.js';
+import { currentAuthUser } from '../account/auth.js';
 import { loadStripeJs, formatPriceCents } from '../main.js';
 import { checkoutSummaryLines } from './shippingDisplay.js';
 import { withTaxZip, TAX_ZIP_CODES } from './taxZip.js'; // #5116: the one ZIP a sale with no address on file asks for
-import { askForTaxZip } from './taxZipPrompt.js';
-import { buyOnTab, tabBoughtLine } from './tabBuy.js'; // #5135
 import { createCheckoutPayState, runPayAttempt, describePayFailure, canLeaveAfterCharge, CHARGED_CLOSED_MESSAGE, PAY_STAGES } from './checkoutPayAttempt.js';
-import { promptShippingAddress } from './shippingAddressModal.js';
 // #5140: paying by bank. The words are in shared/payment-copy.js and the decisions in checkoutBankAttempt.js (both unit-tested).
 import {
   cardPayLine, bankPayLine, bankSavingLine, bankAgreeLabel, bankMandateText, bankOnItsWayMessage,
@@ -56,11 +47,9 @@ import {
 } from '../../shared/payment-copy.js';
 import { paymentChoiceInForce, learnPaymentChoice, bankPriceModelInForce } from './basketConfig.js'; // #5143
 import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
-import { askForTabCard } from './tabCardModal.js'; // #5135
-import { testPurchaseSentence } from '../account/testPurchase.js'; // #5120
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
-// #3651: the card's own buttons (Buy, Rate this product), for focus return after a notice.
-import { productCardBuyButton, productCardReviewButton, refreshOwnedAfterPurchase, refreshRatedOrders, markProductJustBought } from './productCard.js';
+// #3651: the card's own Rate this product button, for focus return after a notice.
+import { productCardReviewButton, refreshRatedOrders, markProductJustBought } from './productCard.js';
 
 const refundPolicyModalEl = document.getElementById('refund-policy-modal');
 const checkoutRefundNoteEl = document.getElementById('checkout-refund-note');
@@ -270,9 +259,8 @@ function closeCheckoutModal() {
   }
 }
 
-// Collects real payment for a connected seller's product, once
-// purchaseInstance's response comes back as `requiresPayment` instead of
-// an already-completed `purchase` (#453). The returned promise resolves
+// Collects real payment once the cart's checkout has answered with a payment
+// to make (#453; #5784: every purchase is the cart's). The returned promise resolves
 // with `{ purchase, deliveryConfirmUrl }` (see finalizePurchase in
 // src/api.js -- the latter is only set for a physical real-money purchase,
 // #454) once the purchase has genuinely been finalized (Stripe confirmed
@@ -622,9 +610,8 @@ window.__testOpenRefundPolicy = () => handleShopReturnPolicyClick();
 // as every other dismissible modal in this file (see #checkout-modal's own
 // comment on why there's no backdrop-click-to-close convention here).
 export function closeRefundPolicyModal() {
-  refundPolicyModalEl.classList.remove('visible', 'over-confirm');
+  refundPolicyModalEl.classList.remove('visible');
   closeModalA11y(refundPolicyModalEl);
-  rearmConfirmModal(); // #5118: opened from the Buy dialog, the dialog gets its focus trap and Escape back
   // (#2515 used to re-arm the product-preview modal's focus trap here; the
   // product card that replaced it (#3651) is not a modal, so there is no trap
   // to re-arm and focus returns to the petal that opened this.)
@@ -679,212 +666,4 @@ export function celebrateBoughtProducts(purchases) {
       shown += 1;
     }
   } catch { /* the celebration is decoration */ }
-}
-
-// #4456: the price moved after the shopper saw it. The card's own copy of the price follows the server's, and the
-// shopper is told, in terms of money, that nothing was charged and what to do next.
-async function showPriceChanged(review, unitPriceCents) {
-  const known = Number.isInteger(unitPriceCents);
-  if (known) review.mesh.userData.template.priceCents = unitPriceCents;
-  await showNotice({
-    title: 'The price changed',
-    message: known
-      ? `The price is now ${formatPriceCents(unitPriceCents)}. You were not charged. Review it and buy again if you still want it.`
-      : 'The price changed. You were not charged. Review the new price and buy again.',
-    returnFocusEl: productCardBuyButton(),
-  });
-}
-
-export async function handleShopProductBuyClick() {
-  const review = shopTappedProduct;
-  if (!review) return;
-  const { name, priceCents, isTestModel } = review.mesh.userData.template;
-  if (priceCents == null) return;
-  // #1946 (owner correction): defense in depth alongside the canBuy gate
-  // in updateReviewFade that already hides this button entirely for a test
-  // model -- same belt-and-suspenders relationship priceCents == null
-  // already has with its own .visible toggle.
-  if (isTestModel) return;
-  if (isSceneryProduct(review.mesh.userData.template)) return; // #5160 (d): the card offers no Buy for scenery; this is the backstop
-  productCardBuyButton().disabled = true;
-  const instanceId = review.mesh.userData.instanceId;
-  let paymentStarted = false;
-  try {
-    // #3946: ask first what this purchase will do, without doing it. A purchase that takes a card
-    // opens the one payment sheet (price, refund line, card field, Pay), so Pay is the one yes;
-    // anything else keeps the one-tap confirm below. A refusal surfaces here, before any sheet.
-    const quote = await getPurchaseQuote(instanceId);
-    // #4456: the sheet and the Pay button show the price the shopper saw, and the server charges the live one. If
-    // the seller changed it since this card was loaded, say so before anything is shown to pay.
-    if (Number.isInteger(quote.unitPriceCents) && quote.unitPriceCents !== priceCents) {
-      await showPriceChanged(review, quote.unitPriceCents);
-      return;
-    }
-    // #5135: a purchase under the card minimum that the seller takes on a tab. The shopper has agreed to the tab and saved a card
-    // (the modal asks once); the product is theirs at once and nothing is charged now. Any other case keeps the notice below.
-    let cardTakesIt = false; // the server said this small product, with its sales tax, is a card payment after all
-    let tabTaxZip; // the ZIP typed for the tab Buy, if any, so the card payment does not ask for it again
-    if (quote.tabOffer?.action === 'add' || quote.tabOffer?.action === 'charge') {
-      if (!quote.tabOffer.hasCard) {
-        productCardBuyButton().disabled = false;
-        const card = await askForTabCard({ capCents: quote.tabOffer.capCents ?? null });
-        if (card.outcome === 'cancelled') return;
-        productCardBuyButton().disabled = true;
-      }
-      // With sales tax the server may ask for the one ZIP a sale with no address on file is taxed at (the question every purchase uses), and a
-      // product whose tax takes it to the card minimum by itself is not a tab purchase: it goes on to the card payment below, ZIP in hand.
-      const tabbed = await buyOnTab({
-        buy: (taxZip) => purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, payOnTab: true, taxZip }),
-        askZip: askForTaxZip,
-        // The saved card refused the charge that collects the tab: the tab's own window says so and takes another card, and the same Buy
-        // is made once more. A saved card cannot be looked at or changed anywhere else, so this is the way out of a card that keeps refusing.
-        askAnotherCard: async () => {
-          productCardBuyButton().disabled = false;
-          const card = await askForTabCard({ refused: true, capCents: quote.tabOffer.capCents ?? null });
-          if (card.outcome !== 'cancelled') productCardBuyButton().disabled = true;
-          return card;
-        },
-      });
-      if (tabbed.outcome === 'cancelled') return;
-      if (tabbed.outcome === 'bought') {
-        clearPurchaseIdempotencyKey(instanceId);
-        showPurchaseCelebration(review, tabBoughtLine(tabbed.tab, formatPriceCents));
-        refreshOwnedAfterPurchase();
-        return;
-      }
-      cardTakesIt = true;
-      tabTaxZip = tabbed.taxZip;
-    }
-    // #5135: too small for a card, said here, before any sheet or confirm, with the sentence the server's own refusal would give.
-    if (quote.belowCardMinimum && !cardTakesIt) {
-      await showNotice({ title: 'Too small for a card', message: belowCardMinimumNotice({ priceModel: bankPriceModelInForce() === true }), returnFocusEl: productCardBuyButton() }); // #5813: under the model it names the cart
-      return;
-    }
-    // #4599: a shipped product asks where it goes before anything starts, for every way of paying; the server checks the
-    // address again, and the order keeps its own copy. A digital good never asks.
-    let shippingAddress;
-    if (quote.requiresShippingAddress) {
-      productCardBuyButton().disabled = false;
-      shippingAddress = await promptShippingAddress({ countries: quote.shippingCountries, places: quote.shippingPlaces });
-      if (!shippingAddress) return;
-      productCardBuyButton().disabled = true;
-    }
-    if (!quote.paysWithCard) {
-      // #659: a one-line mention right at the moment of buying, alongside the
-      // full Return policy button this same tapped product already surfaces
-      // (#product-card-return-policy-btn) -- a plain sentence, the fact
-      // worth knowing before saying yes.
-      // #3278: its own in-app modal, not window.confirm(): a browser that
-      // suppresses native dialogs answers false at once, so Buy did nothing and
-      // said nothing (the same failure Sell > Manage Delete had, #3249).
-      // The card's Buy button is live again while the confirm is open, so focus can return to it.
-      productCardBuyButton().disabled = false;
-      const confirmed = await confirmDestructive({
-        title: 'Buy this product?',
-        // #5120: this is the no-card path, which only an admin can reach (a seller without finished payouts): say plainly that it is a
-        // test, so a confirmation and the confetti after it are not read as a real card payment.
-        message: `Buy "${name}" for ${formatPriceCents(priceCents)}?${priceCents > 0 ? ` ${testPurchaseSentence(quote.payoutsState)}` : ''}`,
-        // #5118: the refund sentence is its own smaller line, and "Return policy" opens the policy over this dialog.
-        note: { before: 'Refunds return 99% — see ', linkText: 'Return policy', after: '.', onLink: () => { refundPolicyModalEl.classList.add('over-confirm'); handleShopReturnPolicyClick(); } },
-        confirmLabel: 'Buy',
-        variant: 'primary',
-        returnFocusEl: productCardBuyButton(),
-      });
-      if (!confirmed) return;
-      productCardBuyButton().disabled = true;
-    }
-    // #5116: a sale with no address on file to tax it at (a digital good, nothing saved) is refused before any card with a request for one
-    // ZIP; it is asked for here, once, and the same Buy goes ahead with it. Cancelling stops the purchase; nothing was charged.
-    // #5140: a purchase that takes a payment first asks what each way of paying costs; when the server offers both, the sheet
-    // opens on the choice, and the payment is made for the way chosen (a card and a bank payment charge different amounts).
-    let paymentMethod;
-    let waysTaxZip = tabTaxZip;
-    let bankOffNote;
-    if (quote.paysWithCard && quote.choosesHowToPay) {
-      const asked = await askPayWays((taxZip) => getPurchasePayWays(instanceId, { shippingAddress, taxZip: taxZip ?? tabTaxZip }), askForTaxZip);
-      if (!asked) return;
-      waysTaxZip = asked.taxZip ?? tabTaxZip;
-      bankOffNote = asked.bankOffNote;
-      if (asked.ways) paymentMethod = await chooseHowToPay({ name, ways: asked.ways });
-    }
-    const result = await withTaxZip(async (taxZip) => {
-      productCardBuyButton().disabled = true;
-      try {
-        return await purchaseInstance(instanceId, { expectedUnitPriceCents: priceCents, shippingAddress, taxZip: taxZip ?? waysTaxZip, paymentMethod });
-      } catch (err) {
-        abandonCheckoutSheet(); // the sheet the choice left open, if any: the payment it was waiting for was not made
-        productCardBuyButton().disabled = false;
-        throw err;
-      }
-    }, askForTaxZip);
-    if (!result || !result.requiresPayment) abandonCheckoutSheet();
-    if (!result) return;
-    if (result.requiresPayment) {
-      paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say (#4461)
-      // #4812: what Pay charges is the server's own figure (goods plus any shipping), never the card's price alone.
-      const finalized = await runCheckoutFlow(result, { name, totalCents: Number.isInteger(result.chargeCents) ? result.chargeCents : priceCents, shippingCents: result.shippingCents || 0, taxCents: result.taxCents || 0, note: bankOffNote }); // #5116: the tax the server added, shown as its own line
-      // #473: only clear the persisted idempotency key (see purchaseInstance
-      // in src/api.js) once the purchase has genuinely finalized -- a
-      // network failure anywhere before this point should leave it in
-      // place so a retried "Buy" click reuses the same key instead of
-      // risking a second real PaymentIntent for the same attempt.
-      clearPurchaseIdempotencyKey(instanceId);
-      // #5140: a bank payment has started (or waits on its deposits). The order is placed when the money arrives, so there is no
-      // confetti and nothing is owned yet: one notice says what happens next, and My purchases lists it meanwhile.
-      if (finalized.bankPayment) {
-        await showNotice({ ...bankPaymentNotice(finalized.bankPayment), returnFocusEl: productCardBuyButton() });
-        return;
-      }
-      // #454: the ONLY time this link is ever shown -- the server never
-      // stores the raw token, only its hash, so there is no "my orders"
-      // page to come back and find it later. Present for a physical
-      // (non-digital-good) purchase only; a digital good pays the seller
-      // out instantly with nothing to confirm.
-      // #3249: a notice the buyer can select and copy from, not alert() --
-      // a suppressed alert would also have lost the link for good.
-      // #3945: the confirmation is in the world (confetti at the product, "Yours now." on its
-      // card). A sheet stays only where something would be lost without it: the delivery link is
-      // shown once and the buyer must be able to select it (#3249).
-      showPurchaseCelebration(review);
-      if (finalized.deliveryConfirmUrl) {
-        await showNotice({
-          title: 'Purchase complete',
-          message: 'Once you receive it, confirm delivery with this link so the seller gets paid. It is shown only once, so copy it now.',
-          copyText: finalized.deliveryConfirmUrl,
-          returnFocusEl: productCardBuyButton(),
-        });
-      }
-    } else {
-      clearPurchaseIdempotencyKey(instanceId);
-      // #3255: real payments are live, so this branch (free / zero-price items
-      // and any path that returns the purchase directly) reads the same as the
-      // paid branch above rather than the dev-era "simulated" wording.
-      showPurchaseCelebration(review);
-    }
-    // #3681: what was just bought may now be owned (an avatar, an animation).
-    refreshOwnedAfterPurchase();
-    // #3256 (owner report): no immediate "Leave feedback for the seller?"
-    // prompt here. Right after buying is too early to judge accuracy,
-    // timeliness or communication (the buyer had not even equipped the
-    // item); My purchases offers "Rate this seller" per purchase for when
-    // they actually know how it went (#3198).
-  } catch (err) {
-    if (err.code === 'price_changed') {
-      // The race the quote could not catch: the seller changed it between the quote and Buy. Nothing was charged.
-      await showPriceChanged(review, err.body?.unitPriceCents);
-    } else if (err.message !== 'Checkout cancelled.') {
-      // #4461: a refusal at Buy time that is about the person's own account says so, says nothing was charged
-      // (a 401 or a verification refusal comes from the quote or the purchase request, before any card is
-      // touched), and then offers the step that fixes it, instead of the server's bare "Not authenticated".
-      const accountRefusal = paymentStarted ? null : buyTimeAccountRefusal(err, { requireLogin, requireVerification, currentAuthUser: () => currentAuthUser, setCurrentAuthUser });
-      await showNotice({
-        title: err.chargedClosed ? 'Your payment went through' : "Purchase didn't go through",
-        message: accountRefusal?.message || err.message || 'Couldn\'t complete this purchase.',
-        returnFocusEl: productCardBuyButton(),
-      });
-      if (accountRefusal) await accountRefusal.fix().catch(() => {});
-    }
-  } finally {
-    productCardBuyButton().disabled = false;
-  }
 }

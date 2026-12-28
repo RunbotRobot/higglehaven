@@ -5,7 +5,7 @@ import { cardPayLine, bankPayLine, bankSavingLine, BANK_NAME_LABEL, BANK_CHOOSE_
 import { CARD_LABEL, BANK_LABEL, BELOW_LEAST_MESSAGE, youReceiveLine } from '../src/catalog/twoPrices.js';
 import { withBankPrice } from '../src/shop/cardPrice.js';
 import { basketModelRows } from '../src/shop/basketQuote.js';
-import { belowCardMinimumNotice } from '../src/errorCopy.js';
+import { PLAYER_ERROR_COPY } from '../src/errorCopy.js';
 import { parseHandbook, validateHandbook, controlMatches, looksCutOff, isHeadingSelector, NO_WORDS, SECTION_SEE, SECTION_WRONG } from './assistant-handbook-lib.mjs';
 
 // #3615 (part of #3614): the handbook assistants answer from stays in its format.
@@ -49,7 +49,7 @@ describe('docs/assistant-handbook.md', () => {
     expect(flat).toContain(`"${withBankPrice('$20.70', { unitBankPriceCents: 2000 }, money)}"`);
     expect(flat).toContain(bankSavingLine(70, { priceModel: true }).replace(/^You save \$[\d.]+, /, '').replace(/\.$/, ''));
     expect(flat).toContain(`"${bankBelowMinimumNote(50)}"`);
-    expect(flat).toContain(`"${belowCardMinimumNotice({ priceModel: true }).match(/A cart[^.]*\./)[0]}"`);
+    expect(flat).toContain(`"${PLAYER_ERROR_COPY.below_card_minimum}"`);
     const rows = basketModelRows({ payable: true, totals: { totalCents: 4109, oneChargeDiscountCents: 31, bankTotalCents: 4000 } }, money);
     expect(flat).toContain(`"${rows.discount.slice(0, rows.discount.indexOf(':'))}"`);
     expect(flat).toContain(`row starts "${rows.bank.replace(/ \$[\d.]+$/, '')}"`);
