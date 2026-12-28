@@ -4,8 +4,9 @@
 // finished payout set-up still sells. The seeded shopper puts two products in one cart: the neighbor's Terracotta Planter (the neighbor
 // has no payout account here: the held line) and the looker's Garden Bench (a seller with a complete account). The walk holds to the money:
 //
-//   1. on the page, at phone size, the held product's card offers Buy and Add to cart like any other; Add to cart works, and Buy goes
-//      through the address step and the payment sheet (a card, the stub's) to an order: one charge on the platform, a ledger row;
+//   1. on the page, at phone size, the held product's card offers Add to cart like any other (#5784: the card's one way to buy; there
+//      is no Buy button); the cart's own button goes through the address step and the payment sheet (a card, the stub's) to an
+//      order: one charge on the platform, a ledger row;
 //   2. the cart is one payment on the platform; when it succeeds the bench's seller gets a Transfer from that charge and the planter's
 //      seller gets none: their part is a row in the held ledger, and their Payouts read says it is waiting;
 //   3. the neighbor starts set-up (an account exists, not complete): the cart's own retry of missing Transfers still sends nothing;
@@ -21,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
+import { payFromCard } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -107,7 +109,7 @@ async function controlCall(pathAndQuery, init) {
 const fakeState = () => controlCall('/state');
 const settle = (id, status) => controlCall(`/settle/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }) });
 
-// 4. The seeded shopper, on a phone. The held product's card is like any other: Buy, and Add to cart, which works.
+// 4. The seeded shopper, on a phone. The held product's card is like any other: Add to cart, which works, and no Buy button (#5784).
 browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {});
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
 const login = await context.request.post(`${base}/api/auth/login`, { data: { email: 'shopper@e2e.test', password: PASSWORD } });
@@ -142,26 +144,20 @@ if (!(await cardOpen()) || !(await cardIsThePlanter())) {
 }
 check((await cardOpen()) && (await cardIsThePlanter()), `the planter's card opens (${how})`);
 const cardSays = await page.evaluate(() => ({
-  buy: (document.getElementById('product-card-buy-btn')?.textContent || '').replace(/\s+/g, ' ').trim(),
-  buyShown: !document.getElementById('product-card-buy-btn')?.hidden && document.getElementById('product-card-buy-btn')?.getClientRects().length > 0,
+  buyButtonGone: document.getElementById('product-card-buy-btn') === null,
   cart: (document.getElementById('product-card-basket-btn')?.textContent || '').replace(/\s+/g, ' ').trim(),
   cartShown: document.getElementById('product-card-basket-btn')?.classList.contains('visible') ?? false,
   status: (document.getElementById('product-card-status')?.textContent || '').trim(),
 }));
-check(cardSays.buyShown && /^Buy/.test(cardSays.buy), `the held product's card offers Buy (${JSON.stringify(cardSays)})`);
-check(cardSays.cartShown, `and Add to cart (${cardSays.cart})`);
+check(cardSays.cartShown && /^Add to cart/.test(cardSays.cart), `the held product's card offers Add to cart (${JSON.stringify(cardSays)})`);
+check(cardSays.buyButtonGone, 'and has no Buy button (#5784)');
 // A card follows its product on screen, so its button can be moving: a real click first, the button's own click if it will not hold still.
 try { await page.locator('#product-card-basket-btn').click({ timeout: 4000 }); } catch { await page.locator('#product-card-basket-btn').dispatchEvent('click'); }
 await waitUntil(async () => ((await (await context.request.get(`${base}/api/basket`)).json()).lines || []).some((l) => l.instanceId === planter.instance_id), 'the planter joining the cart', 15000);
 check(true, 'Add to cart on the page put the held product in the cart');
-// The bench stands on another lándlet; it joins the cart through the same route the page's button calls.
-const addedBench = await context.request.post(`${base}/api/basket`, { data: { instanceId: bench.instance_id } });
-check(addedBench.status() === 201, `the bench joins the cart (${addedBench.status()})`);
-const quote = await (await context.request.get(`${base}/api/basket/quote`)).json();
-check(quote.payable === true && (quote.lines || []).length === 2 && quote.lines.every((l) => l.status === 'ok'), `the cart is payable, both lines ok (${JSON.stringify((quote.lines || []).map((l) => [l.productName, l.status, l.message || '']))})`);
-
-// Buy, on the page: the address step, the payment sheet with a card (no choice of bank is drawn: that switch is off here, and a held
-// sale is card only), Pay. The stub settles the card at the fake and the page's own finalize call places the order.
+// The cart of one, paid on the page: Open cart from the card, the cart's own button, the address step, the payment sheet with a card
+// (no choice of bank is drawn: that switch is off here, and a held sale is card only), Pay. The stub settles the card at the fake
+// and the page's own finalize call places the order.
 async function press(selector) {
   try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); }
 }
@@ -169,7 +165,8 @@ if (!(await cardOpen()) || !(await cardIsThePlanter())) {
   await waitUntil(() => page.evaluate((id) => window.__testTapShopProductByInstanceId?.(id) ?? false, planter.instance_id), 'the planter\'s card opening again', 30000);
   await page.waitForTimeout(800);
 }
-await press('#product-card-buy-btn');
+const planterOrdersBefore = ((await (await context.request.get(`${base}/api/purchases/mine`)).json()).purchases || []).filter((p) => p.productName === 'Terracotta Planter').length;
+await payFromCard(page, press);
 await page.waitForSelector('#shipping-address-modal.visible, #checkout-modal.visible', { timeout: 20000 });
 if (await page.locator('#shipping-address-modal.visible').count()) {
   if (await page.locator('#shipping-address-line1').isVisible().catch(() => false) && !(await page.inputValue('#shipping-address-line1').catch(() => 'x'))) {
@@ -188,24 +185,31 @@ await page.waitForSelector('#checkout-modal:not(.visible)', { state: 'attached',
 // The order is waited for through the shopper's own My purchases, not the local database: a local SQL read opens the same file the
 // server has open, and one that lands on a request of the page's makes the server answer that request 503 (seen once in CI), which the
 // page then logs. So nothing reads the database by hand until the page's errors have been judged.
-await waitUntil(async () => ((await (await context.request.get(`${base}/api/purchases/mine`)).json()).purchases || []).some((p) => p.productName === 'Terracotta Planter' && !p.basketOrderId), 'the Buy\'s order', 30000); // the seed's own planter order is a cart's
-for (const sel of ['#notice-modal-ok-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(sel); await page.waitForTimeout(300); }
+await waitUntil(async () => ((await (await context.request.get(`${base}/api/purchases/mine`)).json()).purchases || []).filter((p) => p.productName === 'Terracotta Planter').length > planterOrdersBefore, 'the order of the cart of one', 30000); // the seed's own planter order is there already
+for (const sel of ['#notice-modal-ok-btn', '#bud-leaf-basket .bud-leaf-close', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(sel); await page.waitForTimeout(300); }
 // The page's part ends here: the rest is the money, asked of the routes and the database directly. Its errors are judged now.
 const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[134]/.test(text));
 console.log('page errors:', errors.length ? errors : 'none');
 check(errors.length === 0, 'the page logged no errors');
 const errorsAtPagePartEnd = pageErrors.length; // the page stays open; what it logs from here on is printed at the end, by name, and not judged
-const [bought] = localSql(`SELECT purchase_id, payment_intent_id, total_cents, commission_cents FROM purchases WHERE basket_order_id IS NULL AND template_id = '${planter.template_id}' AND payment_intent_id LIKE 'pi_walk_%' ORDER BY created_at DESC LIMIT 1`);
+const [bought] = localSql(`SELECT p.purchase_id, p.payment_intent_id, p.total_cents, p.commission_cents, p.basket_order_id, l.held AS line_held FROM purchases p JOIN basket_order_lines l ON l.basket_order_id = p.basket_order_id AND l.line_no = p.basket_line_no WHERE p.template_id = '${planter.template_id}' AND p.payment_intent_id LIKE 'pi_walk_%' ORDER BY p.created_at DESC LIMIT 1`);
 const boughtShare = bought.total_cents - bought.commission_cents;
 let state = await fakeState();
 const buyPayment = state.intents[bought.payment_intent_id];
-check(buyPayment?.status === 'succeeded' && !buyPayment.transfer_data?.destination && !buyPayment.application_fee_amount && buyPayment.metadata?.held === 'true', `Buy made one charge on the platform, marked held (${JSON.stringify({ status: buyPayment?.status, amount: buyPayment?.amount, destination: buyPayment?.transfer_data?.destination || null, held: buyPayment?.metadata?.held })})`);
+check(buyPayment?.status === 'succeeded' && !buyPayment.transfer_data?.destination && !buyPayment.application_fee_amount && bought.line_held === 1, `the cart of one made one charge on the platform, its line sold as held (${JSON.stringify({ status: buyPayment?.status, amount: buyPayment?.amount, destination: buyPayment?.transfer_data?.destination || null, held: bought.line_held })})`);
 const boughtHeld = localSql(`SELECT amount_cents, state FROM held_seller_shares WHERE purchase_id = '${bought.purchase_id}'`);
 check(boughtHeld.length === 1 && boughtHeld[0].state === 'held' && boughtHeld[0].amount_cents === boughtShare, `its share is in the held ledger (${JSON.stringify(boughtHeld)}; expected ${boughtShare})`);
 check(Object.values(state.transfers).length === 0, 'and nothing was transferred');
 
-// 5. One payment for the cart. The page's sheet is walked elsewhere (e2e/shop-basket*.test.mjs, cart-avatar-real-stripe); here the
-// checkout route is asked as the sheet asks it, and the fake settles the card payment and the signed event places the orders.
+// 5. One payment for a cart of two sellers' products: the planter again (the held line) and the bench, which stands on another lándlet.
+// Both join the cart through the route the page's button calls; the checkout route is then asked as the sheet asks it, and the fake
+// settles the card payment and the signed event places the orders.
+check((await context.request.post(`${base}/api/basket`, { data: { instanceId: planter.instance_id } })).status() === 201, 'the planter joins the cart again');
+const addedBench = await context.request.post(`${base}/api/basket`, { data: { instanceId: bench.instance_id } });
+check(addedBench.status() === 201, `the bench joins the cart (${addedBench.status()})`);
+const quote = await (await context.request.get(`${base}/api/basket/quote`)).json();
+check(quote.payable === true && (quote.lines || []).length === 2 && quote.lines.every((l) => l.status === 'ok'), `the cart is payable, both lines ok (${JSON.stringify((quote.lines || []).map((l) => [l.productName, l.status, l.message || '']))})`);
+
 const started = await context.request.post(`${base}/api/basket/checkout`, { data: { shippingAddress: ADDRESS } });
 const order = await started.json().catch(() => ({}));
 check(started.status() === 200 && Boolean(order.paymentIntentId), `the cart's payment is started (${started.status()} ${JSON.stringify(order).slice(0, 200)})`);
@@ -264,7 +268,7 @@ transfers = Object.values(state.transfers);
 const late = transfers.find((t) => t.transfer_group === `held-${planterOrder.purchase_id}`);
 const lateBought = transfers.find((t) => t.transfer_group === `held-${bought.purchase_id}`);
 check(transfers.length === 3 && Boolean(late) && late.destination === 'acct_walk_neighbor' && late.amount === planterShare && !late.source_transaction, `the late Transfer pays the held cart line once (${JSON.stringify(transfers.map((t) => [t.destination, t.amount, t.transfer_group, t.source_transaction || null]))})`);
-check(Boolean(lateBought) && lateBought.destination === 'acct_walk_neighbor' && lateBought.amount === boughtShare, `and another pays the sale made with Buy (${lateBought?.amount}; expected ${boughtShare})`);
+check(Boolean(lateBought) && lateBought.destination === 'acct_walk_neighbor' && lateBought.amount === boughtShare, `and another pays the sale made as a cart of one (${lateBought?.amount}; expected ${boughtShare})`);
 held = localSql(`SELECT state, transfer_id FROM held_seller_shares WHERE purchase_id = '${planterOrder.purchase_id}'`);
 check(held[0]?.state === 'transferred' && held[0].transfer_id === late?.id, `the ledger row is closed with that Transfer (${JSON.stringify(held)})`);
 // The same event again, and the cart's retry again: nothing is sent twice.
@@ -291,7 +295,7 @@ check(Boolean(refunded?.refunded_at), 'the order reads refunded');
 check(localSql(`SELECT refunded_at FROM purchases WHERE purchase_id = '${benchOrder.purchase_id}'`)[0].refunded_at === null, 'the bench\'s order still stands');
 
 // The figures of this run, printed on a pass too (run-all.mjs keeps lines that start with NOTE).
-console.log(`NOTE: Buy charged ${buyPayment?.amount}, share held ${boughtShare}; cart charged ${order.totalCents}; bench seller sent ${benchShare} from the charge; planter share held ${planterShare}; both held shares sent by late Transfers (${lateBought?.amount}, ${late?.amount}); refund of the cart's planter to the buyer ${refunds[0]?.amount}; pulled back from its late Transfer ${reversals[0]?.amount}`);
+console.log(`NOTE: the cart of one charged ${buyPayment?.amount}, share held ${boughtShare}; cart charged ${order.totalCents}; bench seller sent ${benchShare} from the charge; planter share held ${planterShare}; both held shares sent by late Transfers (${lateBought?.amount}, ${late?.amount}); refund of the cart's planter to the buyer ${refunds[0]?.amount}; pulled back from its late Transfer ${reversals[0]?.amount}`);
 
 // 9. Nothing left this machine: every Stripe call was answered by the fake, and anything else the Worker tried is listed.
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500), `the fake answered every Stripe call (${state.calls.length} calls, ${state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path} ${c.status}`).join('; ') || 'none refused'})`);

@@ -329,13 +329,12 @@ import { otherNotesForCard } from './shop/signSurfaceLayout.js';
 // turn imports loadStripeJs back from this module.
 import {
   handleShopProductReviewClick, handleShopReturnPolicyClick, closeRefundPolicyModal,
-  handleShopProductBuyClick,
 } from './shop/productCheckout.js';
 // #3651 (leaf 3/9 of #3648, the bud): a tapped product's card, replacing the
 // old product-preview modal. See that module's own header comment.
 import {
   openProductCard, closeProductCard,
-  productCardBuyButton, productCardReviewButton, productCardReturnPolicyButton,
+  productCardReviewButton, productCardReturnPolicyButton,
 } from './shop/productCard.js';
 // #2629 (last leaf of #2563/#2504/#2500, depends on every other shop/*.js
 // leaf above): enterShopMode itself, plus disposeObject3D/
@@ -2035,8 +2034,7 @@ productCardReviewButton().addEventListener('click', handleShopProductReviewClick
 
 // #453: Stripe.js is loaded lazily, only the first time a real-money
 // checkout is actually needed — the overwhelming majority of purchases in
-// this dev-mode-heavy app never reach this path (see purchaseInstance's
-// own comment in src/api.js), so there's no reason to pull in a
+// this dev-mode-heavy app never reach this path, so there's no reason to pull in a
 // third-party script on every page load.
 let stripeJsPromise = null;
 // #2554: src/account/auth.js's own card-verification step also needs
@@ -2075,8 +2073,6 @@ export function loadTurnstileJs() {
 
 productCardReturnPolicyButton().addEventListener('click', handleShopReturnPolicyClick);
 refundPolicyCloseBtn.addEventListener('click', closeRefundPolicyModal);
-
-productCardBuyButton().addEventListener('click', handleShopProductBuyClick);
 
 // #1358: the renderer's own live (i.e. still-referenced, not-yet-disposed)
 // GPU resource counts — exposed on `window` the same way __shopAvatarModelUrl

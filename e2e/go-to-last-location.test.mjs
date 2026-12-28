@@ -30,9 +30,23 @@ const lastLocationVisible = () => page.locator('#shop-last-location-btn.visible'
 // 1. A genuinely fresh account has no avatar_presence row yet — no button.
 const noButtonOnFreshAccount = !(await lastLocationVisible());
 
+// The page reports its own place too (a heartbeat every few seconds while it flies), and a report that lands after the seed
+// and before the reload replaces the seed: the walk then flies to wherever the orbit happened to be and fails on the position
+// alone (seen in CI on #5967, twice in one job; forced locally by waiting one heartbeat between the seed and the reload). So the
+// page's own reports are stopped first, anything already on its way is given a moment to land, and only then is the seed
+// written. The reload that follows every seed brings a fresh page with its reports whole.
 async function seedPresence(x, y, heading) {
+  await page.evaluate(() => {
+    if (window.__realFetchForSeed) return;
+    const real = window.fetch.bind(window);
+    window.__realFetchForSeed = real;
+    window.fetch = (input, init) => (String(input?.url ?? input).endsWith('/api/presence') && init?.method === 'POST'
+      ? new Promise(() => {})
+      : real(input, init));
+  });
+  await page.waitForTimeout(500);
   return page.evaluate(async ([px, py, pheading]) => {
-    const res = await fetch('/api/presence', {
+    const res = await window.__realFetchForSeed('/api/presence', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ x: px, y: py, z: 0, heading: pheading }),

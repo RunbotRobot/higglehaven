@@ -1,13 +1,13 @@
 // #3681 (follow-up to #3651, the bud's product card): the card says when the
-// shopper already owns a product, and offers no Buy for it. Owned means a digital
+// shopper already owns a product, and offers no way to buy it again (#5784: the card's one buying button is Add to cart). Owned means a digital
 // good that stays with its buyer (an avatar or an animation they bought); a plain
 // physical product is never called owned. Seeds a claimed landlet with two avatar
 // placements and a plain crate, buys one avatar placement (the simulated purchase
 // path, admin-only on a seller without Stripe Connect), then, in Shop mode at phone
 // width with real taps on the pixels where the products are drawn, checks:
 //   - the OTHER avatar placement (same product) says "You already own this." and
-//     shows no Buy petal;
-//   - the plain crate still offers Buy and is not called owned;
+//     shows no Add to cart petal;
+//   - the plain crate still offers Add to cart and is not called owned;
 //   - the owned lists are read once, not on every tap.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -150,7 +150,8 @@ const cardState = () => page.evaluate(() => ({
   hidden: document.getElementById('product-card').hidden,
   name: document.getElementById('product-card-name').textContent.trim(),
   state: document.getElementById('product-card-state').textContent.trim(),
-  buyShown: document.getElementById('product-card-buy-btn').classList.contains('visible'),
+  buyShown: document.getElementById('product-card-basket-btn').classList.contains('visible'),
+  buyButtonGone: document.getElementById('product-card-buy-btn') === null, // #5784
 }));
 
 // The owned lists are read once per page; count how often they are asked for.
@@ -167,9 +168,10 @@ const owned = await cardState();
 console.log('owned avatar card:', JSON.stringify(owned));
 check(owned.name === 'Owned Avatar', 'the card names the avatar');
 check(owned.state === 'You already own this.', `the card says the shopper already owns it (${owned.state})`);
-check(!owned.buyShown, 'an owned avatar offers no Buy petal');
+check(!owned.buyShown, 'an owned avatar offers no Add to cart petal');
+check(owned.buyButtonGone, 'the card has no Buy button at all (#5784)');
 
-// Close, then tap the plain crate: it is not a digital good, so Buy is still offered.
+// Close, then tap the plain crate: it is not a digital good, so Add to cart is still offered.
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => document.getElementById('product-card').hidden, null, { timeout: 5000 });
 await page.mouse.click(plainPoint.x, plainPoint.y);
@@ -178,7 +180,7 @@ await page.waitForTimeout(1500);
 const plain = await cardState();
 console.log('plain crate card:', JSON.stringify(plain));
 check(plain.state !== 'You already own this.', 'a product that is not a digital good is never called owned');
-check(plain.buyShown, 'a plain product the shopper does not own still offers Buy');
+check(plain.buyShown, 'a plain product the shopper does not own still offers Add to cart');
 
 // Back to the avatar: still owned, and no further request for the owned lists.
 await page.keyboard.press('Escape');
@@ -191,4 +193,4 @@ check(again.state === 'You already own this.' && !again.buyShown, 'tapping the a
 console.log('requests for the owned lists across all three taps (one read of each list, no more):', ownedListRequests);
 check(ownedListRequests <= 2, `the owned lists are not asked for on every tap (${ownedListRequests} requests)`);
 
-await finish(browser, { pass: pass && errors.length === 0, label: '#3681: a product card says when the shopper already owns the digital good, and offers Buy for anything else', errors });
+await finish(browser, { pass: pass && errors.length === 0, label: '#3681: a product card says when the shopper already owns the digital good, and offers Add to cart for anything else', errors });

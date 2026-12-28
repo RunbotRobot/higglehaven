@@ -11,7 +11,7 @@ import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { groupBasketLines } from './basketGroups.js';
 import { statusSentence, quoteLinesByInstance, expectedPrices, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult, testLineNote } from './basketQuote.js';
 import { formatPriceCents } from '../main.js';
-import { loadBasketConfig } from './basketConfig.js';
+import { loadBasketConfig, onBasketConfig } from './basketConfig.js';
 import { promptShippingAddress } from './shippingAddressModal.js';
 import { runBasketCheckoutFlow, celebrateBoughtProducts, chooseHowToPay, abandonCheckoutSheet, askPayWays, bankPaymentNotice } from './productCheckout.js';
 import { withTaxZip } from './taxZip.js'; // #5116
@@ -21,6 +21,8 @@ import { refreshOwnedAfterPurchase } from './productCard.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4970
 import { onSavedAddressesChange } from './addressChange.js'; // #4970
 import { buyOnTab } from './tabBuy.js'; // #5784
+import { buyTimeAccountRefusal } from './buyAccountRefusal.js'; // #4461
+import { requireLogin, requireVerification, currentAuthUser, setCurrentAuthUser } from '../account/auth.js';
 import { askForTabCard } from './tabCardModal.js'; // #5784
 import { CARD_MINIMUM_CENTS } from '../../shared/card-minimum.js';
 
@@ -210,11 +212,15 @@ function payControl(quote, repaint) {
       }
     } catch (err) {
       if (err.message !== 'Checkout cancelled.') {
+        // #4461, #5784: a refusal that is about the person's own account (the session ended, the age and card step is not done) says so,
+        // says nothing was charged (it comes before any payment exists), and then offers the step that fixes it. It was Buy's; paying is here now.
+        const accountRefusal = paymentStarted ? null : buyTimeAccountRefusal(err, { requireLogin, requireVerification, currentAuthUser: () => currentAuthUser, setCurrentAuthUser });
         await showNotice({
           title: err.chargedClosed ? 'Your payment went through' : "Payment didn't go through",
-          message: (!paymentStarted && err.body?.lines ? err.serverMessage : err.message) || "Couldn't complete this payment.",
+          message: accountRefusal?.message || (!paymentStarted && err.body?.lines ? err.serverMessage : err.message) || "Couldn't complete this payment.",
           returnFocusEl: pay,
         });
+        if (accountRefusal) await accountRefusal.fix().catch(() => {});
       }
     } finally {
       pay.disabled = false;
@@ -355,6 +361,13 @@ export async function addInstanceToBasket(instanceId) {
 
 // #4664: the petal is added when the server says a basket can be paid for, not before; until then (and when the answer
 // cannot be read) the Shop stem is the one it always was.
-loadBasketConfig().then((enabled) => {
-  if (enabled) addBudPetals('shop', [{ id: 'basket', label: 'Cart', run: openBasketLeaf }]);
-});
+// #5784: the answer can also arrive later (a first read that failed is asked again when a product card opens), so the petal is
+// added whenever the cart turns on, once.
+let cartPetalAdded = false;
+function addCartPetal() {
+  if (cartPetalAdded) return;
+  cartPetalAdded = true;
+  addBudPetals('shop', [{ id: 'basket', label: 'Cart', run: openBasketLeaf }]);
+}
+onBasketConfig(addCartPetal);
+loadBasketConfig().then((enabled) => { if (enabled) addCartPetal(); });

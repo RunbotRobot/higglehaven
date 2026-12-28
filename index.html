@@ -990,10 +990,10 @@
       <div id="product-card-state" role="status"></div>
       <div id="product-card-foot">
         <div id="product-card-actions">
-          <button id="product-card-buy-btn" type="button">Buy</button>
+          <!-- #5784: the card's one way to buy (the Buy button is gone); paying is the cart's own button. -->
+          <button id="product-card-basket-btn" type="button">Add to cart</button>
           <button id="product-card-more-btn" type="button" aria-expanded="false" aria-controls="product-card-more">More</button>
         </div>
-        <button id="product-card-basket-btn" type="button">Add to cart</button>
         <button id="product-card-opencart-btn" type="button">Open cart</button> <!-- #5784: shown after Add to cart, so the cart is one tap away -->
       </div>
       <div id="product-card-more" hidden>

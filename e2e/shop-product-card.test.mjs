@@ -3,18 +3,18 @@
 // (one for sale, one out of stock) and checks, in Shop mode at phone width, with
 // real taps on the pixels where the products are drawn:
 //   - the card opens, arriving through fog (it blooms, then rests);
-//   - it shows the name and price, and the yellow Buy petal for a product that is
-//     for sale and within reach;
+//   - it shows the name and price, and the yellow Add to cart petal for a product that is
+//     for sale (#5784: the card's one way to buy; there is no Buy button);
 //   - it sits BESIDE the product, never over it, stays on screen, and follows the
 //     product when the view moves;
 //   - its text can be selected;
 //   - "More" opens Rate this product and Return policy, and Return policy opens
 //     and closes without folding the card;
-//   - Buy asks the server first (#3946); a refusal is said at once, with no confirm and no sheet
-//     and leaves the card open (the real checkout itself is covered by
-//     purchase-checkout-real-stripe.test.mjs, which runs with Stripe keys);
+//   - Add to cart says so on the card, and Open cart shows the cart, where a product that cannot be
+//     bought says why on its own line and the pay button cannot be pressed: no confirm, no sheet
+//     (the real checkout itself is covered by purchase-checkout-real-stripe.test.mjs, which runs with Stripe keys);
 //   - tapping the neighbouring product moves the card to it, and an out-of-stock
-//     product says so and shows no Buy petal;
+//     product says so and shows no Add to cart petal;
 //   - Escape and tapping the world fold the card away, and the old product-preview
 //     modal is gone;
 //   - #3824: N and Shift+N step through the nearby products without touching, announce each,
@@ -175,15 +175,16 @@ check((await page.textContent('#product-card-price')).trim() === '$5.00', 'the c
 await page.waitForFunction(() => document.getElementById('product-card-seller').textContent.trim() !== '', null, { timeout: 8000 }).catch(() => {});
 check((await page.textContent('#product-card-seller')).trim() === `Sold by ${sellerMeBody.seller.label}`, 'the card names the seller');
 try {
-  await page.waitForSelector('#product-card-buy-btn.visible', { timeout: 8000 });
+  await page.waitForSelector('#product-card-basket-btn.visible', { timeout: 8000 });
 } catch (err) {
-  console.log('Buy never showed; last hint debug:', JSON.stringify(await page.evaluate(() => window.__lastShopBuyHintDebug)));
-  check(false, 'a product for sale, within reach, offers the yellow Buy petal');
+  console.log('Add to cart never showed; last hint debug:', JSON.stringify(await page.evaluate(() => window.__lastShopBuyHintDebug)));
+  check(false, 'a product for sale offers the yellow Add to cart petal');
 }
+check(await page.evaluate(() => document.getElementById('product-card-buy-btn') === null), 'the card has no Buy button (#5784)');
 check(await page.locator('#product-card-state').innerText() === '', 'a product for sale that can be bought says nothing is wrong');
-const buyColor = await page.evaluate(() => getComputedStyle(document.getElementById('product-card-buy-btn')).backgroundColor);
-console.log('Buy petal colour:', buyColor);
-check(buyColor === 'rgb(246, 214, 92)', `the Buy petal is the brand yellow (${buyColor})`);
+const buyColor = await page.evaluate(() => getComputedStyle(document.getElementById('product-card-basket-btn')).backgroundColor);
+console.log('Add to cart petal colour:', buyColor);
+check(buyColor === 'rgb(246, 214, 92)', `the Add to cart petal is the brand yellow (${buyColor})`);
 
 // Beside the product, never over it; on screen; pointing at it.
 const rect1 = await cardRect();
@@ -285,19 +286,30 @@ await page.waitForFunction(() => /Report sent/.test(document.getElementById('pro
 check(reviewReports.length === 1 && /reviews\/rv2\/reports$/.test(reviewReports[0].url) && reviewReports[0].body.reason === 'Abusive', 'the report names the chosen review and carries the reason');
 check(await cardOpen(), 'reporting a review leaves the card open');
 
-// #3946: Buy asks the server first what the purchase will do. This product's seller has no real
-// payments set up and the shopper is not an admin, so the answer is a refusal: the reason comes up at
-// once in the notice, with no "Buy this item?" confirm and no payment sheet, and the card stays open.
-// (The refused quote is a 403 the browser logs; it is the expected answer here.)
-await page.click('#product-card-buy-btn');
-await page.waitForSelector('#notice-modal.visible', { timeout: 10000 });
-// #4462: the refusal carries a code, so the shopper copy (src/errorCopy.js) is what shows, not the developer sentence.
-check(/can't be bought yet/.test(await page.textContent('#notice-modal-message')), 'Buy says why it cannot go ahead, before any confirmation');
-check((await page.locator('#confirm-modal.visible').count()) === 0, 'a refused purchase asks for no confirmation first');
-check((await page.locator('#checkout-modal.visible').count()) === 0, 'a refused purchase opens no payment sheet');
-await page.click('#notice-modal-close-btn');
-await page.waitForFunction(() => !document.getElementById('notice-modal').classList.contains('visible'), null, { timeout: 5000 });
-check(await cardOpen(), 'closing the refusal leaves the card open');
+// #5784 (was #3946, Buy asking the server first): the card's one way to buy is Add to cart, and the cart is where a purchase is
+// judged. This product's seller has no real payments set up and the shopper is not an admin, so it cannot be bought: Add to cart
+// says it is in the cart, Open cart shows the cart, the line says why in plain words, and the pay button cannot be pressed.
+// No confirmation, no payment sheet, and the card is still there when the cart is closed.
+await page.click('#product-card-basket-btn');
+await page.waitForFunction(() => document.getElementById('product-card-state').textContent.includes('Added to your cart'), null, { timeout: 8000 });
+await page.waitForFunction(() => document.getElementById('product-card-opencart-btn').classList.contains('visible'), null, { timeout: 8000 });
+await page.click('#product-card-opencart-btn');
+await page.waitForSelector('#bud-leaf-basket .basket-pay-button', { timeout: 15000 });
+const refusedCart = await page.evaluate(() => ({
+  note: document.querySelector('#bud-leaf-basket .basket-line-note')?.textContent.trim() ?? '',
+  payDisabled: document.querySelector('#bud-leaf-basket .basket-pay-button').disabled,
+  reason: document.querySelector('#bud-leaf-basket .basket-pay-reason')?.textContent.trim() ?? '',
+}));
+// #4462: the line's sentence is the shopper copy, not the developer sentence.
+check(/cannot take payments yet/.test(refusedCart.note), `the cart's line says why the product cannot be bought (${refusedCart.note})`);
+check(refusedCart.payDisabled && /Fix the products marked above/.test(refusedCart.reason), `and the pay button cannot be pressed, with its reason beside it (${refusedCart.reason})`);
+check((await page.locator('#confirm-modal.visible').count()) === 0, 'a product that cannot be bought asks for no confirmation');
+check((await page.locator('#checkout-modal.visible').count()) === 0, 'and opens no payment sheet');
+await page.click('#bud-leaf-basket button[aria-label^="Remove"]');
+await page.waitForFunction(() => /Your cart is empty/.test(document.getElementById('bud-leaf-basket')?.innerText || ''), null, { timeout: 8000 });
+await page.click('#bud-leaf-basket .bud-leaf-close');
+await page.waitForFunction(() => !document.querySelector('#bud-leaf-basket .basket-pay-button') && !/Your cart is empty/.test(document.getElementById('bud-leaf-basket')?.innerText || ''), null, { timeout: 5000 }).catch(() => {});
+check(await cardOpen(), 'closing the cart leaves the card open');
 
 // Escape folds the card (and the tapped product's highlight goes with it).
 await page.keyboard.press('Escape');
@@ -313,7 +325,7 @@ await page.waitForFunction(() => !document.getElementById('product-card').hidden
 check((await page.textContent('#product-card-name')).trim() === 'Card Crate Sold Out', 'tapping the neighbouring product opens its own card');
 await page.waitForFunction(() => document.getElementById('product-card-state').textContent.trim() !== '', null, { timeout: 5000 });
 check(/out of stock/i.test(await page.textContent('#product-card-state')), 'an out-of-stock product says so in plain words');
-check(!(await page.locator('#product-card-buy-btn').isVisible()), 'and shows no Buy petal');
+check(!(await page.locator('#product-card-basket-btn').isVisible()), 'and shows no Add to cart petal');
 const rectB = await cardRect();
 await shot('neighbour-near-the-edge');
 check(!inside(rectB, bPoint), 'the neighbour\'s card does not cover its product either');
@@ -413,4 +425,4 @@ await waitFolded();
 check(!(await cardOpen()), 'Escape folds the card opened by key');
 check(!(await focusInCard()), 'and focus is no longer inside it');
 
-await finish(browser, { pass: pass && errors.every((e) => /status of 40[39]/.test(String(e))), label: '#3651: a tapped product\'s card blooms beside it, follows it, offers Buy only when it can, and folds away', errors });
+await finish(browser, { pass: pass && errors.every((e) => /status of 40[39]/.test(String(e))), label: '#3651: a tapped product\'s card blooms beside it, follows it, offers Add to cart only when it can, and folds away', errors });

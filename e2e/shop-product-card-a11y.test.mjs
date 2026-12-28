@@ -1,8 +1,8 @@
 // #3824 (part of #3818, #3539): the product card for someone who cannot see it or cannot use touch.
 // Seeds a claimed landlet with two products (as shop-product-card.test.mjs does), opens the nearest
 // card with the N key, and checks at 390x844: the card is a region named by its product and has focus;
-// Buy names what it buys and for how much; every control on it can be hit in a 44px square (small
-// controls carry an invisible area, so the card looks as it did); Tab reads Buy, More, Add to basket, Close in order;
+// Add to cart (#5784: the card's one buying button) names what it adds and for how much; every control on it can be hit in a 44px
+// square (small controls carry an invisible area, so the card looks as it did); Tab reads Add to cart, More, Close in order;
 // More announces whether it is open; no text on the card is under 12px; Escape folds it.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -136,7 +136,8 @@ check((await openName()) === 'Card Crate', 'N (and N again if the sold-out produ
 
 const tree = await page.locator('#product-card').ariaSnapshot();
 check(/region "Card Crate"/.test(tree), `the card is a region named by its product (got ${JSON.stringify(tree)})`);
-check(/button "Buy Card Crate, \$5\.00"/.test(tree), `Buy names what it buys and for how much (got ${JSON.stringify(tree)})`);
+check(/button "Add to cart: Card Crate, \$5\.00"/.test(tree), `Add to cart names what it adds and for how much, starting with the words on it (got ${JSON.stringify(tree)})`);
+check(!/button "Buy/.test(tree), 'the card has no Buy button (#5784)');
 check(/button "More"/.test(tree) && /button "Close"/.test(tree), 'More and Close have names');
 check(await page.evaluate(() => document.activeElement.id === 'product-card'), 'the card has focus after N');
 
@@ -211,13 +212,13 @@ const pointer = await page.evaluate(() => {
 check(pointer.capped === 'none', `a shortened card draws no pointer (got ${JSON.stringify(pointer)})`);
 check(pointer.uncapped === 'none' || pointer.open.edge === 'true' || pointer.uncapped === 'block', `a card that is not shortened keeps the pointer rule (got ${JSON.stringify(pointer)})`);
 
-// Tab reads the card in order: Buy, More, Add to basket (#4612), Close.
+// Tab reads the card in order: Add to cart, More, Close (Open cart joins after something is added, #5784).
 const order = [];
-for (let i = 0; i < 4; i++) {
+for (let i = 0; i < 3; i++) {
   await page.keyboard.press('Tab');
   order.push(await page.evaluate(() => (document.activeElement.closest('#product-card') ? document.activeElement.id : `OUT:${document.activeElement.id || document.activeElement.tagName}`)));
 }
-check(JSON.stringify(order) === JSON.stringify(['product-card-buy-btn', 'product-card-more-btn', 'product-card-basket-btn', 'product-card-close-btn']), `Tab reads Buy, More, Add to basket, Close (got ${JSON.stringify(order)})`);
+check(JSON.stringify(order) === JSON.stringify(['product-card-basket-btn', 'product-card-more-btn', 'product-card-close-btn']), `Tab reads Add to cart, More, Close (got ${JSON.stringify(order)})`);
 
 // More says whether it is open, and what it opens is reachable and 44px.
 await page.focus('#product-card-more-btn');
