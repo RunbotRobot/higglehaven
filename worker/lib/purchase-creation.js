@@ -53,6 +53,7 @@ import {
 import { finalizeBasketPaymentIntent, startOneProductAsCart } from './basket-checkout.js'; // #4614, #5810
 import { orderCodeFor, randomOrderCode, stampOrderCode, isValidOrderCode } from './order-code.js'; // #5187
 import { SHARE_UNITS_PER_CENT, builderShareOfSale, saleShareParts, creditFractionStatement } from './builder-share.js'; // #5248
+import { ledgerNote } from './higgles-ledger.js'; // #5912: names a balance change in the higgle history
 import { salesTaxCents } from './sales-tax-amount.js'; // #5112
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5113
 import { formatCentsExact } from '../../shared/money.js'; // #5248
@@ -1442,6 +1443,9 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   // the same batch -- commissionCreditClaimStatement's own live subquery
   // relies on this sale's own row already existing (so it can exclude
   // it) by the time this statement runs.
+  // #5912: every change to the builder's balance from here to the close below is named as this sale in the higgle history.
+  const saleLedgerNote = builderId ? ledgerNote(db, builderId, { kind: 'sale', purchaseId }) : null;
+  if (saleLedgerNote) statements.push(saleLedgerNote.open);
   let claimIndex = -1;
   if (newBuilderClaim) {
     claimIndex = statements.length;
@@ -1473,6 +1477,7 @@ export async function writeOrphanedPurchaseRow(env, meta, amounts, paymentIntent
   if (builderId && fractionUnits > 0) {
     statements.push(creditFractionStatement(db, builderId, fractionUnits));
   }
+  if (saleLedgerNote) statements.push(saleLedgerNote.close);
   if (!newBuilderClaim && builderId && escrowCents > 0) {
     statements.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
   }
@@ -1767,6 +1772,9 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
   // #2879: must come right after the purchase-row INSERT above, and in
   // the same batch -- see writeOrphanedPurchaseRow's own identical block
   // for why.
+  // #5912: every change to the builder's balance from here to the close below is named as this sale in the higgle history.
+  const saleLedgerNote = builderId ? ledgerNote(db, builderId, { kind: 'sale', purchaseId }) : null;
+  if (saleLedgerNote) statements.push(saleLedgerNote.open);
   let claimIndex = -1;
   if (newBuilderClaim) {
     claimIndex = statements.length;
@@ -1797,6 +1805,7 @@ export async function writePurchaseRow(env, instance, template, landlet, amounts
   if (builderId && fractionUnits > 0) {
     statements.push(creditFractionStatement(db, builderId, fractionUnits));
   }
+  if (saleLedgerNote) statements.push(saleLedgerNote.close);
   if (!newBuilderClaim && builderId && escrowCents > 0) {
     statements.push(commissionHoldInsertStatement(db, { purchaseId, builderId, amountCents: escrowCents }));
   }
