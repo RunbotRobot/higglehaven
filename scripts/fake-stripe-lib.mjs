@@ -35,7 +35,7 @@ export function stripeFeeCents(paymentIntent) {
 }
 
 export function createFakeStripe() {
-  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, calls: [], failNext: [], refusedOutbound: [] };
+  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, balance: { available: 5000000, pending: 0 }, calls: [], failNext: [], refusedOutbound: [] };
   let n = 0;
   const id = (prefix) => `${prefix}_walk_${String(++n).padStart(3, '0')}`;
 
@@ -100,6 +100,8 @@ export function createFakeStripe() {
     }
     if (resource === 'transfers') {
       if (method === 'POST' && !a) {
+        const drawable = state.balance.available + Math.min(state.balance.pending, 0);
+        if (!form.source_transaction && num(form.amount) > drawable) return [400, { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'You have insufficient available funds in your Stripe account. Try adding funds directly to your available balance.' } }];
         const t = { id: id('tr'), object: 'transfer', amount: num(form.amount), amount_reversed: 0, currency: form.currency || 'usd', destination: form.destination, transfer_group: form.transfer_group || null, source_transaction: form.source_transaction || null, metadata: form.metadata || {}, reversed: false };
         state.transfers[t.id] = t;
         return [200, t];
@@ -137,7 +139,9 @@ export function createFakeStripe() {
       state.feeRefunds.push(r);
       return [200, r];
     }
-    if (resource === 'balance') return [200, { object: 'balance', available: [{ amount: 5000000, currency: 'usd' }], pending: [{ amount: 0, currency: 'usd' }] }];
+    // #5926: the platform's balance is settable (state.balance), and a Transfer is refused as Stripe refuses it: when the available balance,
+    // less what a negative pending balance owes, does not cover it. Only a Transfer from the platform balance (no source_transaction) draws on it.
+    if (resource === 'balance') return [200, { object: 'balance', available: [{ amount: state.balance.available, currency: 'usd' }], pending: [{ amount: state.balance.pending, currency: 'usd' }] }];
     if (resource === 'accounts' && method === 'GET' && a && !b) {
       return [200, { id: a, object: 'account', charges_enabled: true, payouts_enabled: true, details_submitted: true, capabilities: { transfers: 'active', card_payments: 'active' }, requirements: { currently_due: [], past_due: [], eventually_due: [], disabled_reason: null, pending_verification: [] }, future_requirements: { currently_due: [], past_due: [], eventually_due: [] } }];
     }

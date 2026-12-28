@@ -7,6 +7,7 @@ import { requireAdmin } from './auth.js';
 
 const OPEN = 'open';
 const WON = 'won';
+const LOST = 'lost';
 
 function isoFromUnixSeconds(seconds) {
   return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null;
@@ -14,6 +15,11 @@ function isoFromUnixSeconds(seconds) {
 
 function textOrNull(value, max = 80) {
   return typeof value === 'string' && value ? value.slice(0, max) : null;
+}
+
+export function disputeFeeCents(dispute) {
+  const fees = (Array.isArray(dispute?.balance_transactions) ? dispute.balance_transactions : []).map((b) => Number(b?.fee)).filter((n) => Number.isInteger(n) && n > 0);
+  return fees.length ? Math.max(...fees) : null;
 }
 
 // The row for one dispute event, or null when the event does not name a dispute.
@@ -27,7 +33,9 @@ export function disputeRowFromEvent(event) {
     amountCents: Number.isInteger(object.amount) ? object.amount : null,
     status: textOrNull(object.status),
     evidenceDueBy: isoFromUnixSeconds(object.evidence_details?.due_by),
-    outcome: won ? WON : OPEN,
+    outcome: won ? WON : event.type === 'charge.dispute.closed' ? (object.status === 'lost' ? LOST : object.status === 'won' ? WON : OPEN) : OPEN,
+    // #5921: the provider's charge for the dispute, in cents; null when the event carries no balance transactions.
+    feeCents: disputeFeeCents(object),
     lastEventAt: Number.isFinite(event.created) ? event.created : null,
   };
 }
@@ -39,18 +47,19 @@ export async function recordDisputeEvent(db, purchase, event) {
   if (!row) return;
   try {
     await db.prepare(`
-      INSERT INTO purchase_disputes (dispute_id, purchase_id, reason, amount_cents, status, evidence_due_by, outcome, last_event_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO purchase_disputes (dispute_id, purchase_id, reason, amount_cents, status, evidence_due_by, outcome, last_event_at, fee_cents)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (dispute_id) DO UPDATE SET
         reason = COALESCE(excluded.reason, purchase_disputes.reason),
         amount_cents = COALESCE(excluded.amount_cents, purchase_disputes.amount_cents),
         status = COALESCE(excluded.status, purchase_disputes.status),
         evidence_due_by = COALESCE(excluded.evidence_due_by, purchase_disputes.evidence_due_by),
-        outcome = excluded.outcome,
+        outcome = CASE WHEN ? = 1 AND excluded.outcome = 'open' THEN purchase_disputes.outcome ELSE excluded.outcome END,
+        fee_cents = COALESCE(excluded.fee_cents, purchase_disputes.fee_cents),
         last_event_at = excluded.last_event_at
       WHERE purchase_disputes.last_event_at IS NULL OR excluded.last_event_at IS NULL
         OR purchase_disputes.last_event_at <= excluded.last_event_at
-    `).bind(row.disputeId, purchase.purchase_id, row.reason, row.amountCents, row.status, row.evidenceDueBy, row.outcome, row.lastEventAt).run();
+    `).bind(row.disputeId, purchase.purchase_id, row.reason, row.amountCents, row.status, row.evidenceDueBy, row.outcome, row.lastEventAt, row.feeCents, event.type === 'charge.dispute.closed' ? 1 : 0).run();
   } catch (err) {
     console.error('Could not record a dispute (the purchase was handled regardless):', err);
   }

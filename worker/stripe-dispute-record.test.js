@@ -4,7 +4,7 @@
 import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupBuilder } from './test-helpers.js';
-import { disputeRowFromEvent } from './lib/purchase-disputes.js';
+import { disputeRowFromEvent, disputeFeeCents } from './lib/purchase-disputes.js';
 
 let adminSession;
 beforeAll(async () => {
@@ -95,6 +95,35 @@ describe('recording a dispute (#4648)', () => {
     expect((await postStripeWebhook(event('charge.dispute.funds_withdrawn', 1000, { ...DISPUTE, id: 'dp_unknown', payment_intent: 'pi_not_ours' }))).status).toBe(200);
     const none = await env.DB.prepare("SELECT COUNT(*) AS n FROM purchase_disputes WHERE dispute_id = 'dp_unknown'").first();
     expect(none.n).toBe(0);
+  });
+});
+
+describe('what a dispute cost, and how it closed (#5921, record only)', () => {
+  it('reads the largest fee on the dispute and nothing when there is none', () => {
+    expect(disputeFeeCents({ balance_transactions: [{ fee: 1500 }, { fee: 0 }, { fee: 1500 }] })).toBe(1500);
+    expect(disputeFeeCents({ balance_transactions: [] })).toBeNull();
+    expect(disputeFeeCents({})).toBeNull();
+    expect(disputeRowFromEvent(event('charge.dispute.closed', 5, { id: 'dp_x', status: 'lost' })).outcome).toBe('lost');
+    expect(disputeRowFromEvent(event('charge.dispute.closed', 5, { id: 'dp_x', status: 'won' })).outcome).toBe('won');
+  });
+
+  it('keeps the fee, marks a lost dispute lost, and a late older event never undoes it', async () => {
+    const { purchaseId } = await createRealMoneyPurchase('lost', 'pi_lost');
+    const object = { ...DISPUTE, id: 'dp_lost', payment_intent: 'pi_lost', balance_transactions: [{ fee: 1500 }] };
+    await postStripeWebhook(event('charge.dispute.funds_withdrawn', 1000, object));
+    expect((await rows(purchaseId))[0]).toMatchObject({ outcome: 'open', fee_cents: 1500 });
+    expect((await postStripeWebhook(event('charge.dispute.closed', 2000, { ...object, status: 'lost', balance_transactions: [] }))).status).toBe(200);
+    expect((await rows(purchaseId))[0]).toMatchObject({ outcome: 'lost', status: 'lost', fee_cents: 1500, last_event_at: 2000 });
+    await postStripeWebhook(event('charge.dispute.funds_withdrawn', 1000, object));
+    expect((await rows(purchaseId))[0]).toMatchObject({ outcome: 'lost', last_event_at: 2000 });
+  });
+
+  it('a closed event that is neither won nor lost leaves the outcome as it was', async () => {
+    const { purchaseId } = await createRealMoneyPurchase('warn', 'pi_warn');
+    const object = { ...DISPUTE, id: 'dp_warn', payment_intent: 'pi_warn' };
+    await postStripeWebhook(event('charge.dispute.funds_withdrawn', 1000, object));
+    await postStripeWebhook(event('charge.dispute.closed', 2000, { ...object, status: 'warning_closed' }));
+    expect((await rows(purchaseId))[0]).toMatchObject({ outcome: 'open', status: 'warning_closed' });
   });
 });
 

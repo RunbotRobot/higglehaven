@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 
 const originalFetch = globalThis.fetch;
-function fakeStripe({ available = 20000, interval = 'manual', failBalance = false } = {}) {
+function fakeStripe({ available = 20000, pending = 0, interval = 'manual', failBalance = false } = {}) {
   const calls = [];
   env.STRIPE_SECRET_KEY = 'test-stripe-key';
   globalThis.fetch = async (input, init) => {
@@ -25,7 +25,7 @@ function fakeStripe({ available = 20000, interval = 'manual', failBalance = fals
     const path = url.split('/v1/')[1];
     calls.push({ path, method: init?.method, key: init?.headers?.['idempotency-key'], body: new URLSearchParams(String(init?.body || '')) });
     const ok = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-    if (path === 'balance') return failBalance ? new Response('{}', { status: 500 }) : ok({ available: [{ currency: 'usd', amount: available }] });
+    if (path === 'balance') return failBalance ? new Response('{}', { status: 500 }) : ok({ available: [{ currency: 'usd', amount: available }], pending: [{ currency: 'usd', amount: pending }] });
     if (path === 'account') return ok({ settings: { payouts: { schedule: { interval } } } });
     if (path.startsWith('account/external_accounts')) return ok({ data: [{ last4: '6789' }] });
     if (path === 'payouts') return ok({ id: 'po_1', status: 'pending', arrival_date: 1800000000 });
@@ -50,6 +50,24 @@ describe('Pay out to bank (#5098)', () => {
     expect(data.payout.bankLast4).toBe('6789');
     expect((await look(viewer)).response.status).toBe(200);
     expect((await look(person)).response.status).toBe(403);
+  });
+
+  // #5926: Stripe counts a negative pending balance against what can be drawn, so the figure that leaves is worked from available less it.
+  it('takes a negative pending balance off the balance the safe figure starts from, and ignores a positive one', async () => {
+    fakeStripe({ available: 100000, pending: -30000 });
+    const { body: data } = await look();
+    expect(data.payout.stripeAvailableCents).toBe(100000);
+    expect(data.payout.owedPendingCents).toBe(30000);
+    expect(data.payout.availableCents).toBe(70000);
+    expect(data.payout.safeCents).toBe(Math.max(70000 - data.payout.owedToBuildersCents - data.payout.heldForSellersCents - data.payout.cushionCents - data.payout.tabFloatCents, 0));
+    fakeStripe({ available: 100000, pending: 25000 });
+    const { body: positive } = await look();
+    expect(positive.payout.owedPendingCents).toBe(0);
+    expect(positive.payout.availableCents).toBe(100000);
+    fakeStripe({ available: 20000, pending: -90000 });
+    const { body: under } = await look();
+    expect(under.payout.known).toBe(true);
+    expect(under.payout.safeCents).toBe(0);
   });
 
   it('says so when Stripe pays out on its own schedule, and reports an unreadable balance as unknown', async () => {
