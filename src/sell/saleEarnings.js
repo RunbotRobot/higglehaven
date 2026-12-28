@@ -9,7 +9,14 @@ export function sellerKeepsCents(purchase) {
   const total = Number(purchase.totalCents);
   if (!(total > 0)) return 0;
   const gross = total - Number(purchase.commissionCents || 0);
-  const refunded = Number(purchase.refundedAmountCents || 0);
+  // #5905: a whole refund keeps its figure in refundGrossCents / refundPriceBackCents (refundedAmountCents stays 0 for it).
+  // A payment that carried the card charge is refunded in two steps and the seller's whole part is taken back (the platform
+  // keeps the 1% a refund holds back), so the seller keeps nothing of a whole refund; any other card payment reverses its
+  // transfer proportionally and the seller keeps what is left of the price after 99% went back: $14.00 refunded leaves $0.14,
+  // not the $13.72 a sale that was never refunded keeps.
+  const carriedCardCharge = Number(purchase.cardChargeCents) > 0;
+  const refundedPart = carriedCardCharge ? purchase.refundGrossCents : purchase.refundPriceBackCents;
+  const refunded = Number(refundedPart ?? purchase.refundedAmountCents ?? 0);
   return Math.max(0, Math.round((gross * (total - refunded)) / total));
 }
 
