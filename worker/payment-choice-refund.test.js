@@ -118,6 +118,8 @@ describe('refunding a one-product card payment made with the payment switch on (
       // with the 1% of the price a refund keeps, and is not out by the card charge.
       expect(87 - 59 - 932 + 913).toBe(Math.round(941 * 0.01));
       expect(done.body.purchase.refundedAt).toBeTruthy();
+      // #5905: the seller's own row carries what the refund was worked out from, so it can say what the seller keeps.
+      expect(done.body.purchase).toMatchObject({ refundGrossCents: 941, refundPriceBackCents: 932 });
     } finally { stripe.restore(); }
     const notices = await buyerNotices(purchase);
     expect(notices).toHaveLength(1);
