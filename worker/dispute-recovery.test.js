@@ -1,5 +1,5 @@
 // #5921 leaf 2: a card dispute takes the seller's share back at Stripe when it opens, and sends it back when it is won
-// (worker/lib/dispute-recovery.js, migration 0317), behind DISPUTE_COST_TO_SELLER_ENABLED. With the switch off a card dispute
+// (worker/lib/dispute-recovery.js, migration 0318), behind DISPUTE_COST_TO_SELLER_ENABLED. With the switch off a card dispute
 // is handled exactly as before. Stripe is faked at the fetch boundary, as in worker/bank-returns.test.js. Own file (own D1).
 import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';

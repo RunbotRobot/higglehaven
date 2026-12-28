@@ -3371,7 +3371,7 @@ owner's):
   still held across every order on it). The reversal carries `disputeFor: <dispute id>:<purchase id>` and an
   idempotency key, so a redelivery finds it. A failure to reach Stripe fails the webhook (nothing is marked; Stripe
   redelivers); a refusal by Stripe is recorded.
-- **The record** is `dispute_recoveries` (migration 0317), one row per order and dispute: `disputed_cents`,
+- **The record** is `dispute_recoveries` (migration 0318), one row per order and dispute: `disputed_cents`,
   `seller_share_cents`, `recovered_cents`, `recovery_state` (`recovered`, `partly`, `not_recovered`,
   `nothing_to_recover`), and the put-back columns below. Ids and amounts only.
 - **When it is won** (`charge.dispute.funds_reinstated`), before the order is restored, exactly `recovered_cents` is

@@ -213,6 +213,7 @@ import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { sweepHeldShares } from './lib/held-sales-transfer.js'; // #5272
 import { sweepDisputePutBacks } from './lib/dispute-recovery.js'; // #5921
+import { sweepSellerPayouts } from './lib/seller-payout-job.js'; // #5910
 import { sweepHeldReminders } from './lib/held-sales-reminders.js'; // #5272
 import { handleOrderThreads, handleAdminOrderMessageReport } from './lib/order-threads.js'; // #5600
 import { handleBasketCheckout, handleBasketCheckoutCancel, handleBasketConfig, handleBasketPayWays } from './lib/basket-checkout.js'; // #4614, #4664, #5140
@@ -663,6 +664,13 @@ export default {
     ctx.waitUntil(sweepDisputePutBacks(env).catch((error) => {
       console.error('sweepDisputePutBacks failed', error);
     }));
+    // #5910: sellers on a manual payout schedule are paid out once their balance reaches the break-even floor (daily cron only; nothing
+    // happens while SELLER_PAYOUT_SCHEDULE_ENABLED is off).
+    if (event.cron === DB_BACKUP_CRON_EXPRESSION) {
+      ctx.waitUntil(sweepSellerPayouts(env).catch((error) => {
+        console.error('sweepSellerPayouts failed', error);
+      }));
+    }
     // #5272: reminders to a seller with sales held for them (off with the held-sales switch).
     ctx.waitUntil(sweepHeldReminders(env).catch((error) => {
       console.error('sweepHeldReminders failed', error);
