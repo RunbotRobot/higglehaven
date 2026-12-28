@@ -192,6 +192,7 @@ describe('everything that changes something refuses a look-only admin (#4175)', 
       ['POST', '/product-flags/anything/refund-buyers', { expectedCount: 0, expectedRefundCents: 0 }], // #4376, #4751: sends money
       ['POST', '/suspensions/anything/refund-open-orders', { expectedCount: 0, expectedRefundCents: 0 }], // #4823: sends money
       ['POST', '/auth/admin-held-sales-return', { sellerId: 'anything', expectedCount: 0, expectedRefundCents: 0 }], // #5272: sends money
+      ['POST', '/auth/admin-seller-payout-schedule', { dryRun: true }], // #5910: changes sellers' payout schedules at the provider
     ];
     for (const [method, path, body] of writes) {
       const attempt = await api(path, viewer.session({ method, body: JSON.stringify(body) }));

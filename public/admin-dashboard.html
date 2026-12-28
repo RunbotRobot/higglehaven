@@ -306,6 +306,17 @@
       <button class="danger" id="payoutsPayBtn" disabled>Pay out to bank</button>
     </div>
     <p class="sub" id="payoutsResult" role="status" hidden></p>
+    <h2>Sellers' payout schedule</h2>
+    <p class="sub">Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/5910" target="_blank" rel="noopener">#5910</a>.
+      New sellers are put on Stripe's manual payout schedule when they are created, while the switch is on. This puts the sellers
+      who already have a Stripe account on it too, so Stripe stops sending each of them a payout every day (each one costs
+      higglehaven $0.25 plus 0.25%, and the first in a month $2). It does nothing while the switch is off, and pressing it again
+      is harmless.</p>
+    <div class="toolbar">
+      <button class="danger" id="sellerScheduleBtn">Set manual payouts for existing sellers</button>
+    </div>
+    <p class="err" id="sellerScheduleErr" role="alert" hidden></p>
+    <p class="sub" id="sellerScheduleResult" role="status" hidden></p>
     <h2>Held for sellers</h2>
     <p class="sub">Part of <a href="https://github.com/RunbotRobot/higglehaven/issues/5272" target="_blank" rel="noopener">#5272</a>.
       A sale made by a seller who has not finished payout set-up is charged to higglehaven's Stripe balance and the seller's part
