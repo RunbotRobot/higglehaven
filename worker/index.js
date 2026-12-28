@@ -1,4 +1,5 @@
 import { withNotFoundPage } from './lib/not-found-page.js';
+import { withLedgerNote } from './lib/higgles-ledger.js'; // #5912
 import { formatCents as formatMoneyCents } from '../shared/money.js'; // #4681
 import { validateSignStyle, isDefaultSignStyle, normalizeSignStyle } from '../shared/sign-style.js'; // #5026 leaf b
 import { normalizeUsername, usernameSkeleton, isReservedSkeleton, isLocalDevServer, looseUsernamesAllowed } from './lib/username-rules.js';
@@ -1892,10 +1893,13 @@ async function handleBuilders(request, env, db, route, url) {
     // #4555: the new balance comes back from the same UPDATE (RETURNING). It used to be read again after the log row
     // was written, so a builder deleting themselves in that gap answered 404 for a grant that had landed and been
     // logged: the log row and the answer disagreed, and the #1667 race test failed about one run in four.
-    const result = await db.prepare(`
+    // #5912: the history of the balance names the line an admin's grant makes (the note goes in just before the statement and out
+    // just after, in one batch; the statement is unchanged and its RETURNING rows are the middle result).
+    const grantBatch = await db.batch(withLedgerNote(db, route[1], { kind: 'admin_grant' }, [db.prepare(`
       UPDATE builders SET higgles_balance_cents = higgles_balance_cents + ? WHERE builder_id = ?
       RETURNING higgles_balance_cents
-    `).bind(amountCents, route[1]).all();
+    `).bind(amountCents, route[1])]));
+    const result = grantBatch[1];
     if (!result.results?.length) throw new HttpError('Builder not found', 404);
     await adminActionLogStatement(db, admin.user_id, 'higgles_grant', 'builder', route[1], { amountCents }).run();
     return json({ higglesBalanceCents: result.results[0].higgles_balance_cents }, 201);

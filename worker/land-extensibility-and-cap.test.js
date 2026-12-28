@@ -1121,6 +1121,15 @@ describe('Land cap', () => {
     expect(grantedAgain.response.status).toBe(201);
     expect(grantedAgain.body.higglesBalanceCents).toBe(150000);
 
+    // #5912: the history of the balance names each grant, with the exact amount, and no note is left behind.
+    const grantLines = (await env.DB.prepare("SELECT delta_units, kind, balance_after_cents FROM higgles_balance_changes WHERE builder_id = ? ORDER BY change_id")
+      .bind(builder).all()).results;
+    expect(grantLines).toEqual([
+      { delta_units: 100000 * 1000000, kind: 'admin_grant', balance_after_cents: 100000 },
+      { delta_units: 50000 * 1000000, kind: 'admin_grant', balance_after_cents: 150000 },
+    ]);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM higgles_change_notes WHERE builder_id = ?').bind(builder).first()).n).toBe(0);
+
     // Unlike land-cap-grants, this never touches the earnings ledger — it's
     // a pure balance top-up, not a stand-in for real income.
     const { results } = await env.DB.prepare(
