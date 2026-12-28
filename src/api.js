@@ -619,6 +619,14 @@ export async function fetchMyHigglesEarnings({ cursor = null, limit = 20 } = {})
   return { earnings, nextCursor: nextCursor ?? null, holds: holds ?? [] };
 }
 
+// #5912: every change to a builder's higgle balance, named; { changes, nextCursor }.
+export async function fetchMyHigglesHistory({ cursor = null, limit = 20 } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set('cursor', cursor);
+  const { changes, nextCursor } = await requestJson(`/builders/me/higgles-history?${params}`);
+  return { changes: changes ?? [], nextCursor: nextCursor ?? null };
+}
+
 // #1164 (sub-issue of #1161): mirrors the three avatar helpers just above
 // exactly, for standalone purchasable animations instead — see docs/API.md's
 // own "Standalone animation category + ownership" section.
