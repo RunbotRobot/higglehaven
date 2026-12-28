@@ -67,7 +67,7 @@ export async function confirmSentPayouts(env, db) {
 }
 
 // Sends the payout for one run row (state started or failed), once. Returns 'sent', 'failed' or 'unknown' (the answer was lost: asked again later).
-async function sendPayout(env, db, run, resumed) {
+export async function sendPayout(env, db, run, resumed) {
   // A payout the provider made earlier whose answer never reached us is found by the run id in its metadata, and not made again.
   if (resumed) {
     try {
@@ -127,6 +127,7 @@ export async function sweepSellerPayouts(env, now = Date.now()) {
       AND NOT EXISTS (SELECT 1 FROM closed_sellers x WHERE x.seller_id = s.seller_id)
       AND NOT EXISTS (SELECT 1 FROM account_suspensions a WHERE a.user_id = s.user_id AND a.lifted_at IS NULL AND a.escalated_at IS NULL)
       AND NOT EXISTS (SELECT 1 FROM seller_payout_runs r WHERE r.seller_id = s.seller_id AND r.month = ?1 AND r.kind = 'free' AND r.state = 'sent')
+      AND NOT EXISTS (SELECT 1 FROM seller_payout_runs r WHERE r.seller_id = s.seller_id AND r.month = ?1 AND r.kind = 'paid' AND r.state = 'started') -- a paid payout is in the middle of being taken (leaf 5)
     ORDER BY COALESCE(c.last_checked_at, '') ASC, s.seller_id
     LIMIT ${SELLERS_LOOKED_AT_PER_RUN}
   `).bind(month).all();
