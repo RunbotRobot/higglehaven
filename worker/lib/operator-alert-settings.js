@@ -18,13 +18,13 @@ export async function handleAdminOperatorAlerts(request, db) {
 }
 
 // POST /api/auth/admin-set-operator-alerts, one of:
-//   { kind: 'new_account' | 'arrival' | 'state_threshold', enabled: boolean }     the switch for a kind of email
+//   { kind: 'new_account' | 'arrival' | 'state_threshold' | 'dispute_opened', enabled: boolean }     the switch for a kind of email
 //   { userId, excluded: boolean }                              leave one account out of them (or put it back)
 export async function handleAdminSetOperatorAlerts(request, db) {
   const admin = await requireAdmin(request, db);
   const input = await readJson(request);
   if (typeof input.kind === 'string') {
-    if (!OPERATOR_ALERT_KINDS.includes(input.kind)) throw new HttpError('kind must be new_account, arrival or state_threshold', 400);
+    if (!OPERATOR_ALERT_KINDS.includes(input.kind)) throw new HttpError('kind must be new_account, arrival, state_threshold or dispute_opened', 400);
     if (typeof input.enabled !== 'boolean') throw new HttpError('enabled must be true or false', 400);
     await db.batch([
       db.prepare(`

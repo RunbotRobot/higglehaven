@@ -369,6 +369,8 @@ as "don't render a widget at all," never as an error.
 
 Not a route: `worker/lib/operator-alerts.js`. When a real person signs up, passes the age step by card (`POST /api/auth/confirm-card`, the first time only), or signs in (`POST /api/auth/login`), the site emails every full-admin account, off the request path (`ctx.waitUntil`), so a failed send never fails the request. The subject starts `higglehaven:`; the body is the username, the time and a link, never an email address, an IP address or anything from a card or an ID. A sign-in emails at most once per person per 30 minutes (`users.operator_arrival_alert_at`; a sign-up counts as an arrival). Fleet accounts (assistants included), admins and accounts with `users.operator_alerts_excluded = 1` are left out. `operator_alert_switches` (`new_account`, `arrival`, `state_threshold`; no row means on) turns a kind off. The admin dashboard's three switches (above the Users table) and the per-account "Leave out of arrival emails" button (in an account's detail) drive them through `GET /api/auth/admin-operator-alerts` (`{ switches: { new_account, arrival, state_threshold } }`) and `POST /api/auth/admin-set-operator-alerts` with `{ kind, enabled }` or `{ userId, excluded }`: full admin only (a look-only admin and a person get `403`, no session `401`), each change written to the admin log (`operator_alerts_on`/`_off`, `operator_alerts_excluded`/`_included`); the account detail carries `operatorAlertsExcluded`. Passing the age step by government ID (the Didit decision, from the webhook or the status poll, for an account that had passed neither step) sends the same "passed the age step" email, once per account (`operator_alert_sends.dedupe_key = age_step:<user>`), and no more than 30 alert emails go out in any rolling 24 hours (60 until #5401: with the lock off the live site a script can make accounts, and 30 leaves 70 of the provider's 100 a day for people's own mail) (`OPERATOR_ALERTS_PER_DAY`, so a burst of sign-ups cannot use the mail provider's daily allowance that verification emails share). A person who comes back with their session still good never signs in, so `GET /api/auth/me` counts as an arrival too (same 30-minute quiet period, claimed by the same statement; the row it already reads says whether the period has not passed, so the usual call costs nothing extra; fleet accounts and admins are skipped before anything is queried). Past the cap one notice a day (`operator_alert_sends.dedupe_key = capped:<UTC date>`, subject "higglehaven: more people than I can email about today", no username) says the emails stopped and points at the admin Users table, so silence is never read as "nobody came"; that is the digest, at today's size (Resend's free plan allows 100 emails a day).
 
+**A card dispute opening (#5921 leaf 6).** `worker/lib/dispute-alerts.js`: when a card dispute opens (`charge.dispute.funds_withdrawn`, not a returned bank payment) the same admins are emailed once per dispute (the dispute's id is the once-only key, so a redelivery or a cart's other lines send nothing), counted in the same daily cap. Subject `higglehaven: a card dispute was opened over <product>`; the body names the product, the seller's shop name, the amount and when evidence is due, and links the Disputes panel; nothing about the buyer. Its own switch, kind `dispute_opened` (`GET`/`POST /api/auth/admin-operator-alerts` and a tick in the dashboard's "Emails to you" box; no row means on; migration 0322 added it to the table's CHECK).
+
 ### `POST /api/auth/signup`
 
 ```json
@@ -3292,6 +3294,8 @@ is owed nothing, so neither is sent. It does not read the switch: a tab that exi
 the tab reaches the minimum or when a cart is next paid by card, the two moments the agreement a shopper ticks also names.
 
 **A total of 0 never reaches a payment provider (#5769).** A product priced 0 from a real seller is taken with no card in Buy (`purchase-quote` says `paysWithCard: false`, and `POST /api/instances/:id/purchase` writes the no-card order) whether or not the seller has finished payouts. The one exception is a free product that costs something to send while shipping costs are on: its charge is the shipping, so it stays on the card. In the cart, `POST /api/basket/checkout` records each free line as an order of its own, takes it out of the cart and charges only the priced lines; a cart of only free lines answers `{ requiresPayment: false, purchases }` and `GET /api/basket/pay-ways` answers 409 for it. A free line adds nothing to the charge, the shares or the transfers. Held sales and tabs (which need a price) and the bank path (pay-ways asks for a card payment) never see a free product.
+
+**An admin's test purchase through the cart (#5784).** An admin buying a priced product from a seller whose payouts are not finished takes the no-card path (#653, #5120: the order is recorded, nothing is charged, nobody is paid). It used to be Buy's alone; the cart now takes such a line the way it takes a free one. In `GET /api/basket/quote` the line is `status: "ok"`, `paysWithCard: false`, with `"testPurchase": true` and `"payoutsState"` (`none`, `needs_step` or `checking`, as in the product quote), and it is counted in no total (`totals`, `sellers` and the price model's figures are the lines a payment is made for). `POST /api/basket/checkout` records it as an order of its own through the same no-card write and takes it out of the cart: a cart of only such lines answers `{ requiresPayment: false, purchases }`, and beside paid lines it comes back in `freePurchases` once the payment is certain to be handed over. A shipped product still needs its address. Nobody but an admin is ever answered `paysWithCard: false` for a priced product, so for everyone else the line stays `seller_not_ready` and the cart cannot be paid. A line that, looked at afresh at the moment it is taken, would pay by card (a price put on a free product, payouts just finished) is refused with `409 price_changed` and nothing written. The Cart leaf says on the line that it is a test, in the sentence Buy's confirmation used, and a cart of only test lines has the button "Buy as a test".
 
 **The cart carries the tab (#5135).** With tabs on, `POST /api/basket/checkout` paid by card adds the shopper's tab (state `open` or `failed`, every line with its snapshot) to the order as extra lines, so one payment pays the cart and the tab; the response then carries `tabCents` (the part of `totalCents` that is the tab) and `GET /api/basket/pay-ways` reports it in `card.tabCents`. `tabCents` is what the tab owes in all, the sales tax its lines were sold with included, and the response's `taxCents` is the cart's own lines' tax only, so the two never count the same cents twice. The tab goes `charging` with `charge_mode: interactive` on that order; the same sheet reopened is matched (the tab is never carried twice), a sheet that is closed unpaid sends the tab back to `open`, and the cron never confirms an interactive order with the saved card. A bank payment never carries a tab. A cart that reaches 50 cents only with the tab is allowed.
 
@@ -6431,31 +6435,16 @@ rather than deleting and recreating the row on accept. `PATCH` (accept) is
 gated to the recipient's own session, and `DELETE` to either party's — see
 each endpoint's own note below.
 
-**"Social map" is deliberately simplified** to each accepted friend's own
-claimed lándlet center — exact coordinates, not fuzzed (owner decision,
-#1195: a mutual accept is a real consent step, so there's no reason to
-withhold precision once it's happened; a still-*pending* request shows no
-location at all, see `otherLandlet`'s own note below) — and not a live
-position either. This predates #1095's own `avatar_presence` table
-("Avatar presence" below) — now that live position tracking exists, this
-could in principle be upgraded to a friend's actual current position, but
-that's #1044's own remit (friend "follow"/"stay with"), not a change made
-here. A builder's claimed lándlet remains the one stable, already-known
-location the backend reports for this feature.
-The frontend renders this as plain text per friend in the Friends modal
-(`friendLocationText`). **#1205** adds a graphical view on top of that —
-a "Show Map" button opens a separate modal plotting every accepted
-friend's lándlet at once (`drawFriendsMap`, `src/main.js`). Deliberately a
-plain 2D `<canvas>`, not the claim flyover's three.js/WebGL scene: that
-renderer draws every landlet's real polygon with click-to-select/confirm
-wiring because claiming genuinely needs that, where this only needs to
-plot a handful of already-known `(x, y)` points with labels — a 2D
-context does that directly, with a linear world-radius-scaled transform
-in place of a 3D camera. A friend with no claimed lándlet (`otherLandlet`
-null) is simply omitted, same as `friendLocationText`'s own "hasn't
-claimed a lándlet yet" case. View-only in this first pass — no
-tap-a-pin-to-jump-there (that implies real in-world navigation, a bigger
-piece on its own).
+**The friends map locates friends' avatars, not their lándlets (#5957, owner, 2026-12-28).** It used to plot each accepted friend's claimed
+lándlet; that is gone from the API and the app ("One model, not a hybrid"). `GET /api/friendships` now carries `otherPlace`, `{ "x", "y" }` in the
+world's metres, read from the presence rows everyone already writes (#5500, `avatar_presence`; no second position store), and only on that
+list (a request's own answer and the data export carry `null`, so a live position is never stored or exported). It is set only for an
+`accepted` friend whose row is fresh (the nearby read's ten-second cut-off), who is not flying (a flying avatar is shown to nobody), and with
+no block either way ("A block is silent": a blocker or blocked person is simply absent). Otherwise it is `null`, and the app says "Not in the
+world right now" (nobody's last place is kept). Cost: one extra indexed read of at most one row per friend when the Friends list opens,
+nothing more. The frontend says it in words per friend in the Friends modal (`friendLocationText`: how far and which way, as Nearby says
+it), and a "Show map" button opens a modal plotting every accepted friend who is in the world at once (`drawFriendsMap`, `src/account/menu.js`),
+a plain 2D `<canvas>` with a linear world-radius-scaled transform. View-only: no tap-a-pin-to-jump (that is #1044's "follow").
 
 ### Friendship object
 
@@ -6486,23 +6475,14 @@ the owner's account; a builder with no account cannot be befriended.
   "otherUserId": "user-bob",
   "otherLabel": "Bob",
   "direction": "outgoing",
-  "otherLandlet": { "landletId": "starter-landlet", "name": "Starter landlet", "center": { "x": 0, "y": 0 } }
+  "otherPlace": { "x": 120.5, "y": -40.25 }
 }
 ```
 
-The `other*` fields, `direction` and `otherLandlet` are computed relative to
+The `other*` fields, `direction` and `otherPlace` are computed relative to
 whichever account the request was made as — the same row looks different depending on who's asking (see
-`GET` below). `otherLandlet` is `null` if that builder hasn't claimed a
-lándlet yet, and picks the first one found if they somehow own more than
-one (auctions can transfer extra ones in) — good enough for this feature's
-"where do my friends live" purpose, not a claim about which one is their
-"real" home.
-
-**`otherLandlet` is also `null` while `status` is still `pending`**
-(owner, #610): a lándlet's owner is discoverable in-world just by walking
-up to it, but a pending request — before either side has actually agreed
-to connect — shouldn't hand either party a shortcut straight to a
-stranger's home. It only populates once `status` becomes `accepted`.
+`GET` below). `otherPlace` is `null` unless `status` is `accepted` (a pending request, before either side has agreed to connect, shows
+no position at all, owner #610) and the friend is in the world, as described above.
 
 ### `GET /api/friendships?builderId=X`
 
@@ -6597,7 +6577,7 @@ anywhere else in this app either.
 
 `worker/profiles.test.js`'s "Friendships" describe block owns the full
 contract: self-request rejection, unknown-builder rejection, the send/
-list/accept lifecycle with direction and `otherLandlet` verified from both
+list/accept lifecycle with direction and `otherPlace` verified from both
 sides, duplicate-request rejection in either direction, decline (`DELETE`
 while pending) freeing the pair to request again, removing an accepted
 friendship, the invalid-status-transition `400`, and (#1197) a concurrent
@@ -11694,6 +11674,10 @@ POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arriv
   and the price model (`BANK_PRICE_MODEL_ENABLED` with `PAYMENT_CHOICE_ENABLED`) are both on, and 0 otherwise. It is subtracted from
   `safeCents` with what is owed, held and cushioned, and written on each payout's admin-log row. `heldForSellersCents` (#5272) is the
   held shares of sellers who have not finished payout set-up.
+- #5921 leaf 6: `disputePutBacksOwedCents` (`worker/lib/payout-safe-amount.js`) is what a card dispute's opening took from sellers who then
+  won, still waiting to be sent back (`dispute_recoveries.put_back_state = 'waiting'`). It is money owed out of this balance, so it is
+  subtracted from `safeCents` like what is held; an open dispute needs no term (Stripe has already debited it from the available
+  balance). It is in `computeSafePayout`'s result as `disputeOwedCents`; the payouts route does not return it yet.
 - `POST` is a full admin only (a look-only admin gets `403`), limited to 10 an hour. `expectedCents` is the safe figure the admin
   confirmed: `409` if it has moved, `503` if the balance cannot be read, `400` if it is not a positive integer. The Stripe payout
   carries an idempotency key made from the balance and the amount, so a double tap pays once.

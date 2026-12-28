@@ -1493,7 +1493,7 @@ export async function markAllNotificationsRead() {
 
 // Friend requests (see migrations/0049_friendships.sql). Each returned
 // friendship is already shaped relative to `builderId` — otherLabel,
-// direction, otherLandlet — so the frontend never has to figure out "which
+// direction, otherPlace — so the frontend never has to figure out "which
 // side of this row am I."
 // No builderId param — the server derives "whose friendships" from the
 // session cookie, never from a client-supplied field.

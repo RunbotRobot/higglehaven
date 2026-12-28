@@ -3,7 +3,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   PAYOUT_CUSHION_FLOOR_CENTS, computeSafePayout, cushionCents, heldSharesCents, owedToBuildersCents, safePayoutCents,
-  salesTaxNotYetDueCents, taxNotYetDueSince,
+  salesTaxNotYetDueCents, taxNotYetDueSince, disputePutBacksOwedCents,
 } from './lib/payout-safe-amount.js';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
@@ -78,6 +78,29 @@ describe('sellers\' held shares stay in the balance (#5272)', () => {
     expect(await heldSharesCents(env.DB)).toBe(6500);
     const now = new Date('2026-12-06T12:00:00Z');
     expect(await computeSafePayout(env.DB, 50000, now)).toMatchObject({ known: true, heldCents: 6500, owedCents: 6200, safeCents: 35800 - 6500 });
+  });
+});
+
+// #5921 leaf 6: money taken from a seller for a dispute they then won is sent back out of this balance; while it waits it is owed to them.
+describe('put-backs owed to sellers who won a dispute (#5921)', () => {
+  it('the pure figure subtracts what is owed, and a missing figure changes nothing', () => {
+    expect(safePayoutCents({ availableCents: 100000, owedCents: 30000, cushionCents: 5000, disputeOwedCents: 7000 }))
+      .toMatchObject({ known: true, safeCents: 58000, disputeOwedCents: 7000 });
+    expect(safePayoutCents({ availableCents: 100000, owedCents: 30000, cushionCents: 5000 })).toMatchObject({ safeCents: 65000, disputeOwedCents: 0 });
+  });
+  it('counts waiting rows only, not sent ones, and the payout figure follows', async () => {
+    expect(await disputePutBacksOwedCents(env.DB)).toBe(0);
+    const insert = (id, cents, state) => env.DB.prepare(`
+      INSERT INTO dispute_recoveries (purchase_id, dispute_id, seller_id, disputed_cents, seller_share_cents, recovered_cents, recovery_state, put_back_state)
+      VALUES (?, ?, 's1', ?, ?, ?, 'recovered', ?)`).bind(id, `dp-${id}`, cents, cents, cents, state).run();
+    await insert('pb-1', 3000, 'waiting');
+    await insert('pb-2', 1500, 'waiting');
+    await insert('pb-3', 9000, 'sent');
+    await insert('pb-4', 2000, null);
+    expect(await disputePutBacksOwedCents(env.DB)).toBe(4500);
+    const now = new Date('2026-12-06T12:00:00Z');
+    expect(await computeSafePayout(env.DB, 50000, now)).toMatchObject({ known: true, disputeOwedCents: 4500, safeCents: 35800 - 6500 - 4500 });
+    await env.DB.prepare("DELETE FROM dispute_recoveries WHERE seller_id = 's1'").run(); // the figures of the tests below start from none
   });
 });
 

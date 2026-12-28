@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult } from './basketQuote.js';
+import { statusSentence, quoteLinesByInstance, expectedPrices, sellerTotals, basketPriceView, basketModelRows, linePriceText, basketTabView, basketTabResult, testLineNote } from './basketQuote.js';
 
 // #4666
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -172,5 +172,31 @@ describe('basketTabResult (#5784): what is said once the cart went on the tab or
     expect(basketTabResult({ onTab: false, charged: true, chargedCents: 50 }, m).message).toBe('Your saved card was charged $0.50 for this cart and what was on your tab.');
     expect(basketTabResult({ onTab: false, charged: true, chargedCents: 55, taxCents: 4 }, m).message).toBe('Your saved card was charged $0.55 for this cart and what was on your tab. $0.04 of that is Washington sales tax.');
     expect(basketTabResult({ onTab: false, charged: true }, m).message).toBe('Your saved card was charged for this cart and what was on your tab.');
+  });
+});
+
+describe('an admin\'s test purchase in the cart (#5784)', () => {
+  const m = (c) => `$${(c / 100).toFixed(2)}`;
+  const test = { instanceId: 'a', status: 'ok', unitPriceCents: 8900, paysWithCard: false, testPurchase: true, payoutsState: 'none' };
+  it('the line says it is a test and why, in the words Buy\'s confirmation used', () => {
+    expect(testLineNote(test)).toBe('This seller has not set up payouts, so this is a test purchase: no card is asked for and nothing is charged.');
+    expect(testLineNote({ ...test, payoutsState: 'checking' })).toBe("This seller's payouts are still being checked, so this is a test purchase: no card is asked for and nothing is charged.");
+    expect(testLineNote({ ...test, payoutsState: 'needs_step' })).toMatch(/one more step is waiting/);
+  });
+  it('says nothing for any other line', () => {
+    expect(testLineNote({ instanceId: 'b', status: 'ok', unitPriceCents: 8900, paysWithCard: true })).toBeNull();
+    expect(testLineNote({ ...test, status: 'sold_out' })).toBeNull();
+    expect(testLineNote(null)).toBeNull();
+  });
+  it('a cart of only test lines is not "free": the button says it is a test; a free cart still says Get for free', () => {
+    expect(basketPriceView({ payable: true, lines: [test], totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }, m).pay).toBe('Buy as a test');
+    expect(basketPriceView({ payable: true, lines: [{ instanceId: 'f', status: 'ok', unitPriceCents: 0, paysWithCard: false }], totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }, m).pay).toBe('Get for free');
+  });
+  it('a shipped test product with no address yet still says so: nothing will be charged wherever it goes', () => {
+    expect(basketPriceView({ payable: true, needsDestination: true, lines: [{ ...test, requiresShippingAddress: true }], totals: { goodsCents: 0, shippingCents: 0, totalCents: 0 } }, m))
+      .toEqual({ total: 'Total $0.00', pay: 'Buy as a test', totalNote: null });
+  });
+  it('with a paid line beside it the button is the charge, which leaves the test line out', () => {
+    expect(basketPriceView({ payable: true, lines: [test, { instanceId: 'p', status: 'ok', unitPriceCents: 2070, paysWithCard: true }], totals: { goodsCents: 2070, shippingCents: 0, totalCents: 2070 } }, m).pay).toBe('Pay $20.70');
   });
 });

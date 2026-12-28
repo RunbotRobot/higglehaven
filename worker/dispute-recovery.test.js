@@ -347,6 +347,45 @@ describe('a card dispute with the switch on (#5921)', () => {
     } finally { stripe.restore(); }
   });
 
+  it('emails the operator once when a card dispute opens (#5921 leaf 6), with its own switch and the daily cap of the other operator emails', async () => {
+    const stripe = mockStripe();
+    const wrapped = globalThis.fetch;
+    const emails = [];
+    globalThis.fetch = async (input, init, ...rest) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === 'https://api.resend.com/emails') { emails.push(JSON.parse(init.body)); return new Response('{}', { status: 200 }); }
+      return wrapped(input, init, ...rest);
+    };
+    env.RESEND_API_KEY = 'test-resend-api-key';
+    try {
+      const sent = emails.length;
+      const order = await paidOrder('alerted', stripe);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      expect((await opened(order.paymentIntent.id, order.charged, 1_900_000_100)).status).toBe(200);
+      const mine = emails.slice(sent).filter((mail) => /card dispute was opened/.test(mail.subject));
+      expect(mine.length).toBeGreaterThan(0); // one per full-admin account
+      expect(mine[0].subject).toBe('higglehaven: a card dispute was opened over Thing alerted');
+      expect(mine[0].html).toContain(dollarsOf(order.charged));
+      expect(mine[0].html).not.toContain('@'); // never an address of the buyer
+      const perDispute = mine.length;
+      // A redelivery of the same event, and the dispute's later events, send nothing more.
+      expect((await opened(order.paymentIntent.id, order.charged, 1_900_000_100)).status).toBe(200);
+      expect((await won(order.paymentIntent.id, order.charged)).status).toBe(200);
+      expect(emails.slice(sent).filter((mail) => /card dispute was opened/.test(mail.subject))).toHaveLength(perDispute);
+      // Switched off, a new dispute sends nothing.
+      await env.DB.prepare("INSERT INTO operator_alert_switches (kind, enabled) VALUES ('dispute_opened', 0)").run();
+      const quiet = await paidOrder('quiet', stripe);
+      const before = emails.length;
+      expect((await opened(quiet.paymentIntent.id, quiet.charged)).status).toBe(200);
+      expect(emails.length).toBe(before);
+      await env.DB.prepare("DELETE FROM operator_alert_switches WHERE kind = 'dispute_opened'").run();
+    } finally {
+      globalThis.fetch = wrapped;
+      env.RESEND_API_KEY = undefined;
+      stripe.restore();
+    }
+  });
+
   it('tells the seller a lost dispute stays taken, once; and says when the money could not be taken at the opening', async () => {
     const stripe = mockStripe();
     try {
