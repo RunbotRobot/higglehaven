@@ -81,6 +81,7 @@ import {
   builderFromRow, publicBuilderFromRow, requireBuilder,
 } from './lib/builder-profile.js';
 import { handleMyHigglesEarnings } from './lib/higgles-earnings.js'; // #4709
+import { handleMyHigglesHistory } from './lib/higgles-history.js'; // #5912
 // #2534: the land-candidates/world-generation domain -- see that module's
 // own comment for why worldFromRow stays here and imports
 // computeGreenbeltRatio back from it (handleLandlets itself has since
@@ -1570,6 +1571,11 @@ async function handleBuilders(request, env, db, route, url) {
   // #4709: the earnings events behind the higgles balance, and the commissions still held.
   if (request.method === 'GET' && route.length === 3 && route[1] === 'me' && route[2] === 'higgles-earnings') {
     return handleMyHigglesEarnings(request, db);
+  }
+
+  // #5912: every change to the higgles balance, named, newest first.
+  if (request.method === 'GET' && route.length === 3 && route[1] === 'me' && route[2] === 'higgles-history') {
+    return handleMyHigglesHistory(request, db);
   }
 
   // #680: set/get which owned avatar (if any) is currently equipped.
