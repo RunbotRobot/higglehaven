@@ -52,7 +52,7 @@ function fakeStripe(balances, transfers, calls, { payoutStatus = 200, reversalSt
       const answer = typeof reversalStatus === 'function' ? reversalStatus(m[1]) : reversalStatus;
       if (answer !== 200) return new Response(JSON.stringify({ error: { message: 'no' } }), { status: answer });
       transfers[m[1]].reversed += amount;
-      transfers[m[1]].list.push({ id: `trr_${amount}`, amount, metadata: { payoutRun: body.get('metadata[payoutRun]') } });
+      transfers[m[1]].list.push({ id: `trr_${amount}`, amount, metadata: { payoutRun: body.get('metadata[payoutRun]'), payoutEntry: body.get('metadata[payoutEntry]') } });
       return new Response(JSON.stringify({ id: 'trr_1' }), { status: 200 });
     }
     m = url.match(/^https:\/\/api\.stripe\.com\/v1\/transfers\/(tr_[A-Za-z0-9_]+)$/);
@@ -198,6 +198,53 @@ describe('the paid payout', () => {
     expect(calls.filter((c) => c.what === 'reversal').reduce((sum, r) => sum + r.amount, 0)).toBe(quote.chargeCents - 100);
     expect(calls.filter((c) => c.what === 'payout')).toHaveLength(1);
     expect(await runRow(s.sellerId)).toMatchObject({ state: 'sent', fee_taken_cents: quote.chargeCents });
+  });
+
+  it('two entries on one Transfer for the same amount are two reversals', async () => {
+    turnOn();
+    const s = await seller('pdsame', 'acct_pd_same', [{ id: 'tr_sm1' }]);
+    const calls = [];
+    const transfers = { tr_sm1: t(1000) };
+    fakeStripe({ acct_pd_same: 5000 }, transfers, calls);
+    const quote = await paidPayoutQuote(env, env.DB, s.row, NOW);
+    // Hand the run a stored plan of one landed entry for half the charge, so the rest is the very same amount on the same Transfer.
+    const half = quote.chargeCents / 2;
+    expect(Number.isInteger(half)).toBe(true);
+    const runId = paidRunId(s.sellerId, MONTH);
+    await env.DB.prepare(`INSERT INTO seller_payout_runs (run_id, seller_id, stripe_account_id, month, kind, amount_cents, provider_charge_cents, state, fee_taken_cents, fee_plan_json, attempts)
+      VALUES (?, ?, 'acct_pd_same', ?, 'paid', ?, ?, 'failed', ?, ?, 1)`).bind(runId, s.sellerId, MONTH, 5000 - quote.chargeCents, quote.chargeCents, half, JSON.stringify([{ id: 'tr_sm1', amount: half, n: 1 }])).run();
+    transfers.tr_sm1.reversed = half;
+    transfers.tr_sm1.list.push({ id: 'trr_a', amount: half, metadata: { payoutRun: runId, payoutEntry: '1' } });
+    fakeStripe({ acct_pd_same: 5000 - half }, transfers, calls);
+    await takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW);
+    const made = calls.filter((c) => c.what === 'reversal');
+    expect(made.reduce((sum, r) => sum + r.amount, 0)).toBe(half);
+  });
+
+  it('a run carried over from an earlier month is this month\'s, so a second one is refused', async () => {
+    turnOn();
+    const s = await seller('pdcarry', 'acct_pd_carry', [{ id: 'tr_cy1' }]);
+    const calls = [];
+    const transfers = { tr_cy1: t(2000, 100) };
+    transfers.tr_cy1.list.push({ id: 'trr_c', amount: 100, metadata: { payoutRun: 'payout-old-paid', payoutEntry: '1' } });
+    await env.DB.prepare(`INSERT INTO seller_payout_runs (run_id, seller_id, stripe_account_id, month, kind, amount_cents, provider_charge_cents, state, fee_taken_cents, fee_plan_json, attempts)
+      VALUES ('payout-old-paid', ?, 'acct_pd_carry', '2026-11', 'paid', 4000, 238, 'failed', 100, ?, 1)`).bind(s.sellerId, JSON.stringify([{ id: 'tr_cy1', amount: 100, n: 1 }])).run();
+    fakeStripe({ acct_pd_carry: 4900 }, transfers, calls);
+    const quote = await paidPayoutQuote(env, env.DB, s.row, NOW);
+    expect(quote).toMatchObject({ available: true, chargeCents: 238 });
+    await takePaidPayout(env, env.DB, s.row, 238, NOW);
+    expect(await env.DB.prepare(`SELECT month, state FROM seller_payout_runs WHERE run_id = 'payout-old-paid'`).first()).toEqual({ month: MONTH, state: 'sent' });
+    expect((await paidPayoutQuote(env, env.DB, s.row, NOW)).reason).toMatch(/already taken a payout on request this month/);
+  });
+
+  it('a provider error during the reversals reaches the seller as our sentence, and the run stays safe', async () => {
+    turnOn();
+    const s = await seller('pdprov', 'acct_pd_prov', [{ id: 'tr_pv1' }]);
+    const calls = [];
+    fakeStripe({ acct_pd_prov: 5000 }, { tr_pv1: t(1000) }, calls, { reversalStatus: 503 });
+    const quote = await paidPayoutQuote(env, env.DB, s.row, NOW);
+    await expect(takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW)).rejects.toMatchObject({ status: 503, message: expect.stringMatching(/could not reach the payment provider just now\. Nothing was lost/) });
+    expect((await runRow(s.sellerId)).locked_at).toBeNull();
   });
 
   it('the route answers a quote, and a person with no payout account is told to finish setting up', async () => {

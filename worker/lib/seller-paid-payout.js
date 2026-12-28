@@ -54,22 +54,30 @@ export async function paidPayoutQuote(env, db, seller, now = Date.now()) {
 }
 
 // Whether a planned reversal has landed on its Transfer (found by the run id it carries).
+// Each planned reversal has its own number (`n`), carried in its metadata and its key, so two entries on one Transfer for the same amount are two.
 async function reversalLanded(env, entry, runId) {
   const reversals = await stripeRequest(env, 'GET', `transfers/${encodeURIComponent(entry.id)}/reversals?limit=100`);
-  return (reversals?.data || []).some((r) => r?.metadata?.payoutRun === runId && Number(r.amount) === entry.amount);
+  return (reversals?.data || []).some((r) => r?.metadata?.payoutRun === runId && r?.metadata?.payoutEntry === String(entry.n) && Number(r.amount) === entry.amount);
 }
 
 // Takes the run's charge from the seller's newest Transfers, by a plan that is fixed and stored before anything is reversed. Returns
 // { ok, takenCents }. When a reversal is refused the plan is cut back to what landed, so a later try plans the rest afresh.
 async function takeCharge(env, db, seller, run) {
   let plan = run.fee_plan_json ? JSON.parse(run.fee_plan_json) : [];
-  const save = (entries) => db.prepare('UPDATE seller_payout_runs SET fee_plan_json = ? WHERE run_id = ?').bind(JSON.stringify(entries), run.run_id).run();
+  // Saved only if the stored plan is still the one this try started from, so two different plans can never be written in turn.
+  let stored = run.fee_plan_json || null;
+  const save = async (entries) => {
+    const next = JSON.stringify(entries);
+    const changed = await db.prepare(`UPDATE seller_payout_runs SET fee_plan_json = ?1 WHERE run_id = ?2 AND COALESCE(fee_plan_json, '') = ?3`).bind(next, run.run_id, stored || '').run();
+    if (changed.meta.changes !== 1) throw new HttpError('Your payout is already being taken. Check back in a minute.', 409);
+    stored = next;
+  };
   const execute = async (entries) => {
     const landed = [];
     for (const entry of entries) {
       if (!(await reversalLanded(env, entry, run.run_id))) {
         try {
-          await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(entry.id)}/reversals`, { amount: entry.amount, metadata: { payoutRun: run.run_id } }, `payout-fee:${run.run_id}:${entry.id}:${entry.amount}`);
+          await stripeRequest(env, 'POST', `transfers/${encodeURIComponent(entry.id)}/reversals`, { amount: entry.amount, metadata: { payoutRun: run.run_id, payoutEntry: String(entry.n) } }, `payout-fee:${run.run_id}:${entry.n}:${entry.id}:${entry.amount}`);
         } catch (err) {
           if (!isProviderRefusal(err)) throw err;
           console.error('paid payout: the charge could not be taken from a Transfer', run.run_id, err.message);
@@ -100,10 +108,11 @@ async function takeCharge(env, db, seller, run) {
     }
     if (held < need) { await record(done.landed); return { ok: false, takenCents: total(done.landed) }; } // checked before anything more is taken
     const extra = [];
+    let nextN = done.landed.reduce((max, e) => Math.max(max, e.n), 0) + 1;
     for (const t of more) {
       if (need <= 0) break;
       const amount = Math.min(need, t.remaining);
-      extra.push({ id: t.id, amount });
+      extra.push({ id: t.id, amount, n: nextN++ });
       need -= amount;
     }
     plan = [...done.landed, ...extra];
@@ -136,6 +145,11 @@ export async function takePaidPayout(env, db, seller, expectedChargeCents, now =
       provider_charge_cents = CASE WHEN fee_taken_cents > 0 THEN provider_charge_cents ELSE ?2 END,
       fee_plan_json = CASE WHEN fee_taken_cents > 0 THEN fee_plan_json ELSE NULL END WHERE run_id = ?3 AND state = 'failed'`).bind(quote.sendCents, quote.chargeCents, runId).run();
   }
+  // A run carried over from an earlier month is this month's from now on: it counts as this month's one paid payout, and the $2 is not quoted again.
+  if (run && run.month !== quote.month) {
+    await db.prepare(`DELETE FROM seller_payout_runs WHERE seller_id = ? AND kind = 'paid' AND month = ? AND run_id <> ? AND state = 'failed' AND fee_taken_cents = 0`).bind(seller.seller_id, quote.month, runId).run();
+    await db.prepare(`UPDATE seller_payout_runs SET month = ? WHERE run_id = ?`).bind(quote.month, runId).run();
+  }
   // One request at a time works on a run: a double tap, or the same request twice, gets a plain refusal instead of a second set of reversals.
   const lockNow = new Date().toISOString();
   const claimed = await db.prepare('UPDATE seller_payout_runs SET locked_at = ? WHERE run_id = ? AND (locked_at IS NULL OR locked_at < ?)')
@@ -157,6 +171,11 @@ export async function takePaidPayout(env, db, seller, expectedChargeCents, now =
       throw new HttpError('Your payout was not sent just now. The charge is already set aside, so nothing more will be taken; try again in a moment.', 409);
     }
     return { sentCents: run.amount_cents, chargeCents: run.provider_charge_cents };
+  } catch (err) {
+    // Our own refusals (an HttpError with no provider status) are sentences for the seller; anything else is the provider's or an internal one, and is not.
+    if (err instanceof HttpError && err.providerStatus === undefined) throw err;
+    console.error('paid payout: stopped by an error', runId, err?.message);
+    throw new HttpError('We could not reach the payment provider just now. Nothing was lost; try again in a moment.', 503);
   } finally {
     await db.prepare('UPDATE seller_payout_runs SET locked_at = NULL WHERE run_id = ?').bind(runId).run();
   }
