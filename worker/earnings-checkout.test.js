@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
 import { createFakeStripe } from '../scripts/fake-stripe-lib.mjs';
 import { spendableAfterRules, spendableFor, MAX_SPEND_CENTS, SPEND_EARNINGS_CONSENT_VERSION } from './lib/seller-spend-earnings.js';
-import { EARNINGS_SETTLE_AFTER_MS } from './lib/earnings-checkout.js';
+import { EARNINGS_SETTLE_AFTER_MS, EARNINGS_PENDING_LOGGED_AFTER_MS } from './lib/earnings-checkout.js';
 import { sweepPendingBasketOrders, BASKET_HEAL_AFTER_MS } from './lib/basket-sweeps.js';
 import { NEW_SELLER_PAYOUT_CAP_CENTS } from './lib/payout-dispute-guard.js';
 
@@ -390,6 +390,60 @@ describe('paying a cart from earnings', () => {
     expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('cancelled');
     // And the account can pay again.
     expect((await pay(w.buyer)).response.status).toBe(200);
+  });
+
+  it('a debit that comes back still on its way is never closed under: the order waits, is logged after a day, and is finished when it goes through', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    // The provider answers the debit as pending (a guess about a thing it may do; the money has left the buyer's balance).
+    const answering = globalThis.fetch;
+    globalThis.fetch = async (input, init = {}) => {
+      const response = await answering(input, init);
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (!url.includes('/v1/charges') || !response.ok) return response;
+      const body = await response.json();
+      const pend = (charge) => (charge?.object === 'charge' && fake.state.charges[charge.id]?.status === 'pending' ? { ...charge, status: 'pending', paid: false } : charge);
+      if (init.method === 'POST') { fake.state.charges[body.id].status = 'pending'; fake.state.charges[body.id].paid = false; }
+      return new Response(JSON.stringify(body.data ? { ...body, data: body.data.map(pend) } : pend(body)), { status: 200 });
+    };
+    const unconfirmed = await pay(w.buyer);
+    expect(unconfirmed.response.status).toBe(502);
+    expect(unconfirmed.body.code).toBe('earnings_unconfirmed');
+    const debitId = fake.state.accountDebits[0].id;
+    let [order] = await ordersOf(w.buyerRow.user_id);
+    expect(order).toMatchObject({ status: 'pending', payment_intent_id: debitId });
+
+    // Old enough to be closed if there were no debit: it is not closed, and nothing is written for it.
+    expect(await sweepPendingBasketOrders(env, Date.now() + EARNINGS_SETTLE_AFTER_MS + 60000)).toMatchObject({ healed: 0, cancelled: 0 });
+    expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('pending');
+    const logged = () => env.DB.prepare("SELECT COUNT(*) AS n FROM admin_action_log WHERE action_type = 'earnings_debit_still_pending' AND target_id = ?").bind(order.basket_order_id).first();
+    expect((await logged()).n).toBe(0);
+    // Past a day it is in the admin log, once.
+    await sweepPendingBasketOrders(env, Date.now() + EARNINGS_PENDING_LOGGED_AFTER_MS + 60000);
+    await sweepPendingBasketOrders(env, Date.now() + EARNINGS_PENDING_LOGGED_AFTER_MS + 120000);
+    expect((await logged()).n).toBe(1);
+    expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('pending');
+
+    // It goes through: the next sweep finishes the order, however old.
+    fake.state.charges[debitId].status = 'succeeded';
+    fake.state.charges[debitId].paid = true;
+    expect((await sweepPendingBasketOrders(env, Date.now() + EARNINGS_PENDING_LOGGED_AFTER_MS + 180000)).healed).toBe(1);
+    [order] = await ordersOf(w.buyerRow.user_id);
+    expect(order.status).toBe('paid');
+    expect(await purchasesOf(order.basket_order_id)).toHaveLength(1);
+    expect(fake.state.accountDebits).toHaveLength(1);
+  });
+
+  it('a debit that comes back failed closes the order once it is old, as no debit does', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    await env.DB.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents, payment_method, earnings_account_id, payment_intent_id) VALUES (?, ?, NULL, 2000, 'bank', ?, ?)`)
+      .bind(`bko_failed_${w.tag}`, w.buyerRow.user_id, w.account, `py_failed_${w.tag}`).run();
+    fake.state.charges[`py_failed_${w.tag}`] = { id: `py_failed_${w.tag}`, object: 'charge', amount: 2000, status: 'failed', paid: false, metadata: { basketOrderId: `bko_failed_${w.tag}` } };
+    expect((await sweepPendingBasketOrders(env, Date.now() + EARNINGS_SETTLE_AFTER_MS + 60000)).cancelled).toBe(1);
+    expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('cancelled');
   });
 
   it('two sellers\' lines are one debit and one Transfer each; a refund of such an order is refused in plain words until its own path exists', async () => {

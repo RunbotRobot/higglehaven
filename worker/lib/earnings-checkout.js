@@ -23,7 +23,8 @@
 //      for want of balance and retried by the cron, as a cart paid by bank already is);
 //   3. the provider's code for a balance that does not cover the debit (any refusal is handled the same way, only the sentence differs);
 //   4. the smallest debit it takes (a bank payment's minimum is applied here to be safe).
-//   5. a debit comes back `succeeded` at once (anything else is treated as unconfirmed and settled by the look-up).
+//   5. a debit comes back `succeeded` at once (one that comes back on its way is unconfirmed to the buyer, its order waits for it for as
+//      long as it takes and is never closed under it; one that comes back failed closes the order).
 import { HttpError, ERROR_CODES } from './http.js';
 import { stripeRequest } from '../index.js';
 import { formatCents } from '../../shared/money.js';
@@ -51,11 +52,19 @@ export function paymentFromDebit(debit) {
 // The debit made for this order, or null. Looked up by the order's id, which every debit carries as its transfer group and in its metadata.
 export async function findEarningsDebit(env, order) {
   const list = await stripeRequest(env, 'GET', `charges?transfer_group=${encodeURIComponent(order.basket_order_id)}&limit=10`);
-  return (list?.data || []).find((c) => c?.metadata?.basketOrderId === order.basket_order_id && c.amount === order.total_cents && went(c)) || null;
+  const ours = (list?.data || []).filter((c) => c?.metadata?.basketOrderId === order.basket_order_id && c.amount === order.total_cents);
+  // One that went through first, then one still on its way, then one that failed: the most that can be said about this order's money.
+  return ours.find(went) || ours.find((c) => c.status !== 'failed') || ours[0] || null;
 }
 
-// Settles one open earnings order from what the provider says: 'paid' (the debit exists: the order is finished now), 'closed' (no debit,
-// and the order is old enough that none can still arrive) or 'waiting'. Never asks for a debit. Throws if the provider cannot be asked.
+// An open order whose debit is still on its way after this long is written to the admin log, once, so it is seen and not only waited on.
+export const EARNINGS_PENDING_LOGGED_AFTER_MS = 24 * 60 * 60 * 1000;
+
+// Settles one open earnings order from what the provider says: 'paid' (the debit went through: the order is finished now), 'closed' (no
+// debit, or one that failed, and the order is old enough that none can still arrive) or 'waiting'. Never asks for a debit. Throws if the
+// provider cannot be asked.
+// A debit that exists and has not failed may still go through (second read of #5998), so its order is never closed under it, however old:
+// closing it would leave the buyer debited with no order. It waits, and past a day it is written to the admin log once.
 export async function settleEarningsOrder(env, order, nowMs = Date.now()) {
   const debit = order.payment_intent_id
     ? await stripeRequest(env, 'GET', `charges/${encodeURIComponent(order.payment_intent_id)}`)
@@ -64,6 +73,17 @@ export async function settleEarningsOrder(env, order, nowMs = Date.now()) {
     await env.DB.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND payment_intent_id IS NULL`).bind(debit.id, order.basket_order_id).run();
     await finalizeBasketPaymentIntent(env, paymentFromDebit(debit));
     return 'paid';
+  }
+  if (debit?.id && debit.status !== 'failed') {
+    await env.DB.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND payment_intent_id IS NULL`).bind(debit.id, order.basket_order_id).run();
+    if (Date.parse(order.created_at) < nowMs - EARNINGS_PENDING_LOGGED_AFTER_MS) {
+      await env.DB.prepare(`INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json)
+        SELECT ?, NULL, 'earnings_debit_still_pending', 'basket_order', ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM admin_action_log WHERE action_type = 'earnings_debit_still_pending' AND target_id = ?)`)
+        .bind(`admin-action-${crypto.randomUUID()}`, order.basket_order_id, JSON.stringify({ debitId: debit.id, amountCents: order.total_cents, status: debit.status ?? null }), order.basket_order_id)
+        .run().catch((error) => console.error('earnings: a debit still on its way was not logged', order.basket_order_id, error));
+    }
+    return 'waiting';
   }
   if (Date.parse(order.created_at) < nowMs - EARNINGS_SETTLE_AFTER_MS) {
     await cancelPendingBasketOrder(env, order.basket_order_id);
@@ -193,6 +213,8 @@ export async function payCartFromEarnings(env, cart) {
   }
   if (!went(debit)) {
     if (debit?.status === 'failed') throw await refused({ message: 'the debit came back failed' });
+    // On its way: its id is kept on the order, so the order is settled from this very debit and never closed under it.
+    if (debit?.id) await db.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND payment_intent_id IS NULL`).bind(debit.id, basketOrderId).run();
     console.error('earnings: the debit did not come back as made, the order stays open', basketOrderId, debit?.status);
     throw unconfirmed();
   }

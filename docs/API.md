@@ -2479,7 +2479,9 @@ debit); `earnings_busy` (an earlier payment from this account's earnings is stil
 have gone through, and its order has just been written). A lost answer is asked for once more under the same key; if it is still unknown the answer is
 `502 earnings_unconfirmed` and the order stays open. The page shows its own sentence for each code (`src/errorCopy.js`), so each code means one thing. The
 consent is in the data export as `commerce.spendEarningsConsent` and goes with the account when it is deleted. An open earnings order is settled by looking its debit up by the
-order's id (`GET /v1/charges?transfer_group=`), never by asking for it again: found, the order is finished; not found after fifteen minutes, it is
+order's id (`GET /v1/charges?transfer_group=`), never by asking for it again: found and gone through, the order is finished; found and still on
+its way, the order waits for it however long that takes (and is written to the admin log once after a day, `earnings_debit_still_pending`); not found,
+or found failed, after fifteen minutes, it is
 closed (the pending-order sweep, and the start of any cart payment by the same account, which is refused `earnings_busy` until then). One may be open per
 account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
 seller with a payout account while the switch is on, and nothing otherwise.
