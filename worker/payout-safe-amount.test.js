@@ -159,5 +159,9 @@ describe('the payment provider\'s charges on payouts, not yet billed (#5910)', (
       redemption('fee-red-pending', 111, null, '2026-12-06T00:00:00.000Z'), // no payout yet
     ]);
     expect(await providerFeesReservedCents(env.DB, now)).toBe(238 + 300 + 250);
+    // A redemption that was free to the builder (charge 0) still cost the platform the provider's charge: that cost is reserved too.
+    await env.DB.prepare('INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, charge_cents, provider_cost_cents, stripe_transfer_id, stripe_payout_id, created_at) VALUES (?, ?, 40000, 0, 227, ?, ?, ?)')
+      .bind('fee-red-free', builder, 'tr_free', 'po_free', '2026-12-07T00:00:00.000Z').run();
+    expect(await providerFeesReservedCents(env.DB, now)).toBe(238 + 300 + 250 + 227);
   });
 });

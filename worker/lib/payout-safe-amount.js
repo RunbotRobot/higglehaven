@@ -89,14 +89,14 @@ export async function salesTaxNotYetDueCents(db, now = new Date()) {
 // a payout) are billed to the platform, not to the seller, and arrive after the payout. Until Stripe has billed them they sit in this balance as
 // money that is spoken for: a free payout's charge is covered by higglehaven's share of the sale, a paid payout's and a redemption's was taken from
 // the person's own money and kept here to pay it. So the figure reserves what the payouts sent this month and last month said they cost
-// (`seller_payout_runs.provider_charge_cents` and `higgles_redemptions.charge_cents`), two months because the bill for a month comes after it ends.
+// (`seller_payout_runs.provider_charge_cents` and `higgles_redemptions.provider_cost_cents`, which holds the charge also for a redemption that was free to the builder), two months because the bill for a month comes after it ends.
 // Over-reserving is the safe error. Not verified by a session: exactly when Stripe bills these (read the first billed line in January 2027 and
 // narrow the window if it is earlier). 0 while no such payout has been sent, which is the case until the payout switch is on.
 export async function providerFeesReservedCents(db, now = new Date()) {
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString();
   const [runs, redemptions] = await Promise.all([
     db.prepare("SELECT COALESCE(SUM(provider_charge_cents), 0) AS cents FROM seller_payout_runs WHERE state = 'sent' AND created_at >= ?").bind(since).first(),
-    db.prepare('SELECT COALESCE(SUM(charge_cents), 0) AS cents FROM higgles_redemptions WHERE stripe_payout_id IS NOT NULL AND created_at >= ?').bind(since).first(),
+    db.prepare('SELECT COALESCE(SUM(MAX(provider_cost_cents, charge_cents)), 0) AS cents FROM higgles_redemptions WHERE stripe_payout_id IS NOT NULL AND created_at >= ?').bind(since).first(),
   ]);
   return Math.max(Number(runs?.cents) || 0, 0) + Math.max(Number(redemptions?.cents) || 0, 0);
 }
