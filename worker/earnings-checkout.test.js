@@ -446,7 +446,7 @@ describe('paying a cart from earnings', () => {
     expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('cancelled');
   });
 
-  it('two sellers\' lines are one debit and one Transfer each; a refund of such an order is refused in plain words until its own path exists', async () => {
+  it('one debit and one Transfer for the sellers; a refund of such an order goes back into the buyer\'s seller balance as a Transfer, once, never to a card or bank (leaf 3)', async () => {
     const w = await world({ bankCents: [2000, 500] });
     const { fake, sent } = provider();
     fake.state.accountBalances[w.account] = 3000;
@@ -460,9 +460,58 @@ describe('paying a cart from earnings', () => {
     expect(Object.values(fake.state.transfers).map((t) => t.amount)).toEqual([1940 + 485]);
 
     const refund = await api(`/purchases/${rows[0].purchase_id}/refund`, w.seller.session({ method: 'POST' }));
-    expect(refund.response.status).toBe(409);
-    expect(refund.body.error).toBe('This order was paid for from the buyer\'s earnings on higglehaven. Refunding an order paid that way is not available yet.');
+    expect(refund.response.status, JSON.stringify(refund.body)).toBe(200);
+    // Nothing goes to a card or bank: no provider refund at all. The buyer is sent the 99% of the price (#651) as a Transfer to their own
+    // connected account, tagged with the line it is for, so their balance is what it was, less the 1% higglehaven keeps.
     expect(sent('refunds')).toEqual([]);
-    expect((await env.DB.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(rows[0].purchase_id).first()).refunded_at).toBeNull();
+    const toBuyer = Object.values(fake.state.transfers).filter((t) => t.destination === w.account);
+    expect(toBuyer).toEqual([expect.objectContaining({ amount: 1980, metadata: expect.objectContaining({ earningsRefundFor: rows[0].purchase_id }) })]);
+    expect(fake.state.accountBalances[w.account]).toBe(500 + 1980);
+    // The product's seller gives back their part of that line (its price less the 3%), as for any cart line.
+    expect(sent('transfers/').filter((c) => c.path.endsWith('/reversals'))).toHaveLength(1);
+    const after = await env.DB.prepare('SELECT refunded_at FROM purchases WHERE purchase_id = ?').bind(rows[0].purchase_id).first();
+    expect(after.refunded_at).not.toBeNull();
+    // The buyer is told where it went, in words of ours.
+    const notice = (await env.DB.prepare("SELECT message FROM notifications WHERE builder_id = ? AND kind = 'purchases' ORDER BY rowid DESC LIMIT 1").bind(w.buyerRow.builder_id ?? (await env.DB.prepare('SELECT builder_id FROM builders WHERE user_id = ?').bind(w.buyerRow.user_id).first()).builder_id).first()).message;
+    expect(notice).toBe(`Your payment for "Thing 0 ${w.tag}" was refunded: $19.80 was sent back to your earnings on higglehaven.`);
+
+    // Pressed again: nothing more goes anywhere.
+    const again = await api(`/purchases/${rows[0].purchase_id}/refund`, w.seller.session({ method: 'POST' }));
+    expect(again.response.status).toBe(409);
+    expect(Object.values(fake.state.transfers).filter((t) => t.destination === w.account)).toHaveLength(1);
+  });
+
+  it('a line whose seller was closed before its Transfer is refunded whole into the buyer\'s seller balance, tax and all, with no card or bank touched (leaf 3)', async () => {
+    const w = await world();
+    const { fake, sent } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    const paid = await pay(w.buyer);
+    expect(paid.response.status, JSON.stringify(paid.body)).toBe(200);
+    const [row] = await purchasesOf(paid.body.basketOrderId);
+    // The seller is closed after the payment and the line has no Transfer yet (as a Transfer that had not been made when they were stopped).
+    await env.DB.prepare('UPDATE purchases SET stripe_transfer_id = NULL WHERE purchase_id = ?').bind(row.purchase_id).run();
+    await env.DB.prepare('INSERT INTO closed_sellers (seller_id, user_id) VALUES (?, ?)').bind(row.seller_id, (await env.DB.prepare('SELECT user_id FROM sellers WHERE seller_id = ?').bind(row.seller_id).first()).user_id).run();
+    const { transferSellerShares } = await import('./lib/basket-checkout.js');
+    const { paymentFromDebit } = await import('./lib/earnings-checkout.js');
+    const order = await env.DB.prepare('SELECT * FROM basket_orders WHERE basket_order_id = ?').bind(paid.body.basketOrderId).first();
+    await transferSellerShares(env, order, paymentFromDebit({ id: order.payment_intent_id, amount: order.total_cents, metadata: {} }));
+    expect(sent('refunds')).toEqual([]);
+    const toBuyer = Object.values(fake.state.transfers).filter((t) => t.destination === w.account);
+    expect(toBuyer).toEqual([expect.objectContaining({ amount: 2000, metadata: expect.objectContaining({ earningsRefundFor: row.purchase_id }) })]);
+    expect(fake.state.accountBalances[w.account]).toBe(1000 + 2000);
+    expect((await env.DB.prepare('SELECT refunded_at, refunded_amount_cents FROM purchases WHERE purchase_id = ?').bind(row.purchase_id).first())).toMatchObject({ refunded_amount_cents: 2000 });
+  });
+
+  it('a refund released for another try after its Transfer landed finds that Transfer and does not send a second one (leaf 3)', async () => {
+    const w = await world();
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    const paid = await pay(w.buyer);
+    expect(paid.response.status, JSON.stringify(paid.body)).toBe(200);
+    const [row] = await purchasesOf(paid.body.basketOrderId);
+    const { sendEarningsRefundOnce } = await import('./lib/earnings-refund.js');
+    await sendEarningsRefundOnce(env, row, 1980);
+    await sendEarningsRefundOnce(env, row, 1980); // the second call: found by the line's mark, not sent
+    expect(Object.values(fake.state.transfers).filter((t) => t.destination === w.account)).toHaveLength(1);
   });
 });
