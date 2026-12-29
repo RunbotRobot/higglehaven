@@ -2,7 +2,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, signupBuilder } from './test-helpers.js';
-import { farRingFor, buildFarSnapshot, farSnapshot, FAR_RING_CAP } from './lib/far-presence.js';
+import { farRingFor, farIdFor, buildFarSnapshot, farSnapshot, FAR_RING_CAP } from './lib/far-presence.js';
 
 const NOW = Date.parse('2026-12-26T12:00:00Z');
 const self = { userId: 'me', areaId: 'cell:0:0', x: 10, y: 10 };
@@ -34,6 +34,15 @@ describe('the far ring cut from a snapshot', () => {
     const ring = await farRingFor(rows, self, new Set(), { nowMs: NOW });
     expect(ring.map((p) => [p.x, p.look])).toEqual([[300, undefined], [310, undefined], [320, 'own'], [330, 'assistant'], [340, undefined]]);
     expect(Object.keys(ring[0])).not.toContain('look');
+  });
+
+  it('gives a person the same id in the near ring as in the far one, for that day only (#5782)', async () => {
+    const rows = [['me', 'cell:0:0', 10, 10, 0.04, 0], ['a', 'cell:5:0', 300, 10, 0.04, 0]];
+    const [far] = await farRingFor(rows, self, new Set(), { nowMs: NOW });
+    expect(await farIdFor('a', NOW)).toBe(far.id);
+    expect(await farIdFor('a', NOW)).toBe(far.id); // kept, not worked out again
+    expect(await farIdFor('a', NOW + 24 * 60 * 60 * 1000)).not.toBe(far.id);
+    expect(await farIdFor('b', NOW)).not.toBe(far.id);
   });
 
   it('names a person differently on another day and caps the list', async () => {
@@ -93,6 +102,18 @@ describe('the snapshot and the report answer', () => {
     await wear(b, 'a-template-that-was-deleted');
     expect(await lookOf(b)).toBeNull();
     await wear(b, null);
+  });
+
+  it('names a person by one id in both rings: far off, then in reach (#5782)', async () => {
+    await report(b, { landletId: 'cell:9:0', x: 600, y: 5 });
+    const farOff = await report(a, { landletId: 'cell:0:0', x: 5, y: 5, far: true });
+    expect(farOff.body.far).toHaveLength(1);
+    const { id } = farOff.body.far[0];
+    // They walk into the next square of ground, which is in reach.
+    await report(b, { landletId: 'cell:1:0', x: 70, y: 5 });
+    const inReach = await report(a, { landletId: 'cell:0:0', x: 5, y: 5, nearby: true });
+    expect(inReach.body.avatars.map((avatar) => [avatar.builderId, avatar.farId])).toEqual([[b.builderId, id]]);
+    await report(b, { landletId: 'cell:9:0', x: 600, y: 5 });
   });
 
   it('rides on the report only when asked, and a block empties it both ways', async () => {

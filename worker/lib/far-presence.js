@@ -94,6 +94,24 @@ async function dailyId(userId, day) {
   return Array.from(digest.slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// The same id for a person the near ring names (worker/lib/social.js), so the page can tell that the far figure it draws and the
+// avatar that has just come into reach are one person, and hand one over to the other without drawing both or neither. It says
+// nothing new to the caller: the near ring already names the account. Kept per isolate for the day, so a poll of the near ring does
+// not hash the same few accounts every second.
+const nearIds = new Map();
+const NEAR_IDS_KEPT = 500;
+export async function farIdFor(userId, nowMs = Date.now()) {
+  const day = new Date(nowMs).toISOString().slice(0, 10);
+  const key = `${day}:${userId}`;
+  let id = nearIds.get(key);
+  if (!id) {
+    id = await dailyId(userId, day);
+    if (nearIds.size >= NEAR_IDS_KEPT) nearIds.clear();
+    nearIds.set(key, id);
+  }
+  return id;
+}
+
 // The caller's far ring: [{ id, x, y, z, heading[, look] }], nearest first. `self` is { userId, areaId, x, y }, from the caller's own report.
 export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap = FAR_RING_CAP, reachM = FAR_REACH_M } = {}) {
   const ownAreas = new Set(presenceReadAreaIds(self.areaId));

@@ -7647,6 +7647,16 @@ snapshot at the spot the server gives her (she reports no position of her own), 
 lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 26 rows in 2 trips with no
 assistant on shift (21 before the look: one more row a person for their worn avatar, and one more again for each person who wears one: 28 with two of the five), and nine more rows in a third trip with an assistant on shift, at most once every 8 seconds for the whole site.
 
+**The handover between the rings (#5782).** Each person in the near ring's answer (`avatars`, from the `GET` or from a report that asked) also
+carries `farId`: the id the far ring gives the same person that day. It tells the caller nothing new (the near ring already names the account), and it
+costs no row and no request: one hash a person, kept per isolate for the day. The page uses it so that a person is drawn by one ring at a time
+(`src/shop/farPeopleState.js`, `src/shop/farHandover.js`). Into reach: the far figure shrinks away as the avatar arrives through its fog (walking to the
+avatar when it stands within 12 m of it), and a far list cut from a snapshot a few seconds old that still names the person does not draw them again.
+Out of reach: when the near ring stops naming someone who was last seen within 8 m of its edge (or the viewer has moved to another area), a far
+figure grows in where they were last seen as their avatar goes into its fog, and is kept for up to 15 seconds until the far list names them.
+Someone last seen well inside the ring is taken to have gone (signed out, or taken off) and gets no figure. Measured on the two-person walk
+(`e2e/far-people-ring.test.mjs`): a person who came into reach was drawn twice for 0.4 seconds, against 4.4 seconds before.
+
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's
 own tracking-issue body and #1102 (the explicitly-flagged, not-yet-decided

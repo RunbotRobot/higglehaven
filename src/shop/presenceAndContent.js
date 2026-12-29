@@ -110,6 +110,7 @@ import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMo
 import { barrierOffset, easeCrowdOffset } from './avatarCrowding.js';
 import { createFarPeople } from './farPeople.js';
 import { farAskDue } from './farPeopleState.js';
+import { walkedOutOfNearRing, farLookOfNearPerson } from './farHandover.js';
 import { presencePollIntervalMs, reportAsksWhoIsNear, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
@@ -130,7 +131,7 @@ import { registerShopSign, registerShopCalendar, registerShopReview } from './wo
 import { rateLimitNoticeText } from '../rateLimitNotice.js';
 import { creditOrbStandingState, creditOrbLimitNow } from './creditOrbStanding.js';
 import { recordVisibleMessage } from '../ui/visibleMessages.js';
-import { presenceAreaId } from '../../shared/presence-area.js'; // #5500
+import { presenceAreaId, presenceReadAreaIds } from '../../shared/presence-area.js'; // #5500
 
 export const accountMenuLandletInfoEl = document.getElementById('account-menu-landlet-info');
 
@@ -192,6 +193,41 @@ function farPeopleDrawn() {
     window.__shopFarPeople = () => farPeople.drawn(performance.now());
   }
   return farPeople;
+}
+
+// #5782: the handovers between the far ring and the near one. The near ring gives each person the far ring's id for them (`farId`),
+// so a person is drawn by one ring at a time: `nearFarIds` are those the near ring is drawing now, which a far list (cut from a
+// snapshot a few seconds old) may still hold.
+function nearFarIds() {
+  const ids = new Set();
+  for (const entry of shopOtherAvatars.values()) {
+    if (entry.farId && entry.transitionKind !== 'depart') ids.add(entry.farId);
+  }
+  return ids;
+}
+function applyFarAnswer(far) {
+  farPeopleDrawn().setList(far, performance.now(), nearFarIds());
+}
+// Whether a point is in the viewer's near ring as it is now: the lándlet they stand on, or on open ground their square and the eight
+// around it (a point on a lándlet belongs to that lándlet, never to a square).
+function nearRingTest(areaId) {
+  const areas = new Set(presenceReadAreaIds(areaId));
+  return (px, py) => {
+    let containing = null;
+    for (const candidate of shopLandlets.values()) {
+      if (landletContainsPoint(candidate.record, px, py)) { containing = candidate.record; break; }
+    }
+    return areas.has(presenceAreaId(containing, px, py));
+  };
+}
+// Someone the near ring has stopped naming: if they walked out of it (farHandover.js), a far figure grows in where they were last
+// seen, as their avatar goes into its fog, so nobody vanishes at a boundary to grow back seconds later.
+function handOverToFarRing(entry, inNearRing) {
+  if (!entry.farId || !walkedOutOfNearRing({ x: entry.toX, y: entry.toY }, inNearRing)) return;
+  farPeopleDrawn().seed({
+    id: entry.farId, x: entry.toX, y: entry.toY, z: entry.toZ, heading: entry.toHeading,
+    look: farLookOfNearPerson({ assistant: Boolean(entry.assistantName), ownAvatar: Boolean(entry.equippedAvatar) }),
+  }, performance.now());
 }
 let shopPresenceQuietArea = null; // the area whose last answer was empty; else null
 // #2436: how many consecutive polls an avatar must be missing from before
@@ -1418,7 +1454,7 @@ export function reportOwnPresenceIfNeeded(now) {
     if (askFar) shopLastFarAskAt = now;
     reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged, far: askFar })
       .then(({ avatars, far }) => {
-        if (far) farPeopleDrawn().setList(far, performance.now());
+        if (far) applyFarAnswer(far);
         if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now);
         // A server that does not know the question (an older Worker behind a newer page, after a rollback) answers without
         // a list: stop relying on the report and let the poll ask, or nobody who arrives would ever be seen.
@@ -1430,7 +1466,7 @@ export function reportOwnPresenceIfNeeded(now) {
   const askFar = farAskDue(shopLastFarAskAt, now);
   if (askFar) shopLastFarAskAt = now;
   reportPresence({ x, y, z, heading, landletId, flying, afk, engaged, far: askFar })
-    .then((reported) => { if (reported?.far) farPeopleDrawn().setList(reported.far, performance.now()); })
+    .then((reported) => { if (reported?.far) applyFarAnswer(reported.far); })
     .catch(() => {});
 }
 
@@ -1592,6 +1628,10 @@ function applyNearbyAnswer(avatars, token, landletId, now) {
       startAssistantTransition(entry, 'arrive', performance.now()); // the frame clock, not the poll's `now`, which is stale by the fetch's latency
     }
     entry.userId = avatar.userId ?? null; // #3447: the account to ask when a shopper taps an assistant
+    // #5782: the far ring's id for this person. Their far figure, if one is still drawn, walks to where they stand and shrinks away
+    // under the fog they arrive through. Asked on every answer: a far list that was already on its way can name them once more.
+    entry.farId = typeof avatar.farId === 'string' ? avatar.farId : null;
+    if (entry.farId && farPeople) farPeople.handOver(entry.farId, { x: avatar.x, y: avatar.y, z: avatar.z }, performance.now());
   }
   // #2436: a single poll missing an avatar that's genuinely still nearby
   // (report/poll cadence phase gap, or the avatar's own report briefly
@@ -1602,6 +1642,7 @@ function applyNearbyAnswer(avatars, token, landletId, now) {
   // actually removing the avatar costs at most a couple of poll intervals
   // of a stale ghost avatar lingering -- far cheaper than a missed landing
   // nudge, which never gets a second chance once that frame has passed.
+  let inNearRing = null; // #5782: built only when someone has stopped being named
   for (const [builderId, entry] of shopOtherAvatars) {
     if (seenBuilderIds.has(builderId)) continue;
     if (entry.transitionKind === 'depart') {
@@ -1618,6 +1659,7 @@ function applyNearbyAnswer(avatars, token, landletId, now) {
     // #3449, #4508: anyone whose report lapsed goes back into the fog, not out with a pop (an assistant
     // since #3449, everyone else since #4508). The frame loop removes them once the fog has cleared.
     startAssistantTransition(entry, 'depart', performance.now());
+    handOverToFarRing(entry, inNearRing ??= nearRingTest(landletId)); // #5782
   }
   // #5500, #5659: nobody else here, and nobody still drawn (someone missed once is asked about again at the usual rate, so the
   // two-missed-polls rule and their leaving through fog keep their timing): read this area slowly until someone is in it.

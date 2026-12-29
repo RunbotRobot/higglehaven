@@ -16,7 +16,7 @@
 // alongside presence/friendships/direct-messages, all reachable only by the
 // session's own builder.
 import { avatarOrientationFromMetadataJson } from './avatar-orientation.js'; // #5841
-import { farAvatarsFor } from './far-presence.js';
+import { farAvatarsFor, farIdFor } from './far-presence.js';
 import { json, HttpError } from './http.js';
 import {
   readJson, stringValue, finiteNumber, queryLimit, decodeCursor, encodeCursor,
@@ -330,7 +330,10 @@ async function nearbyAvatarsFor(db, sessionBuilder, landletId) {
     equippedAvatarsByBuilder(db, visibleIds),
     equippedAnimationsByBuilder(db, visibleIds),
   ]);
-  return visible.map((row) => ({ ...avatarPresenceFromRow(row), equippedAvatar: equipped.get(row.builder_id) ?? null, equippedAnimation: animations.get(row.builder_id) ?? null }));
+  // #5782: each person also carries the id the far ring gives them, so the page hands a far figure over to the avatar that has come
+  // into reach (and back) and never draws the same person twice.
+  const farIds = await Promise.all(visible.map((row) => farIdFor(row.user_id)));
+  return visible.map((row, index) => ({ ...avatarPresenceFromRow(row), farId: farIds[index], equippedAvatar: equipped.get(row.builder_id) ?? null, equippedAnimation: animations.get(row.builder_id) ?? null }));
 }
 
 // #3597 piece 3 (AGENTS.md, "The fleet has a lándlet of its own in the live world and may use it
