@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
 import { splitFee } from './lib/seller-debts.js';
+import { sweepSellerDebts, collectSellerDebt, debtKey } from './lib/seller-debt-collector.js';
 import {
   disputeCostToSellerEnabled, disputedFraction, standingChargeCents, recoverForDispute, putBackForDispute, sweepDisputePutBacks,
   putBackKey, putBackTryDue, PUT_BACK_FAST_TRIES,
@@ -61,7 +62,7 @@ function mockStripe(behaviour = {}) {
     if (method === 'POST' && /^transfers\/[^/]+\/reversals$/.test(path)) {
       if (behaviour.reversal === 'down') return answer({}, 500);
       if (behaviour.reversal === 'refuse') return answer({ error: { message: 'Insufficient funds in Stripe account.' } }, 400);
-      const made = { id: `trr_${reversals.length + 1}`, transfer: path.split('/')[1], amount: Number(body.get('amount')), metadata: { purchaseId: body.get('metadata[purchaseId]'), disputeFor: body.get('metadata[disputeFor]') } };
+      const made = { id: `trr_${reversals.length + 1}`, transfer: path.split('/')[1], amount: Number(body.get('amount')), metadata: { purchaseId: body.get('metadata[purchaseId]'), disputeFor: body.get('metadata[disputeFor]'), debtFor: body.get('metadata[debtFor]'), debtEntry: body.get('metadata[debtEntry]') } };
       reversals.push(made);
       return answer(made);
     }
@@ -455,6 +456,76 @@ describe('a card dispute with the switch on (#5921)', () => {
       delete env.DISPUTE_COST_TO_SELLER_ENABLED;
       expect((await lost(lateOne.paymentIntent.id, lateOne.charged)).status).toBe(200);
       expect(await debtsFor(lateOne)).toEqual([]);
+    } finally { stripe.restore(); }
+  });
+
+  it('collects a lost dispute\'s fee from the seller\'s own Transfers: at most the debt, newest first, a plan stored before it is made, and only with the switch on (#5921 leaf 3, slice 2)', async () => {
+    const stripe = mockStripe();
+    try {
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      // A seller sale with a Transfer behind it, and its dispute lost with the provider's $15.00 fee: one open debt.
+      // The seller has another sale that stands, with a Transfer behind it: that is where the fee is taken from (the disputed order's own
+      // Transfer was already taken back when the dispute opened, and the order is cancelled, so it is never used).
+      const standing = await paidOrder('collectstanding', stripe);
+      await env.DB.prepare("UPDATE purchases SET stripe_transfer_id = 'tr_collect_a' WHERE purchase_id = ?").bind(standing.purchase.purchase_id).run();
+      const order = await paidOrder('collect', stripe);
+      await env.DB.prepare("UPDATE purchases SET stripe_transfer_id = 'tr_collect_own' WHERE purchase_id = ?").bind(order.purchase.purchase_id).run();
+      expect((await opened(order.paymentIntent.id, order.charged)).status).toBe(200);
+      expect((await lost(order.paymentIntent.id, order.charged)).status).toBe(200);
+      const debtRow = () => env.DB.prepare('SELECT * FROM seller_debts WHERE purchase_id = ?').bind(order.purchase.purchase_id).first();
+      expect(await debtRow()).toMatchObject({ fee_cents: 1500, collected_cents: 0, state: 'open', attempts: 0 });
+      const key = debtKey(await debtRow());
+      const reversalsBefore = stripe.reversals.length;
+      // This file's seller has other open debts from the tests above: each step collects THIS debt directly, and only the switch check goes through the cron.
+      const collect = async () => collectSellerDebt(env, env.DB, await debtRow());
+
+      // Switch off: nothing is collected, whatever debt there is.
+      delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+      expect(await sweepSellerDebts(env)).toEqual({ open: 0, collected: 0 });
+      expect(stripe.reversals.length).toBe(reversalsBefore);
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+
+      // A refusal by Stripe: nothing taken, the reason kept for the owner, the try counted.
+      stripe.behaviour.reversal = 'refuse';
+      await collect();
+      expect(await debtRow()).toMatchObject({ collected_cents: 0, state: 'open', last_error: 'a reversal was refused' });
+      stripe.behaviour.reversal = 'made';
+
+      // The Transfer has only $6.00 left in it: that is taken, no more, and the rest stays owed.
+      stripe.behaviour.transferCents = 600;
+      await collect();
+      expect(await debtRow()).toMatchObject({ collected_cents: 600, state: 'open' });
+      const taken = stripe.reversals.filter((r) => r.metadata.debtFor === key);
+      expect(taken).toEqual([expect.objectContaining({ transfer: 'tr_collect_a', amount: 600, metadata: expect.objectContaining({ debtEntry: '1' }) })]);
+      // Nothing left in any Transfer: nothing new is taken, the try is counted, and the debt waits.
+      await collect();
+      expect(await debtRow()).toMatchObject({ collected_cents: 600, state: 'open', last_error: 'no Transfer to take it from' });
+      // The seller sells again (the Transfer has room): exactly the $9.00 left is taken, the debt closes, and a later run takes nothing.
+      stripe.behaviour.transferCents = 100000;
+      await collect();
+      expect(await debtRow()).toMatchObject({ collected_cents: 1500, state: 'collected' });
+      expect(stripe.reversals.filter((r) => r.metadata.debtFor === key).map((r) => r.amount)).toEqual([600, 900]);
+      await sweepSellerDebts(env); // the cron skips a debt that is collected
+      expect(stripe.reversals.filter((r) => r.metadata.debtFor === key)).toHaveLength(2);
+    } finally { stripe.restore(); }
+  });
+
+  it('finds a reversal that landed before the record was written, and does not make it again (#5921 leaf 3, slice 2)', async () => {
+    const stripe = mockStripe();
+    try {
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      const order = await paidOrder('collectlanded', stripe);
+      await env.DB.prepare("UPDATE purchases SET stripe_transfer_id = 'tr_landed' WHERE purchase_id = ?").bind(order.purchase.purchase_id).run();
+      expect((await opened(order.paymentIntent.id, order.charged)).status).toBe(200);
+      expect((await lost(order.paymentIntent.id, order.charged)).status).toBe(200);
+      const debt = await env.DB.prepare('SELECT * FROM seller_debts WHERE purchase_id = ?').bind(order.purchase.purchase_id).first();
+      // A try that stored its plan and made the reversal at Stripe, then stopped before it wrote what it took.
+      await env.DB.prepare('UPDATE seller_debts SET fee_plan_json = ? WHERE dispute_id = ? AND seller_id = ?')
+        .bind(JSON.stringify([{ id: 'tr_landed', amount: 1500, n: 1 }]), debt.dispute_id, debt.seller_id).run();
+      stripe.reversals.push({ id: 'trr_before', transfer: 'tr_landed', amount: 1500, metadata: { debtFor: debtKey(debt), debtEntry: '1' } });
+      const outcome = await collectSellerDebt(env, env.DB, await env.DB.prepare('SELECT * FROM seller_debts WHERE dispute_id = ? AND seller_id = ?').bind(debt.dispute_id, debt.seller_id).first());
+      expect(outcome).toEqual({ collectedCents: 1500, state: 'collected' });
+      expect(stripe.made(/^transfers\/tr_landed\/reversals$/)).toHaveLength(0); // found, not made again
     } finally { stripe.restore(); }
   });
 
