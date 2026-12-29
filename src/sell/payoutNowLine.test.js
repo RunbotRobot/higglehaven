@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { payoutNowView, payoutRuleLine } from './payoutNowLine.js';
+import { payoutNowView, payoutRuleLine, owedView } from './payoutNowLine.js';
 
 describe('the line about taking a payout now (#5910)', () => {
   it('draws nothing while the switch is off, or without an answer', () => {
@@ -30,5 +30,39 @@ describe('payoutRuleLine (#5910)', () => {
     expect(payoutRuleLine({ closed: true })).toBeNull();
     expect(payoutRuleLine({ available: true })).toBeNull();
     expect(payoutRuleLine(null)).toBeNull();
+  });
+});
+
+describe('owedView: what the top of Payouts says a seller is owed (#5910)', () => {
+  it('before the payout rule, says the figures worked out from the orders, as it always did', () => {
+    expect(owedView({ availableCents: 1940, heldCents: 0 }, { hasAccount: true })).toEqual({ byRule: false, total: '$19.40 owed to you so far', parts: ['Available to cash out: $19.40'] });
+    expect(owedView({ availableCents: 1940, heldCents: 970 }, { hasAccount: true, nextEligible: 'January 4, 2027' })).toEqual({
+      byRule: false, total: '$29.10 owed to you so far', parts: ['Available to cash out: $19.40', 'Held: $9.70', 'Next eligible: January 4, 2027'],
+    });
+  });
+  it('with the rule on, says the balance the provider holds, and no Cash out', () => {
+    expect(owedView({ availableCents: 1940, heldCents: 0, payoutRule: { balance: { availableCents: 0, pendingCents: 0 } } }, { hasAccount: true }))
+      .toEqual({ byRule: true, total: '$0.00 owed to you so far', parts: [] }); // the orders say $19.40 and it has already been paid out
+    expect(owedView({ payoutRule: { balance: { availableCents: 1940, pendingCents: 0 } } }, { hasAccount: true })).toEqual({ byRule: true, total: '$19.40 owed to you so far', parts: [] });
+  });
+  it('says how much is still clearing when some is', () => {
+    expect(owedView({ payoutRule: { balance: { availableCents: 1710, pendingCents: 230 } } }, { hasAccount: true })).toEqual({
+      byRule: true, total: '$19.40 owed to you so far', parts: ['Ready to be paid out: $17.10', 'Still clearing: $2.30'],
+    });
+  });
+  it('says so when the balance could not be read, and guesses no figure', () => {
+    for (const balance of [null, undefined, { availableCents: 1.5, pendingCents: 0 }, {}]) {
+      const view = owedView({ availableCents: 1940, heldCents: 0, payoutRule: { balance } }, { hasAccount: true });
+      expect(view.byRule).toBe(true);
+      expect(view.total).toBe('');
+      expect(view.parts).toEqual(['We could not read your balance just now. Close Payouts and open it again in a moment.']);
+    }
+  });
+  it('a seller with no payout account yet keeps the figures from the orders, rule or no rule', () => {
+    expect(owedView({ availableCents: 0, heldCents: 0, payoutRule: { balance: null } }, { hasAccount: false })).toEqual({ byRule: false, total: '$0.00 owed to you so far', parts: ['Available to cash out: $0.00'] });
+  });
+  it('writes money the page\'s own way when given it', () => {
+    const format = (cents) => `USD ${cents}`;
+    expect(owedView({ payoutRule: { balance: { availableCents: 5, pendingCents: 1 } } }, { hasAccount: true, format }).total).toBe('USD 6 owed to you so far');
   });
 });

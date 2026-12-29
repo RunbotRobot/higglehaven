@@ -30,7 +30,7 @@ import {
   fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, fetchSellerPayoutNow, takeSellerPayoutNow, changeSellerBankAccount, correctSellerBusinessDetails,
 } from '../api.js';
 import { payoutDestinationText } from './payoutDestinationLine.js'; // #5913
-import { payoutNowView, payoutRuleLine } from './payoutNowLine.js'; // #5910 leaf 7
+import { payoutNowView, payoutRuleLine, owedView } from './payoutNowLine.js'; // #5910 leaf 7
 import { confirmDestructive } from '../ui/confirmModal.js';
 import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
@@ -597,13 +597,14 @@ function buildOwed(account) {
     try {
       const payouts = await fetchSellerPayouts();
       lastPayouts = payouts; // #5913: the line that says where payouts go reads it from the same answer
-      total.textContent = `${formatPriceCents(payouts.availableCents + payouts.heldCents)} owed to you so far`;
-      const parts = [`Available to cash out: ${formatPriceCents(payouts.availableCents)}`];
-      if (payouts.heldCents > 0) parts.push(`Held: ${formatPriceCents(payouts.heldCents)}`);
-      if (dateText(payouts.nextEligibleAt)) parts.push(`Next eligible: ${dateText(payouts.nextEligibleAt)}`);
-      note.textContent = parts.join(' · ');
+      // #5910: with the payout rule on, a seller with a payout account is owed what their balance with the payment provider holds, and that
+      // is what is said (owedView); the figures worked out from the orders stay for everyone else. No Cash out then: the rule's own lines
+      // below say when the balance is paid and what a payout now costs.
+      const owed = owedView(payouts, { hasAccount: canCashOut, format: formatPriceCents, nextEligible: dateText(payouts.nextEligibleAt) || '' });
+      total.textContent = owed.total;
+      note.textContent = owed.parts.join(' · ');
       // #4745: held money says what releases it, with the length from the server (never a second copy here).
-      if (payouts.heldCents > 0 && payouts.holdDays) {
+      if (!owed.byRule && payouts.heldCents > 0 && payouts.holdDays) {
         const why = document.createElement('div');
         why.className = 'payout-note';
         why.textContent = `Held money is released once the buyer confirms delivery, or ${payouts.holdDays} days after you mark the order shipped.`;
@@ -621,9 +622,9 @@ function buildOwed(account) {
       }
       note.classList.remove('error');
       refreshPayoutNow();
-      if (cashOutBtn) cashOutBtn.hidden = payouts.availableCents <= 0;
+      if (cashOutBtn) cashOutBtn.hidden = owed.byRule || payouts.availableCents <= 0;
       // #5492: said instead of a button that would only be refused.
-      else if (account.connected && payouts.availableCents > 0) {
+      else if (!owed.byRule && account.connected && payouts.availableCents > 0) {
         const wait = document.createElement('div');
         wait.className = 'payout-note';
         wait.textContent = 'This is paid out once your payout account is set up.';

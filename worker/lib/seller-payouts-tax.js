@@ -36,6 +36,7 @@ import {
 import { readPayoutDestination } from './payout-destination.js'; // #5913
 import { builderRedemptionChargeCents, builderRedemptionCosts, MIN_REDEEMED_SENT_CENTS, redeemedThisMonth } from './builder-redemption-charge.js'; // #5910 leaf 6
 import { payoutFloorCents } from './provider-payout-charges.js';
+import { sellerPayoutScheduleEnabled } from './seller-payout-schedule.js'; // #5910: one way to be paid while the payout rule is on
 
 // Same reasoning as worker/lib/stripe.js's own duplicate -- see this
 // module's own header comment above.
@@ -781,6 +782,30 @@ async function resumeSellerPayout(env, db, sessionSeller, claimed) {
   return json({ payoutCents: claimedCents, purchaseCount: claimed.length, stripePayoutId: payout.id });
 }
 
+// #5910: while the payout rule is on (SELLER_PAYOUT_SCHEDULE_ENABLED) a seller's money stays in their own balance with the payment provider
+// until a payout sends it, so what they are owed IS that balance: the part that can be paid out now and the part still clearing. The figures
+// worked out from the orders (sellerPayoutSummaryJson) cannot say it, because nothing marks an order paid out when the monthly job or a payout
+// on request sends the balance. Read now and not kept; null when there is no complete account to ask about or the provider could not say.
+export async function readRuleBalance(env, seller) {
+  if (!stripeConfigured(env) || !seller.stripe_account_id || seller.stripe_onboarding_status !== 'complete') return null;
+  try {
+    const balance = await stripeRequest(env, 'GET', 'balance', undefined, undefined, seller.stripe_account_id);
+    const usd = (list) => (list || []).filter((entry) => entry.currency === 'usd' && Number.isInteger(entry.amount)).reduce((sum, entry) => sum + entry.amount, 0);
+    return { availableCents: usd(balance?.available), pendingCents: usd(balance?.pending) };
+  } catch (error) {
+    console.error('seller payouts: balance not read', seller.stripe_account_id, error?.message);
+    return null;
+  }
+}
+
+// What the old "Cash out" is answered with while the payout rule is on. Before the rule it was the only way a seller asked for their money,
+// and it sent whatever had cleared, at no charge to the seller and at the platform's cost. With the rule on, a payout is sent free once a
+// month when the balance has reached the floor, or sooner for the provider's charge (POST /api/sellers/me/payout-now); a third way that
+// charges nobody would let any payout cost the platform more than it earned on that money, which is the one thing the rule forbids.
+export function cashOutClosedMessage() {
+  return `Your balance is paid out once a month, free, when it reaches $${(payoutFloorCents() / 100).toFixed(2)}. To be paid sooner, take a payout now in Payouts.`;
+}
+
 // GET returns the seller's current held/available-for-cash-out balance
 // (folded into the same shape stripeAccountStatusJson already gives the
 // onboarding panel, so one call covers both); POST actually triggers a
@@ -816,10 +841,22 @@ export async function handleSellerPayouts(request, env, db) {
         payoutDestination = await readPayoutDestination(env, sessionSeller.stripe_account_id);
       } catch { /* over the allowance or unknown: no line */ }
     }
+    // #5910: with the payout rule on, the screen reads what is owed from the provider's balance and draws no Cash out (`payoutRule` present);
+    // `balance` is null when there is no complete account or it could not be read. Its own allowance, like the destination read above.
+    let payoutRule;
+    if (sellerPayoutScheduleEnabled(env)) {
+      let balance = null;
+      try {
+        await checkRateLimit(db, `seller-payout-balance:${sessionSeller.seller_id}`, STRIPE_RATE_LIMIT_MAX);
+        balance = await readRuleBalance(env, sessionSeller);
+      } catch { /* over the allowance: the screen says the balance could not be read */ }
+      payoutRule = { balance };
+    }
     return json({
       ...summary, payoutsNeededToCharge,
       heldWaiting: { count: heldWaiting.heldCount, cents: heldWaiting.heldCents, stopped: heldSellingStopped(heldWaiting, heldMaxDays(env)) },
       ...(payoutDestination ? { payoutDestination } : {}),
+      ...(payoutRule ? { payoutRule } : {}),
     });
   }
 
@@ -831,6 +868,11 @@ export async function handleSellerPayouts(request, env, db) {
     // calls, so it needs the identical guard. Ahead of everything else in
     // this branch, same placement precedent as #948.
     await checkRateLimit(db, `seller-payout:${sessionSeller.seller_id}`, STRIPE_RATE_LIMIT_MAX);
+    // #5910: refused while the payout rule is on, before anything is claimed or asked of the provider (see cashOutClosedMessage). A claim an
+    // earlier request left unfinished is not resumed either: its money is still in the seller's balance, where the rule pays it.
+    if (sellerPayoutScheduleEnabled(env)) {
+      throw new HttpError(cashOutClosedMessage(), 409);
+    }
     // #969: a stuck claimed-but-unconfirmed purchase (paid_out_at set,
     // stripe_payout_id still NULL) is invisible to unpaidSellerPurchases
     // just below (it filters paid_out_at IS NULL) -- this has to run before
