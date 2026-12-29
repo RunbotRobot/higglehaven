@@ -216,6 +216,7 @@ import { sweepWaitingBankPayments, sweepBankPaymentLeftovers } from './lib/bank-
 import { sweepStripeAccountStatus } from './lib/stripe-status-sweep.js'; // #5228
 import { sweepHeldShares } from './lib/held-sales-transfer.js'; // #5272
 import { sweepDisputePutBacks } from './lib/dispute-recovery.js'; // #5921
+import { sweepSellerDebts } from './lib/seller-debt-collector.js'; // #5921
 import { sweepSellerPayouts } from './lib/seller-payout-job.js'; // #5910
 import { sweepHeldReminders } from './lib/held-sales-reminders.js'; // #5272
 import { handleOrderThreads, handleAdminOrderMessageReport } from './lib/order-threads.js'; // #5600
@@ -666,6 +667,10 @@ export default {
     // first try was refused or the seller could not be paid then. One indexed read when none is waiting.
     ctx.waitUntil(sweepDisputePutBacks(env).catch((error) => {
       console.error('sweepDisputePutBacks failed', error);
+    }));
+    // #5921: what a seller owes for a lost dispute's fee is taken from their earlier Transfers, a few debts a run. One indexed read when none is open.
+    ctx.waitUntil(sweepSellerDebts(env).catch((error) => {
+      console.error('sweepSellerDebts failed', error);
     }));
     // #5910: sellers on a manual payout schedule are paid out once their balance reaches the break-even floor (daily cron only; nothing
     // happens while SELLER_PAYOUT_SCHEDULE_ENABLED is off).
