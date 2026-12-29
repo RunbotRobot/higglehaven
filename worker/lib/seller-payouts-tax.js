@@ -34,7 +34,7 @@ import {
   getOrCreateSellerForUser, nonnegativeInteger, formatCents, stripeConfigured, stripeRequest,
 } from '../index.js';
 import { readPayoutDestination } from './payout-destination.js'; // #5913
-import { builderRedemptionChargeCents, MIN_REDEEMED_SENT_CENTS, redeemedThisMonth } from './builder-redemption-charge.js'; // #5910 leaf 6
+import { builderRedemptionChargeCents, builderRedemptionCosts, MIN_REDEEMED_SENT_CENTS, redeemedThisMonth } from './builder-redemption-charge.js'; // #5910 leaf 6
 import { payoutFloorCents } from './provider-payout-charges.js';
 
 // Same reasoning as worker/lib/stripe.js's own duplicate -- see this
@@ -196,7 +196,7 @@ export async function getUserTaxJurisdiction(env, user) {
 // (Stripe is never configured there), the same limitation
 // claimPurchasesForPayout's own tests above already accept for the
 // seller side.
-export async function claimOrResumeBuilderRedemption(db, builderId, amountCents, chargeCents = 0) {
+export async function claimOrResumeBuilderRedemption(db, builderId, amountCents, chargeCents = 0, providerCostCents = 0) {
   const pending = await db.prepare(`
     SELECT * FROM higgles_redemptions WHERE builder_id = ? AND stripe_payout_id IS NULL
     ORDER BY created_at DESC LIMIT 1
@@ -243,9 +243,9 @@ export async function claimOrResumeBuilderRedemption(db, builderId, amountCents,
   // (resumeBuilderRedemption) targets the account the first attempt may
   // already have paid rather than whatever the builder has connected later.
   await db.prepare(`
-    INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, stripe_transfer_id, stripe_payout_id, destination_account_id, charge_cents)
-    VALUES (?, ?, ?, NULL, NULL, (SELECT stripe_account_id FROM builders WHERE builder_id = ?), ?)
-  `).bind(redemptionId, builderId, amountCents, builderId, chargeCents).run();
+    INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, stripe_transfer_id, stripe_payout_id, destination_account_id, charge_cents, provider_cost_cents)
+    VALUES (?, ?, ?, NULL, NULL, (SELECT stripe_account_id FROM builders WHERE builder_id = ?), ?, ?)
+  `).bind(redemptionId, builderId, amountCents, builderId, chargeCents, providerCostCents).run();
   const redemption = await db.prepare('SELECT * FROM higgles_redemptions WHERE redemption_id = ?')
     .bind(redemptionId).first();
   return { redemption, resumed: false };
@@ -318,6 +318,7 @@ export async function handleBuilderRedeem(request, env, db) {
     ).bind(sessionBuilder.builder_id).first());
     let amountCents = 0;
     let chargeCents = 0;
+    let providerCostCents = 0; // #5910: what sending it costs the platform, whoever bears it (kept on the row; the safe-payout figure reserves it)
     let input = {};
     if (!hasPendingRedemption) {
       if (availableCents <= 0) {
@@ -332,7 +333,7 @@ export async function handleBuilderRedeem(request, env, db) {
         throw new HttpError(`Only ${formatCents(availableCents)} is available to redeem.`, 400);
       }
       // #5910 leaf 6: the payment provider's charge for sending this, named as the provider's; the builder confirms the figure they saw.
-      chargeCents = await builderRedemptionChargeCents(env, db, sessionBuilder, amountCents);
+      ({ chargeCents, providerCostCents } = await builderRedemptionCosts(env, db, sessionBuilder, amountCents));
       if (chargeCents > 0) {
         if (amountCents - chargeCents < MIN_REDEEMED_SENT_CENTS) {
           throw new HttpError(`The payment provider charges ${formatCents(chargeCents)} to send a payout, which would leave too little of ${formatCents(amountCents)} to send. ${await redeemedThisMonth(db, sessionBuilder.builder_id) ? 'Wait until next month, or redeem more at once.' : `Redeem more at once, or wait until your higgles reach ${formatCents(payoutFloorCents())} for a free payout.`}`, 400);
@@ -368,7 +369,7 @@ export async function handleBuilderRedeem(request, env, db) {
     // this builder's own last incomplete redemption left behind instead,
     // so the same redemption_id (and the same Idempotency-Key header)
     // reaches Stripe on both the original attempt and the retry.
-    const { redemption, resumed } = await claimOrResumeBuilderRedemption(db, sessionBuilder.builder_id, amountCents, chargeCents);
+    const { redemption, resumed } = await claimOrResumeBuilderRedemption(db, sessionBuilder.builder_id, amountCents, chargeCents, providerCostCents);
     if (!redemption) {
       throw new HttpError('Your higgles balance changed — try again.', 409, { code: ERROR_CODES.CHANGED_CONCURRENTLY });
     }

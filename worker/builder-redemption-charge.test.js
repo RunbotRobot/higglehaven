@@ -83,10 +83,15 @@ describe('a redemption and the payment provider\'s charge (#5910 leaf 6)', () =>
     fakeStripe(calls);
     const first = await redeem(b, { amountCents: floor });
     expect(first.body).toMatchObject({ chargeCents: 0, sentCents: floor });
+    // Free to the builder, but the provider still bills the platform for it: the row says what, so the safe-payout figure can keep it back.
+    const firstRow = await env.DB.prepare('SELECT charge_cents, provider_cost_cents FROM higgles_redemptions WHERE builder_id = ? ORDER BY created_at ASC').bind(b.builderId).first();
+    expect(firstRow).toEqual({ charge_cents: 0, provider_cost_cents: providerPayoutChargeCents(floor, { firstThisMonth: true }) });
     const second = await redeem(b, { amountCents: floor, expectedChargeCents: providerPayoutChargeCents(floor, { firstThisMonth: false }) });
     expect(second.response.status).toBe(200);
     expect(second.body.chargeCents).toBe(providerPayoutChargeCents(floor, { firstThisMonth: false }));
     expect(second.body.chargeCents).toBeLessThan(providerPayoutChargeCents(floor, { firstThisMonth: true }));
+    const rows = await env.DB.prepare('SELECT charge_cents, provider_cost_cents FROM higgles_redemptions WHERE builder_id = ? ORDER BY created_at ASC, rowid ASC').bind(b.builderId).all();
+    expect(rows.results[1]).toEqual({ charge_cents: second.body.chargeCents, provider_cost_cents: second.body.chargeCents }); // a charge taken off the builder is the whole cost
   });
 
   it('GET quotes a smaller amount when asked, and the too-little message does not promise a free payout after a redemption this month', async () => {

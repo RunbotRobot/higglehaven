@@ -16,16 +16,24 @@ export async function redeemedThisMonth(db, builderId, now = Date.now()) {
   return !!(await db.prepare(`SELECT 1 AS x FROM higgles_redemptions WHERE builder_id = ? AND substr(created_at, 1, 7) = ? LIMIT 1`).bind(builderId, payoutMonth(now)).first());
 }
 
-// The charge, in cents, for redeeming `amountCents` now (0 when it is free or the switch is off).
-export async function builderRedemptionChargeCents(env, db, builder, amountCents, now = Date.now()) {
-  if (!sellerPayoutScheduleEnabled(env) || !(amountCents > 0)) return 0;
+// What redeeming `amountCents` now costs: `providerCostCents` is the provider's charge to the platform for sending it (whoever bears it), and
+// `chargeCents` the part taken off the builder (0 when the redemption is free to them: at or above the floor and the first of the month). Both 0
+// while the switch is off or for no amount.
+export async function builderRedemptionCosts(env, db, builder, amountCents, now = Date.now()) {
+  if (!sellerPayoutScheduleEnabled(env) || !(amountCents > 0)) return { providerCostCents: 0, chargeCents: 0 };
   const month = payoutMonth(now);
   const redeemedThisMonth = await db.prepare(`SELECT 1 AS x FROM higgles_redemptions WHERE builder_id = ? AND substr(created_at, 1, 7) = ? LIMIT 1`).bind(builder.builder_id, month).first();
-  if (amountCents >= payoutFloorCents() && !redeemedThisMonth) return 0;
   // The $2 for the month's first payout to this account is not charged again if a payout already went to it (a redemption, or a seller payout when
   // the same connected account is the seller's too).
   const accountPaid = redeemedThisMonth || (builder.stripe_account_id
     ? await db.prepare(`SELECT 1 AS x FROM seller_payout_runs WHERE stripe_account_id = ? AND month = ? AND state IN ('started', 'sent') LIMIT 1`).bind(builder.stripe_account_id, month).first()
     : null);
-  return providerPayoutChargeCents(amountCents, { firstThisMonth: !accountPaid });
+  const providerCostCents = providerPayoutChargeCents(amountCents, { firstThisMonth: !accountPaid });
+  const free = amountCents >= payoutFloorCents() && !redeemedThisMonth;
+  return { providerCostCents, chargeCents: free ? 0 : providerCostCents };
+}
+
+// The charge, in cents, for redeeming `amountCents` now (0 when it is free or the switch is off).
+export async function builderRedemptionChargeCents(env, db, builder, amountCents, now = Date.now()) {
+  return (await builderRedemptionCosts(env, db, builder, amountCents, now)).chargeCents;
 }
