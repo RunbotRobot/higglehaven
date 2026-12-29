@@ -195,6 +195,22 @@ describe('the payout job under the guards', () => {
   });
 });
 
+describe('a sale still held for payout set-up is not held back again (#6006)', () => {
+  it('leaves out an order whose share is held (#5272): none of it is in the balance', async () => {
+    delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+    const who = await seller('pdgheld');
+    await sale(who.sellerId, 10000, 40, { physical: true });
+    const waiting = `pdg-${counter}`;
+    await sale(who.sellerId, 10000, 40, { physical: true });
+    const before = await payoutSendable(env, env.DB, who.sellerId, 100000, NOW);
+    expect(before.deliveryHeldCents).toBe(9700 * 2);
+    await env.DB.prepare("INSERT INTO held_seller_shares (purchase_id, seller_id, amount_cents, state) VALUES (?, ?, 9700, 'held')").bind(waiting, who.sellerId).run();
+    const after = await payoutSendable(env, env.DB, who.sellerId, 100000, NOW);
+    expect(after.deliveryHeldCents).toBe(9700);
+    await env.DB.prepare('DELETE FROM held_seller_shares WHERE purchase_id = ?').bind(waiting).run();
+  });
+});
+
 describe('what a payout leaves in the balance is said (#6011)', () => {
   it('says nothing when nothing is left, the held part alone, the cap alone, or both, in dollars and days from the constants', () => {
     expect(payoutHeldNote(50000, { sendableCents: 50000, heldCents: 0, cappedCents: 0 })).toBe('');
