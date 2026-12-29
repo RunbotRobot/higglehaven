@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   apparentSizePx, nextTier, nextSetTier, versionOverdue, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M, MAX_MID_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO,
   LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, LOD_FAR_ENTER_PX, LOD_FAR_EXIT_PX, MAX_FULL_DETAIL_ITEMS, MAX_MID_DETAIL_ITEMS,
-  TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations, tierSizeSummary,
+  TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations, tierSizeSummary, MID_SOFT_DETAIL_TRIANGLES,
 } from './lodTier.js';
 
 const FOV = 60;
@@ -652,5 +652,83 @@ describe('the middle version has a triangle budget (#5738)', () => {
     expect(reasons[999]).toBe('mid triangle budget');
     expect(reasons[0]).toBe('size');
     expect(new Set(budgetedTiers(items))).toEqual(new Set([TIER_MID])); // Build calls it without one and has its own (#5701)
+  });
+});
+
+describe('under the middle version\'s budget, a soft one takes the small ones first (#5985)', () => {
+  const BRICK = 5320;
+  const MID = 1458; // the live brick's middle version
+  // What Shop passes: the hard budget, and the soft one with each item's own size on screen (`own`).
+  const budget = (items, reasons = null, softCap = MID_SOFT_DETAIL_TRIANGLES) => budgetedTiers(
+    items, undefined, undefined, undefined, reasons, MAX_MID_DETAIL_TRIANGLES, { cap: softCap, ownPxAt: (index) => items[index].own },
+  );
+  const brick = (own, extra = {}) => ({ px: 60, own, wanted: TIER_MID, protected: false, tris: BRICK, midTris: MID, dist: 2000 / own, group: 'wall', farPictured: true, current: TIER_FAR, ...extra });
+  const midCount = (tiers) => tiers.filter((t) => t === TIER_MID).length;
+
+  it('the soft budget is half the hard one', () => {
+    expect(MID_SOFT_DETAIL_TRIANGLES).toBe(MAX_MID_DETAIL_TRIANGLES / 2);
+  });
+
+  it('an 829-brick wall seen face on, every brick 40 px, keeps its middle version whole (#5251, #5845)', () => {
+    const wall = Array.from({ length: 829 }, () => brick(40));
+    expect(new Set(budget(wall))).toEqual(new Set([TIER_MID]));
+  });
+
+  it('a deep build over the soft budget gives up its smallest bricks, and none at or over the size a far version hands over at', () => {
+    // 800 bricks from 10 px to about 90 px: 1,166,400 triangles of middle version, inside the hard budget, over the soft one.
+    const items = Array.from({ length: 800 }, (_, i) => brick(10 + i * 0.1));
+    const tiers = budget(items);
+    const taken = items.filter((_, i) => tiers[i] === TIER_FAR);
+    expect(taken.length).toBeGreaterThan(0);
+    expect(Math.max(...taken.map((item) => item.own))).toBeLessThan(LOD_FAR_EXIT_PX);
+    // Every brick under 36 px is under the size (260 of them), and taking them all still leaves 540 x 1,458 = 787,320, over the
+    // soft budget: so all 260 go and nothing else does. The soft budget is not a promise, the size is.
+    expect(taken.length).toBe(260);
+    expect(midCount(tiers)).toBe(540);
+    // With room to spare it stops at the budget, smallest first.
+    const fewer = Array.from({ length: 500 }, (_, i) => brick(10 + i * 0.1)); // 729,000: 89 bricks over
+    const fewerTiers = budget(fewer);
+    const fewerTaken = fewer.filter((_, i) => fewerTiers[i] === TIER_FAR);
+    expect(fewerTaken.length).toBe(Math.ceil((500 * MID - MID_SOFT_DETAIL_TRIANGLES) / MID));
+    expect(Math.max(...fewerTaken.map((item) => item.own))).toBeLessThan(Math.min(...fewer.filter((_, i) => fewerTiers[i] === TIER_MID).map((item) => item.own)));
+  });
+
+  it('a brick already on the middle version is only taken under the size a lone product leaves it at, so the line does not flip as the eye moves a step', () => {
+    const items = [
+      ...Array.from({ length: 500 }, () => brick(50)), // 729,000: over the soft budget with nothing takeable among them
+      brick(30, { current: TIER_MID }), // inside the 24 to 36 px band and drawn on the middle version: stays
+      brick(30, { current: TIER_FAR }), // the same size, drawn far: stays far
+      brick(20, { current: TIER_MID }), // under 24 px: goes
+      brick(30, { current: undefined }), // not drawn yet: judged as far
+    ];
+    const tiers = budget(items);
+    expect(tiers.slice(500)).toEqual([TIER_MID, TIER_FAR, TIER_FAR, TIER_FAR]);
+    expect(LOD_FAR_ENTER_PX).toBeLessThan(30);
+  });
+
+  it('only a far version that carries its sides\' picture is shown in place of a middle one', () => {
+    const items = Array.from({ length: 800 }, (_, i) => brick(10 + i * 0.1, { farPictured: false }));
+    expect(new Set(budget(items))).toEqual(new Set([TIER_MID]));
+  });
+
+  it('says why, for the read-out, and does nothing where no soft budget is passed (Build) or it is set to the hard one', () => {
+    const items = Array.from({ length: 800 }, (_, i) => brick(10 + i * 0.1));
+    const reasons = [];
+    const tiers = budget(items, reasons);
+    expect(reasons[0]).toBe('mid soft budget');
+    expect(tiers[0]).toBe(TIER_FAR);
+    expect(reasons[799]).toBe('size');
+    expect(new Set(budgetedTiers(items, undefined, undefined, undefined, null, MAX_MID_DETAIL_TRIANGLES))).toEqual(new Set([TIER_MID]));
+    expect(new Set(budget(items, null, MAX_MID_DETAIL_TRIANGLES))).toEqual(new Set([TIER_MID])); // the way back
+  });
+
+  it('comes after the hard budget: what that one sent far stays far, and the soft one counts only what is left on the middle version', () => {
+    // 1,000 bricks at 1,458 is 1,458,000: the hard budget cuts the set from its far end first.
+    const items = Array.from({ length: 1000 }, (_, i) => brick(10 + i * 0.1));
+    const hardOnly = budgetedTiers(items, undefined, undefined, undefined, null, MAX_MID_DETAIL_TRIANGLES);
+    const both = budget(items);
+    items.forEach((_, i) => { if (hardOnly[i] === TIER_FAR) expect(both[i]).toBe(TIER_FAR); });
+    expect(midCount(both)).toBeLessThanOrEqual(midCount(hardOnly));
+    expect(items.filter((_, i) => both[i] === TIER_FAR && hardOnly[i] === TIER_MID).every((item) => item.own < LOD_FAR_EXIT_PX)).toBe(true);
   });
 });
