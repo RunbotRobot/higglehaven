@@ -23,6 +23,7 @@
 //      for want of balance and retried by the cron, as a cart paid by bank already is);
 //   3. the provider's code for a balance that does not cover the debit (any refusal is handled the same way, only the sentence differs);
 //   4. the smallest debit it takes (a bank payment's minimum is applied here to be safe).
+//   5. a debit comes back `succeeded` at once (anything else is treated as unconfirmed and settled by the look-up).
 import { HttpError, ERROR_CODES } from './http.js';
 import { stripeRequest } from '../index.js';
 import { formatCents } from '../../shared/money.js';

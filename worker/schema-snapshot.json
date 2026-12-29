@@ -264,6 +264,7 @@
       "buyer_builder_id": "TEXT|0||0",
       "card_charge_cents": "INTEGER|1|0|0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "earnings_account_id": "TEXT|0||0",
       "paid_at": "TEXT|0||0",
       "payment_intent_id": "TEXT|0||0",
       "payment_method": "TEXT|1|'card'|0",
@@ -1121,6 +1122,13 @@
       "stripe_payout_id": "TEXT|0||0",
       "updated_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0"
     },
+    "seller_spend_consents": {
+      "consented_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
+      "seller_id": "TEXT|1||0",
+      "stripe_account_id": "TEXT|1||0",
+      "user_id": "TEXT|0||1",
+      "wording_version": "INTEGER|1||0"
+    },
     "sellers": {
       "accepts_tab": "INTEGER|1|1|0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
@@ -1535,6 +1543,10 @@
     "index:idx_bank_returns_user": {
       "tbl": "bank_returns",
       "sql": "CREATE INDEX idx_bank_returns_user ON bank_returns(user_id, settled_at)"
+    },
+    "index:idx_basket_orders_one_open_earnings": {
+      "tbl": "basket_orders",
+      "sql": "CREATE UNIQUE INDEX idx_basket_orders_one_open_earnings ON basket_orders (user_id) WHERE status = 'pending' AND earnings_account_id IS NOT NULL"
     },
     "index:idx_basket_orders_status": {
       "tbl": "basket_orders",
