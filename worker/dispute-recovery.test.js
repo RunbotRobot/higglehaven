@@ -398,12 +398,14 @@ describe('a card dispute with the switch on (#5921)', () => {
       expect((await lost(paymentIntent.id, charged)).status).toBe(200);
       expect((await lost(paymentIntent.id, charged)).status).toBe(200); // a redelivery
       const notices = await sellerNotices();
-      expect(notices).toHaveLength(before + 1);
-      expect(notices.at(-1)).toBe(`A dispute over a sale of "Thing lostone" was decided against you, so the ${dollarsOf(share)} taken from your balance stays taken.`);
+      // Two notices, each once: that the money taken stays taken, and (slice 3) that the card companies' fee is now theirs to cover.
+      expect(notices).toHaveLength(before + 2);
+      expect(notices.slice(before)).toContain(`A dispute over a sale of "Thing lostone" was decided against you, so the ${dollarsOf(share)} taken from your balance stays taken.`);
+      expect(notices.slice(before).filter((m) => m.includes('is yours to cover'))).toHaveLength(1);
       expect((await purchaseRow(purchase.purchase_id)).refunded_at).toBeTruthy();
       expect(stripe.made(/^transfers$/)).toHaveLength(0);
 
-      // Stripe refused the reversal at the opening: the seller is told it could not be taken yet, and a loss says nothing more.
+      // Stripe refused the reversal at the opening: the seller is told it could not be taken yet, and a loss says only that the fee is theirs to cover.
       const refused = await paidOrder('lostrefused', stripe);
       stripe.behaviour.reversal = 'refuse';
       expect((await opened(refused.paymentIntent.id, refused.charged)).status).toBe(200);
@@ -411,7 +413,10 @@ describe('a card dispute with the switch on (#5921)', () => {
       expect(refusedNotice.startsWith('A dispute was opened over a sale of "Thing lostrefused". We could not take its money back from your balance yet. Evidence is due ')).toBe(true);
       const afterOpen = (await sellerNotices()).length;
       expect((await lost(refused.paymentIntent.id, refused.charged)).status).toBe(200);
-      expect(await sellerNotices()).toHaveLength(afterOpen);
+      // A loss says nothing about money taken (none was), only (slice 3) that the fee is now theirs to cover.
+      const afterLost = await sellerNotices();
+      expect(afterLost).toHaveLength(afterOpen + 1);
+      expect(afterLost.at(-1)).toContain('is yours to cover');
     } finally { stripe.restore(); }
   });
 
@@ -437,6 +442,9 @@ describe('a card dispute with the switch on (#5921)', () => {
       expect(body.exposure.owedBySellersCents - before.owedBySellersCents).toBe(1500);
       expect((await api('/auth/export-data', seller.session())).body.commerce.sellerDebts.find((d) => d.productName === 'Thing debtlost'))
         .toMatchObject({ feeCents: 1500, collectedCents: 0, state: 'open' });
+      // Slice 3 (No silent loss): the seller is told, once even though the event was delivered twice.
+      const told = (await sellerNotices()).filter((m) => m.includes('Thing debtlost') && m.includes('decided against you') && m.includes('is yours to cover'));
+      expect(told).toEqual([`A dispute over a sale of "Thing debtlost" was decided against you. The card companies charged higglehaven $15.00 for it, and that is yours to cover. It will be taken from what you were sent for your earlier sales, up to that amount and no more. Open Orders to see it.`]);
       // Won: nothing is owed.
       const wonOne = await paidOrder('debtwon', stripe);
       expect((await opened(wonOne.paymentIntent.id, wonOne.charged)).status).toBe(200);
@@ -495,6 +503,7 @@ describe('a card dispute with the switch on (#5921)', () => {
       stripe.behaviour.transferCents = 600;
       await collect();
       expect(await debtRow()).toMatchObject({ collected_cents: 600, state: 'open' });
+      expect((await sellerNotices()).at(-1)).toBe(`$6.00 of the $15.00 dispute fee for a sale of "Thing collect" was taken from what you were sent for earlier sales. $9.00 is still owed and will be taken from your next sales. Open Orders to see it.`);
       const taken = stripe.reversals.filter((r) => r.metadata.debtFor === key);
       expect(taken).toEqual([expect.objectContaining({ transfer: 'tr_collect_a', amount: 600, metadata: expect.objectContaining({ debtEntry: '1' }) })]);
       // Nothing left in any Transfer: nothing new is taken, the try is counted, and the debt waits.
@@ -505,6 +514,7 @@ describe('a card dispute with the switch on (#5921)', () => {
       await collect();
       expect(await debtRow()).toMatchObject({ collected_cents: 1500, state: 'collected' });
       expect(stripe.reversals.filter((r) => r.metadata.debtFor === key).map((r) => r.amount)).toEqual([600, 900]);
+      expect((await sellerNotices()).at(-1)).toBe(`$9.00 was taken from what you were sent for earlier sales, which pays the $15.00 dispute fee for a sale of "Thing collect" in full. Nothing more is owed. Open Orders to see it.`);
       await sweepSellerDebts(env); // the cron skips a debt that is collected
       expect(stripe.reversals.filter((r) => r.metadata.debtFor === key)).toHaveLength(2);
     } finally { stripe.restore(); }

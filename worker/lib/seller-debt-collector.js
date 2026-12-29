@@ -16,6 +16,7 @@ import { HttpError } from './http.js';
 import { stripeConfigured, stripeRequest } from '../index.js';
 import { disputeCostToSellerEnabled, putBackTryDue } from './dispute-recovery.js';
 import { isStripeRefusal } from './seller-share-recovery.js';
+import { notifySellerOfDebt, sellerDebtCollectedNotice } from './seller-debts.js'; // slice 3
 
 const TRANSFERS_LOOKED_AT = 10;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
@@ -66,9 +67,15 @@ export async function collectSellerDebt(env, db, debt) {
   const record = async (entries, error = null) => {
     const collected = Math.min(totalOf(entries), debt.fee_cents);
     const state = collected >= debt.fee_cents ? 'collected' : 'open';
-    await db.prepare(
+    const changed = await db.prepare(
       `UPDATE seller_debts SET collected_cents = ?1, state = ?2, last_error = ?3, updated_at = ${NOW} WHERE dispute_id = ?4 AND seller_id = ?5 AND state = 'open' AND collected_cents <= ?1`,
     ).bind(collected, state, error, debt.dispute_id, debt.seller_id).run();
+    // Slice 3 (No silent loss): each time more is taken, the seller is told how much, and what is left. Only when this write moved the figure up,
+    // so a retry that finds it already recorded says nothing a second time.
+    const takenCents = collected - (Number(debt.collected_cents) || 0);
+    if (changed.meta.changes === 1 && takenCents > 0) {
+      await notifySellerOfDebt(db, debt, sellerDebtCollectedNotice({ takenCents, feeCents: debt.fee_cents, leftCents: debt.fee_cents - collected }));
+    }
     return { collectedCents: collected, state };
   };
 
