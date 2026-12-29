@@ -731,6 +731,13 @@
         <div id="checkout-pay-ways" hidden>
           <button id="checkout-pay-by-card" class="checkout-way-row" type="button"></button>
           <button id="checkout-pay-by-bank" class="checkout-way-row" type="button"></button>
+          <!-- #5924: paying from the buyer's own seller earnings. Drawn only when the server offers it (its switch is off until the owner's yes). -->
+          <button id="checkout-pay-by-earnings" class="checkout-way-row" type="button" hidden></button>
+        </div>
+        <!-- #5924: what paying from earnings takes, and at first use the agreement to it. Words come from shared/spend-earnings-copy.js. -->
+        <div id="checkout-earnings" hidden>
+          <p id="checkout-earnings-takes"></p>
+          <p id="checkout-earnings-consent" hidden></p>
         </div>
         <div id="checkout-card-element"></div>
         <!-- #5140: paying by bank. The bank account itself is collected in the payment provider's own window, never here. -->

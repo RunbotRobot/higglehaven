@@ -31,7 +31,7 @@
 import * as THREE from 'three';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { openProductReviewModal } from '../ui/productReviewModal.js';
-import { createProductReview, finalizePurchase, cancelBasketCheckout } from '../api.js';
+import { createProductReview, finalizePurchase, cancelBasketCheckout, agreeToSpendEarnings } from '../api.js';
 import { ensureBuilderIdentity } from '../account/identity.js';
 import { currentAuthUser } from '../account/auth.js';
 import { loadStripeJs, formatPriceCents } from '../main.js';
@@ -46,6 +46,7 @@ import {
   refundNoteFor, REFUND_POLICY_NOT_LOADED,
 } from '../../shared/payment-copy.js';
 import { paymentChoiceInForce, learnPaymentChoice, bankPriceModelInForce } from './basketConfig.js'; // #5143
+import { EARNINGS_CONSENT_VERSION, earningsPayLine, earningsTakesLine, earningsConsentText, earningsPayLabel, EARNINGS_PAYING_STATUS, EARNINGS_CONSENT_FAILED } from '../../shared/spend-earnings-copy.js'; // #5924
 import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
 // #3651: the card's own Rate this product button, for focus return after a notice.
@@ -64,6 +65,10 @@ const checkoutCancelBtn = document.getElementById('checkout-cancel-btn');
 const checkoutPayWaysEl = document.getElementById('checkout-pay-ways');
 const checkoutPayByCardBtn = document.getElementById('checkout-pay-by-card');
 const checkoutPayByBankBtn = document.getElementById('checkout-pay-by-bank');
+const checkoutPayByEarningsBtn = document.getElementById('checkout-pay-by-earnings'); // #5924
+const checkoutEarningsEl = document.getElementById('checkout-earnings');
+const checkoutEarningsTakesEl = document.getElementById('checkout-earnings-takes');
+const checkoutEarningsConsentEl = document.getElementById('checkout-earnings-consent');
 const checkoutBankEl = document.getElementById('checkout-bank');
 const checkoutBankNameEl = document.getElementById('checkout-bank-name');
 const checkoutBankChosenEl = document.getElementById('checkout-bank-chosen');
@@ -204,7 +209,8 @@ function showSheetPart(part) {
   checkoutPayWaysEl.hidden = part !== 'ways';
   checkoutCardElementEl.hidden = part !== 'card';
   checkoutBankEl.hidden = part !== 'bank';
-  checkoutPayBtn.hidden = part !== 'card' && part !== 'bank';
+  checkoutEarningsEl.hidden = part !== 'earnings'; // #5924
+  checkoutPayBtn.hidden = part !== 'card' && part !== 'bank' && part !== 'earnings';
   document.getElementById('checkout-modal-actions').hidden = checkoutPayBtn.hidden; // no empty row under the two ways to pay
 }
 
@@ -532,21 +538,61 @@ export function chooseHowToPay({ name, ways }) {
     checkoutStartingPayment = false;
     nameCloseControl('Cancel');
     checkoutPayByCardBtn.textContent = cardPayLine();
-    checkoutPayByBankBtn.textContent = bankPayLine(ways.bank.totalCents, ways.bank.savingCents, { priceModel: bankPriceModelInForce() === true }); // #5813
+    // #5924: each row is drawn only for a way the server offers. The bank row was the reason the choice existed; with earnings a way
+    // too, the choice can be card and earnings alone (the bank off after a returned payment, say).
+    const bankOffered = !!ways.bank?.offered;
+    const earnings = ways.earnings?.offered ? ways.earnings : null;
+    checkoutPayByBankBtn.hidden = !bankOffered;
+    if (bankOffered) checkoutPayByBankBtn.textContent = bankPayLine(ways.bank.totalCents, ways.bank.savingCents, { priceModel: bankPriceModelInForce() === true }); // #5813
+    checkoutPayByEarningsBtn.hidden = !earnings;
+    if (earnings) checkoutPayByEarningsBtn.textContent = earningsPayLine(earnings.totalCents, earnings.spendableCents);
     const choose = (method) => {
       checkoutPayByCardBtn.disabled = true;
       checkoutPayByBankBtn.disabled = true;
+      checkoutPayByEarningsBtn.disabled = true;
+      checkoutPayBtn.disabled = true;
       checkoutCancelBtn.disabled = true;
       checkoutStartingPayment = true;
       rejectCheckoutFlow = null;
-      checkoutStatusEl.textContent = PAYMENT_STARTING_STATUS;
+      checkoutStatusEl.textContent = method === 'earnings' ? EARNINGS_PAYING_STATUS : PAYMENT_STARTING_STATUS;
       checkoutModalEl.focus({ preventScroll: true }); // the row just tapped is disabled now, and focus must not fall out of the sheet
       resolve(method);
     };
+    // #5924: paying from earnings has no card field and no bank window, so its row opens one more step: what will be taken, in dollars,
+    // the agreement to it the first time (and whenever its words change), and the button that pays. Nothing is taken by the row itself.
+    const showEarningsStep = () => {
+      const agreeing = earnings.consentNeeded === true;
+      showCheckoutSummary(checkoutSummaryLines({ name, totalCents: earnings.totalCents, shippingCents: ways.shippingCents || 0, taxCents: ways.bank?.taxCents || 0, tabCents: 0 }, formatPriceCents));
+      showSheetPart('earnings');
+      checkoutEarningsTakesEl.textContent = earningsTakesLine(earnings.totalCents, earnings.spendableCents);
+      checkoutEarningsConsentEl.textContent = agreeing ? earningsConsentText() : '';
+      checkoutEarningsConsentEl.hidden = !agreeing;
+      checkoutPayBtn.textContent = earningsPayLabel(earnings.totalCents, { agreeing });
+      checkoutPayBtn.disabled = false;
+      checkoutPayBtn.onclick = async () => {
+        checkoutPayBtn.disabled = true;
+        checkoutStatusEl.classList.remove('error');
+        if (agreeing) {
+          try {
+            await agreeToSpendEarnings(EARNINGS_CONSENT_VERSION);
+          } catch {
+            // Nothing was taken: the agreement is recorded before any payment is asked for.
+            checkoutStatusEl.textContent = EARNINGS_CONSENT_FAILED;
+            checkoutStatusEl.classList.add('error');
+            checkoutPayBtn.disabled = false;
+            return;
+          }
+        }
+        choose('earnings');
+      };
+      checkoutPayBtn.focus({ preventScroll: true });
+    };
     checkoutPayByCardBtn.disabled = false;
     checkoutPayByBankBtn.disabled = false;
+    checkoutPayByEarningsBtn.disabled = false;
     checkoutPayByCardBtn.onclick = () => choose('card');
     checkoutPayByBankBtn.onclick = () => choose('bank');
+    checkoutPayByEarningsBtn.onclick = showEarningsStep;
     openCheckoutSheet(reject);
   });
 }

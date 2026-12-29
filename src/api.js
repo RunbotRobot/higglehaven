@@ -2419,6 +2419,12 @@ export async function startBasketCheckout({ expected, shippingAddress, taxZip, p
   });
 }
 
+// #5924: records that this account agrees to its seller earnings being debited for its own purchases (the words it was shown carry
+// `version`). Behind the spend-earnings switch; the cart's payment is refused until it is on record.
+export async function agreeToSpendEarnings(version) {
+  return requestJson('/sellers/me/spend-earnings', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ agree: true, version }) });
+}
+
 // #5135: the sheet of a cart payment that carries the shopper's tab was closed unpaid: the server cancels the payment and frees the tab at once.
 export async function cancelBasketCheckout(basketOrderId) {
   return requestJson('/basket/checkout/cancel', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ basketOrderId }) });

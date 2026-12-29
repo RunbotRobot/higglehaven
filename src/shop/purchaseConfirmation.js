@@ -52,11 +52,14 @@ export function whatWasBought(things) {
   return `These ${count} products are yours: ${nameList(things.map((thing) => thing.name))}.`;
 }
 
-// What was charged and how. `paid` is `{ cents, tabCents }` only when the payment sheet charged a card (`tabCents` is the part that
+// What was charged and how. `paid` is `{ cents, fromEarnings: true }` for a cart paid from the buyer's own seller earnings (#5924), and
+// `{ cents, tabCents }` only when the payment sheet charged a card (`tabCents` is the part that
 // collected a tab, if the payment carried one); `tabMessage` is the tab's own sentence
 // (what went on the tab, or what the saved card was charged for the tab and the cart); with neither, nothing was charged.
 export function whatWasPaid({ paid = null, tabMessage = '', money }) {
   if (tabMessage) return tabMessage;
+  // #5924: a cart paid from the buyer's own seller earnings says where the money came from; no card was charged.
+  if (paid?.fromEarnings && Number.isInteger(paid.cents) && paid.cents > 0) return `You paid ${money(paid.cents)} from your earnings. No card or bank was charged.`;
   if (paid && Number.isInteger(paid.cents) && paid.cents > 0) {
     const tab = Number.isInteger(paid.tabCents) && paid.tabCents > 0 && paid.tabCents < paid.cents ? `, ${money(paid.tabCents)} of it for what was on your tab` : '';
     return `Your card was charged ${money(paid.cents)}${tab}.`;

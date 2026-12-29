@@ -205,10 +205,19 @@ function payControl(quote, repaint) {
       }, askForTaxZip);
       if (!intent) { abandonCheckoutSheet(); return; }
       // #5769: a cart of free products is taken at once; the server answers `requiresPayment: false`, with no payment to make.
+      // #5924: so is a cart paid from the buyer's own seller earnings: the server took the money and wrote the orders in the one request, so
+      // there is no payment to make here either. The sheet the choice left open is closed, and the confirmation says where the money came
+      // from and carries the delivery links of anything shipped.
       if (intent.requiresPayment === false) {
-        celebrateBoughtProducts(intent.purchases);
+        abandonCheckoutSheet();
+        const taken = [...(intent.purchases || []), ...(intent.freePurchases || [])];
+        celebrateBoughtProducts(taken);
         refreshOwnedAfterPurchase();
-        confirm(purchaseConfirmation({ purchases: intent.purchases, money: formatPriceCents }));
+        confirm(purchaseConfirmation({
+          purchases: taken,
+          ...(intent.paidFromEarnings ? { paid: { cents: intent.totalCents, fromEarnings: true }, links: intent.deliveryConfirmUrls || [] } : {}),
+          money: formatPriceCents,
+        }));
         return;
       }
       paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
