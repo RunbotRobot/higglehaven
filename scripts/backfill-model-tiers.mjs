@@ -13,7 +13,8 @@
 // Flags: --local | --remote (required; there is no default, so a run never
 // reaches production by accident), --dry-run, --limit <n> (models per run),
 // --max-total-bytes <n> (stop storing past this many bytes, default 200 MB),
-// --database <name>, --bucket <name>, --persist-to <dir> (with --local: use that
+// --only <model url> (repeatable; work on just those models, #5747), --browser <path> (an installed chromium; a run with no
+// usable browser stops at once), --database <name>, --bucket <name>, --persist-to <dir> (with --local: use that
 // wrangler state directory instead of the default one).
 //
 // --redo-cracked (#3527, #4062): instead of products with no tiers, look at products
@@ -49,7 +50,7 @@ import { glbBatches } from './glb-batches-lib.mjs';
 import { silhouetteFidelity, isFaithful, materialKindProblem } from '../src/tierFidelity.js';
 import {
   CANDIDATES_SQL, CRACKED_CANDIDATES_SQL, GLB_CONTENT_TYPE, buildRecordStatements, buildRecordedCountStatement, buildReplaceStatements, formatRedoSummary,
-  formatSummary, groupCandidates, groupCrackCandidates, parseArgs, runBackfill, runRedoCracked,
+  formatSummary, groupCandidates, groupCrackCandidates, onlyCandidates, parseArgs, runBackfill, runRedoCracked,
 } from './backfill-model-tiers-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,7 +65,7 @@ let options;
 try {
   options = parseArgs(process.argv.slice(2));
 } catch (err) {
-  fail(`${err.message}\nUsage: node scripts/backfill-model-tiers.mjs (--local | --remote) [--dry-run] [--redo-cracked | --redo-all] [--limit n] [--max-total-bytes n]`);
+  fail(`${err.message}\nUsage: node scripts/backfill-model-tiers.mjs (--local | --remote) [--dry-run] [--redo-cracked | --redo-all] [--only <model url>]... [--browser <path>] [--limit n] [--max-total-bytes n]`);
 }
 if (options.mode === 'remote' && !process.env.CLOUDFLARE_API_TOKEN) {
   fail('--remote needs CLOUDFLARE_API_TOKEN in the environment (wrangler cannot reach production without it). Nothing was changed.');
@@ -90,7 +91,11 @@ process.on('exit', () => fs.rmSync(scratch, { recursive: true, force: true }));
 
 async function main() {
   const rows = runSql(options.redoCracked ? CRACKED_CANDIDATES_SQL : CANDIDATES_SQL)[0].results;
-  const { candidates, unrecognised, builtIn } = options.redoCracked ? groupCrackCandidates(rows) : groupCandidates(rows);
+  const grouped = options.redoCracked ? groupCrackCandidates(rows) : groupCandidates(rows);
+  const { unrecognised, builtIn } = grouped;
+  const chosen = onlyCandidates(grouped.candidates, options.only);
+  const candidates = chosen.candidates;
+  if (chosen.missing.length > 0) fail(`--only names a model that is not a candidate for this run: ${chosen.missing.join(', ')}. Nothing was changed.`);
   for (const url of builtIn) console.log(`Built-in model, no stored versions by design (the viewer builds them): ${url}`);
   for (const url of unrecognised) console.warn(`Not a stored model, left alone: ${url}`);
   console.log(`Target: ${options.mode} database "${options.database}", bucket "${options.bucket}"${options.dryRun ? ' (dry run)' : ''}`);
@@ -106,7 +111,15 @@ async function main() {
     server = await createServer({ root, configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
     await server.listen();
     const address = server.httpServer.address();
-    browser = await chromium.launch();
+    // #5747: with no matching browser the run stops at once, saying so, rather than failing every model and then never ending
+    // (each try started another server). --browser or PLAYWRIGHT_CHROMIUM_PATH names an installed one.
+    try {
+      const executablePath = options.browser || process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
+      browser = await chromium.launch(executablePath ? { executablePath } : {});
+    } catch (err) {
+      await server.close();
+      fail(`No browser to make the versions with (${String(err.message).split('\n')[0]}). Pass --browser <path to chromium> or set PLAYWRIGHT_CHROMIUM_PATH. Nothing was changed.`);
+    }
     page = await browser.newPage();
     page.on('pageerror', (err) => console.warn(`page error: ${err.message}`));
     await page.goto(`http://127.0.0.1:${address.port}/scripts/backfill-model-tiers-page.html`);

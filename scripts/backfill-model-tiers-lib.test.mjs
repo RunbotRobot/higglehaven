@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CANDIDATES_SQL, CRACKED_CANDIDATES_SQL, CRACK_TOLERANCE_EDGES, LEGACY_MODEL_URL_PATTERN, MODEL_URL_PATTERN, buildRecordStatements,
   buildRecordedCountStatement, buildReplaceStatements, formatRedoSummary, formatSummary, groupCandidates, groupCrackCandidates,
-  keyToModelUrl, modelUrlToKey, parseArgs, runBackfill, runRedoCracked, sha256Hex, tierProblem,
+  keyToModelUrl, modelUrlToKey, onlyCandidates, parseArgs, runBackfill, runRedoCracked, sha256Hex, tierProblem,
 } from './backfill-model-tiers-lib.mjs';
 
 // A minimal valid binary glTF: header, one JSON chunk carrying asset.version,
@@ -606,5 +606,23 @@ describe('--redo-cracked (#3527)', () => {
     expect(() => parseArgs(['--redo-cracked'])).toThrow(/--local .* or --remote/);
     expect(parseArgs(['--remote', '--redo-all'])).toMatchObject({ redoCracked: true, redoAll: true });
     expect(parseArgs(['--remote', '--redo-cracked'])).toMatchObject({ redoAll: false });
+  });
+});
+
+describe('--only (#5747)', () => {
+  const a = '/uploads/models/' + 'a'.repeat(64) + '.glb';
+  const b = '/uploads/models/' + 'b'.repeat(64) + '.glb';
+  it('parses a repeatable list of stored model urls and a browser path', () => {
+    expect(parseArgs(['--local']).only).toEqual([]);
+    expect(parseArgs(['--local', '--only', a, '--only', b, '--only', a]).only).toEqual([a, b]);
+    expect(parseArgs(['--local', '--browser', '/x/chrome']).browser).toBe('/x/chrome');
+    expect(() => parseArgs(['--local', '--only', "x'; DROP TABLE y;--"])).toThrow(/stored model url/);
+    expect(() => parseArgs(['--local', '--only'])).toThrow(/needs a value/);
+  });
+  it('keeps only the named candidates and reports a name that is not one', () => {
+    const all = [{ modelUrl: a }, { modelUrl: b }];
+    expect(onlyCandidates(all, [])).toEqual({ candidates: all, missing: [] });
+    expect(onlyCandidates(all, [b])).toEqual({ candidates: [{ modelUrl: b }], missing: [] });
+    expect(onlyCandidates(all, [b, '/uploads/models/' + 'c'.repeat(64) + '.glb']).missing).toHaveLength(1);
   });
 });
