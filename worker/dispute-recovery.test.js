@@ -5,7 +5,7 @@ import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
 import { finalizeSucceededPaymentIntent } from './lib/purchase-creation.js';
-import { splitFee } from './lib/seller-debts.js';
+import { splitFee, notifySellerOfDebt } from './lib/seller-debts.js';
 import { sweepSellerDebts, collectSellerDebt, debtKey } from './lib/seller-debt-collector.js';
 import {
   disputeCostToSellerEnabled, disputedFraction, standingChargeCents, recoverForDispute, putBackForDispute, sweepDisputePutBacks,
@@ -721,5 +721,13 @@ describe('splitting a lost dispute\'s fee among sellers (#5921 leaf 3)', () => {
     expect(splitFee(1500, [])).toEqual([]);
     expect(splitFee(1500, [{ sellerId: 'a', shareCents: 0 }])).toEqual([]);
     expect(splitFee(1500, [{ sellerId: 'a', shareCents: 0 }, { sellerId: 'b', shareCents: 500 }])).toEqual([{ sellerId: 'b', feeCents: 1500 }]);
+  });
+});
+
+describe('the seller notice of a debt is best effort (#5921, from the second read of #5973)', () => {
+  it('never throws when the order cannot be read, so the debt and the collector write that called it stand', async () => {
+    const broken = { prepare: () => { throw new Error('database unavailable'); } };
+    await expect(notifySellerOfDebt(broken, { purchase_id: 'p_x', seller_id: 's_x' }, () => 'text')).resolves.toBeUndefined();
+    await expect(notifySellerOfDebt(env.DB, { purchase_id: 'no-such-order', seller_id: 's_x' }, () => 'text')).resolves.toBeUndefined();
   });
 });

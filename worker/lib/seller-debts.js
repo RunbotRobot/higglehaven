@@ -23,9 +23,15 @@ export function sellerDebtCollectedNotice({ takenCents, feeCents, leftCents }) {
 
 // Tells the seller about one of their debts. `message` is a function of the product's name, as notifySellerOfSaleChange takes.
 export async function notifySellerOfDebt(db, debt, message) {
-  const order = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(debt.purchase_id).first();
-  if (!order) return;
-  await notifySellerOfSaleChange(db, { ...order, seller_id: debt.seller_id }, message);
+  // Best effort, like the notice it wraps (#5921, from the second read of #5973): the order lookup is inside the try too, so a database error
+  // there can never stop the debt being recorded or the collector's write, which both call this after their own write has landed.
+  try {
+    const order = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(debt.purchase_id).first();
+    if (!order) return;
+    await notifySellerOfSaleChange(db, { ...order, seller_id: debt.seller_id }, message);
+  } catch (err) {
+    console.error('notifySellerOfDebt failed', debt.purchase_id, err);
+  }
 }
 
 // Pure: split `feeCents` among sellers in proportion to their shares of the dispute, to the cent, the remainder going to the biggest share (ties: the
