@@ -791,7 +791,7 @@ Transfer (its money was in the seller's balance; a physical order awaiting deliv
 Cash out, the seller has no share held for payout set-up, the provider says their balance holds nothing (available and pending, dollars only; a
 negative one holds nothing for them), and none of their payouts is pending or on its way. If the provider cannot be asked while there are orders
 that could be marked, the answer is `503` "We could not check with Stripe whether your sales have been paid out just now, so nothing was deleted.
-Try again in a moment." An order marked this way can no longer be refunded from Orders, as one paid out by Cash out cannot.
+Try again in a moment." The marks are written inside the deletion's own batch, only for the orders listed before the provider was asked (a sale whose Transfer lands after its answer still blocks), and are cleared again in the same batch when the seller is still there, so a refused deletion leaves every order refundable. An order marked by a deletion that went through can no longer be refunded from Orders, as one paid out by Cash out cannot.
 
 On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
 are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.

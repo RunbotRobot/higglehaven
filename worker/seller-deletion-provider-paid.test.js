@@ -53,6 +53,15 @@ async function sellerWithSale({ transfer = true } = {}) {
   await env.DB.prepare('UPDATE purchases SET payment_intent_id = ?, stripe_transfer_id = ? WHERE purchase_id = ?').bind(`pi_${tag}`, transfer ? `tr_${tag}` : null, purchaseId).run();
   return { tag, seller, purchaseId, account };
 }
+// A second order of the same seller, copied from the first (new id), with or without a Transfer.
+async function copyOrder(purchaseId, { transfer }) {
+  const { results } = await env.DB.prepare("SELECT name FROM pragma_table_info('purchases')").all();
+  const cols = results.map((c) => c.name).filter((c) => c !== 'purchase_id');
+  const newId = `${purchaseId}-copy`;
+  await env.DB.prepare(`INSERT INTO purchases (purchase_id, ${cols.join(', ')}) SELECT ?, ${cols.map((c) => (c === 'payment_intent_id' || c === 'stripe_transfer_id' ? 'NULL' : c)).join(', ')} FROM purchases WHERE purchase_id = ?`).bind(newId, purchaseId).run();
+  await env.DB.prepare('UPDATE purchases SET stripe_transfer_id = ?, payment_intent_id = ? WHERE purchase_id = ?').bind(transfer ? `tr_${newId}` : null, `pi_${newId}`, newId).run();
+  return newId;
+}
 const deleteAccount = (seller) => api('/auth/delete-account', seller.session({ method: 'POST', body: JSON.stringify({ password: PASSWORD }) }));
 const sellerExists = async (id) => !!(await env.DB.prepare('SELECT 1 AS ok FROM sellers WHERE seller_id = ?').bind(id).first());
 
@@ -130,5 +139,36 @@ describe('a seller paid out by the provider\'s own schedule can delete their acc
     const refused = await deleteAccount(w.seller);
     expect(refused.response.status).toBe(409);
     expect(fake.state.calls.filter((c) => c.path === 'balance')).toEqual([]);
+  });
+
+  it('takes the mark back when the deletion is refused, so the settled order can still be refunded (second read of #6013)', async () => {
+    const w = await sellerWithSale();
+    const waiting = await copyOrder(w.purchaseId, { transfer: false }); // a physical order awaiting delivery: the guard still blocks on it
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 0;
+    const refused = await deleteAccount(w.seller);
+    expect(refused.response.status).toBe(409);
+    expect(await sellerExists(w.seller.sellerId)).toBe(true);
+    const rows = await env.DB.prepare('SELECT purchase_id, paid_out_at, stripe_payout_id FROM purchases WHERE purchase_id IN (?, ?)').bind(w.purchaseId, waiting).all();
+    for (const row of rows.results) expect({ paid: row.paid_out_at, payout: row.stripe_payout_id }).toEqual({ paid: null, payout: null });
+  });
+
+  it('marks only the orders it listed before asking the provider: a sale whose Transfer lands after the answer keeps blocking', async () => {
+    const w = await sellerWithSale();
+    const late = await copyOrder(w.purchaseId, { transfer: false });
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 0;
+    const answer = globalThis.fetch;
+    globalThis.fetch = async (input, init = {}) => {
+      const response = await answer(input, init);
+      if (String(typeof input === 'string' ? input : input.url).endsWith('/balance')) {
+        await env.DB.prepare('UPDATE purchases SET stripe_transfer_id = ? WHERE purchase_id = ?').bind('tr_late', late).run(); // the Transfer is made after the provider answered
+      }
+      return response;
+    };
+    const refused = await deleteAccount(w.seller);
+    expect(refused.response.status).toBe(409);
+    expect(await sellerExists(w.seller.sellerId)).toBe(true);
+    expect((await env.DB.prepare('SELECT stripe_payout_id FROM purchases WHERE purchase_id = ?').bind(late).first()).stripe_payout_id).toBeNull();
   });
 });

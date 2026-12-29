@@ -4,7 +4,10 @@
 // money is gone from the seller's balance and the order rows stay unmarked for good.
 //
 // This runs just BEFORE the deletion statements are built and only ever RELAXES the guard, by marking orders it has just proved settled with
-// the same two columns the guard reads (so the guard itself is not touched). An order counts as settled by the provider only when ALL hold:
+// the same two columns the guard reads (so the guard itself is not touched). It writes nothing itself: it hands back statements for the deletion's own
+// batch, a mark in front of the DELETE and an undo behind it that clears the mark again when the seller is still there, so a refused deletion
+// leaves every order refundable as before (second read of #6013, finding 1). Only the orders it listed BEFORE asking the provider are marked, so a
+// sale whose Transfer landed after the provider's answer is not covered by it and keeps blocking (finding 2). An order counts as settled by the provider only when ALL hold:
 //   - it already has a Transfer (`stripe_transfer_id`): its money was in the seller's balance. An order with no Transfer yet (a physical order
 //     held until delivery, a held share) shows a zero balance too, while the platform still owes it, so it is never marked;
 //   - it is a real-money sale of this seller that is not refunded, not claimed by a Cash out (a claim in flight keeps its own mark), and not marked;
@@ -14,23 +17,25 @@
 // If the provider cannot be asked while there are orders that could be marked, deletion is refused with "try again", never decided on a guess.
 // Marked `stripe_payout_id = 'provider-schedule'`; such an order can no longer be refunded from Orders, as one paid out by Cash out cannot.
 import { HttpError, ERROR_CODES } from './http.js';
+const CHUNK = 90;
 import { stripeConfigured, stripeRequest } from '../index.js';
 
 export const PROVIDER_SCHEDULE_PAYOUT_MARK = 'provider-schedule';
 
 const holdsNothing = (entries) => (entries || []).every((entry) => entry?.currency === 'usd' && Number(entry.amount) <= 0);
 
-export async function markOrdersSettledByProvider(env, db, sellerId) {
-  if (!env || !stripeConfigured(env)) return 0;
-  const candidate = await db.prepare(`
-    SELECT 1 AS ok FROM purchases
+export async function settledByProviderStatements(env, db, sellerId) {
+  const none = { mark: [], undo: [] };
+  if (!env || !stripeConfigured(env)) return none;
+  const { results: candidates } = await db.prepare(`
+    SELECT purchase_id FROM purchases
     WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND refunded_at IS NULL AND paid_out_at IS NULL AND stripe_payout_id IS NULL
-      AND stripe_transfer_id IS NOT NULL LIMIT 1
-  `).bind(sellerId).first();
-  if (!candidate) return 0;
+      AND stripe_transfer_id IS NOT NULL
+  `).bind(sellerId).all();
+  if (!candidates.length) return none;
   const seller = await db.prepare('SELECT stripe_account_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
-  if (!seller?.stripe_account_id) return 0;
-  if (await db.prepare("SELECT 1 AS ok FROM held_seller_shares WHERE seller_id = ? AND state = 'held' LIMIT 1").bind(sellerId).first()) return 0;
+  if (!seller?.stripe_account_id) return none;
+  if (await db.prepare("SELECT 1 AS ok FROM held_seller_shares WHERE seller_id = ? AND state = 'held' LIMIT 1").bind(sellerId).first()) return none;
   let balance;
   let payouts;
   try {
@@ -40,13 +45,24 @@ export async function markOrdersSettledByProvider(env, db, sellerId) {
     console.error('seller deletion: the provider could not be asked, nothing was marked', sellerId, error?.message || error);
     throw new HttpError('We could not check with Stripe whether your sales have been paid out just now, so nothing was deleted. Try again in a moment.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
   }
-  if (!Array.isArray(balance?.available) || !Array.isArray(balance?.pending) || !Array.isArray(payouts?.data)) return 0;
-  if (!holdsNothing(balance.available) || !holdsNothing(balance.pending)) return 0;
-  if (payouts.data.some((payout) => payout?.status === 'pending' || payout?.status === 'in_transit')) return 0;
-  const marked = await db.prepare(`
-    UPDATE purchases SET paid_out_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), stripe_payout_id = ?
-    WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND refunded_at IS NULL AND paid_out_at IS NULL AND stripe_payout_id IS NULL
-      AND stripe_transfer_id IS NOT NULL
-  `).bind(PROVIDER_SCHEDULE_PAYOUT_MARK, sellerId).run();
-  return marked.meta.changes;
+  if (!Array.isArray(balance?.available) || !Array.isArray(balance?.pending) || !Array.isArray(payouts?.data)) return none;
+  if (!holdsNothing(balance.available) || !holdsNothing(balance.pending)) return none;
+  if (payouts.data.some((payout) => payout?.status === 'pending' || payout?.status === 'in_transit')) return none;
+  const ids = candidates.map((row) => row.purchase_id);
+  const mark = [];
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    mark.push(db.prepare(`
+      UPDATE purchases SET paid_out_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), stripe_payout_id = ?
+      WHERE seller_id = ? AND purchase_id IN (${chunk.map(() => '?').join(', ')})
+        AND payment_intent_id IS NOT NULL AND refunded_at IS NULL AND paid_out_at IS NULL AND stripe_payout_id IS NULL
+        AND stripe_transfer_id IS NOT NULL
+    `).bind(PROVIDER_SCHEDULE_PAYOUT_MARK, sellerId, ...chunk));
+  }
+  // Behind the DELETE: when the seller is still there the deletion did not happen, so the mark is taken back.
+  const undo = [db.prepare(`
+    UPDATE purchases SET paid_out_at = NULL, stripe_payout_id = NULL
+    WHERE seller_id = ? AND stripe_payout_id = ? AND EXISTS (SELECT 1 FROM sellers WHERE seller_id = ?)
+  `).bind(sellerId, PROVIDER_SCHEDULE_PAYOUT_MARK, sellerId)];
+  return { mark, undo };
 }
