@@ -3,7 +3,7 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   PAYOUT_CUSHION_FLOOR_CENTS, computeSafePayout, cushionCents, heldSharesCents, owedToBuildersCents, safePayoutCents,
-  salesTaxNotYetDueCents, taxNotYetDueSince, disputePutBacksOwedCents,
+  salesTaxNotYetDueCents, taxNotYetDueSince, disputePutBacksOwedCents, providerFeesReservedCents,
 } from './lib/payout-safe-amount.js';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
@@ -132,5 +132,32 @@ describe('sales tax in the balance (#5636)', () => {
     const payout = await computeSafePayout(env.DB, 200000, now);
     expect(payout).toMatchObject({ known: true, cushionCents: 97950, salesTaxCents: 94200 });
     expect(payout.safeCents).toBe(200000 - payout.owedCents - payout.heldCents - 97950); // the shown tax is not subtracted a second time
+  });
+});
+
+describe('the payment provider\'s charges on payouts, not yet billed (#5910)', () => {
+  it('is taken off the safe figure, and shown, only once a payout has cost a charge', () => {
+    expect(safePayoutCents({ availableCents: 100000, owedCents: 30000, cushionCents: 5000, providerFeeCents: 238 }))
+      .toMatchObject({ known: true, safeCents: 100000 - 30000 - 5000 - 238, providerFeeCents: 238 });
+    expect(safePayoutCents({ availableCents: 100000, owedCents: 30000, cushionCents: 5000 })).toMatchObject({ safeCents: 65000, providerFeeCents: 0 });
+  });
+  it('counts the charges of payouts sent this month and last, of sellers and of builders, and nothing older or unsent', async () => {
+    const now = new Date('2026-12-15T12:00:00Z');
+    const seller = (await env.DB.prepare('SELECT seller_id FROM sellers LIMIT 1').first())?.seller_id;
+    const builder = 'pay-b1';
+    expect(await providerFeesReservedCents(env.DB, now)).toBe(0);
+    const run = (id, state, charge, at) => env.DB.prepare(`INSERT INTO seller_payout_runs (run_id, seller_id, stripe_account_id, month, kind, amount_cents, provider_charge_cents, state, created_at)
+      VALUES (?, ?, 'acct_x', ?, 'free', 30000, ?, ?, ?)`).bind(id, seller || 'seller-x', id, charge, state, at); // the month column is only a key here: one per run
+    const redemption = (id, charge, payout, at) => env.DB.prepare('INSERT INTO higgles_redemptions (redemption_id, builder_id, amount_cents, charge_cents, stripe_transfer_id, stripe_payout_id, created_at) VALUES (?, ?, 5000, ?, ?, ?, ?)')
+      .bind(id, builder, charge, payout ? 'tr_f' : null, payout, at);
+    await env.DB.batch([
+      run('fee-run-now', 'sent', 238, '2026-12-03T00:00:00.000Z'),
+      run('fee-run-last', 'sent', 300, '2026-11-20T00:00:00.000Z'),
+      run('fee-run-old', 'sent', 999, '2026-10-30T00:00:00.000Z'), // before last month began: already billed
+      run('fee-run-started', 'started', 777, '2026-12-04T00:00:00.000Z'), // nothing sent yet
+      redemption('fee-red-now', 250, 'po_f1', '2026-12-05T00:00:00.000Z'),
+      redemption('fee-red-pending', 111, null, '2026-12-06T00:00:00.000Z'), // no payout yet
+    ]);
+    expect(await providerFeesReservedCents(env.DB, now)).toBe(238 + 300 + 250);
   });
 });

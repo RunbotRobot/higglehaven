@@ -85,19 +85,37 @@ export async function salesTaxNotYetDueCents(db, now = new Date()) {
   return Math.max(Number(row?.cents) || 0, 0);
 }
 
+// #5910 leaf 7: the payment provider's charges for sending sellers' and builders' payouts ($2 for each account paid in a month, 0.25% and 25 cents
+// a payout) are billed to the platform, not to the seller, and arrive after the payout. Until Stripe has billed them they sit in this balance as
+// money that is spoken for: a free payout's charge is covered by higglehaven's share of the sale, a paid payout's and a redemption's was taken from
+// the person's own money and kept here to pay it. So the figure reserves what the payouts sent this month and last month said they cost
+// (`seller_payout_runs.provider_charge_cents` and `higgles_redemptions.charge_cents`), two months because the bill for a month comes after it ends.
+// Over-reserving is the safe error. Not verified by a session: exactly when Stripe bills these (read the first billed line in January 2027 and
+// narrow the window if it is earlier). 0 while no such payout has been sent, which is the case until the payout switch is on.
+export async function providerFeesReservedCents(db, now = new Date()) {
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString();
+  const [runs, redemptions] = await Promise.all([
+    db.prepare("SELECT COALESCE(SUM(provider_charge_cents), 0) AS cents FROM seller_payout_runs WHERE state = 'sent' AND created_at >= ?").bind(since).first(),
+    db.prepare('SELECT COALESCE(SUM(charge_cents), 0) AS cents FROM higgles_redemptions WHERE stripe_payout_id IS NOT NULL AND created_at >= ?').bind(since).first(),
+  ]);
+  return Math.max(Number(runs?.cents) || 0, 0) + Math.max(Number(redemptions?.cents) || 0, 0);
+}
+
 // Pure: availableCents is Stripe's available USD balance, or null/undefined when the balance call failed or was not USD.
 // `floatCents` (#5815): what stays for paying tab sellers at the sale (tabFloatCents above).
 // `disputeOwedCents` (#5921): put-backs to sellers who won a dispute and are waiting (disputePutBacksOwedCents above).
-export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion, heldCents = 0, floatCents = 0, disputeOwedCents = 0 }) {
+// `providerFeeCents` (#5910): the provider's charges for payouts not yet billed (providerFeesReservedCents above).
+export function safePayoutCents({ availableCents, owedCents, cushionCents: cushion, heldCents = 0, floatCents = 0, disputeOwedCents = 0, providerFeeCents = 0 }) {
   if (!Number.isFinite(availableCents) || availableCents == null) return { known: false, safeCents: 0 };
   const held = Math.max(Number(heldCents) || 0, 0);
   const float = Math.max(Number(floatCents) || 0, 0);
   const disputeOwed = Math.max(Number(disputeOwedCents) || 0, 0);
-  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - held - Math.max(cushion, 0) - float - disputeOwed, 0);
-  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, heldCents: held, cushionCents: cushion, floatCents: float, disputeOwedCents: disputeOwed };
+  const providerFee = Math.max(Number(providerFeeCents) || 0, 0);
+  const safeCents = Math.max(Math.floor(availableCents) - Math.max(owedCents, 0) - held - Math.max(cushion, 0) - float - disputeOwed - providerFee, 0);
+  return { known: true, safeCents, availableCents: Math.floor(availableCents), owedCents, heldCents: held, cushionCents: cushion, floatCents: float, disputeOwedCents: disputeOwed, providerFeeCents: providerFee };
 }
 
 export async function computeSafePayout(db, availableCents, now = new Date(), env = null) {
-  const [owed, cushion, held, salesTaxCents, disputeOwed] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db), salesTaxNotYetDueCents(db, now), disputePutBacksOwedCents(db)]);
-  return { ...safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held, floatCents: tabFloatCents(env), disputeOwedCents: disputeOwed }), salesTaxCents };
+  const [owed, cushion, held, salesTaxCents, disputeOwed, providerFee] = await Promise.all([owedToBuildersCents(db), cushionCents(db, now), heldSharesCents(db), salesTaxNotYetDueCents(db, now), disputePutBacksOwedCents(db), providerFeesReservedCents(db, now)]);
+  return { ...safePayoutCents({ availableCents, owedCents: owed, cushionCents: cushion, heldCents: held, floatCents: tabFloatCents(env), disputeOwedCents: disputeOwed, providerFeeCents: providerFee }), salesTaxCents };
 }

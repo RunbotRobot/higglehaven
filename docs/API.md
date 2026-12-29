@@ -11681,7 +11681,7 @@ The platform's earnings reach the company bank only by the owner's own tap. The 
 of the larger of $50 and the last 30 days of commission). The automatic weekly sweep is built and OFF (below).
 
 ```
-GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, heldForSellersCents, cushionCents, tabFloatCents, salesTaxNotYetDueCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
+GET  /api/payouts   -> { payout: { known, availableCents, owedToBuildersCents, heldForSellersCents, cushionCents, tabFloatCents, providerFeesCents, salesTaxNotYetDueCents, safeCents, scheduleInterval, scheduleIsManual, bankLast4 } }
 POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arrivalDate }
 ```
 
@@ -11693,6 +11693,7 @@ POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arriv
   in the quarters whose Washington return is not yet due (a quarter's is due at the end of the month after it). It is information:
   it is inside the balance and is NOT subtracted from `safeCents`, since the state is paid from the bank. Both are 0 while
   `SALES_TAX_ENABLED` is off.
+- #5910: `providerFeesCents` is what the payouts sent this month and last said they cost in the payment provider's charges (`seller_payout_runs.provider_charge_cents` of sent runs and `higgles_redemptions.charge_cents` of sent redemptions), kept back from the safe figure until the provider has billed them (over-reserving is the safe error; when Stripe bills these is not yet verified, read the first billed line in January 2027 and narrow the window if it is earlier). 0 until a payout has cost a charge, so nothing changes while the payout switch is off.
 - #5815: `tabFloatCents` is what is kept back so that a tab's seller can be paid at the sale from this balance before the shopper's
   money arrives (`tabFloatCents(env)` in `worker/lib/payout-safe-amount.js`): `TAB_FLOAT_CENTS`, $20.00, while `TAB_PURCHASES_ENABLED`
   and the price model (`BANK_PRICE_MODEL_ENABLED` with `PAYMENT_CHOICE_ENABLED`) are both on, and 0 otherwise. It is subtracted from
