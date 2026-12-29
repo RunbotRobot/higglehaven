@@ -2617,6 +2617,20 @@ most likely to come up again.
   with what it has read and what it has not: this one was found by the owner's question, weeks after
   the code that incurs it was live.
 
+- **The friends map locates friends, not their lándlets.** (2026-12-28, #5957.) The map had come to
+  show where friends' lándlets are. The owner: "The friends map was intended to be a way to locate
+  friends' avatars, not their lándlets. I would like to remove the ability to locate friends' lándlets
+  to reduce clutter." So the map and each friend's row show where the friend's avatar is now, and
+  nothing about what they own (#5960). It sits with "The world has no addresses and no search": a
+  person you know can be found; a place is found by walking. The same day, on the seed lándlet still
+  held by a builder profile with no account behind it: "We need to remove it and free up the lándlet
+  to the greenbelt." That release is the owner's own tap with Make greenbelt (#5958), by "Clean-up of
+  live data is done by the owner's own tap". And from the regeneration of stored versions run that
+  day on the owner's typed yes: a run on the live site covers exactly what the owner was asked about.
+  The question named two products; by the time of the yes the script would have remade about ten, one
+  of them another seller's. When a tool's reach has grown since the question was written, narrow the
+  run to the question and say so (the script needs a way to name its models, noted on #5747).
+
 ### Defaults derived from those decisions — apply and cite; flag if it stretches
 
 Generalised by higglehaven1 on 2026-11-02 from the decisions above and
