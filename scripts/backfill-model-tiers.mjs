@@ -13,7 +13,7 @@
 // Flags: --local | --remote (required; there is no default, so a run never
 // reaches production by accident), --dry-run, --limit <n> (models per run),
 // --max-total-bytes <n> (stop storing past this many bytes, default 200 MB),
-// --only <model url> (repeatable; work on just those models, #5747), --browser <path> (an installed chromium; a run with no
+// --only <model url> (repeatable; work on just those models, even an avatar, #5747, #5997), --browser <path> (an installed chromium; a run with no
 // usable browser stops at once), --database <name>, --bucket <name>, --persist-to <dir> (with --local: use that
 // wrangler state directory instead of the default one).
 //

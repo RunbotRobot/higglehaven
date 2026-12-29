@@ -482,12 +482,16 @@ export function formatSummary(summary) {
 }
 
 // #5747: the candidates a run was told to work on. With no --only, all of them; otherwise only those named, and the names
-// that are not candidates are returned so the run can say so instead of quietly doing nothing.
+// that are not candidates are returned so the run can say so instead of quietly doing nothing. A model named here is
+// worked on even if it is an avatar (#5997): the run skips avatars it was not asked about, never one it was named for
+// (the generator itself still declines anything skinned).
 export function onlyCandidates(candidates, only) {
   if (!only || only.length === 0) return { candidates, missing: [] };
   const wanted = new Set(only);
   return {
-    candidates: candidates.filter((entry) => wanted.has(entry.modelUrl)),
+    candidates: candidates
+      .filter((entry) => wanted.has(entry.modelUrl))
+      .map((entry) => (entry.avatarOnly ? { ...entry, avatarOnly: false } : entry)),
     missing: only.filter((url) => !candidates.some((entry) => entry.modelUrl === url)),
   };
 }
