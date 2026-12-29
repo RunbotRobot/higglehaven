@@ -6,8 +6,10 @@
 // caller's own list is cut from it in memory: nearest first, capped, never the caller, anyone either side of a block, or anyone in
 // the caller's own near ring. A far person is named by a short-lived hash (per UTC day), their position is rounded to a metre,
 // and a person who is flying is not in the snapshot at all, as in the near ring (docs/SPEC.md: flying avatars are invisible).
+// An assistant on shift is in the snapshot too, at the spot the server gives her (she reports none of her own).
 import { userNotSuspendedSql } from './auth.js';
 import { presenceReadAreaIds } from '../../shared/presence-area.js';
+import { onShiftAssistantRows } from './assistant-shift.js';
 
 export const FAR_SNAPSHOT_TTL_S = 8;
 export const FAR_SNAPSHOT_FRESH_MS = 12_000; // a row older than this is not a person standing there any more
@@ -26,7 +28,22 @@ export async function buildFarSnapshot(db, nowMs = Date.now()) {
     WHERE updated_at >= ? AND flying = 0 AND ${userNotSuspendedSql('avatar_presence.user_id')}
     ORDER BY updated_at DESC LIMIT ${FAR_SNAPSHOT_ROW_LIMIT}
   `).bind(freshAfter).all();
-  return results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading]);
+  const rows = results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading]);
+  // The assistants on shift stand where the server places them and report no position of their own (worker/lib/assistant-shift.js), so
+  // the read above never holds them: the owner could see Juniper only from the lándlet she stands on. Each one on shift is added at her
+  // spot, once per snapshot for the whole site (two small reads, and none while nobody is on shift). A failure here costs only the
+  // assistants: the people are still drawn.
+  let assistants = [];
+  try {
+    assistants = await onShiftAssistantRows(db);
+  } catch (error) {
+    console.error('far presence: the assistants on shift were not read', error?.message || error);
+  }
+  const reported = new Set(rows.map((row) => row[0]));
+  for (const row of assistants) {
+    if (!reported.has(row.user_id)) rows.push([row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading]);
+  }
+  return rows;
 }
 
 export async function farSnapshot(db, { cache = globalThis.caches?.default, nowMs = Date.now() } = {}) {
