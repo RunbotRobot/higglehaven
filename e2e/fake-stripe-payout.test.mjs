@@ -128,7 +128,9 @@ const wantCharge = providerPayoutChargeCents(share, { firstThisMonth: true });
 // and is released once the buyer confirms delivery (written here as the buyer's confirmation would write it).
 const held = await (await seller.get('/api/sellers/me/payout-now')).json();
 check(held.available === false && /held until the buyer confirms delivery/.test(held.reason || ''), `an undelivered physical order is held back from the payout (${JSON.stringify(held).slice(0, 240)})`);
-localSql(`UPDATE purchases SET delivery_confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE purchase_id = '${order.purchase_id}'`);
+localSql(`UPDATE purchases SET delivery_confirmed_at = '${new Date().toISOString()}' WHERE payment_intent_id = '${startedBody.paymentIntentId}'`);
+const confirmedRow = localSql(`SELECT purchase_id, is_digital_good, shipped_at, delivery_confirmed_at, paid_out_at, payment_intent_id, tab_id FROM purchases WHERE seller_id = '${bench.seller_id}'`);
+check(confirmedRow.length >= 1 && confirmedRow.every((r) => r.delivery_confirmed_at), `delivery is confirmed on the seller's orders (${JSON.stringify(confirmedRow)})`);
 const quote = await (await seller.get('/api/sellers/me/payout-now')).json();
 check(quote.available === true && quote.balanceCents === share && quote.chargeCents === wantCharge && quote.sendCents === share - wantCharge,
   `the quote is the balance ${share}, the provider's charge ${wantCharge} and ${share - wantCharge} sent (${JSON.stringify(quote)})`);
