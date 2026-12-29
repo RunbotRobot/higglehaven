@@ -172,7 +172,7 @@ export function versionOverdue(currentTier, wantedTier, apparentPx, inSet = fals
 // budget). Returns an array of the final tiers in the same order. The smallest
 // on screen drop first: full overflow goes to mid, and mid overflow (the items
 // that wanted mid plus those just dropped) goes to far.
-export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = MAX_MID_DETAIL_ITEMS, fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES, reasons = null, midTriangleCap = Infinity) {
+export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = MAX_MID_DETAIL_ITEMS, fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES, reasons = null, midTriangleCap = Infinity, midSoft = null) {
   let protectedCount = 0;
   const fullPxs = [];
   for (const item of items) {
@@ -198,12 +198,17 @@ export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = M
   });
   const afterMidCount = reasons && midTriangleCap !== Infinity ? finalTiers.slice() : null;
   if (midTriangleCap !== Infinity) applyMidTriangleBudget(items, finalTiers, midTriangleCap);
+  // #5985: the soft budget, after everything the hard one decided. Only where the caller can say each item's own size.
+  const softOn = midSoft && midSoft.cap < midTriangleCap && typeof midSoft.ownPxAt === 'function';
+  const afterHardMid = reasons && softOn ? finalTiers.slice() : null;
+  if (softOn) applyMidSoftBudget(items, finalTiers, midSoft.cap, midSoft.ownPxAt);
   if (reasons) {
     // #4113: why each item ended where it did, for the read-out (window.__testShopSetTiers). Only filled when asked.
     reasons.length = 0;
     items.forEach((item, index) => {
       let reason;
-      if (afterMidCount && finalTiers[index] !== afterMidCount[index]) reason = 'mid triangle budget';
+      if (afterHardMid && finalTiers[index] !== afterHardMid[index]) reason = 'mid soft budget';
+      else if (afterMidCount && finalTiers[index] !== afterMidCount[index]) reason = 'mid triangle budget';
       else if (finalTiers[index] === TIER_FAR && afterFull[index] === TIER_MID && item.wanted !== TIER_FAR) reason = 'mid cap (count)';
       else if (afterFull[index] !== afterItemCap[index]) reason = 'triangle budget';
       else if (afterItemCap[index] !== item.wanted && !item.protected) reason = 'full cap (count)';
@@ -295,6 +300,46 @@ function applyMidTriangleBudget(items, tiers, cap) {
       if (used + unit.each[k] <= cap) used += unit.each[k];
       else tiers[unit.members[k]] = TIER_FAR;
     }
+  }
+}
+
+// #5985: a soft budget under the hard one. The hard budget above (MAX_MID_DETAIL_TRIANGLES) is sized so that one
+// 829-brick wall keeps its middle version whole (#5251), and it cannot simply be lowered: at half, such a wall seen face
+// on is cut in two with far bricks at 40 px beside middle ones, the one wall in two versions of #5845. But at a deep build
+// most of what it leaves on the middle version is small: measured on the live site at the 5,872-brick build, halving it
+// took a frame down by 16% to 46% and the largest far brick in view grew by 2 px at most, all under the 36 px at which a
+// far version hands over (#5747, 2026-12-29). So over `softCap` triangles the middle version is also taken from items
+// whose OWN size on screen is under that size, the smallest first, until the soft budget is met or none is left; an
+// item at or over the size is never taken, so a wall seen face on keeps its middle version whole. The band a lone
+// product changes in keeps the line still as the eye moves a step: an item on the far version (or not drawn yet) can be
+// taken under LOD_FAR_EXIT_PX, one already on the middle version or better only under LOD_FAR_ENTER_PX. Only an item
+// whose far version carries its sides' picture (`farPictured`, #5845) is taken: an older far version is an outline in one
+// colour and is shown no larger than it is today. `ownPxAt(index)` is the item's own size on screen (a set's members all
+// carry the set's size in `px`); it is asked only for items still on the middle version when the soft budget is passed.
+export const MID_SOFT_DETAIL_TRIANGLES = 600_000;
+const midCostOf = (item) => (item.midTris > 0 ? item.midTris : item.tris * MID_TRIANGLE_RATIO);
+function applyMidSoftBudget(items, tiers, softCap, ownPxAt) {
+  let total = 0;
+  const onMid = [];
+  items.forEach((item, index) => {
+    if (tiers[index] !== TIER_MID || !(item.tris > 0)) return;
+    total += midCostOf(item);
+    onMid.push(index);
+  });
+  if (total <= softCap) return;
+  const takeable = [];
+  for (const index of onMid) {
+    const item = items[index];
+    if (item.farPictured !== true) continue;
+    const ownPx = ownPxAt(index);
+    const drawnWell = item.current === TIER_MID || item.current === TIER_FULL;
+    if (ownPx < (drawnWell ? LOD_FAR_ENTER_PX : LOD_FAR_EXIT_PX)) takeable.push({ index, ownPx });
+  }
+  takeable.sort((a, b) => a.ownPx - b.ownPx);
+  for (const { index } of takeable) {
+    if (total <= softCap) break;
+    tiers[index] = TIER_FAR;
+    total -= midCostOf(items[index]);
   }
 }
 

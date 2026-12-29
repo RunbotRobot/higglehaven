@@ -70,7 +70,7 @@ import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
 import { advanceBatchEnclosure, MIN_ENCLOSURE_BATCH, ENCLOSURE_SLICE_MS } from './enclosedBatch.js';
 import { createFarView } from './farView.js';
-import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, TIER_MID, largestFirst, orderViolations, tierSizeSummary, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
+import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, MID_SOFT_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, TIER_MID, largestFirst, orderViolations, tierSizeSummary, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
 import { partsCarrySidesPicture, objectCarriesSidesPicture, setFarPictured } from './farPicture.js'; // #5845
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
@@ -748,6 +748,14 @@ let shopBatchCellM = SHOP_BATCH_CELL_M;
 window.__testSetShopBatchCellM = (metres) => { shopBatchCellM = metres ?? SHOP_BATCH_CELL_M; };
 let midTriangleCap = SHOP_MID_TRIANGLE_BUDGET;
 window.__testSetShopMidTriangleCap = (triangles) => { midTriangleCap = triangles ?? SHOP_MID_TRIANGLE_BUDGET; };
+// #5985: the soft budget under it (src/shop/lodTier.js applyMidSoftBudget): over this many triangles the middle version is
+// also taken from placements whose own size on screen is under the size a far version hands over at. The hook is the way
+// back for one page (pass MAX_MID_DETAIL_TRIANGLES for none) and how a walk or a measurement holds it to another figure.
+const midSoftBudget = {
+  cap: MID_SOFT_DETAIL_TRIANGLES,
+  ownPxAt: (index) => lodApparentPx(lodObjectsScratch[index].entry, lodObjectsScratch[index].object),
+};
+window.__testSetShopMidSoftTriangleCap = (triangles) => { midSoftBudget.cap = triangles ?? MID_SOFT_DETAIL_TRIANGLES; };
 
 // #5845: a set whose far versions carry their sides' picture is judged at a lone product's sizes. The hook turns that
 // off for one page (window.__testSetShopFarPictured(false)), for a figure or a still with and without it from one spot.
@@ -901,12 +909,13 @@ function updateInstanceLodTiers() {
         current: object.userData.lodApplied,
         held,
         group: set, // #5738: a set not beside the avatar keeps or leaves the middle version whole
+        farPictured: set ? set.farPictured === true : false, // #5985: the soft budget takes only what has a pictured far version
       });
       lodObjectsScratch.push({ entry, object });
     }
   }
   const reasons = tierReadoutOn ? [] : null;
-  const tiers = budgetedTiers(lodItemsScratch, undefined, undefined, fullTriangleCap, reasons, midTriangleCap);
+  const tiers = budgetedTiers(lodItemsScratch, undefined, undefined, fullTriangleCap, reasons, midTriangleCap, midSoftBudget);
   // #4189: a held item (no finished set job has looked at it) keeps its version, whatever the budget says.
   for (let i = 0; i < lodItemsScratch.length; i++) {
     if (lodItemsScratch[i].held) tiers[i] = lodObjectsScratch[i].object.userData.lodTier ?? TIER_FULL;
