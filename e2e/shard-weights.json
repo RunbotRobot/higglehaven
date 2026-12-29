@@ -217,6 +217,7 @@
   "dm-load-more.test.mjs": 13649,
   "dm-report-button.test.mjs": 22197,
   "duplicate-product-name-warning.test.mjs": 30671,
+  "earnings-real-stripe.test.mjs": 200000,
   "export-my-data.test.mjs": 13546,
   "extensibility-trim.test.mjs": 75203,
   "fake-stripe-bank-payment.test.mjs": 160000,
