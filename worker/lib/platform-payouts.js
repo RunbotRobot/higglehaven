@@ -66,6 +66,8 @@ async function loadOverview(env) {
     cushionCents: safe.known ? safe.cushionCents : null,
     // #5815: kept back so a tab seller's Transfer at the sale does not fail (0 unless tabs are on under the price model).
     tabFloatCents: safe.known ? safe.floatCents : null,
+    // #5910: the payment provider's charges for payouts sent this month and last, kept back until the provider has billed them.
+    providerFeesCents: safe.known ? safe.providerFeeCents : null,
     // #5636: sales tax collected and not yet due to the state. Inside the balance and not subtracted (it is paid to the state from the
     // bank); shown so a payout that carries it is seen for what it is. Read from the orders, so it is known even when the balance is not.
     salesTaxNotYetDueCents: safe.salesTaxCents,
@@ -114,6 +116,7 @@ export async function handlePlatformPayouts(request, env) {
     heldForSellersCents: overview.heldForSellersCents,
     cushionCents: overview.cushionCents,
     tabFloatCents: overview.tabFloatCents,
+    providerFeesCents: overview.providerFeesCents,
     bankLast4: overview.bankLast4,
     status: payout?.status ?? null,
     arrivalDate: payout?.arrival_date ?? null,

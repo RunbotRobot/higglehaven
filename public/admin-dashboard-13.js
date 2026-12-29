@@ -52,6 +52,8 @@
       + '<tr><th>Cushion for refunds and disputes</th><td>' + escapeHtml(dollars(o.cushionCents)) + '</td></tr>'
       // #5815: only while tabs are on under the price model; nothing is kept back otherwise, so no row.
       + (o.tabFloatCents > 0 ? '<tr><th>Kept for paying tab sellers at the sale</th><td>' + escapeHtml(dollars(o.tabFloatCents)) + '</td></tr>' : '')
+      // #5910: only once a payout has cost a charge; nothing is kept back before that, so no row.
+      + (o.providerFeesCents > 0 ? '<tr><th>Kept for the payment provider\'s charges on payouts sent this month and last (until it bills them)</th><td>' + escapeHtml(dollars(o.providerFeesCents)) + '</td></tr>' : '')
       + '<tr><th>Safe to pay out</th><td><strong>' + escapeHtml(dollars(o.safeCents)) + '</strong></td></tr>'
       + '<tr><th>Sales tax collected, not yet due to the state (inside the balance; you pay the state from the bank)</th><td>' + escapeHtml(dollars(o.salesTaxNotYetDueCents || 0)) + '</td></tr>'
       + '<tr><th>Company bank</th><td>' + (o.bankLast4 ? 'account ending ' + escapeHtml(o.bankLast4) : 'unknown') + '</td></tr>'
@@ -102,6 +104,7 @@
         + (fresh.owedPendingCents > 0 ? ' (after ' + dollars(fresh.owedPendingCents) + ' of negative pending balance)' : '') + '; ' + dollars(fresh.owedToBuildersCents) + ' stays for builders\' higgles, '
         + dollars(fresh.heldForSellersCents || 0) + ' for sellers\' held shares and '
         + dollars(fresh.cushionCents) + ' as a cushion for refunds and disputes.'
+        + (fresh.providerFeesCents > 0 ? ' ' + dollars(fresh.providerFeesCents) + ' stays for the payment provider\'s charges on payouts, until it bills them.' : '')
         + (fresh.tabFloatCents > 0 ? ' ' + dollars(fresh.tabFloatCents) + ' more stays for paying tab sellers at the sale.' : '')
         + (fresh.scheduleIsManual ? '' : ' Stripe is not set to Manual payouts, so this can race its own schedule.'),
       confirmLabel: 'Pay out ' + dollars(fresh.safeCents),

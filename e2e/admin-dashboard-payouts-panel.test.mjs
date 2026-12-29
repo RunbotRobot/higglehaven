@@ -17,7 +17,7 @@ page.on('pageerror', (err) => errors.push(err.message));
 page.on('console', (msg) => { if (msg.type() === 'error' && !msg.text().includes('Failed to load resource')) errors.push(msg.text()); });
 await page.context().addCookies([{ name: 'hh_session', value: token, url: BASE_URL }]);
 
-let overview = { known: true, availableCents: 150000, owedToBuildersCents: 40000, cushionCents: 5000, tabFloatCents: 2000, salesTaxNotYetDueCents: 9420, safeCents: 105000, scheduleInterval: 'manual', scheduleIsManual: true, bankLast4: '6789' };
+let overview = { known: true, availableCents: 150000, owedToBuildersCents: 40000, cushionCents: 5000, tabFloatCents: 2000, providerFeesCents: 238, salesTaxNotYetDueCents: 9420, safeCents: 105000, scheduleInterval: 'manual', scheduleIsManual: true, bankLast4: '6789' };
 let postAnswer = { status: 200, body: { paidOutCents: 105000, payoutId: 'po_1', status: 'pending', arrivalDate: 1893456000 } };
 const posts = [];
 await page.route('**/api/payouts', async (route) => {
@@ -123,6 +123,7 @@ const frontedTable = (await page.textContent('#frontedTabsTableWrap')).replace(/
 const frontedMarkupSafe = await page.evaluate(() => !document.querySelector('#frontedTabsTableWrap i'));
 console.log('fronted line:', frontedLine, '; fronted table:', frontedTable);
 const frontedOk = /Kept for paying tab sellers at the sale\s*\$20\.00/.test(figures)
+  && /Kept for the payment provider's charges on payouts sent this month and last \(until it bills them\)\s*\$2\.38/.test(figures) // #5910
   && /2 tab sales are not collected yet, from 1 shopper\. Sellers have been sent \$0\.10 and builders credited \$0\.0018/.test(frontedLine)
   && /shoppers owe \$0\.19 \(bank prices \$0\.18, sales tax \$0\.01\)/.test(frontedLine) && /\$0\.08 is still to be sent to sellers/.test(frontedLine)
   && /Older than 30 days.*1 sale: \$0\.10 sent to sellers, \$0\.0010 credited to builders/.test(frontedTable)
