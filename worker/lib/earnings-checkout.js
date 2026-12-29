@@ -17,14 +17,17 @@
 //     and is settled later by LOOKING the debit up (settleEarningsOrder), never by asking for it again, so a debit cannot arrive late
 //     behind a payment made another way. While it is open, this account's carts cannot be paid for by any means (minutes at most).
 //   - A double tap: one open earnings order per account (a unique index), so a second debit cannot start beside the first.
+//   - The balance is spent another way between the read and the debit (a payout, a reversal): the provider takes the debit all the same
+//     and the account goes below zero. The balance is read again after every debit, and one that overdrew is given back whole and its
+//     order closed (giveBackIfOverdrawn, #6016).
 //
 // What the provider answered in test mode (e2e/earnings-real-stripe.test.mjs, first run 2026-12-29), for what its pages do not say:
 //   1. a debit is found again by its `transfer_group` (GET /v1/charges?transfer_group=): yes;
 //   2. the debited money is in the platform's available balance at once, so the sellers' Transfers can follow it: yes (if one is ever
 //      refused for want of balance it is retried by the cron, as a cart paid by bank already is);
 //   3. a debit the balance cannot cover is NOT refused: one of $99,999.00 from an account holding $29.80 came back succeeded, and left
-//      the account below zero. So the balance read before the debit (spendableFor) is the only guard, and the read and the debit are two
-//      requests: #6016 is what closes the gap between them, and it comes before any switch;
+//      the account below zero. So the balance read before the debit (spendableFor) cannot be the only guard: the read and the debit are
+//      two requests. The balance is read again after the debit, and a debit that overdrew the account is given back (#6016);
 //   4. the smallest debit: one cent was accepted (a bank payment's minimum is applied here all the same);
 //   5. a debit comes back `succeeded` at once: yes (one that came back on its way would be unconfirmed to the buyer, its order would wait
 //      for it and never be closed under it; one that came back failed closes the order).
@@ -35,6 +38,7 @@ import { bankPaymentAvailable } from '../../shared/payment-price.js';
 import { orderCodeFor } from './order-code.js';
 import { createBasketOrder, cancelPendingBasketOrder } from './basket-orders.js';
 import { sellerSpendEarningsEnabled, spendableFor, spendConsentFor, MAX_SPEND_CENTS, SPEND_EARNINGS_CONSENT_VERSION } from './seller-spend-earnings.js';
+import { readAvailableCents } from './seller-payout-job.js';
 import { paymentChoiceEnabled, finalizeSucceededPaymentIntent } from './purchase-creation.js';
 import { settleEarlierBankPaymentsFor } from './bank-payment-guard.js';
 import { finalizeBasketPaymentIntent, priceCartLines, takeFreeCartLines } from './basket-checkout.js';
@@ -60,11 +64,72 @@ export async function findEarningsDebit(env, order) {
   return ours.find(went) || ours.find((c) => c.status !== 'failed') || ours[0] || null;
 }
 
+// #6016: the provider takes a debit the balance does not cover (test mode, 2026-12-29: $99,999.00 from an account holding $29.80 came
+// back succeeded), and the balance is read in one request and debited in another. So after a debit has gone through and before its order
+// is finished, the account's balance is read once more. If it stands below zero the debit is given back whole, by a Transfer to the
+// account (the provider's page: "To clear a connected account's negative balance ... send a transfer to the applicable account"), and the
+// order is closed: nobody is sent anything, the buyer has what they had, and the platform is out only the provider's 1.5% on that debit.
+//
+// Worked example: a seller holds $30.00 and pays a $20.00 cart; between the read and the debit a $25.00 payout leaves. The debit takes
+// the balance to -$15.00. It is read, $20.00 is sent back (the balance is $5.00, what the payout left), the order is closed, the buyer is
+// told their earnings did not cover it, and higglehaven has paid $0.30.
+//
+// Answers true when the debit was given back and the order closed; false when the order is to be finished. Throws when it cannot tell
+// (the balance cannot be read, or the Transfer's answer is lost twice): the order then stays open and is settled later, by this same
+// check. `lookFirst` (the later settling) asks the provider whether the debit was already given back, so it is never given back twice
+// once the idempotency key has lapsed.
+export async function giveBackIfOverdrawn(env, { basketOrderId, totalCents, accountId }, debit, { lookFirst = false } = {}) {
+  if (!accountId || !debit?.id) return false;
+  if (lookFirst) {
+    const made = await stripeRequest(env, 'GET', `transfers?transfer_group=${encodeURIComponent(basketOrderId)}&limit=20`);
+    if ((made?.data || []).some((transfer) => transfer?.metadata?.undoesDebit === debit.id)) {
+      await cancelPendingBasketOrder(env, basketOrderId);
+      return true;
+    }
+  }
+  const balanceCents = await readAvailableCents(env, accountId);
+  if (balanceCents === null) throw new Error('earnings: the balance after the debit could not be read');
+  if (balanceCents >= 0) return false;
+  const log = (actionType, detail) => env.DB.prepare(`INSERT INTO admin_action_log (log_id, admin_user_id, action_type, target_type, target_id, detail_json)
+      SELECT ?, NULL, ?, 'basket_order', ?, ? WHERE NOT EXISTS (SELECT 1 FROM admin_action_log WHERE action_type = ? AND target_id = ?)`)
+    .bind(`admin-action-${crypto.randomUUID()}`, actionType, basketOrderId, JSON.stringify({ debitId: debit.id, amountCents: totalCents, balanceAfterDebitCents: balanceCents, ...detail }), actionType, basketOrderId)
+    .run().catch((error) => console.error('earnings: an overdrawn debit was not logged', basketOrderId, error));
+  const send = () => stripeRequest(env, 'POST', 'transfers', {
+    amount: totalCents,
+    currency: 'usd',
+    destination: accountId,
+    transfer_group: basketOrderId,
+    metadata: { basketOrderId, undoesDebit: debit.id, reason: 'earnings_overdrawn' },
+  }, `earnings-undo:${basketOrderId}`);
+  // The provider will not send it back (the platform's own balance, say): the order is finished as paid, the account stays below zero as
+  // it would have without this check, and the admin log says so, so it is seen.
+  const kept = async (error) => {
+    console.error('earnings: an overdrawn debit could not be given back, the order is finished', basketOrderId, error?.providerCode, error?.message);
+    await log('earnings_overdrawn_kept', { why: error?.providerCode ?? null });
+    return false;
+  };
+  try {
+    await send();
+  } catch (first) {
+    if (isRefusal(first)) return kept(first);
+    try {
+      await send(); // the same key: the provider answers with the first try's result if it had one
+    } catch (second) {
+      if (isRefusal(second)) return kept(second);
+      throw second;
+    }
+  }
+  await cancelPendingBasketOrder(env, basketOrderId);
+  await log('earnings_debit_given_back', {});
+  return true;
+}
+
 // An open order whose debit is still on its way after this long is written to the admin log, once, so it is seen and not only waited on.
 export const EARNINGS_PENDING_LOGGED_AFTER_MS = 24 * 60 * 60 * 1000;
 
 // Settles one open earnings order from what the provider says: 'paid' (the debit went through: the order is finished now), 'closed' (no
-// debit, or one that failed, and the order is old enough that none can still arrive) or 'waiting'. Never asks for a debit. Throws if the
+// debit, or one that failed, and the order is old enough that none can still arrive; or a debit that overdrew the account and was given
+// back, #6016) or 'waiting'. Never asks for a debit. Throws if the
 // provider cannot be asked.
 // A debit that exists and has not failed may still go through (second read of #5998), so its order is never closed under it, however old:
 // closing it would leave the buyer debited with no order. It waits, and past a day it is written to the admin log once.
@@ -74,6 +139,9 @@ export async function settleEarningsOrder(env, order, nowMs = Date.now()) {
     : await findEarningsDebit(env, order);
   if (went(debit)) {
     await env.DB.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND payment_intent_id IS NULL`).bind(debit.id, order.basket_order_id).run();
+    // #6016: a debit that left the account below zero is given back and its order closed, here as when the buyer is answered.
+    const givenBack = await giveBackIfOverdrawn(env, { basketOrderId: order.basket_order_id, totalCents: order.total_cents, accountId: order.earnings_account_id }, debit, { lookFirst: true });
+    if (givenBack) return 'closed';
     await finalizeBasketPaymentIntent(env, paymentFromDebit(debit));
     return 'paid';
   }
@@ -224,9 +292,22 @@ export async function payCartFromEarnings(env, cart) {
     throw unconfirmed();
   }
 
-  // The money has moved. From here nothing is refused: the order is finished now, or by the cron if this request cannot.
+  // The money has moved. One thing can still undo it (#6016): the debit took the account below zero, because the balance was spent
+  // another way between the read and the debit. Then it is given back and the order closed. If that cannot be told now, the order stays
+  // open and is settled by the same check later.
+  await db.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND payment_intent_id IS NULL`).bind(debit.id, basketOrderId).run();
+  let givenBack;
   try {
-    await db.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND payment_intent_id IS NULL`).bind(debit.id, basketOrderId).run();
+    givenBack = await giveBackIfOverdrawn(env, { basketOrderId, totalCents, accountId: quote.accountId }, debit);
+  } catch (error) {
+    console.error('earnings: paid, and the balance after the debit is not known yet; the order stays open', basketOrderId, error?.message || error);
+    throw unconfirmed();
+  }
+  if (givenBack) {
+    throw new HttpError('Your earnings did not cover this cart after all. What was taken has been put back in your balance.', 409, { code: ERROR_CODES.EARNINGS_SHORT });
+  }
+  // From here nothing is refused: the order is finished now, or by the cron if this request cannot.
+  try {
     const finished = await (await finalizeBasketPaymentIntent(env, paymentFromDebit(debit), { answeringBuyer: true })).json();
     let freePurchases = [];
     if (cart.freeLines.length) {

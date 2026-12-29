@@ -241,19 +241,20 @@ describe('the fake Stripe', () => {
       expect(get(fake, `charges/${payment.id}?expand%5B%5D=balance_transaction`)[1].balance_transaction).toMatchObject({ amount: 2000, fee: 30, net: 1970 });
     });
 
-    it('is refused when the balance does not cover it, and nothing moves', () => {
+    it('goes through when the balance does not cover it, and leaves the account below zero, as the provider does (#6016)', () => {
       const fake = createFakeStripe();
       fake.state.accountBalances.acct_seller = 1999;
       const platformBefore = fake.state.balance.available;
-      const [status, body] = post(fake, 'charges', { amount: '2000', currency: 'usd', source: 'acct_seller' });
-      expect(status).toBe(400);
-      expect(body.error.code).toBe('balance_insufficient');
+      const [status, payment] = post(fake, 'charges', { amount: '2000', currency: 'usd', source: 'acct_seller' });
+      expect(status).toBe(200);
+      expect(payment).toMatchObject({ status: 'succeeded', paid: true, amount: 2000 });
+      expect(fake.state.accountBalances.acct_seller).toBe(-1);
+      expect(fake.state.balance.available).toBe(platformBefore + 2000 - 30);
+      // The account's own balance reads below zero, which is what the app looks at after a debit.
+      expect(fake.handle({ method: 'GET', path: 'balance', body: '', stripeAccount: 'acct_seller' })[1].available[0].amount).toBe(-1);
+      // A Transfer back to the account makes it good again.
+      expect(post(fake, 'transfers', { amount: '2000', currency: 'usd', destination: 'acct_seller' })[0]).toBe(200);
       expect(fake.state.accountBalances.acct_seller).toBe(1999);
-      expect(fake.state.balance.available).toBe(platformBefore);
-      expect(fake.state.accountDebits).toEqual([]);
-      // The whole balance, to the cent, can be spent.
-      expect(post(fake, 'charges', { amount: '1999', currency: 'usd', source: 'acct_seller' })[0]).toBe(200);
-      expect(fake.state.accountBalances.acct_seller).toBe(0);
     });
 
     it('an account the walk has given no balance holds nothing', () => {

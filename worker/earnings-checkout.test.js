@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, signupAdmin, signupSeller, signupBuilder } from './test-helpers.js';
 import { createFakeStripe } from '../scripts/fake-stripe-lib.mjs';
 import { spendableAfterRules, spendableFor, MAX_SPEND_CENTS, SPEND_EARNINGS_CONSENT_VERSION } from './lib/seller-spend-earnings.js';
-import { EARNINGS_SETTLE_AFTER_MS, EARNINGS_PENDING_LOGGED_AFTER_MS } from './lib/earnings-checkout.js';
+import { EARNINGS_SETTLE_AFTER_MS, EARNINGS_PENDING_LOGGED_AFTER_MS, settleEarningsOrder } from './lib/earnings-checkout.js';
 import { sweepPendingBasketOrders, BASKET_HEAL_AFTER_MS } from './lib/basket-sweeps.js';
 import { NEW_SELLER_PAYOUT_CAP_CENTS } from './lib/payout-dispute-guard.js';
 
@@ -284,25 +284,153 @@ describe('paying a cart from earnings', () => {
     expect((await spend(w.buyer)).body.spendableCents).toBe(NEW_SELLER_PAYOUT_CAP_CENTS - 15000);
   });
 
+  // #6016. The provider takes a debit the balance does not cover (test mode, 2026-12-29), so the faked one does too. `spentElsewhere`
+  // empties the buyer's balance to `leftCents` in the moment between the app's read of it and the debit.
+  const spentElsewhere = (fake, account, leftCents, also = () => {}) => {
+    const realFetch = globalThis.fetch;
+    let done = false;
+    globalThis.fetch = async (input, init = {}) => {
+      if (!done && String(typeof input === 'string' ? input : input.url).endsWith('/v1/charges') && init.method === 'POST') { done = true; fake.state.accountBalances[account] = leftCents; also(); }
+      return realFetch(input, init);
+    };
+  };
+  const logged = async (actionType, basketOrderId) => (await env.DB.prepare('SELECT detail_json FROM admin_action_log WHERE action_type = ? AND target_id = ?').bind(actionType, basketOrderId).all()).results.map((row) => JSON.parse(row.detail_json));
+
+  it('a balance spent elsewhere between the read and the debit: the debit goes through, is given back whole, and the order is closed', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake, sent } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    fake.state.accountBalances[w.sellerAccount] = 0;
+    const platformBefore = fake.state.balance.available;
+    spentElsewhere(fake, w.account, 500); // a $25.00 payout left in between
+    const refused = await pay(w.buyer);
+    expect(refused.response.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'earnings_short', error: 'Your earnings did not cover this cart after all. What was taken has been put back in your balance.' });
+    expect(JSON.stringify(refused.body)).not.toMatch(/insufficient|Stripe|connected account|negative/i);
+    // The provider took the debit: the balance stood at -$15.00. It was sent back whole, so the buyer holds what the payout left.
+    expect(fake.state.accountDebits).toEqual([expect.objectContaining({ account: w.account, amount: 2000, fee: 30 })]);
+    const transfers = Object.values(fake.state.transfers);
+    expect(transfers).toHaveLength(1);
+    expect(transfers[0]).toMatchObject({ amount: 2000, destination: w.account, metadata: expect.objectContaining({ undoesDebit: fake.state.accountDebits[0].id, reason: 'earnings_overdrawn' }) });
+    expect(fake.state.accountBalances[w.account]).toBe(500);
+    expect(fake.state.accountBalances[w.sellerAccount]).toBe(0); // the product's seller is sent nothing
+    expect(fake.state.balance.available - platformBefore).toBe(2000 - 30); // the fake does not take a Transfer off the platform's balance: higglehaven is out the 30 cents
+    expect(sent('charges')).toHaveLength(1);
+    const [order] = await ordersOf(w.buyerRow.user_id);
+    expect(order).toMatchObject({ status: 'cancelled', payment_intent_id: fake.state.accountDebits[0].id });
+    expect(await purchasesOf(order.basket_order_id)).toEqual([]);
+    expect(await cartOf(w.buyerRow.user_id)).toHaveLength(1); // the cart is still theirs to pay another way
+    expect(await logged('earnings_debit_given_back', order.basket_order_id)).toEqual([{ debitId: fake.state.accountDebits[0].id, amountCents: 2000, balanceAfterDebitCents: -1500 }]);
+    // Nothing is left open: with the balance made good the same cart can be paid from earnings, once.
+    fake.state.accountBalances[w.account] = 3000;
+    const paid = await pay(w.buyer);
+    expect(paid.response.status).toBe(200);
+    expect(fake.state.accountDebits).toHaveLength(2);
+    expect(fake.state.accountBalances[w.account]).toBe(1000);
+  });
+
+  it('a debit that leaves the balance at exactly nothing is not given back', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    spentElsewhere(fake, w.account, 2000);
+    const paid = await pay(w.buyer);
+    expect(paid.response.status).toBe(200);
+    expect(fake.state.accountBalances[w.account]).toBe(0);
+    expect(Object.values(fake.state.transfers).map((transfer) => transfer.destination)).toEqual([w.sellerAccount]);
+  });
+
+  it('when the balance cannot be read after the debit the order stays open, and the cron settles it by the same check', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    const realFetch = globalThis.fetch;
+    let down = false;
+    globalThis.fetch = async (input, init = {}) => {
+      const url = String(typeof input === 'string' ? input : input.url);
+      if (down && url.endsWith('/v1/balance')) return new Response('{}', { status: 500 });
+      const answer = await realFetch(input, init);
+      if (url.endsWith('/v1/charges') && init.method === 'POST') { down = true; fake.state.accountBalances[w.account] = -1500; } // spent elsewhere, and the balance cannot be read
+      return answer;
+    };
+    const unconfirmed = await pay(w.buyer);
+    expect(unconfirmed.response.status).toBe(502);
+    expect(unconfirmed.body.code).toBe('earnings_unconfirmed');
+    const [open] = await ordersOf(w.buyerRow.user_id);
+    expect(open).toMatchObject({ status: 'pending', payment_intent_id: fake.state.accountDebits[0].id });
+    expect(Object.values(fake.state.transfers)).toEqual([]);
+    // Still unreadable: the cron leaves it open (it throws inside the sweep, which counts nothing).
+    await sweepPendingBasketOrders(env, Date.now() + BASKET_HEAL_AFTER_MS + 1000).catch(() => {});
+    expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('pending');
+    // Readable again, and below zero: given back, closed, once.
+    down = false;
+    const swept = await sweepPendingBasketOrders(env, Date.now() + BASKET_HEAL_AFTER_MS + 2000);
+    expect(swept.healed).toBe(0);
+    expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('cancelled');
+    expect(Object.values(fake.state.transfers).map((transfer) => [transfer.amount, transfer.destination])).toEqual([[2000, w.account]]);
+    expect(fake.state.accountBalances[w.account]).toBe(500);
+    expect(await purchasesOf(open.basket_order_id)).toEqual([]);
+    await sweepPendingBasketOrders(env, Date.now() + BASKET_HEAL_AFTER_MS + 3000);
+    expect(Object.values(fake.state.transfers)).toHaveLength(1);
+  });
+
+  it('settling later never gives a debit back twice: one already given back is found at the provider and the order is only closed', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake, lose } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    lose.debitAnswers = 2; // the debit is made, its answer lost twice: the order stays open
+    expect((await pay(w.buyer)).response.status).toBe(502);
+    const [open] = await ordersOf(w.buyerRow.user_id);
+    const debitId = fake.state.accountDebits[0].id;
+    // It was given back already (by a request whose own answer was lost), under a key that has since lapsed; the balance is below zero again for another reason.
+    fake.handle({ method: 'POST', path: 'transfers', body: new URLSearchParams({ amount: '2000', currency: 'usd', destination: w.account, transfer_group: open.basket_order_id, 'metadata[undoesDebit]': debitId }).toString() });
+    fake.state.accountBalances[w.account] = -700;
+    const order = await env.DB.prepare('SELECT * FROM basket_orders WHERE basket_order_id = ?').bind(open.basket_order_id).first();
+    expect(await settleEarningsOrder(env, order)).toBe('closed');
+    expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('cancelled');
+    expect(Object.values(fake.state.transfers)).toHaveLength(1); // not sent a second time
+    expect(fake.state.accountBalances[w.account]).toBe(-700);
+    expect(await purchasesOf(open.basket_order_id)).toEqual([]);
+  });
+
+  it('when the provider will not send an overdrawn debit back, the order is finished as paid and the admin log says the account is overdrawn', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    fake.state.accountBalances[w.sellerAccount] = 0;
+    // The platform's own balance cannot cover the $20.00 back (it holds only the $19.70 the debit brought).
+    spentElsewhere(fake, w.account, 500, () => { fake.state.balance.available = 0; fake.state.balance.pending = 0; });
+    const paid = await pay(w.buyer);
+    expect(paid.response.status).toBe(200);
+    expect(paid.body).toMatchObject({ paidFromEarnings: true, totalCents: 2000 });
+    const [order] = await ordersOf(w.buyerRow.user_id);
+    expect(order.status).toBe('paid');
+    expect(fake.state.accountBalances[w.account]).toBe(-1500);
+    expect(await logged('earnings_overdrawn_kept', order.basket_order_id)).toEqual([{ debitId: fake.state.accountDebits[0].id, amountCents: 2000, balanceAfterDebitCents: -1500, why: 'balance_insufficient' }]);
+    expect(await logged('earnings_debit_given_back', order.basket_order_id)).toEqual([]);
+  });
+
   it('when the provider refuses the debit, closes the order, takes nothing, and says so in our words', async () => {
     const w = await world({ bankCents: [2000] });
     const { fake, sent } = provider();
     fake.state.accountBalances[w.account] = 3000;
-    // The balance is spent elsewhere between the read and the debit.
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (input, init = {}) => {
-      if (String(typeof input === 'string' ? input : input.url).endsWith('/v1/charges') && init.method === 'POST') fake.state.accountBalances[w.account] = 500;
+      if (String(typeof input === 'string' ? input : input.url).endsWith('/v1/charges') && init.method === 'POST') {
+        return new Response(JSON.stringify({ error: { type: 'invalid_request_error', code: 'account_invalid', message: 'This connected account cannot be debited.' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+      }
       return realFetch(input, init);
     };
     const refused = await pay(w.buyer);
     expect(refused.response.status).toBe(409);
-    expect(refused.body).toMatchObject({ code: 'earnings_short', error: 'Your earnings did not cover this cart after all. You were not charged.' });
+    expect(refused.body).toMatchObject({ code: 'payment_not_started', error: 'The payment from your earnings could not be made. You were not charged.' });
     expect(JSON.stringify(refused.body)).not.toMatch(/insufficient|Stripe|connected account/i);
-    expect(sent('charges')).toHaveLength(1); // a refusal is definite: not asked again
+    expect(sent('charges')).toEqual([]); // the refusal came from the provider's edge here; the fake was never reached
     const [order] = await ordersOf(w.buyerRow.user_id);
     expect(order.status).toBe('cancelled');
     expect(await purchasesOf(order.basket_order_id)).toEqual([]);
-    expect(fake.state.accountBalances[w.account]).toBe(500);
+    expect(fake.state.accountBalances[w.account]).toBe(3000);
+    expect(fake.state.accountDebits).toEqual([]);
     expect(await cartOf(w.buyerRow.user_id)).toHaveLength(1);
   });
 

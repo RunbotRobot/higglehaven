@@ -2484,8 +2484,8 @@ charges the platform 1.5% of the debit; the buyer pays the bank price. Worked ex
 balance falls to $10.00, the product's seller is sent $19.40, the builder is credited $0.20, and higglehaven keeps $0.40 and pays the provider $0.30.
 
 Refusals, all `409` with nothing charged: `earnings_consent_needed`; `earnings_not_offered` (not a seller, set-up unfinished, paused, a held line, a
-cart under a bank payment's minimum or over `maxCents`); `earnings_short` with `totalCents` and `spendableCents` (also when the provider refuses the
-debit); `earnings_busy` (an earlier payment from this account's earnings is still being checked); `earnings_already_paid` (that earlier payment turned out to
+cart under a bank payment's minimum or over `maxCents`); `earnings_short` with `totalCents` and `spendableCents` (and, without them, when a debit overdrew the
+balance and was given back, below); `earnings_busy` (an earlier payment from this account's earnings is still being checked); `earnings_already_paid` (that earlier payment turned out to
 have gone through, and its order has just been written). A lost answer is asked for once more under the same key; if it is still unknown the answer is
 `502 earnings_unconfirmed` and the order stays open. The page shows its own sentence for each code (`src/errorCopy.js`), so each code means one thing. The
 consent is in the data export as `commerce.spendEarningsConsent` and goes with the account when it is deleted. An open earnings order is settled by looking its debit up by the
@@ -2493,7 +2493,16 @@ order's id (`GET /v1/charges?transfer_group=`), never by asking for it again: fo
 its way, the order waits for it however long that takes (and is written to the admin log once after a day, `earnings_debit_still_pending`); not found,
 or found failed, after fifteen minutes, it is
 closed (the pending-order sweep, and the start of any cart payment by the same account, which is refused `earnings_busy` until then). One may be open per
-account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
+account (a unique index). **A debit the balance does not cover (#6016).** The provider does not refuse one (test mode, 2026-12-29:
+$99,999.00 from an account holding $29.80 came back succeeded), and the balance is read in one request and debited in another. So after every debit
+that has gone through, and before its order is finished, the account's balance is read again; if it stands below zero the debit is given back whole by a
+Transfer to the account (`metadata.undoesDebit`, idempotency key `earnings-undo:<order>`), the order is closed, nobody is sent anything, and the
+answer is `409 earnings_short` ("What was taken has been put back in your balance."); the admin log gets `earnings_debit_given_back`. Worked example: a
+seller holds $30.00 and pays a $20.00 cart while a $25.00 payout leaves in between: the debit takes the balance to -$15.00, $20.00 is sent back, the
+balance is $5.00, and higglehaven is out the provider's $0.30 on that debit. If the balance cannot be read, or the Transfer's answer is lost twice, the
+order stays open (`502 earnings_unconfirmed`) and the settling above makes the same check, first asking the provider whether the debit was already given
+back so it is never given back twice. If the provider will not send it back (the platform's own balance is short), the order is finished as paid, the
+account stays below zero, and the admin log gets `earnings_overdrawn_kept`. `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
 seller with a payout account while the switch is on, and nothing otherwise.
 
 **On the page (leaf 4, #5993).** The payment sheet draws a third row, "Pay from your earnings: $20.00. You have $30.00 to spend.", only when

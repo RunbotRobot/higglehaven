@@ -101,10 +101,12 @@ export function createFakeStripe({ firstId = 0 } = {}) {
     // charge on the platform whose `source` is the account's id (docs.stripe.com/connect/account-debits: "The API call returns the
     // Payment created on the platform account. It doesn't return a Charge", and it "creates a Transfer on the connected account").
     // The amount leaves that account's balance and arrives in the platform's, less what Stripe charges the platform for the debit.
-    // Stripe's page: "Debiting an account can't make the connected account balance become negative" (reserves aside), so a debit
-    // the balance does not cover is refused; an account the walk has not given a balance (state.accountBalances) holds nothing.
-    // Not read from Stripe, so guesses to be settled by a test-mode walk (#5994): the words of that refusal (the code here is the one
-    // Stripe uses for a transfer or payout the balance does not cover), and when the 1.5% leaves the platform (here: at once).
+    // Stripe's page: "Debiting an account can't make the connected account balance become negative unless you have reserves enabled
+    // (on by default for all new platforms created after January 31, 2017) and have a bank account in the same currency as the debit."
+    // Our platform has both, and test mode showed what that means (e2e/earnings-real-stripe.test.mjs, 2026-12-29, #6016): a debit of
+    // $99,999.00 from an account holding $29.80 came back succeeded. So a debit the balance does not cover GOES THROUGH here too and
+    // leaves the account below zero; the app is what has to notice. An account the walk has not given a balance (state.accountBalances)
+    // is not one of ours and is refused. The 1.5% leaves the platform at once, as test mode showed.
     // Any other charge made directly is not something the app does, and is refused so a wrong call cannot pass unnoticed.
     if (resource === 'charges' && method === 'POST' && !a) {
       const source = typeof form.source === 'string' ? form.source : '';
@@ -115,8 +117,8 @@ export function createFakeStripe({ firstId = 0 } = {}) {
       if (!Number.isInteger(amount) || amount <= 0) return [400, { error: { type: 'invalid_request_error', param: 'amount', message: 'Invalid positive integer' } }];
       if (amount > 10_000_000) return [400, { error: { type: 'invalid_request_error', param: 'amount', message: 'Amount must be no more than $100,000.00' } }];
       if ((form.currency || 'usd') !== 'usd') return [400, { error: { type: 'invalid_request_error', param: 'currency', message: 'The currency must match the default currency of the connected account.' } }];
-      const held = state.accountBalances[source] ?? 0;
-      if (held < amount) return [400, { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'The connected account has insufficient funds in its Stripe balance for this debit.' } }];
+      if (!(source in state.accountBalances)) return [400, { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'The connected account has insufficient funds in its Stripe balance for this debit.' } }];
+      const held = state.accountBalances[source];
       state.accountBalances[source] = held - amount;
       const fee = accountDebitFeeCents(amount);
       state.balance.available += amount - fee;
