@@ -10,7 +10,10 @@ await page.waitForSelector('#account-menu-toggle', { state: 'visible', timeout: 
 let quote = { available: true, floorCents: 28906, balanceCents: 5000, chargeCents: 238, sendCents: 4762 };
 const posts = [];
 await page.route('**/api/sellers/me/stripe-account*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configured: true, connected: true, status: 'complete' }) }));
-await page.route('**/api/sellers/me/payouts', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ availableCents: 5000, heldCents: 0, nextEligibleAt: null }) }));
+// With the rule on the server also says what the seller's balance with the provider holds (`payoutRule`); the figures worked out from the
+// orders are deliberately different here ($99.00), so the walk can tell which of the two the screen says.
+let payouts = { availableCents: 9900, heldCents: 0, nextEligibleAt: null, payoutRule: { balance: { availableCents: 5000, pendingCents: 0 } } };
+await page.route('**/api/sellers/me/payouts', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payouts) }));
 await page.route('**/api/sellers/me/payout-now', async (route) => {
   if (route.request().method() === 'POST') {
     posts.push(JSON.parse(route.request().postData() || '{}'));
@@ -26,6 +29,9 @@ await openPayoutsLeaf(page);
 await page.waitForFunction(() => /payment provider charges/.test(document.querySelector('#bud-leaf-payouts')?.textContent || ''), null, { timeout: 15000 });
 const ruleOk = /paid out once a month, free, when it reaches \$289\.06\./.test(await leafText());
 const lineOk = /Your balance is \$50\.00\. You can take a payout now: the payment provider charges \$2\.38 to send it, so \$47\.62 is sent\./.test(await leafText());
+// One way to be paid while the rule is on: what is owed is the provider's balance, and the old Cash out is not drawn.
+const cashOutShown = () => page.evaluate(() => [...document.querySelectorAll('#bud-leaf-payouts button')].some((b) => b.textContent.trim() === 'Cash out' && !b.hidden));
+const owedByRuleOk = /\$50\.00 owed to you so far/.test(await leafText()) && !/Available to cash out|\$99\.00/.test(await leafText()) && !(await cashOutShown());
 
 await page.click('#bud-leaf-payouts .payout-now button');
 await page.waitForSelector('#confirm-modal.visible', { timeout: 10000 });
@@ -37,11 +43,14 @@ const postOk = posts.length === 1 && posts[0].expectedChargeCents === 238;
 
 // Closed (the switch is off): nothing is drawn.
 quote = { available: false, closed: true };
+payouts = { availableCents: 5000, heldCents: 0, nextEligibleAt: null };
 await closeLeaf();
 await openPayoutsLeaf(page);
 await page.waitForFunction(() => /owed to you/.test(document.querySelector('#bud-leaf-payouts')?.textContent || ''), null, { timeout: 15000 });
 await page.waitForTimeout(500);
 const closedOk = (await page.$('#bud-leaf-payouts .payout-now:not([hidden])')) === null && (await page.$('#bud-leaf-payouts .payout-now')) !== null;
+// ...and the screen is as it was before the rule: the figures from the orders, and Cash out.
+const beforeRuleOk = /\$50\.00 owed to you so far/.test(await leafText()) && /Available to cash out: \$50\.00/.test(await leafText()) && (await cashOutShown());
 
-console.log({ ruleOk, lineOk, modalOk, postOk, closedOk });
-await finish(browser, { pass: ruleOk && lineOk && modalOk && postOk && closedOk && errors.length === 0, label: '#5910: a payout on request names the provider\'s charge, and is not drawn while closed', errors });
+console.log({ ruleOk, lineOk, owedByRuleOk, modalOk, postOk, closedOk, beforeRuleOk });
+await finish(browser, { pass: ruleOk && lineOk && owedByRuleOk && modalOk && postOk && closedOk && beforeRuleOk && errors.length === 0, label: '#5910: a payout on request names the provider\'s charge with no Cash out beside it, and is not drawn while closed', errors });

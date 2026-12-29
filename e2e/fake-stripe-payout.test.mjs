@@ -127,6 +127,15 @@ const wantCharge = providerPayoutChargeCents(share, { firstThisMonth: true });
 const quote = await (await seller.get('/api/sellers/me/payout-now')).json();
 check(quote.available === true && quote.balanceCents === share && quote.chargeCents === wantCharge && quote.sendCents === share - wantCharge,
   `the quote is the balance ${share}, the provider's charge ${wantCharge} and ${share - wantCharge} sent (${JSON.stringify(quote)})`);
+// The old Cash out would have sent the whole balance at no charge to the seller and at the platform's cost: with the rule on it is refused,
+// and the Payouts screen is told the balance the provider holds.
+const oldCashOut = await seller.post('/api/sellers/me/payouts');
+const oldCashOutBody = await oldCashOut.json().catch(() => ({}));
+state = await fakeState();
+check(oldCashOut.status() === 409 && /paid out once a month, free, when it reaches \$289\.06/.test(oldCashOutBody.error || '') && Object.keys(state.payouts).length === 0,
+  `the old Cash out is refused with the rule, and no payout is made (${oldCashOut.status()} ${JSON.stringify(oldCashOutBody).slice(0, 160)})`);
+const summary = await (await seller.get('/api/sellers/me/payouts')).json();
+check(summary.payoutRule?.balance?.availableCents === share && summary.payoutRule.balance.pendingCents === 0, `Payouts is told the balance the provider holds (${JSON.stringify(summary.payoutRule)})`);
 const wrong = await seller.post('/api/sellers/me/payout-now', { data: { expectedChargeCents: wantCharge + 1 } });
 check(wrong.status() === 409, `a charge the seller did not see is refused (${wrong.status()})`);
 state = await fakeState();

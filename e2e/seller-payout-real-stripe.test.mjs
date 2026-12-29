@@ -11,7 +11,8 @@
 //      and then pays out the rest, and the account is left with exactly nothing;
 //   4. what Stripe's books show for that reversal: the platform's balance transaction for it (its fee should be 0: the provider charges
 //      nothing for a reversal) and the account's own lines for it and for the payout;
-//   5. a second request in the same month is refused and Stripe is unchanged.
+//   5. a second request in the same month is refused and Stripe is unchanged;
+//   6. the old Cash out, which sent a balance at no charge to the seller, is refused while the rule is on.
 //
 // The daily job's free payout at the floor makes the same payout call and is walked on the fake only (this server has no cron route).
 // The buyer pays with Stripe's test payment method whose money is available at once (`pm_card_bypassPending`): a payout can only send
@@ -232,10 +233,17 @@ const soldRight = confirmed.body?.status === 'succeeded' && [200, 201].includes(
 const quote = (await fetchJson(sellerPage, '/api/sellers/me/payout-now')).body || {};
 console.log(`the quote (should be the balance ${SELLER_CENTS}, the provider's charge ${CHARGE_CENTS}, ${SENT_CENTS} sent):`, JSON.stringify(quote));
 const quoteRight = quote.available === true && quote.balanceCents === SELLER_CENTS && quote.chargeCents === CHARGE_CENTS && quote.sendCents === SENT_CENTS;
+// The old Cash out (POST /api/sellers/me/payouts) would send the whole balance at no charge to the seller and at the platform's cost: with
+// the rule on it is refused, and the Payouts screen is told the balance Stripe holds for the seller.
+const oldCashOut = await post(sellerPage, '/api/sellers/me/payouts', {});
+const summary = (await fetchJson(sellerPage, '/api/sellers/me/payouts')).body || {};
+console.log(`the old Cash out (should be 409 with the rule), and what Payouts is told (should be ${SELLER_CENTS} available, 0 pending):`, oldCashOut.status, oldCashOut.body?.error || '', JSON.stringify(summary.payoutRule ?? null));
+const oldCashOutClosed = oldCashOut.status === 409 && /paid out once a month, free/.test(oldCashOut.body?.error || '')
+  && summary.payoutRule?.balance?.availableCents === SELLER_CENTS && summary.payoutRule.balance.pendingCents === 0;
 const wrong = await post(sellerPage, '/api/sellers/me/payout-now', { expectedChargeCents: CHARGE_CENTS + 1 });
 const afterWrong = { reversed: sale ? (await stripe('GET', `transfers/${sale.id}`)).body?.amount_reversed : null, payouts: ((await stripe('GET', 'payouts?limit=10', undefined, sellerAccountId)).body?.data || []).length };
-console.log('a charge the seller did not see (should be 409, and Stripe unchanged: 0 reversed, 0 payouts):', wrong.status, JSON.stringify(afterWrong));
-const wrongRefused = wrong.status === 409 && afterWrong.reversed === 0 && afterWrong.payouts === 0;
+console.log('a charge the seller did not see (should be 409, and after it and the old Cash out Stripe is unchanged: 0 reversed, 0 payouts):', wrong.status, JSON.stringify(afterWrong));
+const wrongRefused = wrong.status === 409 && oldCashOutClosed && afterWrong.reversed === 0 && afterWrong.payouts === 0;
 
 const platformBefore = await balanceOf();
 const took = await post(sellerPage, '/api/sellers/me/payout-now', { expectedChargeCents: CHARGE_CENTS });
@@ -289,6 +297,7 @@ for (const list of [errors, sellerErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 }
 const dropOne = (list, status) => { const at = list.findIndex((e) => new RegExp(`Failed to load resource: the server responded with a status of ${status}`).test(e)); if (at >= 0) list.splice(at, 1); };
+if (oldCashOut.status === 409) dropOne(sellerErrors, 409);
 if (wrong.status === 409) dropOne(sellerErrors, 409);
 if (again.status === 409) dropOne(sellerErrors, 409);
 console.log('switches on / product right / seller complete / schedule manual / sold right / quote right / wrong charge refused / took right / reversal right / reversal free / payout right / nothing left / seller books right / record right / refused a second time:',
