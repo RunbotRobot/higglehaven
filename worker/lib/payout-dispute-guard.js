@@ -12,7 +12,7 @@
 // Pure arithmetic in `sendableAfterGuards`, one read per seller in `payoutSendable`, no new table. Built for today's size: the held figure reads the seller's
 // card sales of the last DISPUTE_PAYOUT_DELAY_DAYS days (at most HELD_SALES_LOOKED_AT of them, newest first, past that the whole balance is held, so over-holding is the error).
 import { disputeCostToSellerEnabled } from './dispute-recovery.js';
-import { purchaseSellerShareCents } from './seller-payouts-tax.js';
+import { purchaseSellerShareCents, PHYSICAL_GOOD_HOLD_DAYS } from './seller-payouts-tax.js';
 
 export const DISPUTE_PAYOUT_DELAY_DAYS = 14;
 export const NEW_SELLER_DAYS = 30;
@@ -33,22 +33,41 @@ export function sendableAfterGuards({ availableCents, heldCents = 0, newSeller =
   };
 }
 
-// What this seller's payout may send out of `availableCents` right now. With the switch off it is the whole balance, unchanged.
+// What this seller's payout may send out of `availableCents` right now. Two holds read the seller's orders in ONE query, so an order that both holds claim is counted once:
+//   - delivery (#6006, the owner-confirmed #454 rule; always, since every caller runs behind the payout rule's own switch): the share of a physical order not yet delivery-confirmed
+//     and not shipped PHYSICAL_GOOD_HOLD_DAYS ago stays in the balance, whatever the method. With the payout rule off nobody reads this.
+//   - dispute (#5921, only with DISPUTE_COST_TO_SELLER_ENABLED): card sales younger than the delay, and the new-seller cap.
+// With both off the balance is unchanged.
 export async function payoutSendable(env, db, sellerId, availableCents, now = Date.now()) {
-  if (!disputeCostToSellerEnabled(env)) return { sendableCents: availableCents, heldCents: 0, cappedCents: 0, newSeller: false, guarded: false };
-  const since = new Date(now - DISPUTE_PAYOUT_DELAY_DAYS * DAY_MS).toISOString();
+  const disputeOn = disputeCostToSellerEnabled(env);
+  const sinceDispute = new Date(now - DISPUTE_PAYOUT_DELAY_DAYS * DAY_MS).toISOString();
+  const shippedCut = new Date(now - PHYSICAL_GOOD_HOLD_DAYS * DAY_MS).toISOString();
+  // by_delivery: the delivery hold claims the order (it wins when both do, so the dollars are named once).
   const { results } = await db.prepare(`
-    SELECT total_cents, commission_cents, refunded_amount_cents FROM purchases
-    WHERE seller_id = ? AND payment_method = 'card' AND refunded_at IS NULL AND created_at >= ?
+    SELECT total_cents, commission_cents, refunded_amount_cents, by_delivery FROM (
+      SELECT total_cents, commission_cents, refunded_amount_cents, created_at,
+        (is_digital_good = 0 AND (payment_intent_id IS NOT NULL OR tab_id IS NOT NULL) AND paid_out_at IS NULL AND delivery_confirmed_at IS NULL
+          AND (shipped_at IS NULL OR shipped_at > ?)) AS by_delivery,
+        (? = 1 AND payment_method = 'card' AND created_at >= ?) AS by_dispute
+      FROM purchases WHERE seller_id = ? AND refunded_at IS NULL
+    ) WHERE by_delivery = 1 OR by_dispute = 1
     ORDER BY created_at DESC LIMIT ${HELD_SALES_LOOKED_AT}
-  `).bind(sellerId, since).all();
+  `).bind(shippedCut, disputeOn ? 1 : 0, sinceDispute, sellerId).all();
   // Past the look-at limit the rest cannot be counted, so the whole balance is held: over-holding is the safe error.
-  const heldCents = results.length >= HELD_SALES_LOOKED_AT
-    ? Math.max(Math.floor(availableCents), 0)
-    : results.reduce((sum, row) => sum + Math.max(purchaseSellerShareCents(row), 0), 0);
-  // The first sale that carried money: a free order (total 0) does not start the clock, or a seller could age out of the cap by taking their own free product.
-  const first = await db.prepare('SELECT MIN(created_at) AS first_at FROM purchases WHERE seller_id = ? AND total_cents > 0').bind(sellerId).first();
-  // A seller with no paid sale on record at all is new: whatever is in their balance did not come from a sale a dispute could reach, but the cap costs nothing there.
-  const newSeller = !first?.first_at || Date.parse(first.first_at) > now - NEW_SELLER_DAYS * DAY_MS;
-  return { ...sendableAfterGuards({ availableCents, heldCents, newSeller }), guarded: true };
+  const overLimit = results.length >= HELD_SALES_LOOKED_AT;
+  let deliveryHeldCents = 0;
+  let disputeHeldCents = 0;
+  for (const row of results) {
+    const share = Math.max(purchaseSellerShareCents(row), 0);
+    if (row.by_delivery) deliveryHeldCents += share; else disputeHeldCents += share;
+  }
+  const heldCents = overLimit ? Math.max(Math.floor(availableCents), 0) : deliveryHeldCents + disputeHeldCents;
+  let newSeller = false;
+  if (disputeOn) {
+    // The first sale that carried money: a free order (total 0) does not start the clock, or a seller could age out of the cap by taking their own free product.
+    const first = await db.prepare('SELECT MIN(created_at) AS first_at FROM purchases WHERE seller_id = ? AND total_cents > 0').bind(sellerId).first();
+    // A seller with no paid sale on record at all is new: whatever is in their balance did not come from a sale a dispute could reach, but the cap costs nothing there.
+    newSeller = !first?.first_at || Date.parse(first.first_at) > now - NEW_SELLER_DAYS * DAY_MS;
+  }
+  return { ...sendableAfterGuards({ availableCents, heldCents, newSeller }), deliveryHeldCents, disputeHeldCents, guarded: disputeOn };
 }

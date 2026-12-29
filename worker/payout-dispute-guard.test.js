@@ -29,13 +29,14 @@ async function seller(label) {
   return { ...made, accountId: `acct_${label}${counter}` };
 }
 // A sale of `totalCents` with a 3% commission (so the seller's share is 97%), `ageDays` old.
-async function sale(sellerId, totalCents, ageDays, { method = 'card', refunded = false } = {}) {
+async function sale(sellerId, totalCents, ageDays, { method = 'card', refunded = false, physical = false, shippedDaysAgo = null, delivered = false } = {}) {
   counter += 1;
   await env.DB.prepare(`
     INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, seller_id, unit_price_cents, quantity, total_cents, commission_cents,
-      builder_share_cents, platform_share_cents, payment_method, created_at, refunded_at)
-    VALUES (?, 'i', 't', NULL, ?, ?, 1, ?, ?, 0, 0, ?, ?, ?)
-  `).bind(`pdg-${counter}`, sellerId, totalCents, totalCents, Math.round(totalCents * 0.03), method, daysAgo(ageDays), refunded ? daysAgo(ageDays - 1) : null).run();
+      builder_share_cents, platform_share_cents, payment_method, created_at, refunded_at, payment_intent_id, is_digital_good, shipped_at, delivery_confirmed_at)
+    VALUES (?, 'i', 't', NULL, ?, ?, 1, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?)
+  `).bind(`pdg-${counter}`, sellerId, totalCents, totalCents, Math.round(totalCents * 0.03), method, daysAgo(ageDays), refunded ? daysAgo(ageDays - 1) : null,
+    physical ? `pi_pdg_${counter}` : null, physical ? 0 : 0, shippedDaysAgo === null ? null : daysAgo(shippedDaysAgo), delivered ? daysAgo(1) : null).run();
 }
 
 describe('the arithmetic', () => {
@@ -167,5 +168,25 @@ describe('the payout job under the guards', () => {
     fakeStripe({ [s.accountId]: floor + 90000 }, calls); // balance less the held $970.00 is under the floor
     await sweepSellerPayouts(env, NOW);
     expect(calls.filter((c) => c.account === s.accountId)).toEqual([]);
+  });
+
+  it('#6006: an unshipped or recently shipped physical order stays in the balance, with the dispute rule off, and an order both holds claim is counted once', async () => {
+    delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+    const who = await seller('pdgdeliv');
+    await sale(who.sellerId, 10000, 40, { physical: true });                                   // never shipped: held ($97)
+    await sale(who.sellerId, 10000, 40, { physical: true, shippedDaysAgo: 3 });                // shipped 3 days ago: held ($97)
+    await sale(who.sellerId, 10000, 40, { physical: true, shippedDaysAgo: 8 });               // shipped 8 days ago: released
+    await sale(who.sellerId, 10000, 40, { physical: true, shippedDaysAgo: 1, delivered: true }); // delivered: released
+    await sale(who.sellerId, 10000, 40, { physical: true, refunded: true });                   // refunded: nothing to hold
+    await sale(who.sellerId, 10000, 40);                                                       // no payment intent (simulated or digital): not held
+    const off = await payoutSendable(env, env.DB, who.sellerId, 100000, NOW);
+    expect(off).toMatchObject({ heldCents: 9700 * 2, deliveryHeldCents: 9700 * 2, disputeHeldCents: 0, newSeller: false, sendableCents: 100000 - 9700 * 2 });
+    // With the dispute rule on, a young unshipped card order is claimed by both holds and held once, named as delivery; a young card sale shipped long ago is the dispute's.
+    env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+    await sale(who.sellerId, 10000, 2, { physical: true });
+    await sale(who.sellerId, 10000, 2, { physical: true, shippedDaysAgo: 8 });
+    const on = await payoutSendable(env, env.DB, who.sellerId, 100000, NOW);
+    expect(on).toMatchObject({ deliveryHeldCents: 9700 * 3, disputeHeldCents: 9700 });
+    expect(on.heldCents).toBe(9700 * 4);
   });
 });

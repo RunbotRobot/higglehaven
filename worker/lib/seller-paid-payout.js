@@ -15,6 +15,7 @@ import { stripeConfigured, stripeRequest } from '../index.js';
 import { sellerPayoutScheduleEnabled } from './seller-payout-schedule.js';
 import { providerPayoutChargeCents } from './provider-payout-charges.js';
 import { payoutMonth, readAvailableCents, sendPayout } from './seller-payout-job.js';
+import { PHYSICAL_GOOD_HOLD_DAYS } from './seller-payouts-tax.js';
 import { payoutSendable, DISPUTE_PAYOUT_DELAY_DAYS, NEW_SELLER_PAYOUT_CAP_CENTS, NEW_SELLER_DAYS } from './payout-dispute-guard.js'; // #5921 leaf 5
 
 export const MIN_SENT_CENTS = 100; // a payout smaller than a dollar is not worth the charge to the seller
@@ -56,8 +57,12 @@ export async function paidPayoutQuote(env, db, seller, now = Date.now()) {
   const chargeCents = keepsCharge ? carried.provider_charge_cents : providerPayoutChargeCents(availableCents, { firstThisMonth: !sentThisMonth });
   const sendCents = availableCents - (chargeCents - (keepsCharge ? carried.fee_taken_cents : 0));
   if (sendCents < MIN_SENT_CENTS) {
-    const held = guard.heldCents > 0 || guard.cappedCents > 0
-      ? ` Of your balance of ${dollars(balanceCents)}, ${dollars(availableCents)} can be taken now: ${guard.heldCents > 0 ? `the money from card sales is held for ${DISPUTE_PAYOUT_DELAY_DAYS} days in case of a dispute` : ''}${guard.heldCents > 0 && guard.cappedCents > 0 ? ', and ' : ''}${guard.cappedCents > 0 ? `a payout is at most ${dollars(NEW_SELLER_PAYOUT_CAP_CENTS)} while your first sale is under ${NEW_SELLER_DAYS} days old` : ''}.`
+    const reasons = [];
+    if (guard.deliveryHeldCents > 0) reasons.push(`money for a physical order is held until the buyer confirms delivery, or ${PHYSICAL_GOOD_HOLD_DAYS} days after you mark it shipped`);
+    if (guard.disputeHeldCents > 0) reasons.push(`the money from card sales is held for ${DISPUTE_PAYOUT_DELAY_DAYS} days in case of a dispute`);
+    if (guard.cappedCents > 0) reasons.push(`a payout is at most ${dollars(NEW_SELLER_PAYOUT_CAP_CENTS)} while your first sale is under ${NEW_SELLER_DAYS} days old`);
+    const held = reasons.length > 0
+      ? ` Of your balance of ${dollars(balanceCents)}, ${dollars(availableCents)} can be taken now: ${reasons.join(', and ')}.`
       : '';
     return { available: false, availableCents, chargeCents, reason: `Your balance is ${dollars(balanceCents)} and the payment provider's charge for a payout is ${dollars(chargeCents)}, so there would be too little left to send.${held}` };
   }
