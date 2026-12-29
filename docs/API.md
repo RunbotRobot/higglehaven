@@ -2492,7 +2492,7 @@ go back to. Four things are guesses until the test-mode walk of #5994 and are li
 A seller's payout sooner than the free one, for the payment provider's charge. Off (`available: false`, "Payouts on request are not open yet.") while
 `SELLER_PAYOUT_SCHEDULE_ENABLED` is off. `GET` answers `{ available: true, balanceCents, chargeCents, sendCents }` read from the provider's balance now,
 or `{ available: false, reason }` in our words (payouts not set up, paused, one already taken this month, a payout in flight, or a balance too small to
-send at least $1 after the charge). `POST { expectedChargeCents }` must name the charge the seller saw: a different charge now answers `409` and takes
+send at least $1 after the charge); both carry `floorCents` (the balance at which the monthly payout is free, worked out from the provider's rates), which the Payouts leaf and the Add a product price step use to say the rule in dollars. `POST { expectedChargeCents }` must name the charge the seller saw: a different charge now answers `409` and takes
 nothing. It then takes the charge by reversing part of the seller's newest Transfers by a plan that is stored before the first reversal (`fee_plan_json`; every
 reversal carries the run id and a fixed idempotency key, so a try cut off part-way, or two requests at once, neither lose nor repeat one; one request at a
 time works on a run, `locked_at`; if the Transfers cannot cover what is still needed nothing more is taken). A run that stops part-way keeps what it took and

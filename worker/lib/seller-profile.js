@@ -39,6 +39,7 @@ import { handleSellerPayouts, unpaidProceedsBlockMessage, sellerHasHeldShares } 
 import { sellerPayoutScheduleEnabled, setManualPayoutSchedule } from './seller-payout-schedule.js'; // #5910
 import { paidPayoutQuote, takePaidPayout } from './seller-paid-payout.js'; // #5910 leaf 5
 import { handleSpendEarnings } from './seller-spend-earnings.js'; // #5924
+import { payoutFloorCents } from './provider-payout-charges.js'; // #5910 leaf 7
 import {
   sellerFromRow, getOrCreateSellerForUser, stripeAccountStatusJson, stripeConfigured, stripeRequest,
   stripeRequestV2, deriveStripeOnboardingStatus, requireSessionSeller, integerValue, selectRowsByIdsChunked,
@@ -355,9 +356,11 @@ async function handlePayoutNow(request, env, db) {
     // `closed`: the switch is off, so the screen draws nothing at all (a refusal sentence would be a line about something that does not exist yet).
     if (!sellerPayoutScheduleEnabled(env)) return json({ available: false, closed: true });
     const quote = await paidPayoutQuote(env, db, seller);
+    // `floorCents`: the balance at which the monthly payout is free, worked out from the provider's rates (never a second copy on a page).
+    const floorCents = payoutFloorCents();
     return json(quote.available
-      ? { available: true, balanceCents: quote.availableCents, chargeCents: quote.chargeCents, sendCents: quote.sendCents }
-      : { available: false, reason: quote.reason, ...(Number.isInteger(quote.availableCents) ? { balanceCents: quote.availableCents, chargeCents: quote.chargeCents } : {}) });
+      ? { available: true, floorCents, balanceCents: quote.availableCents, chargeCents: quote.chargeCents, sendCents: quote.sendCents }
+      : { available: false, floorCents, reason: quote.reason, ...(Number.isInteger(quote.availableCents) ? { balanceCents: quote.availableCents, chargeCents: quote.chargeCents } : {}) });
   }
   const body = await readJson(request);
   const done = await takePaidPayout(env, db, seller, body?.expectedChargeCents);
