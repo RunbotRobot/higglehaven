@@ -7617,12 +7617,12 @@ not-yet-landed sub-issue of the same tracking issue.
 
 **Far ring (#5782).** A `POST /api/presence` report that sends `"far": true` is also answered with `far`: up to 40 people beyond the
 caller's own area (nearest first, within 600 m, never the caller, anyone either side of a block, or anyone flying), each
-`{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day. It is cut in memory from one
+`{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day, and `look` when the person is not drawn as the default body: `"assistant"` for an assistant on shift, `"own"` for someone wearing an avatar of their own (one word, never which avatar). The page draws a far person as the default body simplified, in the near body's own colours, an assistant in her shirt, and someone in their own avatar in plain grey, so nobody changes colour as the near ring takes over (`src/shop/farPeople.js`, `src/shop/avatarColors.js`). It is cut in memory from one
 site-wide snapshot of live positions kept in the edge cache for 8 seconds (`worker/lib/far-presence.js`), so it adds no Worker
 request and reads from D1 only the caller's own block list. No chat, voice, crowding or tap belong to it. An assistant on shift is in the
 snapshot at the spot the server gives her (she reports no position of her own), so she is seen from far off like anyone else; a person on her own
-lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 21 rows in 2 trips with no
-assistant on shift and 30 rows in 3 trips with one, at most once every 8 seconds for the whole site.
+lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 26 rows in 2 trips with no
+assistant on shift (21 before the look: one more row a person for their worn avatar, and one more again for each person who wears one: 28 with two of the five), and nine more rows in a third trip with an assistant on shift, at most once every 8 seconds for the whole site.
 
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's

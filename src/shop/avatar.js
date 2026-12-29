@@ -73,6 +73,7 @@ import {
 // module and that one.
 import { disposeObject3D, reportRendererMemoryDiagnostic } from './mode.js';
 import { markSharedModelResources } from '../sharedModelResources.js';
+import { AVATAR_BODY_COLOR, AVATAR_SKIN_COLOR, AVATAR_HAIR_COLOR } from './avatarColors.js'; // #5782: the far figure wears the same
 
 // The default avatar (docs/SPEC.md §2: "a single, standard, deliberately
 // non-gendered avatar assigned instantly at registration"). No character
@@ -111,8 +112,8 @@ function sharedMesh(geometry, material) {
 
 export function createShopAvatar() {
   const geometries = defaultBodyGeometries();
-  const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x5b8dc9 });
-  const headMaterial = new THREE.MeshStandardMaterial({ color: 0xe8c9a0 });
+  const bodyMaterial = new THREE.MeshStandardMaterial({ color: AVATAR_BODY_COLOR });
+  const headMaterial = new THREE.MeshStandardMaterial({ color: AVATAR_SKIN_COLOR });
 
   function limb(geometry, length, material) {
     const pivot = new THREE.Group();
@@ -186,7 +187,7 @@ export function createShopAvatar() {
   // back of the neck, and pokes very slightly above the head's own crown
   // (z max ~1.03R vs the head's 1R) for a bit of volume instead of a
   // shrink-wrapped skullcap.
-  const hairMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3626 });
+  const hairMaterial = new THREE.MeshStandardMaterial({ color: AVATAR_HAIR_COLOR });
   const hair = sharedMesh(geometries.hair, hairMaterial);
   hair.scale.set(1, 0.95, 0.75);
   hair.position.set(0, -SHOP_AVATAR_HEAD_RADIUS_M * 0.05, SHOP_AVATAR_HEAD_RADIUS_M * 0.32);

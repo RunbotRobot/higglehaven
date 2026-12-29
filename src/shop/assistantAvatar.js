@@ -17,9 +17,10 @@ import {
   SHOP_AVATAR_HEAD_RADIUS_M,
 } from '../main.js';
 import { assistantBusyFrom, assistantNameFrom } from './assistantLabel.js';
+import { ASSISTANT_SHIRT_COLOR, ASSISTANT_PATCH_COLOR } from './avatarColors.js'; // #5782: the far figure of an assistant wears the same shirt
 
-const SHIRT_COLOR = 0xf4f1ea;
-const PATCH_COLOR = 0x3f8f5a;
+const SHIRT_COLOR = ASSISTANT_SHIRT_COLOR;
+const PATCH_COLOR = ASSISTANT_PATCH_COLOR;
 // #3556: the top of the default avatar's head, for anything that hangs above it (the speech cue).
 export const AVATAR_HEAD_TOP_Z_M = SHOP_AVATAR_LEG_LENGTH_M + SHOP_AVATAR_TORSO_LENGTH_M + SHOP_AVATAR_TORSO_RADIUS_M * 2
   + SHOP_AVATAR_HEAD_RADIUS_M * 2;
