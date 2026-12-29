@@ -7562,7 +7562,10 @@ not-yet-landed sub-issue of the same tracking issue.
 caller's own area (nearest first, within 600 m, never the caller, anyone either side of a block, or anyone flying), each
 `{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day. It is cut in memory from one
 site-wide snapshot of live positions kept in the edge cache for 8 seconds (`worker/lib/far-presence.js`), so it adds no Worker
-request and reads from D1 only the caller's own block list. No chat, voice, crowding or tap belong to it.
+request and reads from D1 only the caller's own block list. No chat, voice, crowding or tap belong to it. An assistant on shift is in the
+snapshot at the spot the server gives her (she reports no position of her own), so she is seen from far off like anyone else; a person on her own
+lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 21 rows in 2 trips with no
+assistant on shift and 30 rows in 3 trips with one, at most once every 8 seconds for the whole site.
 
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's

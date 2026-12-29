@@ -116,10 +116,17 @@ async function listOnShiftAssistants(db, excludeUserIds = []) {
 // reads for an assistant). Empty when none are on shift or the landlet is not an
 // assistant's spot.
 export async function onShiftAssistantRowsFor(db, landletId, excludeUserIds = []) {
+  return (await onShiftAssistantRows(db, excludeUserIds)).filter((row) => row.landlet_id === landletId);
+}
+
+// #5782: every assistant on shift who has a spot, wherever it is, in the same shape. The far ring's snapshot reads this (once per snapshot
+// for the whole site, never per person): an assistant reports no position of her own, so without it she is in nobody's far ring and can be
+// seen only from the lándlet she stands on.
+export async function onShiftAssistantRows(db, excludeUserIds = []) {
   const rows = [];
   for (const shift of await listOnShiftAssistants(db, excludeUserIds)) {
     const spot = shift.spot;
-    if (!spot || spot.landletId !== landletId) continue;
+    if (!spot) continue;
     rows.push({
       user_id: shift.user_id,
       builder_id: shift.builder_id,
