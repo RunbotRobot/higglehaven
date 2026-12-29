@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
-import { openCartFromCard, readPurchaseConfirmation } from './helpers.mjs';
+import { openCartFromCard, readPurchaseConfirmation, steadyGet } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -175,7 +175,7 @@ const pressPay = (page) => press(page, '#bud-leaf-basket .basket-pay-button');
 // closed so the world can be touched again. '' when none came. `empty`: the cart closed by itself and holds nothing.
 async function boughtNotice(page, { wear = false } = {}) {
   const told = await readPurchaseConfirmation(page, { wear });
-  const lines = told.came ? ((await (await page.context().request.get(`${base}/api/basket`)).json()).lines || []).length : null;
+  const lines = told.came ? ((await (await steadyGet(page.context(), `${base}/api/basket`)).json()).lines || []).length : null;
   return { text: told.text, empty: told.came && told.cartOpen === false && lines === 0, wearOffered: told.wearOffered, wearSaid: told.wearSaid ?? '' };
 }
 async function myPurchasesText(page) {
@@ -203,7 +203,7 @@ let told = await boughtNotice(first.page, { wear: true });
 check(/It went on your tab; nothing is charged yet\. Your tab is now \$0\.30\./.test(told.text) && told.empty, `the avatar is theirs at once, and the cart is empty (${told.text})`);
 // #5804: the confirmation names the avatar from the order and offers to wear it at once.
 check(/^Purchase complete .+ is yours\./.test(told.text) && /Wear it now, or later from Settings, on the Shop tab, under My avatars\./.test(told.text) && told.wearOffered, `the confirmation names what was bought and offers to wear it (${told.text})`);
-const wornNow = (await (await first.page.context().request.get(`${base}/api/builders/me/avatar`)).json()).avatar;
+const wornNow = (await (await steadyGet(first.page.context(), `${base}/api/builders/me/avatar`)).json()).avatar;
 check(told.wearSaid === 'You are wearing it.' && Boolean(wornNow?.equippedTemplateId), `"Wear it now" puts the bought avatar on (${told.wearSaid} | ${wornNow?.equippedTemplateId})`);
 let state = await fakeState();
 check(Object.keys(state.paymentMethods).length === 1 && Object.keys(state.intents).length === 0, `a card is saved at the fake and nothing is charged (${Object.keys(state.paymentMethods).length} cards, ${Object.keys(state.intents).length} payments)`);

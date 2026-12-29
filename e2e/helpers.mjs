@@ -1244,6 +1244,20 @@ export async function payFromCard(page, press = async (selector) => { await page
   await openCartFromCard(page, press);
   await press('#bud-leaf-basket .basket-pay-button');
 }
+// A GET from the walk's own side of a page's session, asked again once when the connection it went out on had just been
+// closed. The dev server closes a connection that has been idle for 15 s, and a request that goes out on it in the couple
+// of milliseconds before the walk's side hears of that is reset with nothing answered ("socket hang up", ECONNRESET):
+// measured for #5804 as about 1 request in 150 sent at that moment, and met once in six CI runs of fake-stripe-tab's read of the
+// cart. A GET changes nothing, so asking again is safe; any other failure is thrown.
+export async function steadyGet(context, url, get = (u) => context.request.get(u)) {
+  try {
+    return await get(url);
+  } catch (error) {
+    if (!/ECONNRESET|socket hang up/i.test(String(error?.message ?? error))) throw error;
+    return get(url);
+  }
+}
+
 // #5804: the one confirmation after a purchase. Waits for it and answers what it says, whether the cart and the product's card have closed,
 // its delivery link if it carries one, and whether it offers to wear what was bought; then closes it (unless `close` is false) so the world can
 // be touched again. `came` is false, with no words, when none appeared in time.
