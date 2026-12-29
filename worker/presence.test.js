@@ -77,6 +77,7 @@ describe('Avatar presence (#1095)', () => {
       expect(got.body.avatars).toEqual([{
         userId: await userIdOf(other),
         builderId: other.builderId,
+        farId: expect.stringMatching(/^[0-9a-f]{12}$/), // #5782: the far ring's id for the same person
         landletId: 'presence-landlet-1',
         x: 4,
         y: 5,
