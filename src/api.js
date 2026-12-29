@@ -670,11 +670,12 @@ export async function fetchBuilderRedeemStatus() {
   return requestJson('/builders/me/redeem');
 }
 
-export async function redeemHiggles(amountCents) {
+export async function redeemHiggles(amountCents, expectedChargeCents) {
+  // #5910: the payment provider's charge the builder saw and confirmed; the server refuses a redemption whose charge is another figure.
   return requestJson('/builders/me/redeem', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(amountCents === undefined ? {} : { amountCents }),
+    body: JSON.stringify({ ...(amountCents === undefined ? {} : { amountCents }), ...(expectedChargeCents === undefined ? {} : { expectedChargeCents }) }),
   });
 }
 
