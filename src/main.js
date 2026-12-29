@@ -1049,7 +1049,7 @@ document.addEventListener('click', (event) => {
     // to look the result up in afterwards.
     await showNotice({
       title: 'Delivery confirmed',
-      message: 'Thank you! The seller can now cash out for this order.',
+      message: 'Thank you! The seller can now be paid for this order.',
     });
   } catch (err) {
     await showNotice({

@@ -50,6 +50,8 @@ export async function payoutSendable(env, db, sellerId, availableCents, now = Da
           AND (shipped_at IS NULL OR shipped_at > ?)) AS by_delivery,
         (? = 1 AND payment_method = 'card' AND created_at >= ?) AS by_dispute
       FROM purchases WHERE seller_id = ? AND refunded_at IS NULL
+        -- #6006: a sale still held for payout set-up (#5272) has put nothing in the seller's balance, so there is nothing of it to hold back.
+        AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = purchases.purchase_id AND h.state = 'held')
     ) WHERE by_delivery = 1 OR by_dispute = 1
     ORDER BY created_at DESC LIMIT ${HELD_SALES_LOOKED_AT}
   `).bind(shippedCut, disputeOn ? 1 : 0, sinceDispute, sellerId).all();

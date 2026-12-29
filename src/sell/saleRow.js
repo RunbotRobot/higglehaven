@@ -129,9 +129,9 @@ export function buildSaleRow(purchase, { onChanged, showProduct = false, onMessa
     const shipping = document.createElement('div');
     shipping.className = 'product-sale-row-shipping';
     if (purchase.deliveryConfirmedAt) {
-      shipping.textContent = 'Delivery confirmed — available to cash out.';
+      shipping.textContent = 'Delivery confirmed — this money is released to you.';
     } else if (purchase.shippedAt) {
-      shipping.textContent = `Shipped ${dateText(purchase.shippedAt)} — available 7 days after shipping if not confirmed sooner.`;
+      shipping.textContent = `Shipped ${dateText(purchase.shippedAt)} — released to you 7 days after shipping if not confirmed sooner.`;
       // #4600: the carrier and tracking number the buyer reads, with a way to add or correct them.
       const line = document.createElement('div');
       line.className = 'product-sale-row-tracking-line';
