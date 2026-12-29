@@ -12,10 +12,11 @@
 //      with no refund of the debit.
 // One more answer is only printed, as a NOTE: whether Stripe takes a debit of one cent (it did on 2026-12-29).
 //
-// What this file no longer asks, because the answer is known and asking is costly: a debit LARGER than the balance. On 2026-12-29 Stripe's
-// test mode accepted one outright (HTTP 200, succeeded), leaving the test account far below zero and taking its 1.5% from the platform's
-// shared test balance, which other files' Transfers draw on. So the provider does not refuse a debit the balance cannot cover: the app's
-// own check of the balance is the only thing that stops one (#6016).
+// A debit LARGER than the balance: on 2026-12-29 Stripe's test mode accepted one of $99,999.00 outright (HTTP 200, succeeded), leaving
+// the test account far below zero and taking its 1.5% from the platform's shared test balance, which other files' Transfers draw on.
+// So the provider does not refuse a debit the balance cannot cover, and the app reads the balance again after every debit and gives an
+// overdrawing one back (#6016). This file now asks only what that check rests on, with $2.00 over the balance, and puts it back:
+//   6. a debit of $2.00 more than the balance goes through, the balance then reads -$2.00, and a Transfer back makes it whole.
 //
 // The buyer's earnings are put there by this file: a Transfer from the platform's test balance to the buyer's own connected TEST
 // account, after a top-up with Stripe's test payment method whose money is available at once (as e2e/held-sale-real-stripe.test.mjs
@@ -192,7 +193,7 @@ if (!sellerAccountId || !buyerAccountId) {
 // --- The buyer's earnings: $30.00 sent to their own account from the platform's test balance, which is topped up first by what is short
 // (the sizing of e2e/held-sale-real-stripe.test.mjs, #5920: a Transfer with no source charge draws on the card part of the available
 // balance, less what pending owes). The same balance has to cover the refund's Transfer later. ---
-const TRANSFER_ROOM_CENTS = EARNED_CENTS + REFUND_CENTS + SELLER_CENTS + 400; // the seller's Transfer too, so the walk does not rest on the debit's money being available at once (that answer is printed below)
+const TRANSFER_ROOM_CENTS = EARNED_CENTS + REFUND_CENTS + SELLER_CENTS + 3600; // the seller's Transfer too, so the walk does not rest on the debit's money being available at once (that answer is printed below)
 const usdRows = (list) => (list || []).filter((b) => b.currency === 'usd');
 const partOf = (rows, type) => rows.reduce((sum, b) => sum + (b.source_types && Number.isInteger(b.source_types[type]) ? b.source_types[type] : (b.source_types ? 0 : b.amount)), 0);
 async function balanceBySource() {
@@ -297,6 +298,24 @@ const refundRight = refunded.status === 200 && Boolean(refunded.body?.purchase?.
   && JSON.stringify(toBuyer) === JSON.stringify([REFUND_CENTS, EARNED_CENTS]) && saleNow.amount_reversed === SELLER_CENTS && debitRefunds.length === 0
   && buyerRefunded.available + buyerRefunded.pending === EARNED_CENTS - BANK_CENTS + REFUND_CENTS;
 
+// 5. What the app's check after a debit rests on (#6016), asked of Stripe by this file's own calls on the buyer's TEST account: a debit of
+// $2.00 more than the balance goes through, the balance then READS below zero in the field the app reads (available), and a Transfer of
+// the same amount back makes it what it was. This is the one small debit past the balance this file makes; it costs the shared test
+// balance 1.5% of about $32.
+const heldBefore = buyerRefunded.available;
+const overAmount = heldBefore + 200;
+const over = await stripe('POST', 'charges', { amount: String(overAmount), currency: 'usd', source: buyerAccountId, description: 'e2e earnings: a debit of $2.00 more than the balance' });
+let heldBelow = await balanceOf(buyerAccountId);
+for (let attempt = 0; attempt < 6 && over.status === 200 && heldBelow.available !== -200; attempt++) { await sleep(3000); heldBelow = await balanceOf(buyerAccountId); }
+const back = over.status === 200
+  ? await stripe('POST', 'transfers', { amount: String(overAmount), currency: 'usd', destination: buyerAccountId, description: 'e2e earnings: the debit given back', 'metadata[undoesDebit]': over.body?.id || '' })
+  : { status: 0, body: null };
+let heldAgain = await balanceOf(buyerAccountId);
+for (let attempt = 0; attempt < 6 && back.status === 200 && heldAgain.available !== heldBefore; attempt++) { await sleep(3000); heldAgain = await balanceOf(buyerAccountId); }
+console.log(`a debit of ${overAmount} from a balance of ${heldBefore}, then given back (should be 200 succeeded, then -200 available, then 200 and ${heldBefore} available again):`,
+  over.status, over.body?.status ?? over.body?.error?.message, JSON.stringify(heldBelow), back.status, back.body?.error?.message || '', JSON.stringify(heldAgain));
+const overdraftRight = over.status === 200 && (over.body?.status === 'succeeded' || over.body?.paid === true) && heldBelow.available === -200 && back.status === 200 && heldAgain.available === heldBefore;
+
 // One answer the app never asks for in the ordinary course (a bank payment's minimum is applied before any debit), printed for the issue;
 // it decides no pass or fail. This file's own call, on the buyer's TEST account, which holds far more than a cent.
 const oneCent = await stripe('POST', 'charges', { amount: '1', currency: 'usd', source: buyerAccountId, description: 'e2e earnings: a debit of one cent' });
@@ -308,9 +327,9 @@ for (const list of [errors, sellerErrors]) {
   list.splice(0, list.length, ...list.filter((e) => !/Failed to load resource: the server responded with a status of 403/.test(e)));
 }
 if (unagreed.status === 409) { const at = errors.findIndex((e) => /Failed to load resource: the server responded with a status of 409/.test(e)); if (at >= 0) errors.splice(at, 1); }
-console.log('product right / earned / offered / consent right / paid right / debit right / books right / refund right:',
-  productRight, earned, offered, consentRight, paidRight, debitRight, booksRight, refundRight);
-const pass = productRight && earned && offered && consentRight && paidRight && debitRight && booksRight && refundRight && errors.length === 0 && sellerErrors.length === 0;
+console.log('product right / earned / offered / consent right / paid right / debit right / books right / refund right / overdraft right:',
+  productRight, earned, offered, consentRight, paidRight, debitRight, booksRight, refundRight, overdraftRight);
+const pass = productRight && earned && offered && consentRight && paidRight && debitRight && booksRight && refundRight && overdraftRight && errors.length === 0 && sellerErrors.length === 0;
 await browser.close();
 await sellerBrowser.close();
 console.log('page errors:', errors.length || sellerErrors.length ? [...errors, ...sellerErrors] : 'none');
