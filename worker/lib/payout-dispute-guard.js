@@ -10,7 +10,7 @@
 //      for the next run: the most a brand-new seller can have drawn out before a first dispute lands is bounded in dollars.
 //
 // Pure arithmetic in `sendableAfterGuards`, one read per seller in `payoutSendable`, no new table. Built for today's size: the held figure reads the seller's
-// card sales of the last DISPUTE_PAYOUT_DELAY_DAYS days (at most HELD_SALES_LOOKED_AT of them, newest first, counted whole past that so over-holding is the error).
+// card sales of the last DISPUTE_PAYOUT_DELAY_DAYS days (at most HELD_SALES_LOOKED_AT of them, newest first, past that the whole balance is held, so over-holding is the error).
 import { disputeCostToSellerEnabled } from './dispute-recovery.js';
 import { purchaseSellerShareCents } from './seller-payouts-tax.js';
 
@@ -42,9 +42,13 @@ export async function payoutSendable(env, db, sellerId, availableCents, now = Da
     WHERE seller_id = ? AND payment_method = 'card' AND refunded_at IS NULL AND created_at >= ?
     ORDER BY created_at DESC LIMIT ${HELD_SALES_LOOKED_AT}
   `).bind(sellerId, since).all();
-  const heldCents = results.reduce((sum, row) => sum + Math.max(purchaseSellerShareCents(row), 0), 0);
-  const first = await db.prepare('SELECT MIN(created_at) AS first_at FROM purchases WHERE seller_id = ?').bind(sellerId).first();
-  // A seller with no sale on record at all is new: whatever is in their balance did not come from a sale a dispute could reach, but the cap costs nothing there.
+  // Past the look-at limit the rest cannot be counted, so the whole balance is held: over-holding is the safe error.
+  const heldCents = results.length >= HELD_SALES_LOOKED_AT
+    ? Math.max(Math.floor(availableCents), 0)
+    : results.reduce((sum, row) => sum + Math.max(purchaseSellerShareCents(row), 0), 0);
+  // The first sale that carried money: a free order (total 0) does not start the clock, or a seller could age out of the cap by taking their own free product.
+  const first = await db.prepare('SELECT MIN(created_at) AS first_at FROM purchases WHERE seller_id = ? AND total_cents > 0').bind(sellerId).first();
+  // A seller with no paid sale on record at all is new: whatever is in their balance did not come from a sale a dispute could reach, but the cap costs nothing there.
   const newSeller = !first?.first_at || Date.parse(first.first_at) > now - NEW_SELLER_DAYS * DAY_MS;
   return { ...sendableAfterGuards({ availableCents, heldCents, newSeller }), guarded: true };
 }
