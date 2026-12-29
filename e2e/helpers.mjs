@@ -1249,7 +1249,7 @@ export async function payFromCard(page, press = async (selector) => { await page
 // be touched again. `came` is false, with no words, when none appeared in time.
 export async function readPurchaseConfirmation(page, { timeout = 30000, close = true, wear = false } = {}) {
   const came = await page.waitForFunction(() => { const el = document.getElementById('purchase-confirmation'); return !!el && !el.hidden; }, null, { timeout }).then(() => true).catch(() => false);
-  if (!came) return { came: false, text: '', cartOpen: null, cardOpen: null, noticeOpen: null, link: '', wearOffered: false };
+  if (!came) return { came: false, text: '', cartOpen: null, cardOpen: null, noticeOpen: null, link: '', wearOffered: false, held: false };
   await page.waitForTimeout(400); // the cart's leaf folds away
   const read = await page.evaluate(() => ({
     text: [document.getElementById('purchase-confirmation-title').textContent, ...[...document.querySelectorAll('#purchase-confirmation-lines p')].map((p) => p.textContent)].join(' ').replace(/\s+/g, ' ').trim(),
@@ -1258,6 +1258,12 @@ export async function readPurchaseConfirmation(page, { timeout = 30000, close = 
     noticeOpen: document.getElementById('notice-modal').classList.contains('visible'),
     link: document.getElementById('purchase-confirmation-copy').hidden ? '' : document.getElementById('purchase-confirmation-copy').value,
     wearOffered: !document.getElementById('purchase-confirmation-wear-btn').hidden,
+    // While it carries a delivery link nothing else can be tapped: the flower's head, a tap away from a reload, is under the clear sheet.
+    held: (() => {
+      const head = document.getElementById('account-menu-toggle')?.getBoundingClientRect();
+      const top = head ? document.elementFromPoint(head.left + head.width / 2, head.top + head.height / 2) : null;
+      return !document.getElementById('purchase-confirmation-hold').hidden && top?.id === 'purchase-confirmation-hold';
+    })(),
   }));
   // `wear`: press "Wear it now" and answer what the panel then says (its status line), '' when it said nothing in time.
   if (wear && read.wearOffered) {
@@ -1268,6 +1274,7 @@ export async function readPurchaseConfirmation(page, { timeout = 30000, close = 
   if (close) {
     await page.locator('#purchase-confirmation-close-btn').click({ timeout: 4000 }).catch(() => page.locator('#purchase-confirmation-close-btn').dispatchEvent('click'));
     await page.waitForFunction(() => document.getElementById('purchase-confirmation').hidden, null, { timeout: 4000 }).catch(() => {});
+    read.heldAfterClose = await page.evaluate(() => !document.getElementById('purchase-confirmation-hold').hidden);
   }
   return { came: true, ...read };
 }

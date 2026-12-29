@@ -7796,6 +7796,19 @@
       #purchase-confirmation::before {
         display: none;
       }
+      /* While the confirmation holds a delivery link, a clear sheet over the page takes every other tap (the notice window's own
+         level, so it is above the flower and any panel), and the confirmation stands above it. It paints nothing. */
+      #purchase-confirmation-hold {
+        position: fixed;
+        inset: 0;
+        z-index: 27;
+      }
+      #purchase-confirmation-hold[hidden] {
+        display: none;
+      }
+      #purchase-confirmation[data-holds-link='true'] {
+        z-index: 28;
+      }
       #purchase-confirmation-title {
         margin: 0;
         font-size: var(--text-xl);

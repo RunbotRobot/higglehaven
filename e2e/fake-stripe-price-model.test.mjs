@@ -308,6 +308,15 @@ await shop.page.waitForFunction(() => { const b = document.getElementById('check
 await shop.page.locator('#checkout-pay-btn').click();
 await waitUntil(async () => shop.plan.cardIntents.length === 1 && linesOf(shop.plan.cardIntents[0]).length === 1, 'the card payment being finished', 45000);
 {
+  // #5804: the cart and the card close and one confirmation says what was bought, what the card was charged and, for something shipped, its
+  // delivery link. While it carries that link (shown only once) nothing else can be tapped until its Close; closing it lets the page go.
+  const told = await readPurchaseConfirmation(shop.page);
+  check(/^Purchase complete .+ is yours\. Your card was charged \$20\.70\. The seller has your address\. Once you receive it, confirm delivery with this link so the seller gets paid\. It is shown only once, so copy it now\. It is listed in My purchases\.$/.test(told.text), `the confirmation says what was bought, what the card was charged and what to do with the link (${told.text})`);
+  check(/^https?:\/\/\S+$/.test(told.link), `the delivery link is in the confirmation, by itself (${told.link.slice(0, 60)})`);
+  check(told.held === true && told.heldAfterClose === false, `while it holds the link nothing else can be tapped, and its Close lets the page go (${told.held}, ${told.heldAfterClose})`);
+  check(told.cartOpen === false && told.cardOpen === false && told.noticeOpen === false, 'the cart and the card closed, and no second window follows');
+}
+{
   const id = shop.plan.cardIntents[0];
   const [line] = linesOf(id);
   const money = await moneyOf(id);

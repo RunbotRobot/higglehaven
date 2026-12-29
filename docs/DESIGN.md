@@ -443,8 +443,9 @@ browser dialog (#3889; the table of what existed is in the first comment on that
   popup should disappear. We should probably show some kind of followup confirmation of the purchase."): the cart and the card
   close and one panel in the card's own shell (`#purchase-confirmation`, `src/shop/purchaseConfirmationPanel.js`) rests at the
   bottom of the screen and says what was bought, what was charged and the next thing for that kind of product, with a burst of
-  confetti at the product (#3945). It is not a modal, dims nothing and covers less of the world than the card did. The one-time
-  delivery link is inside it, so it stays until its Close is pressed.
+  confetti at the product (#3945). It dims nothing and paints less of the world than the card did. The one-time delivery link is
+  inside it: while it carries one it is held like the notice it replaced (a clear sheet takes every other tap until its Close), so
+  nothing, a mode petal's reload included, can take the link away first; without a link the world behind it stays live.
 - **(b) In the leaf or the modal, by the control that was used.** `showInlineActionStatus`
   (`src/ui/inlineActionStatus.js`) or the sheet's own status line. A confirmation of something done in
   a leaf ("Report sent") belongs here, not over the world.

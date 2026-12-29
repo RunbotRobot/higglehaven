@@ -466,7 +466,8 @@ the next thing: for one avatar, "Wear it now, or later from Settings, on the Sho
 "Wear it now" button that puts it on at once; for an animation, where to apply it; for something sent by post, "The
 seller has your address." and its delivery link (see below). It ends by saying the order is listed in My purchases. It
 stays until its "×" is tapped, except that opening another product's card or a menu sheet puts it away when it holds no
-delivery link. The product shows under "My purchases".
+delivery link. While it does hold a delivery link, nothing else on the screen can be tapped until its "×" is tapped, so
+the link cannot be lost by accident. The product shows under "My purchases".
 
 **If something goes wrong:**
 - A sheet titled "Verify to continue" appears instead. It is the adult check: it asks
@@ -622,8 +623,9 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
   take it out with "Remove", and the button comes back. A row that says "The price changed" has an "Accept new price"
   button instead: tapping it keeps the product in the cart at the new price.
 - After paying for something sent by post, the "Purchase complete" panel shows a link for each product in a box under
-  its words, to confirm it arrived. The links are shown once, so they copy them then; the panel stays until its "×" is
-  tapped.
+  its words, to confirm it arrived. The links are shown once, so they copy them then; the panel stays, and nothing else
+  can be tapped, until its "×" is tapped. Someone who says the screen stopped answering after a purchase is looking at
+  this panel: they copy the link, then tap its "×".
 - The payment fails, they are charged twice, or they want a refund: that is money. Say plainly that you cannot do it
   yourself, say you are sending it to the team, and use the runbook's hand-off.
 

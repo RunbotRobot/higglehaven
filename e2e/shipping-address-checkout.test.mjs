@@ -167,6 +167,7 @@ const confirmation = await readPurchaseConfirmation(page, { close: false });
 check(/^Purchase complete .+ is yours\. Nothing was charged\. The seller has your address\. It is listed in My purchases\.$/.test(confirmation.text), `one confirmation says what was bought, that nothing was charged, and what comes next (${confirmation.text})`);
 check(confirmation.cartOpen === false && confirmation.cardOpen === false, 'the cart and the product\'s card closed by themselves');
 check(confirmation.noticeOpen === false && !confirmation.wearOffered, 'no second window follows, and nothing offers to wear a thing that is shipped');
+check(confirmation.held === false && confirmation.link === '', 'with no delivery link to keep, the world behind it can still be touched');
 await shot('confirmation');
 await page.waitForTimeout(2500);
 check(await page.evaluate(() => !document.getElementById('purchase-confirmation').hidden), 'the confirmation stays until it is closed');

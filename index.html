@@ -1014,9 +1014,12 @@
       </div>
       <button id="product-card-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
     </div>
-    <!-- #5804: the one confirmation after a purchase. It takes the place the product's card had (the same shell, the same size) and is not
-         a modal: nothing behind it is dimmed or locked. It stays until its Close is pressed (a delivery link is shown only once), and all of
-         its text can be selected. src/shop/purchaseConfirmationPanel.js fills it. -->
+    <!-- #5804: the one confirmation after a purchase. It takes the place the product's card had (the same shell, the same size) and
+         nothing behind it is dimmed. It stays until its Close is pressed, and all of its text can be selected. While it holds a delivery
+         link (shown only once: the server keeps only its hash) the clear sheet before it keeps every other tap away, as the notice window
+         it replaced did, so nothing (a mode petal reloads the page) can take the link away before it is copied.
+         src/shop/purchaseConfirmationPanel.js fills it. -->
+    <div id="purchase-confirmation-hold" hidden></div>
     <div id="purchase-confirmation" class="world-card" role="dialog" aria-labelledby="purchase-confirmation-title" tabindex="-1" hidden>
       <h2 id="purchase-confirmation-title"></h2>
       <div id="purchase-confirmation-lines"></div>
