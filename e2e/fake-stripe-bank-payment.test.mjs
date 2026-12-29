@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
-import { payFromCard } from './helpers.mjs';
+import { payFromCard, readPurchaseConfirmation } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -154,9 +154,11 @@ await page.fill('#checkout-bank-name', 'Sam Shopper');
 await page.locator('#checkout-pay-btn').click(); // "Choose your bank": Stripe's own window, which the stub answers
 await page.waitForFunction(() => /Agree and pay/.test(document.getElementById('checkout-pay-btn').textContent), null, { timeout: 20000 });
 await page.locator('#checkout-pay-btn').click();
-await page.waitForSelector('#notice-modal.visible', { timeout: 30000 });
-const closedOn = (await page.textContent('#notice-modal')).replace(/\s+/g, ' ').trim();
-check(/on its way/i.test(closedOn), `the sheet closes on the payment being on its way (${closedOn.slice(0, 200)})`);
+// #5804: the cart closes and the one confirmation says the payment is on its way; it does not say anything is theirs yet.
+const onItsWay = await readPurchaseConfirmation(page);
+const closedOn = onItsWay.text;
+check(/on its way/i.test(closedOn) && !/is yours|are yours/.test(closedOn), `the sheet closes on the payment being on its way, and nothing is called theirs yet (${closedOn.slice(0, 200)})`);
+check(onItsWay.cartOpen === false && onItsWay.noticeOpen === false, 'the cart closed, and no second window follows');
 
 // 5. What the fake holds: the payment the Worker asked for, moved by the page's stub and one signed event.
 let state = await fakeState();

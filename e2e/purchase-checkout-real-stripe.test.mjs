@@ -48,7 +48,7 @@
 // REAL_STRIPE_TEST_FILES gate) when CI's own repo secrets are configured.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchPage, emailForLabel, shopStickBox, goToMode, openAddProductLeaf, payFromCard } from './helpers.mjs';
+import { launchPage, emailForLabel, shopStickBox, goToMode, openAddProductLeaf, payFromCard, readPurchaseConfirmation } from './helpers.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CRATE_MODEL_PATH = path.join(REPO_ROOT, 'public', 'models', 'crate.glb');
@@ -463,14 +463,13 @@ await page.click('#checkout-pay-btn');
 // verify-card-real-stripe.test.mjs's own #verify-modal close wait gives.
 await page.waitForSelector('#checkout-modal:not(.visible)', { state: 'attached', timeout: 60000 });
 
-// #3945: the confirmation is in the world now: the product's card says "Yours now." (no "Thank you!"
-// sheet). A physical good still gets the delivery-link notice (#3249, shown once, selectable); native
-// dialogs stay wired as a tripwire for any purchase step regressing to one.
-await page.waitForFunction(() => /Yours now/.test(document.getElementById('product-card-state')?.textContent ?? ''), null, { timeout: 30000 });
-const cardLine = await page.textContent('#product-card-state');
+// #3945: no "Thank you!" sheet follows a purchase; native dialogs stay wired as a tripwire for any purchase step regressing to one.
+// #5804: the cart and the card close, and one confirmation says what was bought and what the card was charged.
+const confirmation = await readPurchaseConfirmation(page, { close: false });
+const cardLine = confirmation.text;
 const noThankYouSheet = !(await page.evaluate(() => /Thank you/.test(document.getElementById('notice-modal-message')?.textContent ?? '') && document.getElementById('notice-modal').classList.contains('visible')));
-console.log('card line after purchase:', cardLine, '| no "Thank you!" sheet:', noThankYouSheet, '| native dialogs (should be none):', dialogMessages);
-const purchaseCompleted = /Yours now/.test(cardLine) && noThankYouSheet && dialogMessages.length === 0;
+console.log('confirmation after purchase:', cardLine, '| no "Thank you!" sheet:', noThankYouSheet, '| native dialogs (should be none):', dialogMessages);
+const purchaseCompleted = /is yours\. Your card was charged \$\d/.test(cardLine) && confirmation.cartOpen === false && confirmation.cardOpen === false && confirmation.noticeOpen === false && noThankYouSheet && dialogMessages.length === 0;
 
 // #5150: until the card step is cleared the server's adult gate answers the world's own background reads with a 403 (the
 // browser logs each as "Failed to load resource"). That is the gate working while the card form is open, so those lines

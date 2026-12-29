@@ -23,3 +23,24 @@ export function parseSeedArgs(argv) {
   options.url = checkLocalUrl(options.url);
   return options;
 }
+
+// One direct write to this machine's own D1, run until it is let in. The dev server writes to the same database file
+// when it likes (work it finishes after answering a request), and SQLite lets one writer in at a time: a statement
+// that arrives meanwhile is refused whole with "database is locked" and nothing of it is written, so running it again
+// is safe. e2e/helpers.mjs's localD1 has always done this; the seed did not, and threw the reason away, so one seed in
+// three died in a walk with only "Command failed" to read (#5975's stability run). `exec` runs wrangler and returns
+// what it printed, or throws with `stdout` and `stderr` on it, the way execFileSync does; `wait` pauses for ms.
+const LOCAL_D1_LOCKED = /SQLITE_BUSY|database is locked/i;
+export function runLocalSql(statement, { exec, wait, attempts = 8 }) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return JSON.parse(exec(statement))[0]?.results ?? [];
+    } catch (error) {
+      const said = `${error.stdout || ''}${error.stderr || ''}`;
+      if (attempt < attempts && LOCAL_D1_LOCKED.test(said)) { wait(200 * attempt); continue; }
+      // wrangler prints the database's own words as JSON on stdout; a failure that is not the lock is said with them.
+      const reason = said.match(/"text":\s*"([^"]*)"/)?.[1] || said.trim().split('\n').pop() || error.message;
+      throw new Error(`seed-local-world: a direct write to the local database failed after ${attempt} ${attempt === 1 ? 'try' : 'tries'}: ${reason}\n${statement}`);
+    }
+  }
+}

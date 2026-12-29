@@ -1204,7 +1204,14 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
       last = now;
       if (still) break;
     }
+    // The view is turned to face away from the world's centre before the avatar is put down. At the world's edge the avatar and
+    // the camera stay inside as one pair (#3385), so with the camera on the outer side the avatar is slid inward at once: put at
+    // (10, 8) in the walks' small world (12.8 m out, the limit 13.7 m) with the view facing 90 to 180 degrees, it stood at
+    // (9.21, 7.39), out of the wall's 3 m reach, and every try ended there (CI on #5862 and #5975, both in-job attempts; measured
+    // facing each way for #5975). Which way the view faces when a walk gets here is left over from the arrival, so it was chance.
+    // Facing outward puts the camera on the inner side, where the pair is not moved. View direction is (-sin yaw, cos yaw).
     await page.evaluate(([px, py]) => {
+      window.__testSetShopYaw?.(Math.atan2(-px, py));
       window.__testTeleportShopAvatar(px, py, 0);
       window.__testForceShopProximityCheck();
     }, [x, y]);
@@ -1243,6 +1250,54 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
 export async function payFromCard(page, press = async (selector) => { await page.locator(selector).first().click({ timeout: 4000 }); }) {
   await openCartFromCard(page, press);
   await press('#bud-leaf-basket .basket-pay-button');
+}
+// A GET from the walk's own side of a page's session, asked again once when the connection it went out on had just been
+// closed. The dev server closes a connection that has been idle for 15 s, and a request that goes out on it in the couple
+// of milliseconds before the walk's side hears of that is reset with nothing answered ("socket hang up", ECONNRESET):
+// measured for #5804 as about 1 request in 150 sent at that moment, and met once in six CI runs of fake-stripe-tab's read of the
+// cart. A GET changes nothing, so asking again is safe; any other failure is thrown.
+export async function steadyGet(context, url, get = (u) => context.request.get(u)) {
+  try {
+    return await get(url);
+  } catch (error) {
+    if (!/ECONNRESET|socket hang up/i.test(String(error?.message ?? error))) throw error;
+    return get(url);
+  }
+}
+
+// #5804: the one confirmation after a purchase. Waits for it and answers what it says, whether the cart and the product's card have closed,
+// its delivery link if it carries one, and whether it offers to wear what was bought; then closes it (unless `close` is false) so the world can
+// be touched again. `came` is false, with no words, when none appeared in time.
+export async function readPurchaseConfirmation(page, { timeout = 30000, close = true, wear = false } = {}) {
+  const came = await page.waitForFunction(() => { const el = document.getElementById('purchase-confirmation'); return !!el && !el.hidden; }, null, { timeout }).then(() => true).catch(() => false);
+  if (!came) return { came: false, text: '', cartOpen: null, cardOpen: null, noticeOpen: null, link: '', wearOffered: false, held: false };
+  await page.waitForTimeout(400); // the cart's leaf folds away
+  const read = await page.evaluate(() => ({
+    text: [document.getElementById('purchase-confirmation-title').textContent, ...[...document.querySelectorAll('#purchase-confirmation-lines p')].map((p) => p.textContent)].join(' ').replace(/\s+/g, ' ').trim(),
+    cartOpen: !!document.querySelector('#bud-leaf-basket:not(.bud-leaf-folding)'),
+    cardOpen: !document.getElementById('product-card').hidden,
+    noticeOpen: document.getElementById('notice-modal').classList.contains('visible'),
+    link: document.getElementById('purchase-confirmation-copy').hidden ? '' : document.getElementById('purchase-confirmation-copy').value,
+    wearOffered: !document.getElementById('purchase-confirmation-wear-btn').hidden,
+    // While it carries a delivery link nothing else can be tapped: the flower's head, a tap away from a reload, is under the clear sheet.
+    held: (() => {
+      const head = document.getElementById('account-menu-toggle')?.getBoundingClientRect();
+      const top = head ? document.elementFromPoint(head.left + head.width / 2, head.top + head.height / 2) : null;
+      return !document.getElementById('purchase-confirmation-hold').hidden && top?.id === 'purchase-confirmation-hold';
+    })(),
+  }));
+  // `wear`: press "Wear it now" and answer what the panel then says (its status line), '' when it said nothing in time.
+  if (wear && read.wearOffered) {
+    await page.locator('#purchase-confirmation-wear-btn').click({ timeout: 4000 }).catch(() => page.locator('#purchase-confirmation-wear-btn').dispatchEvent('click'));
+    await page.waitForFunction(() => document.getElementById('purchase-confirmation-status').textContent.trim() !== '', null, { timeout: 20000 }).catch(() => {});
+    read.wearSaid = await page.evaluate(() => document.getElementById('purchase-confirmation-status').textContent.trim());
+  }
+  if (close) {
+    await page.locator('#purchase-confirmation-close-btn').click({ timeout: 4000 }).catch(() => page.locator('#purchase-confirmation-close-btn').dispatchEvent('click'));
+    await page.waitForFunction(() => document.getElementById('purchase-confirmation').hidden, null, { timeout: 4000 }).catch(() => {});
+    read.heldAfterClose = await page.evaluate(() => !document.getElementById('purchase-confirmation-hold').hidden);
+  }
+  return { came: true, ...read };
 }
 // The same walk up to the cart's pay button, ready and not yet pressed, for a walk that reads what the button says first. Answers
 // what the button and the lines under it say.

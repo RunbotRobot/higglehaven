@@ -17,6 +17,9 @@ export function shouldCloseForNewPanel(currentEl, nextEl) {
 // the card's words showed through the panel's pale body. "Two never stand on the world together" holds for a card too, so a
 // bud panel opening says so on the document and the card closes. (An event, so this module and the modal stay free of the shop.)
 export const BUD_PANEL_OPENED = 'bud-panel-opened';
+// #5804: a leaf opening says so too, for what must step away when one does (the confirmation after a purchase). A product's card does
+// not listen to this one: it stays under the cart's leaf, as it has.
+export const BUD_LEAF_OPENED = 'bud-leaf-opened';
 export function isBudPanel(el) {
   return Boolean(el && BUD_PANEL_IDS.has(el.id));
 }

@@ -439,8 +439,13 @@ browser dialog (#3889; the table of what existed is in the first comment on that
 
 - **(a) At the thing it is about.** A card says it about its own product; the Build selection status
   sits under the item it is about; a reversal plays where the thing was (the orb's grey puff).
-  Built: a purchase is confirmed on the product card it came from ("Yours now.", with a burst of
-  confetti at the product, #3945). Not built: the one-time delivery link (see "Stays a notice" below).
+  Built: a purchase is confirmed in the place its card had (#5804, the owner: "When I buy a product, the product details
+  popup should disappear. We should probably show some kind of followup confirmation of the purchase."): the cart and the card
+  close and one panel in the card's own shell (`#purchase-confirmation`, `src/shop/purchaseConfirmationPanel.js`) rests at the
+  bottom of the screen and says what was bought, what was charged and the next thing for that kind of product, with a burst of
+  confetti at the product (#3945). It dims nothing and paints less of the world than the card did. The one-time delivery link is
+  inside it: while it carries one it is held like the notice it replaced (a clear sheet takes every other tap until its Close), so
+  nothing, a mode petal's reload included, can take the link away first; without a link the world behind it stays live.
 - **(b) In the leaf or the modal, by the control that was used.** `showInlineActionStatus`
   (`src/ui/inlineActionStatus.js`) or the sheet's own status line. A confirmation of something done in
   a leaf ("Report sent") belongs here, not over the world.
@@ -472,9 +477,8 @@ that stay, checked against the code on 2026-11-20 (#3889):
   panel row to carry it.
 - **"Blocked"** (`src/blocks.js`, how to unblock): follows a block made from the friends list or a
   message, and what it says leaves the panel it was made in.
-- **The delivery link after a purchase** (`src/shop/productCheckout.js`, "Purchase complete"): shown
-  only once, so it is a sheet the buyer can select from (#3249); the confirmation itself is on the
-  card.
+- (The delivery link after a purchase used to be a notice of its own. Since #5804 it is a selectable box inside the one
+  confirmation, which waits for its own Close while it holds a link.)
 - **Build's save and placement failures** (`tellBuilder` in `src/build/scene.js`, fifteen uses):
   they arrive after the gesture, from a background save, often for several items at once, and say
   work may not survive a reload or was taken off the builder's lándlet.

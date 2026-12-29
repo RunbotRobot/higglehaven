@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
 import { cardTotalCents, bankPriceCents, sharesOfBankPrice } from '../shared/bank-price.js';
-import { goToMode, payFromCard, openCartFromCard } from './helpers.mjs';
+import { goToMode, payFromCard, openCartFromCard, readPurchaseConfirmation } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -308,6 +308,15 @@ await shop.page.waitForFunction(() => { const b = document.getElementById('check
 await shop.page.locator('#checkout-pay-btn').click();
 await waitUntil(async () => shop.plan.cardIntents.length === 1 && linesOf(shop.plan.cardIntents[0]).length === 1, 'the card payment being finished', 45000);
 {
+  // #5804: the cart and the card close and one confirmation says what was bought, what the card was charged and, for something shipped, its
+  // delivery link. While it carries that link (shown only once) nothing else can be tapped until its Close; closing it lets the page go.
+  const told = await readPurchaseConfirmation(shop.page);
+  check(/^Purchase complete .+ is yours\. Your card was charged \$20\.70\. The seller has your address\. Once you receive it, confirm delivery with this link so the seller gets paid\. It is shown only once, so copy it now\. It is listed in My purchases\.$/.test(told.text), `the confirmation says what was bought, what the card was charged and what to do with the link (${told.text})`);
+  check(/^https?:\/\/\S+$/.test(told.link), `the delivery link is in the confirmation, by itself (${told.link.slice(0, 60)})`);
+  check(told.held === true && told.heldAfterClose === false, `while it holds the link nothing else can be tapped, and its Close lets the page go (${told.held}, ${told.heldAfterClose})`);
+  check(told.cartOpen === false && told.cardOpen === false && told.noticeOpen === false, 'the cart and the card closed, and no second window follows');
+}
+{
   const id = shop.plan.cardIntents[0];
   const [line] = linesOf(id);
   const money = await moneyOf(id);
@@ -319,7 +328,7 @@ await waitUntil(async () => shop.plan.cardIntents.length === 1 && linesOf(shop.p
   same(builderUnits().looker - before.looker, 20 * U, 'the builder was credited 20 cents');
   walked.push({ what: '$20.00 by card', id, refunds: [{ purchase: line.purchase_id, seller: sellerL, back: 1980, pulled: 1940 }], leftAfterRefunds: 0 });
 }
-for (const selector of ['#notice-modal-ok-btn', '#notice-modal-close-btn', '#product-card-close-btn']) if (await shop.page.locator(selector).isVisible().catch(() => false)) { await press(selector); await shop.page.waitForTimeout(400); }
+for (const selector of ['#notice-modal-ok-btn', '#notice-modal-close-btn', '#purchase-confirmation-close-btn', '#product-card-close-btn']) if (await shop.page.locator(selector).isVisible().catch(() => false)) { await press(selector); await shop.page.waitForTimeout(400); }
 
 // By bank through the routes: $20.00.
 before = builderUnits();
@@ -408,7 +417,7 @@ for (const way of ['card', 'bank']) {
 
 // What the shopper reads afterwards, on the phone.
 async function myPurchasesText(page) {
-  for (const sel of ['#notice-modal-ok-btn', '#notice-modal-close-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await presser(page)(sel); await page.waitForTimeout(400); }
+  for (const sel of ['#notice-modal-ok-btn', '#notice-modal-close-btn', '#purchase-confirmation-close-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await presser(page)(sel); await page.waitForTimeout(400); }
   if ((await page.locator('#account-menu-toggle').getAttribute('aria-expanded')) !== 'true') { await page.locator('#account-menu-toggle').click(); await page.waitForTimeout(1200); }
   await page.locator('#my-purchases-btn').click();
   await page.waitForSelector('#my-purchases-modal.visible', { timeout: 15000 });
@@ -459,14 +468,10 @@ async function saveCardInWindow(page) {
   await page.waitForSelector('#tab-card-modal:not(.visible)', { state: 'attached', timeout: 20000 });
   return agreement;
 }
-// #5784: the tab's door is the cart. What the shopper is told once the cart's products are theirs (a notice over the cart); the notice
-// and the cart are then closed so the world can be touched again.
+// #5784: the tab's door is the cart. What the shopper is told once the cart's products are theirs (#5804: the one confirmation, with the
+// cart closed under it); it is then closed so the world can be touched again.
 async function boughtNotice(page) {
-  const came = await page.waitForFunction(() => document.getElementById('notice-modal')?.classList.contains('visible') && /Yours now/.test(document.getElementById('notice-modal').innerText), null, { timeout: 30000 }).then(() => true).catch(() => false);
-  const text = came ? (await page.textContent('#notice-modal')).replace(/\s+/g, ' ').trim() : '';
-  if (await page.locator('#notice-modal-ok-btn').isVisible().catch(() => false)) { await press('#notice-modal-ok-btn'); await page.waitForTimeout(400); }
-  if (await page.locator('#bud-leaf-basket .bud-leaf-close').isVisible().catch(() => false)) { await press('#bud-leaf-basket .bud-leaf-close'); await page.waitForTimeout(600); }
-  return text;
+  return (await readPurchaseConfirmation(page)).text;
 }
 {
   await standOn(shop.page, walker.landlet_id, [walker.instance_id, sway.instance_id]);

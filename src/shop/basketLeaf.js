@@ -4,7 +4,7 @@
 // what the server answers. #4666 slice 1: the leaf also asks for the server's quote (#4613) and shows each line's
 // price, a plain sentence for any line that cannot be bought, each seller's shipping when above zero, and the total.
 // Slice 2 adds the Pay button: it opens the same payment sheet Buy uses for the basket's one payment.
-import { addBudPetals, openLeaf } from '../ui/bud.js';
+import { addBudPetals, openLeaf, closeLeaf } from '../ui/bud.js';
 import { fetchBasket, fetchBasketQuote, addToBasket, setBasketQuantity, removeFromBasket, startBasketCheckout, getBasketPayWays } from '../api.js';
 import { emptyState, EMPTY_COPY } from '../ui/emptyState.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
@@ -17,7 +17,11 @@ import { runBasketCheckoutFlow, celebrateBoughtProducts, chooseHowToPay, abandon
 import { withTaxZip } from './taxZip.js'; // #5116
 import { askForTaxZip } from './taxZipPrompt.js';
 import { showNotice } from '../ui/noticeModal.js';
-import { refreshOwnedAfterPurchase } from './productCard.js';
+import { refreshOwnedAfterPurchase, closeProductCard } from './productCard.js';
+import { setShopTappedProduct } from './worldSprites.js';
+import { purchaseConfirmation, bankConfirmation, MY_AVATARS_PLACE } from './purchaseConfirmation.js';
+import { showPurchaseConfirmation } from './purchaseConfirmationPanel.js';
+import { wearOwnedAvatar } from './mode.js';
 import { loadShippingConfig } from '../catalog/shippingCostSwitch.js'; // #4970
 import { onSavedAddressesChange } from './addressChange.js'; // #4970
 import { buyOnTab } from './tabBuy.js'; // #5784
@@ -93,15 +97,12 @@ function lineRow(line, { maxQuantity, onChange, quoteLine, quote, onAccept }) {
   return row;
 }
 
-// What the delivery links of a paid basket say: one line per physical item, shown once because the server keeps only a
-// hash of each link, so a person who closes this loses them (the same rule as a single purchase's link).
-function deliveryLinksText(links) {
-  return links.map((link) => `${link.productName || 'Your order'}: ${link.url}`).join('\n');
-}
-
 // "Pay $X": disabled with its reason beside it while the quote says some line cannot be bought (each line already says
 // why), otherwise one tap asks for an address when anything is shipped, then opens the payment sheet. Money is shown as
 // moved only after the server's finalize answers; a refusal redraws the quote with each line's own status.
+// #5804: when the order is recorded the cart closes and ONE confirmation follows (src/shop/purchaseConfirmation.js): what became the
+// person's, what was charged, and the next thing for that kind of product, a delivery link folded into it. A failure leaves the cart open
+// with the reason, as before.
 function payControl(quote, repaint) {
   const wrap = document.createElement('div');
   wrap.className = 'basket-pay';
@@ -127,6 +128,19 @@ function payControl(quote, repaint) {
   async function run() {
     pay.disabled = true;
     let paymentStarted = false;
+    let confirmed = false; // the order is recorded: the cart has closed and the confirmation is on screen
+    const confirm = (confirmation) => {
+      confirmed = true;
+      closeLeaf();
+      setShopTappedProduct(null); // the product's card, still open under the cart, closes by itself
+      closeProductCard();
+      try {
+        showPurchaseConfirmation(confirmation, { wear: wearOwnedAvatar, wearPlace: MY_AVATARS_PLACE });
+      } catch {
+        // The order is recorded and a delivery link is shown only once: if the panel cannot be drawn, the same words and link go to the notice window.
+        void showNotice({ title: confirmation.title, message: confirmation.message, copyText: confirmation.copyText });
+      }
+    };
     try {
       let shippingAddress;
       if (quote.lines.some((line) => line.requiresShippingAddress)) {
@@ -165,9 +179,10 @@ function payControl(quote, repaint) {
           // What became the shopper's: the cart's priced lines in the order the server took them, less any it says are still in the cart.
           const priced = quote.lines.filter((line) => line.status === 'ok' && line.paysWithCard !== false);
           const took = priced.slice(0, priced.length - (tabbed.tab?.remaining || 0));
-          celebrateBoughtProducts([...took, ...(tabbed.freePurchases || [])]);
+          const bought = [...took, ...(tabbed.freePurchases || [])];
+          celebrateBoughtProducts(bought);
           refreshOwnedAfterPurchase();
-          await showNotice({ ...basketTabResult(tabbed.tab, formatPriceCents), returnFocusEl: pay });
+          confirm(purchaseConfirmation({ purchases: bought, tabMessage: basketTabResult(tabbed.tab, formatPriceCents).message, money: formatPriceCents }));
           return;
         }
         tabTaxZip = tabbed.taxZip; // `use_card`: the ordinary card payment takes it, with the ZIP already typed
@@ -190,26 +205,30 @@ function payControl(quote, repaint) {
       }, askForTaxZip);
       if (!intent) { abandonCheckoutSheet(); return; }
       // #5769: a cart of free products is taken at once; the server answers `requiresPayment: false`, with no payment to make.
-      if (intent.requiresPayment === false) { celebrateBoughtProducts(intent.purchases); refreshOwnedAfterPurchase(); return; }
-      paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
-      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0, tabCents: intent.tabCents || 0, note: asked.bankOffNote });
-      // #5140: a bank payment has started (or waits on its deposits): nothing is owned yet. One notice says what happens next; the
-      // cart is redrawn below (the server took the products out of it when the payment started, and puts them back if it fails).
-      if (finalized.bankPayment) {
-        await showNotice({ ...bankPaymentNotice(finalized.bankPayment), returnFocusEl: pay });
+      if (intent.requiresPayment === false) {
+        celebrateBoughtProducts(intent.purchases);
+        refreshOwnedAfterPurchase();
+        confirm(purchaseConfirmation({ purchases: intent.purchases, money: formatPriceCents }));
         return;
       }
-      celebrateBoughtProducts([...(finalized.purchases || []), ...(intent.freePurchases || [])]); // #5784: confetti where the products stand
-      refreshOwnedAfterPurchase();
-      const links = finalized.deliveryConfirmUrls || [];
-      if (links.length) {
-        await showNotice({
-          title: 'Purchase complete',
-          message: 'Once you receive each product, confirm delivery with its link so the seller gets paid. They are shown only once, so copy them now.',
-          copyText: deliveryLinksText(links),
-          returnFocusEl: pay,
-        });
+      paymentStarted = true; // from here a card can be charged, so "you were not charged" is no longer ours to say
+      const finalized = await runBasketCheckoutFlow(intent, { totalCents: intent.totalCents, shippingCents: intent.shippingCents || 0, taxCents: intent.taxCents || 0, tabCents: intent.tabCents || 0, note: asked.bankOffNote });
+      // #5140: a bank payment has started (or waits on its deposits): nothing is owned yet. The confirmation says what happens next, in
+      // the bank's own words (the server took the products out of the cart when the payment started, and puts them back if it fails).
+      if (finalized.bankPayment) {
+        confirm(bankConfirmation(bankPaymentNotice(finalized.bankPayment)));
+        return;
       }
+      const bought = [...(finalized.purchases || []), ...(intent.freePurchases || [])];
+      celebrateBoughtProducts(bought); // #5784: confetti where the products stand
+      refreshOwnedAfterPurchase();
+      // The delivery links of the shipped products are in the same confirmation, shown once (the server keeps only a hash of each).
+      confirm(purchaseConfirmation({
+        purchases: bought,
+        paid: { cents: intent.totalCents, tabCents: intent.tabCents || 0 },
+        links: finalized.deliveryConfirmUrls || [],
+        money: formatPriceCents,
+      }));
     } catch (err) {
       if (err.message !== 'Checkout cancelled.') {
         // #4461, #5784: a refusal that is about the person's own account (the session ended, the age and card step is not done) says so,
@@ -224,7 +243,7 @@ function payControl(quote, repaint) {
       }
     } finally {
       pay.disabled = false;
-      repaint({ action: 'pay' });
+      if (!confirmed) repaint({ action: 'pay' }); // a cart that closed on its confirmation has nothing to redraw
     }
   }
   return wrap;

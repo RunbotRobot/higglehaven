@@ -181,6 +181,7 @@ export async function priceBasket(env, user, lines, expectedUnitPriceCents = new
     const common = {
       ...r.base,
       productName: r.template.name,
+      templateId: r.template.template_id, productKind: r.template.category ?? null, // #5804: for the confirmation after a cart goes on the tab
       sellerId: r.template.seller_id ?? null,
       unitPriceCents: r.template.price_cents,
       // The goods; the shipping is the seller's `shippingCents` below. (`listedCents` is `totalCents` here until the price model, #5809; under

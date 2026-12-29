@@ -7781,6 +7781,96 @@
         from { opacity: 1; scale: 0.7; }
         to { opacity: 0; scale: 1.35; }
       }
+      /* #5804: the confirmation after a purchase. The shell is the shared .world-card (so it wears what a product's card wears and
+         covers no more of the world than one did); it does not follow a product, so it rests at the bottom of the screen, centred,
+         and draws no pointer. */
+      #purchase-confirmation {
+        left: 50%;
+        top: auto;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-2xl));
+        transform: translateX(-50%);
+        gap: var(--space-sm);
+        max-height: calc(100dvh - 2 * var(--space-2xl));
+        overflow-y: auto;
+      }
+      #purchase-confirmation::before {
+        display: none;
+      }
+      /* While the confirmation holds a delivery link, a clear sheet over the page takes every other tap (the notice window's own
+         level, so it is above the flower and any panel), and the confirmation stands above it. It paints nothing. */
+      #purchase-confirmation-hold {
+        position: fixed;
+        inset: 0;
+        z-index: 27;
+      }
+      #purchase-confirmation-hold[hidden] {
+        display: none;
+      }
+      #purchase-confirmation[data-holds-link='true'] {
+        z-index: 28;
+      }
+      #purchase-confirmation-title {
+        margin: 0;
+        font-size: var(--text-xl);
+        font-weight: var(--weight-semibold);
+        line-height: var(--leading-tight);
+        padding-right: var(--space-2xl);
+      }
+      #purchase-confirmation-lines p {
+        margin: 0 0 var(--space-xs);
+        overflow-wrap: anywhere;
+      }
+      #purchase-confirmation-lines p:first-child {
+        font-weight: var(--weight-semibold);
+      }
+      #purchase-confirmation-copy {
+        width: 100%;
+        box-sizing: border-box;
+        resize: none;
+        padding: var(--space-sm) var(--space-md);
+        border-radius: var(--radius-md);
+        border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
+        background: rgb(var(--ink-rgb) / var(--alpha-faint));
+        color: var(--pill-text);
+        font: var(--text-sm)/var(--leading-normal) var(--font-sans);
+      }
+      #purchase-confirmation-copy[hidden],
+      #purchase-confirmation-wear-btn[hidden] {
+        display: none;
+      }
+      #purchase-confirmation-status:empty {
+        display: none;
+      }
+      #purchase-confirmation-status {
+        font-size: var(--text-sm);
+      }
+      #purchase-confirmation-wear-btn {
+        min-height: 44px;
+        padding: var(--space-md) 0;
+        border: none;
+        border-radius: var(--radius-petal);
+        background: var(--petal-yellow);
+        color: var(--ink);
+        font: var(--weight-semibold) var(--text-lg)/var(--leading-normal) var(--font-sans);
+        box-shadow: var(--shadow-petal);
+      }
+      #purchase-confirmation-wear-btn:disabled {
+        opacity: 0.6;
+      }
+      #purchase-confirmation-close-btn {
+        position: absolute;
+        top: var(--space-xs);
+        right: var(--space-xs);
+      }
+      #purchase-confirmation-close-btn::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: max(100%, 44px);
+        height: max(100%, 44px);
+        transform: translate(-50%, -50%);
+      }
       /* #3689: the card of the selected item in Build. Shell, pointer and bloom
          are the shared .world-card rules above; only its contents are here.
          Its text (the item's name) is selectable like every text surface. */

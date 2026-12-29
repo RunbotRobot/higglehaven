@@ -1014,6 +1014,20 @@
       </div>
       <button id="product-card-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
     </div>
+    <!-- #5804: the one confirmation after a purchase. It takes the place the product's card had (the same shell, the same size) and
+         nothing behind it is dimmed. It stays until its Close is pressed, and all of its text can be selected. While it holds a delivery
+         link (shown only once: the server keeps only its hash) the clear sheet before it keeps every other tap away, as the notice window
+         it replaced did, so nothing (a mode petal reloads the page) can take the link away before it is copied.
+         src/shop/purchaseConfirmationPanel.js fills it. -->
+    <div id="purchase-confirmation-hold" hidden></div>
+    <div id="purchase-confirmation" class="world-card" role="dialog" aria-labelledby="purchase-confirmation-title" tabindex="-1" hidden>
+      <h2 id="purchase-confirmation-title"></h2>
+      <div id="purchase-confirmation-lines"></div>
+      <textarea id="purchase-confirmation-copy" readonly rows="2" aria-label="Delivery link to copy" hidden></textarea>
+      <div id="purchase-confirmation-status" role="status"></div>
+      <button id="purchase-confirmation-wear-btn" type="button" hidden>Wear it now</button>
+      <button id="purchase-confirmation-close-btn" class="modal-close-btn" type="button" aria-label="Close">&times;</button>
+    </div>
     <!-- #5286: one of the seller's photos, large, over the world. Close is in the upper right; Escape and a tap outside close it too. -->
     <div id="product-photo-viewer" role="dialog" aria-modal="true" aria-label="Photo from the seller" hidden>
       <img id="product-photo-viewer-img" alt="">
