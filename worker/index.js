@@ -178,6 +178,7 @@ import { handlePlatformPayouts, runAutomaticPayout } from './lib/platform-payout
 // tax-reporting/e-filing handlers, extracted into
 // worker/lib/seller-payouts-tax.js -- see that module's own comment for
 // what deliberately stayed here instead (and why).
+import { markOrdersSettledByProvider } from './lib/seller-settled-by-provider.js'; // #6007
 import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock, sellerHasHeldShares } from './lib/seller-payouts-tax.js';
 // #2618 (leaf of #2536): the seller profile & Stripe onboarding domain --
 // see that module's own header comment for why sellerFromRow/
@@ -2001,7 +2002,8 @@ export async function sellerExists(db, sellerId) {
 // #1148: factored out of DELETE /api/sellers/:id (below), the same way
 // builderDeletionStatements is factored out of the builder DELETE above —
 // reused unchanged by cascadeDeleteAccount (real account deletion).
-export async function sellerDeletionStatements(db, sellerId) {
+export async function sellerDeletionStatements(db, sellerId, env = null) {
+  await markOrdersSettledByProvider(env, db, sellerId); // #6007: orders the provider's own schedule paid out stop blocking deletion
   const seller = await db.prepare(
     'SELECT user_id, stripe_account_id, stripe_onboarding_status FROM sellers WHERE seller_id = ?',
   ).bind(sellerId).first();
@@ -3776,7 +3778,7 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     statements.push(...built.statements);
   }
   if (sellerId) {
-    const built = await sellerDeletionStatements(db, sellerId);
+    const built = await sellerDeletionStatements(db, sellerId, env);
     statements.push(...built.statements);
   }
 

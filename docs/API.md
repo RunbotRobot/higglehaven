@@ -783,6 +783,16 @@ already do, never touched directly.
 A `409` for unpaid sales says what releases the money, with the hold length from the server (#4835): cash out what is available in
 Payouts first; money still held is released once the buyer confirms delivery, or `holdDays` (7) after the order is marked shipped.
 
+**Money the provider's own schedule already paid out (#6007, `worker/lib/seller-settled-by-provider.js`).** Only Cash out ever marked an order paid
+out, so a seller whose balance the provider's daily schedule sent to their bank could never delete their account. Just before the deletion is built
+(here, `DELETE /api/sellers/:id` and an admin's delete) the orders that are proved settled are marked `paid_out_at` with `stripe_payout_id`
+`provider-schedule`, which is what the deletion guard already reads, so the guard itself is unchanged. An order is marked only if it already has a
+Transfer (its money was in the seller's balance; a physical order awaiting delivery has none and still blocks), is not refunded or claimed by a
+Cash out, the seller has no share held for payout set-up, the provider says their balance holds nothing (available and pending, dollars only; a
+negative one holds nothing for them), and none of their payouts is pending or on its way. If the provider cannot be asked while there are orders
+that could be marked, the answer is `503` "We could not check with Stripe whether your sales have been paid out just now, so nothing was deleted.
+Try again in a moment." An order marked this way can no longer be refunded from Orders, as one paid out by Cash out cannot.
+
 On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
 are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
 The `email` and `username` are rewritten to a placeholder
