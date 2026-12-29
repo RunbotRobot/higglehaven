@@ -2486,6 +2486,14 @@ closed (the pending-order sweep, and the start of any cart payment by the same a
 account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
 seller with a payout account while the switch is on, and nothing otherwise.
 
+**On the page (leaf 4, #5993).** The payment sheet draws a third row, "Pay from your earnings: $20.00. You have $30.00 to spend.", only when
+pay-ways answers `earnings.offered` (so never while the switch is off, never for an account that has not sold, and never when the cart costs more
+than can be spent). The row takes nothing: it opens one step that says what will be taken in dollars, shows the agreement the first time
+(`consentNeeded`; the words and their number are `shared/spend-earnings-copy.js`, the one definition the server's check reads too), and has the
+button that pays ("Agree and pay $20.00 from earnings" the first time, which records the consent before the checkout is asked for). The cart then
+sends `paymentMethod: "earnings"`, and the confirmation says "You paid $20.00 from your earnings. No card or bank was charged." with the delivery
+links of anything shipped. Each row is drawn only for a way the server offers, so the choice can be card and earnings alone.
+
 Until leaf 3 a refund of an order paid from earnings is refused (`409`, in plain words) before anything is claimed or sent: it has no card or bank to
 go back to. Four things are guesses until the test-mode walk of #5994 and are listed at the top of `worker/lib/earnings-checkout.js`.
 

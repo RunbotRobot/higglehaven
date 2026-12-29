@@ -18,10 +18,12 @@ import { HttpError, ERROR_CODES, json } from './http.js';
 import { stripeConfigured } from '../index.js';
 import { readAvailableCents } from './seller-payout-job.js';
 import { payoutSendable, NEW_SELLER_PAYOUT_CAP_CENTS } from './payout-dispute-guard.js';
+import { EARNINGS_CONSENT_VERSION } from '../../shared/spend-earnings-copy.js';
 
-// The number of the wording a seller agrees to before their balance is debited. The words are the page's (leaf 4, #5993); when they change,
-// this number goes up and a consent to an older wording is asked for again.
-export const SPEND_EARNINGS_CONSENT_VERSION = 1;
+// The number of the wording a seller agrees to before their balance is debited. It is defined beside the words themselves
+// (shared/spend-earnings-copy.js), so the page and the server read one number; when the words change it goes up and a consent to an
+// older wording is asked for again.
+export const SPEND_EARNINGS_CONSENT_VERSION = EARNINGS_CONSENT_VERSION;
 // The most one purchase takes from earnings. The provider's own limit on one debit is 100,000 USD; this is ours, far under it.
 export const MAX_SPEND_CENTS = 100000;
 const DAY_MS = 24 * 60 * 60 * 1000;

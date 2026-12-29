@@ -14,8 +14,11 @@ import {
 // not sent for the ordinary reason (a total under a bank payment's minimum), which needs no sentence, except under the price model (#5813), where the server names it.
 export function payWaysForSheet(answer) {
   const offered = !!answer?.bank?.offered;
+  // #5924: paying from the buyer's own seller earnings is a way to pay too, so the choice is drawn when either is offered; each row is
+  // drawn only for a way the server offers (the server sends `earnings` only while that switch is on).
+  const earningsOffered = !!answer?.earnings?.offered;
   return {
-    ways: offered ? answer : null,
+    ways: offered || earningsOffered ? answer : null,
     bankOffNote: offered ? undefined
       : answer?.bank?.notOfferedReason === 'returned_payment' ? BANK_OFF_AFTER_RETURN_NOTE
       : answer?.bank?.notOfferedReason === 'below_bank_minimum' && Number.isInteger(answer.bank.bankMinimumCents) ? bankBelowMinimumNote(answer.bank.bankMinimumCents) // #5813: only sent while the price model is on

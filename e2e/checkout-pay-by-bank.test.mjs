@@ -70,7 +70,9 @@ const choice = {
   cardFieldShown: await visible('#checkout-card-element'),
   bankStepShown: await visible('#checkout-bank'),
   payShown: await visible('#checkout-pay-btn'),
-  rowHeights: await page.evaluate(() => [...document.querySelectorAll('.checkout-way-row')].map((el) => Math.round(el.getBoundingClientRect().height))),
+  // #5924: the rows on screen. The row for paying from earnings is in the page and hidden unless the server offers it, which it does not here.
+  rowHeights: await page.evaluate(() => [...document.querySelectorAll('.checkout-way-row')].filter((el) => !el.hidden).map((el) => Math.round(el.getBoundingClientRect().height))),
+  earningsRowShown: await visible('#checkout-pay-by-earnings'),
   // #5247: the close control is the cross, named for what it does, and its glyph fits inside it.
   close: await page.evaluate(() => { const el = document.getElementById('checkout-cancel-btn'); return { glyph: el.textContent.trim(), name: el.getAttribute('aria-label'), fits: el.scrollWidth <= el.clientWidth + 1 }; }),
 };
@@ -80,6 +82,7 @@ const choiceOk = /Bank Widget/.test(choice.summary) && /\$10\.00/.test(choice.su
   && choice.bank === 'Pay by bank: $9.41. You save $0.59, which is what the card companies charge on this payment.'
   && !choice.cardFieldShown && !choice.bankStepShown && !choice.payShown
   && choice.rowHeights.length === 2 && choice.rowHeights.every((h) => h >= 44)
+  && !choice.earningsRowShown
   && choice.close.glyph === '×' && choice.close.name === 'Cancel' && choice.close.fits;
 
 // Escape leaves, having started nothing.
