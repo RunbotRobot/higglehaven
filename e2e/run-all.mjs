@@ -55,7 +55,7 @@ const PORT = process.env.E2E_PORT || '8787';
 // #2861: purchase-checkout-real-stripe.test.mjs added alongside
 // verify-card-real-stripe.test.mjs -- the other real-Stripe-Elements call
 // site #2859 asked for coverage of, see that file's own header comment.
-const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs', 'bank-payment-real-stripe.test.mjs', 'taxed-refund-real-stripe.test.mjs', 'tab-real-stripe.test.mjs', 'seller-payout-resubmit-real-stripe.test.mjs', 'seller-company-flagged-real-stripe.test.mjs', 'cart-avatar-real-stripe.test.mjs', 'price-model-real-stripe.test.mjs', 'held-sale-real-stripe.test.mjs']);
+const REAL_STRIPE_TEST_FILES = new Set(['verify-card-real-stripe.test.mjs', 'verify-card-refusal-real-stripe.test.mjs', 'purchase-checkout-real-stripe.test.mjs', 'seller-company-real-stripe.test.mjs', 'bank-payment-real-stripe.test.mjs', 'taxed-refund-real-stripe.test.mjs', 'tab-real-stripe.test.mjs', 'seller-payout-resubmit-real-stripe.test.mjs', 'seller-company-flagged-real-stripe.test.mjs', 'cart-avatar-real-stripe.test.mjs', 'price-model-real-stripe.test.mjs', 'held-sale-real-stripe.test.mjs', 'seller-payout-real-stripe.test.mjs']);
 function realStripeWranglerVars(testFile) {
   if (!REAL_STRIPE_TEST_FILES.has(testFile)) return [];
   const { E2E_STRIPE_SECRET_KEY, E2E_STRIPE_PUBLISHABLE_KEY } = process.env;
@@ -70,7 +70,7 @@ function realStripeWranglerVars(testFile) {
 // #5143: the live Worker has had the switch on since the owner's yes of 2026-12-25 (wrangler.jsonc, which this server reads too).
 // Every other file was written against a sale at 2% with no choice of how to pay, so each gets the switch off, said outright:
 // the suite keeps testing what it tested, and a file about paying by bank says so by being in the set below.
-const PAYMENT_CHOICE_TEST_FILES = new Set(['bank-payment-real-stripe.test.mjs', 'price-model-real-stripe.test.mjs']); // #5817: the price model needs paying by bank on beside it
+const PAYMENT_CHOICE_TEST_FILES = new Set(['bank-payment-real-stripe.test.mjs', 'price-model-real-stripe.test.mjs', 'seller-payout-real-stripe.test.mjs']); // #5817: the price model needs paying by bank on beside it; #5910: the payout walk sells as the live site does
 function paymentChoiceWranglerVars(testFile) {
   // #5141: the same file can hand the local server the real events Stripe made for a returned bank payment (a leg it runs only
   // when asked to, see the file). Stripe cannot reach a server on this machine, so the file reads them from Stripe and delivers
@@ -98,6 +98,15 @@ const HELD_SALES_TEST_FILES = new Set(['held-sale-real-stripe.test.mjs']);
 function heldSalesWranglerVars(testFile) {
   return HELD_SALES_TEST_FILES.has(testFile) ? ['--var', 'HELD_SALES_ENABLED:true'] : [];
 }
+// #5910: the seller payout rule (a manual payout schedule, one free payout a month at the break-even floor, a payout sooner at the
+// provider's charge) is built behind SELLER_PAYOUT_SCHEDULE_ENABLED, which is off on the live Worker until the owner's yes. The one file
+// that takes a payout against Stripe's test mode gets the switch on its own throwaway server only (and only together with the test-mode
+// keys, which it skips without). Nothing here touches the live Worker's variable. The faked walk runs its own server
+// (e2e/fake-stripe-payout.test.mjs, through scripts/local-fake-stripe.mjs).
+const SELLER_PAYOUT_TEST_FILES = new Set(['seller-payout-real-stripe.test.mjs']);
+function sellerPayoutWranglerVars(testFile) {
+  return SELLER_PAYOUT_TEST_FILES.has(testFile) ? ['--var', 'SELLER_PAYOUT_SCHEDULE_ENABLED:true'] : [];
+}
 // #3430: the one file that drives scripts/live-site.mjs through the real fleet
 // login (#3429) needs the fleet key set on its own wrangler dev; every other
 // file runs with fleet access off, as production does until the owner sets the
@@ -117,7 +126,7 @@ function shippingWranglerVars() {
 // file was written against the prices of before it. The one file that asks Stripe's test mode about the model gets it on, on its own
 // throwaway server only (with paying by bank on beside it, above, and only together with the test-mode keys, which it skips without).
 // The faked walk of the model runs its own server (e2e/fake-stripe-price-model.test.mjs, through scripts/local-fake-stripe.mjs).
-const PRICE_MODEL_TEST_FILES = new Set(['price-model-real-stripe.test.mjs']);
+const PRICE_MODEL_TEST_FILES = new Set(['price-model-real-stripe.test.mjs', 'seller-payout-real-stripe.test.mjs']); // #5910: the payout walk sells under the model, as the live site does
 function priceModelWranglerVars(testFile) {
   return ['--var', PRICE_MODEL_TEST_FILES.has(testFile) ? 'BANK_PRICE_MODEL_ENABLED:true' : 'BANK_PRICE_MODEL_ENABLED:false'];
 }
@@ -358,7 +367,7 @@ async function runOneTest(testFile) {
   }
 
   const wranglerLogFilesBefore = listWranglerLogFiles();
-  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...paymentChoiceWranglerVars(testFile), ...heldSalesWranglerVars(testFile), ...salesTaxWranglerVars(testFile), ...tabWranglerVars(testFile), ...shippingWranglerVars(), ...priceModelWranglerVars(testFile)], {
+  const wrangler = spawn('npx', ['wrangler', 'dev', '--local', '--ip', '127.0.0.1', '--port', PORT, ...realStripeWranglerVars(testFile), ...fleetWranglerVars(testFile), ...paymentChoiceWranglerVars(testFile), ...heldSalesWranglerVars(testFile), ...sellerPayoutWranglerVars(testFile), ...salesTaxWranglerVars(testFile), ...tabWranglerVars(testFile), ...shippingWranglerVars(), ...priceModelWranglerVars(testFile)], {
     cwd: repoRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
