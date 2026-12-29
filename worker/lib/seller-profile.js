@@ -286,8 +286,8 @@ async function handleSellers(request, env, db, route, url) {
     // #1148: factored into sellerDeletionStatements below so the exact same
     // guard is reused unchanged by cascadeDeleteAccount (real account
     // deletion) -- see that function's own comment.
-    const { statements: sellerStatements } = await sellerDeletionStatements(db, route[1]);
-    const [{ meta }] = await db.batch(sellerStatements);
+    const { statements: sellerStatements, deleteIndex } = await sellerDeletionStatements(db, route[1], env);
+    const { meta } = (await db.batch(sellerStatements))[deleteIndex];
     if (meta.changes === 0) {
       const stillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(route[1]).first();
       if (!stillExists) throw new HttpError('Seller not found', 404);
@@ -358,8 +358,11 @@ async function handlePayoutNow(request, env, db) {
     const quote = await paidPayoutQuote(env, db, seller);
     // `floorCents`: the balance at which the monthly payout is free, worked out from the provider's rates (never a second copy on a page).
     const floorCents = payoutFloorCents();
+    // #6011: when the payout guard leaves part of the balance where it is (card sales inside the dispute days, the new-seller cap), `balanceCents`
+    // is the part that can be paid out now, and the whole balance, the two parts and the sentence that says why travel beside it.
     return json(quote.available
-      ? { available: true, floorCents, balanceCents: quote.availableCents, chargeCents: quote.chargeCents, sendCents: quote.sendCents }
+      ? { available: true, floorCents, balanceCents: quote.availableCents, chargeCents: quote.chargeCents, sendCents: quote.sendCents,
+        ...(quote.heldNote ? { wholeBalanceCents: quote.balanceCents, heldCents: quote.heldCents, cappedCents: quote.cappedCents, heldNote: quote.heldNote } : {}) }
       : { available: false, floorCents, reason: quote.reason, ...(Number.isInteger(quote.availableCents) ? { balanceCents: quote.availableCents, chargeCents: quote.chargeCents } : {}) });
   }
   const body = await readJson(request);

@@ -178,6 +178,7 @@ import { handlePlatformPayouts, runAutomaticPayout } from './lib/platform-payout
 // tax-reporting/e-filing handlers, extracted into
 // worker/lib/seller-payouts-tax.js -- see that module's own comment for
 // what deliberately stayed here instead (and why).
+import { settledByProviderStatements } from './lib/seller-settled-by-provider.js'; // #6007
 import { handleBuilderRedeem, handleSellerPayouts, handleTax, unpaidProceedsBlockMessage, isUnpaidProceedsBlock, sellerHasHeldShares } from './lib/seller-payouts-tax.js';
 // #2618 (leaf of #2536): the seller profile & Stripe onboarding domain --
 // see that module's own header comment for why sellerFromRow/
@@ -2001,7 +2002,8 @@ export async function sellerExists(db, sellerId) {
 // #1148: factored out of DELETE /api/sellers/:id (below), the same way
 // builderDeletionStatements is factored out of the builder DELETE above —
 // reused unchanged by cascadeDeleteAccount (real account deletion).
-export async function sellerDeletionStatements(db, sellerId) {
+export async function sellerDeletionStatements(db, sellerId, env = null) {
+  const settled = await settledByProviderStatements(env, db, sellerId); // #6007: orders the provider's own schedule paid out stop blocking deletion
   const seller = await db.prepare(
     'SELECT user_id, stripe_account_id, stripe_onboarding_status FROM sellers WHERE seller_id = ?',
   ).bind(sellerId).first();
@@ -2030,6 +2032,7 @@ export async function sellerDeletionStatements(db, sellerId) {
   // purchase still blocks deletion, the same as a never-claimed one.
   const sellerGone = 'NOT EXISTS (SELECT 1 FROM sellers WHERE seller_id = ?)';
   const statements = [
+    ...settled.mark,
     db.prepare(`
       DELETE FROM sellers
       WHERE seller_id = ?
@@ -2042,6 +2045,7 @@ export async function sellerDeletionStatements(db, sellerId) {
         )
     `).bind(sellerId, sellerId),
   ];
+  const deleteIndex = settled.mark.length;
   // #3065: every "seller is gone" predicate (catalog hide, placement block,
   // published-version filter, purchase block) reaches the seller through
   // the row just deleted -- the same gap #3057 closed for a suspension-
@@ -2063,7 +2067,8 @@ export async function sellerDeletionStatements(db, sellerId) {
       SELECT ?, 'seller', ?, ?, ? WHERE ${sellerGone}
     `).bind(crypto.randomUUID(), sellerId, seller.stripe_account_id, seller.stripe_onboarding_status, sellerId));
   }
-  return { statements };
+  statements.push(...settled.undo);
+  return { statements, deleteIndex };
 }
 
 // #2537: handleNotifications/notificationFromRow, handlePresence/
@@ -3776,7 +3781,7 @@ export async function cascadeDeleteAccount(db, userId, env = null, subject = 'yo
     statements.push(...built.statements);
   }
   if (sellerId) {
-    const built = await sellerDeletionStatements(db, sellerId);
+    const built = await sellerDeletionStatements(db, sellerId, env);
     statements.push(...built.statements);
   }
 

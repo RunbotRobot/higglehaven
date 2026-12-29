@@ -97,7 +97,13 @@ export async function collectSellerDebt(env, db, debt) {
   let n = done.landed.reduce((max, e) => Math.max(max, e.n), 0) + 1;
   for (const row of results) {
     if (left <= 0) break;
-    const transfer = await stripeRequest(env, 'GET', `transfers/${encodeURIComponent(row.stripe_transfer_id)}`);
+    // A Transfer the provider does not know (a bad id on an old row) holds nothing to take from. It must not stop the collection: left to
+    // throw, every try would end here and the fee would stay with the platform whenever the seller's newer sales could not cover it. The paid
+    // payout's charge skips one the same way (worker/lib/seller-paid-payout.js). Found by the faked-provider walk of a lost dispute (#5921).
+    const transfer = await stripeRequest(env, 'GET', `transfers/${encodeURIComponent(row.stripe_transfer_id)}`).catch((err) => {
+      if (err instanceof HttpError && err.providerStatus === 404) return null;
+      throw err;
+    });
     const remaining = Number.isFinite(transfer?.amount) ? transfer.amount - (Number(transfer.amount_reversed) || 0) : 0;
     if (remaining <= 0) continue;
     const amount = Math.min(left, remaining);

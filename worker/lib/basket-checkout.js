@@ -34,6 +34,7 @@ import { stripeConfigured, stripeRequest, sendEmail } from '../index.js';
 import { basketReceiptMessage } from './email-layout.js';
 import { isUserSuspended } from './account-moderation.js';
 import { clawBackPurchaseCommission } from './purchase-lifecycle.js';
+import { sendEarningsRefundOnce, earningsRefundMessage } from './earnings-refund.js'; // #5924 leaf 3
 import { heldCartLinesRefused } from './held-sales.js'; // #5272
 import { heldMaxDays } from './held-sales-state.js';
 import { sellerSpendEarningsEnabled } from './seller-spend-earnings.js'; // #5924
@@ -634,27 +635,29 @@ export async function transferSellerShares(env, order, paymentIntent) {
 // with it (the platform bears Stripe's fee on a sale it stopped). `refunded_amount_cents` stays in terms of `total_cents`.
 async function refundLineWhole(env, row) {
   const db = env.DB;
-  // #5924: an order paid from earnings has no card or bank to refund to. Until its own way back exists (leaf 3: a Transfer to the buyer's
-  // seller balance) the line is left standing and unpaid, the money on the platform, and said in the log; never sent toward a card.
-  if (await paidFromEarnings(db, row)) {
-    console.error('basket: a line paid from earnings has a stopped seller and is not refunded yet', row.purchase_id);
-    return;
-  }
+  const fromEarnings = await paidFromEarnings(db, row); // #5924 leaf 3: no card or bank to refund to; the whole amount goes back into the buyer's seller balance
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), refunded_amount_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NULL`,
   ).bind(row.total_cents, row.purchase_id).run();
   if (guard.meta.changes === 0) return;
   try {
-    await stripeRequest(env, 'POST', 'refunds', {
-      payment_intent: row.payment_intent_id,
-      amount: row.total_cents + (row.card_charge_cents || 0) + (row.tax_cents || 0), // #5115: the tax goes back with it, and the card charge (#5139)
-    }, `refund-seller-stopped:${row.purchase_id}`);
+    if (fromEarnings) {
+      await sendEarningsRefundOnce(env, row, row.total_cents + (row.tax_cents || 0));
+    } else {
+      await stripeRequest(env, 'POST', 'refunds', {
+        payment_intent: row.payment_intent_id,
+        amount: row.total_cents + (row.card_charge_cents || 0) + (row.tax_cents || 0), // #5115: the tax goes back with it, and the card charge (#5139)
+      }, `refund-seller-stopped:${row.purchase_id}`);
+    }
   } catch (err) {
     await db.prepare('UPDATE purchases SET refunded_at = NULL, refunded_amount_cents = 0 WHERE purchase_id = ?').bind(row.purchase_id).run();
     throw err;
   }
-  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', { buyerRefundCents: row.total_cents + (row.tax_cents || 0) });
+  await clawBackPurchaseCommission(db, row, row.product_name || 'A product', {
+    buyerRefundCents: row.total_cents + (row.tax_cents || 0),
+    ...(fromEarnings ? { buyerMessage: earningsRefundMessage(row.total_cents + (row.tax_cents || 0)) } : {}), // #5924 leaf 3
+  });
 }
 
 // One email to the buyer: a part per seller, then the total. Names and sellers are the orders' own records.

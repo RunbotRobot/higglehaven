@@ -783,6 +783,16 @@ already do, never touched directly.
 A `409` for unpaid sales says what releases the money, with the hold length from the server (#4835): cash out what is available in
 Payouts first; money still held is released once the buyer confirms delivery, or `holdDays` (7) after the order is marked shipped.
 
+**Money the provider's own schedule already paid out (#6007, `worker/lib/seller-settled-by-provider.js`).** Only Cash out ever marked an order paid
+out, so a seller whose balance the provider's daily schedule sent to their bank could never delete their account. Just before the deletion is built
+(here, `DELETE /api/sellers/:id` and an admin's delete) the orders that are proved settled are marked `paid_out_at` with `stripe_payout_id`
+`provider-schedule`, which is what the deletion guard already reads, so the guard itself is unchanged. An order is marked only if it already has a
+Transfer (its money was in the seller's balance; a physical order awaiting delivery has none and still blocks), is not refunded or claimed by a
+Cash out, the seller has no share held for payout set-up, the provider says their balance holds nothing (available and pending, dollars only; a
+negative one holds nothing for them), and none of their payouts is pending or on its way. If the provider cannot be asked while there are orders
+that could be marked, the answer is `503` "We could not check with Stripe whether your sales have been paid out just now, so nothing was deleted.
+Try again in a moment." The marks are written inside the deletion's own batch, only for the orders listed before the provider was asked (a sale whose Transfer lands after its answer still blocks), and are cleared again in the same batch when the seller is still there, so a refused deletion leaves every order refundable. An order marked by a deletion that went through can no longer be refunded from Orders, as one paid out by Cash out cannot.
+
 On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
 are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
 The `email` and `username` are rewritten to a placeholder
@@ -2494,8 +2504,14 @@ button that pays ("Agree and pay $20.00 from earnings" the first time, which rec
 sends `paymentMethod: "earnings"`, and the confirmation says "You paid $20.00 from your earnings. No card or bank was charged." with the delivery
 links of anything shipped. Each row is drawn only for a way the server offers, so the choice can be card and earnings alone.
 
-Until leaf 3 a refund of an order paid from earnings is refused (`409`, in plain words) before anything is claimed or sent: it has no card or bank to
-go back to. Four things are guesses until the test-mode walk of #5994 and are listed at the top of `worker/lib/earnings-checkout.js`.
+**A refund of an order paid from earnings (leaf 3, `worker/lib/earnings-refund.js`).** It has no card or bank to go back to, so the buyer is sent a
+Transfer from the platform's balance to the connected account that was debited (`basket_orders.earnings_account_id`): the price part the refund rules
+allow (the 99% of #651) and any Washington sales tax in full, the line's own id in the Transfer's metadata (`earningsRefundFor`) and in its idempotency
+key (`earnings-refund:<purchase id>`), and the order's Transfers are read first so one already made is never made again after the key has expired. The
+product's seller gives back their part, the builder's share is taken back and the buyer is told "... was refunded: $X was sent back to your earnings on
+higglehaven." exactly as for any cart line, and a line whose seller was closed or suspended before its Transfer (`refundLineWhole`) goes back whole, price
+and tax. Not yet: the platform's own refund of a counterfeit order (`finalizePlatformRefund`) still refuses such an order (`409`, "Refunding an order paid
+that way is not available yet.") before anything is claimed or sent. Four things are guesses until the test-mode walk of #5994 and are listed at the top of `worker/lib/earnings-checkout.js`.
 
 ### `GET` and `POST /api/sellers/me/payout-now` (#5910 leaf 5)
 
@@ -2508,6 +2524,8 @@ reversal carries the run id and a fixed idempotency key, so a try cut off part-w
 time works on a run, `locked_at`; if the Transfers cannot cover what is still needed nothing more is taken). A run that stops part-way keeps what it took and
 is finished by the next try, in whatever month, without taking it again, and sends the rest as a payout. One a month
 per seller (`seller_payout_runs`, kind `paid`). Answers `{ sentCents, chargeCents }`. The provider's words never reach the seller.
+
+**What a payout leaves in the balance is said (#6011).** When the payout guard below leaves part of the balance where it is, the `GET` answer's `balanceCents` is the part that can be paid out now, and it also carries `wholeBalanceCents`, `heldCents`, `cappedCents` and `heldNote`, one sentence in dollars and days composed on the server from the guard's own constants ("Of your balance of $500.00, $380.00 can be taken now: the money from card sales is held for 14 days in case of a dispute."). The Payouts leaf says that sentence in place of "Your balance is", and the refusal for a balance too small to send ends with the same one (`payoutHeldNote`, `worker/lib/seller-paid-payout.js`). None of the four fields is present while nothing is held, which is always the case while `DISPUTE_COST_TO_SELLER_ENABLED` is off.
 
 **What a payout may send while a card sale can be disputed (#5921 leaf 5, behind `DISPUTE_COST_TO_SELLER_ENABLED`, off; the whole balance, unchanged, while it is off).**
 `worker/lib/payout-dispute-guard.js`, read once per seller by the daily payout job and by the paid payout's quote: a payout sends the balance less the seller's share
@@ -3478,7 +3496,7 @@ if it is decided in your favor." (with "The rest could not be taken from your ba
 could not take its money back from your balance yet." when none was). Won: "... was decided in your favor. $X was sent
 back to you" (or "will be sent back to you as soon as it can be" while the Transfer waits), and the sale counts toward
 the earnings again. Lost (`charge.dispute.closed`, once): "... was decided against you, so the $X taken from your balance
-stays taken." The provider's fee is told separately (#5921 leaf 3, slice 3): once, when a debt is recorded, "... was decided against you. The card companies charged higglehaven $F for it, and that is yours to cover. It will be taken from what you were sent for your earlier sales, up to that amount and no more." and each time the collector takes some, "$X of the $F dispute fee ... was taken from what you were sent for earlier sales. $Y is still owed ..." (or, when the last of it is in, "... pays the $F dispute fee ... in full. Nothing more is owed."). All three open Orders; a retry that records nothing new says nothing.
+stays taken." The provider's fee is told separately (#5921 leaf 3, slice 3): once, when a debt is recorded, "... was decided against you. The card companies charged higglehaven $F for it, and that is yours to cover. It will be taken from what you were sent for your earlier sales, up to that amount and no more." and each time the collector takes some, "$X of the $F dispute fee ... was taken from what you were sent for earlier sales. $Y is still owed ..." (or, when the last of it is in, "... pays the $F dispute fee ... in full. Nothing more is owed."). All three open Orders; a retry that records nothing new says nothing. A Transfer the provider does not know (a bad id on an old order) is passed over when the fee is collected, as the paid payout's charge passes one over: it holds nothing to take from and must not stop the collection (found by the faked-provider walk of a lost dispute, `e2e/fake-stripe-dispute.test.mjs`).
 
 **A card dispute's money (#5921 leaf 2, behind `DISPUTE_COST_TO_SELLER_ENABLED`, off).** Sales are destination charges
 or Transfers of the seller's share, so when a dispute opens Stripe debits the platform and takes nothing from the
@@ -7609,12 +7627,12 @@ not-yet-landed sub-issue of the same tracking issue.
 
 **Far ring (#5782).** A `POST /api/presence` report that sends `"far": true` is also answered with `far`: up to 40 people beyond the
 caller's own area (nearest first, within 600 m, never the caller, anyone either side of a block, or anyone flying), each
-`{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day. It is cut in memory from one
+`{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day, and `look` when the person is not drawn as the default body: `"assistant"` for an assistant on shift, `"own"` for someone wearing an avatar of their own (one word, never which avatar). The page draws a far person as the default body simplified, in the near body's own colours, an assistant in her shirt, and someone in their own avatar in plain grey, so nobody changes colour as the near ring takes over (`src/shop/farPeople.js`, `src/shop/avatarColors.js`). It is cut in memory from one
 site-wide snapshot of live positions kept in the edge cache for 8 seconds (`worker/lib/far-presence.js`), so it adds no Worker
 request and reads from D1 only the caller's own block list. No chat, voice, crowding or tap belong to it. An assistant on shift is in the
 snapshot at the spot the server gives her (she reports no position of her own), so she is seen from far off like anyone else; a person on her own
-lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 21 rows in 2 trips with no
-assistant on shift and 30 rows in 3 trips with one, at most once every 8 seconds for the whole site.
+lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 26 rows in 2 trips with no
+assistant on shift (21 before the look: one more row a person for their worn avatar, and one more again for each person who wears one: 28 with two of the five), and nine more rows in a third trip with an assistant on shift, at most once every 8 seconds for the whole site.
 
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's

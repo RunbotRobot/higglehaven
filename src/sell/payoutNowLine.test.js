@@ -12,6 +12,16 @@ describe('the line about taking a payout now (#5910)', () => {
     expect(view.confirmLabel).toBe('Take $47.62 now');
     expect(view.chargeCents).toBe(238);
   });
+  it('never calls the part that can be paid out "your balance" when the server says some of it stays (#6011)', () => {
+    const heldNote = 'Of your balance of $500.00, $380.00 can be taken now: the money from card sales is held for 14 days in case of a dispute.';
+    const view = payoutNowView({ available: true, balanceCents: 38000, chargeCents: 320, sendCents: 37680, heldNote });
+    expect(view.text).toBe(`${heldNote} You can take a payout now: the payment provider charges $3.20 to send it, so $376.80 is sent.`);
+    expect(view.text).not.toContain('Your balance is $380.00');
+    expect(view.confirmMessage).toBe('The payment provider charges $3.20 for this payout. $376.80 is sent to your bank, out of the $380.00 of your balance that can be paid out now.');
+    expect(view.confirmLabel).toBe('Take $376.80 now');
+    // An empty note is no note.
+    expect(payoutNowView({ available: true, balanceCents: 5000, chargeCents: 238, sendCents: 4762, heldNote: '  ' }).text).toContain('Your balance is $50.00.');
+  });
   it('says the server\'s own reason when it cannot be taken, and nothing when there is none', () => {
     expect(payoutNowView({ available: false, reason: ' Finish setting up payouts first. ' })).toEqual({ text: 'Finish setting up payouts first.', action: false });
     expect(payoutNowView({ available: false })).toBeNull();

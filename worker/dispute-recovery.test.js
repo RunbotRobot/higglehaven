@@ -57,6 +57,8 @@ function mockStripe(behaviour = {}) {
     }
     if (method === 'GET' && path.startsWith('transfers/')) {
       const id = path.split('/')[1];
+      if (behaviour.unknownTransfers?.includes(id)) return answer({ error: { message: `No such transfer: '${id}'` } }, 404);
+      if (behaviour.transferRead === 'down') return answer({}, 500);
       return answer({ id, amount: behaviour.transferCents ?? 100000, amount_reversed: reversals.filter((r) => r.transfer === id).reduce((sum, r) => sum + r.amount, 0) });
     }
     if (method === 'POST' && /^transfers\/[^/]+\/reversals$/.test(path)) {
@@ -517,6 +519,37 @@ describe('a card dispute with the switch on (#5921)', () => {
       expect((await sellerNotices()).at(-1)).toBe(`$9.00 was taken from what you were sent for earlier sales, which pays the $15.00 dispute fee for a sale of "Thing collect" in full. Nothing more is owed. Open Orders to see it.`);
       await sweepSellerDebts(env); // the cron skips a debt that is collected
       expect(stripe.reversals.filter((r) => r.metadata.debtFor === key)).toHaveLength(2);
+    } finally { stripe.restore(); }
+  });
+
+  it('skips a Transfer the provider does not know and takes the fee from the next one: one bad id on an old row never stops a collection', async () => {
+    const stripe = mockStripe();
+    try {
+      env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+      // Two of the seller's sales stand. The newer one carries a Transfer id the provider has never heard of; the older one has room.
+      const known = await paidOrder('collectknown', stripe);
+      await env.DB.prepare("UPDATE purchases SET stripe_transfer_id = 'tr_known', created_at = '2030-01-01T00:00:00.000Z' WHERE purchase_id = ?").bind(known.purchase.purchase_id).run();
+      const gone = await paidOrder('collectgone', stripe);
+      await env.DB.prepare("UPDATE purchases SET stripe_transfer_id = 'tr_gone', created_at = '2030-01-02T00:00:00.000Z' WHERE purchase_id = ?").bind(gone.purchase.purchase_id).run();
+      const order = await paidOrder('collectpastgone', stripe);
+      expect((await opened(order.paymentIntent.id, order.charged)).status).toBe(200);
+      expect((await lost(order.paymentIntent.id, order.charged)).status).toBe(200);
+      const debtRow = () => env.DB.prepare('SELECT * FROM seller_debts WHERE purchase_id = ?').bind(order.purchase.purchase_id).first();
+      const key = debtKey(await debtRow());
+      stripe.behaviour.unknownTransfers = ['tr_gone'];
+      const outcome = await collectSellerDebt(env, env.DB, await debtRow());
+      expect(outcome).toEqual({ collectedCents: 1500, state: 'collected' });
+      expect(stripe.calls.some((c) => c.method === 'GET' && c.path === 'transfers/tr_gone')).toBe(true); // it was asked about, and passed over
+      expect(stripe.reversals.filter((r) => r.metadata.debtFor === key)).toEqual([expect.objectContaining({ transfer: 'tr_known', amount: 1500 })]);
+      expect(stripe.made(/^transfers\/tr_gone\/reversals$/)).toHaveLength(0);
+      // Anything but "not found" still stops the try, so the cron asks again and never guesses.
+      const later = await paidOrder('collectdown', stripe);
+      expect((await opened(later.paymentIntent.id, later.charged)).status).toBe(200);
+      expect((await lost(later.paymentIntent.id, later.charged)).status).toBe(200);
+      const laterDebt = await env.DB.prepare('SELECT * FROM seller_debts WHERE purchase_id = ?').bind(later.purchase.purchase_id).first();
+      stripe.behaviour.transferRead = 'down';
+      await expect(collectSellerDebt(env, env.DB, laterDebt)).rejects.toThrow();
+      expect(await env.DB.prepare('SELECT collected_cents, state FROM seller_debts WHERE purchase_id = ?').bind(later.purchase.purchase_id).first()).toEqual({ collected_cents: 0, state: 'open' });
     } finally { stripe.restore(); }
   });
 

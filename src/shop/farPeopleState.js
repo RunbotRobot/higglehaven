@@ -2,6 +2,8 @@
 // blend are tested on their own. A person the server names is eased from where they were to where they now stand over the gap
 // between answers, grows in from nothing when they first appear and shrinks away when they leave the ring (a blend, never a pop,
 // as for a change of model version, #5251), and the list is capped at what the server caps it at.
+import { farLookOf } from './farPeopleLook.js';
+
 export const FAR_ASK_INTERVAL_MS = 5000; // how often a report also asks for the far ring
 export const FAR_BLEND_MS = 700; // how long a person takes to grow in or shrink out
 export const FAR_PEOPLE_CAP = 40; // the server's cap; the page never draws more
@@ -25,7 +27,7 @@ export function applyFarList(state, list, nowMs) {
     const heading = Number.isFinite(p.heading) ? p.heading : 0;
     const known = state.people.get(p.id);
     if (!known) {
-      state.people.set(p.id, { id: p.id, fromX: p.x, fromY: p.y, fromZ: z, toX: p.x, toY: p.y, toZ: z, heading, toAt: nowMs, fromAt: nowMs, appearedAt: nowMs, leftAt: null });
+      state.people.set(p.id, { id: p.id, fromX: p.x, fromY: p.y, fromZ: z, toX: p.x, toY: p.y, toZ: z, heading, look: farLookOf(p.look), toAt: nowMs, fromAt: nowMs, appearedAt: nowMs, leftAt: null });
     } else {
       const here = positionOf(known, nowMs);
       known.fromX = here.x; known.fromY = here.y; known.fromZ = here.z;
@@ -33,6 +35,7 @@ export function applyFarList(state, list, nowMs) {
       known.fromAt = nowMs;
       known.toAt = nowMs + FAR_ASK_INTERVAL_MS;
       known.heading = heading;
+      known.look = farLookOf(p.look); // what they wear can change while they are in the ring
       if (known.leftAt !== null) { const was = sizeOf(known, nowMs); known.leftAt = null; known.appearedAt = nowMs - was * FAR_BLEND_MS; }
     }
   }
@@ -59,13 +62,13 @@ function sizeOf(person, nowMs) {
   return Math.min(grown, 1 - shrunk);
 }
 
-// What to draw now: [{ id, x, y, z, heading, size }]. A person who has finished leaving is forgotten.
+// What to draw now: [{ id, x, y, z, heading, size, look }] (`look`: 'assistant', 'own', or null for the default body). A person who has finished leaving is forgotten.
 export function farPeopleToDraw(state, nowMs) {
   const out = [];
   for (const [id, person] of state.people) {
     if (person.leftAt !== null && nowMs - person.leftAt >= FAR_BLEND_MS) { state.people.delete(id); continue; }
     const where = positionOf(person, nowMs);
-    out.push({ id, x: where.x, y: where.y, z: where.z, heading: person.heading, size: sizeOf(person, nowMs) });
+    out.push({ id, x: where.x, y: where.y, z: where.z, heading: person.heading, size: sizeOf(person, nowMs), look: person.look });
   }
   return out;
 }

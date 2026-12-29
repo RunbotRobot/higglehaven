@@ -540,7 +540,7 @@ async function resumeBuilderRedemption(env, db, sessionBuilder, pending) {
 // handlePurchaseConfirmDelivery), or this many days after the seller
 // marks it shipped (see handleMarkShipped) — a fallback for exactly the
 // case where confirmation never happens.
-const PHYSICAL_GOOD_HOLD_DAYS = 7;
+export const PHYSICAL_GOOD_HOLD_DAYS = 7;
 
 // #4835: what a refused account or seller deletion says when sales are still unpaid. "Request a payout" alone could not
 // be followed by a seller whose money is only held (an unshipped order), so the message says what releases it, with the

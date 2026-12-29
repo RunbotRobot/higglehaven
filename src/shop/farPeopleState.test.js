@@ -40,4 +40,12 @@ describe('the far ring as the page keeps it (#5782)', () => {
     applyFarList(s, [...Array.from({ length: 60 }, (_, i) => p(`u${i}`, i)), { id: 5 }, null], 0);
     expect(s.people.size).toBe(FAR_PEOPLE_CAP);
   });
+
+  it('carries how each person is drawn, follows a change of it, and knows only the looks it can draw (#5782)', () => {
+    const s = createFarPeopleState();
+    applyFarList(s, [{ ...p('a', 1), look: 'assistant' }, { ...p('b', 2), look: 'own' }, p('c', 3), { ...p('d', 4), look: 'anything else' }], 0);
+    expect(farPeopleToDraw(s, 0).map((person) => person.look)).toEqual(['assistant', 'own', null, null]);
+    applyFarList(s, [{ ...p('a', 1) }, { ...p('b', 2), look: 'own' }, { ...p('c', 3), look: 'own' }, p('d', 4)], 1000);
+    expect(farPeopleToDraw(s, 1000).map((person) => person.look)).toEqual([null, 'own', 'own', null]);
+  });
 });

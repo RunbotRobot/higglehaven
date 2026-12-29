@@ -124,6 +124,13 @@ check(sellerLogin.ok(), `the seller signs in (${sellerLogin.status()})`);
 await controlPost('/account-balance', { account: bench.stripe_account_id, available: share });
 const { providerPayoutChargeCents } = await import('../worker/lib/provider-payout-charges.js');
 const wantCharge = providerPayoutChargeCents(share, { firstThisMonth: true });
+// #6006: the bench is a physical product that has not been delivered, so its share is held back from a payout (nothing available to take),
+// and is released once the buyer confirms delivery (written here as the buyer's confirmation would write it).
+const held = await (await seller.get('/api/sellers/me/payout-now')).json();
+check(held.available === false && /held until the buyer confirms delivery/.test(held.reason || ''), `an undelivered physical order is held back from the payout (${JSON.stringify(held).slice(0, 240)})`);
+localSql(`UPDATE purchases SET delivery_confirmed_at = '${new Date().toISOString()}' WHERE seller_id = '${bench.seller_id}' AND delivery_confirmed_at IS NULL AND is_digital_good = 0`); // the seeded world has other undelivered physical orders of this seller, held the same way
+const confirmedRow = localSql(`SELECT purchase_id, is_digital_good, shipped_at, delivery_confirmed_at, paid_out_at, payment_intent_id, tab_id FROM purchases WHERE seller_id = '${bench.seller_id}'`);
+check(confirmedRow.length >= 1 && confirmedRow.filter((r) => !r.is_digital_good).every((r) => r.delivery_confirmed_at), `delivery is confirmed on the seller's orders (${JSON.stringify(confirmedRow)})`);
 const quote = await (await seller.get('/api/sellers/me/payout-now')).json();
 check(quote.available === true && quote.balanceCents === share && quote.chargeCents === wantCharge && quote.sendCents === share - wantCharge,
   `the quote is the balance ${share}, the provider's charge ${wantCharge} and ${share - wantCharge} sent (${JSON.stringify(quote)})`);
