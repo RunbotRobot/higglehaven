@@ -137,6 +137,7 @@ import { addItemBtn, closeCatalogPicker } from '../catalog/picker.js';
 import { showInlineActionStatus } from '../ui/inlineActionStatus.js';
 import { worldWorkQueue } from '../world/frameBudgetQueue.js';
 import { confirmDestructive } from '../ui/confirmModal.js';
+import { redeemChargeView } from './redeemChargeLine.js'; // #5910
 import { showNotice } from '../ui/noticeModal.js';
 import { recordVisibleMessage } from '../ui/visibleMessages.js';
 import { sayAtHead, clearSaying } from '../ui/headSaying.js'; // #3889: said beside the flower's head
@@ -6916,19 +6917,33 @@ async function renderRedeemHigglesField() {
     redeemBtn.textContent = redeemStatus.pendingRedemption
       ? `Finish pending redemption of ${formatHiggles(redeemStatus.pendingRedemption.amountCents)}`
       : 'Redeem';
+    // #5910 (leaf 7): the payment provider's charge, named as theirs, shown before the button and confirmed before anything is sent.
+    const chargeView = redeemChargeView(redeemStatus);
+    if (chargeView) {
+      const chargeNote = document.createElement('div');
+      chargeNote.className = 'settings-empty-note redeem-charge-note';
+      chargeNote.textContent = chargeView.text;
+      formField.appendChild(chargeNote);
+    }
     formField.appendChild(redeemBtn);
     const redeemStatusNote = document.createElement('div');
     redeemStatusNote.className = 'settings-empty-note';
     formField.appendChild(redeemStatusNote);
 
     redeemBtn.addEventListener('click', async () => {
-      redeemBtn.disabled = true;
       redeemStatusNote.textContent = '';
       redeemStatusNote.classList.remove('error');
+      if (chargeView) {
+        const sure = await confirmDestructive({ title: 'Redeem higgles', message: chargeView.confirmMessage, confirmLabel: chargeView.confirmLabel, variant: 'primary' });
+        if (!sure) return;
+      }
+      redeemBtn.disabled = true;
       try {
         const wasPending = !!redeemStatus.pendingRedemption;
-        const result = await redeemHiggles();
-        redeemStatusNote.textContent = `Redeemed ${formatHiggles(result.redeemedCents)}.`;
+        const result = await redeemHiggles(undefined, chargeView ? chargeView.chargeCents : undefined);
+        redeemStatusNote.textContent = result.chargeCents > 0
+          ? `Redeemed ${formatHiggles(result.redeemedCents)}. The payment provider charged ${formatHiggles(result.chargeCents)}, so ${formatHiggles(result.sentCents)} was sent to your bank.`
+          : `Redeemed ${formatHiggles(result.redeemedCents)}.`;
         if (wasPending) {
           // #3077: the pending redemption is finished; nothing left to retry.
           redeemStatus = { ...redeemStatus, pendingRedemption: null };
