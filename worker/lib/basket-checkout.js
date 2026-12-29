@@ -18,7 +18,7 @@ import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { priceBasket, shippingAmountsFor, basketShippingShares, isNoCardCartLine } from './basket-quote.js';
 import { shippingAddressForPurchase, isDigitalGoodTemplate } from './shipping-address.js';
 import { taxForPurchase } from './sales-tax-checkout.js'; // #5114
-import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, cancelPendingBasketOrder, getBasketOrder, markBasketOrderPaid, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
+import { createBasketOrder, findPendingBasketOrderForLines, attachBasketPaymentIntent, cancelPendingBasketOrder, getBasketOrder, markBasketOrderPaid, paidFromEarnings, BANK_ORDER_WINDOW_MS, BASKET_RETRY_WINDOW_MINUTES } from './basket-orders.js';
 import { settleEarlierBankPaymentsFor, assertNoUnsettledBankReturn, bankOfferFor } from './bank-payment-guard.js'; // #5140, #5141
 import {
   resolvePurchaseTarget, assertAboveCardMinimum, computePurchaseAmounts, commissionRatesFor, paymentChoiceFor, shippingCostsEnabled, resolveFinalizeBuilderId, writePurchaseRow, writeNoCardPurchase, writeOrphanedPurchaseRow,
@@ -36,6 +36,8 @@ import { isUserSuspended } from './account-moderation.js';
 import { clawBackPurchaseCommission } from './purchase-lifecycle.js';
 import { heldCartLinesRefused } from './held-sales.js'; // #5272
 import { heldMaxDays } from './held-sales-state.js';
+import { sellerSpendEarningsEnabled } from './seller-spend-earnings.js'; // #5924
+import { payCartFromEarnings, assertNoOpenEarningsOrder, earningsOfferFor } from './earnings-checkout.js'; // #5924
 
 const BASKET_CHECKOUT_RATE_LIMIT_MAX = 10;
 
@@ -117,7 +119,8 @@ function carriedTabBankCents(env, carry) {
 
 // `tabBankCents` (#5814): what the shopper's tab holds when this card payment carries it, under the price model. The card total is then that
 // of the cart and the tab together, and the cart's lines carry all of what the card adds.
-async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines, taxMemo }, method = 'card', { tabBankCents = 0 } = {}) {
+// Exported for a cart paid from earnings (worker/lib/earnings-checkout.js, #5924), which is priced as a bank payment by this same function.
+export async function priceCartLines(env, { db, user, input, buyerBuilder, basketLines, taxMemo }, method = 'card', { tabBankCents = 0 } = {}) {
   // Snapshot every line from a fresh look at it (the same shared function the quote used), so the order records what is
   // charged. The address is checked for each shipped product before any card is touched.
   const lines = [];
@@ -240,7 +243,10 @@ export async function handleBasketPayWays(request, env) {
   const tabCents = carried ? carried.owedCents : 0;
   const heldLine = bank.lines.some((line) => line.held);
   const bankOffer = await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents) && !heldLine); // #5141: as for one product
+  // #5924: whether this cart can be paid for from the buyer's own seller earnings (absent while that switch is off, and for an account that has never sold).
+  const earnings = await earningsOfferFor(env, cart.db, cart.user, { bankTotalCents, heldLine });
   return json({
+    ...(earnings ? { earnings } : {}),
     card: { totalCents: sum(card.lines, 'chargeCents') + tabCents, taxCents: sum(card.lines, 'taxCents'), ...(tabCents > 0 ? { tabCents } : {}) },
     bank: {
       // #5272: a cart with a held line is paid by card only, as one held product is (a bank payment has no order for days, and the caps count orders).
@@ -259,9 +265,13 @@ export async function handleBasketPayWays(request, env) {
 // payment switch is on and the bank total reaches a bank payment's minimum.
 export async function handleBasketCheckout(request, env) {
   const cart = await readCartForPayment(request, env);
-  const method = requestedPaymentMethod(env, cart.input);
+  // #5924: `paymentMethod: 'earnings'` pays the cart from the buyer's own seller earnings. Only while that switch is on; with it off the
+  // value is refused below like any other that is not a card or a bank.
+  const fromEarnings = cart.input.paymentMethod === 'earnings' && sellerSpendEarningsEnabled(env);
+  const method = fromEarnings ? 'bank' : requestedPaymentMethod(env, cart.input);
   // #5769: a cart of only free lines is done once they are taken (nothing to pay, no payment sheet).
   if (!cart.basketLines.length) return json({ requiresPayment: false, purchases: await takeFreeCartLines(env, cart) });
+  if (fromEarnings) return json(await payCartFromEarnings(env, cart));
   // #5784: `payOnTab: true` is the cart's own way onto the tab (#5135), which is what Buy does for one small product. 404 while tabs are off.
   if (cart.input.payOnTab === true) return json(await putCartOnTab(env, cart));
   return json(await startCartPayment(env, cart, method));
@@ -306,6 +316,9 @@ export async function startOneProductAsCart(env, { user, buyerBuilder, input, in
 // back, the order and its one PaymentIntent. Returns the answer's fields.
 async function startCartPayment(env, cart, method) {
   const { db, user, input, buyerBuilder } = cart;
+  // #5924: a payment from this account's earnings whose outcome is not known yet is settled first; unless it turns out never to have been
+  // made, this payment is refused, so nothing is paid for twice. Nothing is read while that switch is off.
+  await assertNoOpenEarningsOrder(env, db, user.user_id);
   // #5135: a card payment carries what the shopper owes on their tab (the product is already theirs; this is its money). The tab's lines join the
   // order as extra lines and the tab goes to `charging` on this order, so the one payment collects it and the ordinary finalize settles it. A tab
   // already held by a sheet the shopper opened earlier is only matched against that sheet (below), never carried by a second order.
@@ -621,6 +634,12 @@ export async function transferSellerShares(env, order, paymentIntent) {
 // with it (the platform bears Stripe's fee on a sale it stopped). `refunded_amount_cents` stays in terms of `total_cents`.
 async function refundLineWhole(env, row) {
   const db = env.DB;
+  // #5924: an order paid from earnings has no card or bank to refund to. Until its own way back exists (leaf 3: a Transfer to the buyer's
+  // seller balance) the line is left standing and unpaid, the money on the platform, and said in the log; never sent toward a card.
+  if (await paidFromEarnings(db, row)) {
+    console.error('basket: a line paid from earnings has a stopped seller and is not refunded yet', row.purchase_id);
+    return;
+  }
   const guard = await db.prepare(
     `UPDATE purchases SET refunded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), refunded_amount_cents = ?
      WHERE purchase_id = ? AND refunded_at IS NULL AND paid_out_at IS NULL`,
@@ -653,7 +672,8 @@ async function sendBasketReceipt(env, order, purchases) {
   const sections = [...bySeller].map(([sellerName, lines]) => ({ sellerName, lines }));
   await sendEmail(env, { to: buyer.email, ...basketReceiptMessage(sections, order.total_cents, purchases.find((p) => p.order_code)?.order_code, purchases.reduce((sum, p) => sum + (p.tax_cents || 0), 0),
     // #5813: `priceModel` is whether this order was priced by the bank-price model (its lines then record the seller's exact share).
-    { method: order.payment_method || 'card', bankDiscountCents: order.bank_discount_cents || 0, priceModel: purchases.some((p) => p.seller_share_units != null) }) }); // #5116: the tax, itemised
+    // #5924: an order paid from the buyer's own seller earnings is said as that, not as the bank payment it is priced as.
+    { method: order.earnings_account_id ? 'earnings' : (order.payment_method || 'card'), bankDiscountCents: order.bank_discount_cents || 0, priceModel: purchases.some((p) => p.seller_share_units != null) }) }); // #5116: the tax, itemised
 }
 
 // #5810 (leaf 4 of #5795, slice c): the fee Stripe really took on an order's one payment, stored on the order

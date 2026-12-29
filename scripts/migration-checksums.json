@@ -307,5 +307,6 @@
   "0322_operator_alert_dispute.sql": "9615f94d23f92d590dc6afa8212cef65ecb296b385fcff697c4737076eb36e5c",
   "0323_higgles_redemptions_charge.sql": "d7f9232352e3df2c617f87616263370b686cfd15586163bfef31c779b8ad40ed",
   "0324_seller_debts.sql": "26fe7c90d91fdc0c10bbe8ba276a4d6e381c6b0258a1e7c8f698921b01d3ab71",
-  "0325_seller_debts_collection.sql": "069f369cbf8690a15641e0bb1ec4b6034b7ce5882155607d418dd4ddc2cb77ac"
+  "0325_seller_debts_collection.sql": "069f369cbf8690a15641e0bb1ec4b6034b7ce5882155607d418dd4ddc2cb77ac",
+  "0326_seller_spend_earnings.sql": "3cae7c3852e692969752b3cf0c675628c3260d1953b21fa9b07af3162b43b190"
 }

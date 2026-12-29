@@ -284,5 +284,26 @@ describe('the fake Stripe', () => {
       expect(status).toBe(200);
       expect(fake.state.accountBalances.acct_seller).toBe(3000);
     });
+
+    it('asked for again under the same key, answers with the first debit and takes nothing more (#5991)', () => {
+      const fake = createFakeStripe();
+      fake.state.accountBalances.acct_seller = 3000;
+      const ask = () => fake.handle({ method: 'POST', path: 'charges', body: new URLSearchParams({ amount: '2000', currency: 'usd', source: 'acct_seller' }).toString(), idempotencyKey: 'earnings-debit:bko_1' });
+      const [, first] = ask();
+      const [status, second] = ask();
+      expect(status).toBe(200);
+      expect(second.id).toBe(first.id);
+      expect(fake.state.accountBalances.acct_seller).toBe(1000);
+      expect(fake.state.accountDebits).toHaveLength(1);
+    });
+
+    it('is found again by its transfer group, and a group with no debit lists nothing (#5991)', () => {
+      const fake = createFakeStripe();
+      fake.state.accountBalances.acct_seller = 3000;
+      const [, made] = post(fake, 'charges', { amount: '2000', currency: 'usd', source: 'acct_seller', transfer_group: 'bko_1', 'metadata[basketOrderId]': 'bko_1' });
+      const list = (group) => fake.handle({ method: 'GET', path: `charges?transfer_group=${group}&limit=10` })[1];
+      expect(list('bko_1').data.map((c) => c.id)).toEqual([made.id]);
+      expect(list('bko_2').data).toEqual([]);
+    });
   });
 });

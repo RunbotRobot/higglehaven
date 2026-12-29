@@ -174,12 +174,15 @@ export function basketReceiptMessage(sections, totalCents, orderCode = null, tax
   });
   if (Number.isInteger(taxCents) && taxCents > 0) paragraphs.push(`Washington sales tax: ${emailMoney(taxCents)}.`);
   paragraphs.push(`Total paid: ${emailMoney(totalCents)}.`);
+  // #5924: an order paid from the buyer's own seller earnings says so; no card or bank moved, so nothing is said of either.
+  const fromEarnings = payment?.method === 'earnings';
+  if (fromEarnings) paragraphs.push('You paid from your earnings on higglehaven.');
   if (byBank) {
     const saved = Number.isInteger(payment.bankDiscountCents) && payment.bankDiscountCents > 0 ? ` ${bankSavedLine(payment.bankDiscountCents, { priceModel: payment.priceModel === true })}` : ''; // #5813
     paragraphs.push(`${PAID_BY_BANK}${saved}`);
   }
   // #5187: the code that follows the name on a card statement, so a charge can be matched to this order.
-  if (orderCode) paragraphs.push(byBank ? `Order ${orderCode}.` : `Order ${orderCode}. The same code follows higglehaven on your card statement.`);
+  if (orderCode) paragraphs.push(byBank || fromEarnings ? `Order ${orderCode}.` : `Order ${orderCode}. The same code follows higglehaven on your card statement.`);
   const heading = `Your order: ${count} ${count === 1 ? 'product' : 'products'} from ${sections.length} ${sections.length === 1 ? 'seller' : 'sellers'}`;
   return {
     subject: 'Your higglehaven order',

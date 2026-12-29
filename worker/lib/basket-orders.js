@@ -15,7 +15,10 @@ export function newBasketOrderId() {
 // charges: the lines' totals, their tax and their card charge (the same number as before with both switches off).
 // `tabCollectedCents` (#5814): on an order that collects a tab, what it also charges for orders already written at the sale (their bank
 // prices and the tax they were sold with). They are not lines of it; the amount is part of its total and kept on the order.
-export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines, tabCollectedCents = 0 }) {
+// `earningsAccountId` (#5924): on an order paid from the buyer's own seller balance, the connected account that is debited. Such an order is
+// priced and recorded as a bank payment; this is what says where the money came from. One may be open per account (a unique index), so the
+// insert fails, and nothing is written, when another is already being paid.
+export async function createBasketOrder(env, { userId, buyerBuilderId = null, lines, tabCollectedCents = 0, earningsAccountId = null }) {
   if (!Array.isArray(lines) || lines.length === 0) throw new Error('A basket order needs at least one line.');
   const basketOrderId = newBasketOrderId();
   // #4812: the order's total is what is charged, goods plus each line's shipping (0 while the switch is off).
@@ -30,9 +33,9 @@ export async function createBasketOrder(env, { userId, buyerBuilderId = null, li
   const totalCents = lines.reduce((sum, l) => sum + l.totalCents + cents(l.taxCents), 0) + cardChargeCents + cents(tabCollectedCents);
   const db = env.DB;
   const statements = [
-    db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents, payment_method, card_charge_cents, bank_discount_cents, tab_collected_cents)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(basketOrderId, userId, buyerBuilderId, totalCents, paymentMethod, cardChargeCents, bankDiscountCents, cents(tabCollectedCents)),
+    db.prepare(`INSERT INTO basket_orders (basket_order_id, user_id, buyer_builder_id, total_cents, payment_method, card_charge_cents, bank_discount_cents, tab_collected_cents, earnings_account_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(basketOrderId, userId, buyerBuilderId, totalCents, paymentMethod, cardChargeCents, bankDiscountCents, cents(tabCollectedCents), earningsAccountId || null),
     ...lines.map((l, i) => db.prepare(`
       INSERT INTO basket_order_lines
         (basket_order_id, line_no, instance_id, template_id, seller_id, landlet_owner_builder_id, product_name, buyer_label,
@@ -74,6 +77,7 @@ export async function findPendingBasketOrderForLines(env, { userId, lines, windo
   const { results: candidates } = await env.DB.prepare(`
     SELECT basket_order_id, total_cents, payment_intent_id FROM basket_orders
     WHERE user_id = ? AND status = 'pending' AND payment_intent_id IS NOT NULL
+      AND earnings_account_id IS NULL -- #5924: an order paid from earnings has no payment to hand back; its own code settles it
       AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
     ORDER BY created_at DESC LIMIT 5
   `).bind(userId, `-${windowMinutes} minutes`).all();
@@ -129,6 +133,7 @@ export async function pendingBankOrdersHolding(env, { userId, instanceIds = [], 
   const { results } = await env.DB.prepare(`
     SELECT o.basket_order_id, o.payment_intent_id, o.total_cents FROM basket_orders o
     WHERE o.user_id = ? AND o.status = 'pending' AND o.payment_method = 'bank' AND o.payment_intent_id IS NOT NULL AND o.created_at > ?
+      AND o.earnings_account_id IS NULL -- #5924: priced as a bank payment, but it is no bank payment (worker/lib/earnings-checkout.js settles it)
       AND EXISTS (SELECT 1 FROM basket_order_lines l WHERE l.basket_order_id = o.basket_order_id AND (${matches}))
     ORDER BY o.created_at DESC LIMIT 5
   `).bind(userId, new Date(nowMs - BANK_ORDER_WINDOW_MS).toISOString(), ...instanceIds, ...ownedOnceTemplateIds).all();
@@ -138,4 +143,12 @@ export async function pendingBankOrdersHolding(env, { userId, instanceIds = [], 
 // Pending -> cancelled, once (an order that has been paid in the meantime is left alone).
 export async function cancelPendingBasketOrder(env, basketOrderId) {
   await env.DB.prepare(`UPDATE basket_orders SET status = 'cancelled' WHERE basket_order_id = ? AND status = 'pending'`).bind(basketOrderId).run();
+}
+
+// #5924: whether this order line belongs to a cart that was paid from the buyer's own seller earnings. The order is the one place that
+// says so (`earnings_account_id`); a line outside a cart never was.
+export async function paidFromEarnings(db, purchase) {
+  if (!purchase?.basket_order_id) return false;
+  const order = await db.prepare('SELECT earnings_account_id FROM basket_orders WHERE basket_order_id = ?').bind(purchase.basket_order_id).first();
+  return !!order?.earnings_account_id;
 }

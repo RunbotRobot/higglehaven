@@ -40,13 +40,14 @@ export function accountDebitFeeCents(amount) {
   return Math.round((Number(amount) || 0) * 0.015);
 }
 
-export function createFakeStripe() {
-  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, balance: { available: 5000000, pending: 0 }, accountBalances: {}, accountDebits: [], payouts: {}, balanceSettings: {}, calls: [], failNext: [], refusedOutbound: [] };
-  let n = 0;
+// `firstId` (#5991): where the ids it hands out start counting, so two fakes writing into one database never hand out the same id.
+export function createFakeStripe({ firstId = 0 } = {}) {
+  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, balance: { available: 5000000, pending: 0 }, accountBalances: {}, accountDebits: [], debitByKey: {}, payouts: {}, balanceSettings: {}, calls: [], failNext: [], refusedOutbound: [] };
+  let n = firstId;
   const id = (prefix) => `${prefix}_walk_${String(++n).padStart(3, '0')}`;
 
   // -> [httpStatus, body] for one Stripe request. `path` is what follows /v1/, query string included.
-  function answer(method, path, form, stripeAccount = null) {
+  function answer(method, path, form, stripeAccount = null, idempotencyKey = null) {
     const [resource, a, b] = path.split('?')[0].split('/');
     const failing = state.failNext.findIndex((f) => path.startsWith(f.path));
     if (failing >= 0) {
@@ -107,6 +108,8 @@ export function createFakeStripe() {
     // Any other charge made directly is not something the app does, and is refused so a wrong call cannot pass unnoticed.
     if (resource === 'charges' && method === 'POST' && !a) {
       const source = typeof form.source === 'string' ? form.source : '';
+      // #5991: a debit asked for again under the same key is answered with the first one, as the provider does, and takes nothing more.
+      if (idempotencyKey && state.debitByKey[idempotencyKey]) return [200, state.charges[state.debitByKey[idempotencyKey]]];
       if (!source.startsWith('acct_')) return [400, { error: { type: 'invalid_request_error', param: 'source', message: 'The fake takes a direct charge only as an account debit: `source` must be a connected account.' } }];
       const amount = num(form.amount);
       if (!Number.isInteger(amount) || amount <= 0) return [400, { error: { type: 'invalid_request_error', param: 'amount', message: 'Invalid positive integer' } }];
@@ -125,7 +128,14 @@ export function createFakeStripe() {
       };
       state.charges[payment.id] = payment;
       state.accountDebits.push({ id: payment.id, account: source, amount, fee });
+      if (idempotencyKey) state.debitByKey[idempotencyKey] = payment.id;
       return [200, payment];
+    }
+    // #5991: the charges of one transfer group, which is how an account debit whose answer was lost is found again. That the provider lists
+    // an account debit this way is a guess to be settled by the test-mode walk (#5994).
+    if (resource === 'charges' && method === 'GET' && !a) {
+      const wanted = new URLSearchParams(path.split('?')[1] || '').get('transfer_group');
+      return [200, { object: 'list', data: Object.values(state.charges).filter((c) => wanted && c.transfer_group === wanted), has_more: false }];
     }
     // #5817: the price model reads the fee Stripe really took from the charge's balance transaction (worker/lib/basket-checkout.js
     // storeStripeFee). A charge that has been paid carries one; it is handed back whole only when the request expands it, as Stripe does.
@@ -249,7 +259,7 @@ export function createFakeStripe() {
     const form = method === 'GET' ? {} : parseForm(body);
     let status = 200;
     let answerBody = {};
-    try { [status, answerBody] = answer(method, path, form, stripeAccount); } catch (err) { status = 500; answerBody = { error: { message: `fake stripe threw: ${err.message}` } }; }
+    try { [status, answerBody] = answer(method, path, form, stripeAccount, idempotencyKey); } catch (err) { status = 500; answerBody = { error: { message: `fake stripe threw: ${err.message}` } }; }
     state.calls.push({ at: new Date().toISOString(), method, path, form, idempotencyKey, stripeAccount, status });
     return [status, answerBody];
   }
