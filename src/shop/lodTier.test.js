@@ -658,77 +658,78 @@ describe('the middle version has a triangle budget (#5738)', () => {
 describe('under the middle version\'s budget, a soft one takes the small ones first (#5985)', () => {
   const BRICK = 5320;
   const MID = 1458; // the live brick's middle version
+  const HARD_KEEPS = Math.floor(MAX_MID_DETAIL_TRIANGLES / MID); // 823 bricks
   // What Shop passes: the hard budget, and the soft one with each item's own size on screen (`own`).
+  const hardOnly = (items) => budgetedTiers(items, undefined, undefined, undefined, null, MAX_MID_DETAIL_TRIANGLES);
   const budget = (items, reasons = null, softCap = MID_SOFT_DETAIL_TRIANGLES) => budgetedTiers(
     items, undefined, undefined, undefined, reasons, MAX_MID_DETAIL_TRIANGLES, { cap: softCap, ownPxAt: (index) => items[index].own },
   );
-  const brick = (own, extra = {}) => ({ px: 60, own, wanted: TIER_MID, protected: false, tris: BRICK, midTris: MID, dist: 2000 / own, group: 'wall', farPictured: true, current: TIER_FAR, ...extra });
+  // One brick `distM` from the eye and the avatar alike: 150 px tall at 2 m, 36 px at 8.33 m.
+  const brick = (distM, extra = {}) => ({ px: 150, own: 300 / distM, wanted: TIER_MID, protected: false, tris: BRICK, midTris: MID, dist: distM, group: 'wall', farPictured: true, current: TIER_FAR, ...extra });
+  // A deep build: one set of 1,600 bricks running away from the eye, from 2 m to 82 m. 2.3 million triangles of middle
+  // version, so the hard budget keeps its nearest 823 (out to 43 m, 7 px) and sends the rest far.
+  const deep = (extraAt = () => ({})) => Array.from({ length: 1600 }, (_, i) => brick(2 + i * 0.05, extraAt(i)));
   const midCount = (tiers) => tiers.filter((t) => t === TIER_MID).length;
 
   it('the soft budget is half the hard one', () => {
     expect(MID_SOFT_DETAIL_TRIANGLES).toBe(MAX_MID_DETAIL_TRIANGLES / 2);
   });
 
-  it('an 829-brick wall seen face on, every brick 40 px, keeps its middle version whole (#5251, #5845)', () => {
-    const wall = Array.from({ length: 829 }, () => brick(40));
-    expect(new Set(budget(wall))).toEqual(new Set([TIER_MID]));
+  it('a build the hard budget takes whole is left exactly as it was: an 829-brick wall, face on or at an angle (#5251, #5845)', () => {
+    const faceOn = Array.from({ length: 829 }, () => brick(7.5)); // every brick 40 px
+    expect(new Set(budget(faceOn))).toEqual(new Set([TIER_MID]));
+    const atAnAngle = Array.from({ length: 829 }, (_, i) => brick(3 + i * 0.03)); // 100 px down to 11 px along the wall
+    expect(new Set(hardOnly(atAnAngle))).toEqual(new Set([TIER_MID]));
+    expect(new Set(budget(atAnAngle))).toEqual(new Set([TIER_MID])); // no line across it
   });
 
-  it('a deep build over the soft budget gives up its smallest bricks, and none at or over the size a far version hands over at', () => {
-    // 800 bricks from 10 px to about 90 px: 1,166,400 triangles of middle version, inside the hard budget, over the soft one.
-    const items = Array.from({ length: 800 }, (_, i) => brick(10 + i * 0.1));
+  it('a deep build gives up its smallest bricks down to the soft budget, and none at or over the size a far version hands over at', () => {
+    const items = deep();
+    const hard = hardOnly(items);
+    expect(midCount(hard)).toBe(HARD_KEEPS);
     const tiers = budget(items);
-    const taken = items.filter((_, i) => tiers[i] === TIER_FAR);
-    expect(taken.length).toBeGreaterThan(0);
+    const taken = items.filter((_, i) => hard[i] === TIER_MID && tiers[i] === TIER_FAR);
+    expect(midCount(tiers)).toBe(Math.floor(MID_SOFT_DETAIL_TRIANGLES / MID)); // 411
     expect(Math.max(...taken.map((item) => item.own))).toBeLessThan(LOD_FAR_EXIT_PX);
-    // Every brick under 36 px is under the size (260 of them), and taking them all still leaves 540 x 1,458 = 787,320, over the
-    // soft budget: so all 260 go and nothing else does. The soft budget is not a promise, the size is.
-    expect(taken.length).toBe(260);
-    expect(midCount(tiers)).toBe(540);
-    // With room to spare it stops at the budget, smallest first.
-    const fewer = Array.from({ length: 500 }, (_, i) => brick(10 + i * 0.1)); // 729,000: 89 bricks over
-    const fewerTiers = budget(fewer);
-    const fewerTaken = fewer.filter((_, i) => fewerTiers[i] === TIER_FAR);
-    expect(fewerTaken.length).toBe(Math.ceil((500 * MID - MID_SOFT_DETAIL_TRIANGLES) / MID));
-    expect(Math.max(...fewerTaken.map((item) => item.own))).toBeLessThan(Math.min(...fewer.filter((_, i) => fewerTiers[i] === TIER_MID).map((item) => item.own)));
+    // Smallest first: everything it took is smaller on screen than everything it left.
+    expect(Math.max(...taken.map((item) => item.own))).toBeLessThan(Math.min(...items.filter((_, i) => tiers[i] === TIER_MID).map((item) => item.own)));
+    // What the hard budget sent far stays far.
+    items.forEach((_, i) => { if (hard[i] === TIER_FAR) expect(tiers[i]).toBe(TIER_FAR); });
+  });
+
+  it('the size is the promise, not the budget: asked for far less, it still takes nothing at or over 36 px', () => {
+    const items = deep();
+    const tiers = budget(items, null, 1);
+    const left = items.filter((_, i) => tiers[i] === TIER_MID);
+    expect(left.length).toBe(127); // the bricks within 8.33 m
+    expect(Math.min(...left.map((item) => item.own))).toBeGreaterThanOrEqual(LOD_FAR_EXIT_PX);
   });
 
   it('a brick already on the middle version is only taken under the size a lone product leaves it at, so the line does not flip as the eye moves a step', () => {
-    const items = [
-      ...Array.from({ length: 500 }, () => brick(50)), // 729,000: over the soft budget with nothing takeable among them
-      brick(30, { current: TIER_MID }), // inside the 24 to 36 px band and drawn on the middle version: stays
-      brick(30, { current: TIER_FAR }), // the same size, drawn far: stays far
-      brick(20, { current: TIER_MID }), // under 24 px: goes
-      brick(30, { current: undefined }), // not drawn yet: judged as far
-    ];
-    const tiers = budget(items);
-    expect(tiers.slice(500)).toEqual([TIER_MID, TIER_FAR, TIER_FAR, TIER_FAR]);
-    expect(LOD_FAR_ENTER_PX).toBeLessThan(30);
+    // Index 150 is 9.5 m off (31.6 px), index 151 is 9.55 m (31.4 px), index 300 is 17 m (17.6 px).
+    const items = deep((i) => (i === 150 || i === 300 ? { current: TIER_MID } : i === 152 ? { current: undefined } : {}));
+    const tiers = budget(items, null, 1);
+    expect(tiers[150]).toBe(TIER_MID); // inside the 24 to 36 px band and drawn on the middle version: stays
+    expect(tiers[151]).toBe(TIER_FAR); // the same size, drawn far: stays far
+    expect(tiers[152]).toBe(TIER_FAR); // not drawn yet: judged as far
+    expect(tiers[300]).toBe(TIER_FAR); // under 24 px: goes, whatever it is drawn on
+    expect(items[150].own).toBeGreaterThan(LOD_FAR_ENTER_PX);
+    expect(items[300].own).toBeLessThan(LOD_FAR_ENTER_PX);
   });
 
   it('only a far version that carries its sides\' picture is shown in place of a middle one', () => {
-    const items = Array.from({ length: 800 }, (_, i) => brick(10 + i * 0.1, { farPictured: false }));
-    expect(new Set(budget(items))).toEqual(new Set([TIER_MID]));
+    const items = deep(() => ({ farPictured: false }));
+    expect(budget(items)).toEqual(hardOnly(items));
   });
 
   it('says why, for the read-out, and does nothing where no soft budget is passed (Build) or it is set to the hard one', () => {
-    const items = Array.from({ length: 800 }, (_, i) => brick(10 + i * 0.1));
+    const items = deep();
     const reasons = [];
     const tiers = budget(items, reasons);
-    expect(reasons[0]).toBe('mid soft budget');
-    expect(tiers[0]).toBe(TIER_FAR);
-    expect(reasons[799]).toBe('size');
-    expect(new Set(budgetedTiers(items, undefined, undefined, undefined, null, MAX_MID_DETAIL_TRIANGLES))).toEqual(new Set([TIER_MID]));
-    expect(new Set(budget(items, null, MAX_MID_DETAIL_TRIANGLES))).toEqual(new Set([TIER_MID])); // the way back
-  });
-
-  it('comes after the hard budget: what that one sent far stays far, and the soft one counts only what is left on the middle version', () => {
-    // 1,000 bricks at 1,458 is 1,458,000: the hard budget cuts the set from its far end first.
-    const items = Array.from({ length: 1000 }, (_, i) => brick(10 + i * 0.1));
-    const hardOnly = budgetedTiers(items, undefined, undefined, undefined, null, MAX_MID_DETAIL_TRIANGLES);
-    const both = budget(items);
-    items.forEach((_, i) => { if (hardOnly[i] === TIER_FAR) expect(both[i]).toBe(TIER_FAR); });
-    expect(midCount(both)).toBeLessThanOrEqual(midCount(hardOnly));
-    expect(items.filter((_, i) => both[i] === TIER_FAR && hardOnly[i] === TIER_MID).every((item) => item.own < LOD_FAR_EXIT_PX)).toBe(true);
+    expect(tiers[HARD_KEEPS - 1]).toBe(TIER_FAR);
+    expect(reasons[HARD_KEEPS - 1]).toBe('mid soft budget'); // the smallest brick the hard budget had kept
+    expect(reasons[1599]).toBe('mid triangle budget');
+    expect(reasons[0]).toBe('size');
+    expect(budget(items, null, MAX_MID_DETAIL_TRIANGLES)).toEqual(hardOnly(items)); // the way back
   });
 });

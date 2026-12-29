@@ -314,13 +314,16 @@ for (let i = 0; i < rows.length; i += 12) {
 }
 console.log(`NOTE: walked in with the rule on: outside the ring at most ${offFarOutside} of ${TOTAL} off the far version and ${violOutside} out of order; ${hard} changed in one frame over the whole walk to 2 m`);
 
-// #5985: under the middle version's budget a soft one takes the small balls first. Read 5 m off the middle of the wall (the
-// 30 m wall runs from balls about 60 px tall in front of the avatar to under 20 px at its ends), each time arriving from 60 m so
-// both readings start from the whole wall on its far version: once with the soft budget set to the hard one (which is off), once
-// held to a tenth of what the wall's middle versions cost. It must take balls, and none it takes may be drawn at or over the
-// 36 px at which a far version hands over: the count of far balls at or over that size is the same with and without it.
-const softRead = async (cap) => {
-  await page.evaluate((triangles) => { window.__testSetShopMidSoftTriangleCap(triangles); window.__testForceShopProximityCheck(); }, cap);
+// #5985: under the middle version's budget a soft one takes the small balls first, and only where the hard budget has already
+// had to send something far. Read 5 m off the middle of the wall (the 30 m wall runs from balls about 60 px tall in front of
+// the avatar to under 20 px at its ends), each time arriving from 60 m so every reading starts from the whole wall on its far
+// version. `hard` holds the middle version's own budget (null: as shipped, which this wall fits), `soft` the soft one.
+const softRead = async (hard, soft) => {
+  await page.evaluate(([hardCap, softCap]) => {
+    window.__testSetShopMidTriangleCap(hardCap);
+    window.__testSetShopMidSoftTriangleCap(softCap);
+    window.__testForceShopProximityCheck();
+  }, [hard, soft]);
   await standAt(60);
   await settle((state) => state.far >= TOTAL);
   await standAt(5);
@@ -329,11 +332,19 @@ const softRead = async (cap) => {
   const sizes = await page.evaluate(() => window.__testShopBatchTierSizes());
   return { full: state.full, mid: state.mid, far: state.far, farAtOrOver36: sizes.all.far.overPx['36'], farLargestPx: sizes.all.far.pxMax, midSmallestPx: sizes.all.mid.pxMin };
 };
-const softOff = await softRead(1_200_000);
-const softTight = await softRead(Math.max(1, Math.round(wallMidTriangles * 0.1)));
-await page.evaluate(() => { window.__testSetShopMidSoftTriangleCap(null); window.__testForceShopProximityCheck(); });
-console.log('NOTE: 5 m off, soft budget off: ' + JSON.stringify(softOff));
-console.log('NOTE: 5 m off, soft budget at a tenth of the wall: ' + JSON.stringify(softTight));
+const softTenth = Math.max(1, Math.round(wallMidTriangles * 0.1));
+// The wall fits the hard budget as shipped, so nothing is sent far by it and the soft budget, however tight, leaves the wall as it was.
+const fitsSoftOff = await softRead(null, 1_200_000);
+const fitsSoftTight = await softRead(null, softTenth);
+// The hard budget held to 0.6 of what the wall's middle versions cost: it has to send balls far, and now the soft one acts.
+const hardHeld = Math.round(wallMidTriangles * 0.6);
+const softOff = await softRead(hardHeld, 1_200_000);
+const softTight = await softRead(hardHeld, softTenth);
+await page.evaluate(() => { window.__testSetShopMidTriangleCap(null); window.__testSetShopMidSoftTriangleCap(null); window.__testForceShopProximityCheck(); });
+console.log('NOTE: 5 m off, the wall fits the hard budget, soft budget off: ' + JSON.stringify(fitsSoftOff));
+console.log('NOTE: 5 m off, the wall fits the hard budget, soft budget at a tenth of the wall: ' + JSON.stringify(fitsSoftTight));
+console.log('NOTE: 5 m off, hard budget at 0.6 of the wall, soft budget off: ' + JSON.stringify(softOff));
+console.log('NOTE: 5 m off, hard budget at 0.6 of the wall, soft budget at a tenth: ' + JSON.stringify(softTight));
 
 // The aim is 0, as in the sibling (which holds its walk to the same bound).
 const MAX_HARD_SWAPS = Number(process.env.WALK_MAX_HARD_SWAPS ?? 40);
@@ -346,9 +357,10 @@ const results = {
   'rule on, walked in: nothing leaves the far version before the ring': offFarOutside === 0,
   'rule on, walked in: never out of order before the ring': violOutside === 0,
   [`rule on, walked in to 2 m at running speed: at most ${MAX_HARD_SWAPS} balls change version in one frame`]: hard >= 0 && hard <= MAX_HARD_SWAPS,
-  'soft budget (#5985), 5 m off: it takes balls off the middle version': softTight.mid < softOff.mid && softTight.far > softOff.far,
-  'soft budget, 5 m off: no ball it took is drawn at or over 36 px': softTight.farAtOrOver36 <= softOff.farAtOrOver36,
-  'soft budget, 5 m off: the full version is untouched': softTight.full === softOff.full,
+  'soft budget (#5985), 5 m off a wall that fits the hard budget: the wall is left as it was': fitsSoftTight.mid === fitsSoftOff.mid && fitsSoftTight.far === fitsSoftOff.far && fitsSoftTight.full === fitsSoftOff.full,
+  'soft budget, 5 m off a wall over the hard budget: it takes balls off the middle version': softTight.mid < softOff.mid && softTight.far > softOff.far,
+  'soft budget, over the hard budget: no ball it took is drawn at or over 36 px': softTight.farAtOrOver36 <= softOff.farAtOrOver36,
+  'soft budget, over the hard budget: the full version is untouched': softTight.full === softOff.full,
 };
 for (const [name, ok] of Object.entries(results)) console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`);
 const pass = Object.values(results).every(Boolean) && rows.length > 30 && errors.length === 0;
