@@ -525,6 +525,8 @@ label:has(#verify-age-attest) | at least 18
    offered, a row that starts "Pay by bank" (see "How do I buy something?").
 2. To pay from a bank account, tap the row that starts "Pay by bank" on that sheet; the steps are in "How do I pay by bank,
    and what happens next?". It is chosen again for every purchase.
+   Someone who sells on higglehaven may also see a row that starts "Pay from your earnings" (see "How do I pay for something
+   from my earnings as a seller?").
 3. If the sheet shows no rows to choose from, it goes straight to the card box and paying by bank is not offered for that
    purchase. The usual reason is that the total is under $0.50, which is too small for a bank payment and for a card alike:
    they get a notice that says so and are not charged. Adding it to the cart with other products so the total reaches $0.50
@@ -588,6 +590,45 @@ then an order like any other.
   later took it back, so the order is cancelled, and paying by bank is then off for their account (the second point above).
 - A refund, a payment taken twice, or money that looks wrong: that is money. Say plainly that you cannot do it
   yourself, say you are sending it to the team, and use the runbook's hand-off.
+
+```controls any
+#checkout-modal-title | Checkout
+#my-purchases-btn | My purchases
+```
+
+### How do I pay for something from my earnings as a seller?
+
+1. Paying from earnings is only there where the "Checkout" sheet shows a row that starts "Pay from your earnings" (see
+   "How do I buy something?"). It is for someone who sells on higglehaven and has money from their sales waiting in their
+   balance. Where the sheet shows no such row, it is not offered for this purchase.
+2. The row says what the purchase costs paid this way and how much of their earnings can be spent, as in "Pay from your
+   earnings: $20.00. You have $30.00 to spend." The cost is what the same purchase costs paid by bank. Tap the row.
+   Choosing the row takes nothing.
+3. The sheet then says what the button will take, as in "This takes $20.00 of the $30.00 of your earnings that you can
+   spend now. No card or bank is charged." The first time, a paragraph under it begins "By paying this way you agree that
+   higglehaven takes the amount of this purchase". Read it.
+4. Tap the button that names the amount: it begins "Agree and pay" the first time and "Pay" after that, and ends "from
+   earnings". Only this button takes the money.
+
+**You will see:** the order's confirmation, which says, for example, "You paid $20.00 from your earnings. No card or bank
+was charged." The order is in "My purchases" like any other, and what they can spend from earnings is lower by that amount.
+
+**If something goes wrong:**
+- The sheet shows no row that starts "Pay from your earnings": it is not offered for this purchase. It may not be open
+  yet, their payout set-up may not be finished (see "Where do I set up payouts and tax forms?"), a product in the cart may
+  be one that is paid for by card only, or their earnings may not cover the purchase. They pay by card or by bank. Do not
+  promise when it will be offered.
+- "Your earnings do not cover this cart right now. You were not charged. You can pay by card or by bank.": what they can
+  spend is less than the cart costs. Part of a balance can be waiting, so what can be spent may be less than the balance
+  they have in mind. Read back what the sheet shows and do not work a figure out yourself.
+- "An earlier payment from your earnings is still being checked. Try again in a few minutes. You were not charged.", or
+  "We couldn't confirm your payment from earnings yet. If it went through, the order appears in My purchases within a few
+  minutes, and you will not be charged twice. Check there before paying again.": they wait a few minutes and open "My
+  purchases" before paying again, so that it is not paid for twice.
+- They ask where a refund of something paid this way goes: back to their earnings, never to a card or a bank. A notice
+  says the amount "was sent back to your earnings on higglehaven".
+- A refund they expected, an amount taken twice, or money that looks wrong: that is money. Say plainly that you cannot do
+  it yourself, say you are sending it to the team, and use the runbook's hand-off.
 
 ```controls any
 #checkout-modal-title | Checkout
