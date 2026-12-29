@@ -110,6 +110,15 @@ describe('what the pay-ways answer means for the sheet (#5141)', () => {
     expect(payWaysForSheet({ none: true })).toEqual({ ways: null, bankOffNote: undefined });
     expect(payWaysForSheet(undefined)).toEqual({ ways: null, bankOffNote: undefined });
   });
+  it('draws the choice when earnings are offered and the bank is not, and still says why the bank is off (#5924)', () => {
+    const earnings = { offered: true, totalCents: 941, spendableCents: 3000, consentNeeded: true, consentVersion: 1 };
+    const off = { card: { totalCents: 1000 }, bank: { offered: false, notOfferedReason: 'returned_payment', totalCents: 941 }, earnings };
+    expect(payWaysForSheet(off).ways).toBe(off);
+    expect(payWaysForSheet(off).bankOffNote).toMatch(/^Paying by bank is off for your account/);
+    // Earnings named and not offered (the cart costs more than can be spent) draws nothing more than before.
+    expect(payWaysForSheet({ card: { totalCents: 40 }, bank: { offered: false, totalCents: 37 }, earnings: { offered: false } }).ways).toBeNull();
+    expect(payWaysForSheet({ ...both, earnings }).ways).toEqual({ ...both, earnings });
+  });
   it('draws no choice and says why when the bank is off after a returned payment', () => {
     const off = { card: { totalCents: 1000 }, bank: { offered: false, notOfferedReason: 'returned_payment', totalCents: 941 } };
     expect(payWaysForSheet(off)).toEqual({ ways: null, bankOffNote: 'Paying by bank is off for your account because your bank returned an earlier payment. If your bank made a mistake, tell an assistant and it can be turned back on.' });

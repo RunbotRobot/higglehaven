@@ -2486,6 +2486,14 @@ closed (the pending-order sweep, and the start of any cart payment by the same a
 account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
 seller with a payout account while the switch is on, and nothing otherwise.
 
+**On the page (leaf 4, #5993).** The payment sheet draws a third row, "Pay from your earnings: $20.00. You have $30.00 to spend.", only when
+pay-ways answers `earnings.offered` (so never while the switch is off, never for an account that has not sold, and never when the cart costs more
+than can be spent). The row takes nothing: it opens one step that says what will be taken in dollars, shows the agreement the first time
+(`consentNeeded`; the words and their number are `shared/spend-earnings-copy.js`, the one definition the server's check reads too), and has the
+button that pays ("Agree and pay $20.00 from earnings" the first time, which records the consent before the checkout is asked for). The cart then
+sends `paymentMethod: "earnings"`, and the confirmation says "You paid $20.00 from your earnings. No card or bank was charged." with the delivery
+links of anything shipped. Each row is drawn only for a way the server offers, so the choice can be card and earnings alone.
+
 **A refund of an order paid from earnings (leaf 3, `worker/lib/earnings-refund.js`).** It has no card or bank to go back to, so the buyer is sent a
 Transfer from the platform's balance to the connected account that was debited (`basket_orders.earnings_account_id`): the price part the refund rules
 allow (the 99% of #651) and any Washington sales tax in full, the line's own id in the Transfer's metadata (`earningsRefundFor`) and in its idempotency
@@ -11741,7 +11749,7 @@ POST /api/payouts   { expectedCents } -> { paidOutCents, payoutId, status, arriv
   in the quarters whose Washington return is not yet due (a quarter's is due at the end of the month after it). It is information:
   it is inside the balance and is NOT subtracted from `safeCents`, since the state is paid from the bank. Both are 0 while
   `SALES_TAX_ENABLED` is off.
-- #5910: `providerFeesCents` is what the payouts sent this month and last said they cost in the payment provider's charges (`seller_payout_runs.provider_charge_cents` of sent runs and `higgles_redemptions.charge_cents` of sent redemptions), kept back from the safe figure until the provider has billed them (over-reserving is the safe error; when Stripe bills these is not yet verified, read the first billed line in January 2027 and narrow the window if it is earlier). 0 until a payout has cost a charge, so nothing changes while the payout switch is off.
+- #5910: `providerFeesCents` is what the payouts sent this month and last said they cost in the payment provider's charges (`seller_payout_runs.provider_charge_cents` of sent runs and `higgles_redemptions.provider_cost_cents` of sent redemptions, which holds the provider's charge also for a redemption that was free to the builder: `charge_cents` is only what is taken off them), kept back from the safe figure until the provider has billed them (over-reserving is the safe error; when Stripe bills these is not yet verified, read the first billed line in January 2027 and narrow the window if it is earlier). 0 until a payout has cost a charge, so nothing changes while the payout switch is off.
 - #5815: `tabFloatCents` is what is kept back so that a tab's seller can be paid at the sale from this balance before the shopper's
   money arrives (`tabFloatCents(env)` in `worker/lib/payout-safe-amount.js`): `TAB_FLOAT_CENTS`, $20.00, while `TAB_PURCHASES_ENABLED`
   and the price model (`BANK_PRICE_MODEL_ENABLED` with `PAYMENT_CHOICE_ENABLED`) are both on, and 0 otherwise. It is subtracted from

@@ -4625,9 +4625,9 @@
         border: 1px solid rgb(var(--ink-rgb) / var(--alpha-line));
         background: rgb(var(--ink-rgb) / var(--alpha-faint));
       }
-      #tab-card-element[hidden], #checkout-card-element[hidden], #checkout-pay-ways[hidden], #checkout-bank[hidden], #checkout-bank p[hidden], #checkout-bank label[hidden], #checkout-pay-btn[hidden], #checkout-modal-actions[hidden] { display: none; }
+      #tab-card-element[hidden], #checkout-card-element[hidden], #checkout-pay-ways[hidden], #checkout-earnings[hidden], #checkout-earnings p[hidden], .checkout-way-row[hidden], #checkout-bank[hidden], #checkout-bank p[hidden], #checkout-bank label[hidden], #checkout-pay-btn[hidden], #checkout-modal-actions[hidden] { display: none; }
       /* #5140: the two ways to pay are two rows (the shared row look), each a whole-width tap target with its words on the left. */
-      #checkout-pay-ways, #checkout-bank {
+      #checkout-pay-ways, #checkout-bank, #checkout-earnings {
         display: flex;
         flex-direction: column;
         gap: var(--space-sm);
@@ -4641,7 +4641,8 @@
         cursor: pointer;
       }
       .checkout-way-row:disabled { opacity: 0.5; cursor: default; }
-      #checkout-bank p { margin: 0; font-size: var(--text-sm); }
+      #checkout-bank p, #checkout-earnings p { margin: 0; font-size: var(--text-sm); }
+      #checkout-earnings-consent { color: rgb(var(--ink-rgb) / var(--alpha-strong)); }
       #checkout-bank-name-help { font-size: var(--text-xs); color: rgb(var(--ink-rgb) / var(--alpha-soft)); }
       #checkout-bank-chosen { font-weight: var(--weight-semibold); }
       /* The authorization is read before the button under it is tapped, so it is full-strength ink, not a quiet footnote. */

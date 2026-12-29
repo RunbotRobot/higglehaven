@@ -32,6 +32,8 @@ describe('the confirmation after a purchase (#5804)', () => {
     expect(whatWasPaid({ paid: { cents: 2070 }, money })).toBe('Your card was charged $20.70.');
     expect(whatWasPaid({ paid: { cents: 80, tabCents: 30 }, money })).toBe('Your card was charged $0.80, $0.30 of it for what was on your tab.');
     expect(whatWasPaid({ paid: null, money })).toBe('Nothing was charged.');
+    // #5924: a cart paid from the buyer's own seller earnings says where the money came from, and never names a card.
+    expect(whatWasPaid({ paid: { cents: 2000, fromEarnings: true }, money })).toBe('You paid $20.00 from your earnings. No card or bank was charged.');
     expect(whatWasPaid({ paid: { cents: 0 }, money })).toBe('Nothing was charged.');
   });
 

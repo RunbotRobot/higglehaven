@@ -596,6 +596,7 @@
       "charge_cents": "INTEGER|1|0|0",
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "destination_account_id": "TEXT|0||0",
+      "provider_cost_cents": "INTEGER|1|0|0",
       "redemption_id": "TEXT|0||1",
       "stripe_payout_id": "TEXT|0||0",
       "stripe_transfer_id": "TEXT|0||0"
