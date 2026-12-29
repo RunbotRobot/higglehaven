@@ -15,6 +15,7 @@ import { stripeConfigured, stripeRequest } from '../index.js';
 import { sellerPayoutScheduleEnabled } from './seller-payout-schedule.js';
 import { providerPayoutChargeCents } from './provider-payout-charges.js';
 import { payoutMonth, readAvailableCents, sendPayout } from './seller-payout-job.js';
+import { PHYSICAL_GOOD_HOLD_DAYS } from './seller-payouts-tax.js';
 import { payoutSendable, DISPUTE_PAYOUT_DELAY_DAYS, NEW_SELLER_PAYOUT_CAP_CENTS, NEW_SELLER_DAYS } from './payout-dispute-guard.js'; // #5921 leaf 5
 
 export const MIN_SENT_CENTS = 100; // a payout smaller than a dollar is not worth the charge to the seller
@@ -68,10 +69,12 @@ export async function paidPayoutQuote(env, db, seller, now = Date.now()) {
 // that can be taken say the same words, and the days and dollars are the guard's own constants ("A message that limits or refuses an action states
 // the limit and when it lifts").
 export function payoutHeldNote(balanceCents, guard) {
-  const held = guard?.heldCents > 0;
+  const delivery = guard?.deliveryHeldCents > 0; // #6006: a physical order not yet delivered
+  const held = guard?.disputeHeldCents > 0 || (guard?.heldCents > 0 && guard?.deliveryHeldCents === undefined);
   const capped = guard?.cappedCents > 0;
-  if (!held && !capped) return '';
+  if (!delivery && !held && !capped) return '';
   const why = [
+    delivery ? `money for a physical order is held until the buyer confirms delivery, or ${PHYSICAL_GOOD_HOLD_DAYS} days after you mark it shipped` : '',
     held ? `the money from card sales is held for ${DISPUTE_PAYOUT_DELAY_DAYS} days in case of a dispute` : '',
     capped ? `a payout is at most ${dollars(NEW_SELLER_PAYOUT_CAP_CENTS)} while your first sale is under ${NEW_SELLER_DAYS} days old` : '',
   ].filter(Boolean).join(', and ');
