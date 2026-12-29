@@ -188,17 +188,22 @@ const lostReversal = state.reversals.filter((r) => r.transfer === lostSale.row.s
 check(lostOpened.status === 200 && lostReversal.length === 1 && lostReversal[0].amount === lostSale.share, `the second dispute opens and the seller's share of ${lostSale.share} is taken back (${lostOpened.status}, ${JSON.stringify(lostReversal.map((r) => r.amount))})`);
 await sleep(1100); // the close is a later event than the opening
 const lostClosed = await deliverStripeEvent({ base, type: 'charge.dispute.closed', object: lostDispute('lost'), secret: WALK_WEBHOOK_SECRET });
-const debtRow = () => localSql("SELECT fee_cents, collected_cents, state FROM seller_debts WHERE dispute_id = 'dp_walk_bench_lost'")[0];
+const debtRow = () => localSql("SELECT fee_cents, collected_cents, state, attempts, last_error FROM seller_debts WHERE dispute_id = 'dp_walk_bench_lost'")[0];
 check(lostClosed.status === 200 && debtRow()?.fee_cents === FEE && debtRow().state === 'open' && debtRow().collected_cents === 0,
   `the dispute closes lost and the fee of ${FEE} is the seller's debt, nothing collected yet (${lostClosed.status}, ${JSON.stringify(debtRow())})`);
 const lostRow = localSql(`SELECT recovery_state, recovered_cents, put_back_state FROM dispute_recoveries WHERE dispute_id = 'dp_walk_bench_lost'`)[0];
 check(lostRow?.recovery_state === 'recovered' && lostRow.recovered_cents === lostSale.share && lostRow.put_back_state === null, `what was taken for the lost dispute stays taken: nothing is sent back (${JSON.stringify(lostRow)})`);
 const debtReversals = (s) => s.reversals.filter((r) => typeof r.metadata?.debtFor === 'string');
-// The seller's only sale that still stands (the first, won) has nothing left in its Transfer (the money back was a new Transfer), so
-// there is nothing to take the fee from yet: the debt waits, and the seller's balance is not touched.
+// The seller's sale that still stands (the first, won) has nothing left in its Transfer (the money back was a new Transfer), and the
+// seeded order before it carries a Transfer id the provider has never heard of. So there is nothing to take the fee from yet: the debt
+// waits, the try is counted with its reason, and the unknown id does not stop the collector (it used to throw there, and a seller with
+// one such old row would never have had a fee collected while their newer sales could not cover it).
 await runCron();
 state = await fakeState();
-check(debtReversals(state).length === 0 && debtRow().state === 'open' && debtRow().collected_cents === 0, `with no Transfer to take it from, the debt waits and nothing is reversed (${JSON.stringify(debtRow())})`);
+check(debtReversals(state).length === 0 && debtRow().state === 'open' && debtRow().collected_cents === 0 && debtRow().attempts === 1 && debtRow().last_error === 'no Transfer to take it from',
+  `with no Transfer to take it from, the debt waits, counted, and nothing is reversed (${JSON.stringify(debtRow())})`);
+const unknownAsked = state.calls.filter((c) => c.status === 404 && c.method === 'GET' && /^transfers\/tr_seed_/.test(c.path.replace(/^\/?v1\//, '').split('?')[0]));
+check(unknownAsked.length >= 1, `the collector asked about the seeded order's Transfer, which the provider does not know, and went on (${unknownAsked.map((c) => c.path).join(', ') || 'not asked'})`);
 // A third sale stands. The cron takes the fee from what the seller was sent for it: the fee and no more.
 const laterSale = await buyBench('a third sale');
 await runCron();
@@ -214,7 +219,8 @@ check(debtReversals(state).length === 1, 'another cron run takes nothing more');
 console.log(`NOTE: the lost dispute in cents: charged ${lostSale.charged}, the seller's share ${lostSale.share} taken back at the opening, the provider's fee ${FEE} taken from a later sale; the seller holds ${sellerHolds(state)} in all`);
 
 // 8. Nothing left this machine: every Stripe call was answered by the fake, the one refusal being the Transfer it was told to refuse.
-const refused = state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path.split('?')[0]} ${c.status}`);
+// (The collector's questions about a seeded order's made-up Transfer are answered "not found", as Stripe would: step 7b.)
+const refused = [...new Set(state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path.split('?')[0]} ${c.status}`))].filter((line) => !/^GET transfers\/tr_seed_\w+ 404$/.test(line));
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500) && refused.length === 1 && refused[0] === 'POST transfers 400', `the fake answered every Stripe call; refused: ${refused.join('; ') || 'none'}`);
 console.log('outbound requests the faked world refused (none reach the network):', JSON.stringify(state.refusedOutbound.map((r) => `${r.method} ${r.url}`)));
 check(!state.refusedOutbound.some((r) => /stripe\.com/.test(r.url)), 'no request to Stripe fell through to the refusal list');
