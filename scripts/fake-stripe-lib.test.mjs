@@ -196,4 +196,28 @@ describe('the fake Stripe', () => {
     const [, wrong] = post(fake, 'payment_intents', { amount: '55', customer: other.id, payment_method: pmId, confirm: 'false' });
     expect(post(fake, `payment_intents/${wrong.id}/confirm`, { payment_method: pmId, off_session: 'true' })[0]).toBe(400); // another customer's card
   });
+  it('keeps a connected account\'s own balance (#5910): a Transfer adds, a reversal and a payout take away, and each is refused when the balance is short', () => {
+    const fake = createFakeStripe();
+    fake.state.accountBalances.acct_walk = 0;
+    const handle = (method, path, body, stripeAccount) => fake.handle({ method, path, body: body ? new URLSearchParams(body).toString() : '', stripeAccount });
+    const [, transfer] = handle('POST', 'transfers', { amount: '1000', currency: 'usd', destination: 'acct_walk' });
+    expect(handle('GET', 'balance', null, 'acct_walk')[1].available[0].amount).toBe(1000);
+    expect(handle('POST', `transfers/${transfer.id}/reversals`, { amount: '238', 'metadata[payoutRun]': 'run1' })[0]).toBe(200);
+    expect(handle('GET', 'balance', null, 'acct_walk')[1].available[0].amount).toBe(762);
+    const [okStatus, payout] = handle('POST', 'payouts', { amount: '700', currency: 'usd' }, 'acct_walk');
+    expect(okStatus).toBe(200);
+    expect(payout.status).toBe('pending');
+    expect(handle('GET', 'payouts?limit=10', null, 'acct_walk')[1].data.map((p) => p.id)).toEqual([payout.id]);
+    expect(handle('POST', 'payouts', { amount: '700', currency: 'usd' }, 'acct_walk')[0]).toBe(400); // 62 left
+    expect(handle('POST', `transfers/${transfer.id}/reversals`, { amount: '100' })[0]).toBe(400); // 62 left, 100 asked
+    // an account the walk has not set answers as the platform did before
+    expect(handle('GET', 'balance', null, 'acct_other')[1].available[0].amount).toBe(fake.state.balance.available);
+  });
+
+  it('records the manual payout schedule an account was put on (#5910)', () => {
+    const fake = createFakeStripe();
+    const [status] = fake.handle({ method: 'POST', path: 'balance_settings', body: new URLSearchParams({ 'payments[payouts][schedule][interval]': 'manual' }).toString(), stripeAccount: 'acct_s' });
+    expect(status).toBe(200);
+    expect(fake.state.balanceSettings.acct_s.payments.payouts.schedule.interval).toBe('manual');
+  });
 });

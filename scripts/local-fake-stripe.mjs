@@ -104,6 +104,11 @@ async function main() {
     if (url.pathname === '/next-card' && request.method === 'POST') { state.nextCard = body; return send(200, { ok: true }); }
     // #5921: the platform's balance, as a walk needs it to stand ({ available, pending } in cents): a Transfer from the balance is refused while it is short.
     if (url.pathname === '/balance' && request.method === 'POST') { Object.assign(state.balance, body); return send(200, state.balance); }
+    // #5910: a connected account's own balance (cents), tracked from now on: Transfers to it add, reversals and payouts take away. `{ account, available }`.
+    if (url.pathname === '/account-balance' && request.method === 'POST') { state.accountBalances[body.account] = Number(body.available) || 0; return send(200, state.accountBalances); }
+    // #5910: what a payout became at the provider (`paid`, `failed`, `canceled`).
+    const payoutStatus = url.pathname.match(/^\/payout\/(.+)$/);
+    if (payoutStatus && request.method === 'POST') { const po = state.payouts[payoutStatus[1]]; if (!po) return send(404, { error: 'no such payout' }); po.status = body.status; return send(200, po); }
     if (url.pathname === '/stop') { send(200, { ok: true }); await worker.dispose(); process.exit(0); }
     return send(404, { error: 'not found' });
   }).listen(CONTROL_PORT, '127.0.0.1', () => console.log('control on', CONTROL_PORT));
