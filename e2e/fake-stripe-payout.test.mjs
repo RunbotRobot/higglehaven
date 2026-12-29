@@ -164,7 +164,31 @@ await dailyCron();
 state = await fakeState();
 check(Object.keys(state.payouts).length === before, 'a second run of the daily job pays nothing more this month');
 
-// 8. Nothing left this machine.
+// 8. A builder redeems higgles for cash: the provider's charge is named, the figure confirmed, and it is taken out of the amount sent. The
+// seeded `looker` is given $50.00 of higgles and a made-up payout account (local database only).
+const builderAcct = 'acct_walk_builder_redeem';
+localSql(`UPDATE builders SET higgles_balance_cents = 5000, stripe_account_id = '${builderAcct}', stripe_onboarding_status = 'complete' WHERE user_id = (SELECT user_id FROM users WHERE email = 'looker@e2e.test')`);
+await controlPost('/account-balance', { account: builderAcct, available: 0 });
+const redeemStatus = await (await admin.get('/api/builders/me/redeem')).json();
+const redeemCharge = providerPayoutChargeCents(5000, { firstThisMonth: true });
+check(redeemStatus.availableCents === 5000 && redeemStatus.redemptionChargeCents === redeemCharge, `the builder is shown the charge of ${redeemCharge} on $50.00 (${JSON.stringify({ a: redeemStatus.availableCents, c: redeemStatus.redemptionChargeCents })})`);
+const noConfirm = await admin.post('/api/builders/me/redeem', { data: {} });
+check(noConfirm.status() === 409, `a redemption without the confirmed charge is refused (${noConfirm.status()})`);
+state = await fakeState();
+check(Object.values(state.transfers).filter((t) => t.destination === builderAcct).length === 0, 'the refusal moved no money');
+const redeemed = await admin.post('/api/builders/me/redeem', { data: { expectedChargeCents: redeemCharge } });
+const redeemedBody = await redeemed.json().catch(() => ({}));
+check(redeemed.status() === 200 && redeemedBody.redeemedCents === 5000 && redeemedBody.chargeCents === redeemCharge && redeemedBody.sentCents === 5000 - redeemCharge, `the redemption is made (${redeemed.status()} ${JSON.stringify(redeemedBody)})`);
+state = await fakeState();
+const toBuilder = Object.values(state.transfers).filter((t) => t.destination === builderAcct);
+const builderPayouts = Object.values(state.payouts).filter((p) => p.account === builderAcct);
+check(toBuilder.length === 1 && toBuilder[0].amount === 5000 - redeemCharge && builderPayouts.length === 1 && builderPayouts[0].amount === 5000 - redeemCharge && state.accountBalances[builderAcct] === 0,
+  `one Transfer and one payout of ${5000 - redeemCharge} reached the builder's account, which holds nothing now (${JSON.stringify({ t: toBuilder.map((t) => t.amount), p: builderPayouts.map((p) => p.amount), b: state.accountBalances[builderAcct] })})`);
+const builderRow = localSql("SELECT higgles_balance_cents AS bal FROM builders WHERE stripe_account_id = '" + builderAcct + "'")[0];
+const redemptionRow = localSql("SELECT amount_cents, charge_cents FROM higgles_redemptions WHERE destination_account_id = '" + builderAcct + "' OR stripe_transfer_id = '" + toBuilder[0]?.id + "'")[0];
+check(builderRow?.bal === 0 && redemptionRow?.amount_cents === 5000 && redemptionRow?.charge_cents === redeemCharge, `all $50.00 of higgles was spent and the redemption records the charge (${JSON.stringify({ builderRow, redemptionRow })})`);
+
+// 9. Nothing left this machine.
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500), `the fake answered every Stripe call (not found or refused: ${state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path.split('?')[0]} ${c.status}`).join('; ') || 'none'})`);
 check(!state.refusedOutbound.some((r) => /stripe\.com/.test(r.url)), 'no request to Stripe fell through to the refusal list');
 

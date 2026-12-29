@@ -106,7 +106,8 @@ describe('the payout job under the guards', () => {
     await sale(offSeller.sellerId, 10000, 1);
     let calls = [];
     fakeStripe({ [offSeller.accountId]: balance }, calls);
-    await sweepSellerPayouts(env, NOW);
+    // The job looks at five sellers a run, in an order that follows their (random) ids: run until this one is seen, as the second half does.
+    for (let run = 0; run < 4 && !calls.some((c) => c.account === offSeller.accountId); run += 1) await sweepSellerPayouts(env, NOW);
     expect(calls.filter((c) => c.account === offSeller.accountId).map((c) => c.amount)).toEqual([balance]);
 
     env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
