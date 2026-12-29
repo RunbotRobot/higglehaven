@@ -36,6 +36,7 @@ import { sessionIsPurchaseBuyer, BUYER_PURCHASES_MATCH_SQL } from './purchase-bu
 import { handleSellerFeedbackCreate, handleSellerFeedbackEdit, handleSellerFeedbackDelete } from './reputation.js';
 import { utcDayText } from '../../shared/date-text.js';
 import { withLedgerNote } from './higgles-ledger.js'; // #5912
+import { sendEarningsRefundOnce, earningsRefundMessage } from './earnings-refund.js'; // #5924 leaf 3
 import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
 import { settleSellerFraction } from './seller-carry.js'; // #5811
 import { paidFromEarnings } from './basket-orders.js'; // #5924
@@ -961,8 +962,9 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
 // #5003: what a seller's Transfer can still give back. `alreadyReversed`: a reversal for this purchase already landed (a
 // retry after a lost response), so none is made again. `remainingCents` is null when Stripe does not say.
 // #5924: an order paid from the buyer's own seller earnings has no card or bank behind it, so neither refund below may run for it: its
-// money goes back to the buyer's seller balance, by its own path (leaf 3 of #5924). Until that exists it is refused here, before anything is
-// claimed or sent, in words the seller or the admin can read. No such order can exist while SELLER_SPEND_EARNINGS_ENABLED is off.
+// money goes back to the buyer's seller balance, by its own path (leaf 3 of #5924: finalizeRefundReversal and, for a line whose seller was
+// stopped, refundLineWhole). The platform's own refund of a counterfeit order (finalizePlatformRefund) has no such path yet and still refuses
+// one here, before anything is claimed or sent, in words the seller or the admin can read. No such order can exist while the switch is off.
 async function assertRefundableHere(db, purchase) {
   if (await paidFromEarnings(db, purchase)) {
     throw new HttpError('This order was paid for from the buyer\'s earnings on higglehaven. Refunding an order paid that way is not available yet.', 409);
@@ -1007,8 +1009,8 @@ async function refundTaxedSinglePurchase(env, purchase, refundCents, taxCents) {
 }
 
 export async function finalizeRefundReversal(env, purchase) {
-  await assertRefundableHere(env.DB, purchase); // #5924
   const db = env.DB;
+  const fromEarnings = await paidFromEarnings(db, purchase); // #5924 leaf 3: no card or bank behind it; the buyer is paid back into their seller balance
   // #4982: what this refund returns is worked out first, from the lines of the order that are still standing (this one
   // included), so it is the same figure whether or not this purchase's own guard below has already run.
   const { grossCents, refundCents, taxCents } = await refundDetailsFor(db, purchase);
@@ -1113,7 +1115,8 @@ export async function finalizeRefundReversal(env, purchase) {
         // one-product refund keeps 1% (#651). A line whose Transfer does not exist yet has nothing to pull back; the
         // transfer step leaves a refunded line out. Both calls are idempotent by key, so a retry after one landed and the
         // other did not completes the rest.
-        await sendLineRefundOnce(env, purchase, refundCents + taxCents); // #5115: the tax goes back in full, on top; it was never in the seller's Transfer, so nothing below changes. #5551: once, even a day later
+        if (fromEarnings) await sendEarningsRefundOnce(env, purchase, refundCents + taxCents); // #5924 leaf 3: a Transfer to the buyer's seller balance, never to a card or bank
+        else await sendLineRefundOnce(env, purchase, refundCents + taxCents); // #5115: the tax goes back in full, on top; it was never in the seller's Transfer, so nothing below changes. #5551: once, even a day later
         // #4982: only the part of the line that is refunded comes back out of the seller's transfer, with the commission
         // taken off it in proportion, so a seller who keeps the shipping the remaining items still need is not docked it.
         const commissionPartCents = purchase.total_cents > 0 ? Math.round(purchase.commission_cents * grossCents / purchase.total_cents) : 0;
@@ -1201,7 +1204,8 @@ export async function finalizeRefundReversal(env, purchase) {
     }
   }
   // #5003: the figures actually sent, so a caller's notice and clawback never re-read a figure a sibling refund moved.
-  return { grossCents, refundCents, taxCents, unreversedCents, cardChargeKeptCents: cardChargeKeptOnRefund(purchase, { grossCents, refundCents }) }; // #5115 the tax; #5139, #5811 what the card companies keep
+  return { grossCents, refundCents, taxCents, unreversedCents, cardChargeKeptCents: cardChargeKeptOnRefund(purchase, { grossCents, refundCents }), // #5115 the tax; #5139, #5811 what the card companies keep
+    ...(fromEarnings ? { buyerMessage: earningsRefundMessage(refundCents + taxCents) } : {}) }; // #5924 leaf 3: said as what it is
 }
 
 // #4422 (owner chose B, 2026-11-27): the refund of a counterfeit order whose seller was already paid out, funded by

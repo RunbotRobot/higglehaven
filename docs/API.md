@@ -2486,8 +2486,14 @@ closed (the pending-order sweep, and the start of any cart payment by the same a
 account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
 seller with a payout account while the switch is on, and nothing otherwise.
 
-Until leaf 3 a refund of an order paid from earnings is refused (`409`, in plain words) before anything is claimed or sent: it has no card or bank to
-go back to. Four things are guesses until the test-mode walk of #5994 and are listed at the top of `worker/lib/earnings-checkout.js`.
+**A refund of an order paid from earnings (leaf 3, `worker/lib/earnings-refund.js`).** It has no card or bank to go back to, so the buyer is sent a
+Transfer from the platform's balance to the connected account that was debited (`basket_orders.earnings_account_id`): the price part the refund rules
+allow (the 99% of #651) and any Washington sales tax in full, the line's own id in the Transfer's metadata (`earningsRefundFor`) and in its idempotency
+key (`earnings-refund:<purchase id>`), and the order's Transfers are read first so one already made is never made again after the key has expired. The
+product's seller gives back their part, the builder's share is taken back and the buyer is told "... was refunded: $X was sent back to your earnings on
+higglehaven." exactly as for any cart line, and a line whose seller was closed or suspended before its Transfer (`refundLineWhole`) goes back whole, price
+and tax. Not yet: the platform's own refund of a counterfeit order (`finalizePlatformRefund`) still refuses such an order (`409`, "Refunding an order paid
+that way is not available yet.") before anything is claimed or sent. Four things are guesses until the test-mode walk of #5994 and are listed at the top of `worker/lib/earnings-checkout.js`.
 
 ### `GET` and `POST /api/sellers/me/payout-now` (#5910 leaf 5)
 
