@@ -111,7 +111,7 @@ export async function assertNoOpenEarningsOrder(env, db, userId, nowMs = Date.no
 // What the payment sheet may offer this buyer for a cart whose bank total is `bankTotalCents`: nothing at all (undefined) while the switch
 // is off or for an account that has never sold; otherwise whether earnings can pay for it, how much can be spent, and whether consent is
 // still to be given. Advisory: the checkout works everything out again.
-export async function earningsOfferFor(env, db, user, { bankTotalCents, heldLine = false }) {
+export async function earningsOfferFor(env, db, user, { bankTotalCents, taxCents = 0, heldLine = false }) {
   if (!sellerSpendEarningsEnabled(env) || !paymentChoiceEnabled(env)) return undefined;
   const seller = await db.prepare('SELECT * FROM sellers WHERE user_id = ?').bind(user.user_id).first();
   if (!seller?.stripe_account_id) return undefined;
@@ -121,6 +121,8 @@ export async function earningsOfferFor(env, db, user, { bankTotalCents, heldLine
   return {
     offered: !heldLine && bankPaymentAvailable(bankTotalCents) && bankTotalCents <= quote.spendableCents,
     totalCents: bankTotalCents,
+    // The sales tax inside that total, so the page's summary of this way to pay does not lean on another way's answer (#5994).
+    taxCents,
     spendableCents: quote.spendableCents,
     consentNeeded: !consent,
     consentVersion: SPEND_EARNINGS_CONSENT_VERSION,

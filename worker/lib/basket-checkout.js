@@ -245,7 +245,7 @@ export async function handleBasketPayWays(request, env) {
   const heldLine = bank.lines.some((line) => line.held);
   const bankOffer = await bankOfferFor(cart.db, cart.user.user_id, bankPaymentAvailable(bankTotalCents) && !heldLine); // #5141: as for one product
   // #5924: whether this cart can be paid for from the buyer's own seller earnings (absent while that switch is off, and for an account that has never sold).
-  const earnings = await earningsOfferFor(env, cart.db, cart.user, { bankTotalCents, heldLine });
+  const earnings = await earningsOfferFor(env, cart.db, cart.user, { bankTotalCents, taxCents: sum(bank.lines, 'taxCents'), heldLine });
   return json({
     ...(earnings ? { earnings } : {}),
     card: { totalCents: sum(card.lines, 'chargeCents') + tabCents, taxCents: sum(card.lines, 'taxCents'), ...(tabCents > 0 ? { tabCents } : {}) },

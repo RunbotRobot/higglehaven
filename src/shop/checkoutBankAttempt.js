@@ -26,6 +26,13 @@ export function payWaysForSheet(answer) {
   };
 }
 
+// #5994: the sales tax inside what paying from earnings costs, for the summary above that step. The earnings answer carries its own
+// figure; the bank's is read only for an answer from before it did (the two are the same number: both are the cart priced by bank).
+export function earningsTaxCents(ways) {
+  const own = ways?.earnings?.taxCents;
+  return Number.isInteger(own) && own >= 0 ? own : (ways?.bank?.taxCents || 0);
+}
+
 // After Stripe's window closes.
 //   { step: 'agree', chosenLine }   a bank account is attached: show it with the authorization and the button that agrees.
 //   { step: 'choose', message }     nothing usable came back: stay on the first step and say why. Nothing was charged.

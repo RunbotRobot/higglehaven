@@ -198,7 +198,7 @@ describe('paying a cart from earnings', () => {
     const platformBefore = fake.state.balance.available;
 
     const ways = await payWays(w.buyer);
-    expect(ways.body.earnings).toEqual({ offered: true, totalCents: 2000, spendableCents: 3000, consentNeeded: false, consentVersion: SPEND_EARNINGS_CONSENT_VERSION });
+    expect(ways.body.earnings).toEqual({ offered: true, totalCents: 2000, taxCents: 0, spendableCents: 3000, consentNeeded: false, consentVersion: SPEND_EARNINGS_CONSENT_VERSION });
     expect(ways.body.bank.totalCents).toBe(2000);
 
     const paid = await pay(w.buyer);
@@ -249,7 +249,7 @@ describe('paying a cart from earnings', () => {
     fake.state.accountBalances[w.account] = 3000;
     const shippingAddress = { name: 'Test Buyer', line1: '1 Pike Street', line2: '', city: 'Seattle', region: 'WA', postalCode: '98101', country: 'US' };
     const ways = await api('/basket/pay-ways', w.buyer.session({ method: 'POST', body: JSON.stringify({ shippingAddress }) }));
-    expect(ways.body.earnings).toMatchObject({ offered: true, totalCents: 2211 });
+    expect(ways.body.earnings).toMatchObject({ offered: true, totalCents: 2211, taxCents: 211 });
     const paid = await pay(w.buyer, { shippingAddress });
     expect(paid.response.status, JSON.stringify(paid.body)).toBe(200);
     expect(paid.body.totalCents).toBe(2211); // $20.00 and 10.55% of it

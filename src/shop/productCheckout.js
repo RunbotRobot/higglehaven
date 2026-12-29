@@ -47,7 +47,7 @@ import {
 } from '../../shared/payment-copy.js';
 import { paymentChoiceInForce, learnPaymentChoice, bankPriceModelInForce } from './basketConfig.js'; // #5143
 import { EARNINGS_CONSENT_VERSION, earningsPayLine, earningsTakesLine, earningsConsentText, earningsPayLabel, EARNINGS_PAYING_STATUS, EARNINGS_CONSENT_FAILED } from '../../shared/spend-earnings-copy.js'; // #5924
-import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails } from './checkoutBankAttempt.js';
+import { payWaysForSheet, afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails, earningsTaxCents } from './checkoutBankAttempt.js';
 import { shopTappedProduct, shopReviews, rebuildReviewSprites, invalidateProductReviews } from './worldSprites.js';
 // #3651: the card's own Rate this product button, for focus return after a notice.
 import { productCardReviewButton, refreshRatedOrders, markProductJustBought } from './productCard.js';
@@ -562,7 +562,7 @@ export function chooseHowToPay({ name, ways }) {
     // the agreement to it the first time (and whenever its words change), and the button that pays. Nothing is taken by the row itself.
     const showEarningsStep = () => {
       const agreeing = earnings.consentNeeded === true;
-      showCheckoutSummary(checkoutSummaryLines({ name, totalCents: earnings.totalCents, shippingCents: ways.shippingCents || 0, taxCents: ways.bank?.taxCents || 0, tabCents: 0 }, formatPriceCents));
+      showCheckoutSummary(checkoutSummaryLines({ name, totalCents: earnings.totalCents, shippingCents: ways.shippingCents || 0, taxCents: earningsTaxCents(ways), tabCents: 0 }, formatPriceCents));
       showSheetPart('earnings');
       checkoutEarningsTakesEl.textContent = earningsTakesLine(earnings.totalCents, earnings.spendableCents);
       checkoutEarningsConsentEl.textContent = agreeing ? earningsConsentText() : '';
