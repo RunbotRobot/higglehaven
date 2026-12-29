@@ -38,6 +38,7 @@ import { releaseHeldSharesNowComplete } from './held-sales-transfer.js'; // #527
 import { handleSellerPayouts, unpaidProceedsBlockMessage, sellerHasHeldShares } from './seller-payouts-tax.js';
 import { sellerPayoutScheduleEnabled, setManualPayoutSchedule } from './seller-payout-schedule.js'; // #5910
 import { paidPayoutQuote, takePaidPayout } from './seller-paid-payout.js'; // #5910 leaf 5
+import { handleSpendEarnings } from './seller-spend-earnings.js'; // #5924
 import { payoutFloorCents } from './provider-payout-charges.js'; // #5910 leaf 7
 import {
   sellerFromRow, getOrCreateSellerForUser, stripeAccountStatusJson, stripeConfigured, stripeRequest,
@@ -96,6 +97,16 @@ async function handleSellers(request, env, db, route, url) {
   // #5910 leaf 5: a payout sooner than the free one, for the payment provider's charge (GET what it would cost, POST to take it).
   if (route.length === 3 && route[1] === 'me' && route[2] === 'payout-now') {
     return handlePayoutNow(request, env, db);
+  }
+
+  // #5924: what a seller can spend from their earnings on higglehaven, and their consent to it (GET, POST). Closed while its switch is off.
+  if (route.length === 3 && route[1] === 'me' && route[2] === 'spend-earnings') {
+    if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    const user = await requireCurrentUser(request, db);
+    // Read, never made: an account that has never sold has nothing to spend, and asking must not make it a seller.
+    const seller = await db.prepare('SELECT * FROM sellers WHERE user_id = ?').bind(user.user_id).first();
+    await checkRateLimit(db, `seller-spend-earnings:${user.user_id}`, STRIPE_RATE_LIMIT_MAX);
+    return handleSpendEarnings(request, env, db, user, seller, request.method === 'POST' ? await readJson(request) : null);
   }
 
   if (route.length === 3 && route[1] === 'me' && route[2] === 'payouts') {

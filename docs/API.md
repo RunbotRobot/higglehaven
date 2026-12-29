@@ -925,6 +925,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
     "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
     "tabCard": null,
+    "spendEarningsConsent": null,
     "bankPayments": [{ "productName": "...", "productCount": 1, "quantity": 1, "amountCents": 941, "status": "processing", "startedAt": "...", "updatedAt": "..." }],
     "bankEarlyUse": [{ "productName": "...", "kind": "avatar", "amountCents": 941, "startedAt": "...", "endedAt": null }],
     "disputeRecoveries": [{ "productName": "...", "disputedCents": 1000, "takenBackCents": 913, "takenBackState": "recovered", "sentBackCents": 0, "sentBackState": null, "openedAt": "...", "updatedAt": "..." }],
@@ -2449,6 +2450,44 @@ While the Worker variable `SELLER_PAYOUT_SCHEDULE_ENABLED` is the string `"true"
 puts it on a manual payout schedule (`POST /v1/balance_settings` for that account, `payments[payouts][schedule][interval]=manual`), so
 the provider stops sending it a payout every day; the platform's payout job (a later leaf) pays it out instead. It is best effort and
 never changes the answer: a failure is logged and the account is created as before. It does nothing to an existing account.
+
+### `GET` and `POST /api/sellers/me/spend-earnings`, and a cart paid from earnings (#5924, leaf 2 #5991)
+
+A seller spending what they earned on higglehaven. All of it is behind `SELLER_SPEND_EARNINGS_ENABLED`, off; switching it on is the owner's. The
+money is the seller's own, in dollars, in their own balance at the payment provider: nothing is held on the platform and it never becomes higgles.
+
+`GET` answers `{ available: false, closed: true }` while the switch is off. With it on: `{ available: true, balanceCents, spendableCents, maxCents,
+consentVersion, consentedAt }` read from the provider's balance now, or `{ available: false, reason, consentVersion, consentedAt }` in our words (payout
+set-up not finished, the account paused, the balance unreadable). It never makes an account a seller. `spendableCents` is what a payout could send and
+never more: the available balance through the payout guard of #5921 (`payoutSendable`: card sales inside the dispute window held back, the new-seller
+cap, counted across a day's purchases), less any dispute fee still owed (`seller_debts`, open), and at most `maxCents` in one purchase.
+
+`POST { agree: true, version }` records consent to the balance being debited (`seller_spend_consents`: one row per account, its date and the number of the
+wording). `404` while the switch is off, `409 earnings_consent_needed` for a `version` that is not the current one. Agreeing again keeps the first date.
+
+**Paying.** `POST /api/basket/checkout` with `"paymentMethod": "earnings"` (refused as `paymentMethod must be card or bank` while the switch is off). The
+cart is priced exactly as a bank payment (the bank price, shipping, Washington sales tax; no tab is carried and a held line refuses it), and the order
+is recorded as priced by bank with `basket_orders.earnings_account_id` naming the connected account that paid. The money is one account debit at the
+provider for the order's total (`POST /v1/charges` with the account as `source`, key `earnings-debit:<order>`), and the order is finished by the code
+that finishes every cart: `{ requiresPayment: false, paidFromEarnings: true, totalCents, basketOrderId, purchases, deliveryConfirmUrls }`. The provider
+charges the platform 1.5% of the debit; the buyer pays the bank price. Worked example: with $30.00 to spend and a $20.00 bank-price product, the buyer's
+balance falls to $10.00, the product's seller is sent $19.40, the builder is credited $0.20, and higglehaven keeps $0.40 and pays the provider $0.30.
+
+Refusals, all `409` with nothing charged: `earnings_consent_needed`; `earnings_not_offered` (not a seller, set-up unfinished, paused, a held line, a
+cart under a bank payment's minimum or over `maxCents`); `earnings_short` with `totalCents` and `spendableCents` (also when the provider refuses the
+debit); `earnings_busy` (an earlier payment from this account's earnings is still being checked); `earnings_already_paid` (that earlier payment turned out to
+have gone through, and its order has just been written). A lost answer is asked for once more under the same key; if it is still unknown the answer is
+`502 earnings_unconfirmed` and the order stays open. The page shows its own sentence for each code (`src/errorCopy.js`), so each code means one thing. The
+consent is in the data export as `commerce.spendEarningsConsent` and goes with the account when it is deleted. An open earnings order is settled by looking its debit up by the
+order's id (`GET /v1/charges?transfer_group=`), never by asking for it again: found and gone through, the order is finished; found and still on
+its way, the order waits for it however long that takes (and is written to the admin log once after a day, `earnings_debit_still_pending`); not found,
+or found failed, after fifteen minutes, it is
+closed (the pending-order sweep, and the start of any cart payment by the same account, which is refused `earnings_busy` until then). One may be open per
+account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
+seller with a payout account while the switch is on, and nothing otherwise.
+
+Until leaf 3 a refund of an order paid from earnings is refused (`409`, in plain words) before anything is claimed or sent: it has no card or bank to
+go back to. Four things are guesses until the test-mode walk of #5994 and are listed at the top of `worker/lib/earnings-checkout.js`.
 
 ### `GET` and `POST /api/sellers/me/payout-now` (#5910 leaf 5)
 

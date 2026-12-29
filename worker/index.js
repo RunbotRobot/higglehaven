@@ -4543,6 +4543,9 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
   }));
 
   // #5135: the card the person has agreed may be charged for a tab (Stripe holds the card; only its brand and last four are ours), null when none was ever saved.
+  // #5924: their consent to their own seller balance being debited for their purchases (which wording, and when), keyed on the account.
+  const spendConsentRow = await db.prepare('SELECT wording_version, consented_at FROM seller_spend_consents WHERE user_id = ?').bind(userId).first();
+  const spendEarningsConsent = spendConsentRow ? { wordingVersion: spendConsentRow.wording_version, consentedAt: spendConsentRow.consented_at } : null;
   const tabCardRow = await db.prepare('SELECT card_brand, card_last4, agreed_at, confirmed_at FROM tab_cards WHERE user_id = ?').bind(userId).first();
   const tabCard = tabCardRow
     ? { cardBrand: tabCardRow.card_brand, cardLast4: tabCardRow.card_last4, agreedAt: tabCardRow.agreed_at, confirmedAt: tabCardRow.confirmed_at }
@@ -4609,6 +4612,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
       sellerDebts,
       bankEarlyUse,
       tabCard,
+      spendEarningsConsent,
     };
   }
   const builderId = builderRow.builder_id;
@@ -4785,6 +4789,7 @@ async function exportCommerceData(db, builderRow, userId, sellerId) {
     sellerDebts,
     bankEarlyUse,
     tabCard,
+    spendEarningsConsent,
   };
 }
 

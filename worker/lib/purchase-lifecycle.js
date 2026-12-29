@@ -38,6 +38,7 @@ import { utcDayText } from '../../shared/date-text.js';
 import { withLedgerNote } from './higgles-ledger.js'; // #5912
 import { SHARE_UNITS_PER_CENT, settlePurchaseFraction } from './builder-share.js'; // #5248
 import { settleSellerFraction } from './seller-carry.js'; // #5811
+import { paidFromEarnings } from './basket-orders.js'; // #5924
 import { formatCentsExact } from '../../shared/money.js'; // #5248
 import {
   stripeConfigured, stripeRequest, sellerExists, requireSessionSeller, formatCents,
@@ -959,6 +960,15 @@ export async function clawBackPurchaseCommission(db, purchase, templateName, { b
 // responsible for re-reading the row to report why.
 // #5003: what a seller's Transfer can still give back. `alreadyReversed`: a reversal for this purchase already landed (a
 // retry after a lost response), so none is made again. `remainingCents` is null when Stripe does not say.
+// #5924: an order paid from the buyer's own seller earnings has no card or bank behind it, so neither refund below may run for it: its
+// money goes back to the buyer's seller balance, by its own path (leaf 3 of #5924). Until that exists it is refused here, before anything is
+// claimed or sent, in words the seller or the admin can read. No such order can exist while SELLER_SPEND_EARNINGS_ENABLED is off.
+async function assertRefundableHere(db, purchase) {
+  if (await paidFromEarnings(db, purchase)) {
+    throw new HttpError('This order was paid for from the buyer\'s earnings on higglehaven. Refunding an order paid that way is not available yet.', 409);
+  }
+}
+
 async function transferStillHolds(env, transferId, purchaseId) {
   const id = encodeURIComponent(transferId);
   const reversals = await stripeRequest(env, 'GET', `transfers/${id}/reversals?limit=100`); // a basket can hold 20 lines, so one Transfer can carry more than Stripe's default 10 reversals
@@ -997,6 +1007,7 @@ async function refundTaxedSinglePurchase(env, purchase, refundCents, taxCents) {
 }
 
 export async function finalizeRefundReversal(env, purchase) {
+  await assertRefundableHere(env.DB, purchase); // #5924
   const db = env.DB;
   // #4982: what this refund returns is worked out first, from the lines of the order that are still standing (this one
   // included), so it is the same figure whether or not this purchase's own guard below has already run.
@@ -1204,6 +1215,7 @@ export function platformRefundIdempotencyKey(purchaseId) {
   return `refund-platform:${purchaseId}`;
 }
 export async function finalizePlatformRefund(env, purchase) {
+  await assertRefundableHere(env.DB, purchase); // #5924
   const db = env.DB;
   const { grossCents, refundCents, taxCents } = await refundDetailsFor(db, purchase); // #4982
   const guard = await db.prepare(

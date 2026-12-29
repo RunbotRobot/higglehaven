@@ -17,6 +17,7 @@ import { finalizeBasketPaymentIntent, transferSellerShares } from './basket-chec
 import { getBasketOrder, BANK_ORDER_WINDOW_MS } from './basket-orders.js';
 import { recordBankPaymentStatus } from './bank-payments.js'; // #5140
 import { failTabOfClosedOrder } from './tab-sweeps.js'; // #5135
+import { settleEarningsOrder, paymentFromDebit } from './earnings-checkout.js'; // #5924
 import { stripeConfigured, stripeRequest } from '../index.js';
 
 export const BASKET_HEAL_AFTER_MS = 15 * 60 * 1000;
@@ -43,7 +44,7 @@ export async function sweepPendingBasketOrders(env, nowMs = Date.now()) {
   if (!stripeConfigured(env)) return { healed: 0, cancelled: 0 };
   const db = env.DB;
   const { results } = await db.prepare(`
-    SELECT basket_order_id, payment_intent_id, created_at, payment_method FROM basket_orders
+    SELECT basket_order_id, payment_intent_id, created_at, payment_method, earnings_account_id, total_cents FROM basket_orders
     WHERE status = 'pending' AND created_at < ? ORDER BY created_at LIMIT ?
   `).bind(iso(nowMs - BASKET_HEAL_AFTER_MS), SWEEP_BATCH).all();
   let healed = 0;
@@ -51,6 +52,14 @@ export async function sweepPendingBasketOrders(env, nowMs = Date.now()) {
   for (const order of results) {
     const stale = Date.parse(order.created_at) < nowMs - (order.payment_method === 'bank' ? BASKET_BANK_CANCEL_AFTER_MS : BASKET_CANCEL_AFTER_MS);
     try {
+      if (order.earnings_account_id) {
+        // #5924: an order paid from earnings has no PaymentIntent. Its debit is looked up (never asked for again): found, the order is
+        // finished; not found at this age, it is closed. Whatever the switch says now: an open order is always settled.
+        const outcome = await settleEarningsOrder(env, order, nowMs);
+        if (outcome === 'paid') healed += 1;
+        if (outcome === 'closed') cancelled += 1;
+        continue;
+      }
       if (!order.payment_intent_id) {
         // The payment was never created (it failed before its id was attached): nothing to cancel anywhere.
         if (stale) { await closeOrder(db, order.basket_order_id); cancelled += 1; }
@@ -101,7 +110,10 @@ export async function retryMissingBasketTransfers(env, nowMs = Date.now()) {
         WHERE p.basket_order_id = ? AND p.stripe_transfer_id IS NULL AND p.refunded_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM held_seller_shares h WHERE h.purchase_id = p.purchase_id)
       `).bind(basketOrderId).all();
-      const paymentIntent = await stripeRequest(env, 'GET', `payment_intents/${found.order.payment_intent_id}`);
+      // #5924: an order paid from earnings is paid by a debit, not a PaymentIntent; its Transfers come from the platform's balance.
+      const paymentIntent = found.order.earnings_account_id
+        ? paymentFromDebit({ id: found.order.payment_intent_id, amount: found.order.total_cents, metadata: { basketOrderId } })
+        : await stripeRequest(env, 'GET', `payment_intents/${found.order.payment_intent_id}`);
       const transferError = await transferSellerShares(env, found.order, paymentIntent); // #4703: returns the first failure after trying every seller
       // Tell each seller whose stuck line now has its Transfer, once: after this the line is no longer missing it. A
       // line that was refunded instead (its seller was suspended or closed in the meantime) is not "sent", so it
