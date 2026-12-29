@@ -29,7 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SEED_PASSWORD, parseSeedArgs } from './seed-local-world-lib.mjs';
+import { SEED_PASSWORD, parseSeedArgs, runLocalSql } from './seed-local-world-lib.mjs';
 import { shippingZonesOf } from '../shared/shipping-zones.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -83,8 +83,10 @@ export async function seedLocalWorld(baseUrl, log = console.log) {
   // seed only ever runs against this machine (seed-local-world-lib.mjs refuses any other address), so this
   // cannot reach a live database.
   function localSql(statement) {
-    const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'higglehaven-db', '--local', '--json', '--command', statement], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return JSON.parse(out)[0]?.results ?? [];
+    return runLocalSql(statement, {
+      exec: (sql) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'higglehaven-db', '--local', '--json', '--command', sql], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+      wait: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+    });
   }
 
   const looker = await account('looker');

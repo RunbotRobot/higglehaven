@@ -1,6 +1,48 @@
 import { describe, it, expect } from 'vitest';
 import liveSiteSource from './live-site.mjs?raw';
-import { checkLocalUrl, parseSeedArgs, SEED_ACCOUNTS, SEED_PASSWORD } from './seed-local-world-lib.mjs';
+import { checkLocalUrl, parseSeedArgs, runLocalSql, SEED_ACCOUNTS, SEED_PASSWORD } from './seed-local-world-lib.mjs';
+
+// What `wrangler d1 execute --local --json` leaves on a failed run: exit 1, the database's words as JSON on stdout.
+function wranglerRefusal(text) {
+  return Object.assign(new Error('Command failed: npx wrangler d1 execute'), { stdout: `\n{\n  "error": {\n    "text": "${text}"\n  }\n}\n`, stderr: 'WARNING Proxy environment variables detected.\n' });
+}
+
+describe('seed-local-world direct writes to the local database', () => {
+  it('returns the rows of a statement that is let in', () => {
+    expect(runLocalSql('SELECT 1 AS x', { exec: () => '[{"results":[{"x":1}],"success":true}]', wait: () => {} })).toEqual([{ x: 1 }]);
+    expect(runLocalSql('UPDATE t SET a = 1', { exec: () => '[{"success":true}]', wait: () => {} })).toEqual([]);
+  });
+
+  it('runs a statement again when the dev server held the database, waiting longer each time', () => {
+    const waits = [];
+    let calls = 0;
+    const exec = () => {
+      calls += 1;
+      if (calls === 1) throw wranglerRefusal('database is locked: SQLITE_BUSY');
+      if (calls === 2) throw wranglerRefusal('database is locked: SQLITE_BUSY (extended: SQLITE_BUSY_SNAPSHOT)');
+      return '[{"results":[],"success":true}]';
+    };
+    expect(runLocalSql('INSERT INTO t VALUES (1)', { exec, wait: (ms) => waits.push(ms) })).toEqual([]);
+    expect(calls).toBe(3);
+    expect(waits).toEqual([200, 400]);
+  });
+
+  it('gives up on a database that stays locked, and says so with the statement', () => {
+    let calls = 0;
+    const exec = () => { calls += 1; throw wranglerRefusal('database is locked: SQLITE_BUSY'); };
+    expect(() => runLocalSql('INSERT INTO t VALUES (1)', { exec, wait: () => {}, attempts: 3 }))
+      .toThrow(/failed after 3 tries: database is locked: SQLITE_BUSY\nINSERT INTO t VALUES \(1\)/);
+    expect(calls).toBe(3);
+  });
+
+  it('does not run a statement again for any other failure, and says the database\'s own reason', () => {
+    let calls = 0;
+    const exec = () => { calls += 1; throw wranglerRefusal('UNIQUE constraint failed: purchases.purchase_id: SQLITE_CONSTRAINT'); };
+    expect(() => runLocalSql('INSERT INTO purchases VALUES (1)', { exec, wait: () => { throw new Error('must not wait'); } }))
+      .toThrow(/failed after 1 try: UNIQUE constraint failed: purchases\.purchase_id/);
+    expect(calls).toBe(1);
+  });
+});
 
 // #3930: the seed is local only, and says so before it sends a single request.
 describe('seed-local-world arguments', () => {
