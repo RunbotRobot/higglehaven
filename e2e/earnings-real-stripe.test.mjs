@@ -10,8 +10,12 @@
 //      shows one);
 //   5. the seller's refund puts $19.80 back into the buyer's balance by one Transfer and takes the seller's $19.40 back by a reversal,
 //      with no refund of the debit.
-// Two more answers are only printed, as NOTEs for the issue, because the app never asks them of Stripe in the ordinary course (it
-// checks the balance first): what Stripe says to a debit larger than the balance, and whether it takes a debit of one cent.
+// One more answer is only printed, as a NOTE: whether Stripe takes a debit of one cent (it did on 2026-12-29).
+//
+// What this file no longer asks, because the answer is known and asking is costly: a debit LARGER than the balance. On 2026-12-29 Stripe's
+// test mode accepted one outright (HTTP 200, succeeded), leaving the test account far below zero and taking its 1.5% from the platform's
+// shared test balance, which other files' Transfers draw on. So the provider does not refuse a debit the balance cannot cover: the app's
+// own check of the balance is the only thing that stops one (#6016).
 //
 // The buyer's earnings are put there by this file: a Transfer from the platform's test balance to the buyer's own connected TEST
 // account, after a top-up with Stripe's test payment method whose money is available at once (as e2e/held-sale-real-stripe.test.mjs
@@ -198,15 +202,29 @@ async function balanceBySource() {
   return { available: all(available), pending: all(pending), cardAvailable: partOf(available, 'card'), cardPending: partOf(pending, 'card') };
 }
 const transferCover = (b) => Math.min(b.available + Math.min(0, b.pending), b.cardAvailable + Math.min(0, b.cardPending));
-const balanceAtStart = await balanceBySource();
-const shortCents = Math.max(0, TRANSFER_ROOM_CENTS - transferCover(balanceAtStart));
-const topUpCents = Math.min(900000, Math.max(2000, Math.ceil((shortCents + 30) / 0.971)));
-const topUp = await stripe('POST', 'payment_intents', {
-  amount: String(topUpCents), currency: 'usd', payment_method: 'pm_card_bypassPending', confirm: 'true',
-  'automatic_payment_methods[enabled]': 'true', 'automatic_payment_methods[allow_redirects]': 'never', description: 'e2e earnings: test balance top-up',
-});
-console.log(`NOTE: the platform's test balance by source before the top-up ${JSON.stringify(balanceAtStart)}; short by ${shortCents}, so the top-up is ${topUpCents} (${topUp.body?.status} ${topUp.body?.error?.message || ''})`);
-const funded = await stripe('POST', 'transfers', { amount: String(EARNED_CENTS), currency: 'usd', destination: buyerAccountId, description: 'e2e earnings: the buyer\'s earnings' });
+// The test balance is shared: other files' walks, in other shards of the same run, draw on it between this file's read and its Transfer
+// (one of this file's first three runs was refused that way, topped up to exactly what it needed). So the top-up leaves $500.00 of room
+// over what this walk needs, and a Transfer refused for want of balance is tried again after a second, larger look.
+const HEADROOM_CENTS = 50000;
+async function topUpTo(roomCents, why) {
+  const before = await balanceBySource();
+  const shortCents = Math.max(0, roomCents - transferCover(before));
+  if (shortCents === 0) { console.log(`NOTE: the platform's test balance by source ${JSON.stringify(before)}; nothing is short (${why})`); return; }
+  const topUpCents = Math.min(900000, Math.max(2000, Math.ceil((shortCents + 30) / 0.971)));
+  const topUp = await stripe('POST', 'payment_intents', {
+    amount: String(topUpCents), currency: 'usd', payment_method: 'pm_card_bypassPending', confirm: 'true',
+    'automatic_payment_methods[enabled]': 'true', 'automatic_payment_methods[allow_redirects]': 'never', description: 'e2e earnings: test balance top-up',
+  });
+  console.log(`NOTE: the platform's test balance by source before the top-up ${JSON.stringify(before)}; short by ${shortCents}, so the top-up is ${topUpCents} (${topUp.body?.status} ${topUp.body?.error?.message || ''}; ${why})`);
+}
+await topUpTo(TRANSFER_ROOM_CENTS + HEADROOM_CENTS, 'before the walk');
+const sendEarnings = () => stripe('POST', 'transfers', { amount: String(EARNED_CENTS), currency: 'usd', destination: buyerAccountId, description: 'e2e earnings: the buyer\'s earnings' });
+let funded = await sendEarnings();
+for (let attempt = 0; attempt < 3 && funded.status === 400 && /insufficient/i.test(funded.body?.error?.message || ''); attempt++) {
+  await sleep(4000);
+  await topUpTo(TRANSFER_ROOM_CENTS + HEADROOM_CENTS * (attempt + 2), 'the Transfer was refused for want of balance');
+  funded = await sendEarnings();
+}
 let buyerHolds = await balanceOf(buyerAccountId);
 for (let attempt = 0; attempt < 18 && buyerHolds.available < EARNED_CENTS; attempt++) { await sleep(5000); buyerHolds = await balanceOf(buyerAccountId); }
 console.log(`the buyer's earnings are in their own account (should be a Transfer made, and ${EARNED_CENTS} available):`, funded.status, funded.body?.error?.message || '', JSON.stringify(buyerHolds));
@@ -279,10 +297,8 @@ const refundRight = refunded.status === 200 && Boolean(refunded.body?.purchase?.
   && JSON.stringify(toBuyer) === JSON.stringify([REFUND_CENTS, EARNED_CENTS]) && saleNow.amount_reversed === SELLER_CENTS && debitRefunds.length === 0
   && buyerRefunded.available + buyerRefunded.pending === EARNED_CENTS - BANK_CENTS + REFUND_CENTS;
 
-// Two answers the app never asks for in the ordinary course, printed for the issue (they decide no pass or fail): a debit larger than
-// the balance, and a debit of one cent. These are this file's own calls, on the buyer's TEST account.
-const tooMuch = await stripe('POST', 'charges', { amount: '9999900', currency: 'usd', source: buyerAccountId, description: 'e2e earnings: a debit larger than the balance' });
-console.log(`NOTE: Stripe's answer to a debit larger than the balance: HTTP ${tooMuch.status} ${JSON.stringify(tooMuch.body?.error ? { type: tooMuch.body.error.type, code: tooMuch.body.error.code ?? null, message: tooMuch.body.error.message } : { status: tooMuch.body?.status })}`);
+// One answer the app never asks for in the ordinary course (a bank payment's minimum is applied before any debit), printed for the issue;
+// it decides no pass or fail. This file's own call, on the buyer's TEST account, which holds far more than a cent.
 const oneCent = await stripe('POST', 'charges', { amount: '1', currency: 'usd', source: buyerAccountId, description: 'e2e earnings: a debit of one cent' });
 console.log(`NOTE: Stripe's answer to a debit of one cent: HTTP ${oneCent.status} ${JSON.stringify(oneCent.body?.error ? { type: oneCent.body.error.type, code: oneCent.body.error.code ?? null, message: oneCent.body.error.message } : { status: oneCent.body?.status, amount: oneCent.body?.amount })}`);
 
