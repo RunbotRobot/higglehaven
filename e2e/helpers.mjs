@@ -1204,7 +1204,14 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
       last = now;
       if (still) break;
     }
+    // The view is turned to face away from the world's centre before the avatar is put down. At the world's edge the avatar and
+    // the camera stay inside as one pair (#3385), so with the camera on the outer side the avatar is slid inward at once: put at
+    // (10, 8) in the walks' small world (12.8 m out, the limit 13.7 m) with the view facing 90 to 180 degrees, it stood at
+    // (9.21, 7.39), out of the wall's 3 m reach, and every try ended there (CI on #5862 and #5975, both in-job attempts; measured
+    // facing each way for #5975). Which way the view faces when a walk gets here is left over from the arrival, so it was chance.
+    // Facing outward puts the camera on the inner side, where the pair is not moved. View direction is (-sin yaw, cos yaw).
     await page.evaluate(([px, py]) => {
+      window.__testSetShopYaw?.(Math.atan2(-px, py));
       window.__testTeleportShopAvatar(px, py, 0);
       window.__testForceShopProximityCheck();
     }, [x, y]);
