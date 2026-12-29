@@ -2501,7 +2501,7 @@ answer is `409 earnings_short` ("What was taken has been put back in your balanc
 seller holds $30.00 and pays a $20.00 cart while a $25.00 payout leaves in between: the debit takes the balance to -$15.00, $20.00 is sent back, the
 balance is $5.00, and higglehaven is out the provider's $0.30 on that debit. If the balance cannot be read, or the Transfer's answer is lost twice, the
 order stays open (`502 earnings_unconfirmed`) and the settling above makes the same check, first asking the provider whether the debit was already given
-back so it is never given back twice. If the provider will not send it back (the platform's own balance is short), the order is finished as paid, the
+back so it is never given back twice. An order that already has a line written is only ever finished from there, never given back. If the provider will not send it back (the platform's own balance is short), the order is finished as paid, the
 account stays below zero, and the admin log gets `earnings_overdrawn_kept`. `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
 seller with a payout account while the switch is on, and nothing otherwise.
 

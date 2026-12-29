@@ -393,6 +393,27 @@ describe('paying a cart from earnings', () => {
     expect(await purchasesOf(open.basket_order_id)).toEqual([]);
   });
 
+  it('an order whose lines are already written is only ever finished, never given back, whatever the balance has become since', async () => {
+    const w = await world({ bankCents: [2000] });
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 3000;
+    fake.state.accountBalances[w.sellerAccount] = 0;
+    expect((await pay(w.buyer)).response.status).toBe(200);
+    const [paid] = await ordersOf(w.buyerRow.user_id);
+    expect(await purchasesOf(paid.basket_order_id)).toHaveLength(1);
+    // Finishing stopped part-way: the line is written and its seller sent, the order not yet marked paid. Since then the buyer's balance has
+    // gone below zero for another reason (a dispute on one of their own sales, say).
+    await env.DB.prepare("UPDATE basket_orders SET status = 'pending' WHERE basket_order_id = ?").bind(paid.basket_order_id).run();
+    fake.state.accountBalances[w.account] = -4000;
+    const order = await env.DB.prepare('SELECT * FROM basket_orders WHERE basket_order_id = ?').bind(paid.basket_order_id).first();
+    expect(await settleEarningsOrder(env, order)).toBe('paid');
+    expect((await ordersOf(w.buyerRow.user_id))[0].status).toBe('paid');
+    expect(Object.values(fake.state.transfers).map((transfer) => transfer.destination)).toEqual([w.sellerAccount]); // nothing was sent back to the buyer
+    expect(fake.state.accountBalances[w.account]).toBe(-4000);
+    expect(fake.state.accountBalances[w.sellerAccount]).toBe(1940);
+    expect(await logged('earnings_debit_given_back', paid.basket_order_id)).toEqual([]);
+  });
+
   it('when the provider will not send an overdrawn debit back, the order is finished as paid and the admin log says the account is overdrawn', async () => {
     const w = await world({ bankCents: [2000] });
     const { fake } = provider();

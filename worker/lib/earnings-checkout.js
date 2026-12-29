@@ -139,9 +139,15 @@ export async function settleEarningsOrder(env, order, nowMs = Date.now()) {
     : await findEarningsDebit(env, order);
   if (went(debit)) {
     await env.DB.prepare(`UPDATE basket_orders SET payment_intent_id = ? WHERE basket_order_id = ? AND payment_intent_id IS NULL`).bind(debit.id, order.basket_order_id).run();
-    // #6016: a debit that left the account below zero is given back and its order closed, here as when the buyer is answered.
-    const givenBack = await giveBackIfOverdrawn(env, { basketOrderId: order.basket_order_id, totalCents: order.total_cents, accountId: order.earnings_account_id }, debit, { lookFirst: true });
-    if (givenBack) return 'closed';
+    // #6016: a debit that left the account below zero is given back and its order closed, here as when the buyer is answered. Not once
+    // any line of the order has been written, though (the second read of #6018): finishing an order is several steps, and one that
+    // stopped part-way has lines, and perhaps a seller already sent their share. Such an order passed this check when its first line was
+    // written; it is only finished from here, whatever the balance has become since for another reason.
+    const begun = await env.DB.prepare('SELECT 1 AS x FROM purchases WHERE basket_order_id = ? LIMIT 1').bind(order.basket_order_id).first();
+    if (!begun) {
+      const givenBack = await giveBackIfOverdrawn(env, { basketOrderId: order.basket_order_id, totalCents: order.total_cents, accountId: order.earnings_account_id }, debit, { lookFirst: true });
+      if (givenBack) return 'closed';
+    }
     await finalizeBasketPaymentIntent(env, paymentFromDebit(debit));
     return 'paid';
   }
