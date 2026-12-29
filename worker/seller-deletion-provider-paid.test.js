@@ -171,4 +171,17 @@ describe('a seller paid out by the provider\'s own schedule can delete their acc
     expect(await sellerExists(w.seller.sellerId)).toBe(true);
     expect((await env.DB.prepare('SELECT stripe_payout_id FROM purchases WHERE purchase_id = ?').bind(late).first()).stripe_payout_id).toBeNull();
   });
+
+  it('the Payouts screen leaves out what the provider has already paid out, and keeps it while the balance still holds it', async () => {
+    const w = await sellerWithSale();
+    const { fake } = provider();
+    fake.state.accountBalances[w.account] = 1500;
+    const holding = await api('/sellers/me/payouts', w.seller.session());
+    expect(holding.response.status, JSON.stringify(holding.body)).toBe(200);
+    expect(holding.body.availableCents + holding.body.heldCents).toBeGreaterThan(0);
+    fake.state.accountBalances[w.account] = 0;
+    const paid = await api('/sellers/me/payouts', w.seller.session());
+    expect(paid.body.availableCents).toBe(0);
+    expect(paid.body.heldCents).toBe(0);
+  });
 });
