@@ -49,6 +49,8 @@ describe('an assistant on shift, seen from far off', () => {
     expect(Number.isInteger(her.x) && Number.isInteger(her.y)).toBe(true);
     expect(her.id).toMatch(/^[0-9a-f]{12}$/);
     expect(JSON.stringify(asked.body.far)).not.toContain(juniper.userId);
+    // #5782: she is drawn in her shirt from far off, as she is near.
+    expect(her.look).toBe('assistant');
   });
 
   it('is one row of the snapshot, on her lándlet, and is not doubled if a position of hers is ever on record', async () => {
@@ -58,7 +60,9 @@ describe('an assistant on shift, seen from far off', () => {
     expect(hers[0][1]).toBe(LANDLET);
     await env.DB.prepare(`INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, afk, engaged, updated_at) VALUES (?, ?, 301, 41, 0, 0, 0, 0, 0, ?)`)
       .bind(juniper.userId, LANDLET, new Date().toISOString()).run();
-    expect((await buildFarSnapshot(env.DB)).filter((row) => row[0] === juniper.userId)).toHaveLength(1);
+    const withPosition = (await buildFarSnapshot(env.DB)).filter((row) => row[0] === juniper.userId);
+    expect(withPosition).toHaveLength(1);
+    expect([hers[0][6], withPosition[0][6]]).toEqual(['assistant', 'assistant']); // her shirt, wherever her row came from (#5782)
     await env.DB.prepare('DELETE FROM avatar_presence WHERE user_id = ?').bind(juniper.userId).run();
   });
 

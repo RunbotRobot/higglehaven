@@ -23,6 +23,19 @@ describe('the far ring cut from a snapshot', () => {
     expect(JSON.stringify(ring)).not.toContain('"a"');
   });
 
+  it('says how each person is drawn from far off, and nothing for the default body or for a word it does not know (#5782)', async () => {
+    const rows = [
+      ['plain', 'cell:5:0', 300, 10, 0, 0],                 // a snapshot cached before the look existed: six elements
+      ['default', 'cell:5:0', 310, 10, 0, 0, null],
+      ['own', 'cell:5:0', 320, 10, 0, 0, 'own'],
+      ['helper', 'cell:5:0', 330, 10, 0, 0, 'assistant'],
+      ['odd', 'cell:5:0', 340, 10, 0, 0, 'tr_template_id_or_anything'],
+    ];
+    const ring = await farRingFor(rows, self, new Set(), { nowMs: NOW });
+    expect(ring.map((p) => [p.x, p.look])).toEqual([[300, undefined], [310, undefined], [320, 'own'], [330, 'assistant'], [340, undefined]]);
+    expect(Object.keys(ring[0])).not.toContain('look');
+  });
+
   it('names a person differently on another day and caps the list', async () => {
     const rows = Array.from({ length: 60 }, (_, i) => [`u${i}`, 'cell:20:0', 200 + i, 10, 0, 0]);
     const today = await farRingFor(rows, self, new Set(), { nowMs: NOW });
@@ -56,6 +69,30 @@ describe('the snapshot and the report answer', () => {
     const first = await farSnapshot(env.DB, { cache });
     await report(b, { landletId: 'cell:9:0', x: 600, y: 5 });
     expect(await farSnapshot(env.DB, { cache })).toEqual(first);
+  });
+
+  it('marks someone wearing an avatar of their own, and nobody else: not the default body, not a worn template with no model (#5782)', async () => {
+    await env.DB.prepare("INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id, model_url) VALUES ('far-look-avatar', 'Far Look Avatar', '#aaaaaa', 1, 1, 2, 0, NULL, '/models/far-look-avatar.glb')").run();
+    await env.DB.prepare("INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id) VALUES ('far-look-no-model', 'Far Look No Model', '#aaaaaa', 1, 1, 2, 0, NULL)").run();
+    const wear = (who, templateId) => env.DB.prepare('UPDATE builders SET equipped_avatar_template_id = ? WHERE builder_id = ?').bind(templateId, who.builderId).run();
+    const lookOf = async (who) => {
+      const userId = (await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(who.builderId).first()).user_id;
+      return (await buildFarSnapshot(env.DB)).find((row) => row[0] === userId)?.[6];
+    };
+    await report(a, { landletId: 'cell:0:0', x: 5, y: 5 });
+    await report(b, { landletId: 'cell:9:0', x: 600, y: 5 });
+    expect([await lookOf(a), await lookOf(b)]).toEqual([null, null]);
+    await wear(b, 'far-look-avatar');
+    expect([await lookOf(a), await lookOf(b)]).toEqual([null, 'own']);
+    // It reaches the person who asks, as one word and nothing about which avatar it is.
+    const asked = await report(a, { landletId: 'cell:0:0', x: 5, y: 5, far: true });
+    expect(asked.body.far.map((p) => [p.x, p.look])).toEqual([[600, 'own']]);
+    expect(JSON.stringify(asked.body.far)).not.toMatch(/far-look-avatar|\.glb/);
+    await wear(b, 'far-look-no-model');
+    expect(await lookOf(b)).toBeNull();
+    await wear(b, 'a-template-that-was-deleted');
+    expect(await lookOf(b)).toBeNull();
+    await wear(b, null);
   });
 
   it('rides on the report only when asked, and a block empties it both ways', async () => {
