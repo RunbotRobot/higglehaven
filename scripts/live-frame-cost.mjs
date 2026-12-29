@@ -10,9 +10,10 @@
 //   node scripts/live-frame-cost.mjs --name higglehaven10 --phone --tp central-mosaic-002 --seconds 12   (#5018: stand over a lándlet, fly, and print each second of the arrival)
 //   node scripts/live-frame-cost.mjs --url http://127.0.0.1:8787 --email <seeded account> --mode build [--batching off]
 //   node scripts/live-frame-cost.mjs --url http://127.0.0.1:8787 --email <seeded account> --at starter-landlet --descend 66,22   (#5251: what a change of model version costs: sink over a lándlet and climb back, one line per change)
-//   node scripts/live-frame-cost.mjs --name higglehaven10 --at central-mosaic-012 --stations "0,-25,0;0,-6,0" --settle 32 --mid-cap 600000 [--full-cap 600000] --shot-dir <dir>
+//   node scripts/live-frame-cost.mjs --name higglehaven10 --at central-mosaic-012 --stations "0,-25,0;0,-6,0" --settle 32 --mid-cap 600000 [--full-cap 600000] [--soft-cap 1200000] --shot-dir <dir>
 //       (#5747: each spot read as shipped, then again with the middle version's triangle budget, the full version's, or both, held to
 //       the figure given, on this page only: triangles a frame, the versions shown, how large on screen each version is drawn, a still of each)
+//       (--soft-cap N holds the soft budget under the middle version's, #5985; 1200000, the hard figure, reads the spot without it)
 //
 // #3929: --mode build opens Build instead of Shop and reports a table per phase (entering, standing
 // still, orbiting, selecting everything and, on a local server only (#5692), moving it and undoing the move), against a lándlet seeded by
@@ -384,29 +385,32 @@ if (mode === 'shop' && tpLandlet) {
     // where the cheaper version it leaves on screen stays inside the size it was checked at.
     const midCap = flag('--mid-cap', null);
     const fullCap = flag('--full-cap', null);
+    const softCap = flag('--soft-cap', null); // #5985: the soft budget under the middle version's (1200000 switches it off for the reading)
     const sizesNow = async () => {
       const sizes = await answer(page.evaluate(() => window.__testShopBatchTierSizes?.() ?? null));
       if (!sizes) return 'sizes not read';
       const one = (t) => (t.count ? `${t.count} at ${t.pxMin} to ${t.pxMax} px` : 'none');
       return `in view: full ${one(sizes.inView.full)}, middle ${one(sizes.inView.mid)}, far ${one(sizes.inView.far)} (far above 36/54/80 px: ${Object.values(sizes.inView.far.overPx).join('/') || '0/0/0'}; middle above 110/165 px: ${Object.values(sizes.inView.mid.overPx).join('/') || '0/0'})`;
     };
-    if (midCap !== null || fullCap !== null) {
+    if (midCap !== null || fullCap !== null || softCap !== null) {
       const versionsNow = () => answer(page.evaluate(() => window.__testShopBatchTierCounts?.() ?? null));
       const before = await versionsNow();
       console.log(`  as shipped: versions ${JSON.stringify(before)}; ${await sizesNow()}`);
-      await page.evaluate(([mid, full]) => {
+      await page.evaluate(([mid, full, soft]) => {
         if (mid !== null) window.__testSetShopMidTriangleCap?.(Number(mid));
         if (full !== null) window.__testSetShopFullTriangleCap?.(Number(full));
-      }, [midCap, fullCap]);
+        if (soft !== null) window.__testSetShopMidSoftTriangleCap?.(Number(soft));
+        window.__testForceShopProximityCheck?.();
+      }, [midCap, fullCap, softCap]);
       await page.waitForTimeout(Number(flag('--mid-settle', 15)) * 1000);
       const capFrom = await frameCount();
       await page.waitForTimeout(3000);
       const capFrames = await answer(page.evaluate((start) => window.__frameCost.frames.slice(start), capFrom));
-      const held = [midCap !== null ? `the middle version held to ${midCap} triangles` : null, fullCap !== null ? `the full version held to ${fullCap}` : null].filter(Boolean).join(' and ');
+      const held = [midCap !== null ? `the middle version held to ${midCap} triangles` : null, fullCap !== null ? `the full version held to ${fullCap}` : null, softCap !== null ? `the soft budget at ${softCap}` : null].filter(Boolean).join(' and ');
       console.log(`  with ${held}: versions ${JSON.stringify(before)} -> ${JSON.stringify(await versionsNow())}; ${capFrames ? `median ${medianOf(capFrames.map((f) => f.triangles))} triangles, ${medianOf(capFrames.map((f) => f.draws))} draws` : 'the page did not answer'}; ${await sizesNow()}`);
-      const capName = [midCap !== null ? `mid-cap-${midCap}` : null, fullCap !== null ? `full-cap-${fullCap}` : null].filter(Boolean).join('-');
+      const capName = [midCap !== null ? `mid-cap-${midCap}` : null, fullCap !== null ? `full-cap-${fullCap}` : null, softCap !== null ? `soft-cap-${softCap}` : null].filter(Boolean).join('-');
       if (shotDir) await page.screenshot({ path: `${shotDir}/station-${stationName}-${capName}.png` });
-      await page.evaluate(() => { window.__testSetShopMidTriangleCap?.(null); window.__testSetShopFullTriangleCap?.(null); });
+      await page.evaluate(() => { window.__testSetShopMidTriangleCap?.(null); window.__testSetShopFullTriangleCap?.(null); window.__testSetShopMidSoftTriangleCap?.(null); });
       await page.waitForTimeout(3000);
     }
   }

@@ -197,9 +197,10 @@ export function budgetedTiers(items, fullCap = MAX_FULL_DETAIL_ITEMS, midCap = M
     return afterFull[index];
   });
   const afterMidCount = reasons && midTriangleCap !== Infinity ? finalTiers.slice() : null;
-  if (midTriangleCap !== Infinity) applyMidTriangleBudget(items, finalTiers, midTriangleCap);
-  // #5985: the soft budget, after everything the hard one decided. Only where the caller can say each item's own size.
-  const softOn = midSoft && midSoft.cap < midTriangleCap && typeof midSoft.ownPxAt === 'function';
+  const hardTook = midTriangleCap !== Infinity && applyMidTriangleBudget(items, finalTiers, midTriangleCap);
+  // #5985: the soft budget, after everything the hard one decided: only where the hard one already had to send something
+  // to its far version, and only where the caller can say each item's own size.
+  const softOn = hardTook && midSoft && midSoft.cap < midTriangleCap && typeof midSoft.ownPxAt === 'function';
   const afterHardMid = reasons && softOn ? finalTiers.slice() : null;
   if (softOn) applyMidSoftBudget(items, finalTiers, midSoft.cap, midSoft.ownPxAt);
   if (reasons) {
@@ -287,20 +288,22 @@ function applyMidTriangleBudget(items, tiers, cap) {
     if (dist < unit.dist) unit.dist = dist;
     if (!isMid) unit.allMid = false;
   });
-  if (total <= cap) return;
+  if (total <= cap) return false;
   units.sort((a, b) => (a.alone === b.alone ? a.dist - b.dist : a.alone ? -1 : 1));
   let used = 0;
+  let took = false; // #5985: whether this budget sent anything to its far version (the soft budget only acts where it did)
   for (const unit of units) {
     const room = unit.room ?? cap * (1 + (unit.allMid ? MID_SET_TOLERANCE : MID_SET_TOLERANCE / 2));
     if (used + unit.tris <= room) { used += unit.tris; continue; }
-    if (!unit.own) { tiers[unit.members[0]] = TIER_FAR; continue; }
+    if (!unit.own) { tiers[unit.members[0]] = TIER_FAR; took = true; continue; }
     // A set that does not fit whole: its nearest members keep the middle version while there is room.
     const order = unit.members.map((_, k) => k).sort((a, b) => unit.own[a] - unit.own[b]);
     for (const k of order) {
       if (used + unit.each[k] <= cap) used += unit.each[k];
-      else tiers[unit.members[k]] = TIER_FAR;
+      else { tiers[unit.members[k]] = TIER_FAR; took = true; }
     }
   }
+  return took;
 }
 
 // #5985: a soft budget under the hard one. The hard budget above (MAX_MID_DETAIL_TRIANGLES) is sized so that one
@@ -308,7 +311,9 @@ function applyMidTriangleBudget(items, tiers, cap) {
 // on is cut in two with far bricks at 40 px beside middle ones, the one wall in two versions of #5845. But at a deep build
 // most of what it leaves on the middle version is small: measured on the live site at the 5,872-brick build, halving it
 // took a frame down by 16% to 46% and the largest far brick in view grew by 2 px at most, all under the 36 px at which a
-// far version hands over (#5747, 2026-12-29). So over `softCap` triangles the middle version is also taken from items
+// far version hands over (#5747, 2026-12-29). So where the hard budget has already sent something to its far version (a
+// build that fits it whole is left exactly as it was: one 829-brick wall seen at an angle has no line across it, and gets
+// none from this), and what is left is over `softCap` triangles, the middle version is also taken from items
 // whose OWN size on screen is under that size, the smallest first, until the soft budget is met or none is left; an
 // item at or over the size is never taken, so a wall seen face on keeps its middle version whole. The band a lone
 // product changes in keeps the line still as the eye moves a step: an item on the far version (or not drawn yet) can be
