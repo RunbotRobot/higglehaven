@@ -2515,6 +2515,8 @@ time works on a run, `locked_at`; if the Transfers cannot cover what is still ne
 is finished by the next try, in whatever month, without taking it again, and sends the rest as a payout. One a month
 per seller (`seller_payout_runs`, kind `paid`). Answers `{ sentCents, chargeCents }`. The provider's words never reach the seller.
 
+**What a payout leaves in the balance is said (#6011).** When the payout guard below leaves part of the balance where it is, the `GET` answer's `balanceCents` is the part that can be paid out now, and it also carries `wholeBalanceCents`, `heldCents`, `cappedCents` and `heldNote`, one sentence in dollars and days composed on the server from the guard's own constants ("Of your balance of $500.00, $380.00 can be taken now: the money from card sales is held for 14 days in case of a dispute."). The Payouts leaf says that sentence in place of "Your balance is", and the refusal for a balance too small to send ends with the same one (`payoutHeldNote`, `worker/lib/seller-paid-payout.js`). None of the four fields is present while nothing is held, which is always the case while `DISPUTE_COST_TO_SELLER_ENABLED` is off.
+
 **What a payout may send while a card sale can be disputed (#5921 leaf 5, behind `DISPUTE_COST_TO_SELLER_ENABLED`, off; the whole balance, unchanged, while it is off).**
 `worker/lib/payout-dispute-guard.js`, read once per seller by the daily payout job and by the paid payout's quote: a payout sends the balance less the seller's share
 of their card sales younger than 14 days (`DISPUTE_PAYOUT_DELAY_DAYS`; a sale paid by bank or already refunded is not held), and at most $200

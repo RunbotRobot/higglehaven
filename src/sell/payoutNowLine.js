@@ -2,7 +2,7 @@
 // Pure, so it is tested without the page. The charge is the provider's and is named as theirs, in dollars, before anything is confirmed.
 //   { closed: true }                                    -> null: nothing at all (the switch is off)
 //   { available: false, reason }                        -> the server's own sentence, or null when there is none
-//   { available: true, balanceCents, chargeCents, sendCents } -> { text, confirmMessage, confirmLabel }
+//   { available: true, balanceCents, chargeCents, sendCents[, heldNote] } -> { text, confirmMessage, confirmLabel }
 const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 
 export function payoutNowView(quote) {
@@ -12,10 +12,17 @@ export function payoutNowView(quote) {
   }
   const { balanceCents, chargeCents, sendCents } = quote;
   if (![balanceCents, chargeCents, sendCents].every((n) => Number.isInteger(n) && n >= 0)) return null;
+  // #6011: when part of the balance stays where it is (the server's `heldNote` says how much and why, in its own words), `balanceCents` is only
+  // the part that can be paid out now, so it is never called "your balance".
+  const heldNote = typeof quote.heldNote === 'string' && quote.heldNote.trim() ? quote.heldNote.trim() : '';
   return {
     action: true,
-    text: `Your balance is ${dollars(balanceCents)}. You can take a payout now: the payment provider charges ${dollars(chargeCents)} to send it, so ${dollars(sendCents)} is sent.`,
-    confirmMessage: `The payment provider charges ${dollars(chargeCents)} for this payout. ${dollars(sendCents)} is sent to your bank, out of your balance of ${dollars(balanceCents)}.`,
+    text: heldNote
+      ? `${heldNote} You can take a payout now: the payment provider charges ${dollars(chargeCents)} to send it, so ${dollars(sendCents)} is sent.`
+      : `Your balance is ${dollars(balanceCents)}. You can take a payout now: the payment provider charges ${dollars(chargeCents)} to send it, so ${dollars(sendCents)} is sent.`,
+    confirmMessage: heldNote
+      ? `The payment provider charges ${dollars(chargeCents)} for this payout. ${dollars(sendCents)} is sent to your bank, out of the ${dollars(balanceCents)} of your balance that can be paid out now.`
+      : `The payment provider charges ${dollars(chargeCents)} for this payout. ${dollars(sendCents)} is sent to your bank, out of your balance of ${dollars(balanceCents)}.`,
     confirmLabel: `Take ${dollars(sendCents)} now`,
     chargeCents,
   };
