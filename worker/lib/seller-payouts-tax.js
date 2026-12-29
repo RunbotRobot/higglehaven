@@ -21,6 +21,7 @@ import { heldMaxDays } from './held-sales-state.js';
 import { payoutsRequiredToCharge } from './payouts-to-charge.js';
 import { keptGrossSql } from './kept-gross.js'; // #4997, shared since #5571
 import { json, HttpError, ERROR_CODES } from './http.js';
+import { provenSettledOrderIds } from './seller-settled-by-provider.js'; // #6007
 import { checkRateLimit } from './rate-limit.js';
 import { withLedgerNote } from './higgles-ledger.js'; // #5912
 import { readJson, stringValue, labelValue } from './validation.js';
@@ -612,8 +613,9 @@ export async function unpaidSellerPurchases(db, sellerId) {
   return results;
 }
 
-async function sellerPayoutSummaryJson(env, db, sessionSeller) {
-  const purchases = await unpaidSellerPurchases(db, sessionSeller.seller_id);
+async function sellerPayoutSummaryJson(env, db, sessionSeller, settledIds = new Set()) {
+  // #6007: orders the provider's own daily schedule has already paid to the bank are not owed any more, though nothing marked them.
+  const purchases = (await unpaidSellerPurchases(db, sessionSeller.seller_id)).filter((purchase) => !settledIds.has(purchase.purchase_id));
   let availableCents = 0;
   let heldCents = 0;
   let nextEligibleAt = null;
@@ -818,7 +820,17 @@ export async function handleSellerPayouts(request, env, db) {
   const sessionSeller = await getOrCreateSellerForUser(db, user);
 
   if (request.method === 'GET') {
-    const summary = await sellerPayoutSummaryJson(env, db, sessionSeller);
+    // #6007: with the payout rule off every account is still on the provider's own daily payout, which marks no order; when the provider shows
+    // nothing held and no payout on its way, the orders it has already paid out are left out of "owed" and "available". Its own allowance; past it,
+    // or when the provider cannot say, the figures are worked out from the orders as before.
+    let settledIds = new Set();
+    if (!sellerPayoutScheduleEnabled(env) && sessionSeller.stripe_account_id) {
+      try {
+        await checkRateLimit(db, `seller-payout-balance:${sessionSeller.seller_id}`, STRIPE_RATE_LIMIT_MAX);
+        settledIds = new Set(await provenSettledOrderIds(env, db, sessionSeller.seller_id));
+      } catch { /* over the allowance, or the provider could not say: the order-based figures stand */ }
+    }
+    const summary = await sellerPayoutSummaryJson(env, db, sessionSeller, settledIds);
     // #5160: whether a priced product of this seller is "not on sale yet" for want of payouts, by the same rule the catalog reads
     // apply (onSaleCondition: the switch, an admin exempt, a complete account), so the price step can say so beside the field.
     // #5272: with held sales on, a seller still setting up IS on sale (their share is held), so the note must not say otherwise; it comes

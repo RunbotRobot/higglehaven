@@ -793,6 +793,8 @@ negative one holds nothing for them), and none of their payouts is pending or on
 that could be marked, the answer is `503` "We could not check with Stripe whether your sales have been paid out just now, so nothing was deleted.
 Try again in a moment." The marks are written inside the deletion's own batch, only for the orders listed before the provider was asked (a sale whose Transfer lands after its answer still blocks), and are cleared again in the same batch when the seller is still there, so a refused deletion leaves every order refundable. An order marked by a deletion that went through can no longer be refunded from Orders, as one paid out by Cash out cannot.
 
+The Payouts screen (`GET /api/sellers/me/payouts`, payout rule off) uses the same proof: when the provider shows the seller's balance holding nothing and no payout on its way, the orders it has already paid out are left out of `availableCents` and `heldCents`, so the screen no longer shows money that has reached the bank. It reads under the same allowance as the payout-rule balance read; past it, or when the provider cannot say, the figures are worked out from the orders as before.
+
 On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
 are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
 The `email` and `username` are rewritten to a placeholder
