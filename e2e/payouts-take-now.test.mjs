@@ -7,7 +7,7 @@ const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
 await chooseIdentity(page, { mode: 'sell', label: LABEL, isNew: true });
 await page.waitForSelector('#account-menu-toggle', { state: 'visible', timeout: 30000 });
 
-let quote = { available: true, balanceCents: 5000, chargeCents: 238, sendCents: 4762 };
+let quote = { available: true, floorCents: 28906, balanceCents: 5000, chargeCents: 238, sendCents: 4762 };
 const posts = [];
 await page.route('**/api/sellers/me/stripe-account*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configured: true, connected: true, status: 'complete' }) }));
 await page.route('**/api/sellers/me/payouts', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ availableCents: 5000, heldCents: 0, nextEligibleAt: null }) }));
@@ -24,6 +24,7 @@ const closeLeaf = () => page.evaluate(() => document.querySelector('#bud-leaf-pa
 
 await openPayoutsLeaf(page);
 await page.waitForFunction(() => /payment provider charges/.test(document.querySelector('#bud-leaf-payouts')?.textContent || ''), null, { timeout: 15000 });
+const ruleOk = /paid out once a month, free, when it reaches \$289\.06\./.test(await leafText());
 const lineOk = /Your balance is \$50\.00\. You can take a payout now: the payment provider charges \$2\.38 to send it, so \$47\.62 is sent\./.test(await leafText());
 
 await page.click('#bud-leaf-payouts .payout-now button');
@@ -42,5 +43,5 @@ await page.waitForFunction(() => /owed to you/.test(document.querySelector('#bud
 await page.waitForTimeout(500);
 const closedOk = (await page.$('#bud-leaf-payouts .payout-now:not([hidden])')) === null && (await page.$('#bud-leaf-payouts .payout-now')) !== null;
 
-console.log({ lineOk, modalOk, postOk, closedOk });
-await finish(browser, { pass: lineOk && modalOk && postOk && closedOk && errors.length === 0, label: '#5910: a payout on request names the provider\'s charge, and is not drawn while closed', errors });
+console.log({ ruleOk, lineOk, modalOk, postOk, closedOk });
+await finish(browser, { pass: ruleOk && lineOk && modalOk && postOk && closedOk && errors.length === 0, label: '#5910: a payout on request names the provider\'s charge, and is not drawn while closed', errors });

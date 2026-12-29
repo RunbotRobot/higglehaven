@@ -30,7 +30,7 @@ import {
   fetchSellerStripeAccount, submitSellerStripeAccount, fetchSellerPayouts, requestSellerPayout, fetchSellerPayoutNow, takeSellerPayoutNow, changeSellerBankAccount, correctSellerBusinessDetails,
 } from '../api.js';
 import { payoutDestinationText } from './payoutDestinationLine.js'; // #5913
-import { payoutNowView } from './payoutNowLine.js'; // #5910 leaf 7
+import { payoutNowView, payoutRuleLine } from './payoutNowLine.js'; // #5910 leaf 7
 import { confirmDestructive } from '../ui/confirmModal.js';
 import {
   consumeStripeReturnMarker, ownRequirementsDue, syncStripeStepPrompt, stripeStepIsDue, isStripeChecking, watchStripeCheck, STRIPE_CHECKING_TEXT,
@@ -546,23 +546,30 @@ function buildOwed(account) {
   // Nothing is drawn while the server says it is closed (the switch is off).
   const nowBlock = el('div', 'payout-now');
   nowBlock.hidden = true;
+  const nowRule = el('p', 'payout-note payout-rule'); // the rule in dollars, drawn whenever the switch is on
   const nowText = el('p', 'payout-note');
   const nowBtn = el('button', 'payout-btn', 'Take a payout now');
   nowBtn.type = 'button';
   nowBtn.hidden = true;
-  nowBlock.append(nowText, nowBtn);
+  nowBlock.append(nowRule, nowText, nowBtn);
   block.append(nowBlock);
   let nowView = null;
   async function refreshPayoutNow() {
     nowBlock.hidden = true;
     if (!canCashOut) return;
+    let quote = null;
     try {
-      nowView = payoutNowView(await fetchSellerPayoutNow());
-    } catch { nowView = null; } // no line, never an error: the screen is whole without it
-    if (!nowView) return;
-    nowText.textContent = nowView.text;
-    nowBtn.hidden = !nowView.action;
-    if (nowView.action) nowBtn.textContent = nowView.confirmLabel;
+      quote = await fetchSellerPayoutNow();
+      nowView = payoutNowView(quote);
+    } catch { nowView = null; quote = null; } // no line, never an error: the screen is whole without it
+    const rule = payoutRuleLine(quote);
+    nowRule.textContent = rule || '';
+    nowRule.hidden = !rule;
+    nowText.hidden = !nowView;
+    if (!nowView && !rule) return;
+    if (nowView) nowText.textContent = nowView.text;
+    nowBtn.hidden = !nowView?.action;
+    if (nowView?.action) nowBtn.textContent = nowView.confirmLabel;
     nowBlock.hidden = false;
   }
   nowBtn.addEventListener('click', async () => {
