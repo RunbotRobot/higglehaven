@@ -777,6 +777,15 @@ export async function fetchSellerPayouts() {
   return requestJson('/sellers/me/payouts');
 }
 
+// #5910 leaf 7: what a payout on request would cost now (the provider's charge), and taking it, confirmed against that charge.
+export async function fetchSellerPayoutNow() {
+  return requestJson('/sellers/me/payout-now');
+}
+
+export async function takeSellerPayoutNow(expectedChargeCents) {
+  return requestJson('/sellers/me/payout-now', { method: 'POST', body: JSON.stringify({ expectedChargeCents }) });
+}
+
 export async function requestSellerPayout() {
   return requestJson('/sellers/me/payouts', { method: 'POST' });
 }
