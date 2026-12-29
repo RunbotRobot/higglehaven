@@ -35,12 +35,12 @@ export function stripeFeeCents(paymentIntent) {
 }
 
 export function createFakeStripe() {
-  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, balance: { available: 5000000, pending: 0 }, calls: [], failNext: [], refusedOutbound: [] };
+  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, balance: { available: 5000000, pending: 0 }, accountBalances: {}, payouts: {}, balanceSettings: {}, calls: [], failNext: [], refusedOutbound: [] };
   let n = 0;
   const id = (prefix) => `${prefix}_walk_${String(++n).padStart(3, '0')}`;
 
   // -> [httpStatus, body] for one Stripe request. `path` is what follows /v1/, query string included.
-  function answer(method, path, form) {
+  function answer(method, path, form, stripeAccount = null) {
     const [resource, a, b] = path.split('?')[0].split('/');
     const failing = state.failNext.findIndex((f) => path.startsWith(f.path));
     if (failing >= 0) {
@@ -104,6 +104,7 @@ export function createFakeStripe() {
         if (!form.source_transaction && num(form.amount) > drawable) return [400, { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'You have insufficient available funds in your Stripe account. Try adding funds directly to your available balance.' } }];
         const t = { id: id('tr'), object: 'transfer', amount: num(form.amount), amount_reversed: 0, currency: form.currency || 'usd', destination: form.destination, transfer_group: form.transfer_group || null, source_transaction: form.source_transaction || null, metadata: form.metadata || {}, reversed: false };
         state.transfers[t.id] = t;
+        if (t.destination in state.accountBalances) state.accountBalances[t.destination] += t.amount; // #5910: a tracked connected account holds what it is sent
         return [200, t];
       }
       if (method === 'GET' && !a) { // #5272: the transfers of one group, as the late Transfer and a held sale's refund look for theirs
@@ -114,6 +115,11 @@ export function createFakeStripe() {
       if (!t) return [404, { error: { message: `No such transfer: '${a}'`, code: 'resource_missing' } }];
       if (b === 'reversals' && method === 'POST') {
         const amount = num(form.amount) ?? (t.amount - t.amount_reversed);
+        // #5910: a reversal is taken from the destination's own balance, and Stripe refuses it when that balance does not cover it.
+        if (t.destination in state.accountBalances) {
+          if (state.accountBalances[t.destination] < amount) return [400, { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'The connected account has insufficient funds to cover the reversal.' } }];
+          state.accountBalances[t.destination] -= amount;
+        }
         t.amount_reversed += amount; t.reversed = t.amount_reversed >= t.amount;
         const r = { id: id('trr'), object: 'transfer_reversal', amount, transfer: t.id, metadata: form.metadata || {} };
         state.reversals.push(r);
@@ -145,6 +151,32 @@ export function createFakeStripe() {
     }
     // #5926: the platform's balance is settable (state.balance), and a Transfer is refused as Stripe refuses it: when the available balance,
     // less what a negative pending balance owes, does not cover it. Only a Transfer from the platform balance (no source_transaction) draws on it.
+    // #5910: a connected account's own balance (the Stripe-Account header) is the walk's to set (state.accountBalances); an account the walk has not set
+    // answers as the platform did before, so earlier walks are unchanged.
+    if (resource === 'balance' && stripeAccount && stripeAccount in state.accountBalances) {
+      return [200, { object: 'balance', available: [{ amount: state.accountBalances[stripeAccount], currency: 'usd' }], pending: [{ amount: 0, currency: 'usd' }] }];
+    }
+    // #5910: a payout from a connected account's balance (a tracked one is debited, and refused when short), its status settable by the walk,
+    // the account's recent payouts listed, and the manual schedule recorded.
+    if (resource === 'payouts') {
+      if (method === 'POST' && !a) {
+        const amount = num(form.amount);
+        if (stripeAccount && stripeAccount in state.accountBalances) {
+          if (state.accountBalances[stripeAccount] < amount) return [400, { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'You have insufficient funds in your Stripe account for this payout.' } }];
+          state.accountBalances[stripeAccount] -= amount;
+        }
+        const po = { id: id('po'), object: 'payout', amount, currency: form.currency || 'usd', status: 'pending', account: stripeAccount, metadata: form.metadata || {}, created: Math.floor(Date.now() / 1000) };
+        state.payouts[po.id] = po;
+        return [200, po];
+      }
+      if (method === 'GET' && !a) return [200, { object: 'list', data: Object.values(state.payouts).filter((p) => p.account === stripeAccount).reverse().slice(0, 10), has_more: false }];
+      const po = state.payouts[a];
+      return po ? [200, po] : [404, { error: { message: `No such payout: '${a}'`, code: 'resource_missing' } }];
+    }
+    if (resource === 'balance_settings' && method === 'POST') {
+      state.balanceSettings[stripeAccount] = form;
+      return [200, { object: 'balance_settings', payments: form.payments || {} }];
+    }
     if (resource === 'balance') return [200, { object: 'balance', available: [{ amount: state.balance.available, currency: 'usd' }], pending: [{ amount: state.balance.pending, currency: 'usd' }] }];
     if (resource === 'accounts' && method === 'GET' && a && !b) {
       return [200, { id: a, object: 'account', charges_enabled: true, payouts_enabled: true, details_submitted: true, capabilities: { transfers: 'active', card_payments: 'active' }, requirements: { currently_due: [], past_due: [], eventually_due: [], disabled_reason: null, pending_verification: [] }, future_requirements: { currently_due: [], past_due: [], eventually_due: [] } }];
@@ -180,7 +212,7 @@ export function createFakeStripe() {
     const form = method === 'GET' ? {} : parseForm(body);
     let status = 200;
     let answerBody = {};
-    try { [status, answerBody] = answer(method, path, form); } catch (err) { status = 500; answerBody = { error: { message: `fake stripe threw: ${err.message}` } }; }
+    try { [status, answerBody] = answer(method, path, form, stripeAccount); } catch (err) { status = 500; answerBody = { error: { message: `fake stripe threw: ${err.message}` } }; }
     state.calls.push({ at: new Date().toISOString(), method, path, form, idempotencyKey, stripeAccount, status });
     return [status, answerBody];
   }
