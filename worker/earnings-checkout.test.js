@@ -151,6 +151,9 @@ describe('what a seller can spend, and consent', () => {
     const again = await spend(w.buyer, { method: 'POST', body: JSON.stringify({ agree: true, version: SPEND_EARNINGS_CONSENT_VERSION }) });
     expect(again.body.consentedAt).toBe(agreed.body.consentedAt);
     expect((await spend(w.buyer)).body.consentedAt).toBe(agreed.body.consentedAt);
+    // It is the person's own record: their data export carries it.
+    const exported = await api('/auth/export-data', w.buyer.session());
+    expect(exported.body.commerce.spendEarningsConsent).toEqual({ wordingVersion: SPEND_EARNINGS_CONSENT_VERSION, consentedAt: agreed.body.consentedAt });
     const row = await env.DB.prepare('SELECT * FROM seller_spend_consents WHERE user_id = ?').bind(w.buyerRow.user_id).first();
     expect(row).toMatchObject({ seller_id: w.buyer.sellerId, stripe_account_id: w.account, wording_version: SPEND_EARNINGS_CONSENT_VERSION });
   });
@@ -324,7 +327,7 @@ describe('paying a cart from earnings', () => {
     lose.debitAnswers = 2;
     const unconfirmed = await pay(w.buyer);
     expect(unconfirmed.response.status).toBe(502);
-    expect(unconfirmed.body.code).toBe('payment_unconfirmed');
+    expect(unconfirmed.body.code).toBe('earnings_unconfirmed');
     expect(unconfirmed.body.error).toMatch(/will not be charged twice/);
     const [open] = await ordersOf(w.buyerRow.user_id);
     expect(open).toMatchObject({ status: 'pending', payment_intent_id: null, earnings_account_id: w.account });
@@ -363,7 +366,7 @@ describe('paying a cart from earnings', () => {
     expect((await pay(w.buyer)).response.status).toBe(502);
     const second = await pay(w.buyer);
     expect(second.response.status).toBe(409);
-    expect(second.body).toMatchObject({ code: 'earnings_busy', error: 'Your earlier payment from earnings went through, and your order is in My purchases. You were not charged again.' });
+    expect(second.body).toMatchObject({ code: 'earnings_already_paid', error: 'Your earlier payment from earnings went through, and your order is in My purchases. You were not charged again.' });
     expect(fake.state.accountDebits).toHaveLength(1);
     const [order] = await ordersOf(w.buyerRow.user_id);
     expect(order.status).toBe('paid');

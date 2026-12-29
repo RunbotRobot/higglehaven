@@ -84,7 +84,7 @@ export async function assertNoOpenEarningsOrder(env, db, userId, nowMs = Date.no
   } catch (error) {
     console.error('earnings: an open order could not be settled', open.basket_order_id, error?.message || error);
   }
-  if (outcome === 'paid') throw new HttpError('Your earlier payment from earnings went through, and your order is in My purchases. You were not charged again.', 409, { code: ERROR_CODES.EARNINGS_BUSY });
+  if (outcome === 'paid') throw new HttpError('Your earlier payment from earnings went through, and your order is in My purchases. You were not charged again.', 409, { code: ERROR_CODES.EARNINGS_ALREADY_PAID });
   if (outcome === 'waiting') throw new HttpError('An earlier payment from your earnings is still being checked. Try again in a few minutes. You were not charged.', 409, { code: ERROR_CODES.EARNINGS_BUSY });
 }
 
@@ -109,6 +109,8 @@ export async function earningsOfferFor(env, db, user, { bankTotalCents, heldLine
 
 // POST /api/basket/checkout { paymentMethod: 'earnings', ... }, once the cart has been read and judged (worker/lib/basket-checkout.js).
 // Returns the answer's fields: `requiresPayment: false` and the orders written, as a cart of free lines answers.
+// Each refusal's code has one sentence on the page (src/errorCopy.js shows its own copy for a code, not the sentence sent here), so a code
+// never stands for two different things; the amounts of `earnings_short` travel as fields for the page to say.
 export async function payCartFromEarnings(env, cart) {
   const { db, user, buyerBuilder } = cart;
   const notOffered = (why) => new HttpError(`${why} You were not charged.`, 409, { code: ERROR_CODES.EARNINGS_NOT_OFFERED });
@@ -175,7 +177,7 @@ export async function payCartFromEarnings(env, cart) {
       ? new HttpError('Your earnings did not cover this cart after all. You were not charged.', 409, { code: ERROR_CODES.EARNINGS_SHORT })
       : new HttpError('The payment from your earnings could not be made. You were not charged.', 409, { code: ERROR_CODES.PAYMENT_NOT_STARTED });
   };
-  const unconfirmed = () => new HttpError('We could not confirm the payment from your earnings. If it went through, your order will be in My purchases within a few minutes. You will not be charged twice.', 502, { code: ERROR_CODES.PAYMENT_UNCONFIRMED });
+  const unconfirmed = () => new HttpError('We could not confirm the payment from your earnings. If it went through, your order will be in My purchases within a few minutes. You will not be charged twice.', 502, { code: ERROR_CODES.EARNINGS_UNCONFIRMED });
   let debit;
   try {
     debit = await ask();
@@ -206,6 +208,6 @@ export async function payCartFromEarnings(env, cart) {
     return { requiresPayment: false, paidFromEarnings: true, totalCents, ...finished, ...(freePurchases.length ? { freePurchases } : {}) };
   } catch (error) {
     console.error('earnings: paid, and the order is not finished yet', basketOrderId, error?.message || error);
-    throw new HttpError('Your payment from earnings went through, and your order is still being written. It will be in My purchases within a few minutes. You will not be charged twice.', 502, { code: ERROR_CODES.PAYMENT_UNCONFIRMED });
+    throw new HttpError('Your payment from earnings went through, and your order is still being written. It will be in My purchases within a few minutes. You will not be charged twice.', 502, { code: ERROR_CODES.EARNINGS_UNCONFIRMED });
   }
 }

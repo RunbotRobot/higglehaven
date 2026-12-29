@@ -925,6 +925,7 @@ here, `commerce` and `social` below. A "Download my data" Settings UI
     "bundles": [{ "bundleId": "...", "name": "...", "...": "..." }],
     "tax1099Forms": [{ "formId": "...", "taxYear": 2026, "formType": "1099-nec", "status": "filed", "grossIncomeCents": 50000, "generatedAt": "...", "approvedAt": "...", "filedAt": "...", "filingReference": "..." }],
     "tabCard": null,
+    "spendEarningsConsent": null,
     "bankPayments": [{ "productName": "...", "productCount": 1, "quantity": 1, "amountCents": 941, "status": "processing", "startedAt": "...", "updatedAt": "..." }],
     "bankEarlyUse": [{ "productName": "...", "kind": "avatar", "amountCents": 941, "startedAt": "...", "endedAt": null }],
     "disputeRecoveries": [{ "productName": "...", "disputedCents": 1000, "takenBackCents": 913, "takenBackState": "recovered", "sentBackCents": 0, "sentBackState": null, "openedAt": "...", "updatedAt": "..." }],
@@ -2474,8 +2475,10 @@ balance falls to $10.00, the product's seller is sent $19.40, the builder is cre
 
 Refusals, all `409` with nothing charged: `earnings_consent_needed`; `earnings_not_offered` (not a seller, set-up unfinished, paused, a held line, a
 cart under a bank payment's minimum or over `maxCents`); `earnings_short` with `totalCents` and `spendableCents` (also when the provider refuses the
-debit); `earnings_busy` (an earlier payment from this account's earnings is still open). A lost answer is asked for once more under the same key; if it
-is still unknown the answer is `502 payment_unconfirmed` and the order stays open. An open earnings order is settled by looking its debit up by the
+debit); `earnings_busy` (an earlier payment from this account's earnings is still being checked); `earnings_already_paid` (that earlier payment turned out to
+have gone through, and its order has just been written). A lost answer is asked for once more under the same key; if it is still unknown the answer is
+`502 earnings_unconfirmed` and the order stays open. The page shows its own sentence for each code (`src/errorCopy.js`), so each code means one thing. The
+consent is in the data export as `commerce.spendEarningsConsent` and goes with the account when it is deleted. An open earnings order is settled by looking its debit up by the
 order's id (`GET /v1/charges?transfer_group=`), never by asking for it again: found, the order is finished; not found after fifteen minutes, it is
 closed (the pending-order sweep, and the start of any cart payment by the same account, which is refused `earnings_busy` until then). One may be open per
 account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a

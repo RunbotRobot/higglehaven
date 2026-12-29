@@ -2,9 +2,10 @@
 -- Nothing here changes an existing row's meaning: every new column is NULL or 0 for every order there is.
 
 -- The consent the payment provider's account debit needs ("legally binding consent from your connected accounts"), kept with its
--- date and the number of the wording agreed to. One row per account; the words are the page's.
+-- date and the number of the wording agreed to. One row per account; the words are the page's. It goes with the account when the account is
+-- deleted, as the agreement to a tab does (tab_cards); the orders paid under it are their own records and stay.
 CREATE TABLE IF NOT EXISTS seller_spend_consents (
-  user_id TEXT PRIMARY KEY,
+  user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
   seller_id TEXT NOT NULL,
   stripe_account_id TEXT NOT NULL,
   wording_version INTEGER NOT NULL,

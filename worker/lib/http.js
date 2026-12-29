@@ -70,6 +70,8 @@ export const ERROR_CODES = Object.freeze({
   EARNINGS_CONSENT_NEEDED: 'earnings_consent_needed', // #5924: the account has not agreed to its balance being debited (or the wording changed)
   EARNINGS_SHORT: 'earnings_short', // #5924: the cart costs more than can be spent from earnings right now
   EARNINGS_BUSY: 'earnings_busy', // #5924: an earlier payment from earnings is still being settled
+  EARNINGS_ALREADY_PAID: 'earnings_already_paid', // #5924: the earlier payment from earnings turned out to have gone through; its order is written
+  EARNINGS_UNCONFIRMED: 'earnings_unconfirmed', // #5924: the provider's answer to the debit was lost, or the order is still being written
   TAX_ZIP_NEEDED: 'tax_zip_needed', // #5113
   TAX_ZIP_INVALID: 'tax_zip_invalid', // #5113
   TAX_UNAVAILABLE: 'tax_unavailable', // #5113

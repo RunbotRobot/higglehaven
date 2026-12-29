@@ -67,6 +67,13 @@ export const PLAYER_ERROR_COPY = Object.freeze({
   // #5140: a bank payment the shopper started earlier already covers this (one product, or products in the cart) and is on its way or has
   // just arrived, so a second payment is refused before any card or bank is touched. One sentence for both, so it names neither.
   bank_payment_exists: 'You have already paid for this by bank. That payment is on its way or has arrived, so check My purchases before paying again. You were not charged for this attempt.',
+  // #5924: paying a cart from the buyer's own seller earnings (behind its own switch). Each says whether anything was taken.
+  earnings_not_offered: 'This cart cannot be paid for from your earnings right now. You were not charged. You can pay by card or by bank.',
+  earnings_consent_needed: 'Agree to paying from your earnings first. You were not charged.',
+  earnings_short: 'Your earnings do not cover this cart right now. You were not charged. You can pay by card or by bank.',
+  earnings_busy: 'An earlier payment from your earnings is still being checked. Try again in a few minutes. You were not charged.',
+  earnings_already_paid: 'Your earlier payment from earnings went through, and your order is in My purchases. You were not charged again.',
+  earnings_unconfirmed: "We couldn't confirm your payment from earnings yet. If it went through, the order appears in My purchases within a few minutes, and you will not be charged twice. Check there before paying again.",
   // #5113: sales tax is worked out before any card is touched; each says nothing was charged.
   tax_zip_needed: `${TAX_ZIP_REQUEST_MESSAGE} You were not charged.`,
   tax_zip_invalid: `${TAX_ZIP_INVALID_MESSAGE} You were not charged.`,

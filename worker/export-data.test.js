@@ -163,6 +163,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       sellerDebts: [],
       bankEarlyUse: [],
       tabCard: null,
+      spendEarningsConsent: null,
     });
   });
 
@@ -194,6 +195,7 @@ describe('GET /auth/export-data commerce section (#1985)', () => {
       sellerDebts: [],
       bankEarlyUse: [],
       tabCard: null,
+      spendEarningsConsent: null,
     });
   });
 
