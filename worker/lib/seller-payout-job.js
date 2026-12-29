@@ -16,6 +16,7 @@
 import { stripeConfigured, stripeRequest } from '../index.js';
 import { sellerPayoutScheduleEnabled } from './seller-payout-schedule.js';
 import { payoutFloorCents, providerPayoutChargeCents } from './provider-payout-charges.js';
+import { payoutSendable } from './payout-dispute-guard.js'; // #5921 leaf 5
 
 export const SELLERS_LOOKED_AT_PER_RUN = 5;
 export const PAYOUTS_CONFIRMED_PER_RUN = 5;
@@ -146,14 +147,18 @@ export async function sweepSellerPayouts(env, now = Date.now()) {
       // No payout yet this month, or the provider refused the last one (nothing was sent): look at the balance as it stands now.
       const available = await readAvailableCents(env, seller.stripe_account_id);
       await db.prepare(`UPDATE seller_payout_checks SET last_available_cents = ? WHERE seller_id = ?`).bind(available, seller.seller_id).run();
-      if (available === null || available < floorCents) continue;
-      const chargeCents = providerPayoutChargeCents(available, { firstThisMonth: true });
+      if (available === null) continue;
+      // #5921 leaf 5: what a payout may send is the balance less the seller's card sales still inside the dispute window, and at most the new-seller cap
+      // (the whole balance, unchanged, while DISPUTE_COST_TO_SELLER_ENABLED is off). The floor and the charge are worked out on that figure.
+      const { sendableCents } = await payoutSendable(env, db, seller.seller_id, available, now);
+      if (sendableCents < floorCents) continue;
+      const chargeCents = providerPayoutChargeCents(sendableCents, { firstThisMonth: true });
       if (!run) {
         await db.prepare(`INSERT OR IGNORE INTO seller_payout_runs (run_id, seller_id, stripe_account_id, month, kind, amount_cents, provider_charge_cents, state)
-          VALUES (?1, ?2, ?3, ?4, 'free', ?5, ?6, 'started')`).bind(runId, seller.seller_id, seller.stripe_account_id, month, available, chargeCents).run();
+          VALUES (?1, ?2, ?3, ?4, 'free', ?5, ?6, 'started')`).bind(runId, seller.seller_id, seller.stripe_account_id, month, sendableCents, chargeCents).run();
       } else if (run.state === 'failed') {
         await db.prepare(`UPDATE seller_payout_runs SET state = 'started', amount_cents = ?, provider_charge_cents = ?, attempts = attempts + 1 WHERE run_id = ? AND state = 'failed'`)
-          .bind(available, chargeCents, runId).run();
+          .bind(sendableCents, chargeCents, runId).run();
       }
       run = await db.prepare(`SELECT * FROM seller_payout_runs WHERE run_id = ?`).bind(runId).first();
       if (!run || run.state !== 'started') continue;

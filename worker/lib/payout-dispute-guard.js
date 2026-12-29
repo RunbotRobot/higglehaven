@@ -1,0 +1,50 @@
+// #5921 leaf 5 (design on the issue by higglehaven10): what a payout may send, so that a card dispute cannot find the platform holding money a seller already took out.
+//
+// With the manual schedule on (#5910) a seller's share sits in their own connected balance until a payout sends it, so the platform's exposure on a
+// disputed card sale is whatever has already LEFT that balance. Two rules on how much one payout may send, both behind DISPUTE_COST_TO_SELLER_ENABLED (off):
+//
+//   1. The delay. A payout never sends the seller's share of their card sales younger than DISPUTE_PAYOUT_DELAY_DAYS: card disputes are raised within days of a
+//      sale and the seller is paid at the sale, so those days are held in the balance, where a reversal always lands and nothing is lost but the processing fee.
+//      A sale paid by bank is not held (a returned bank payment is recovered by its own path, #5141); a sale already refunded is not held (its money went back).
+//   2. The new-seller cap. A seller whose first sale is younger than NEW_SELLER_DAYS is sent at most NEW_SELLER_PAYOUT_CAP_CENTS in one payout, the rest waits
+//      for the next run: the most a brand-new seller can have drawn out before a first dispute lands is bounded in dollars.
+//
+// Pure arithmetic in `sendableAfterGuards`, one read per seller in `payoutSendable`, no new table. Built for today's size: the held figure reads the seller's
+// card sales of the last DISPUTE_PAYOUT_DELAY_DAYS days (at most HELD_SALES_LOOKED_AT of them, newest first, counted whole past that so over-holding is the error).
+import { disputeCostToSellerEnabled } from './dispute-recovery.js';
+import { purchaseSellerShareCents } from './seller-payouts-tax.js';
+
+export const DISPUTE_PAYOUT_DELAY_DAYS = 14;
+export const NEW_SELLER_DAYS = 30;
+export const NEW_SELLER_PAYOUT_CAP_CENTS = 20000;
+const HELD_SALES_LOOKED_AT = 500;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Pure. `availableCents` is the seller's balance, `heldCents` what the delay keeps back, `newSeller` whether the cap applies.
+export function sendableAfterGuards({ availableCents, heldCents = 0, newSeller = false }) {
+  const held = Math.max(Number(heldCents) || 0, 0);
+  const afterDelay = Math.max(Math.floor(availableCents) - held, 0);
+  const capped = newSeller && afterDelay > NEW_SELLER_PAYOUT_CAP_CENTS;
+  return {
+    sendableCents: capped ? NEW_SELLER_PAYOUT_CAP_CENTS : afterDelay,
+    heldCents: Math.min(held, Math.max(Math.floor(availableCents), 0)),
+    cappedCents: capped ? afterDelay - NEW_SELLER_PAYOUT_CAP_CENTS : 0,
+    newSeller,
+  };
+}
+
+// What this seller's payout may send out of `availableCents` right now. With the switch off it is the whole balance, unchanged.
+export async function payoutSendable(env, db, sellerId, availableCents, now = Date.now()) {
+  if (!disputeCostToSellerEnabled(env)) return { sendableCents: availableCents, heldCents: 0, cappedCents: 0, newSeller: false, guarded: false };
+  const since = new Date(now - DISPUTE_PAYOUT_DELAY_DAYS * DAY_MS).toISOString();
+  const { results } = await db.prepare(`
+    SELECT total_cents, commission_cents, refunded_amount_cents FROM purchases
+    WHERE seller_id = ? AND payment_method = 'card' AND refunded_at IS NULL AND created_at >= ?
+    ORDER BY created_at DESC LIMIT ${HELD_SALES_LOOKED_AT}
+  `).bind(sellerId, since).all();
+  const heldCents = results.reduce((sum, row) => sum + Math.max(purchaseSellerShareCents(row), 0), 0);
+  const first = await db.prepare('SELECT MIN(created_at) AS first_at FROM purchases WHERE seller_id = ?').bind(sellerId).first();
+  // A seller with no sale on record at all is new: whatever is in their balance did not come from a sale a dispute could reach, but the cap costs nothing there.
+  const newSeller = !first?.first_at || Date.parse(first.first_at) > now - NEW_SELLER_DAYS * DAY_MS;
+  return { ...sendableAfterGuards({ availableCents, heldCents, newSeller }), guarded: true };
+}

@@ -2462,6 +2462,15 @@ time works on a run, `locked_at`; if the Transfers cannot cover what is still ne
 is finished by the next try, in whatever month, without taking it again, and sends the rest as a payout. One a month
 per seller (`seller_payout_runs`, kind `paid`). Answers `{ sentCents, chargeCents }`. The provider's words never reach the seller.
 
+**What a payout may send while a card sale can be disputed (#5921 leaf 5, behind `DISPUTE_COST_TO_SELLER_ENABLED`, off; the whole balance, unchanged, while it is off).**
+`worker/lib/payout-dispute-guard.js`, read once per seller by the daily payout job and by the paid payout's quote: a payout sends the balance less the seller's share
+of their card sales younger than 14 days (`DISPUTE_PAYOUT_DELAY_DAYS`; a sale paid by bank or already refunded is not held), and at most $200
+(`NEW_SELLER_PAYOUT_CAP_CENTS`) while the seller's first sale is under 30 days old (`NEW_SELLER_DAYS`; a seller with no sale is new). The free payout's floor and charge are
+worked out on that sendable figure, and `seller_payout_runs.amount_cents` is what was sent. Worked example: $500 available, $120 of it from card sales 3 days old, a month
+of history: sendable $380; a seller on day 10 with $500 available and none held: $200. Said plainly: the cap ($200) is below the free-payout floor (about $289), so a new
+seller's free payout waits until their first sale is 30 days old; a paid payout can take up to the cap sooner, and its quote now also answers `heldCents` and `cappedCents`
+(and the refusal sentence names what is held, in dollars). The Payouts panel's own words for it are not built yet.
+
 ### `POST /api/auth/admin-seller-payout-schedule` (#5910)
 
 Full admin only (a look-only admin gets `403`). Puts the sellers who already have a provider account on the manual payout schedule, the

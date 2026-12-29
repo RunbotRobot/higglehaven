@@ -15,6 +15,7 @@ import { stripeConfigured, stripeRequest } from '../index.js';
 import { sellerPayoutScheduleEnabled } from './seller-payout-schedule.js';
 import { providerPayoutChargeCents } from './provider-payout-charges.js';
 import { payoutMonth, readAvailableCents, sendPayout } from './seller-payout-job.js';
+import { payoutSendable, DISPUTE_PAYOUT_DELAY_DAYS, NEW_SELLER_PAYOUT_CAP_CENTS, NEW_SELLER_DAYS } from './payout-dispute-guard.js'; // #5921 leaf 5
 
 export const MIN_SENT_CENTS = 100; // a payout smaller than a dollar is not worth the charge to the seller
 const TRANSFERS_LOOKED_AT = 10;
@@ -35,8 +36,12 @@ export async function paidPayoutQuote(env, db, seller, now = Date.now()) {
   if (taken) return { available: false, reason: 'You have already taken a payout on request this month. The next one can be taken next month.' };
   const busy = await db.prepare(`SELECT 1 AS x FROM seller_payout_runs WHERE seller_id = ? AND month = ? AND state = 'started' AND kind = 'free'`).bind(seller.seller_id, month).first();
   if (busy) return { available: false, reason: 'A payout is on its way to you now. Check back in a few minutes.' };
-  const availableCents = await readAvailableCents(env, seller.stripe_account_id);
-  if (availableCents === null) return { available: false, reason: 'We could not read your balance just now. Try again in a moment.' };
+  const balanceCents = await readAvailableCents(env, seller.stripe_account_id);
+  if (balanceCents === null) return { available: false, reason: 'We could not read your balance just now. Try again in a moment.' };
+  // #5921 leaf 5: what may be sent is the balance less the card sales still inside the dispute window, and at most the new-seller cap (the whole balance, while the
+  // dispute cost is off). Everything below is worked out on that figure, so the charge taken from earlier Transfers never eats into what is held.
+  const guard = await payoutSendable(env, db, seller.seller_id, balanceCents, now);
+  const availableCents = guard.sendableCents;
   // A run that stopped part-way (some of its charge taken, or its answer lost) is carried over, in whatever month it began, until it is finished.
   const carried = await db.prepare(`SELECT * FROM seller_payout_runs WHERE seller_id = ? AND kind = 'paid' AND state IN ('started', 'failed') AND (fee_taken_cents > 0 OR state = 'started')
     ORDER BY created_at DESC LIMIT 1`).bind(seller.seller_id).first();
@@ -51,9 +56,12 @@ export async function paidPayoutQuote(env, db, seller, now = Date.now()) {
   const chargeCents = keepsCharge ? carried.provider_charge_cents : providerPayoutChargeCents(availableCents, { firstThisMonth: !sentThisMonth });
   const sendCents = availableCents - (chargeCents - (keepsCharge ? carried.fee_taken_cents : 0));
   if (sendCents < MIN_SENT_CENTS) {
-    return { available: false, availableCents, chargeCents, reason: `Your balance is ${dollars(availableCents)} and the payment provider's charge for a payout is ${dollars(chargeCents)}, so there would be too little left to send.` };
+    const held = guard.heldCents > 0 || guard.cappedCents > 0
+      ? ` Of your balance of ${dollars(balanceCents)}, ${dollars(availableCents)} can be taken now: ${guard.heldCents > 0 ? `the money from card sales is held for ${DISPUTE_PAYOUT_DELAY_DAYS} days in case of a dispute` : ''}${guard.heldCents > 0 && guard.cappedCents > 0 ? ', and ' : ''}${guard.cappedCents > 0 ? `a payout is at most ${dollars(NEW_SELLER_PAYOUT_CAP_CENTS)} while your first sale is under ${NEW_SELLER_DAYS} days old` : ''}.`
+      : '';
+    return { available: false, availableCents, chargeCents, reason: `Your balance is ${dollars(balanceCents)} and the payment provider's charge for a payout is ${dollars(chargeCents)}, so there would be too little left to send.${held}` };
   }
-  return { available: true, availableCents, chargeCents, sendCents, month, earlier, keepsCharge };
+  return { available: true, availableCents, chargeCents, sendCents, month, earlier, keepsCharge, heldCents: guard.heldCents, cappedCents: guard.cappedCents };
 }
 
 // Whether a planned reversal has landed on its Transfer (found by the run id it carries).
