@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeStripe, parseForm, stripeFeeCents } from './fake-stripe-lib.mjs';
+import { accountDebitFeeCents, createFakeStripe, parseForm, stripeFeeCents } from './fake-stripe-lib.mjs';
 
 // #5543: the fake Stripe the local walks use (scripts/local-fake-stripe.mjs). These pin what it copies from Stripe, so a walk's answer can be trusted.
 const post = (fake, path, body) => fake.handle({ method: 'POST', path, body: new URLSearchParams(body).toString() });
@@ -219,5 +219,70 @@ describe('the fake Stripe', () => {
     const [status] = fake.handle({ method: 'POST', path: 'balance_settings', body: new URLSearchParams({ 'payments[payouts][schedule][interval]': 'manual' }).toString(), stripeAccount: 'acct_s' });
     expect(status).toBe(200);
     expect(fake.state.balanceSettings.acct_s.payments.payouts.schedule.interval).toBe('manual');
+  });
+
+  // #5924 (leaf #5990): a seller spending what they earned is an account debit, a charge whose source is their connected account.
+  describe('an account debit', () => {
+    it('takes the amount from the connected account\'s balance and brings it to the platform, less the 1.5% Stripe charges for it', () => {
+      const fake = createFakeStripe();
+      fake.state.accountBalances.acct_seller = 3000; // $30.00 earned
+      const platformBefore = fake.state.balance.available;
+      const [status, payment] = post(fake, 'charges', { amount: '2000', currency: 'usd', source: 'acct_seller', transfer_group: 'order_AB12', 'metadata[basketOrderId]': 'bko_1' });
+      expect(status).toBe(200);
+      // "The API call returns the Payment created on the platform account. It doesn't return a Charge."
+      expect(payment).toMatchObject({ object: 'charge', amount: 2000, currency: 'usd', status: 'succeeded', paid: true, source: { id: 'acct_seller', object: 'account' }, transfer_group: 'order_AB12', metadata: { basketOrderId: 'bko_1' }, fee: 30 });
+      expect(payment.id).toMatch(/^py_/);
+      expect(payment.source_transfer).toMatch(/^tr_/); // the Transfer on the connected account
+      expect(fake.state.accountBalances.acct_seller).toBe(1000); // $10.00 left
+      expect(fake.state.balance.available).toBe(platformBefore + 2000 - 30);
+      expect(fake.state.accountDebits).toEqual([{ id: payment.id, account: 'acct_seller', amount: 2000, fee: 30 }]);
+      expect(accountDebitFeeCents(2000)).toBe(30);
+      // Read back like any charge, the fee on its balance transaction when expanded.
+      expect(get(fake, `charges/${payment.id}?expand%5B%5D=balance_transaction`)[1].balance_transaction).toMatchObject({ amount: 2000, fee: 30, net: 1970 });
+    });
+
+    it('is refused when the balance does not cover it, and nothing moves', () => {
+      const fake = createFakeStripe();
+      fake.state.accountBalances.acct_seller = 1999;
+      const platformBefore = fake.state.balance.available;
+      const [status, body] = post(fake, 'charges', { amount: '2000', currency: 'usd', source: 'acct_seller' });
+      expect(status).toBe(400);
+      expect(body.error.code).toBe('balance_insufficient');
+      expect(fake.state.accountBalances.acct_seller).toBe(1999);
+      expect(fake.state.balance.available).toBe(platformBefore);
+      expect(fake.state.accountDebits).toEqual([]);
+      // The whole balance, to the cent, can be spent.
+      expect(post(fake, 'charges', { amount: '1999', currency: 'usd', source: 'acct_seller' })[0]).toBe(200);
+      expect(fake.state.accountBalances.acct_seller).toBe(0);
+    });
+
+    it('an account the walk has given no balance holds nothing', () => {
+      const fake = createFakeStripe();
+      const [status, body] = post(fake, 'charges', { amount: '100', currency: 'usd', source: 'acct_unknown' });
+      expect(status).toBe(400);
+      expect(body.error.code).toBe('balance_insufficient');
+      expect('acct_unknown' in fake.state.accountBalances).toBe(false);
+    });
+
+    it('refuses what Stripe refuses: no amount, more than $100,000, another currency; and any direct charge that is not an account debit', () => {
+      const fake = createFakeStripe();
+      fake.state.accountBalances.acct_seller = 20_000_000;
+      expect(post(fake, 'charges', { amount: '0', currency: 'usd', source: 'acct_seller' })[0]).toBe(400);
+      expect(post(fake, 'charges', { amount: '12.5', currency: 'usd', source: 'acct_seller' })[0]).toBe(400);
+      expect(post(fake, 'charges', { amount: '10000001', currency: 'usd', source: 'acct_seller' })[0]).toBe(400);
+      expect(post(fake, 'charges', { amount: '10000000', currency: 'usd', source: 'acct_seller' })[0]).toBe(200);
+      expect(post(fake, 'charges', { amount: '100', currency: 'eur', source: 'acct_seller' })[0]).toBe(400);
+      expect(post(fake, 'charges', { amount: '100', currency: 'usd', source: 'tok_visa' })[0]).toBe(400);
+      expect(post(fake, 'charges', { amount: '100', currency: 'usd' })[0]).toBe(400);
+    });
+
+    it('a transfer back to that account, the way a refund of such an order returns the money, raises its balance again', () => {
+      const fake = createFakeStripe();
+      fake.state.accountBalances.acct_seller = 3000;
+      post(fake, 'charges', { amount: '2000', currency: 'usd', source: 'acct_seller' });
+      const [status] = post(fake, 'transfers', { amount: '2000', currency: 'usd', destination: 'acct_seller' });
+      expect(status).toBe(200);
+      expect(fake.state.accountBalances.acct_seller).toBe(3000);
+    });
   });
 });

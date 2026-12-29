@@ -34,8 +34,14 @@ export function stripeFeeCents(paymentIntent) {
   return Math.round(amount * 0.029) + 30;
 }
 
+// #5924: what Stripe charges a platform for an account debit: its Connect pricing page reads "1.5% of debit volume" for a platform that
+// handles its own pricing (read 2026-12-28, on the issue). No flat part is stated there.
+export function accountDebitFeeCents(amount) {
+  return Math.round((Number(amount) || 0) * 0.015);
+}
+
 export function createFakeStripe() {
-  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, balance: { available: 5000000, pending: 0 }, accountBalances: {}, payouts: {}, balanceSettings: {}, calls: [], failNext: [], refusedOutbound: [] };
+  const state = { charges: {}, intents: {}, transfers: {}, refunds: {}, feeRefunds: [], reversals: [], disputes: {}, customers: {}, setupIntents: {}, paymentMethods: {}, nextCard: null, balance: { available: 5000000, pending: 0 }, accountBalances: {}, accountDebits: [], payouts: {}, balanceSettings: {}, calls: [], failNext: [], refusedOutbound: [] };
   let n = 0;
   const id = (prefix) => `${prefix}_walk_${String(++n).padStart(3, '0')}`;
 
@@ -89,6 +95,37 @@ export function createFakeStripe() {
       if (method === 'POST') { Object.assign(pi.metadata, form.metadata || {}); if (form.transfer_group) pi.transfer_group = form.transfer_group; return [200, pi]; }
       const expanded = /expand(\[|%5B)(\]|%5D)=latest_charge/.test(path);
       return [200, expanded && pi.latest_charge ? { ...pi, latest_charge: state.charges[pi.latest_charge] } : pi];
+    }
+    // #5924 (leaf #5990): an account debit, the one call Stripe's page gives for taking money from a connected account's balance: a
+    // charge on the platform whose `source` is the account's id (docs.stripe.com/connect/account-debits: "The API call returns the
+    // Payment created on the platform account. It doesn't return a Charge", and it "creates a Transfer on the connected account").
+    // The amount leaves that account's balance and arrives in the platform's, less what Stripe charges the platform for the debit.
+    // Stripe's page: "Debiting an account can't make the connected account balance become negative" (reserves aside), so a debit
+    // the balance does not cover is refused; an account the walk has not given a balance (state.accountBalances) holds nothing.
+    // Not read from Stripe, so guesses to be settled by a test-mode walk (#5994): the words of that refusal (the code here is the one
+    // Stripe uses for a transfer or payout the balance does not cover), and when the 1.5% leaves the platform (here: at once).
+    // Any other charge made directly is not something the app does, and is refused so a wrong call cannot pass unnoticed.
+    if (resource === 'charges' && method === 'POST' && !a) {
+      const source = typeof form.source === 'string' ? form.source : '';
+      if (!source.startsWith('acct_')) return [400, { error: { type: 'invalid_request_error', param: 'source', message: 'The fake takes a direct charge only as an account debit: `source` must be a connected account.' } }];
+      const amount = num(form.amount);
+      if (!Number.isInteger(amount) || amount <= 0) return [400, { error: { type: 'invalid_request_error', param: 'amount', message: 'Invalid positive integer' } }];
+      if (amount > 10_000_000) return [400, { error: { type: 'invalid_request_error', param: 'amount', message: 'Amount must be no more than $100,000.00' } }];
+      if ((form.currency || 'usd') !== 'usd') return [400, { error: { type: 'invalid_request_error', param: 'currency', message: 'The currency must match the default currency of the connected account.' } }];
+      const held = state.accountBalances[source] ?? 0;
+      if (held < amount) return [400, { error: { type: 'invalid_request_error', code: 'balance_insufficient', message: 'The connected account has insufficient funds in its Stripe balance for this debit.' } }];
+      state.accountBalances[source] = held - amount;
+      const fee = accountDebitFeeCents(amount);
+      state.balance.available += amount - fee;
+      const payment = {
+        id: id('py'), object: 'charge', amount, amount_refunded: 0, currency: 'usd', status: 'succeeded', paid: true, refunded: false,
+        source: { id: source, object: 'account' }, source_transfer: id('tr'), payment_intent: null, transfer: null, application_fee: null,
+        transfer_group: form.transfer_group || null, description: form.description || null, metadata: form.metadata || {},
+        fee, balance_transaction: id('txn'), created: Math.floor(Date.now() / 1000),
+      };
+      state.charges[payment.id] = payment;
+      state.accountDebits.push({ id: payment.id, account: source, amount, fee });
+      return [200, payment];
     }
     // #5817: the price model reads the fee Stripe really took from the charge's balance transaction (worker/lib/basket-checkout.js
     // storeStripeFee). A charge that has been paid carries one; it is handed back whole only when the request expands it, as Stripe does.
