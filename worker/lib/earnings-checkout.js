@@ -11,20 +11,23 @@
 // sent $19.40; the builder is credited $0.20; higglehaven keeps $0.40 and pays the provider $0.30 for the debit.
 //
 // What can go wrong:
-//   - The provider refuses (the balance does not cover it after all): nothing was taken, the order is closed, the buyer is told in our words.
+//   - The provider refuses (for any reason; a balance that is short is not one, see 3 below): nothing was taken, the order is closed, the
+//     buyer is told in our words.
 //   - The answer is lost: it is asked once more under the same key, which cannot take the money twice. Still unknown: the order stays open
 //     and is settled later by LOOKING the debit up (settleEarningsOrder), never by asking for it again, so a debit cannot arrive late
 //     behind a payment made another way. While it is open, this account's carts cannot be paid for by any means (minutes at most).
 //   - A double tap: one open earnings order per account (a unique index), so a second debit cannot start beside the first.
 //
-// Guesses, not read from the provider's pages, to be settled by the test-mode walk of #5994 before any switch:
-//   1. a debit can be found again by its `transfer_group` (GET /v1/charges?transfer_group=);
-//   2. the debited money is in the platform's available balance at once, so the sellers' Transfers can follow it (if not, they are refused
-//      for want of balance and retried by the cron, as a cart paid by bank already is);
-//   3. the provider's code for a balance that does not cover the debit (any refusal is handled the same way, only the sentence differs);
-//   4. the smallest debit it takes (a bank payment's minimum is applied here to be safe).
-//   5. a debit comes back `succeeded` at once (one that comes back on its way is unconfirmed to the buyer, its order waits for it for as
-//      long as it takes and is never closed under it; one that comes back failed closes the order).
+// What the provider answered in test mode (e2e/earnings-real-stripe.test.mjs, first run 2026-12-29), for what its pages do not say:
+//   1. a debit is found again by its `transfer_group` (GET /v1/charges?transfer_group=): yes;
+//   2. the debited money is in the platform's available balance at once, so the sellers' Transfers can follow it: yes (if one is ever
+//      refused for want of balance it is retried by the cron, as a cart paid by bank already is);
+//   3. a debit the balance cannot cover is NOT refused: one of $99,999.00 from an account holding $29.80 came back succeeded, and left
+//      the account below zero. So the balance read before the debit (spendableFor) is the only guard, and the read and the debit are two
+//      requests: #6016 is what closes the gap between them, and it comes before any switch;
+//   4. the smallest debit: one cent was accepted (a bank payment's minimum is applied here all the same);
+//   5. a debit comes back `succeeded` at once: yes (one that came back on its way would be unconfirmed to the buyer, its order would wait
+//      for it and never be closed under it; one that came back failed closes the order).
 import { HttpError, ERROR_CODES } from './http.js';
 import { stripeRequest } from '../index.js';
 import { formatCents } from '../../shared/money.js';
@@ -111,7 +114,7 @@ export async function assertNoOpenEarningsOrder(env, db, userId, nowMs = Date.no
 // What the payment sheet may offer this buyer for a cart whose bank total is `bankTotalCents`: nothing at all (undefined) while the switch
 // is off or for an account that has never sold; otherwise whether earnings can pay for it, how much can be spent, and whether consent is
 // still to be given. Advisory: the checkout works everything out again.
-export async function earningsOfferFor(env, db, user, { bankTotalCents, heldLine = false }) {
+export async function earningsOfferFor(env, db, user, { bankTotalCents, taxCents = 0, heldLine = false }) {
   if (!sellerSpendEarningsEnabled(env) || !paymentChoiceEnabled(env)) return undefined;
   const seller = await db.prepare('SELECT * FROM sellers WHERE user_id = ?').bind(user.user_id).first();
   if (!seller?.stripe_account_id) return undefined;
@@ -121,6 +124,8 @@ export async function earningsOfferFor(env, db, user, { bankTotalCents, heldLine
   return {
     offered: !heldLine && bankPaymentAvailable(bankTotalCents) && bankTotalCents <= quote.spendableCents,
     totalCents: bankTotalCents,
+    // The sales tax inside that total, so the page's summary of this way to pay does not lean on another way's answer (#5994).
+    taxCents,
     spendableCents: quote.spendableCents,
     consentNeeded: !consent,
     consentVersion: SPEND_EARNINGS_CONSENT_VERSION,

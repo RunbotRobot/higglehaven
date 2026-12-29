@@ -2497,6 +2497,8 @@ account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered
 seller with a payout account while the switch is on, and nothing otherwise.
 
 **On the page (leaf 4, #5993).** The payment sheet draws a third row, "Pay from your earnings: $20.00. You have $30.00 to spend.", only when
+
+**The offer carries its own tax, and the whole path is walked (leaf 5, #5994).** `earnings` in the pay-ways answer also has `taxCents`, the sales tax inside `totalCents`, and the step's summary reads it from there (falling back to the bank's figure, which is the same number, for an answer without it). `e2e/fake-stripe-earnings.test.mjs` walks the page on a phone and the routes against the faked provider: $30.00 of earnings, a $20.00 avatar with the agreement, a $7.50 animation without it, a $20.00 bookshelf refused while $2.50 is left, the bookshelf to a Washington address ($22.07 debited, the seller sent $19.40), and its refund ($21.87 back into the buyer's balance by one Transfer, the seller's $19.40 back by a reversal, no card or bank refund).
 pay-ways answers `earnings.offered` (so never while the switch is off, never for an account that has not sold, and never when the cart costs more
 than can be spent). The row takes nothing: it opens one step that says what will be taken in dollars, shows the agreement the first time
 (`consentNeeded`; the words and their number are `shared/spend-earnings-copy.js`, the one definition the server's check reads too), and has the
