@@ -6,6 +6,27 @@
 // A dispute that is won costs the seller nothing and records no debt. Collecting it is the next slice; until it exists the debt only shows in the admin
 // disputes list, and the platform carries the fee, as its exposure already says.
 import { disputeCostToSellerEnabled } from './dispute-recovery.js';
+import { notifySellerOfSaleChange } from './purchase-lifecycle.js';
+import { formatCents } from '../../shared/money.js';
+
+// #5921 leaf 3, slice 3 (No silent loss): the seller is told when a debt is made, and again each time some of it is taken. Plain words about what
+// the person sees; a tap opens Orders (the sibling dispute notices). Both are best-effort like theirs: a failure to notify never undoes the debt.
+export function sellerDebtOpenedNotice(feeCents) {
+  return (name) => `A dispute over a sale of "${name}" was decided against you. The card companies charged higglehaven ${formatCents(feeCents)} for it, and that is yours to cover. It will be taken from what you were sent for your earlier sales, up to that amount and no more. Open Orders to see it.`;
+}
+
+export function sellerDebtCollectedNotice({ takenCents, feeCents, leftCents }) {
+  return (name) => leftCents > 0
+    ? `${formatCents(takenCents)} of the ${formatCents(feeCents)} dispute fee for a sale of "${name}" was taken from what you were sent for earlier sales. ${formatCents(leftCents)} is still owed and will be taken from your next sales. Open Orders to see it.`
+    : `${formatCents(takenCents)} was taken from what you were sent for earlier sales, which pays the ${formatCents(feeCents)} dispute fee for a sale of "${name}" in full. Nothing more is owed. Open Orders to see it.`;
+}
+
+// Tells the seller about one of their debts. `message` is a function of the product's name, as notifySellerOfSaleChange takes.
+export async function notifySellerOfDebt(db, debt, message) {
+  const order = await db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').bind(debt.purchase_id).first();
+  if (!order) return;
+  await notifySellerOfSaleChange(db, { ...order, seller_id: debt.seller_id }, message);
+}
 
 // Pure: split `feeCents` among sellers in proportion to their shares of the dispute, to the cent, the remainder going to the biggest share (ties: the
 // first). `shares` is [{ sellerId, shareCents }]; a seller with nothing at stake owes nothing, and with nobody at stake nobody owes. The parts always sum
@@ -48,7 +69,10 @@ export async function recordSellerDebtsForLostDispute(env, db, disputeId) {
       INSERT INTO seller_debts (dispute_id, seller_id, purchase_id, fee_cents) VALUES (?, ?, ?, ?)
       ON CONFLICT (dispute_id, seller_id) DO NOTHING
     `).bind(disputeId, part.sellerId, bySeller.get(part.sellerId).purchaseId, part.feeCents).run();
-    if (result.meta.changes === 1) written.push({ sellerId: part.sellerId, feeCents: part.feeCents });
+    if (result.meta.changes === 1) {
+      written.push({ sellerId: part.sellerId, feeCents: part.feeCents });
+      await notifySellerOfDebt(db, { purchase_id: bySeller.get(part.sellerId).purchaseId, seller_id: part.sellerId }, sellerDebtOpenedNotice(part.feeCents));
+    }
   }
   return written;
 }

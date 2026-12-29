@@ -3418,7 +3418,7 @@ if it is decided in your favor." (with "The rest could not be taken from your ba
 could not take its money back from your balance yet." when none was). Won: "... was decided in your favor. $X was sent
 back to you" (or "will be sent back to you as soon as it can be" while the Transfer waits), and the sale counts toward
 the earnings again. Lost (`charge.dispute.closed`, once): "... was decided against you, so the $X taken from your balance
-stays taken." The provider's fee is not mentioned: it is a later leaf.
+stays taken." The provider's fee is told separately (#5921 leaf 3, slice 3): once, when a debt is recorded, "... was decided against you. The card companies charged higglehaven $F for it, and that is yours to cover. It will be taken from what you were sent for your earlier sales, up to that amount and no more." and each time the collector takes some, "$X of the $F dispute fee ... was taken from what you were sent for earlier sales. $Y is still owed ..." (or, when the last of it is in, "... pays the $F dispute fee ... in full. Nothing more is owed."). All three open Orders; a retry that records nothing new says nothing.
 
 **A card dispute's money (#5921 leaf 2, behind `DISPUTE_COST_TO_SELLER_ENABLED`, off).** Sales are destination charges
 or Transfers of the seller's share, so when a dispute opens Stripe debits the platform and takes nothing from the
