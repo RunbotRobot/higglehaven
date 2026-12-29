@@ -124,6 +124,11 @@ check(sellerLogin.ok(), `the seller signs in (${sellerLogin.status()})`);
 await controlPost('/account-balance', { account: bench.stripe_account_id, available: share });
 const { providerPayoutChargeCents } = await import('../worker/lib/provider-payout-charges.js');
 const wantCharge = providerPayoutChargeCents(share, { firstThisMonth: true });
+// #6006: the bench is a physical product that has not been delivered, so its share is held back from a payout (nothing available to take),
+// and is released once the buyer confirms delivery (written here as the buyer's confirmation would write it).
+const held = await (await seller.get('/api/sellers/me/payout-now')).json();
+check(held.available === false && /held until the buyer confirms delivery/.test(held.reason || ''), `an undelivered physical order is held back from the payout (${JSON.stringify(held).slice(0, 240)})`);
+localSql(`UPDATE purchases SET delivery_confirmed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE purchase_id = '${order.purchase_id}'`);
 const quote = await (await seller.get('/api/sellers/me/payout-now')).json();
 check(quote.available === true && quote.balanceCents === share && quote.chargeCents === wantCharge && quote.sendCents === share - wantCharge,
   `the quote is the balance ${share}, the provider's charge ${wantCharge} and ${share - wantCharge} sent (${JSON.stringify(quote)})`);

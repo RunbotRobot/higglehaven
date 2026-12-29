@@ -69,5 +69,6 @@ export async function payoutSendable(env, db, sellerId, availableCents, now = Da
     // A seller with no paid sale on record at all is new: whatever is in their balance did not come from a sale a dispute could reach, but the cap costs nothing there.
     newSeller = !first?.first_at || Date.parse(first.first_at) > now - NEW_SELLER_DAYS * DAY_MS;
   }
+  // `guarded` means the DISPUTE rule applied; the figure can be lower for the delivery hold alone, so do not read it as "nothing was held".
   return { ...sendableAfterGuards({ availableCents, heldCents, newSeller }), deliveryHeldCents, disputeHeldCents, guarded: disputeOn };
 }
