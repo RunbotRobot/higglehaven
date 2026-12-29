@@ -7,6 +7,9 @@
 // the caller's own near ring. A far person is named by a short-lived hash (per UTC day), their position is rounded to a metre,
 // and a person who is flying is not in the snapshot at all, as in the near ring (docs/SPEC.md: flying avatars are invisible).
 // An assistant on shift is in the snapshot too, at the spot the server gives her (she reports none of her own).
+// Each person also carries one word about how they are drawn from far off (`look`): 'assistant' for an assistant on shift, 'own' for
+// someone wearing an avatar of their own, nothing for the default body. It is so the far figure wears what the near body wears and a
+// person does not change colour as they come near; which avatar it is, is not said (the near ring says that, to those in reach).
 import { userNotSuspendedSql } from './auth.js';
 import { presenceReadAreaIds } from '../../shared/presence-area.js';
 import { onShiftAssistantRows } from './assistant-shift.js';
@@ -20,15 +23,28 @@ export const FAR_RING_CAP = 40;
 export const FAR_REACH_M = 600;
 const SNAPSHOT_KEY = 'https://far-presence.cache.invalid/snapshot';
 
-// Rows are [userId, areaId, x, y, z, heading].
+export const FAR_LOOK_ASSISTANT = 'assistant';
+export const FAR_LOOK_OWN = 'own';
+
+// Rows are [userId, areaId, x, y, z, heading, look]; `look` is null for the default body. A snapshot cached before the look existed has
+// six-element rows, which read as the default body until it expires a few seconds later.
 export async function buildFarSnapshot(db, nowMs = Date.now()) {
   const freshAfter = new Date(nowMs - FAR_SNAPSHOT_FRESH_MS).toISOString();
+  // `own_avatar`: the person has an avatar of their own equipped that can be drawn (the same test the near ring makes before it draws
+  // one: a template that still exists and has a model). One indexed look at the person's builder row, and one more row only for someone
+  // who wears one. A worn avatar whose seller has since been suspended is drawn as the default body by the near ring and as "their own"
+  // here; that one mismatch is left, a third read for every person on every snapshot is not worth it.
   const { results } = await db.prepare(`
-    SELECT user_id, landlet_id, x, y, z, heading FROM avatar_presence
+    SELECT user_id, landlet_id, x, y, z, heading,
+      EXISTS (
+        SELECT 1 FROM builders b JOIN catalog_templates t ON t.template_id = b.equipped_avatar_template_id
+        WHERE b.user_id = avatar_presence.user_id AND t.model_url IS NOT NULL
+      ) AS own_avatar
+    FROM avatar_presence
     WHERE updated_at >= ? AND flying = 0 AND ${userNotSuspendedSql('avatar_presence.user_id')}
     ORDER BY updated_at DESC LIMIT ${FAR_SNAPSHOT_ROW_LIMIT}
   `).bind(freshAfter).all();
-  const rows = results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading]);
+  const rows = results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading, row.own_avatar ? FAR_LOOK_OWN : null]);
   // The assistants on shift stand where the server places them and report no position of their own (worker/lib/assistant-shift.js), so
   // the read above never holds them: the owner could see Juniper only from the lándlet she stands on. Each one on shift is added at her
   // spot, once per snapshot for the whole site (two small reads, and none while nobody is on shift). A failure here costs only the
@@ -39,9 +55,13 @@ export async function buildFarSnapshot(db, nowMs = Date.now()) {
   } catch (error) {
     console.error('far presence: the assistants on shift were not read', error?.message || error);
   }
+  // An assistant wears her shirt whatever body is under it (src/shop/assistantAvatar.js), so that is her look from far off too, also if
+  // her account ever reported a position of its own.
+  const onShift = new Set(assistants.map((row) => row.user_id));
+  for (const row of rows) { if (onShift.has(row[0])) row[6] = FAR_LOOK_ASSISTANT; }
   const reported = new Set(rows.map((row) => row[0]));
   for (const row of assistants) {
-    if (!reported.has(row.user_id)) rows.push([row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading]);
+    if (!reported.has(row.user_id)) rows.push([row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading, FAR_LOOK_ASSISTANT]);
   }
   return rows;
 }
@@ -74,18 +94,18 @@ async function dailyId(userId, day) {
   return Array.from(digest.slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// The caller's far ring: [{ id, x, y, heading }], nearest first. `self` is { userId, areaId, x, y }, from the caller's own report.
+// The caller's far ring: [{ id, x, y, z, heading[, look] }], nearest first. `self` is { userId, areaId, x, y }, from the caller's own report.
 export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap = FAR_RING_CAP, reachM = FAR_REACH_M } = {}) {
   const ownAreas = new Set(presenceReadAreaIds(self.areaId));
   const reachSq = reachM * reachM;
   const near = [];
-  for (const [userId, areaId, x, y, z, heading] of rows) {
+  for (const [userId, areaId, x, y, z, heading, look] of rows) {
     if (userId === self.userId || blocked.has(userId) || ownAreas.has(areaId)) continue;
     const dx = x - self.x;
     const dy = y - self.y;
     const distSq = dx * dx + dy * dy;
     if (distSq > reachSq) continue;
-    near.push({ userId, distSq, x, y, z, heading });
+    near.push({ userId, distSq, x, y, z, heading, look });
   }
   near.sort((a, b) => a.distSq - b.distSq);
   const day = new Date(nowMs).toISOString().slice(0, 10);
@@ -95,6 +115,7 @@ export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap 
     y: Math.round(p.y),
     z: Math.round(p.z * 10) / 10,
     heading: p.heading === null || p.heading === undefined ? null : Math.round(p.heading * 100) / 100,
+    ...(p.look === FAR_LOOK_ASSISTANT || p.look === FAR_LOOK_OWN ? { look: p.look } : {}),
   })));
 }
 
