@@ -55,13 +55,27 @@ export async function paidPayoutQuote(env, db, seller, now = Date.now()) {
   // The charge is worked out on the whole balance, a hair above what it will be on what is sent, so the platform never ends up short.
   const chargeCents = keepsCharge ? carried.provider_charge_cents : providerPayoutChargeCents(availableCents, { firstThisMonth: !sentThisMonth });
   const sendCents = availableCents - (chargeCents - (keepsCharge ? carried.fee_taken_cents : 0));
+  // #6011: what the guard leaves in the balance is said in dollars and days whenever it leaves anything, in the refusal and in the quote alike.
+  const heldNote = payoutHeldNote(balanceCents, guard);
   if (sendCents < MIN_SENT_CENTS) {
-    const held = guard.heldCents > 0 || guard.cappedCents > 0
-      ? ` Of your balance of ${dollars(balanceCents)}, ${dollars(availableCents)} can be taken now: ${guard.heldCents > 0 ? `the money from card sales is held for ${DISPUTE_PAYOUT_DELAY_DAYS} days in case of a dispute` : ''}${guard.heldCents > 0 && guard.cappedCents > 0 ? ', and ' : ''}${guard.cappedCents > 0 ? `a payout is at most ${dollars(NEW_SELLER_PAYOUT_CAP_CENTS)} while your first sale is under ${NEW_SELLER_DAYS} days old` : ''}.`
-      : '';
-    return { available: false, availableCents, chargeCents, reason: `Your balance is ${dollars(balanceCents)} and the payment provider's charge for a payout is ${dollars(chargeCents)}, so there would be too little left to send.${held}` };
+    return { available: false, availableCents, chargeCents, reason: `Your balance is ${dollars(balanceCents)} and the payment provider's charge for a payout is ${dollars(chargeCents)}, so there would be too little left to send.${heldNote ? ` ${heldNote}` : ''}` };
   }
-  return { available: true, availableCents, chargeCents, sendCents, month, earlier, keepsCharge, heldCents: guard.heldCents, cappedCents: guard.cappedCents };
+  return { available: true, availableCents, chargeCents, sendCents, month, earlier, keepsCharge, heldCents: guard.heldCents, cappedCents: guard.cappedCents, balanceCents, heldNote };
+}
+
+// #6011: what a payout leaves in the seller's balance and why, in dollars and days, or '' when it leaves nothing (always '' while the dispute cost is
+// off: the guard then holds nothing). `guard` is payoutSendable's answer. One function, so the refusal for a balance too small to send and the quote
+// that can be taken say the same words, and the days and dollars are the guard's own constants ("A message that limits or refuses an action states
+// the limit and when it lifts").
+export function payoutHeldNote(balanceCents, guard) {
+  const held = guard?.heldCents > 0;
+  const capped = guard?.cappedCents > 0;
+  if (!held && !capped) return '';
+  const why = [
+    held ? `the money from card sales is held for ${DISPUTE_PAYOUT_DELAY_DAYS} days in case of a dispute` : '',
+    capped ? `a payout is at most ${dollars(NEW_SELLER_PAYOUT_CAP_CENTS)} while your first sale is under ${NEW_SELLER_DAYS} days old` : '',
+  ].filter(Boolean).join(', and ');
+  return `Of your balance of ${dollars(balanceCents)}, ${dollars(guard.sendableCents)} can be taken now: ${why}.`;
 }
 
 // Whether a planned reversal has landed on its Transfer (found by the run id it carries).

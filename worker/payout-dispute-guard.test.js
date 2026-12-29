@@ -8,7 +8,8 @@ import {
 } from './lib/payout-dispute-guard.js';
 import { sweepSellerPayouts, payoutMonth, payoutRunId } from './lib/seller-payout-job.js';
 import { payoutFloorCents } from './lib/provider-payout-charges.js';
-import { paidPayoutQuote } from './lib/seller-paid-payout.js';
+import { paidPayoutQuote, payoutHeldNote } from './lib/seller-paid-payout.js';
+import { api } from './test-helpers.js';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
 const originalFetch = globalThis.fetch;
@@ -151,9 +152,12 @@ describe('the payout job under the guards', () => {
     const quote = await paidPayoutQuote(env, env.DB, row, NOW);
     expect(quote).toMatchObject({ available: true, availableCents: NEW_SELLER_PAYOUT_CAP_CENTS, heldCents: 9700, cappedCents: 60000 - 9700 - NEW_SELLER_PAYOUT_CAP_CENTS });
     expect(quote.sendCents).toBe(NEW_SELLER_PAYOUT_CAP_CENTS - quote.chargeCents);
+    // #6011: the whole balance and the sentence that says what stays and why travel with the quote.
+    expect(quote.balanceCents).toBe(60000);
+    expect(quote.heldNote).toBe('Of your balance of $600.00, $200.00 can be taken now: the money from card sales is held for 14 days in case of a dispute, and a payout is at most $200.00 while your first sale is under 30 days old.');
     // With the switch off the same balance is quoted whole.
     delete env.DISPUTE_COST_TO_SELLER_ENABLED;
-    expect(await paidPayoutQuote(env, env.DB, row, NOW)).toMatchObject({ available: true, availableCents: 60000, heldCents: 0 });
+    expect(await paidPayoutQuote(env, env.DB, row, NOW)).toMatchObject({ available: true, availableCents: 60000, heldCents: 0, heldNote: '' });
   });
 
   it('sends nothing when what is left after the delay is under the floor', async () => {
@@ -167,5 +171,46 @@ describe('the payout job under the guards', () => {
     fakeStripe({ [s.accountId]: floor + 90000 }, calls); // balance less the held $970.00 is under the floor
     await sweepSellerPayouts(env, NOW);
     expect(calls.filter((c) => c.account === s.accountId)).toEqual([]);
+  });
+});
+
+describe('what a payout leaves in the balance is said (#6011)', () => {
+  it('says nothing when nothing is left, the held part alone, the cap alone, or both, in dollars and days from the constants', () => {
+    expect(payoutHeldNote(50000, { sendableCents: 50000, heldCents: 0, cappedCents: 0 })).toBe('');
+    expect(payoutHeldNote(50000, undefined)).toBe('');
+    expect(payoutHeldNote(50000, { sendableCents: 38000, heldCents: 12000, cappedCents: 0 }))
+      .toBe(`Of your balance of $500.00, $380.00 can be taken now: the money from card sales is held for ${DISPUTE_PAYOUT_DELAY_DAYS} days in case of a dispute.`);
+    expect(payoutHeldNote(50000, { sendableCents: 20000, heldCents: 0, cappedCents: 30000 }))
+      .toBe(`Of your balance of $500.00, $200.00 can be taken now: a payout is at most $${(NEW_SELLER_PAYOUT_CAP_CENTS / 100).toFixed(2)} while your first sale is under ${NEW_SELLER_DAYS} days old.`);
+  });
+
+  it('GET /api/sellers/me/payout-now carries the whole balance, the two parts and the sentence; none of them while nothing is held', async () => {
+    turnOn();
+    env.DISPUTE_COST_TO_SELLER_ENABLED = 'true';
+    const s = await seller('pdgroute');
+    // An established seller (a sale 90 days before now) with $97.00 of a card sale two days old, by this machine's own clock: the route reads now.
+    const at = (days) => new Date(Date.now() - days * DAY).toISOString();
+    for (const [total, days] of [[1000, 90], [10000, 2]]) {
+      counter += 1;
+      await env.DB.prepare(`INSERT INTO purchases (purchase_id, instance_id, template_id, builder_id, seller_id, unit_price_cents, quantity, total_cents, commission_cents,
+        builder_share_cents, platform_share_cents, payment_method, created_at) VALUES (?, 'i', 't', NULL, ?, ?, 1, ?, ?, 0, 0, 'card', ?)`)
+        .bind(`pdg-${counter}`, s.sellerId, total, total, Math.round(total * 0.03), at(days)).run();
+    }
+    globalThis.fetch = async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === 'https://api.stripe.com/v1/balance') return new Response(JSON.stringify({ available: [{ currency: 'usd', amount: 50000 }] }), { status: 200 });
+      return originalFetch(input, init);
+    };
+    const held = (await api('/sellers/me/payout-now', s.session())).body;
+    expect(held).toMatchObject({
+      available: true, balanceCents: 50000 - 9700, wholeBalanceCents: 50000, heldCents: 9700, cappedCents: 0,
+      heldNote: 'Of your balance of $500.00, $403.00 can be taken now: the money from card sales is held for 14 days in case of a dispute.',
+    });
+    expect(held.sendCents).toBe(held.balanceCents - held.chargeCents);
+    // With the dispute cost off nothing is held, and the answer is the one it always was.
+    delete env.DISPUTE_COST_TO_SELLER_ENABLED;
+    const whole = (await api('/sellers/me/payout-now', s.session())).body;
+    expect(whole).toMatchObject({ available: true, balanceCents: 50000 });
+    for (const key of ['wholeBalanceCents', 'heldCents', 'cappedCents', 'heldNote']) expect(whole).not.toHaveProperty(key);
   });
 });
