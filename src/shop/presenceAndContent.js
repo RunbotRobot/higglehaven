@@ -70,7 +70,7 @@ import { startSlice } from './sliceBudget.js';
 import { beginBatchTiers, stepBatchTiers, addBatchTier, beginPartition, stepPartition, endPartition, resolveBatchTier } from './batchTiers.js';
 import { advanceBatchEnclosure, MIN_ENCLOSURE_BATCH, ENCLOSURE_SLICE_MS } from './enclosedBatch.js';
 import { createFarView } from './farView.js';
-import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, TIER_MID, largestFirst, orderViolations, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
+import { apparentSizePx, nextTier, nextSetTier, versionOverdue, budgetedTiers, isNearFullDetail, distanceFromAvatarM, MAX_MID_DETAIL_TRIANGLES, setApparentPx, TIER_FULL, TIER_MID, largestFirst, orderViolations, tierSizeSummary, isTierUpgrade, MAX_FULL_DETAIL_TRIANGLES, trianglesOfGeometry, countModelTriangles } from './lodTier.js';
 import { startLodSetsJob, stepLodSetsJob, isHeldForSets } from './lodSets.js';
 import { partsCarrySidesPicture, objectCarriesSidesPicture, setFarPictured } from './farPicture.js'; // #5845
 import { sampleUniformDiskRadiusM } from '../spawnLocation.js';
@@ -1031,6 +1031,28 @@ export function batchOrderViolations() {
     }
   }
   return orderViolations(bricks);
+}
+// #5845 (e2e and the live look): how large on screen the batched placements drawn in each version are, in view and in all
+// (tierSizeSummary in lodTier.js). A budget can leave a brick on the far version at a size it would not choose, and this is the
+// figure that says how large.
+const scratchTierSizePoint = new THREE.Vector3();
+export function batchTierSizes() {
+  const rows = [];
+  camera.updateMatrixWorld();
+  for (const entry of shopLandlets.values()) {
+    for (const batch of entry.batches) {
+      for (const handle of batch.handles) {
+        const tier = handle.userData.batchTier;
+        if (tier !== 'far' && tier !== 'mid' && tier !== 'full') continue;
+        scratchTierSizePoint.set(
+          entry.group.position.x + handle.position.x, entry.group.position.y + handle.position.y, entry.group.position.z + handle.position.z,
+        ).project(camera);
+        const inView = Math.abs(scratchTierSizePoint.x) <= 1 && Math.abs(scratchTierSizePoint.y) <= 1 && scratchTierSizePoint.z > -1 && scratchTierSizePoint.z < 1;
+        rows.push({ tier, px: lodApparentPx(entry, handle), inView });
+      }
+    }
+  }
+  return tierSizeSummary(rows);
 }
 const SHOP_LOD_FLIP_BUDGET_MS = 4; // #3396: the part of a frame one tick's tier flips may use
 

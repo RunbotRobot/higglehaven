@@ -298,7 +298,7 @@ import {
   setShopBuilderLabel, setShopBuilderLabels, resetShopCurrentLandletEntry,
   accountMenuLandletInfoEl, SHOP_LOAD_RADIUS_M, refreshShopLandletRecordsNow, currentShopLandletId,
   shopOtherAvatars, assistantFromHit, assistantGroups, otherPersonGroups, personFromHit, personForBuilderId,
-  settleAllBatchCrossfades, batchCrossfadeStats, batchOrderViolations,
+  settleAllBatchCrossfades, batchCrossfadeStats, batchOrderViolations, batchTierSizes,
   creditOrbMeshes, showCreditOrbAbout,
 } from './shop/presenceAndContent.js';
 // #3555: tapping another person in the Shop world offers friendship.
@@ -1417,6 +1417,8 @@ window.__testShopDrawStats = (options) => {
 window.__testShopBatchCrossfades = () => batchCrossfadeStats();
 // #4113 (e2e): placements showing a worse version than one farther from the avatar (an order the wall should improve in).
 window.__testShopBatchOrderViolations = () => batchOrderViolations();
+// #5845 (e2e and the live look): how large on screen the placements drawn in each version are (see batchTierSizes).
+window.__testShopBatchTierSizes = () => batchTierSizes();
 // #4113: e2e-only. The books' count of batched placements on each version right now, summed over every loaded
 // landlet, without rendering a frame (window.__testShopDrawStats renders one), so a test can read it every frame
 // while the avatar walks.

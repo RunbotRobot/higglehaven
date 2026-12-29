@@ -229,6 +229,9 @@ const rows = await page.evaluate(([x, y0, farM, nearM, speed, maxFrameS]) => new
   requestAnimationFrame(tick);
 }), [wallWorldX, wallWorldY, 40, NEAR_M, RUN_M_S, MAX_FRAME_S]);
 const reasons = await page.evaluate(() => window.__testShopBatchCrossfades().hardSwapReasons);
+// #5845: how large on screen the balls drawn in each version are at the end of the walk, with the tight budget still in force (the
+// figure a live walk reads with the `fades` step: a budget can leave something on a cheaper version at a size it would not choose).
+const sizesAtEnd = await page.evaluate(() => window.__testShopBatchTierSizes());
 await page.evaluate(() => { window.__testSetShopMidTriangleCap(null); window.__testForceShopProximityCheck(); });
 
 const hard = rows.length ? rows[rows.length - 1].hard : -1;
@@ -251,11 +254,16 @@ for (let i = 0; i < rows.length; i += 10) {
 // Bounds. One-frame changes: the aim is 0; cut whole (the first rule) about 270 of these 400 changed in one frame at
 // the ring, and cut from the far end without the serving order the cut share did. Off the far version before the
 // ring: at least half the wall less the cut's slack; cut whole it was 0.
+console.log(`NOTE: sizes on screen at the end of the walk, in view: ${JSON.stringify(sizesAtEnd?.inView)}`);
+const drawnInAll = sizesAtEnd ? sizesAtEnd.all.far.count + sizesAtEnd.all.mid.count + sizesAtEnd.all.full.count : -1;
+const sizesRead = drawnInAll === TOTAL && sizesAtEnd.inView.far.count + sizesAtEnd.inView.mid.count + sizesAtEnd.inView.full.count > 0
+  && ['far', 'mid', 'full'].every((tier) => sizesAtEnd.all[tier].count === 0 || Number.isFinite(sizesAtEnd.all[tier].pxMax));
+console.log('the size read-out counts every drawn ball and gives a largest size for each version that is shown (should be true):', sizesRead, drawnInAll);
 const MAX_HARD_SWAPS = Number(process.env.WALK_MAX_HARD_SWAPS ?? 40);
 const MIN_OFF_FAR = Math.floor(TOTAL * 0.45);
 const MAX_ORDER_MS = 3000;
 const last = rows[rows.length - 1];
 const pass = !!landlet && created.status < 300 && loaded && tightShare > 0 && rows.length > 30 && at15.mid >= TOTAL && at40.far >= TOTAL
   && hard >= 0 && hard <= MAX_HARD_SWAPS && leastOffFar >= MIN_OFF_FAR && orderMs <= MAX_ORDER_MS
-  && last.far === 0 && last.full + last.mid === TOTAL && errors.length === 0;
+  && last.far === 0 && last.full + last.mid === TOTAL && sizesRead && errors.length === 0;
 await finish(browser, { pass, label: '#5251: a wall over the middle version\'s budget is cut from its far end and walked in without bricks changing in one frame', errors });
