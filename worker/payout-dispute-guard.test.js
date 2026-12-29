@@ -79,6 +79,11 @@ describe('what is held and who is new, from the seller\'s own sales', () => {
     const old = await seller('pdgold');
     await sale(old.sellerId, 1000, NEW_SELLER_DAYS + 1);
     expect((await payoutSendable(env, env.DB, old.sellerId, 100000, NOW)).newSeller).toBe(false);
+    // An old free order does not age a seller out of the cap: the clock starts at the first paid sale.
+    const freebie = await seller('pdgfree');
+    await sale(freebie.sellerId, 0, NEW_SELLER_DAYS + 5);
+    await sale(freebie.sellerId, 1000, 2);
+    expect((await payoutSendable(env, env.DB, freebie.sellerId, 100000, NOW)).newSeller).toBe(true);
   });
 });
 
