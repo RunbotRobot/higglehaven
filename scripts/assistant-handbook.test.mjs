@@ -6,6 +6,8 @@ import { CARD_LABEL, BANK_LABEL, BELOW_LEAST_MESSAGE, youReceiveLine } from '../
 import { withBankPrice } from '../src/shop/cardPrice.js';
 import { basketModelRows } from '../src/shop/basketQuote.js';
 import { PLAYER_ERROR_COPY } from '../src/errorCopy.js';
+import { earningsPayLine, earningsTakesLine, earningsConsentText, earningsPayLabel } from '../shared/spend-earnings-copy.js';
+import { whatWasPaid } from '../src/shop/purchaseConfirmation.js';
 import { parseHandbook, validateHandbook, controlMatches, looksCutOff, isHeadingSelector, NO_WORDS, SECTION_SEE, SECTION_WRONG } from './assistant-handbook-lib.mjs';
 
 // #3615 (part of #3614): the handbook assistants answer from stays in its format.
@@ -60,6 +62,19 @@ describe('docs/assistant-handbook.md', () => {
     expect(flat).toContain(`"${BELOW_LEAST_MESSAGE}"`);
     expect(youReceiveLine(2000).startsWith('You receive')).toBe(true);
     expect(flat).toContain('begins "You receive"');
+  });
+
+  it('quotes paying from earnings in the words the sheet, the confirmation and the refusals use', () => {
+    const flat = handbook.replace(/\s+/g, ' ');
+    expect(entries.map((entry) => entry.title)).toContain('How do I pay for something from my earnings as a seller?');
+    expect(flat).toContain(earningsPayLine(2000, 3000));
+    expect(flat).toContain(earningsTakesLine(2000, 3000));
+    expect(flat).toContain(earningsConsentText().split(',')[0]);
+    // The button: its first words and its last, whatever the amount between them.
+    expect(earningsPayLabel(2000, { agreeing: true })).toMatch(/^Agree and pay .* from earnings$/);
+    expect(earningsPayLabel(2000)).toMatch(/^Pay .* from earnings$/);
+    expect(flat).toContain(whatWasPaid({ paid: { cents: 2000, fromEarnings: true }, money: (cents) => `$${(cents / 100).toFixed(2)}` }));
+    for (const code of ['earnings_short', 'earnings_busy', 'earnings_unconfirmed']) expect(flat).toContain(PLAYER_ERROR_COPY[code]);
   });
 
   it('has an entry a person looking for a payment method finds by their own words', () => {
