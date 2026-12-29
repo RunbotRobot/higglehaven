@@ -242,10 +242,9 @@ const sentTo = (state, account) => Object.values(state.transfers).filter((t) => 
   same(state.accountBalances[buyerAccount], 1000, 'the buyer has $10.00 of earnings left');
   same(sentTo(state, avatarAccount).map((t) => t.amount), [1940], 'the avatar\'s seller is sent $19.40');
   same(Object.keys(state.intents).length, 0, 'no card or bank payment was made');
-  const made = order();
-  same([made.status, made.payment_method, made.total_cents, made.earnings_account_id, made.payment_intent_id], ['paid', 'bank', 2000, buyerAccount, state.accountDebits[0].id], 'the order is paid, priced as by bank, and names the account and the debit');
-  same(linesOf(made.basket_order_id).map((l) => [l.total_cents, l.commission_cents, l.payment_method, Boolean(l.stripe_transfer_id)]), [[2000, 60, 'bank', true]], 'its line is an ordinary order with its Transfer');
-  same(localSql(`SELECT wording_version AS v, stripe_account_id AS a FROM seller_spend_consents WHERE user_id = '${buyerRow.user_id}'`), [{ v: EARNINGS_CONSENT_VERSION, a: buyerAccount }], 'the agreement is on record, to the wording that was shown');
+  // What the database holds for this order is read after the page's part (below): a local SQL read opens the file the server has open,
+  // and one that lands on a request of the page's makes the server answer that request 503, which the page then logs (seen once in CI
+  // on this file's first runs, and before that on e2e/fake-stripe-held-sale.test.mjs).
   const mine = (await buyer.get('/purchases/mine')).body?.purchases || [];
   check(mine.some((p) => p.productName === 'Moss Walker' && !p.refundedAt), 'My purchases has the avatar');
 }
@@ -266,7 +265,17 @@ const sentTo = (state, account) => Object.values(state.transfers).filter((t) => 
   const sent = sentTo(state, avatarAccount).map((t) => t.amount).sort((x, y) => x - y);
   check(sent.length === 2 && sent[1] === 1940 && [727, 728].includes(sent[0]), `the animation's seller is sent 97% of $7.50 (${JSON.stringify(sent)})`);
 }
+// The page's part ends here, and its errors are judged now. The page stays open; what it logs from here on, while this file reads and
+// writes the local database by hand, is printed at the end by name and not judged.
 check(pageErrors.length === 0, `the page raised no error (${pageErrors.join(' | ') || 'none'})`);
+const errorsAtPagePartEnd = pageErrors.length;
+{
+  const debits = (await fakeState()).accountDebits;
+  const [made] = localSql(`SELECT basket_order_id, status, payment_method, total_cents, earnings_account_id, payment_intent_id FROM basket_orders WHERE user_id = '${buyerRow.user_id}' AND total_cents = 2000 ORDER BY created_at LIMIT 1`);
+  same([made?.status, made?.payment_method, made?.total_cents, made?.earnings_account_id, made?.payment_intent_id], ['paid', 'bank', 2000, buyerAccount, debits[0]?.id], 'the avatar\'s order is paid, priced as by bank, and names the account and the debit');
+  same(linesOf(made?.basket_order_id).map((l) => [l.total_cents, l.commission_cents, l.payment_method, Boolean(l.stripe_transfer_id)]), [[2000, 60, 'bank', true]], 'its line is an ordinary order with its Transfer');
+  same(localSql(`SELECT wording_version AS v, stripe_account_id AS a FROM seller_spend_consents WHERE user_id = '${buyerRow.user_id}'`), [{ v: EARNINGS_CONSENT_VERSION, a: buyerAccount }], 'the agreement is on record, to the wording that was shown');
+}
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // 3. The $20.00 bookshelf costs more than the $2.50 left.
@@ -326,6 +335,11 @@ let taxedOrder = null;
   const refused = state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path.split('?')[0]} ${c.status}`);
   check(state.calls.length > 0 && state.calls.every((c) => c.status < 500) && refused.length === 0, `the fake answered every Stripe call and refused none (${refused.join('; ') || 'none'})`);
   check(!state.refusedOutbound.some((r) => /stripe\.com/.test(r.url)), 'no request to Stripe fell through to the refusal list');
+}
+
+{
+  const late = pageErrors.slice(errorsAtPagePartEnd);
+  if (late.length) console.log(`NOTE: the page logged ${late.length} line(s) after its own part, while the database was read by hand: ${late.join(' | ')}`);
 }
 
 console.log(failures.length ? `FAIL: fake-stripe-earnings (${failures.length} failed)` : 'PASS: fake-stripe-earnings');
