@@ -97,10 +97,24 @@ if (aim) {
     const at = (d) => ({ x: Math.round(aim.x + aim.dir.x * d), y: Math.round(aim.y + aim.dir.y * d) });
     const beforeMouse = (await positions())[0];
     await page.mouse.move(at(0).x, at(0).y);
+    // #5897: a mouse grabs the arrow the gizmo last saw hovered (touch picks at the press). After the undo the gizmo can still hold no
+    // hover for a moment, so a press then grabs nothing (axis null in the failing run). Nudge the pointer on the arrow until it is hovered.
+    let hovered = false;
+    for (let i = 0; i < 30 && !hovered; i++) {
+      await page.mouse.move(at(0).x + (i % 2), at(0).y);
+      await page.waitForTimeout(60);
+      hovered = (await page.evaluate(() => window.__testHandleState())).axis === 'X';
+    }
+    check(hovered, 'the gizmo has the arrow hovered before the mouse presses it');
+    await page.mouse.move(at(0).x, at(0).y);
+    await page.waitForTimeout(60);
+    const stateBefore = await page.evaluate(() => window.__testHandleState());
     await page.mouse.down();
+    const stateDown = await page.evaluate(() => window.__testHandleState());
     for (let d = 4; d <= 40; d += 4) { await page.mouse.move(at(d).x, at(d).y); await page.waitForTimeout(16); }
     await page.waitForTimeout(250);
     const mouseRest = (await positions())[0];
+    if (moved(beforeMouse, mouseRest) <= 0.3) console.log('DIAG', JSON.stringify({ under: await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName}#${e.id}.${String(e.className).slice(0, 60)}` : null; }, [at(0).x, at(0).y]), stateBefore, stateDown, now: await page.evaluate(() => window.__testHandleState()) }));
     check(moved(beforeMouse, mouseRest) > 0.3, `the mouse drag moved the product while it was held (${moved(beforeMouse, mouseRest).toFixed(3)} m)`);
     await page.mouse.move(at(64).x, at(64).y);
     await page.mouse.up();
