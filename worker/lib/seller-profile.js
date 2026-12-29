@@ -286,8 +286,8 @@ async function handleSellers(request, env, db, route, url) {
     // #1148: factored into sellerDeletionStatements below so the exact same
     // guard is reused unchanged by cascadeDeleteAccount (real account
     // deletion) -- see that function's own comment.
-    const { statements: sellerStatements } = await sellerDeletionStatements(db, route[1]);
-    const [{ meta }] = await db.batch(sellerStatements);
+    const { statements: sellerStatements, deleteIndex } = await sellerDeletionStatements(db, route[1], env);
+    const { meta } = (await db.batch(sellerStatements))[deleteIndex];
     if (meta.changes === 0) {
       const stillExists = await db.prepare('SELECT seller_id FROM sellers WHERE seller_id = ?').bind(route[1]).first();
       if (!stillExists) throw new HttpError('Seller not found', 404);
