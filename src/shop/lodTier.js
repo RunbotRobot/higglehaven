@@ -458,6 +458,36 @@ export function orderViolations(bricks) {
   return violations;
 }
 
+// #5845 (the measured figure the issue asks for): how large on screen the placements drawn in each version are. `rows` are
+// { tier: 'far' | 'mid' | 'full', px: the placement's own size on screen, inView: whether it is in front of the camera and inside
+// the picture }. A budget can leave a placement on a cheaper version than its size asks for, and a version is only as good as the
+// sizes it was checked at, so the walk reads: the largest size a far (and a middle) placement is shown at, and how many are shown
+// above each size in `farOverPx` / `midOverPx` (36 px is where a lone product leaves far, 54 px where it would stop waiting for a
+// fade, 80 px the largest size the pictured far brick was measured at; 110 and 165 px the same two marks for the middle version).
+// Counted for what is in view, which is what a person can see; `all` is every drawn placement wherever it stands.
+export const FAR_SIZE_MARKS_PX = Object.freeze([LOD_FAR_EXIT_PX, LOD_FAR_EXIT_PX * LOD_OVERDUE_FACTOR, 80]);
+export const MID_SIZE_MARKS_PX = Object.freeze([LOD_MID_EXIT_PX, LOD_MID_EXIT_PX * LOD_OVERDUE_FACTOR]);
+export function tierSizeSummary(rows, farMarksPx = FAR_SIZE_MARKS_PX, midMarksPx = MID_SIZE_MARKS_PX) {
+  const blank = (marks) => ({ count: 0, pxMax: null, pxMin: null, overPx: Object.fromEntries(marks.map((mark) => [String(mark), 0])) });
+  const make = () => ({ far: blank(farMarksPx), mid: blank(midMarksPx), full: blank([]) });
+  const out = { inView: make(), all: make() };
+  const marksOf = { far: farMarksPx, mid: midMarksPx, full: [] };
+  const add = (bucket, px, marks) => {
+    bucket.count += 1;
+    if (bucket.pxMax === null || px > bucket.pxMax) bucket.pxMax = px;
+    if (bucket.pxMin === null || px < bucket.pxMin) bucket.pxMin = px;
+    for (const mark of marks) if (px > mark) bucket.overPx[String(mark)] += 1;
+  };
+  for (const row of rows) {
+    if (!marksOf[row.tier] || !Number.isFinite(row.px)) continue;
+    add(out.all[row.tier], row.px, marksOf[row.tier]);
+    if (row.inView) add(out.inView[row.tier], row.px, marksOf[row.tier]);
+  }
+  const round = (bucket) => { if (bucket.pxMax !== null) { bucket.pxMax = Math.round(bucket.pxMax * 10) / 10; bucket.pxMin = Math.round(bucket.pxMin * 10) / 10; } };
+  for (const group of [out.inView, out.all]) for (const tier of ['far', 'mid', 'full']) round(group[tier]);
+  return out;
+}
+
 // #3920 (moved here by #3929 so Build counts the same way): what a model costs to draw, in triangles.
 // `skip` is a set of nodes (the mid and far versions attached to an item) left out of the walk.
 export function trianglesOfGeometry(geometry) {

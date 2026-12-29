@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   apparentSizePx, nextTier, nextSetTier, versionOverdue, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX, budgetedTiers, fullDetailFloorPx, isNearFullDetail, distanceFromAvatarM, NEAR_FULL_DETAIL_M, MAX_MID_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO,
   LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, LOD_FAR_ENTER_PX, LOD_FAR_EXIT_PX, MAX_FULL_DETAIL_ITEMS, MAX_MID_DETAIL_ITEMS,
-  TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations,
+  TIER_FULL, TIER_MID, TIER_FAR, setBoundingSphere, largestFirst, holdBackUnready, MAX_FULL_DETAIL_TRIANGLES, isTierUpgrade, orderViolations, tierSizeSummary,
 } from './lodTier.js';
 
 const FOV = 60;
@@ -307,6 +307,33 @@ describe('isTierUpgrade', () => {
 });
 
 // #4113: the measure the walk e2e reads each frame.
+describe('tierSizeSummary (#5845)', () => {
+  it('reads the largest size each version is shown at, in view and in all, and counts what stands above each mark', () => {
+    const rows = [
+      { tier: 'far', px: 20, inView: true },
+      { tier: 'far', px: 40, inView: true }, // above 36
+      { tier: 'far', px: 60, inView: true }, // above 36 and 54
+      { tier: 'far', px: 95.26, inView: false }, // above every mark, but behind the camera
+      { tier: 'mid', px: 70, inView: true },
+      { tier: 'mid', px: 120, inView: true }, // above 110
+      { tier: 'full', px: 200, inView: true },
+      { tier: 'hidden', px: 500, inView: true }, // not drawn: not counted
+      { tier: 'far', px: NaN, inView: true },
+    ];
+    const sizes = tierSizeSummary(rows);
+    expect(sizes.inView.far).toEqual({ count: 3, pxMax: 60, pxMin: 20, overPx: { 36: 2, 54: 1, 80: 0 } });
+    expect(sizes.all.far).toEqual({ count: 4, pxMax: 95.3, pxMin: 20, overPx: { 36: 3, 54: 2, 80: 1 } });
+    expect(sizes.inView.mid).toEqual({ count: 2, pxMax: 120, pxMin: 70, overPx: { 110: 1, 165: 0 } });
+    expect(sizes.inView.full).toEqual({ count: 1, pxMax: 200, pxMin: 200, overPx: {} });
+  });
+
+  it('answers empty buckets for a scene with nothing drawn', () => {
+    const sizes = tierSizeSummary([]);
+    expect(sizes.inView.far).toEqual({ count: 0, pxMax: null, pxMin: null, overPx: { 36: 0, 54: 0, 80: 0 } });
+    expect(sizes.all.mid.count).toBe(0);
+  });
+});
+
 describe('orderViolations', () => {
   it('is 0 for a wall that improves from the front, however many versions it shows', () => {
     const wall = [{ d: 2, rank: 2 }, { d: 4, rank: 2 }, { d: 6, rank: 1 }, { d: 8, rank: 1 }, { d: 10, rank: 0 }];
