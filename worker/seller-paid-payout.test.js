@@ -56,6 +56,7 @@ function fakeStripe(balances, transfers, calls, { payoutStatus = 200, reversalSt
       return new Response(JSON.stringify({ id: 'trr_1' }), { status: 200 });
     }
     m = url.match(/^https:\/\/api\.stripe\.com\/v1\/transfers\/(tr_[A-Za-z0-9_]+)$/);
+    if (m && method === 'GET' && !transfers[m[1]]) return new Response(JSON.stringify({ error: { message: 'No such transfer' } }), { status: 404 });
     if (m && method === 'GET') return new Response(JSON.stringify({ id: m[1], amount: transfers[m[1]].amount, amount_reversed: transfers[m[1]].reversed }), { status: 200 });
     if (url === 'https://api.stripe.com/v1/payouts' && method === 'POST') {
       const body = new URLSearchParams(String(init.body));
@@ -108,6 +109,17 @@ describe('the paid payout', () => {
     // a second one this month is refused with a sentence
     await expect(takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW)).rejects.toThrow(/already taken a payout on request this month/);
     expect(calls.filter((c) => c.what === 'payout')).toHaveLength(1);
+  });
+
+  it('a Transfer the provider does not know is skipped, and the charge is taken from the others', async () => {
+    turnOn();
+    const s = await seller('pdun', 'acct_pd_un', [{ id: 'tr_un1' }, { id: 'tr_unknown' }]); // the unknown one is the newest
+    const calls = [];
+    fakeStripe({ acct_pd_un: 5000 }, { tr_un1: t(1000) }, calls);
+    const quote = await paidPayoutQuote(env, env.DB, s.row, NOW);
+    const done = await takePaidPayout(env, env.DB, s.row, quote.chargeCents, NOW);
+    expect(done.sentCents).toBe(quote.sendCents);
+    expect(calls.filter((c) => c.what === 'reversal').map((r) => r.transfer)).toEqual(['tr_un1']);
   });
 
   it('refuses when the charge the seller saw is not the charge now, before anything is taken', async () => {

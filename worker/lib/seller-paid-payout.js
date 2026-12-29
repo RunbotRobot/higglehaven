@@ -105,7 +105,11 @@ async function takeCharge(env, db, seller, run) {
     const more = [];
     let held = 0;
     for (const row of results) {
-      const transfer = await stripeRequest(env, 'GET', `transfers/${encodeURIComponent(row.stripe_transfer_id)}`);
+      // A Transfer the provider does not know (a bad id on an old row) holds nothing to take from; it must not stop the seller's payout. Found by the walk (#5910).
+      const transfer = await stripeRequest(env, 'GET', `transfers/${encodeURIComponent(row.stripe_transfer_id)}`).catch((err) => {
+        if (err instanceof HttpError && err.providerStatus === 404) return null;
+        throw err;
+      });
       const remaining = Number.isFinite(transfer?.amount) ? transfer.amount - (Number(transfer.amount_reversed) || 0) : 0;
       if (remaining > 0) { more.push({ id: row.stripe_transfer_id, remaining }); held += remaining; }
     }
