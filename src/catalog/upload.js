@@ -49,8 +49,9 @@ import {
 import { activeCatalog } from '../world/state.js';
 import {
   uploadModelFile, createVideoGenerationJob, fetchVideoGenerationJobStatus, createAvatarGenerationJob, fetchAvatarGenerationJobStatus,
-  createCatalogTemplate, fetchMyBuilder, shownErrorMessage,
+  createCatalogTemplate, fetchMyBuilder, shownErrorMessage, fetchSellerPayoutNow,
 } from '../api.js';
+import { payoutRuleLine } from '../sell/payoutNowLine.js'; // #5910
 import { showNotice } from '../ui/noticeModal.js';
 import { mountUploadPhotos } from './uploadPhotos.js';
 import { buildProductTextFields } from './productTextFields.js'; // #5258
@@ -212,6 +213,17 @@ function refreshUploadPriceHint() {
 uploadAvatarCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);
 // #5142: what the seller receives at the price as typed, said only while the payment switch is on (the server's figure).
 const refreshUploadPriceReceives = attachSellerReceivesLine(uploadPriceInput, document.getElementById('upload-price-receives'), { off: () => bankPriceModelInForce() === true }); // #5812: with the two-price model on, the line below the fields says it
+// #5910: before a seller's first sale, the payout rule in dollars (a free payout a month at the floor, the provider's charge otherwise), from the server's
+// own figure and only while the payout switch is on. No line, never an error, when the answer is not there.
+const uploadPayoutRuleEl = document.getElementById('upload-price-payout-rule');
+async function showUploadPayoutRule() {
+  try {
+    const rule = payoutRuleLine(await fetchSellerPayoutNow());
+    uploadPayoutRuleEl.textContent = rule || '';
+    uploadPayoutRuleEl.hidden = !rule;
+  } catch { uploadPayoutRuleEl.hidden = true; }
+}
+uploadPriceInput.addEventListener('focus', () => { if (uploadPayoutRuleEl.textContent === '') showUploadPayoutRule(); }, { once: true });
 // #5812: the price model's second price field ("Price by bank"), drawn only once the server says the model is on.
 const uploadTwoPrices = mountTwoPriceFields({ cardInput: uploadPriceInput, receivesEl: document.getElementById('upload-price-receives') });
 uploadAnimationCategoryCheckbox.addEventListener('change', refreshUploadPriceHint);

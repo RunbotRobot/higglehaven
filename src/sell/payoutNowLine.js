@@ -20,3 +20,11 @@ export function payoutNowView(quote) {
     chargeCents,
   };
 }
+
+// The rule, in dollars, for a seller who has not been paid yet or has not looked: one free payout a month once the balance reaches the floor; sooner, or a
+// second one in a month, the payment provider's charge, named as theirs and shown before anything is confirmed. null while the switch is off or the server
+// sent no floor (the figure is the server's: never a second copy here).
+export function payoutRuleLine(quote) {
+  if (!quote || typeof quote !== 'object' || quote.closed || !Number.isInteger(quote.floorCents) || quote.floorCents <= 0) return null;
+  return `Your balance is paid out once a month, free, when it reaches ${dollars(quote.floorCents)}. To be paid sooner, or more than once a month, you pay the payment provider's charge for sending it, and you see it in dollars before you confirm.`;
+}
