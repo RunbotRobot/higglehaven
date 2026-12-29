@@ -481,10 +481,21 @@ export function formatSummary(summary) {
   return lines.join('\n');
 }
 
+// #5747: the candidates a run was told to work on. With no --only, all of them; otherwise only those named, and the names
+// that are not candidates are returned so the run can say so instead of quietly doing nothing.
+export function onlyCandidates(candidates, only) {
+  if (!only || only.length === 0) return { candidates, missing: [] };
+  const wanted = new Set(only);
+  return {
+    candidates: candidates.filter((entry) => wanted.has(entry.modelUrl)),
+    missing: only.filter((url) => !candidates.some((entry) => entry.modelUrl === url)),
+  };
+}
+
 export function parseArgs(argv) {
   const options = {
     mode: null, dryRun: false, redoCracked: false, redoAll: false, limit: Infinity, maxTotalBytes: 200 * 1024 * 1024,
-    database: DEFAULT_DATABASE, bucket: DEFAULT_BUCKET, persistTo: null,
+    database: DEFAULT_DATABASE, bucket: DEFAULT_BUCKET, persistTo: null, only: [], browser: null,
   };
   const need = (flag, value) => {
     if (value === undefined) throw new Error(`${flag} needs a value`);
@@ -511,6 +522,15 @@ export function parseArgs(argv) {
       if (!Number.isInteger(value) || value < 1) throw new Error(`${arg} must be a whole number of at least 1`);
       if (arg === '--limit') options.limit = value;
       else options.maxTotalBytes = value;
+    } else if (arg === '--only') {
+      // #5747: name the models to work on (repeatable), so a run matches what the owner was asked about and nothing else.
+      const url = need(arg, argv[i + 1]);
+      i += 1;
+      if (!isSourceModelUrl(url)) throw new Error(`--only needs a stored model url such as /uploads/models/<name>.glb, not ${url}`);
+      if (!options.only.includes(url)) options.only.push(url);
+    } else if (arg === '--browser') {
+      options.browser = need(arg, argv[i + 1]);
+      i += 1;
     } else if (arg === '--database' || arg === '--bucket' || arg === '--persist-to') {
       const key = arg === '--persist-to' ? 'persistTo' : arg.slice(2);
       options[key] = need(arg, argv[i + 1]);
