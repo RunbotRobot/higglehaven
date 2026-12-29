@@ -7,7 +7,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin, openCartFromCard } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin, openCartFromCard, readPurchaseConfirmation } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -161,6 +161,17 @@ await page.waitForFunction(async () => (await (await fetch('/api/purchases/mine'
 
 const mine = (await pageFetchJson('/api/purchases/mine')).body?.purchases || [];
 check(mine.length === 1, 'one order was made');
+// #5804: the cart and the product's card close by themselves and ONE confirmation says what was bought, what was charged and what comes
+// next for something shipped. It is not a window over the world, and it stays until its Close is pressed.
+const confirmation = await readPurchaseConfirmation(page, { close: false });
+check(/^Purchase complete .+ is yours\. Nothing was charged\. The seller has your address\. It is listed in My purchases\.$/.test(confirmation.text), `one confirmation says what was bought, that nothing was charged, and what comes next (${confirmation.text})`);
+check(confirmation.cartOpen === false && confirmation.cardOpen === false, 'the cart and the product\'s card closed by themselves');
+check(confirmation.noticeOpen === false && !confirmation.wearOffered, 'no second window follows, and nothing offers to wear a thing that is shipped');
+await shot('confirmation');
+await page.waitForTimeout(2500);
+check(await page.evaluate(() => !document.getElementById('purchase-confirmation').hidden), 'the confirmation stays until it is closed');
+await press('#purchase-confirmation-close-btn');
+check(await page.evaluate(() => document.getElementById('purchase-confirmation').hidden), 'its Close closes it');
 check(mine[0]?.testPurchase === true, 'the order is marked as one that took no payment (My purchases says it is a test purchase, #5120, #5534)');
 check(mine[0]?.shippingAddress?.line1 === '12 Orchard Lane' && mine[0]?.shippingAddress?.country === 'US', 'the order keeps the address it was bought with');
 

@@ -186,7 +186,7 @@ await page.waitForSelector('#checkout-modal:not(.visible)', { state: 'attached',
 // server has open, and one that lands on a request of the page's makes the server answer that request 503 (seen once in CI), which the
 // page then logs. So nothing reads the database by hand until the page's errors have been judged.
 await waitUntil(async () => ((await (await context.request.get(`${base}/api/purchases/mine`)).json()).purchases || []).filter((p) => p.productName === 'Terracotta Planter').length > planterOrdersBefore, 'the order of the cart of one', 30000); // the seed's own planter order is there already
-for (const sel of ['#notice-modal-ok-btn', '#bud-leaf-basket .bud-leaf-close', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(sel); await page.waitForTimeout(300); }
+for (const sel of ['#notice-modal-ok-btn', '#purchase-confirmation-close-btn', '#bud-leaf-basket .bud-leaf-close', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(sel); await page.waitForTimeout(300); }
 // The page's part ends here: the rest is the money, asked of the routes and the database directly. Its errors are judged now.
 const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[134]/.test(text));
 console.log('page errors:', errors.length ? errors : 'none');

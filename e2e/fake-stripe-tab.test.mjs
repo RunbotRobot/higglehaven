@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
-import { openCartFromCard } from './helpers.mjs';
+import { openCartFromCard, readPurchaseConfirmation } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -171,18 +171,15 @@ async function saveCardInWindow(page) {
 // #5784: the product's card to the cart's pay button (Add to cart, Open cart), which is read before it is pressed.
 const toCart = (page) => openCartFromCard(page, (selector) => press(page, selector));
 const pressPay = (page) => press(page, '#bud-leaf-basket .basket-pay-button');
-// What the shopper is told once the cart's products are theirs (a notice over the cart), then the notice and the cart are closed
-// so the world can be touched again. '' when no such notice came.
-async function boughtNotice(page) {
-  const came = await page.waitForFunction(() => document.getElementById('notice-modal')?.classList.contains('visible') && /Yours now/.test(document.getElementById('notice-modal').innerText), null, { timeout: 30000 }).then(() => true).catch(() => false);
-  const text = came ? (await page.textContent('#notice-modal')).replace(/\s+/g, ' ').trim() : '';
-  if (await page.locator('#notice-modal-ok-btn').isVisible().catch(() => false)) { await press(page, '#notice-modal-ok-btn'); await page.waitForTimeout(400); }
-  const empty = await page.waitForFunction(() => !document.querySelector('#bud-leaf-basket .basket-row'), null, { timeout: 15000 }).then(() => true).catch(() => false);
-  if (await page.locator('#bud-leaf-basket .bud-leaf-close').isVisible().catch(() => false)) { await press(page, '#bud-leaf-basket .bud-leaf-close'); await page.waitForTimeout(600); }
-  return { text, empty };
+// What the shopper is told once the cart's products are theirs (#5804: the one confirmation, the cart closed under it), which is then
+// closed so the world can be touched again. '' when none came. `empty`: the cart closed by itself and holds nothing.
+async function boughtNotice(page, { wear = false } = {}) {
+  const told = await readPurchaseConfirmation(page, { wear });
+  const lines = told.came ? ((await (await page.context().request.get(`${base}/api/basket`)).json()).lines || []).length : null;
+  return { text: told.text, empty: told.came && told.cartOpen === false && lines === 0, wearOffered: told.wearOffered, wearSaid: told.wearSaid ?? '' };
 }
 async function myPurchasesText(page) {
-  for (const sel of ['#notice-modal-ok-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(page, sel); await page.waitForTimeout(400); }
+  for (const sel of ['#notice-modal-ok-btn', '#purchase-confirmation-close-btn', '#product-card-close-btn']) if (await page.locator(sel).isVisible().catch(() => false)) { await press(page, sel); await page.waitForTimeout(400); }
   if ((await page.locator('#account-menu-toggle').getAttribute('aria-expanded')) !== 'true') { await page.locator('#account-menu-toggle').click(); await page.waitForTimeout(1200); }
   await page.locator('#my-purchases-btn').click();
   await page.waitForSelector('#my-purchases-modal.visible', { timeout: 15000 });
@@ -202,8 +199,12 @@ await pressPay(first.page);
 const firstWindow = await saveCardInWindow(first.page);
 check(firstWindow.lead === '' && /too small to charge to a card on its own/.test(firstWindow.agreement) && /\$0\.50/.test(firstWindow.agreement) && /when you next pay for a cart by card/.test(firstWindow.agreement), `the window says what a tab is and when the card is charged (${firstWindow.agreement.slice(0, 90)}...)`);
 check(firstWindow.saveOffBeforeTick, 'Save cannot be tapped before the tick');
-let told = await boughtNotice(first.page);
+let told = await boughtNotice(first.page, { wear: true });
 check(/It went on your tab; nothing is charged yet\. Your tab is now \$0\.30\./.test(told.text) && told.empty, `the avatar is theirs at once, and the cart is empty (${told.text})`);
+// #5804: the confirmation names the avatar from the order and offers to wear it at once.
+check(/^Purchase complete .+ is yours\./.test(told.text) && /Wear it now, or later from Settings, on the Shop tab, under My avatars\./.test(told.text) && told.wearOffered, `the confirmation names what was bought and offers to wear it (${told.text})`);
+const wornNow = (await (await first.page.context().request.get(`${base}/api/builders/me/avatar`)).json()).avatar;
+check(told.wearSaid === 'You are wearing it.' && Boolean(wornNow?.equippedTemplateId), `"Wear it now" puts the bought avatar on (${told.wearSaid} | ${wornNow?.equippedTemplateId})`);
 let state = await fakeState();
 check(Object.keys(state.paymentMethods).length === 1 && Object.keys(state.intents).length === 0, `a card is saved at the fake and nothing is charged (${Object.keys(state.paymentMethods).length} cards, ${Object.keys(state.intents).length} payments)`);
 check(first.plan.asked.map((a) => a.op).join() === 'confirmSetup', `the page asked the stub to save one card (${first.plan.asked.map((a) => a.op).join()})`);

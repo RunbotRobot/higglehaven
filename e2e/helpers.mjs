@@ -1244,6 +1244,33 @@ export async function payFromCard(page, press = async (selector) => { await page
   await openCartFromCard(page, press);
   await press('#bud-leaf-basket .basket-pay-button');
 }
+// #5804: the one confirmation after a purchase. Waits for it and answers what it says, whether the cart and the product's card have closed,
+// its delivery link if it carries one, and whether it offers to wear what was bought; then closes it (unless `close` is false) so the world can
+// be touched again. `came` is false, with no words, when none appeared in time.
+export async function readPurchaseConfirmation(page, { timeout = 30000, close = true, wear = false } = {}) {
+  const came = await page.waitForFunction(() => { const el = document.getElementById('purchase-confirmation'); return !!el && !el.hidden; }, null, { timeout }).then(() => true).catch(() => false);
+  if (!came) return { came: false, text: '', cartOpen: null, cardOpen: null, noticeOpen: null, link: '', wearOffered: false };
+  await page.waitForTimeout(400); // the cart's leaf folds away
+  const read = await page.evaluate(() => ({
+    text: [document.getElementById('purchase-confirmation-title').textContent, ...[...document.querySelectorAll('#purchase-confirmation-lines p')].map((p) => p.textContent)].join(' ').replace(/\s+/g, ' ').trim(),
+    cartOpen: !!document.querySelector('#bud-leaf-basket:not(.bud-leaf-folding)'),
+    cardOpen: !document.getElementById('product-card').hidden,
+    noticeOpen: document.getElementById('notice-modal').classList.contains('visible'),
+    link: document.getElementById('purchase-confirmation-copy').hidden ? '' : document.getElementById('purchase-confirmation-copy').value,
+    wearOffered: !document.getElementById('purchase-confirmation-wear-btn').hidden,
+  }));
+  // `wear`: press "Wear it now" and answer what the panel then says (its status line), '' when it said nothing in time.
+  if (wear && read.wearOffered) {
+    await page.locator('#purchase-confirmation-wear-btn').click({ timeout: 4000 }).catch(() => page.locator('#purchase-confirmation-wear-btn').dispatchEvent('click'));
+    await page.waitForFunction(() => document.getElementById('purchase-confirmation-status').textContent.trim() !== '', null, { timeout: 20000 }).catch(() => {});
+    read.wearSaid = await page.evaluate(() => document.getElementById('purchase-confirmation-status').textContent.trim());
+  }
+  if (close) {
+    await page.locator('#purchase-confirmation-close-btn').click({ timeout: 4000 }).catch(() => page.locator('#purchase-confirmation-close-btn').dispatchEvent('click'));
+    await page.waitForFunction(() => document.getElementById('purchase-confirmation').hidden, null, { timeout: 4000 }).catch(() => {});
+  }
+  return { came: true, ...read };
+}
 // The same walk up to the cart's pay button, ready and not yet pressed, for a walk that reads what the button says first. Answers
 // what the button and the lines under it say.
 export async function openCartFromCard(page, press = async (selector) => { await page.locator(selector).first().click({ timeout: 4000 }); }) {

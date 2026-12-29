@@ -35,6 +35,7 @@ import { productCardState, sellerLine, isSceneryProduct } from './productCardLay
 import { currentAuthUser, requireLogin } from '../account/auth.js';
 import { addInstanceToBasket, openBasketLeaf } from './basketLeaf.js';
 import { BUD_PANEL_OPENED } from '../ui/budPanels.js';
+import { yieldPurchaseConfirmation } from './purchaseConfirmationPanel.js'; // #5804
 import { noteProductCardOpened, noteProductCardClosed } from './cardAttention.js'; // #4390: engaged, timing only
 import { basketCheckoutEnabled, onBasketConfig, retryBasketConfig } from './basketConfig.js'; // #4664
 import { fetchSellerSummaries, fetchShippingDestination, reportProduct, fetchProductReviews, reportProductReview, getPurchasePriceForMe } from '../api.js';
@@ -245,6 +246,7 @@ function refreshShippingIncludedPrice(review) {
 onSavedAddressesChange(() => { if (openReview) refreshShippingIncludedPrice(openReview); });
 
 export function openProductCard(review) {
+  yieldPurchaseConfirmation(); // #5804: a new card takes the place of the last purchase's confirmation
   const reopened = review === openReview;
   openReview = review;
   if (!reopened) {

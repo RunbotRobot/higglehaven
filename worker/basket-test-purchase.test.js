@@ -79,11 +79,15 @@ describe('an admin\'s test purchase through the cart (#5784)', () => {
     const quote = await quoteOf(admin);
     expect(quote.payable).toBe(true);
     expect(quote.lines[0]).toMatchObject({ status: 'ok', paysWithCard: false, unitPriceCents: 1000, testPurchase: true, payoutsState: 'none' });
+    // #5804: the line says what it is in the order's terms (the product and the kind it is bought as), for the confirmation after a purchase.
+    expect(quote.lines[0]).toMatchObject({ productName: 'Thing 0 alone', productKind: expect.any(String), templateId: expect.any(String) });
     expect(quote.totals.totalCents).toBe(0);
     const done = await checkout(admin);
     expect(done.response.status, JSON.stringify(done.body)).toBe(200);
     expect(done.body.requiresPayment).toBe(false);
     expect(done.body.purchases.map((p) => p.instanceId)).toEqual([line.instanceId]);
+    // #5804: the answer names what was bought from the order's own record, and the kind it was bought as.
+    expect(done.body.purchases[0]).toMatchObject({ productName: 'Thing 0 alone', productKind: quote.lines[0].productKind });
     expect(await ordersOf(line.templateId)).toEqual([{ total_cents: 1000, payment_intent_id: null }]);
     expect(await cartOf(admin)).toEqual([]);
     expect(paymentsAsked(calls)).toEqual([]);

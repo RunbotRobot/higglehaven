@@ -459,8 +459,14 @@ behind it.
    goes straight to the card box and paying by bank is not offered for this purchase.
 7. Enter your card in the card box and tap "Pay".
 
-**You will see:** the sheet closes when the payment goes through, the cart is empty, and the product
-shows under "My purchases".
+**You will see:** when the payment goes through the sheet, the cart and the product's card all close, and one small
+panel titled "Purchase complete" rests at the bottom of the screen. It names what was bought ("Garden Bench is yours."),
+says what the card was charged ("Your card was charged $20.70.", or "Nothing was charged." for a free product) and says
+the next thing: for one avatar, "Wear it now, or later from Settings, on the Shop tab, under My avatars." with a
+"Wear it now" button that puts it on at once; for an animation, where to apply it; for something sent by post, "The
+seller has your address." and its delivery link (see below). It ends by saying the order is listed in My purchases. It
+stays until its "×" is tapped, except that opening another product's card or a menu sheet puts it away when it holds no
+delivery link. The product shows under "My purchases".
 
 **If something goes wrong:**
 - A sheet titled "Verify to continue" appears instead. It is the adult check: it asks
@@ -615,8 +621,9 @@ Someone who has added nothing sees "Your cart is empty. Tap a product in Shop mo
   cannot be bought as it stands, and its own row says why (for example "Sold out." or "Not for sale right now."). They
   take it out with "Remove", and the button comes back. A row that says "The price changed" has an "Accept new price"
   button instead: tapping it keeps the product in the cart at the new price.
-- After paying for something sent by post, a notice titled "Purchase complete" shows a link for each product, to
-  confirm it arrived. The links are shown once, so they copy them then.
+- After paying for something sent by post, the "Purchase complete" panel shows a link for each product in a box under
+  its words, to confirm it arrived. The links are shown once, so they copy them then; the panel stays until its "×" is
+  tapped.
 - The payment fails, they are charged twice, or they want a refund: that is money. Say plainly that you cannot do it
   yourself, say you are sending it to the team, and use the runbook's hand-off.
 

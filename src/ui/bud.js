@@ -33,6 +33,7 @@ import { stemPathD } from './stemPath.js';
 import { watchScrollFade } from './scrollFade.js';
 import { iconKeyFor, svgIcon } from './budIcons.js';
 import { BUD_MENUS, BUD_ROW, BUD_ALL, budMenuProblem } from './budMenuRules.js';
+import { BUD_LEAF_OPENED } from './budPanels.js';
 
 export { BUD_MENUS };
 
@@ -578,6 +579,7 @@ export function openLeaf({ id, title, render, onClose = null }) {
   watchScrollFade(leaf); // #5023: the leaf's cut edge fades while there is more to read
   leafEl = leaf;
   leafId = id;
+  document.dispatchEvent(new CustomEvent(BUD_LEAF_OPENED, { detail: { id } })); // #5804
   render(body);
   close.focus({ preventScroll: true });
   return body;

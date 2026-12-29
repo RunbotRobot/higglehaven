@@ -469,6 +469,20 @@ function startAvatarSwap(commit) {
   return swap;
 }
 
+// #5804: putting on an avatar the person owns, one way from anywhere it is offered (its row in Settings, the confirmation after a purchase).
+export async function wearOwnedAvatar(templateId) {
+  const newEquipped = await equipAvatar(templateId);
+  // #1164: keep the Shop-mode buy hint's own compatibility note
+  // (productInfoText) current — without this, re-equipping while
+  // already in Shop mode left it comparing against whichever
+  // avatar was equipped when enterShopMode last ran.
+  setShopEquippedAvatarSkeletonSignature(newEquipped.skeletonSignature);
+  // #4106: remember the new body now, so the next arrival waits in fog for it instead of drawing the standard one.
+  writeWornHintFor(localStorage, currentAuthUser?.userId, hintKindForEquipped(newEquipped));
+  await refreshEquippedShopAvatar(newEquipped.modelUrl, newEquipped.clipRoles);
+  return newEquipped;
+}
+
 export async function enterShopMode() {
   installServerTrouble(); // #5656
   // Safe regardless of whether the identity gate just below passes — Build
@@ -1066,15 +1080,7 @@ function renderMyAvatarsField(onEquipped) {
       equipBtn.addEventListener('click', async () => {
         equipBtn.disabled = true;
         try {
-          const newEquipped = await equipAvatar(templateId);
-          // #1164: keep the Shop-mode buy hint's own compatibility note
-          // (productInfoText) current — without this, re-equipping while
-          // already in Shop mode left it comparing against whichever
-          // avatar was equipped when enterShopMode last ran.
-          setShopEquippedAvatarSkeletonSignature(newEquipped.skeletonSignature);
-          // #4106: remember the new body now, so the next arrival waits in fog for it instead of drawing the standard one.
-          writeWornHintFor(localStorage, currentAuthUser?.userId, hintKindForEquipped(newEquipped));
-          await refreshEquippedShopAvatar(newEquipped.modelUrl, newEquipped.clipRoles);
+          await wearOwnedAvatar(templateId);
           renderMyAvatarsList();
           onEquipped?.();
         } catch (err) {

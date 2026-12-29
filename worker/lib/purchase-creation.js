@@ -2069,6 +2069,10 @@ export function purchaseFromRow(row) {
     purchaseId: row.purchase_id,
     instanceId: row.instance_id,
     templateId: row.template_id,
+    // #5804: what the order itself says was bought (its own copy, #3776), so the confirmation a buyer reads names the product and offers
+    // "wear it" only for a kind the order granted (the category it was bought as), never from the card that was open (#5798).
+    productName: row.product_name ?? null,
+    productKind: row.product_kind ?? null,
     builderId: row.builder_id,
     sellerId: row.seller_id,
     // #3142 audit: deliberately the buyer's name AS IT WAS at purchase time.
