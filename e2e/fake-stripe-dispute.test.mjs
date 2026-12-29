@@ -163,6 +163,56 @@ const wonAgain = await deliverStripeEvent({ base, type: 'charge.dispute.funds_re
 state = await fakeState();
 check(wonAgain.status === 200 && Object.values(state.transfers).filter((t) => t.transfer_group === wonGroup).length === 1, 'another cron run and a second delivery of the win send nothing more');
 
+// 7b. A second sale is disputed and LOST (#5921 leaves 3 and 4). What was taken when it opened stays taken, and the provider's fee
+// for the dispute ($15.00 here, from the dispute's own balance transaction) becomes the seller's to cover: a debt, collected by
+// reversing part of what the seller was sent for a sale that still stands, up to the fee and no more.
+async function buyBench(what) {
+  const begun = await api.post(`/api/instances/${bench.instance_id}/purchase`, { data: { shippingAddress: ADDRESS, paymentMethod: 'card' } });
+  const begunBody = await begun.json().catch(() => ({}));
+  const settled = await controlPost(`/settle/${begunBody.paymentIntentId}`, { status: 'succeeded' });
+  const taken = await deliverStripeEvent({ base, type: 'payment_intent.succeeded', object: settled, secret: WALK_WEBHOOK_SECRET });
+  const bought = localSql(`SELECT purchase_id, total_cents, commission_cents, card_charge_cents, tax_cents, stripe_transfer_id FROM purchases WHERE payment_intent_id = '${begunBody.paymentIntentId}'`)[0];
+  check(begun.status() === 200 && taken.status === 200 && Boolean(bought?.stripe_transfer_id) && begunBody.paymentIntentId !== startedBody.paymentIntentId,
+    `${what}: bought by card, and the seller sent their share by a Transfer (${begun.status()} ${taken.status} ${JSON.stringify(bought)})`);
+  return { intent: begunBody.paymentIntentId, settled, row: bought, charged: bought.total_cents + (bought.card_charge_cents || 0) + (bought.tax_cents || 0), share: bought.total_cents - bought.commission_cents };
+}
+const FEE = 1500;
+const lostSale = await buyBench('a second sale');
+const lostDispute = (status) => ({
+  id: 'dp_walk_bench_lost', object: 'dispute', payment_intent: lostSale.intent, charge: lostSale.settled.latest_charge, amount: lostSale.charged, currency: 'usd',
+  status, reason: 'product_not_received', balance_transactions: [{ amount: -lostSale.charged, fee: FEE, type: 'adjustment' }], evidence_details: { due_by: Math.floor(Date.now() / 1000) + 9 * 86400 },
+});
+const lostOpened = await deliverStripeEvent({ base, type: 'charge.dispute.funds_withdrawn', object: lostDispute('needs_response'), secret: WALK_WEBHOOK_SECRET });
+state = await fakeState();
+const lostReversal = state.reversals.filter((r) => r.transfer === lostSale.row.stripe_transfer_id);
+check(lostOpened.status === 200 && lostReversal.length === 1 && lostReversal[0].amount === lostSale.share, `the second dispute opens and the seller's share of ${lostSale.share} is taken back (${lostOpened.status}, ${JSON.stringify(lostReversal.map((r) => r.amount))})`);
+await sleep(1100); // the close is a later event than the opening
+const lostClosed = await deliverStripeEvent({ base, type: 'charge.dispute.closed', object: lostDispute('lost'), secret: WALK_WEBHOOK_SECRET });
+const debtRow = () => localSql("SELECT fee_cents, collected_cents, state FROM seller_debts WHERE dispute_id = 'dp_walk_bench_lost'")[0];
+check(lostClosed.status === 200 && debtRow()?.fee_cents === FEE && debtRow().state === 'open' && debtRow().collected_cents === 0,
+  `the dispute closes lost and the fee of ${FEE} is the seller's debt, nothing collected yet (${lostClosed.status}, ${JSON.stringify(debtRow())})`);
+const lostRow = localSql(`SELECT recovery_state, recovered_cents, put_back_state FROM dispute_recoveries WHERE dispute_id = 'dp_walk_bench_lost'`)[0];
+check(lostRow?.recovery_state === 'recovered' && lostRow.recovered_cents === lostSale.share && lostRow.put_back_state === null, `what was taken for the lost dispute stays taken: nothing is sent back (${JSON.stringify(lostRow)})`);
+const debtReversals = (s) => s.reversals.filter((r) => typeof r.metadata?.debtFor === 'string');
+// The seller's only sale that still stands (the first, won) has nothing left in its Transfer (the money back was a new Transfer), so
+// there is nothing to take the fee from yet: the debt waits, and the seller's balance is not touched.
+await runCron();
+state = await fakeState();
+check(debtReversals(state).length === 0 && debtRow().state === 'open' && debtRow().collected_cents === 0, `with no Transfer to take it from, the debt waits and nothing is reversed (${JSON.stringify(debtRow())})`);
+// A third sale stands. The cron takes the fee from what the seller was sent for it: the fee and no more.
+const laterSale = await buyBench('a third sale');
+await runCron();
+state = await fakeState();
+const taken = debtReversals(state);
+check(taken.length === 1 && taken[0].transfer === laterSale.row.stripe_transfer_id && taken[0].amount === FEE && taken[0].metadata.debtFor === `dp_walk_bench_lost:${bench.seller_id}`,
+  `the fee is taken once, ${FEE} from the third sale's Transfer, marked with the debt (${JSON.stringify(taken.map((r) => ({ amount: r.amount, debtFor: r.metadata.debtFor })))})`);
+check(debtRow().state === 'collected' && debtRow().collected_cents === FEE, `the debt is collected in full (${JSON.stringify(debtRow())})`);
+check(sellerHolds(state) === share + laterSale.share - FEE, `by the fake's books the seller holds the first sale's ${share} and the third's ${laterSale.share} less the ${FEE} fee: ${share + laterSale.share - FEE} (${sellerHolds(state)})`);
+await runCron();
+state = await fakeState();
+check(debtReversals(state).length === 1, 'another cron run takes nothing more');
+console.log(`NOTE: the lost dispute in cents: charged ${lostSale.charged}, the seller's share ${lostSale.share} taken back at the opening, the provider's fee ${FEE} taken from a later sale; the seller holds ${sellerHolds(state)} in all`);
+
 // 8. Nothing left this machine: every Stripe call was answered by the fake, the one refusal being the Transfer it was told to refuse.
 const refused = state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path.split('?')[0]} ${c.status}`);
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500) && refused.length === 1 && refused[0] === 'POST transfers 400', `the fake answered every Stripe call; refused: ${refused.join('; ') || 'none'}`);
