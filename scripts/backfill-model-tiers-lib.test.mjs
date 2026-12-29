@@ -623,6 +623,10 @@ describe('--only (#5747)', () => {
     const all = [{ modelUrl: a }, { modelUrl: b }];
     expect(onlyCandidates(all, [])).toEqual({ candidates: all, missing: [] });
     expect(onlyCandidates(all, [b])).toEqual({ candidates: [{ modelUrl: b }], missing: [] });
+    // an avatar named on purpose is worked on, not skipped (#5997); one not named stays flagged
+    const withAvatar = [{ modelUrl: a, avatarOnly: true }, { modelUrl: b, avatarOnly: true }];
+    expect(onlyCandidates(withAvatar, [b]).candidates).toEqual([{ modelUrl: b, avatarOnly: false }]);
+    expect(onlyCandidates(withAvatar, []).candidates).toEqual(withAvatar);
     expect(onlyCandidates(all, [b, '/uploads/models/' + 'c'.repeat(64) + '.glb']).missing).toHaveLength(1);
   });
 });
