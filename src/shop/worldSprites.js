@@ -55,6 +55,7 @@
 import { digitalNoticeText } from './digitalNotice.js';
 import { loadWhileInScene } from './loadWhileInScene.js';
 import { makeSignSurface } from './signSurface.js';
+import { postsKey, refreshDue, shouldApplyRefresh } from './signRefresh.js'; // #6047
 import { SHIPPING_ZONE_IDS, shippingNote, shippingZonesOf } from '../../shared/shipping-zones.js';
 import * as THREE from 'three';
 import { camera } from '../world/scene.js';
@@ -315,6 +316,24 @@ export function updateSignFade() {
     nearestActiveSign = nearest;
     shopSignHintEl.classList.toggle('visible', !!nearest);
   }
+  if (nearest) refreshSignNotes(nearest);
+}
+
+// #6047: the notes of the sign someone is standing at are read again every few seconds (signRefresh.js), so a note another person
+// writes there appears without waiting for the lándlet to load again. Errors are ignored: the next interval tries again.
+function refreshSignNotes(sign) {
+  if (window.__testDisableSignRefresh) return; // e2e only: a test of the stale-note recovery needs the page not to read again by itself
+  const nowMs = performance.now();
+  if (!refreshDue({ nowMs, lastAtMs: sign.refreshedAtMs ?? null, inFlight: sign.refreshing === true, hidden: document.hidden })) return;
+  sign.refreshedAtMs = nowMs;
+  sign.refreshing = true;
+  const keyAtRequest = postsKey(sign.posts);
+  fetchSignPosts(sign.instanceId).then(({ posts }) => {
+    if (shopSigns.includes(sign) && shouldApplyRefresh(keyAtRequest, sign.posts, posts)) {
+      sign.posts = posts;
+      rebuildSignSprites(sign);
+    }
+  }).catch(() => {}).finally(() => { sign.refreshing = false; });
 }
 
 // Community calendar's own per-frame fade — identical logic to
