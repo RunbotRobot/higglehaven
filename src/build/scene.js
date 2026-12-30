@@ -3830,6 +3830,7 @@ const giveHandlesBackAfterPinch = () => {
 window.addEventListener('pointerup', () => setTimeout(giveHandlesBackAfterPinch, 0));
 window.addEventListener('pointercancel', () => setTimeout(giveHandlesBackAfterPinch, 0));
 window.__testHandlesOffForPinch = () => handlesOffForPinch; // e2e (#5756)
+window.__testHandleState = () => ({ helper: translateControls.getHelper().visible, mode: translateControls.mode, obj: Boolean(translateControls.object), ptr: translateControls.pointerHoverSeen ?? null, axis: translateControls.axis, dragging: translateControls.dragging, enabled: translateControls.enabled }); // e2e (#5897): the gizmo's hover and grab, to tell a press that grabbed nothing from a drag that moved nothing
 
 // True for a press that was one finger (or the mouse) all the way: only that can be read as a tap on the world.
 export function measureTapIsSteady() {

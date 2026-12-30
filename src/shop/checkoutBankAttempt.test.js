@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails, payWaysForSheet } from './checkoutBankAttempt.js';
+import { afterBankCollected, afterBankConfirmed, bankStepToStartAt, bankCallFailedMessage, bankBillingDetails, payWaysForSheet, earningsTaxCents } from './checkoutBankAttempt.js';
 import {
   BANK_NONE_CHOSEN, BANK_NOT_USABLE, BANK_WINDOW_FAILED, BANK_CONFIRM_UNKNOWN, bankChosenLine, bankMandateText, bankAgreeLabel,
   bankOnItsWayMessage, BANK_NEEDS_DEPOSITS_MESSAGE, BANK_PAYMENT_WAITING_NOTE,
@@ -137,5 +137,17 @@ describe('why the bank is not offered (#5813)', () => {
     expect(payWaysForSheet({ bank: { offered: false } })).toEqual({ ways: null, bankOffNote: undefined });
     expect(payWaysForSheet({ bank: { offered: false, notOfferedReason: 'below_bank_minimum' } }).bankOffNote).toBeUndefined();
     expect(payWaysForSheet({ bank: { offered: false, notOfferedReason: 'returned_payment' } }).bankOffNote).toMatch(/bank/i);
+  });
+});
+
+describe('the sales tax shown above the earnings step (#5994)', () => {
+  it('is the earnings answer\'s own figure, whatever the bank\'s answer says', () => {
+    expect(earningsTaxCents({ earnings: { offered: true, totalCents: 2211, taxCents: 211 }, bank: { offered: false, taxCents: 0 } })).toBe(211);
+    expect(earningsTaxCents({ earnings: { offered: true, totalCents: 2000, taxCents: 0 }, bank: { offered: true, taxCents: 211 } })).toBe(0);
+  });
+  it('falls back to the bank\'s for an answer that carries none, and to nothing', () => {
+    expect(earningsTaxCents({ earnings: { offered: true, totalCents: 2211 }, bank: { taxCents: 211 } })).toBe(211);
+    expect(earningsTaxCents({ earnings: { offered: true, taxCents: -1 }, bank: {} })).toBe(0);
+    expect(earningsTaxCents(null)).toBe(0);
   });
 });

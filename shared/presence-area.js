@@ -3,6 +3,10 @@
 // world's ground everywhere else (the edge, any gap), named `cell:<column>:<row>`. One rule on the client that reports it and on the
 // server that checks it, so the two cannot disagree. A cell is not a lándlet: nothing looks it up and nothing is listed from it.
 export const PRESENCE_CELL_M = 64;
+// #5782: how near a person in ANOTHER area is still drawn by the near ring, as the person they are. An area is one lándlet, so without
+// this someone on the next lándlet a few metres off was a far figure. At 48 m a person is about 26 pixels tall on a phone; beyond it
+// the far figure cannot be told from them. One figure for the server that answers and the page that hands people between the rings.
+export const PRESENCE_NEAR_REACH_M = 48;
 
 const CELL_ID = /^cell:(-?\d{1,6}):(-?\d{1,6})$/;
 

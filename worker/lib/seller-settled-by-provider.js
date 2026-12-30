@@ -24,31 +24,37 @@ export const PROVIDER_SCHEDULE_PAYOUT_MARK = 'provider-schedule';
 
 const holdsNothing = (entries) => (entries || []).every((entry) => entry?.currency === 'usd' && Number(entry.amount) <= 0);
 
-export async function settledByProviderStatements(env, db, sellerId) {
-  const none = { mark: [], undo: [] };
-  if (!env || !stripeConfigured(env)) return none;
+// The proof both the deletion and the Payouts screen use: the ids of this seller's orders the provider's own schedule has paid out, listed BEFORE
+// the provider is asked ([] when it cannot be proved). Throws the provider's error when it cannot be asked while there are orders to prove.
+export async function provenSettledOrderIds(env, db, sellerId) {
+  if (!env || !stripeConfigured(env)) return [];
   const { results: candidates } = await db.prepare(`
     SELECT purchase_id FROM purchases
     WHERE seller_id = ? AND payment_intent_id IS NOT NULL AND refunded_at IS NULL AND paid_out_at IS NULL AND stripe_payout_id IS NULL
       AND stripe_transfer_id IS NOT NULL
   `).bind(sellerId).all();
-  if (!candidates.length) return none;
+  if (!candidates.length) return [];
   const seller = await db.prepare('SELECT stripe_account_id FROM sellers WHERE seller_id = ?').bind(sellerId).first();
-  if (!seller?.stripe_account_id) return none;
-  if (await db.prepare("SELECT 1 AS ok FROM held_seller_shares WHERE seller_id = ? AND state = 'held' LIMIT 1").bind(sellerId).first()) return none;
-  let balance;
-  let payouts;
+  if (!seller?.stripe_account_id) return [];
+  if (await db.prepare("SELECT 1 AS ok FROM held_seller_shares WHERE seller_id = ? AND state = 'held' LIMIT 1").bind(sellerId).first()) return [];
+  const balance = await stripeRequest(env, 'GET', 'balance', undefined, undefined, seller.stripe_account_id);
+  const payouts = await stripeRequest(env, 'GET', 'payouts?limit=10', undefined, undefined, seller.stripe_account_id);
+  if (!Array.isArray(balance?.available) || !Array.isArray(balance?.pending) || !Array.isArray(payouts?.data)) return [];
+  if (!holdsNothing(balance.available) || !holdsNothing(balance.pending)) return [];
+  if (payouts.data.some((payout) => payout?.status === 'pending' || payout?.status === 'in_transit')) return [];
+  return candidates.map((row) => row.purchase_id);
+}
+
+export async function settledByProviderStatements(env, db, sellerId) {
+  const none = { mark: [], undo: [] };
+  let ids;
   try {
-    balance = await stripeRequest(env, 'GET', 'balance', undefined, undefined, seller.stripe_account_id);
-    payouts = await stripeRequest(env, 'GET', 'payouts?limit=10', undefined, undefined, seller.stripe_account_id);
+    ids = await provenSettledOrderIds(env, db, sellerId);
   } catch (error) {
     console.error('seller deletion: the provider could not be asked, nothing was marked', sellerId, error?.message || error);
     throw new HttpError('We could not check with Stripe whether your sales have been paid out just now, so nothing was deleted. Try again in a moment.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
   }
-  if (!Array.isArray(balance?.available) || !Array.isArray(balance?.pending) || !Array.isArray(payouts?.data)) return none;
-  if (!holdsNothing(balance.available) || !holdsNothing(balance.pending)) return none;
-  if (payouts.data.some((payout) => payout?.status === 'pending' || payout?.status === 'in_transit')) return none;
-  const ids = candidates.map((row) => row.purchase_id);
+  if (!ids.length) return none;
   const mark = [];
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);

@@ -129,9 +129,10 @@ describe('GET /api/presence round trips (#3464)', () => {
     const me = await signupBuilder('presence-trips-me');
     const other = await signupBuilder('presence-trips-other');
     const blocked = await signupBuilder('presence-trips-blocked');
-    await api('/presence', postInit(me, { x: 0, y: 0, z: 0, landletId }));
-    await api('/presence', postInit(other, { x: 1, y: 1, z: 1, landletId }));
-    await api('/presence', postInit(blocked, { x: 2, y: 2, z: 2, landletId }));
+    // Far from every other test's people: since #5782 the near ring also holds anyone within 48 m in another area.
+    await api('/presence', postInit(me, { x: 70000, y: 0, z: 0, landletId }));
+    await api('/presence', postInit(other, { x: 70001, y: 1, z: 1, landletId }));
+    await api('/presence', postInit(blocked, { x: 70002, y: 2, z: 2, landletId }));
     const block = await api('/blocks', me.session({ method: 'POST', body: JSON.stringify({ builderId: blocked.builderId }) }));
     expect(block.response.status).toBe(201);
 

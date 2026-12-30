@@ -16,7 +16,7 @@
 // alongside presence/friendships/direct-messages, all reachable only by the
 // session's own builder.
 import { avatarOrientationFromMetadataJson } from './avatar-orientation.js'; // #5841
-import { farAvatarsFor } from './far-presence.js';
+import { farAvatarsFor, farIdFor, farSnapshot, reachUserIds, NEAR_REACH_M } from './far-presence.js';
 import { json, HttpError } from './http.js';
 import {
   readJson, stringValue, finiteNumber, queryLimit, decodeCursor, encodeCursor,
@@ -32,7 +32,7 @@ import { fireNotification } from './notifications.js';
 import { getOrCreateBuilderForUser } from './builder-profile.js';
 import { assertNotFleetAccount } from './fleet.js';
 import { isAssistantUsername } from './fleet-agents.js';
-import { onShiftAssistantRowsFor } from './assistant-shift.js';
+import { onShiftAssistantRows } from './assistant-shift.js';
 import { isPresenceCellId, presenceReadAreaIds } from '../../shared/presence-area.js'; // #5500
 
 // #3145: blocks key on user_id and friendships now do too, so the friendship
@@ -290,8 +290,23 @@ function currentLandletIdFromRow(ownPresence) {
 // Who is near the caller, as GET /api/presence answers it. #5676: its own function, because a report that asks
 // (`"nearby": true` on the POST below) answers with the same list from the same code. `landletId` is always the caller's own
 // last-reported area, never something a client names (#2269).
-async function nearbyAvatarsFor(db, sessionBuilder, landletId) {
+// #5782: `at` is where the caller last reported standing ({ x, y }, from their own row, never from the request). With it the answer
+// also holds whoever stands within NEAR_REACH_M of the caller in another area: someone on the next lándlet a few metres away is a
+// person to draw, not a far figure. Who that is comes from the far ring's shared snapshot (no row read; a person who has just come
+// within reach is found when the snapshot next turns over, a few seconds at most), and only those the caller's own area did not
+// already answer for are then read, fresh: nothing more is read while nobody stands near in another area.
+async function nearbyAvatarsFor(db, sessionBuilder, landletId, at = null) {
   const staleBefore = new Date(Date.now() - PRESENCE_STALE_AFTER_MS).toISOString();
+  const here = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? at : null;
+  const reachCandidates = async () => {
+    if (!here) return [];
+    try {
+      return reachUserIds(await farSnapshot(db), { userId: sessionBuilder.user_id, areaId: landletId, x: here.x, y: here.y });
+    } catch (error) {
+      console.error('presence: the people within reach were not read', error?.message || error); // the caller's own area is still answered
+      return [];
+    }
+  };
   // #5500: on open ground the read covers the cell and its eight neighbours, so two people either side of a cell edge see each other.
   const readAreaIds = presenceReadAreaIds(landletId);
   // #3147: presence is stored against the account; the wire still names
@@ -301,7 +316,7 @@ async function nearbyAvatarsFor(db, sessionBuilder, landletId) {
   // #3464: the on-shift assistants are read alongside this query, not after
   // it (their lookup never needed these rows, only the exclusion below does,
   // and that is applied here in memory), so the two D1 round trips overlap.
-  const [{ results }, shiftCandidates] = await Promise.all([
+  const [{ results: ownAreaRows }, onShift, reachIds] = await Promise.all([
     db.prepare(`
       SELECT avatar_presence.*, builders.builder_id AS builder_id,
         users.is_fleet AS is_fleet, users.username AS fleet_username
@@ -312,8 +327,28 @@ async function nearbyAvatarsFor(db, sessionBuilder, landletId) {
         AND ${notBlockedEitherWayByUserSql('?', 'avatar_presence.user_id')}
       ORDER BY avatar_presence.updated_at DESC LIMIT ${PRESENCE_NEARBY_LIMIT}
     `).bind(...readAreaIds, sessionBuilder.user_id, staleBefore, sessionBuilder.user_id).all(),
-    onShiftAssistantRowsFor(db, landletId, [sessionBuilder.user_id]),
+    onShiftAssistantRows(db, [sessionBuilder.user_id]),
+    reachCandidates(),
   ]);
+  // The caller's own area first; then anyone within reach whom that read did not hold: someone in another area, or someone who has
+  // just stepped out of this one.
+  const inOwnArea = new Set(ownAreaRows.map((row) => row.user_id));
+  const elsewhere = reachIds.filter((userId) => !inOwnArea.has(userId));
+  const inReach = elsewhere.length === 0 ? [] : (await db.prepare(`
+    SELECT avatar_presence.*, builders.builder_id AS builder_id,
+      users.is_fleet AS is_fleet, users.username AS fleet_username
+    FROM avatar_presence
+    JOIN builders ON builders.user_id = avatar_presence.user_id
+    JOIN users ON users.user_id = avatar_presence.user_id
+    WHERE avatar_presence.user_id IN (${elsewhere.map(() => '?').join(',')}) AND avatar_presence.user_id != ? AND avatar_presence.updated_at >= ?
+      AND ${notBlockedEitherWayByUserSql('?', 'avatar_presence.user_id')}
+  `).bind(...elsewhere, sessionBuilder.user_id, staleBefore, sessionBuilder.user_id).all()).results;
+  const results = [...ownAreaRows, ...inReach];
+  // An assistant on shift is placed by the server: on the lándlet that is her spot, as before, and now also for a caller who stands
+  // within reach of her in another area.
+  const reachSq = NEAR_REACH_M * NEAR_REACH_M;
+  const shiftCandidates = onShift.filter((row) => row.landlet_id === landletId
+    || (here && (row.x - here.x) ** 2 + (row.y - here.y) ** 2 <= reachSq));
   // #2043: docs/SPEC.md's "Flying avatars are invisible to other users" --
   // the client is the one actually hiding the mesh, but a flying avatar's
   // position is still withheld here too, not just left to the renderer's
@@ -330,7 +365,10 @@ async function nearbyAvatarsFor(db, sessionBuilder, landletId) {
     equippedAvatarsByBuilder(db, visibleIds),
     equippedAnimationsByBuilder(db, visibleIds),
   ]);
-  return visible.map((row) => ({ ...avatarPresenceFromRow(row), equippedAvatar: equipped.get(row.builder_id) ?? null, equippedAnimation: animations.get(row.builder_id) ?? null }));
+  // #5782: each person also carries the id the far ring gives them, so the page hands a far figure over to the avatar that has come
+  // into reach (and back) and never draws the same person twice.
+  const farIds = await Promise.all(visible.map((row) => farIdFor(row.user_id)));
+  return visible.map((row, index) => ({ ...avatarPresenceFromRow(row), farId: farIds[index], equippedAvatar: equipped.get(row.builder_id) ?? null, equippedAnimation: animations.get(row.builder_id) ?? null }));
 }
 
 // #3597 piece 3 (AGENTS.md, "The fleet has a lándlet of its own in the live world and may use it
@@ -358,7 +396,7 @@ export async function handlePresence(request, db, route, url) {
     const nearbyBucket = `presence-nearby:${sessionBuilder.user_id}`;
     const [limitInsert, ownPresenceRead] = await db.batch([
       pollRateLimitStatement(db, nearbyBucket, PRESENCE_NEARBY_RATE_LIMIT_MAX),
-      db.prepare('SELECT landlet_id, updated_at FROM avatar_presence WHERE user_id = ?').bind(sessionBuilder.user_id),
+      db.prepare('SELECT landlet_id, x, y, updated_at FROM avatar_presence WHERE user_id = ?').bind(sessionBuilder.user_id),
     ]);
     pollRateLimitRefusal(limitInsert, PRESENCE_NEARBY_RATE_LIMIT_MAX);
     // #2269: a client-supplied `landletId` query param used to be trusted
@@ -376,7 +414,7 @@ export async function handlePresence(request, db, route, url) {
     if (landletId === null) {
       return json({ avatars: [] });
     }
-    return json({ avatars: await nearbyAvatarsFor(db, sessionBuilder, landletId) });
+    return json({ avatars: await nearbyAvatarsFor(db, sessionBuilder, landletId, ownPresenceRead.results[0]) });
   }
 
   // #1098: upserts the caller's own live position into avatar_presence
@@ -454,7 +492,7 @@ export async function handlePresence(request, db, route, url) {
     // #5676: a person alone asks who is near in the same request (`"nearby": true`), where the page used to send a GET
     // beside every report only to be told nobody was. The answer is the GET's, for the area this report just named.
     const nearby = input.nearby === true && row.landlet_id !== null
-      ? { avatars: await nearbyAvatarsFor(db, sessionBuilder, row.landlet_id) }
+      ? { avatars: await nearbyAvatarsFor(db, sessionBuilder, row.landlet_id, row) }
       : (input.nearby === true ? { avatars: [] } : {});
     // #5782: the far ring, beyond the near one: position and heading only, from a snapshot shared by the whole site (far-presence.js).
     const far = input.far === true

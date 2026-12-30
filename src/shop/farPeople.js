@@ -10,7 +10,7 @@
 // by the near ring as before. The world is z up, as everywhere in Shop.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createFarPeopleState, applyFarList, farPeopleToDraw, FAR_PEOPLE_CAP } from './farPeopleState.js';
+import { createFarPeopleState, applyFarList, farPeopleToDraw, handFarPersonOver, seedFarPerson, FAR_PEOPLE_CAP } from './farPeopleState.js';
 import { farClothColor } from './farPeopleLook.js';
 import { AVATAR_SKIN_COLOR, AVATAR_HAIR_COLOR } from './avatarColors.js';
 import {
@@ -92,7 +92,10 @@ export function createFarPeople(scene) {
   const cloth = new THREE.Color();
   return {
     // The server's `far` list for this report.
-    setList(list, nowMs) { applyFarList(state, list, nowMs); },
+    setList(list, nowMs, nearIds = null) { applyFarList(state, list, nowMs, nearIds); },
+    // The handovers with the near ring (farPeopleState.js): into reach, and out of it.
+    handOver(id, at, nowMs) { return handFarPersonOver(state, id, at, nowMs); },
+    seed(person, nowMs) { return seedFarPerson(state, person, nowMs); },
     // Once a frame: move, grow and shrink everyone, and draw them.
     update(nowMs) {
       const people = farPeopleToDraw(state, nowMs);
@@ -118,7 +121,7 @@ export function createFarPeople(scene) {
     count() { return clothes.count; },
     // Read-only, for e2e and live looks: where each far person is drawn, how much of them, and what they are drawn as.
     drawn(nowMs) {
-      return farPeopleToDraw(state, nowMs).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), z: p.z, size: Math.round(p.size * 100) / 100, ...(p.look ? { look: p.look } : {}) }));
+      return farPeopleToDraw(state, nowMs).map((p) => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), z: p.z, size: Math.round(p.size * 100) / 100, ...(p.look ? { look: p.look } : {}) }));
     },
     trianglesPerFigure() { return trianglesOf(clothes.geometry) + trianglesOf(heads.geometry); },
     dispose() {

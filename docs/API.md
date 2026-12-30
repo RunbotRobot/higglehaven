@@ -793,6 +793,8 @@ negative one holds nothing for them), and none of their payouts is pending or on
 that could be marked, the answer is `503` "We could not check with Stripe whether your sales have been paid out just now, so nothing was deleted.
 Try again in a moment." The marks are written inside the deletion's own batch, only for the orders listed before the provider was asked (a sale whose Transfer lands after its answer still blocks), and are cleared again in the same batch when the seller is still there, so a refused deletion leaves every order refundable. An order marked by a deletion that went through can no longer be refunded from Orders, as one paid out by Cash out cannot.
 
+The Payouts screen (`GET /api/sellers/me/payouts`, payout rule off) uses the same proof: when the provider shows the seller's balance holding nothing and no payout on its way, the orders it has already paid out are left out of `availableCents` and `heldCents`, so the screen no longer shows money that has reached the bank. It reads under the same allowance as the payout-rule balance read; past it, or when the provider cannot say, the figures are worked out from the orders as before.
+
 On success: the notices other people hold that name this account ("<name> sent you a message.", "<name> sent you a friend request.")
 are rewritten to "Someone who has left higglehaven sent you …" (#4837); a notice from before a rename keeps the older name.
 The `email` and `username` are rewritten to a placeholder
@@ -2484,8 +2486,8 @@ charges the platform 1.5% of the debit; the buyer pays the bank price. Worked ex
 balance falls to $10.00, the product's seller is sent $19.40, the builder is credited $0.20, and higglehaven keeps $0.40 and pays the provider $0.30.
 
 Refusals, all `409` with nothing charged: `earnings_consent_needed`; `earnings_not_offered` (not a seller, set-up unfinished, paused, a held line, a
-cart under a bank payment's minimum or over `maxCents`); `earnings_short` with `totalCents` and `spendableCents` (also when the provider refuses the
-debit); `earnings_busy` (an earlier payment from this account's earnings is still being checked); `earnings_already_paid` (that earlier payment turned out to
+cart under a bank payment's minimum or over `maxCents`); `earnings_short` with `totalCents` and `spendableCents` (and, without them, when a debit overdrew the
+balance and was given back, below); `earnings_busy` (an earlier payment from this account's earnings is still being checked); `earnings_already_paid` (that earlier payment turned out to
 have gone through, and its order has just been written). A lost answer is asked for once more under the same key; if it is still unknown the answer is
 `502 earnings_unconfirmed` and the order stays open. The page shows its own sentence for each code (`src/errorCopy.js`), so each code means one thing. The
 consent is in the data export as `commerce.spendEarningsConsent` and goes with the account when it is deleted. An open earnings order is settled by looking its debit up by the
@@ -2493,10 +2495,21 @@ order's id (`GET /v1/charges?transfer_group=`), never by asking for it again: fo
 its way, the order waits for it however long that takes (and is written to the admin log once after a day, `earnings_debit_still_pending`); not found,
 or found failed, after fifteen minutes, it is
 closed (the pending-order sweep, and the start of any cart payment by the same account, which is refused `earnings_busy` until then). One may be open per
-account (a unique index). `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
+account (a unique index). **A debit the balance does not cover (#6016).** The provider does not refuse one (test mode, 2026-12-29:
+$99,999.00 from an account holding $29.80 came back succeeded), and the balance is read in one request and debited in another. So after every debit
+that has gone through, and before its order is finished, the account's balance is read again; if it stands below zero the debit is given back whole by a
+Transfer to the account (`metadata.undoesDebit`, idempotency key `earnings-undo:<order>`), the order is closed, nobody is sent anything, and the
+answer is `409 earnings_short` ("What was taken has been put back in your balance."); the admin log gets `earnings_debit_given_back`. Worked example: a
+seller holds $30.00 and pays a $20.00 cart while a $25.00 payout leaves in between: the debit takes the balance to -$15.00, $20.00 is sent back, the
+balance is $5.00, and higglehaven is out the provider's $0.30 on that debit. If the balance cannot be read, or the Transfer's answer is lost twice, the
+order stays open (`502 earnings_unconfirmed`) and the settling above makes the same check, first asking the provider whether the debit was already given
+back so it is never given back twice. An order that already has a line written is only ever finished from there, never given back. If the provider will not send it back (the platform's own balance is short), the order is finished as paid, the
+account stays below zero, and the admin log gets `earnings_overdrawn_kept`. `POST /api/basket/pay-ways` gains `earnings: { offered, totalCents, spendableCents, consentNeeded, consentVersion }` for a
 seller with a payout account while the switch is on, and nothing otherwise.
 
 **On the page (leaf 4, #5993).** The payment sheet draws a third row, "Pay from your earnings: $20.00. You have $30.00 to spend.", only when
+
+**The offer carries its own tax, and the whole path is walked (leaf 5, #5994).** `earnings` in the pay-ways answer also has `taxCents`, the sales tax inside `totalCents`, and the step's summary reads it from there (falling back to the bank's figure, which is the same number, for an answer without it). `e2e/fake-stripe-earnings.test.mjs` walks the page on a phone and the routes against the faked provider: $30.00 of earnings, a $20.00 avatar with the agreement, a $7.50 animation without it, a $20.00 bookshelf refused while $2.50 is left, the bookshelf to a Washington address ($22.07 debited, the seller sent $19.40), and its refund ($21.87 back into the buyer's balance by one Transfer, the seller's $19.40 back by a reversal, no card or bank refund).
 pay-ways answers `earnings.offered` (so never while the switch is off, never for an account that has not sold, and never when the cart costs more
 than can be spent). The row takes nothing: it opens one step that says what will be taken in dollars, shows the agreement the first time
 (`consentNeeded`; the words and their number are `shared/spend-earnings-copy.js`, the one definition the server's check reads too), and has the
@@ -7633,6 +7646,28 @@ request and reads from D1 only the caller's own block list. No chat, voice, crow
 snapshot at the spot the server gives her (she reports no position of her own), so she is seen from far off like anyone else; a person on her own
 lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 26 rows in 2 trips with no
 assistant on shift (21 before the look: one more row a person for their worn avatar, and one more again for each person who wears one: 28 with two of the five), and nine more rows in a third trip with an assistant on shift, at most once every 8 seconds for the whole site.
+
+**Within reach in another area (#5782).** The near ring's answer (`avatars`) is the caller's own area, as before, and now also whoever stands
+within 48 m of the caller in another area (`PRESENCE_NEAR_REACH_M`, at most 12 people, nearest first). An area is one lándlet, so before this
+someone on the next lándlet a few metres away was left to the far ring and drawn as a far figure. Where the caller stands is read from
+their own presence row, never from the request, as the area is (#2269). Who is within reach is cut from the far ring's shared snapshot, which
+costs no row; only people the caller's own area did not already answer for are then read, fresh, with the same block and staleness rules, and a
+person who is flying is shown to nobody. So a person who has just come within reach is found when the snapshot next turns over (8 seconds at most),
+and someone the snapshot still has in the caller's own area but who has stepped out of it stays in the answer. An assistant on shift within reach
+is placed by the server as on her own lándlet. The far ring leaves out whoever the near ring reaches. Nearby chat and voice are unchanged:
+they belong to the area. Measured, rows read by one `GET /api/presence`: alone 20 before and 21 after; one person on the same lándlet 28
+before and after; one person 20 m away on the next lándlet 29 (they were not in the answer before). A poll that finds the snapshot expired
+builds it (13 more rows with two people on the site), at most once every 8 seconds for everyone, as a far-ring ask already did.
+
+**The handover between the rings (#5782).** Each person in the near ring's answer (`avatars`, from the `GET` or from a report that asked) also
+carries `farId`: the id the far ring gives the same person that day. It tells the caller nothing new (the near ring already names the account), and it
+costs no row and no request: one hash a person, kept per isolate for the day. The page uses it so that a person is drawn by one ring at a time
+(`src/shop/farPeopleState.js`, `src/shop/farHandover.js`). Into reach: the far figure shrinks away as the avatar arrives through its fog (walking to the
+avatar when it stands within 12 m of it), and a far list cut from a snapshot a few seconds old that still names the person does not draw them again.
+Out of reach: when the near ring stops naming someone who was last seen within 8 m of its edge (or the viewer has moved to another area), a far
+figure grows in where they were last seen as their avatar goes into its fog, and is kept for up to 15 seconds until the far list names them.
+Someone last seen well inside the ring is taken to have gone (signed out, or taken off) and gets no figure. Measured on the two-person walk
+(`e2e/far-people-ring.test.mjs`): a person who came into reach was drawn twice for 0.4 seconds, against 4.4 seconds before.
 
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's

@@ -525,6 +525,8 @@ label:has(#verify-age-attest) | at least 18
    offered, a row that starts "Pay by bank" (see "How do I buy something?").
 2. To pay from a bank account, tap the row that starts "Pay by bank" on that sheet; the steps are in "How do I pay by bank,
    and what happens next?". It is chosen again for every purchase.
+   Someone who sells on higglehaven may also see a row that starts "Pay from your earnings" (see "How do I pay for something
+   from my earnings as a seller?").
 3. If the sheet shows no rows to choose from, it goes straight to the card box and paying by bank is not offered for that
    purchase. The usual reason is that the total is under $0.50, which is too small for a bank payment and for a card alike:
    they get a notice that says so and are not charged. Adding it to the cart with other products so the total reaches $0.50
@@ -588,6 +590,45 @@ then an order like any other.
   later took it back, so the order is cancelled, and paying by bank is then off for their account (the second point above).
 - A refund, a payment taken twice, or money that looks wrong: that is money. Say plainly that you cannot do it
   yourself, say you are sending it to the team, and use the runbook's hand-off.
+
+```controls any
+#checkout-modal-title | Checkout
+#my-purchases-btn | My purchases
+```
+
+### How do I pay for something from my earnings as a seller?
+
+1. Paying from earnings is only there where the "Checkout" sheet shows a row that starts "Pay from your earnings" (see
+   "How do I buy something?"). It is for someone who sells on higglehaven and has money from their sales waiting in their
+   balance. Where the sheet shows no such row, it is not offered for this purchase.
+2. The row says what the purchase costs paid this way and how much of their earnings can be spent, as in "Pay from your
+   earnings: $20.00. You have $30.00 to spend." The cost is what the same purchase costs paid by bank. Tap the row.
+   Choosing the row takes nothing.
+3. The sheet then says what the button will take, as in "This takes $20.00 of the $30.00 of your earnings that you can
+   spend now. No card or bank is charged." The first time, a paragraph under it begins "By paying this way you agree that
+   higglehaven takes the amount of this purchase". Read it.
+4. Tap the button that names the amount: it begins "Agree and pay" the first time and "Pay" after that, and ends "from
+   earnings". Only this button takes the money.
+
+**You will see:** the order's confirmation, which says, for example, "You paid $20.00 from your earnings. No card or bank
+was charged." The order is in "My purchases" like any other, and what they can spend from earnings is lower by that amount.
+
+**If something goes wrong:**
+- The sheet shows no row that starts "Pay from your earnings": it is not offered for this purchase. It may not be open
+  yet, their payout set-up may not be finished (see "Where do I set up payouts and tax forms?"), a product in the cart may
+  be one that is paid for by card only, or their earnings may not cover the purchase. They pay by card or by bank. Do not
+  promise when it will be offered.
+- "Your earnings do not cover this cart right now. You were not charged. You can pay by card or by bank.": what they can
+  spend is less than the cart costs. Part of a balance can be waiting, so what can be spent may be less than the balance
+  they have in mind. Read back what the sheet shows and do not work a figure out yourself.
+- "An earlier payment from your earnings is still being checked. Try again in a few minutes. You were not charged.", or
+  "We couldn't confirm your payment from earnings yet. If it went through, the order appears in My purchases within a few
+  minutes, and you will not be charged twice. Check there before paying again.": they wait a few minutes and open "My
+  purchases" before paying again, so that it is not paid for twice.
+- They ask where a refund of something paid this way goes: back to their earnings, never to a card or a bank. A notice
+  says the amount "was sent back to your earnings on higglehaven".
+- A refund they expected, an amount taken twice, or money that looks wrong: that is money. Say plainly that you cannot do
+  it yourself, say you are sending it to the team, and use the runbook's hand-off.
 
 ```controls any
 #checkout-modal-title | Checkout
@@ -1526,7 +1567,7 @@ nobody owns and nothing uses is removed completely.
 
 1. Switch to Sell (tap the round logo at the top left, then the "Sell" petal), then tap the logo again and the "Sell" petal to open Sell's menu.
 2. Tap "Orders". Every sale of every product they have for sale is one row, newest first: the product's name, who bought it, how many, the total, what they earned and when. A physical product's row also says "Ship to" with the name and address the buyer gave for that order (plain text, so it can be copied onto a label). An order that has been refunded shows no address.
-3. For a real-money sale of a physical product, "Mark shipped" starts the clock that lets the money be cashed out. It has two optional boxes, "Carrier (optional)" and "Tracking number (optional)", which the buyer then sees under the order in "My purchases". After it, the row says "Shipped" with the date, and that the money is available 7 days after shipping if the buyer has not confirmed delivery sooner; once they have, it says "Delivery confirmed — available to cash out." A shipped row shows the carrier and tracking number, or "No carrier or tracking number given.", with "Add tracking" or "Edit tracking" to give or correct them ("Save tracking" keeps them).
+3. For a real-money sale of a physical product, "Mark shipped" starts the clock that releases the money to the seller. It has two optional boxes, "Carrier (optional)" and "Tracking number (optional)", which the buyer then sees under the order in "My purchases". After it, the row says "Shipped" with the date, and that the money is released to the seller 7 days after shipping if the buyer has not confirmed delivery sooner; once they have, it says "Delivery confirmed — this money is released to you." A shipped row shows the carrier and tracking number, or "No carrier or tracking number given.", with "Add tracking" or "Edit tracking" to give or correct them ("Save tracking" keeps them).
 4. "Refund" on a row asks "Refund this order?" first, names the buyer and the amount, and says it cannot be undone. When two products from the same seller were bought together and one is refunded, the amount is that product's price plus the part of the shipping the other product no longer needs, at 99%: the buyer ends up having paid what the product they kept would have cost on its own, whichever of the two is refunded, and the two refunds add up to everything that was charged. The row says so in the same line. A sale that has been refunded says "Refunded". A product with returns turned off says "Returns are turned off for this product" instead of the button, and a sale already paid out says "Paid out — contact support for a refund".
 5. An order the buyer's bank has questioned says "Disputed:" with the reason in plain words, and "Evidence is due" with a date. They are told once when it opens, in a notice that opens Orders. If the order has no tracking number yet, the row says to add the carrier and tracking number; that is the one thing a seller can do. When the bank decides in their favour the row says "Won: the money counts toward your earnings again."
 
