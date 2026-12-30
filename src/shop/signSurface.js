@@ -9,6 +9,7 @@ import { loadWordmarkFace } from '../ui/wordmark.js';
 
 const PIXELS_PER_METRE = 256;
 const MAX_TEXTURE_PX = 1024;
+const SMALL_FACE_PIXELS_PER_METRE = 2048;
 const SURFACE_OFFSET_M = 0.004; // off the face, so the panel never fights the item's own surface for the same pixels
 const LETTER_HEIGHT_M = 0.09;
 const LINE_SPACING = 1.25;
@@ -50,12 +51,17 @@ export function makeSignSurface(object, notes, { asChild = false } = {}) {
   if (!face) return null;
   const area = writingArea(face);
 
-  const scale = Math.min(PIXELS_PER_METRE, MAX_TEXTURE_PX / Math.max(area.width, area.height));
+  // #6032: a face under half a metre (a brick) gets up to the full texture across, so small writing is still sharp.
+  const longest = Math.max(area.width, area.height);
+  const scale = Math.min(MAX_TEXTURE_PX / longest, longest < 0.5 ? SMALL_FACE_PIXELS_PER_METRE : PIXELS_PER_METRE);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(8, Math.round(area.width * scale));
   canvas.height = Math.max(8, Math.round(area.height * scale));
   const ctx = canvas.getContext('2d');
-  const fontPx = Math.max(10, Math.round(LETTER_HEIGHT_M * signSizeFactor(style.size) * scale));
+  // #6032: the letters never grow past what lets one line stand on this face (a line needs its spacing and two paddings),
+  // so a note on a small face is smaller writing, not missing writing.
+  const wantedPx = Math.max(10, Math.round(LETTER_HEIGHT_M * signSizeFactor(style.size) * scale));
+  const fontPx = Math.max(4, Math.min(wantedPx, Math.floor(canvas.height / (LINE_SPACING + 0.8))));
   const linePx = fontPx * LINE_SPACING;
   const padding = fontPx * 0.4;
   // #5026 leaf b: the builder's lettering and colour (the lándlet wordmark's faces and inks). Drawn once in the plain face while

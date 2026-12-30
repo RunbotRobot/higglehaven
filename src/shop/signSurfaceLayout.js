@@ -6,7 +6,10 @@
 // the largest upright face, since a sign is read standing up). `box` is { min: {x,y,z}, max: {x,y,z} } in the item's own
 // frame, Z up. Returns the outward normal (a horizontal axis, as +-1), the face's centre, its width along the reading
 // direction and its height, or null when no face is big enough to write on.
-export const MIN_FACE_M = 0.15;
+// #6032 (owner, 2026-12-29: "I posted a sign, and I couldn't see it"): the note was on a Brick, 11 cm tall, and 0.15 m was the
+// smallest face that took writing, so the note saved and nothing was drawn. A small product's face now takes small writing
+// (src/shop/signSurface.js sizes the lettering to the face); only a face under 4 cm is left bare.
+export const MIN_FACE_M = 0.04;
 
 // #5026 leaf b: `surface` is the builder's choice (shared/sign-style.js): 'auto' is the largest upright face; 'pos-x', 'neg-x',
 // 'pos-y' and 'neg-y' name one face by the direction it looks. A named face too small to write on gives null, so the builder's
