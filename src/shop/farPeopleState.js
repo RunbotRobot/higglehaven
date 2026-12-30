@@ -2,7 +2,7 @@
 // blend are tested on their own. A person the server names is eased from where they were to where they now stand over the gap
 // between answers, grows in from nothing when they first appear and shrinks away when they leave the ring (a blend, never a pop,
 // as for a change of model version, #5251), and the list is capped at what the server caps it at.
-import { farLookOf } from './farPeopleLook.js';
+import { farLookOf, farFigureOf } from './farPeopleLook.js'; // #5782 leaf d: farFigureOf
 
 export const FAR_ASK_INTERVAL_MS = 5000; // how often a report also asks for the far ring
 export const FAR_BLEND_MS = 700; // how long a person takes to grow in or shrink out
@@ -41,7 +41,7 @@ export function applyFarList(state, list, nowMs, nearIds = null) {
     const known = state.people.get(p.id);
     if (known && known.goneAt !== undefined) continue; // trading places with their avatar: a list that still names them changes nothing
     if (!known) {
-      state.people.set(p.id, { id: p.id, fromX: p.x, fromY: p.y, fromZ: z, toX: p.x, toY: p.y, toZ: z, heading, look: farLookOf(p.look), toAt: nowMs, fromAt: nowMs, appearedAt: nowMs, leftAt: null, heldUntil: 0 });
+      state.people.set(p.id, { id: p.id, fromX: p.x, fromY: p.y, fromZ: z, toX: p.x, toY: p.y, toZ: z, heading, look: farLookOf(p.look), figure: farFigureOf(p.figure), toAt: nowMs, fromAt: nowMs, appearedAt: nowMs, leftAt: null, heldUntil: 0 });
     } else {
       const here = positionOf(known, nowMs);
       known.fromX = here.x; known.fromY = here.y; known.fromZ = here.z;
@@ -50,6 +50,7 @@ export function applyFarList(state, list, nowMs, nearIds = null) {
       known.toAt = nowMs + FAR_ASK_INTERVAL_MS;
       known.heading = heading;
       known.look = farLookOf(p.look); // what they wear can change while they are in the ring
+      known.figure = farFigureOf(p.figure); // #5782: and the file their far figure is drawn from
       known.heldUntil = 0; // the server names them now: from here its lists decide
       if (known.leftAt !== null) { const was = sizeOf(known, nowMs); known.leftAt = null; known.appearedAt = nowMs - was * FAR_BLEND_MS; }
     }
@@ -116,7 +117,7 @@ export function seedFarPerson(state, person, nowMs) {
   // the two trade places on one spot, and at no moment is nobody there. (It used to grow in from nothing beside a patch of fog.)
   state.people.set(person.id, {
     id: person.id, fromX: person.x, fromY: person.y, fromZ: z, toX: person.x, toY: person.y, toZ: z,
-    heading: Number.isFinite(person.heading) ? person.heading : 0, look: farLookOf(person.look),
+    heading: Number.isFinite(person.heading) ? person.heading : 0, look: farLookOf(person.look), figure: farFigureOf(person.figure),
     toAt: nowMs, fromAt: nowMs, appearedAt: nowMs - FAR_BLEND_MS, leftAt: null, heldUntil: nowMs + FAR_SEED_HOLD_MS,
   });
   return true;
@@ -141,14 +142,14 @@ function sizeOf(person, nowMs) {
   return Math.min(grown, 1 - shrunk);
 }
 
-// What to draw now: [{ id, x, y, z, heading, size, look }] (`look`: 'assistant', 'own', or null for the default body). A person who has finished leaving is forgotten.
+// What to draw now: [{ id, x, y, z, heading, size, look, figure }] (`look`: 'assistant', 'own', or null for the default body; `figure`: { url, orientation } of their avatar's far figure, or null). A person who has finished leaving is forgotten.
 export function farPeopleToDraw(state, nowMs) {
   const out = [];
   for (const [id, person] of state.people) {
     if (person.leftAt !== null && nowMs - person.leftAt >= FAR_BLEND_MS) { state.people.delete(id); continue; }
     if (person.goneAt !== undefined && nowMs >= person.goneAt) { state.people.delete(id); continue; }
     const where = positionOf(person, nowMs);
-    out.push({ id, x: where.x, y: where.y, z: where.z, heading: person.heading, size: sizeOf(person, nowMs), look: person.look });
+    out.push({ id, x: where.x, y: where.y, z: where.z, heading: person.heading, size: sizeOf(person, nowMs), look: person.look, figure: person.figure ?? null });
   }
   return out;
 }

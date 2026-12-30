@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createFarPeopleState, applyFarList, farPeopleToDraw, handFarPersonOver, seedFarPerson, FAR_PEOPLE_CAP } from './farPeopleState.js';
 import { farClothColor, farLimbColor } from './farPeopleLook.js';
+import { createFarAvatarFigures } from './farAvatarFigures.js'; // #5782 leaf d
 import { AVATAR_SKIN_COLOR, AVATAR_HAIR_COLOR } from './avatarColors.js';
 import {
   SHOP_AVATAR_LEG_LENGTH_M, SHOP_AVATAR_LEG_RADIUS_M, SHOP_AVATAR_HIP_WIDTH_M, SHOP_AVATAR_TORSO_LENGTH_M, SHOP_AVATAR_TORSO_RADIUS_M,
@@ -76,8 +77,11 @@ function headGeometry() {
 
 const trianglesOf = (geometry) => geometry.attributes.position.count / 3;
 
-export function createFarPeople(scene) {
+// `loadFigure(url, orientation)` (leaf d) resolves to a far figure of a worn avatar stood as the near body is, feet at z=0; without it everyone
+// is the neutral figure (the people of the e2e walks, and anything before a file is ready).
+export function createFarPeople(scene, { loadFigure = null } = {}) {
   const state = createFarPeopleState();
+  const figures = loadFigure ? createFarAvatarFigures(scene, { loadFigure, capacity: FAR_PEOPLE_CAP }) : null;
   const clothes = new THREE.InstancedMesh(topGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), FAR_PEOPLE_CAP);
   const limbs = new THREE.InstancedMesh(limbsGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), FAR_PEOPLE_CAP);
   const heads = new THREE.InstancedMesh(headGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), FAR_PEOPLE_CAP);
@@ -105,6 +109,7 @@ export function createFarPeople(scene) {
     // Once a frame: move, grow and shrink everyone, and draw them.
     update(nowMs) {
       const people = farPeopleToDraw(state, nowMs);
+      if (figures) { figures.prepare(people.filter((p) => p.look === 'own'), nowMs); figures.begin(); }
       let n = 0;
       for (const person of people) {
         if (person.size <= 0.001) continue;
@@ -112,25 +117,29 @@ export function createFarPeople(scene) {
         quaternion.setFromAxisAngle(up, person.heading);
         scale.setScalar(person.size);
         matrix.compose(position, quaternion, scale);
+        // #5782: someone in an avatar that has a far figure, once its file is held, is drawn as that figure instead of the neutral one.
+        if (figures && person.look === 'own' && person.figure && figures.add(person.figure.url, matrix)) continue;
         for (const mesh of meshes) mesh.setMatrixAt(n, matrix);
         clothes.setColorAt(n, cloth.setHex(farClothColor(person.look)));
         limbs.setColorAt(n, cloth.setHex(farLimbColor(person.look)));
         n += 1;
       }
+      figures?.end();
       for (const mesh of meshes) {
         mesh.count = n;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
     },
-    clear() { state.people.clear(); for (const mesh of meshes) mesh.count = 0; },
+    clear() { state.people.clear(); figures?.clear(); for (const mesh of meshes) mesh.count = 0; },
     count() { return clothes.count; },
     // Read-only, for e2e and live looks: where each far person is drawn, how much of them, and what they are drawn as.
     drawn(nowMs) {
-      return farPeopleToDraw(state, nowMs).map((p) => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), z: p.z, size: Math.round(p.size * 100) / 100, ...(p.look ? { look: p.look } : {}) }));
+      return farPeopleToDraw(state, nowMs).map((p) => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), z: p.z, size: Math.round(p.size * 100) / 100, ...(p.look ? { look: p.look } : {}), ...(p.figure ? { figure: p.figure.url, figureDrawn: Boolean(figures?.has(p.figure.url)) } : {}) }));
     },
     trianglesPerFigure() { return meshes.reduce((sum, mesh) => sum + trianglesOf(mesh.geometry), 0); },
     dispose() {
+      figures?.dispose();
       for (const mesh of meshes) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
     },
   };

@@ -114,8 +114,23 @@ for (let i = 0; i < 80; i += 1) {
   await pageA.waitForTimeout(500);
 }
 console.log('after putting on an avatar of their own (should be ["own"]):', JSON.stringify(ownLook));
+// #5782 (leaf d): and when that avatar has a stored far figure (here a static model of the world's, standing in for the baked still figure),
+// the far ring names the file and the page draws that figure in place of the neutral one: the figure is drawn, and the neutral meshes hold nobody.
+localSql("UPDATE catalog_templates SET model_far_url = '/models/chair.glb' WHERE template_id = 'far-ring-own-avatar'");
+let figureDrawn = [];
+let neutralDrawn = null;
+for (let i = 0; i < 80; i += 1) {
+  await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 150));
+  figureDrawn = await pageA.evaluate(() => (window.__shopFarPeople ? window.__shopFarPeople() : []).map((p) => [p.figure ?? null, Boolean(p.figureDrawn)]));
+  neutralDrawn = await pageA.evaluate(() => (window.__shopFarPeopleCount ? window.__shopFarPeopleCount() : null));
+  if (figureDrawn.length === 1 && figureDrawn[0][0] === '/models/chair.glb' && figureDrawn[0][1] && neutralDrawn === 0) break;
+  await pageA.waitForTimeout(500);
+}
+console.log('with a far figure stored for that avatar (should be [["/models/chair.glb",true]] and no neutral figure drawn):', JSON.stringify(figureDrawn), 'neutral drawn:', neutralDrawn);
+const figureOk = figureDrawn.length === 1 && figureDrawn[0][0] === '/models/chair.glb' && figureDrawn[0][1] === true && neutralDrawn === 0;
+localSql("UPDATE catalog_templates SET model_far_url = NULL WHERE template_id = 'far-ring-own-avatar'");
 localSql(`UPDATE builders SET equipped_avatar_template_id = NULL WHERE builder_id = '${builderB.builderId}'`);
-const lookOk = defaultLook.length === 1 && defaultLook[0] === null && ownLook.length === 1 && ownLook[0] === 'own';
+const lookOk = defaultLook.length === 1 && defaultLook[0] === null && ownLook.length === 1 && ownLook[0] === 'own' && figureOk;
 
 // The handovers between the two rings (the next slice of #5782). What page A draws of B is watched a few times a second:
 // `near` (the avatar, until its fog has cleared) and `far` (a far figure of any size worth seeing).

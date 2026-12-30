@@ -41,7 +41,9 @@ export function normalizeEquippedAvatar(raw) {
   // #3314: the seller's chosen idle/walk/fly/engaged clips (null when nobody chose, or
   // from an older server), so this body plays the same clips its owner's does.
   // #5841: the turn the seller gave the product, so the model stands the way they stood it (null: none, keep the fixed front).
-  return { templateId, modelUrl, skeletonSignature: normalizeSignature(raw.skeletonSignature), clipRoles: normalizeClipRoles(raw.clipRoles), orientation: normalizeAvatarOrientation(raw.orientation) };
+  // #5782: the file of the avatar's still far figure, which stands in the far ring when this person walks out of reach (null: none).
+  const farModelUrl = typeof raw.farModelUrl === 'string' && raw.farModelUrl ? raw.farModelUrl : null;
+  return { templateId, modelUrl, skeletonSignature: normalizeSignature(raw.skeletonSignature), clipRoles: normalizeClipRoles(raw.clipRoles), orientation: normalizeAvatarOrientation(raw.orientation), farModelUrl };
 }
 
 function normalizeSignature(raw) {
