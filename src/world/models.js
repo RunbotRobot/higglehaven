@@ -552,8 +552,19 @@ function nextAnimationFrame() {
   });
 }
 
+// #6034: which stored versions a placed copy may step down to. A model with a skeleton has at most one stored version, its still
+// far figure (src/skinnedBake.js, #5782): the avatar stood in its idle pose, made for a person wearing it who is seen from far off.
+// A placed copy is drawn as the file rests, with no clip playing (#5030), which for most rigged files is arms out to the sides, so
+// stepping down to that figure would change the product's pose as a shopper walks toward it. A placed copy of a model with a
+// skeleton therefore stays on its full model at every distance, as it did before it had a figure.
+export function storedVersionsForPlacedCopy(stored, full) {
+  let skinned = false;
+  full?.traverse?.((child) => { if (child.isSkinnedMesh) skinned = true; });
+  return skinned ? { mid: null, far: null } : stored;
+}
+
 async function loadTierScenesUncached(template) {
-  const stored = { mid: null, far: null };
+  let stored = { mid: null, far: null };
   for (const [name, url] of [['mid', template.modelMidUrl], ['far', template.modelFarUrl]]) {
     if (!url) continue;
     try {
@@ -570,6 +581,7 @@ async function loadTierScenesUncached(template) {
   let failed = false;
   try {
     const full = await loadModelScene(template.modelUrl);
+    stored = storedVersionsForPlacedCopy(stored, full);
     const run = tierBuildTail.then(() => buildModelTiers(full, { nextFrame: nextAnimationFrame }));
     tierBuildTail = run.catch(() => {});
     built = await run;
