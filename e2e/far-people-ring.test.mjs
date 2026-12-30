@@ -122,28 +122,31 @@ const lookOk = defaultLook.length === 1 && defaultLook[0] === null && ownLook.le
 const drawnOfB = () => pageA.evaluate((id) => {
   const entry = (window.__shopOtherAvatars || []).find((a) => a.builderId === id);
   const far = (window.__shopFarPeople ? window.__shopFarPeople() : []).filter((p) => p.size > 0.05);
-  return { near: Boolean(entry), leaving: Boolean(entry?.departing), trading: Boolean(entry?.tradingPlaces), y: entry ? entry.y : null, far: far.length };
+  return { near: Boolean(entry), leaving: Boolean(entry?.departing), y: entry ? entry.y : null, far: far.length };
 }, builderB.builderId);
+const trades = () => pageA.evaluate(() => (window.__shopHandoverTrades ? window.__shopHandoverTrades() : { arrive: 0, depart: 0 }));
 // Watches for `ms`, keeping B where they are (a teleport to the same spot is a report), and answers the longest stretch for which
 // `test(sample)` held, with what was seen at the end.
-async function watch(ms, bSpot, test) {
+async function watch(ms, bSpot, test, tradesAtStart = null) {
   const started = Date.now();
   let longest = 0;
   let since = null;
   let last = null;
   let lastKept = 0;
   const seenStates = new Set();
-  let traded = false; // the avatar was seen trading places with its far figure (resolving on the spot, without fog, #6024)
+  // How many times an avatar has traded places with its far figure (resolving on the spot, without fog, #6024), as the page counts
+  // them: the trade lasts 0.7 s, so it is counted, not caught by a sample.
+  const tradesBefore = tradesAtStart ?? await trades();
   while (Date.now() - started < ms) {
     if (Date.now() - lastKept > 1500) { lastKept = Date.now(); await pageB.evaluate(([x, y]) => window.__testTeleportShopAvatar(x, y), bSpot); }
     last = await drawnOfB();
-    traded ||= last.trading;
     seenStates.add(`${last.near ? 'near' : ''}${last.far ? '+far' : ''}` || 'nothing');
     const now = Date.now();
     if (test(last)) { since ??= now; longest = Math.max(longest, now - since); } else since = null;
     await pageA.waitForTimeout(200);
   }
-  return { longest, last, traded, seen: [...seenStates] };
+  const tradesAfter = await trades();
+  return { longest, last, tradedIn: tradesAfter.arrive - tradesBefore.arrive, tradedOut: tradesAfter.depart - tradesBefore.depart, seen: [...seenStates] };
 }
 
 // Into reach: B, drawn from far off at 150 m, comes to 4 m away. The avatar arrives and the far figure goes; the two are drawn together
@@ -165,21 +168,23 @@ for (let i = 0; i < 60 && !atEdge; i += 1) {
   atEdge = d.near && !d.leaving && Math.abs(d.y - 60) < 1;
   if (!atEdge) await pageA.waitForTimeout(500);
 }
+const tradesBeforeStepOut = await trades(); // read before the step, so a trade that follows it at once is counted
 await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 70));
-const vanished = await watch(24000, [24, 70], (d) => !d.near && d.far === 0);
+const vanished = await watch(24000, [24, 70], (d) => !d.near && d.far === 0, tradesBeforeStepOut);
 // Once the far figure stands, it stays: the last seconds of the watch must not have lost it.
 const stays = await watch(6000, [24, 70], (d) => d.far === 0);
 console.log('NOTE: out of reach on foot: seen at the edge', atEdge, '| longest drawn by neither ring (ms, should be under 1500):', vanished.longest, '| at the end', JSON.stringify(vanished.last), '| seen', JSON.stringify(vanished.seen), '| then without a far figure for (ms, should be 0):', stays.longest);
-const outOfReachOk = atEdge && vanished.longest < 1500 && !vanished.last.near && vanished.last.far === 1 && stays.longest === 0 && vanished.traded;
-console.log('NOTE: out of reach on foot: the avatar traded places with its far figure on the spot, without fog (should be true):', vanished.traded);
+const outOfReachOk = atEdge && vanished.longest < 1500 && !vanished.last.near && vanished.last.far === 1 && stays.longest === 0 && vanished.tradedOut === 1;
+console.log('NOTE: out of reach on foot: the avatar traded places with its far figure on the spot, without fog (times, should be 1):', vanished.tradedOut);
 
 // Back into reach from a few steps away (#6024, the owner's recording): B, a far figure 6 m past the edge, steps 8 m back inside it.
 // The figure does not shrink to nothing beside a patch of fog while the avatar arrives somewhere else: the avatar starts where the
 // figure stands and resolves in there, without fog, while the figure stays whole. Nobody is drawn by neither ring at any moment.
+const tradesBeforeStepBack = await trades();
 await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 62));
-const steppedBack = await watch(12000, [24, 62], (d) => !d.near && d.far === 0);
-console.log('NOTE: back into reach from 8 m: longest drawn by neither ring (ms, should be 0):', steppedBack.longest, '| traded places without fog (should be true):', steppedBack.traded, '| at the end', JSON.stringify(steppedBack.last), '| seen', JSON.stringify(steppedBack.seen));
-const steppedBackOk = steppedBack.longest === 0 && steppedBack.traded && steppedBack.last.near && steppedBack.last.far === 0;
+const steppedBack = await watch(12000, [24, 62], (d) => !d.near && d.far === 0, tradesBeforeStepBack);
+console.log('NOTE: back into reach from 8 m: longest drawn by neither ring (ms, should be 0):', steppedBack.longest, '| traded places without fog (times, should be 1):', steppedBack.tradedIn, '| at the end', JSON.stringify(steppedBack.last), '| seen', JSON.stringify(steppedBack.seen));
+const steppedBackOk = steppedBack.longest === 0 && steppedBack.tradedIn === 1 && steppedBack.last.near && steppedBack.last.far === 0;
 
 // Within reach in another area (the next slice of #5782): B stands on the lándlet, A on open ground 24 m away. They report different
 // areas, so the near ring, which answers for one area, used to leave B to the far ring: a person a few steps away drawn as a far

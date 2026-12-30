@@ -186,6 +186,8 @@ const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
 // #5782: the far ring of other people, asked for on its own slow clock by the position report and drawn by one instanced mesh.
 let farPeople = null;
 let shopLastFarAskAt = null;
+const handoverTrades = { arrive: 0, depart: 0 };
+window.__shopHandoverTrades = () => ({ ...handoverTrades }); // read-only diagnostic for e2e (#6024), like __shopOtherAvatars
 function farPeopleDrawn() {
   if (!farPeople) {
     farPeople = createFarPeople(scene);
@@ -2001,7 +2003,9 @@ function startAssistantTransition(entry, kind, now, { handover = false } = {}) {
   else levels = kind === 'depart'
     ? (age) => assistantDepartureLevels(age, { reducedMotion })
     : (age) => assistantArrivalLevels(age, { reducedMotion });
-  entry.transitionHandover = handover; // read by the e2e diagnostic
+  // added for #6024 -- e2e needs to see that someone handed over from or to the far ring resolves on the spot, without fog. A count the
+  // page keeps, not a state to catch: the trade lasts 0.7 s, and a walk that samples a few times a second on a slow machine missed it.
+  if (handover) handoverTrades[kind === 'depart' ? 'depart' : 'arrive'] += 1;
   entry.transitionKind = kind;
   entry.transitionStartedAtMs = now;
   entry.transition = createAssistantTransition({
@@ -2071,7 +2075,6 @@ function refreshOtherShopAvatarsDiagnostic() {
     swappingBody: Boolean(entry.bodySwapFog), // added for #4109 -- e2e needs to see that someone changing avatar is fog first, with the old body still standing until the new one goes in
     waitingForModel: Boolean(entry.modelWait), // added for #4067 -- e2e needs to see that someone wearing a model still loading is fog, never the default body, and that the fog is gone once the body is in
     arriving: entry.transitionKind === 'arrive', // added for #4508 -- e2e needs to see that a person who comes into view comes through fog
-    tradingPlaces: Boolean(entry.transition && !entry.transition.released && entry.transitionHandover), // added for #6024 -- e2e needs to see that someone handed over from or to the far ring resolves on the spot, without the fog of an arrival
     departing: entry.transitionKind === 'depart', // added for #4508 -- someone whose report lapsed leaves through fog and stays listed until it clears; e2e counts that as gone
     motionKind: entry.motion ? entry.motion.kind : null, // added for #3777 -- 'limbs' (default body swings), 'rigid' (clip-less custom body wears the built-in motion) or null; e2e checks others no longer glide
   }));
