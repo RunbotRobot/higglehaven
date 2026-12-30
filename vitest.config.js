@@ -62,6 +62,9 @@ export default defineConfig(async () => {
       // 20000ms override for a genuinely separate reason — a 40-request
       // concurrent burst — this matches that same value for consistency).
       testTimeout: 20000,
+      // A file's beforeAll applies every migration to a fresh D1, and there are more each week: under vitest's default of
+      // 10 s, three files timed out in set-up on one slow runner and skipped 278 tests between them (#6037).
+      hookTimeout: 60000,
     },
   };
 });
