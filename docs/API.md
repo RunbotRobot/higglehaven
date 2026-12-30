@@ -4059,6 +4059,10 @@ thing and move with them: a `PATCH` that changes `modelUrl` and does not send a
 fresh `modelMidUrl`/`modelFarUrl` clears whichever it omits, so a reduction of
 the old file never keeps standing in for the new one at a distance.
 
+For a model with a skeleton (an avatar) the seller's browser stores, as `modelFarUrl`, a still figure of it: the avatar stood in its idle pose and
+reduced to a few hundred triangles at most (#5782, `generateAvatarFarFigureBlob`); an avatar has no `modelMidUrl`, and one whose figure cannot be
+made light is stored with none. Nothing about the request changes: it is the same field, the same upload (`?tier=far`) and the same checks.
+
 `clipRoles` (#3312, part of #3301) is the seller's own choice of which clip
 of an avatar model plays as idle, walk, fly and (#4960, optional) engaged, the
 pose other people see while its person holds a product's card open, for a model whose clip names

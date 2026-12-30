@@ -14,7 +14,7 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildModelTiers, MID_TEXTURE_MAX_SIZE } from '../modelTiers.js';
-import { buildAvatarFarFigure } from '../skinnedBake.js';
+import { buildAvatarFarFigure, hasSkinnedMesh } from '../skinnedBake.js';
 import { rescaleModelFile, markOpaqueColourMapsAsJpeg } from '../modelOptimizer.js';
 import { uploadModelFile } from '../api.js';
 
@@ -65,7 +65,7 @@ export async function generateModelTierBlobs(fullBlob, { onProgress, ...override
   onProgress?.('Preparing distance versions…');
   const scene = await deps.parseModel(fullBlob);
   const tiers = await deps.buildTiers(scene, { nextFrame: deps.nextFrame });
-  const out = { mid: null, far: null };
+  const out = { mid: null, far: null, skinned: Boolean(scene) && hasSkinnedMesh(scene) }; // #5782: `skinned` says a still figure is what to make instead
   for (const [name, tier, options] of [
     ['mid', tiers.mid, { maxTextureSize: MID_TEXTURE_MAX_SIZE }],
     ['far', tiers.far, {}],
@@ -105,6 +105,16 @@ export async function createAndUploadModelTiers(fullBlob, fullSizeBytes, { onPro
   const result = { modelMidUrl: null, modelFarUrl: null };
   try {
     const blobs = await generateModelTierBlobs(fullBlob, { onProgress, ...overrides });
+    // #5782: a model with a skeleton has no reduced versions of its own (the builder declines it), so its far version is a still figure of it:
+    // the avatar stood in its idle pose and reduced (generateAvatarFarFigureBlob). Stored where any product's far version is stored.
+    if (blobs.skinned && !blobs.far) {
+      try {
+        const figure = await generateAvatarFarFigureBlob(fullBlob, { clipRoles: overrides.clipRoles ?? null, ...overrides });
+        if (figure) blobs.far = figure.blob;
+      } catch (err) {
+        console.warn('Could not make a far figure of the avatar; continuing without it:', err);
+      }
+    }
     for (const [name, field] of [['mid', 'modelMidUrl'], ['far', 'modelFarUrl']]) {
       if (!blobs[name]) continue;
       if (shouldContinue && !shouldContinue()) return result;
