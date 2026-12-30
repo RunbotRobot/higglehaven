@@ -79,6 +79,9 @@ await page.evaluate(([x, y, z]) => {
 }, [signWorldX, signWorldY, 0]);
 await page.waitForSelector('#shop-sign-hint.visible', { timeout: 5000 });
 await page.evaluate(() => document.body.classList.remove('shop-flying'));
+// #6047: a sign's notes are now read again every few seconds while someone stands at it; this test is about the stale snapshot a
+// person holds when that has not happened yet, so the page is told not to.
+await page.evaluate(() => { window.__testDisableSignRefresh = true; });
 
 // #3359: the sign note flow is an in-app modal (src/ui/textNoteModal.js) and the
 // "already removed" message an in-app notice, not native prompt()/alert().
