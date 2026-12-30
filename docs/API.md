@@ -7660,7 +7660,9 @@ someone on the next lándlet a few metres away was left to the far ring and draw
 their own presence row, never from the request, as the area is (#2269). Who is within reach is cut from the far ring's shared snapshot, which
 costs no row; only people the caller's own area did not already answer for are then read, fresh, with the same block and staleness rules, and a
 person who is flying is shown to nobody. So a person who has just come within reach is found when the snapshot next turns over (8 seconds at most),
-and someone the snapshot still has in the caller's own area but who has stepped out of it stays in the answer. An assistant on shift within reach
+and someone the snapshot still has in the caller's own area but who has stepped out of it stays in the answer, as long as the fresh row puts
+them within reach: a person the snapshot has close by who has since gone far away (to a friend, to their last location) is left out, never named
+at their new place. An assistant on shift within reach
 is placed by the server as on her own lándlet. The far ring leaves out whoever the near ring reaches. Nearby chat and voice are unchanged:
 they belong to the area. Measured, rows read by one `GET /api/presence`: alone 20 before and 21 after; one person on the same lándlet 28
 before and after; one person 20 m away on the next lándlet 29 (they were not in the answer before). A poll that finds the snapshot expired
