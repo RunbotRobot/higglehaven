@@ -4060,7 +4060,7 @@ fresh `modelMidUrl`/`modelFarUrl` clears whichever it omits, so a reduction of
 the old file never keeps standing in for the new one at a distance.
 
 For a model with a skeleton (an avatar) the seller's browser stores, as `modelFarUrl`, a still figure of it: the avatar stood in its idle pose and
-reduced to a few hundred triangles at most (#5782, `generateAvatarFarFigureBlob`); an avatar has no `modelMidUrl`, and one whose figure cannot be
+reduced, to 600 triangles where a version that light reads as the avatar and otherwise to its next lightest faithful version, 1,200 at most (#5782, `generateAvatarFarFigureBlob`); an avatar has no `modelMidUrl`, and one whose figure cannot be
 made light is stored with none. Nothing about the request changes: it is the same field, the same upload (`?tier=far`) and the same checks.
 That figure is for a person wearing the avatar who is seen from far off. A copy of the product placed on a lándlet never steps down to it
 (#6034): a placed copy is drawn as the file rests, usually arms out, and the figure stands in the idle pose, so the page keeps a placed copy

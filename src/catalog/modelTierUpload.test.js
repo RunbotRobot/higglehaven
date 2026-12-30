@@ -83,6 +83,13 @@ describe('generateAvatarFarFigureBlob (#5782)', () => {
     expect(d.exportGlb).not.toHaveBeenCalled();
   });
 
+  it('takes the next lightest faithful version where no far version read as the avatar (1,079 triangles, measured on a worn avatar)', async () => {
+    const d = figureDeps({ figure: { object: 'figure-object', pose: 'rest', triangles: { full: 54935, far: 1079 } } });
+    const out = await generateAvatarFarFigureBlob(fullBlob, d);
+    expect(out.triangles.far).toBe(1079);
+    expect(AVATAR_FAR_FIGURE_MAX_TRIANGLES).toBe(1200);
+  });
+
   it('refuses a figure that could not be made light, without exporting it, and still frees it', async () => {
     const d = figureDeps({ figure: { object: 'figure-object', pose: 'rest', triangles: { full: 20000, far: AVATAR_FAR_FIGURE_MAX_TRIANGLES + 1 } } });
     expect(await generateAvatarFarFigureBlob(fullBlob, d)).toBeNull();
