@@ -207,18 +207,30 @@ async function wallShare(name) {
   }, png.toString('base64'));
 }
 
+// What a tap at a point of the screen lands on (the real click listener's ray): the nearest placed product it meets.
+// The point is beside the avatar's head, inside the box the cut-away clears.
+async function tapLandsOn() {
+  const viewport = page.viewportSize();
+  const hits = await page.evaluate(([x, y]) => window.__testShopRayAt(x, y), [viewport.width * 0.42, viewport.height * 0.4]);
+  return hits[0] ? { instanceId: hits[0].instanceId, distance: hits[0].distance } : null;
+}
+
 // The control: facing the wall from 2 m, it is drawn and fills the band.
 const facing = await wallShare('facing-the-wall');
+const tapFacing = await tapLandsOn();
 // Back to the wall at 1.5 m and at 3 m: the camera is 2.7 m and 1.2 m beyond the wall, looking through it at the avatar.
 await standFacing(1.5, 0);
 const cut = await page.evaluate(() => window.__testShopCameraCutaway?.() ?? null);
 const backNear = await wallShare('back-to-the-wall-1-5m');
+// A tap where the wall is not drawn goes through it: the wall's product must not open for a person who cannot see it.
+const tapBackNear = await tapLandsOn();
 await standFacing(3, 0);
 const backFar = await wallShare('back-to-the-wall-3m');
 // Backed right up to it: the wall is 0.7 m behind the avatar, 3.5 m from the camera. The first cone stopped at 3.4 m and
 // left this wall whole; the cut now reaches the avatar's back.
 await standFacing(0.7, 0);
 const backClose = await wallShare('back-to-the-wall-0-7m');
+const tapBackClose = await tapLandsOn();
 // The wall behind the avatar's back but in front of the camera stays: back to the wall with the wall 5 m behind (0.8 m
 // beyond the camera, so not between the two) changes nothing, and facing it again draws it again.
 await standFacing(2, Math.PI);
@@ -228,10 +240,15 @@ console.log('NOTE: the cut-away is on while walking (depth in metres, 0 is off):
 const show = (m) => `${m.centre}% around the avatar, ${m.band}% across the screen`;
 console.log(`NOTE: how much is wall: facing it ${show(facing)} | back to it at 0.7 m ${show(backClose)} | at 1.5 m ${show(backNear)} | at 3 m ${show(backFar)} | facing it again ${show(facingAgain)}`);
 
+console.log(`NOTE: a tap beside the avatar's head lands on: facing the wall ${JSON.stringify(tapFacing)} | back to it at 1.5 m ${JSON.stringify(tapBackNear)} | at 0.7 m ${JSON.stringify(tapBackClose)}`);
+const wallIds = new Set(memberIds);
+// Facing the wall the tap lands on one of its bricks; with the wall cut away behind the avatar it lands on nothing.
+const tapsRight = wallIds.has(tapFacing?.instanceId) && tapBackNear === null && tapBackClose === null;
+
 // Facing the wall it fills the box behind the avatar (the avatar itself takes some of it). With the wall behind the camera's
 // cone the box is clear, and most of the width with it; before the fix an unlit wall filled both entirely.
 const pass = created.status < 300 && loaded && cut?.depthM > 0 && facing.centre > 50 && facingAgain.centre > 50
-  && backClose.centre < 5 && backNear.centre < 5 && backFar.centre < 5 && backNear.band < 15 && backFar.band < 15 && errors.length === 0;
+  && backClose.centre < 5 && backNear.centre < 5 && backFar.centre < 5 && backNear.band < 15 && backFar.band < 15 && tapsRight && errors.length === 0;
 await finish(browser, {
   pass,
   label: '#6051: a wall drawn as batches that stands between the walking camera and the avatar is not drawn, and is drawn again when the avatar faces it',

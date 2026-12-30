@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { formatCents } from '../shared/money.js'; // #4681
 import { loadShippingDestination } from './shop/shippingDestination.js';
 import { shipDimLevels } from './shop/shipDim.js';
+import { cameraCutawayHides } from './shop/cameraCutaway.js';
 import { movementWorld } from './shop/movementWorld.js'; // #4391 (test hook)
 import { batchTierCounts, batchHiddenCount } from './shop/batchTiers.js';
 import { hideLoadingScreen } from './ui/loadingScreen.js';
@@ -1733,12 +1734,20 @@ function shopTapTargets() {
   return tapTargets;
 }
 
+// #6051: what a tap's ray meets among the placed products, nearest first, leaving out what the camera's cut-away is not
+// drawing there (a wall between the camera and the avatar): the tap goes through it, to what the person sees.
+function shopProductHits() {
+  camera.updateMatrixWorld();
+  const viewInverse = camera.matrixWorldInverse.elements;
+  return raycaster.intersectObjects(shopTapTargets(), true).filter((hit) => !cameraCutawayHides(hit.point, viewInverse));
+}
+
 // #4693: e2e-only, what the real click listener's ray hits at a client point (first three hits: the placement it
 // resolves to, how far, and where), so a tap that opened a product from far away can be read instead of guessed.
 window.__testShopRayAt = (clientX, clientY) => {
   const rect = renderer.domElement.getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
-  return raycaster.intersectObjects(shopTapTargets(), true).slice(0, 3).map((hit) => ({
+  return shopProductHits().slice(0, 3).map((hit) => ({
     instanceId: findTappedShopProductFromHit(hit)?.mesh.userData.instanceId ?? null,
     distance: Math.round(hit.distance * 100) / 100,
     point: [hit.point.x, hit.point.y, hit.point.z].map((v) => Math.round(v * 100) / 100),
@@ -1761,7 +1770,7 @@ renderer.domElement.addEventListener('click', (event) => {
     if (Math.hypot(dx, dy) > CLICK_DRAG_THRESHOLD_PX) return;
   }
   raycaster.setFromCamera(ndcFromEvent(event), camera);
-  const hits = raycaster.intersectObjects(shopTapTargets(), true);
+  const hits = shopProductHits();
   // #3447: an assistant standing in front of a product is what was tapped, so
   // it is checked first and wins only when it is the nearer hit.
   const assistantHit = raycaster.intersectObjects(assistantGroups(), true)[0];

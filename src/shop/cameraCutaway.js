@@ -60,6 +60,29 @@ export function cameraCutawayState() {
   return { depthM: depthUniform.value, slope: slopeUniform.value, floorZ: floorUniform.value > -1e8 ? floorUniform.value : null, up: [...upUniform.value] };
 }
 
+// A tap goes through what the cut-away leaves undrawn: a wall the camera looks through must not answer a tap meant for
+// what is seen behind it (its product's card would open for something the person cannot see). `point` is where a tap's
+// ray met a placed product, in the world; `viewInverseElements` is the camera's matrixWorldInverse.elements. True where
+// more than half of the fragments there are dropped, by the same three measures as the shader below.
+const smooth = (edge0, edge1, x) => {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+export function cameraCutawayHides(point, viewInverseElements) {
+  const depth = depthUniform.value;
+  if (!(depth > 0) || !point || !viewInverseElements) return false;
+  const e = viewInverseElements;
+  const vx = e[0] * point.x + e[4] * point.y + e[8] * point.z + e[12];
+  const vy = e[1] * point.x + e[5] * point.y + e[9] * point.z + e[13];
+  const ahead = -(e[2] * point.x + e[6] * point.y + e[10] * point.z + e[14]);
+  const side = Math.hypot(vx, vy) / Math.max(ahead, 0.05);
+  const slope = slopeUniform.value;
+  const inside = (1 - smooth(slope * 0.65, slope, side))
+    * (1 - smooth(depth - CAMERA_CUT_DEPTH_FADE_M, depth, ahead))
+    * smooth(floorUniform.value, floorUniform.value + CAMERA_CUT_FLOOR_FADE_M, point.z);
+  return inside > 0.5;
+}
+
 // Where the fragment stands from the camera, carried from the vertex shader in a varying of the cut-away's own. Every
 // material's vertex shader computes `mvPosition` in <project_vertex> (instancing included), but only the lit ones pass it
 // on as `vViewPosition`: an unlit material (three.js's basic shader, which is what a model marked KHR_materials_unlit

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
   applyCameraCutaway, cameraCutawayState, CAMERA_CUT_DEPTH_M, CAMERA_CUT_DEPTH_UNIFORM, CAMERA_CUT_UP_UNIFORM, CAMERA_CUT_FLOOR_UNIFORM,
-  CAMERA_CUT_FLOOR_MARGIN_M, patchCameraCutawayShader, setCameraCutaway,
+  CAMERA_CUT_FLOOR_MARGIN_M, cameraCutawayHides, patchCameraCutawayShader, setCameraCutaway,
 } from './cameraCutaway.js';
 
 const fragment = '#include <common>\nvarying vec3 vViewPosition;\nvoid main() {\n  #include <clipping_planes_fragment>\n}';
@@ -82,5 +82,24 @@ describe('the camera cut-away (#6051)', () => {
     expect(cameraCutawayState().depthM).toBe(0);
     expect(material.version).toBe(version);
     expect(material.customProgramCacheKey()).toMatch(/camera-cutaway$/);
+  });
+  it('lets a tap through what it is not drawing, and nothing else', () => {
+    // The camera 1.6 m up at y = -4.2, looking level along +y at an avatar standing at the origin with its feet at z = 0.
+    const camera = new THREE.PerspectiveCamera();
+    camera.up.set(0, 0, 1);
+    camera.position.set(0, -4.2, 1.6);
+    camera.lookAt(0, 10, 1.6);
+    camera.updateMatrixWorld();
+    const inverse = camera.matrixWorldInverse.elements;
+    const hides = (x, y, z) => cameraCutawayHides(new THREE.Vector3(x, y, z), inverse);
+    setCameraCutaway(true, { cameraWorldElements: camera.matrixWorld.elements, feetZ: 0 });
+    expect(hides(0, -1.5, 1.4)).toBe(true); // a wall 1.5 m behind the avatar, at chest height: not drawn, so not tapped
+    expect(hides(0, -0.7, 1.0)).toBe(true); // and one right at its back
+    expect(hides(0, -1.5, 0.1)).toBe(false); // the foot of that wall is drawn (nothing at the feet or below is cut)
+    expect(hides(3, -1.5, 1.4)).toBe(false); // the same wall off to the side, outside the cone
+    expect(hides(0, 0.5, 1.4)).toBe(false); // what stands past the avatar
+    expect(hides(0, 6, 1.4)).toBe(false); // a wall ahead
+    setCameraCutaway(false);
+    expect(hides(0, -1.5, 1.4)).toBe(false); // in flight nothing is cut, so every tap lands
   });
 });
