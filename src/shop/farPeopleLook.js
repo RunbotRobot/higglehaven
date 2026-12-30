@@ -9,7 +9,14 @@ export function farLookOf(value) {
   return FAR_LOOKS.includes(value) ? value : null;
 }
 
-// The colour of a far person's clothes.
+// The colour of a far person's arms and legs. An assistant wears her shirt over the default body (src/shop/assistantAvatar.js: the shirt
+// covers the torso), so from far off she is a cream top over the default body's own colour, as she is near (#6024: she was cream all
+// over, and changed as the near ring took over).
+export function farLimbColor(look) {
+  return look === 'own' ? FAR_OWN_AVATAR_CLOTH_COLOR : AVATAR_BODY_COLOR;
+}
+
+// The colour of a far person's top (the torso).
 export function farClothColor(look) {
   if (look === 'assistant') return ASSISTANT_SHIRT_COLOR;
   if (look === 'own') return FAR_OWN_AVATAR_CLOTH_COLOR;

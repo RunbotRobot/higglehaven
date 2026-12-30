@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { farClothColor, farLookOf, FAR_LOOKS } from './farPeopleLook.js';
+import { farClothColor, farLimbColor, farLookOf, FAR_LOOKS } from './farPeopleLook.js';
 import { AVATAR_BODY_COLOR, ASSISTANT_SHIRT_COLOR, FAR_OWN_AVATAR_CLOTH_COLOR, AVATAR_SKIN_COLOR, AVATAR_HAIR_COLOR } from './avatarColors.js';
 
 describe('what a far person is drawn as (#5782)', () => {
@@ -13,6 +13,13 @@ describe('what a far person is drawn as (#5782)', () => {
     expect(farClothColor('assistant')).toBe(ASSISTANT_SHIRT_COLOR);
     expect(farClothColor('own')).toBe(FAR_OWN_AVATAR_CLOTH_COLOR);
     expect(new Set([AVATAR_BODY_COLOR, ASSISTANT_SHIRT_COLOR, FAR_OWN_AVATAR_CLOTH_COLOR, AVATAR_SKIN_COLOR, AVATAR_HAIR_COLOR]).size).toBe(5);
+  });
+  it('an assistant\'s shirt covers her top only: her arms and legs are the default body\'s, as they are near (#6024)', () => {
+    expect(farLimbColor('assistant')).toBe(AVATAR_BODY_COLOR);
+    expect(farLimbColor(null)).toBe(AVATAR_BODY_COLOR);
+    expect(farLimbColor('something new')).toBe(AVATAR_BODY_COLOR);
+    // Someone in an avatar of their own is one plain colour all over: none of the default body shows.
+    expect(farLimbColor('own')).toBe(FAR_OWN_AVATAR_CLOTH_COLOR);
   });
   it('keeps only the looks it can draw', () => {
     expect(FAR_LOOKS.map(farLookOf)).toEqual(FAR_LOOKS);

@@ -109,8 +109,8 @@ import {
 import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
 import { barrierOffset, easeCrowdOffset } from './avatarCrowding.js';
 import { createFarPeople } from './farPeople.js';
-import { farAskDue } from './farPeopleState.js';
-import { walkedOutOfNearRing, farLookOfNearPerson } from './farHandover.js';
+import { farAskDue, FAR_BLEND_MS } from './farPeopleState.js';
+import { walkedOutOfNearRing, farLookOfNearPerson, handoverArrivalLevels, handoverDepartureLevels } from './farHandover.js';
 import { presencePollIntervalMs, reportAsksWhoIsNear, SHOP_PRESENCE_POLL_INTERVAL_MS, creditOrbRefreshIntervalMs, CREDIT_ORB_FULL_REFRESH_INTERVAL_MS } from './presencePollRate.js'; // #5659: the poll's own rates and rule live there
 import { growShopDomeIfNeeded, growShopDomeToHeight } from './sky.js';
 import {
@@ -186,6 +186,8 @@ const SHOP_PRESENCE_REPORT_INTERVAL_MS = 1500;
 // #5782: the far ring of other people, asked for on its own slow clock by the position report and drawn by one instanced mesh.
 let farPeople = null;
 let shopLastFarAskAt = null;
+const handoverTrades = { arrive: 0, depart: 0 };
+window.__shopHandoverTrades = () => ({ ...handoverTrades }); // read-only diagnostic for e2e (#6024), like __shopOtherAvatars
 function farPeopleDrawn() {
   if (!farPeople) {
     farPeople = createFarPeople(scene);
@@ -201,7 +203,9 @@ function farPeopleDrawn() {
 function nearFarIds() {
   const ids = new Set();
   for (const entry of shopOtherAvatars.values()) {
-    if (entry.farId && entry.transitionKind !== 'depart') ids.add(entry.farId);
+    // Someone whose own avatar is still loading stands in the fog of that wait (#4067): their far figure stays until there is a body
+    // to take its place (#6024), so they are not counted as drawn here yet.
+    if (entry.farId && entry.transitionKind !== 'depart' && !entry.modelWait) ids.add(entry.farId);
   }
   return ids;
 }
@@ -223,14 +227,16 @@ function nearRingTest(areaId) {
     return areas.has(presenceAreaId(containing, px, py));
   };
 }
-// Someone the near ring has stopped naming: if they walked out of it (farHandover.js), a far figure grows in where they were last
-// seen, as their avatar goes into its fog, so nobody vanishes at a boundary to grow back seconds later.
+// Someone the near ring has stopped naming: if they walked out of it (farHandover.js), a far figure stands where they were last
+// seen as their avatar resolves away, so nobody vanishes at a boundary to grow back seconds later. Answers whether they walked out:
+// the avatar then trades places with the figure on the spot, without fog (#6024).
 function handOverToFarRing(entry, inNearRing) {
-  if (!entry.farId || !walkedOutOfNearRing({ x: entry.toX, y: entry.toY }, inNearRing)) return;
+  if (!entry.farId || !walkedOutOfNearRing({ x: entry.toX, y: entry.toY }, inNearRing)) return false;
   farPeopleDrawn().seed({
     id: entry.farId, x: entry.toX, y: entry.toY, z: entry.toZ, heading: entry.toHeading,
     look: farLookOfNearPerson({ assistant: Boolean(entry.assistantName), ownAvatar: Boolean(entry.equippedAvatar) }),
   }, performance.now());
+  return true;
 }
 let shopPresenceQuietArea = null; // the area whose last answer was empty; else null
 // #2436: how many consecutive polls an avatar must be missing from before
@@ -1457,11 +1463,14 @@ export function reportOwnPresenceIfNeeded(now) {
     if (askFar) shopLastFarAskAt = now;
     reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged, far: askFar })
       .then(({ avatars, far }) => {
-        if (far) applyFarAnswer(far);
+        // The near answer first (#6024): someone who has just come into reach is named here and left out of `far` in the same
+        // answer, and their far figure has to be handed over to their avatar before the far list is seen to have dropped them.
         if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now);
+        if (far) applyFarAnswer(far);
+        if (avatars) return;
         // A server that does not know the question (an older Worker behind a newer page, after a rollback) answers without
         // a list: stop relying on the report and let the poll ask, or nobody who arrives would ever be seen.
-        else shopPresenceQuietArea = null;
+        shopPresenceQuietArea = null;
       })
       .catch(() => {});
     return;
@@ -1618,12 +1627,32 @@ function applyNearbyAnswer(avatars, token, landletId, now) {
     entry.equippedAvatar = normalizeEquippedAvatar(avatar.equippedAvatar); // #2045
     entry.equippedAnimation = normalizeEquippedAnimation(avatar.equippedAnimation); // #3230
     applyAssistantLook(entry, avatar.assistant); // #3445: a fleet account is drawn as a named assistant
+    // #5782: the far ring's id for this person, and the handover from it. Their far figure, if one is drawn, gives way to the avatar:
+    // on the spot when it stands close (`trade.together`), else by shrinking away where it is. Asked on every answer (a far list that
+    // was already on its way can name them once more), but not while their own avatar is still loading: the figure stays until
+    // there is a body to take its place.
+    entry.farId = typeof avatar.farId === 'string' ? avatar.farId : null;
+    const trade = entry.farId && farPeople && !entry.modelWait
+      ? farPeople.handOver(entry.farId, { x: avatar.x, y: avatar.y, z: avatar.z }, performance.now())
+      : null;
     // #3449: an assistant that comes on shift appears out of fog; one that was
     // on its way out and is back (a late heartbeat) simply stays.
     if (entry.transitionKind === 'depart') {
       entry.transition?.cancel();
       entry.transition = null;
       entry.transitionKind = null;
+    } else if (isNewEntry && trade?.together) {
+      // #6024: they were already in view, as a far figure a few metres from here. No fog, and no arriving somewhere else: the
+      // avatar starts where the figure stands, walks with it to where the person is, and resolves in on the way, while the figure
+      // stays whole until it is done. The frame clock, so the two walk in step.
+      const startedAt = performance.now();
+      entry.fromX = trade.x;
+      entry.fromY = trade.y;
+      entry.fromZ = trade.z;
+      entry.receivedAt = startedAt;
+      entry.lerpDurationMs = FAR_BLEND_MS;
+      entry.group.position.set(trade.x, trade.y, trade.z);
+      startAssistantTransition(entry, 'arrive', startedAt, { handover: true });
     } else if (isNewEntry && (entry.assistantName || !entry.modelWait)) {
       // #4508: everyone arrives through fog, not only assistants ("things arrive in the world through fog",
       // "one event looks the same to everyone"). Someone wearing a model still loading already stands in the
@@ -1631,10 +1660,6 @@ function applyNearbyAnswer(avatars, token, landletId, now) {
       startAssistantTransition(entry, 'arrive', performance.now()); // the frame clock, not the poll's `now`, which is stale by the fetch's latency
     }
     entry.userId = avatar.userId ?? null; // #3447: the account to ask when a shopper taps an assistant
-    // #5782: the far ring's id for this person. Their far figure, if one is still drawn, walks to where they stand and shrinks away
-    // under the fog they arrive through. Asked on every answer: a far list that was already on its way can name them once more.
-    entry.farId = typeof avatar.farId === 'string' ? avatar.farId : null;
-    if (entry.farId && farPeople) farPeople.handOver(entry.farId, { x: avatar.x, y: avatar.y, z: avatar.z }, performance.now());
   }
   // #2436: a single poll missing an avatar that's genuinely still nearby
   // (report/poll cadence phase gap, or the avatar's own report briefly
@@ -1661,8 +1686,10 @@ function applyNearbyAnswer(avatars, token, landletId, now) {
     if (entry.missedPolls < SHOP_OTHER_AVATAR_MISSED_POLLS_BEFORE_DESPAWN) continue;
     // #3449, #4508: anyone whose report lapsed goes back into the fog, not out with a pop (an assistant
     // since #3449, everyone else since #4508). The frame loop removes them once the fog has cleared.
-    startAssistantTransition(entry, 'depart', performance.now());
-    handOverToFarRing(entry, inNearRing ??= nearRingTest(landletId)); // #5782
+    // #5782, #6024: someone who walked out of reach is handed to the far ring: their figure stands there whole and the avatar
+    // resolves away around it, without fog (they have not left the world, only come to be drawn another way).
+    const walkedOut = handOverToFarRing(entry, inNearRing ??= nearRingTest(landletId));
+    startAssistantTransition(entry, 'depart', performance.now(), { handover: walkedOut });
   }
   // #5500, #5659: nobody else here, and nobody still drawn (someone missed once is asked about again at the usual rate, so the
   // two-missed-polls rule and their leaving through fog keep their timing): read this area slowly until someone is in it.
@@ -1969,12 +1996,19 @@ function otherAvatarReducedMotion() {
   }
 }
 
-function startAssistantTransition(entry, kind, now) {
+function startAssistantTransition(entry, kind, now, { handover = false } = {}) {
   entry.transition?.cancel();
   const reducedMotion = otherAvatarReducedMotion();
-  const levels = kind === 'depart'
+  const blendS = FAR_BLEND_MS / 1000;
+  let levels;
+  // #6024: trading places with a far figure is a plain resolve over the blend, with no fog (farHandover.js).
+  if (handover) levels = kind === 'depart' ? (age) => handoverDepartureLevels(age, blendS) : (age) => handoverArrivalLevels(age, blendS);
+  else levels = kind === 'depart'
     ? (age) => assistantDepartureLevels(age, { reducedMotion })
     : (age) => assistantArrivalLevels(age, { reducedMotion });
+  // added for #6024 -- e2e needs to see that someone handed over from or to the far ring resolves on the spot, without fog. A count the
+  // page keeps, not a state to catch: the trade lasts 0.7 s, and a walk that samples a few times a second on a slow machine missed it.
+  if (handover) handoverTrades[kind === 'depart' ? 'depart' : 'arrive'] += 1;
   entry.transitionKind = kind;
   entry.transitionStartedAtMs = now;
   entry.transition = createAssistantTransition({
