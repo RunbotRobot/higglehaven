@@ -105,6 +105,26 @@ describe('GET and POST /api/presence: a person close by in another area', () => 
     expect(after.body.avatars.map((avatar) => [avatar.builderId, avatar.x, avatar.landletId])).toEqual([[neighbour.builderId, BASE + 9, LOT_B]]);
   });
 
+  it('someone the snapshot still has close by, who has since gone far away, is not named at their new place', async () => {
+    await report(me, { landletId: LOT_A, x: BASE, y: 0 });
+    await report(neighbour, { landletId: LOT_B, x: BASE + 20, y: 0 });
+    await report(passerby, { landletId: LOT_B, x: BASE + 60, y: 0 });
+    await turnSnapshotOver();
+    expect(await near(me)).toEqual([neighbour.builderId]); // this read fills the snapshot, with the neighbour 20 m away
+    // They go to a friend ten kilometres off. The snapshot is not turned over: it still has them 20 m away.
+    await report(neighbour, { landletId: 'cell:900:0', x: BASE + 10000, y: 0 });
+    expect((await api('/presence', me.session())).body.avatars).toEqual([]);
+    // The same for the report that asks who is near.
+    const asked = await report(me, { landletId: LOT_A, x: BASE, y: 0, nearby: true });
+    expect(asked.body.avatars).toEqual([]);
+    // And someone who has only stepped a little way, still within reach, is named where they stand now.
+    await report(neighbour, { landletId: LOT_B, x: BASE + 30, y: 0 });
+    expect((await api('/presence', me.session())).body.avatars.map((avatar) => [avatar.builderId, avatar.x])).toEqual([[neighbour.builderId, BASE + 30]]);
+    // Just past the edge by their fresh place: not named, though the snapshot has them inside.
+    await report(neighbour, { landletId: LOT_B, x: BASE + PRESENCE_NEAR_REACH_M + 1, y: 0 });
+    expect(await near(me)).toEqual([]);
+  });
+
   it('a block stays silent within reach, and a person who is flying is shown to nobody', async () => {
     await report(me, { landletId: LOT_A, x: BASE, y: 0 });
     await report(neighbour, { landletId: LOT_B, x: BASE + 20, y: 0 });

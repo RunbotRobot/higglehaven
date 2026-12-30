@@ -95,6 +95,23 @@ export function flowNotes(notes, maxWidth, lineCount, measure, gapLines = 0.5) {
   return out;
 }
 
+// #6032: the letter size for a face too small for the size the builder chose. There the chosen size cannot be honoured anyway
+// (one line of it is taller than the face allows), and the largest letters that stand on the face leave room for a dozen
+// characters: the owner's twenty-character note on a brick read "This is a t…". So the size steps down until the newest note
+// is written whole, and stops at `minPx`, where a note that still does not fit is cut as before. Sizes are in texture pixels;
+// `measureAt(px)` answers the measure for letters that tall, `paddingOf(px)` the margin they keep, `lineOf(px)` a line's height.
+export function fitLetterPx({ newestNote, maxPx, minPx, widthPx, heightPx, measureAt, paddingOf, lineOf }) {
+  const floor = Math.min(maxPx, Math.max(1, Math.round(minPx)));
+  if (!newestNote) return maxPx;
+  for (let px = maxPx; px >= floor; px = Math.min(px - 1, Math.floor(px * 0.92))) {
+    const padding = paddingOf(px);
+    const lineCount = Math.floor((heightPx - padding * 2) / lineOf(px));
+    if (lineCount < 1) continue;
+    if (wrapText(newestNote, widthPx - padding * 2, measureAt(px)).length <= lineCount) return px;
+  }
+  return floor;
+}
+
 function ellipsize(text, maxWidth, measure) {
   let out = text;
   while (out.length > 1 && measure(`${out}…`) > maxWidth) out = out.slice(0, -1);
