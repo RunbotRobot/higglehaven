@@ -1,0 +1,86 @@
+// #6051: with a wall close behind the avatar the follow camera (4.2 m back) stands on the far side of it and looks
+// through it: the bricks between the camera and the avatar fill the screen and hide the person. The owner's rule for the
+// rig ("At the world's edge the avatar and the camera both stay inside, and the distance between them never changes")
+// rules out swinging the camera in, so the rig stays as it is and what stands between the camera and the avatar is not
+// drawn: a cone from the camera toward the avatar, ending a little short of the avatar, in which a placed product's
+// fragments are dropped (dithered at the cone's edge and at its far end, so no hard line is drawn).
+//
+// It is patched where a placement's materials are made (instantiateScene in src/world/models.js), the same place as the
+// ship dim (src/shop/shipDim.js) and for the same reason: loose placements, the instanced batches and their mid and far
+// sets and the far view all draw the materials made there. The arrival dissolve and the tier cross-fade clone a material
+// and chain its `onBeforeCompile` and program key, so they keep the cut-away. Nothing is recompiled to switch it: it is
+// two numbers shared by every material, set once a frame by the Shop camera (setCameraCutaway). Ground, sky, people
+// and the avatar are not placed products and are never cut.
+//
+// Imports only three.js, so it runs in the unit-test pool.
+
+export const CAMERA_CUT_DEPTH_UNIFORM = 'uCamCutDepth';
+export const CAMERA_CUT_SLOPE_UNIFORM = 'uCamCutSlope';
+
+// The cone: how far from the camera it reaches (the avatar stands 4.2 m out, so this leaves a wall just behind the
+// avatar's back alone) and its half-angle as a ratio of sideways to forward distance (the avatar's head to feet, 1.7 m
+// seen from 4.2 m, is about 0.4).
+export const CAMERA_CUT_DEPTH_M = 3.4;
+export const CAMERA_CUT_SLOPE = 0.45;
+
+const depthUniform = { value: 0 }; // 0 = off
+const slopeUniform = { value: CAMERA_CUT_SLOPE };
+
+// Called once a frame by the Shop camera: on while walking, off in flight (the camera is far above what is built).
+export function setCameraCutaway(active) {
+  depthUniform.value = active ? CAMERA_CUT_DEPTH_M : 0;
+}
+
+// For the e2e and the unit tests: what the page holds now.
+export function cameraCutawayState() {
+  return { depthM: depthUniform.value, slope: slopeUniform.value };
+}
+
+// The fragment is dropped when the dithering noise is below how far inside the cone it stands (1 at the axis, falling to
+// 0 across the outer third of the cone and across the last fifth of the depth).
+const CUT_DISCARD = `
+  if (${CAMERA_CUT_DEPTH_UNIFORM} > 0.0) {
+    float camCutZ = vViewPosition.z;
+    float camCutSide = length(vViewPosition.xy) / max(camCutZ, 0.05);
+    float camCutIn = (1.0 - smoothstep(${CAMERA_CUT_SLOPE_UNIFORM} * 0.65, ${CAMERA_CUT_SLOPE_UNIFORM}, camCutSide))
+      * (1.0 - smoothstep(${CAMERA_CUT_DEPTH_UNIFORM} * 0.8, ${CAMERA_CUT_DEPTH_UNIFORM}, camCutZ));
+    if (camCutIn > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+  }
+`;
+
+// Patches a fragment shader; false (nothing changed) for a material whose shader lacks what the cut needs (the view
+// position varying is declared by the standard, physical, phong and lambert shaders, not by the basic one), which stays
+// whole.
+export function patchCameraCutawayShader(shader) {
+  const source = shader.fragmentShader;
+  if (!source.includes('#include <common>') || !source.includes('#include <clipping_planes_fragment>')
+    || !source.includes('varying vec3 vViewPosition')) return false;
+  shader.uniforms[CAMERA_CUT_DEPTH_UNIFORM] = depthUniform;
+  shader.uniforms[CAMERA_CUT_SLOPE_UNIFORM] = slopeUniform;
+  shader.fragmentShader = source
+    .replace('#include <common>', `#include <common>\nuniform float ${CAMERA_CUT_DEPTH_UNIFORM};\nuniform float ${CAMERA_CUT_SLOPE_UNIFORM};`)
+    .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${CUT_DISCARD}`);
+  return true;
+}
+
+function patchMaterial(material) {
+  if (!material || material.userData?.cameraCutaway) return;
+  material.userData.cameraCutaway = true;
+  const previous = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous?.call(material, shader, renderer);
+    patchCameraCutawayShader(shader);
+  };
+  const baseKey = material.customProgramCacheKey ? material.customProgramCacheKey() : '';
+  material.customProgramCacheKey = () => `${baseKey}|camera-cutaway`;
+  material.needsUpdate = true;
+}
+
+// Makes every material under `root` (a freshly cloned model, so the materials are its own) carry the cut-away.
+export function applyCameraCutaway(root) {
+  root.traverse((child) => {
+    if (!child.isMesh || !child.material) return;
+    if (Array.isArray(child.material)) child.material.forEach(patchMaterial);
+    else patchMaterial(child.material);
+  });
+}

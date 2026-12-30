@@ -68,6 +68,7 @@ import {
   supportTopZIn, walkingAltitudeStep,
 } from './movementWorld.js';
 import { keepPairInside } from './rigidCameraPair.js';
+import { setCameraCutaway } from './cameraCutaway.js';
 import { isFlightToggleKeyEvent, isNavigationKeyEvent, isNearbyProductKeyEvent, keyboardAxes, keyboardRise, mergeStickInput } from './keyboardInput.js';
 // #4102: the three flight-height options the owner can fly and compare (off unless chosen).
 import { createHeightControl, FLIGHT_CLIMB_FRACTION } from './flightHeight.js';
@@ -1422,6 +1423,9 @@ function keepShopPairInside() {
 // beyond the walking camera's own existing yaw/pitch state.
 export function positionShopCamera() {
   camera.getWorldDirection(shopViewDirection);
+  // #6051: walking, what stands between the camera and the avatar is not drawn; in flight nothing is cut, and nor when
+  // looking steeply down (a floor under the camera would be what is cut then, and it hides nobody).
+  setCameraCutaway(shopFlightState === 'grounded' && Math.abs(shopViewDirection.z) < 0.77);
   shopCameraAnchor.copy(shopAvatarPosition);
   shopCameraAnchor.z += shopCameraAnchorHeightM();
   camera.position.copy(shopCameraAnchor).addScaledVector(shopViewDirection, -SHOP_CAMERA_FOLLOW_DISTANCE_M);
