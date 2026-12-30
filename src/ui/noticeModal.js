@@ -21,7 +21,8 @@ const okBtn = document.getElementById('notice-modal-ok-btn');
 
 let session = null;
 
-function finish() {
+// `choseOk` is true only for the notice's own button; the corner button and Escape close it without choosing.
+function finish(choseOk) {
   if (!session) return;
   const { resolve, returnFocusEl, restoreModalEl, restoreCloseFn } = session;
   session = null;
@@ -35,11 +36,11 @@ function finish() {
   if (returnFocusEl?.isConnected && returnFocusEl.offsetParent !== null) {
     returnFocusEl.focus({ preventScroll: true });
   }
-  resolve();
+  resolve(choseOk === true);
 }
 
-closeBtn.addEventListener('click', finish);
-okBtn.addEventListener('click', finish);
+closeBtn.addEventListener('click', () => finish(false));
+okBtn.addEventListener('click', () => finish(true));
 
 function present({
   title, message, copyText = null, okLabel = 'OK', returnFocusEl = null, restoreModalEl = null, restoreCloseFn = null,
@@ -62,8 +63,9 @@ function present({
 // (several Build sync failures can land together, and each must be read).
 let queue = Promise.resolve();
 
-// Resolves once the person closes it. `copyText` (optional) is shown in a
-// read-only, selectable field.
+// Resolves once the person closes it: true when they pressed its button (`okLabel`), false when they closed it with
+// the corner button or Escape, for the one notice whose button does something (#6055: Reload). `copyText` (optional)
+// is shown in a read-only, selectable field.
 export function showNotice(options = {}) {
   // #5180: the adult gate's refusal is answered by the card-or-ID step itself; a notice repeating it over the step is noise.
   if (options.message === ADULT_GATE_MESSAGE) return Promise.resolve();
