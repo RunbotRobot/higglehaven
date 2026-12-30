@@ -3,7 +3,7 @@
 // item, and carries the notes newest first, wrapped to its width. One canvas texture per sign, redrawn only when its notes
 // change. The layout is src/shop/signSurfaceLayout.js (pure, unit-tested); this file draws it.
 import * as THREE from 'three';
-import { chooseSignFace, writingArea, flowNotes, signSizeFactor } from './signSurfaceLayout.js';
+import { chooseSignFace, writingArea, flowNotes, signSizeFactor, fitLetterPx } from './signSurfaceLayout.js';
 import { SIGN_PANEL_COLOUR, signInk, signFace, signFont } from './signWriting.js';
 import { loadWordmarkFace } from '../ui/wordmark.js';
 
@@ -12,7 +12,11 @@ const MAX_TEXTURE_PX = 1024;
 const SMALL_FACE_PIXELS_PER_METRE = 2048;
 const SURFACE_OFFSET_M = 0.004; // off the face, so the panel never fights the item's own surface for the same pixels
 const LETTER_HEIGHT_M = 0.09;
+// #6032: the smallest letters a face too small for the builder's size steps down to, so that the newest note is written whole:
+// the lettering of a label on a real thing that size, read from a step or two away.
+const MIN_LETTER_HEIGHT_M = 0.02;
 const LINE_SPACING = 1.25;
+const PADDING_FACTOR = 0.4;
 
 // The item's own bounding box in its own (unscaled) frame, from the geometry of the meshes it carries. Null when it has none.
 export function localBoundingBox(object) {
@@ -61,14 +65,27 @@ export function makeSignSurface(object, notes, { asChild = false } = {}) {
   // #6032: the letters never grow past what lets one line stand on this face (a line needs its spacing and two paddings),
   // so a note on a small face is smaller writing, not missing writing.
   const wantedPx = Math.max(10, Math.round(LETTER_HEIGHT_M * signSizeFactor(style.size) * scale));
-  const fontPx = Math.max(4, Math.min(wantedPx, Math.floor(canvas.height / (LINE_SPACING + 0.8))));
-  const linePx = fontPx * LINE_SPACING;
-  const padding = fontPx * 0.4;
+  const oneLinePx = Math.max(4, Math.min(wantedPx, Math.floor(canvas.height / (LINE_SPACING + PADDING_FACTOR * 2))));
+  const smallFace = oneLinePx < wantedPx;
   // #5026 leaf b: the builder's lettering and colour (the lándlet wordmark's faces and inks). Drawn once in the plain face while
   // the chosen one loads (off the frame, with the FontFace API), then again when it arrives; nothing waits on the download.
   const paint = () => {
     ctx.fillStyle = SIGN_PANEL_COLOUR;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // #6032: where the face is too small for the builder's size, the letters step down until the newest note is written whole
+    // (fitLetterPx). Worked out at each painting: the builder's lettering, when it arrives, is not as wide as the plain face.
+    const fontPx = !smallFace ? oneLinePx : fitLetterPx({
+      newestNote: notes[notes.length - 1],
+      maxPx: oneLinePx,
+      minPx: Math.max(4, MIN_LETTER_HEIGHT_M * scale),
+      widthPx: canvas.width,
+      heightPx: canvas.height,
+      measureAt: (px) => { ctx.font = signFont(style.lettering, px); return (text) => ctx.measureText(text).width; },
+      paddingOf: (px) => px * PADDING_FACTOR,
+      lineOf: (px) => px * LINE_SPACING,
+    });
+    const linePx = fontPx * LINE_SPACING;
+    const padding = fontPx * PADDING_FACTOR;
     ctx.font = signFont(style.lettering, fontPx);
     ctx.fillStyle = signInk(style.colour);
     ctx.textBaseline = 'top';
