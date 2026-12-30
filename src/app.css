@@ -2890,6 +2890,8 @@
          flow and prompt mode, mirroring .bundle-tab-btn's own look one
          level up (that toggle picks a tab *within* manual mode; this one
          picks between manual and prompt mode entirely). */
+      #catalog-mode-tabs[hidden],
+      #catalog-picker.visible #catalog-mode-tabs[hidden] { display: none; } /* #6031: no Prompt entry while the server cannot answer one */
       #catalog-mode-tabs {
         display: flex;
         gap: var(--space-xs);
@@ -8680,6 +8682,7 @@
 /* #4983 (slice 2): the Terms and Privacy links (src/ui/legalLinks.js): small and quiet, never louder than what they sit beside. */
 .legal-links { margin: var(--space-sm) 0 0; font-size: var(--text-sm, 0.8rem); text-align: center; color: rgb(var(--ink-rgb) / 0.7); }
 .legal-links a { color: inherit; text-decoration: underline; }
+#upload-prohibited-line a { color: inherit; text-decoration: underline; } /* #6030: the link to the Terms list wears the hint colour, not the browser blue */
 .help-list .help-legal-links, .help-list .help-about-link { list-style: none; margin-top: var(--space-sm); }
 /* #5290 (a stranger's first ten minutes): the About link in Help drew as the browser's own blue underlined link, beside the quiet Terms and Privacy row. Same quiet dress as that row. */
 .help-list .help-about-link a { color: rgb(var(--ink-rgb) / 0.7); text-decoration: underline; font-size: var(--text-sm, 0.8rem); }

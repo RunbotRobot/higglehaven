@@ -14,6 +14,7 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { buildModelTiers, MID_TEXTURE_MAX_SIZE } from '../modelTiers.js';
+import { buildAvatarFarFigure, hasSkinnedMesh } from '../skinnedBake.js';
 import { rescaleModelFile, markOpaqueColourMapsAsJpeg } from '../modelOptimizer.js';
 import { uploadModelFile } from '../api.js';
 
@@ -32,12 +33,19 @@ const defaultDeps = {
     const gltf = await new GLTFLoader().parseAsync(await blob.arrayBuffer(), '');
     return gltf.scene;
   },
+  // #5782: an avatar's file with its clips beside its scene, which is where the still figure's pose comes from.
+  async parseAvatar(blob) {
+    const gltf = await new GLTFLoader().parseAsync(await blob.arrayBuffer(), '');
+    gltf.scene.animations = gltf.animations || [];
+    return gltf.scene;
+  },
   async exportGlb(object, options) {
     markOpaqueColourMapsAsJpeg(object); // #4813: the mid version's 256px colour maps were PNG too
     const buffer = await new GLTFExporter().parseAsync(object, { binary: true, ...options });
     return new Blob([buffer], { type: GLB_TYPE });
   },
   buildTiers: buildModelTiers,
+  buildFigure: buildAvatarFarFigure,
   nextFrame: nextAnimationFrame,
   rescale: rescaleModelFile,
   upload: uploadModelFile,
@@ -57,7 +65,7 @@ export async function generateModelTierBlobs(fullBlob, { onProgress, ...override
   onProgress?.('Preparing distance versions…');
   const scene = await deps.parseModel(fullBlob);
   const tiers = await deps.buildTiers(scene, { nextFrame: deps.nextFrame });
-  const out = { mid: null, far: null };
+  const out = { mid: null, far: null, skinned: Boolean(scene) && hasSkinnedMesh(scene) }; // #5782: `skinned` says a still figure is what to make instead
   for (const [name, tier, options] of [
     ['mid', tiers.mid, { maxTextureSize: MID_TEXTURE_MAX_SIZE }],
     ['far', tiers.far, {}],
@@ -69,6 +77,26 @@ export async function generateModelTierBlobs(fullBlob, { onProgress, ...override
   return out;
 }
 
+// #5782: the far figure of an avatar, as a .glb: the avatar stood still in its idle pose (or as it rests) and reduced to what a person
+// is from far off (src/skinnedBake.js). `clipRoles` is the seller's stored choice of clips for this file, if any. Resolves to
+// { blob, pose, triangles } or to null when there is nothing worth storing: the file has no skeleton, the figure could not be made
+// light (a far figure is drawn for everyone in view who wears the avatar, so a heavy one is refused here and the plain far figure
+// stands in), or its file is not smaller than the avatar's own.
+export const AVATAR_FAR_FIGURE_MAX_TRIANGLES = 600;
+export async function generateAvatarFarFigureBlob(fullBlob, { clipRoles = null, ...overrides } = {}) {
+  const deps = { ...defaultDeps, ...overrides };
+  const scene = await deps.parseAvatar(fullBlob);
+  const figure = await deps.buildFigure(scene, { clipRoles, nextFrame: deps.nextFrame });
+  if (!figure) return null;
+  try {
+    if (!(figure.triangles?.far > 0) || figure.triangles.far > AVATAR_FAR_FIGURE_MAX_TRIANGLES) return null;
+    const blob = await deps.exportGlb(figure.object, {});
+    return blob.size > 0 && blob.size < fullBlob.size ? { blob, pose: figure.pose, triangles: figure.triangles } : null;
+  } finally {
+    figure.dispose?.();
+  }
+}
+
 // Generates and uploads the tiers of a full model that is already stored.
 // Resolves to { modelMidUrl, modelFarUrl } with null for any tier that could
 // not be made or stored; it never rejects.
@@ -77,6 +105,16 @@ export async function createAndUploadModelTiers(fullBlob, fullSizeBytes, { onPro
   const result = { modelMidUrl: null, modelFarUrl: null };
   try {
     const blobs = await generateModelTierBlobs(fullBlob, { onProgress, ...overrides });
+    // #5782: a model with a skeleton has no reduced versions of its own (the builder declines it), so its far version is a still figure of it:
+    // the avatar stood in its idle pose and reduced (generateAvatarFarFigureBlob). Stored where any product's far version is stored.
+    if (blobs.skinned && !blobs.far) {
+      try {
+        const figure = await generateAvatarFarFigureBlob(fullBlob, { clipRoles: overrides.clipRoles ?? null, ...overrides });
+        if (figure) blobs.far = figure.blob;
+      } catch (err) {
+        console.warn('Could not make a far figure of the avatar; continuing without it:', err);
+      }
+    }
     for (const [name, field] of [['mid', 'modelMidUrl'], ['far', 'modelFarUrl']]) {
       if (!blobs[name]) continue;
       if (shouldContinue && !shouldContinue()) return result;

@@ -31,6 +31,7 @@ import { nextOrientation, saveableOrientation } from '../sell/orientationStep.js
 import { standUpGuess } from './standUpGuess.js';
 import { stageText, formatElapsed, nextProgress } from './generationWait.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mountProhibitedLine } from '../ui/legalLinks.js';
 import { enablePreviewPanAndZoom } from './previewCamera.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
@@ -172,6 +173,7 @@ function refreshClipRolePicker() {
     uploadClipRolesListEl.appendChild(row);
   });
 }
+mountProhibitedLine(document.getElementById('upload-prohibited-line')); // #6030: a line to the Terms' list of what may not be sold, once the Terms may be shown
 const uploadNameInput = document.getElementById('upload-name');
 // #5258: the seller's description and detail rows, under the name; kept in metadata, checked on the step that holds them.
 const uploadProductText = buildProductTextFields();

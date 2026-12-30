@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { walkedOutOfNearRing, farLookOfNearPerson, FAR_HANDOVER_EDGE_M } from './farHandover.js';
+import { walkedOutOfNearRing, farLookOfNearPerson, handoverArrivalLevels, handoverDepartureLevels, FAR_HANDOVER_EDGE_M } from './farHandover.js';
 import { FAR_LOOKS } from './farPeopleLook.js';
 import { presenceAreaId, presenceReadAreaIds, PRESENCE_CELL_M } from '../../shared/presence-area.js';
 
@@ -47,5 +47,17 @@ describe('what a person handed to the far ring wears', () => {
     expect(farLookOfNearPerson({ ownAvatar: true })).toBe('own');
     expect(farLookOfNearPerson({})).toBeNull();
     expect(FAR_LOOKS).toEqual(expect.arrayContaining(['assistant', 'own']));
+  });
+});
+
+describe('an avatar trading places with its far figure (#6024)', () => {
+  it('resolves in over the blend with no fog, and away the same way', () => {
+    expect(handoverArrivalLevels(0, 0.7)).toEqual({ fog: 0, item: 0, done: false });
+    expect(handoverArrivalLevels(0.35, 0.7)).toEqual({ fog: 0, item: 0.5, done: false });
+    expect(handoverArrivalLevels(0.7, 0.7)).toEqual({ fog: 0, item: 1, done: true });
+    expect(handoverDepartureLevels(0, 0.7)).toEqual({ fog: 0, item: 1, done: false });
+    expect(handoverDepartureLevels(0.35, 0.7)).toEqual({ fog: 0, item: 0.5, done: false });
+    expect(handoverDepartureLevels(5, 0.7)).toEqual({ fog: 0, item: 0, done: true });
+    expect(handoverArrivalLevels(NaN, 0.7).item).toBe(0);
   });
 });

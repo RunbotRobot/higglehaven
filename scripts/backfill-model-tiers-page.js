@@ -7,7 +7,7 @@
 // One entry point, window.backfillTiers(base64Glb), resolves to
 // { skinned, mid, far } with each tier as base64 or null.
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { generateModelTierBlobs } from '/src/catalog/modelTierUpload.js';
+import { generateModelTierBlobs, generateAvatarFarFigureBlob } from '/src/catalog/modelTierUpload.js';
 import { boundaryEdgeCountSteps } from '/src/geometrySimplify.js';
 
 const GLB_TYPE = 'model/gltf-binary';
@@ -52,6 +52,17 @@ window.backfillTiers = async (base64Glb) => {
     mid: tiers.mid ? await blobToBase64(tiers.mid) : null,
     far: tiers.far ? await blobToBase64(tiers.far) : null,
   };
+};
+
+// #5782: the far figure of an avatar (a model with a skeleton), made by exactly the code an upload runs: the avatar stood still in its
+// idle pose, or as it rests, and reduced. Resolves to { figure, pose, triangles } with the figure as base64, or to null when the file
+// has no skeleton or no light figure could be made of it. `clipRoles` is the seller's stored choice of clips for this file, if any.
+window.backfillFarFigure = async (base64Glb, clipRoles = null) => {
+  const made = await generateAvatarFarFigureBlob(base64ToBlob(base64Glb), {
+    clipRoles,
+    nextFrame: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  });
+  return made ? { figure: await blobToBase64(made.blob), pose: made.pose, triangles: made.triangles } : null;
 };
 
 // #3527: how many edges of a .glb sit on a hole, summed over its meshes (see

@@ -6,7 +6,10 @@
 // the largest upright face, since a sign is read standing up). `box` is { min: {x,y,z}, max: {x,y,z} } in the item's own
 // frame, Z up. Returns the outward normal (a horizontal axis, as +-1), the face's centre, its width along the reading
 // direction and its height, or null when no face is big enough to write on.
-export const MIN_FACE_M = 0.15;
+// #6032 (owner, 2026-12-29: "I posted a sign, and I couldn't see it"): the note was on a Brick, 11 cm tall, and 0.15 m was the
+// smallest face that took writing, so the note saved and nothing was drawn. A small product's face now takes small writing
+// (src/shop/signSurface.js sizes the lettering to the face); only a face under 4 cm is left bare.
+export const MIN_FACE_M = 0.04;
 
 // #5026 leaf b: `surface` is the builder's choice (shared/sign-style.js): 'auto' is the largest upright face; 'pos-x', 'neg-x',
 // 'pos-y' and 'neg-y' name one face by the direction it looks. A named face too small to write on gives null, so the builder's
@@ -90,6 +93,23 @@ export function flowNotes(notes, maxWidth, lineCount, measure, gapLines = 0.5) {
     if (cut) break;
   }
   return out;
+}
+
+// #6032: the letter size for a face too small for the size the builder chose. There the chosen size cannot be honoured anyway
+// (one line of it is taller than the face allows), and the largest letters that stand on the face leave room for a dozen
+// characters: the owner's twenty-character note on a brick read "This is a t…". So the size steps down until the newest note
+// is written whole, and stops at `minPx`, where a note that still does not fit is cut as before. Sizes are in texture pixels;
+// `measureAt(px)` answers the measure for letters that tall, `paddingOf(px)` the margin they keep, `lineOf(px)` a line's height.
+export function fitLetterPx({ newestNote, maxPx, minPx, widthPx, heightPx, measureAt, paddingOf, lineOf }) {
+  const floor = Math.min(maxPx, Math.max(1, Math.round(minPx)));
+  if (!newestNote) return maxPx;
+  for (let px = maxPx; px >= floor; px = Math.min(px - 1, Math.floor(px * 0.92))) {
+    const padding = paddingOf(px);
+    const lineCount = Math.floor((heightPx - padding * 2) / lineOf(px));
+    if (lineCount < 1) continue;
+    if (wrapText(newestNote, widthPx - padding * 2, measureAt(px)).length <= lineCount) return px;
+  }
+  return floor;
 }
 
 function ellipsize(text, maxWidth, measure) {

@@ -278,6 +278,19 @@ describe('running the backfill (#3415)', () => {
     expect(world.objects.size).toBe(1);
   });
 
+  it('stores the still far figure of a skinned model as its far version only (#5782)', async () => {
+    const world = makeWorld();
+    const rig = await world.addModel({ bytes: makeGlb(4000, 'rig'), category: 'avatar' });
+    const summary = await runBackfill({
+      candidates: onlyCandidates(groupCandidates(world.candidateRows()).candidates, [rig]).candidates,
+      io: world.io(async () => ({ skinned: true, mid: null, far: makeGlb(900, 'figure') })),
+    });
+    expect(summary).toMatchObject({ skippedSkinned: 0, modelsWithTiers: 1, tiersStored: 1, rowsRecorded: 2 }); // the model's row in each table
+    const row = world.rows.products.find((r) => r.model_url === rig);
+    expect(row.model_mid_url).toBeNull();
+    expect(row.model_far_url).toMatch(/^\/uploads\/models\/[0-9a-f]{64}\.glb$/);
+  });
+
   it('stores nothing for a model the builder declined, and drops a tier that is not smaller', async () => {
     const world = makeWorld();
     await world.addModel({ bytes: makeGlb(4000, 'tiny') });

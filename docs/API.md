@@ -4059,6 +4059,13 @@ thing and move with them: a `PATCH` that changes `modelUrl` and does not send a
 fresh `modelMidUrl`/`modelFarUrl` clears whichever it omits, so a reduction of
 the old file never keeps standing in for the new one at a distance.
 
+For a model with a skeleton (an avatar) the seller's browser stores, as `modelFarUrl`, a still figure of it: the avatar stood in its idle pose and
+reduced to a few hundred triangles at most (#5782, `generateAvatarFarFigureBlob`); an avatar has no `modelMidUrl`, and one whose figure cannot be
+made light is stored with none. Nothing about the request changes: it is the same field, the same upload (`?tier=far`) and the same checks.
+That figure is for a person wearing the avatar who is seen from far off. A copy of the product placed on a lándlet never steps down to it
+(#6034): a placed copy is drawn as the file rests, usually arms out, and the figure stands in the idle pose, so the page keeps a placed copy
+of any model with a skeleton on its full model at every distance (`storedVersionsForPlacedCopy` in `src/world/models.js`).
+
 `clipRoles` (#3312, part of #3301) is the seller's own choice of which clip
 of an avatar model plays as idle, walk, fly and (#4960, optional) engaged, the
 pose other people see while its person holds a product's card open, for a model whose clip names
@@ -6969,7 +6976,7 @@ The answer also carries `"paymentChoice": true|false` (#5143): whether `PAYMENT_
 reads it from this same request and words what a refund returns for the state in force (see "The app's refund wording follows
 the payment switch" under the Terms and Privacy pages).
 
-The answer also carries `"bankPriceModel": true|false` (#5812, part of #5795): whether the price model is on, which takes `BANK_PRICE_MODEL_ENABLED` and `PAYMENT_CHOICE_ENABLED` both being the string `true` (`bankPriceModelEnabled`, one definition for the save path and for everything that prices; off, and the owner's yes switches it on). With it on, a product save (`POST /api/catalog`, `POST /api/catalog/listings`, `PATCH /api/catalog/:id`) may say which price the seller typed: `{ "priceTyped": "card", "priceCents": 2000 }` (the price in the world) or `{ "priceTyped": "bank", "bankPriceCents": 2000 }` (the bank price). The typed one is kept exactly (`price_typed`), the other follows from `shared/bank-price.js` (`bank_price_cents`; `price_cents` stays the price in the world, so no reader changes), a price in the world from 1 to 31 cents is refused with a sentence that points to the bank price, and a request that names `priceCents` without `priceTyped` is read as typed in the world. With the switch off `priceTyped` is ignored and migration 0308's triggers keep the bank price in step with `price_cents`.
+The answer also carries `"promptBuild": true|false` (#6031): whether Build's Prompt entry can be answered, which is the image provider's key (`OPENAI_API_KEY`) being set on the Worker, the test `POST /api/catalog/concept-image` makes before it answers 503. Only the yes/no is sent, never the key. Build leaves the Prompt tab out while it is `false`; a read that failed leaves the tab as it is. The answer also carries `"bankPriceModel": true|false` (#5812, part of #5795): whether the price model is on, which takes `BANK_PRICE_MODEL_ENABLED` and `PAYMENT_CHOICE_ENABLED` both being the string `true` (`bankPriceModelEnabled`, one definition for the save path and for everything that prices; off, and the owner's yes switches it on). With it on, a product save (`POST /api/catalog`, `POST /api/catalog/listings`, `PATCH /api/catalog/:id`) may say which price the seller typed: `{ "priceTyped": "card", "priceCents": 2000 }` (the price in the world) or `{ "priceTyped": "bank", "bankPriceCents": 2000 }` (the bank price). The typed one is kept exactly (`price_typed`), the other follows from `shared/bank-price.js` (`bank_price_cents`; `price_cents` stays the price in the world, so no reader changes), a price in the world from 1 to 31 cents is refused with a sentence that points to the bank price, and a request that names `priceCents` without `priceTyped` is read as typed in the world. With the switch off `priceTyped` is ignored and migration 0308's triggers keep the bank price in step with `price_cents`.
 
 ### `GET /api/seller-receives?priceCents=1000` (#5142)
 
@@ -7640,7 +7647,7 @@ not-yet-landed sub-issue of the same tracking issue.
 
 **Far ring (#5782).** A `POST /api/presence` report that sends `"far": true` is also answered with `far`: up to 40 people beyond the
 caller's own area (nearest first, within 600 m, never the caller, anyone either side of a block, or anyone flying), each
-`{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day, and `look` when the person is not drawn as the default body: `"assistant"` for an assistant on shift, `"own"` for someone wearing an avatar of their own (one word, never which avatar). The page draws a far person as the default body simplified, in the near body's own colours, an assistant in her shirt, and someone in their own avatar in plain grey, so nobody changes colour as the near ring takes over (`src/shop/farPeople.js`, `src/shop/avatarColors.js`). It is cut in memory from one
+`{ id, x, y, z, heading }` with position rounded to a metre (height to a tenth) and `id` a hash that changes every UTC day, and `look` when the person is not drawn as the default body: `"assistant"` for an assistant on shift, `"own"` for someone wearing an avatar of their own (one word; but see `figure`). `figure` (#5782) accompanies `look: "own"` when that avatar has a stored far figure (a still, reduced model of it made at its upload or by the backfill): `{ url, orientation? }`, the file's address and the seller's turn, for the page to draw in place of the neutral figure; it says which avatar a far-off person wears, which the near ring already says to anyone in reach. The near ring's `equippedAvatar` carries the same address as `farModelUrl` (only when there is one), so a person who walks out of reach can be handed over to their far figure. The page draws a far person as the default body simplified, in the near body's own colours, an assistant in her shirt, and someone in their own avatar in plain grey, so nobody changes colour as the near ring takes over (`src/shop/farPeople.js`, `src/shop/avatarColors.js`). It is cut in memory from one
 site-wide snapshot of live positions kept in the edge cache for 8 seconds (`worker/lib/far-presence.js`), so it adds no Worker
 request and reads from D1 only the caller's own block list. No chat, voice, crowding or tap belong to it. An assistant on shift is in the
 snapshot at the spot the server gives her (she reports no position of her own), so she is seen from far off like anyone else; a person on her own
@@ -7653,7 +7660,9 @@ someone on the next lándlet a few metres away was left to the far ring and draw
 their own presence row, never from the request, as the area is (#2269). Who is within reach is cut from the far ring's shared snapshot, which
 costs no row; only people the caller's own area did not already answer for are then read, fresh, with the same block and staleness rules, and a
 person who is flying is shown to nobody. So a person who has just come within reach is found when the snapshot next turns over (8 seconds at most),
-and someone the snapshot still has in the caller's own area but who has stepped out of it stays in the answer. An assistant on shift within reach
+and someone the snapshot still has in the caller's own area but who has stepped out of it stays in the answer, as long as the fresh row puts
+them within reach: a person the snapshot has close by who has since gone far away (to a friend, to their last location) is left out, never named
+at their new place. An assistant on shift within reach
 is placed by the server as on her own lándlet. The far ring leaves out whoever the near ring reaches. Nearby chat and voice are unchanged:
 they belong to the area. Measured, rows read by one `GET /api/presence`: alone 20 before and 21 after; one person on the same lándlet 28
 before and after; one person 20 m away on the next lándlet 29 (they were not in the answer before). A poll that finds the snapshot expired
@@ -7668,6 +7677,19 @@ Out of reach: when the near ring stops naming someone who was last seen within 8
 figure grows in where they were last seen as their avatar goes into its fog, and is kept for up to 15 seconds until the far list names them.
 Someone last seen well inside the ring is taken to have gone (signed out, or taken off) and gets no figure. Measured on the two-person walk
 (`e2e/far-people-ring.test.mjs`): a person who came into reach was drawn twice for 0.4 seconds, against 4.4 seconds before.
+
+**The handover is a trade on one spot, without fog (#6024).** Fog is for a thing coming into or going out of one person's view; a person crossing
+from one ring to the other was in view all along. So where a far figure stands within 12 m of the avatar that replaces it, the figure stays whole and
+walks to the avatar's place over 0.7 seconds while the avatar starts at the figure's place and resolves in over the same time with no fog, and is then
+gone; a figure farther off than that (a stale place) still shrinks where it stands. Going out of reach is the same trade the other way: the far figure
+stands whole at once where the avatar was and the avatar resolves away with no fog. An avatar whose model has not arrived yet is not counted as
+drawn by the near ring, so the far figure stays until it has. The far figure itself is three instanced meshes (a top, the limbs, a head), so an
+assistant's figure wears her cream top over blue limbs as her avatar does; three draw calls for the whole ring where there were two, and 212 triangles a figure as before.
+A person who comes into reach is left out of the far list from then on and named by the near ring in an answer of its own, and either can come
+first. So a figure the far list stops naming is kept whole for 6 seconds before it shrinks away (`FAR_DROP_HOLD_MS`), for the near ring to take
+over from, and where one answer carries both lists the near one is read first. Someone who really left the far ring is drawn from far off those
+few seconds longer. The walk checks that at no sampled moment is the person drawn by neither ring, into reach, out of it and back, and that the
+page counted exactly one trade for each step across the edge (`window.__shopHandoverTrades`, a read-only count for the walk).
 
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's

@@ -46,6 +46,7 @@ import {
 // src/build/scene.js -- see that module's own comment.
 // #2560: hideBackupReferenceMesh now lives in src/build/metadataModals.js.
 import { currentAuthUser } from '../account/auth.js';
+import { learnPromptBuild } from '../shop/basketConfig.js';
 import { hideBackupReferenceMesh } from '../build/metadataModals.js';
 import { enterPlacementMode, cancelPlacementMode, pendingPlacement, focusWorldForPlacement } from '../build/scene.js';
 
@@ -300,6 +301,21 @@ for (const btn of catalogModeTabButtons) {
 // load, matching the already-correct initial .active/hidden state the
 // static markup provides.
 renderCatalogMode();
+
+// #6031: while the server cannot answer a prompt (the image provider is not set up) the Prompt entry is not drawn, and the
+// catalog is just the catalog: no tabs, manual mode. Asked each time the picker opens (the answer is read once per page);
+// an answer that could not be read leaves the entry as it is.
+export async function applyPromptAvailability(learn = learnPromptBuild) {
+  const available = await learn();
+  const hide = available === false;
+  const tabsEl = document.getElementById('catalog-mode-tabs');
+  if (tabsEl) tabsEl.hidden = hide;
+  if (hide && activeCatalogMode === 'prompt') {
+    activeCatalogMode = 'manual';
+    renderCatalogMode();
+  }
+  return !hide;
+}
 
 function setPromptModeStatus(text) {
   promptModeStatusEl.textContent = text;
@@ -746,6 +762,7 @@ export function openCatalogPickerForPick(onPick, onDone) {
   openingSeed = newShuffleSeed(); // #5028
   orderTilesAtRandom();
   openModalA11y(catalogPickerEl, closeCatalogPicker);
+  applyPromptAvailability();
 }
 addItemBtn.addEventListener('click', () => {
   if (pendingPlacement) {
@@ -774,6 +791,7 @@ addItemBtn.addEventListener('click', () => {
   openingSeed = newShuffleSeed(); // #5028: a different first glance each time it opens
   orderTilesAtRandom();
   openModalA11y(catalogPickerEl, closeCatalogPicker);
+  applyPromptAvailability();
   if (bundlesLoadFailed) loadBundlesIntoPicker(); // #4314: the earlier request failed; ask again now
 });
 catalogPickerCloseBtn.addEventListener('click', closeCatalogPicker);

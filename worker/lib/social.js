@@ -343,10 +343,15 @@ async function nearbyAvatarsFor(db, sessionBuilder, landletId, at = null) {
     WHERE avatar_presence.user_id IN (${elsewhere.map(() => '?').join(',')}) AND avatar_presence.user_id != ? AND avatar_presence.updated_at >= ?
       AND ${notBlockedEitherWayByUserSql('?', 'avatar_presence.user_id')}
   `).bind(...elsewhere, sessionBuilder.user_id, staleBefore, sessionBuilder.user_id).all()).results;
-  const results = [...ownAreaRows, ...inReach];
+  // Who is within reach was cut from a snapshot a few seconds old, and the rows just read are fresh: someone the snapshot has
+  // standing close by may have gone since (a teleport to a friend, Go to last location, a flight that landed far off). They are
+  // named only if they are still within reach where they stand NOW. Without this a friend who had gone 10,000 m away was still
+  // in the near list, at their new place, until the snapshot turned over, and the page drew their avatar sliding off across the world.
+  const reachSq = NEAR_REACH_M * NEAR_REACH_M;
+  const stillInReach = inReach.filter((row) => here && (row.x - here.x) ** 2 + (row.y - here.y) ** 2 <= reachSq);
+  const results = [...ownAreaRows, ...stillInReach];
   // An assistant on shift is placed by the server: on the lándlet that is her spot, as before, and now also for a caller who stands
   // within reach of her in another area.
-  const reachSq = NEAR_REACH_M * NEAR_REACH_M;
   const shiftCandidates = onShift.filter((row) => row.landlet_id === landletId
     || (here && (row.x - here.x) ** 2 + (row.y - here.y) ** 2 <= reachSq));
   // #2043: docs/SPEC.md's "Flying avatars are invisible to other users" --
@@ -1351,7 +1356,8 @@ async function equippedTemplatesByBuilder(db, builderIds, column) {
     const { results } = await db.prepare(`
       SELECT builders.builder_id AS builder_id, catalog_templates.template_id AS template_id,
         catalog_templates.model_url AS model_url, catalog_templates.skeleton_signature AS skeleton_signature,
-        catalog_templates.clip_roles AS clip_roles, catalog_templates.metadata_json AS metadata_json
+        catalog_templates.clip_roles AS clip_roles, catalog_templates.metadata_json AS metadata_json,
+        catalog_templates.model_far_url AS model_far_url
       FROM builders JOIN catalog_templates ON catalog_templates.template_id = builders.${column}
       WHERE builders.builder_id IN (${chunk.map(() => '?').join(', ')})
         AND catalog_templates.model_url IS NOT NULL
@@ -1359,7 +1365,7 @@ async function equippedTemplatesByBuilder(db, builderIds, column) {
     for (const row of results) {
       found.set(row.builder_id, {
         templateId: row.template_id, modelUrl: row.model_url, skeletonSignature: row.skeleton_signature || null,
-        ...(withClipRoles ? { clipRoles: row.clip_roles ? JSON.parse(row.clip_roles) : null, orientation: avatarOrientationFromMetadataJson(row.metadata_json) } : {}), // #5841: the seller's turn, so others see the worn model stand as it should
+        ...(withClipRoles ? { clipRoles: row.clip_roles ? JSON.parse(row.clip_roles) : null, orientation: avatarOrientationFromMetadataJson(row.metadata_json), ...(row.model_far_url ? { farModelUrl: row.model_far_url } : {}) } : {}), // #5841; #5782: the address of the avatar's still far figure, which the page stands in the far ring when the person walks out of reach: the seller's turn, so others see the worn model stand as it should
       });
     }
   }

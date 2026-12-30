@@ -29,3 +29,16 @@ export function farLookOfNearPerson({ assistant = false, ownAvatar = false } = {
   if (assistant) return 'assistant';
   return ownAvatar ? 'own' : null;
 }
+
+// #6024: how an avatar is drawn while it trades places with its far figure. No fog: fog is for a thing coming into the world, and this
+// person was already in view. The avatar resolves in (or away) over the blend while the figure stands whole on the same spot, so
+// the two are drawn together and at no moment is nobody there. `{ fog, item, done }`, as the fog timelines answer (assistantFog.js).
+const smooth = (t) => { const c = t <= 0 ? 0 : t >= 1 ? 1 : t; return c * c * (3 - 2 * c); };
+export function handoverArrivalLevels(ageS, blendS) {
+  const age = Math.max(0, Number.isFinite(ageS) ? ageS : 0);
+  return { fog: 0, item: smooth(age / blendS), done: age >= blendS };
+}
+export function handoverDepartureLevels(ageS, blendS) {
+  const age = Math.max(0, Number.isFinite(ageS) ? ageS : 0);
+  return { fog: 0, item: 1 - smooth(age / blendS), done: age >= blendS };
+}

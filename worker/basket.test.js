@@ -141,20 +141,32 @@ describe('GET /api/basket-config (#4664)', () => {
   it('is public and says whether a basket can be paid for, from the one switch the checkout reads', async () => {
     const off = await api('/basket-config');
     expect(off.response.status).toBe(200);
-    expect(off.body).toEqual({ checkoutEnabled: false, paymentChoice: false, bankPriceModel: false });
+    expect(off.body).toEqual({ checkoutEnabled: false, paymentChoice: false, bankPriceModel: false, promptBuild: false });
     env.BASKET_CHECKOUT_ENABLED = 'true';
     try {
-      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: true, paymentChoice: false, bankPriceModel: false });
+      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: true, paymentChoice: false, bankPriceModel: false, promptBuild: false });
     } finally {
       env.BASKET_CHECKOUT_ENABLED = undefined;
     }
     // Anything but the exact string "true" is off, as for the checkout itself.
     env.BASKET_CHECKOUT_ENABLED = '1';
     try {
-      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: false, paymentChoice: false, bankPriceModel: false });
+      expect((await api('/basket-config')).body).toEqual({ checkoutEnabled: false, paymentChoice: false, bankPriceModel: false, promptBuild: false });
     } finally {
       env.BASKET_CHECKOUT_ENABLED = undefined;
     }
+  });
+  // #6031: whether Build's Prompt entry can be answered is the image provider's key being set; it is never shown, only whether it is there.
+  it('says whether Build\'s Prompt entry can be answered, without showing the key', async () => {
+    env.OPENAI_API_KEY = 'sk-test-not-real';
+    try {
+      const on = await api('/basket-config');
+      expect(on.body.promptBuild).toBe(true);
+      expect(JSON.stringify(on.body)).not.toContain('sk-test');
+    } finally {
+      env.OPENAI_API_KEY = undefined;
+    }
+    expect((await api('/basket-config')).body.promptBuild).toBe(false);
   });
   // #5143: the payment switch rides on the same answer, so the app's refund wording follows it. Only the exact string "true".
   it('says whether the payment choice is in force, from the switch the checkout reads', async () => {

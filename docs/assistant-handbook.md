@@ -969,8 +969,9 @@ top left is the small round bud with the higglehaven logo: tap it and it unfolds
    its name or because it was used lately.
 2. Scroll the list, or type in the "Search" box, which shows only the products that
    contain what was typed. "All", "Products" and "Bundles" on the same row narrow it
-   to everything, single products or saved bundles. "Manual" and "Prompt" are at
-   the top, beside the close button.
+   to everything, single products or saved bundles. A "Prompt" tab (describing what
+   you want in words) is there only once building from a prompt is switched on;
+   until then the list is all there is.
 3. Tap a product's name. The list closes and the top of the screen says "Tap a spot
    to place" and the product's name.
 4. Tap the ground where you want it. On a keyboard, press Enter instead: it places the
@@ -1561,6 +1562,23 @@ nobody owns and nothing uses is removed completely.
 ```controls sell
 .mode-nav-btn[data-mode="sell"] | Sell
 #bud-petal-sell-payouts | Payouts
+```
+
+### What am I not allowed to sell?
+
+1. The Terms have a section called "Products that may not be sold". It lists five kinds of product: weapons capable of serious harm, controlled substances and drug paraphernalia, adult content, counterfeit goods and trademarked goods sold without permission, and live animals.
+2. When they add a product (tap the round logo at the top left, then the "Sell" petal, then "Add a product"), a short line under "Name" says "Some products may not be sold." and links to that section, once the Terms are open to the public. The link opens in a new tab, so what they have typed stays where it is.
+3. Anyone can report a product that breaks the list, and one that does can be removed.
+
+**You will see:** the line "Some products may not be sold. See what is not allowed" under "Name" in "Add a product".
+
+**If something goes wrong:**
+- The line is not there: the Terms are not public yet, so say what the list says and offer to pass it to the team.
+- They ask whether one specific product is allowed: say plainly that you cannot rule on it and use the runbook's hand-off.
+
+```controls sell
+.mode-nav-btn[data-mode="sell"] | Sell
+#bud-petal-sell-add-product | Add a product
 ```
 
 ### Where do I see what I have sold, and mark something shipped?

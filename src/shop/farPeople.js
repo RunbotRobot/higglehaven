@@ -4,14 +4,14 @@
 // assistant on shift wears her own shirt from far off too. Someone wearing an avatar of their own is drawn as the same figure in a
 // plain grey until their avatar's far version is drawn here: the far ring says only that they wear one (farPeopleLook.js).
 //
-// Two instanced meshes, so two draw calls however many people: the clothes (torso, arms and legs, coloured per person) and the head
-// (skin and hair, the same for everyone). 212 triangles a figure, 8,480 for all forty (it was one blob of 96, 3,840 for forty, in one
-// draw call). No chat, voice, crowding or tap belong to a far person, and someone who comes near is drawn
+// Three instanced meshes, so three draw calls however many people: the top and the limbs (each coloured per person; they differ on an
+// assistant, whose shirt covers her torso only, #6024) and the head (skin and hair, the same for everyone). 212 triangles a figure,
+// 8,480 for all forty (it was one blob of 96, 3,840 for forty, in one draw call). No chat, voice, crowding or tap belong to a far person, and someone who comes near is drawn
 // by the near ring as before. The world is z up, as everywhere in Shop.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createFarPeopleState, applyFarList, farPeopleToDraw, handFarPersonOver, seedFarPerson, FAR_PEOPLE_CAP } from './farPeopleState.js';
-import { farClothColor } from './farPeopleLook.js';
+import { farClothColor, farLimbColor } from './farPeopleLook.js';
 import { AVATAR_SKIN_COLOR, AVATAR_HAIR_COLOR } from './avatarColors.js';
 import {
   SHOP_AVATAR_LEG_LENGTH_M, SHOP_AVATAR_LEG_RADIUS_M, SHOP_AVATAR_HIP_WIDTH_M, SHOP_AVATAR_TORSO_LENGTH_M, SHOP_AVATAR_TORSO_RADIUS_M,
@@ -42,14 +42,17 @@ function limb(radius, length, x, topZ) {
   return g;
 }
 
-// The clothes of the default body, each part where createShopAvatar puts it, in white so that each person's own colour is the instance's.
-function clothesGeometry() {
+// The default body's top and its arms and legs, each part where createShopAvatar puts it, in white so that each person's own colour is
+// the instance's. Two meshes, because the top and the limbs are not always one colour: an assistant's shirt covers her torso only (#6024).
+function topGeometry() {
   const torso = new THREE.CapsuleGeometry(SHOP_AVATAR_TORSO_RADIUS_M, SHOP_AVATAR_TORSO_LENGTH_M, 2, 6);
   torso.rotateX(Math.PI / 2);
   torso.translate(0, 0, SHOP_AVATAR_LEG_LENGTH_M + SHOP_AVATAR_TORSO_LENGTH_M / 2 + SHOP_AVATAR_TORSO_RADIUS_M);
+  return merged([painted(torso, 0xffffff)]);
+}
+function limbsGeometry() {
   const shoulderZ = SHOP_AVATAR_LEG_LENGTH_M + SHOP_AVATAR_TORSO_LENGTH_M + SHOP_AVATAR_TORSO_RADIUS_M * 0.6;
   return merged([
-    torso,
     limb(SHOP_AVATAR_LEG_RADIUS_M, SHOP_AVATAR_LEG_LENGTH_M, -SHOP_AVATAR_HIP_WIDTH_M, SHOP_AVATAR_LEG_LENGTH_M),
     limb(SHOP_AVATAR_LEG_RADIUS_M, SHOP_AVATAR_LEG_LENGTH_M, SHOP_AVATAR_HIP_WIDTH_M, SHOP_AVATAR_LEG_LENGTH_M),
     limb(SHOP_AVATAR_ARM_RADIUS_M, SHOP_AVATAR_ARM_LENGTH_M, -SHOP_AVATAR_SHOULDER_WIDTH_M, shoulderZ),
@@ -75,11 +78,14 @@ const trianglesOf = (geometry) => geometry.attributes.position.count / 3;
 
 export function createFarPeople(scene) {
   const state = createFarPeopleState();
-  const clothes = new THREE.InstancedMesh(clothesGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), FAR_PEOPLE_CAP);
+  const clothes = new THREE.InstancedMesh(topGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), FAR_PEOPLE_CAP);
+  const limbs = new THREE.InstancedMesh(limbsGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), FAR_PEOPLE_CAP);
   const heads = new THREE.InstancedMesh(headGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), FAR_PEOPLE_CAP);
   clothes.name = 'far-people';
+  limbs.name = 'far-people-limbs';
   heads.name = 'far-people-heads';
-  for (const mesh of [clothes, heads]) {
+  const meshes = [clothes, limbs, heads];
+  for (const mesh of meshes) {
     mesh.count = 0;
     mesh.frustumCulled = false; // instances span the world; the bounding sphere is the one figure's
     scene.add(mesh);
@@ -106,26 +112,26 @@ export function createFarPeople(scene) {
         quaternion.setFromAxisAngle(up, person.heading);
         scale.setScalar(person.size);
         matrix.compose(position, quaternion, scale);
-        clothes.setMatrixAt(n, matrix);
-        heads.setMatrixAt(n, matrix);
+        for (const mesh of meshes) mesh.setMatrixAt(n, matrix);
         clothes.setColorAt(n, cloth.setHex(farClothColor(person.look)));
+        limbs.setColorAt(n, cloth.setHex(farLimbColor(person.look)));
         n += 1;
       }
-      clothes.count = n;
-      heads.count = n;
-      clothes.instanceMatrix.needsUpdate = true;
-      heads.instanceMatrix.needsUpdate = true;
-      if (clothes.instanceColor) clothes.instanceColor.needsUpdate = true;
+      for (const mesh of meshes) {
+        mesh.count = n;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
     },
-    clear() { state.people.clear(); clothes.count = 0; heads.count = 0; },
+    clear() { state.people.clear(); for (const mesh of meshes) mesh.count = 0; },
     count() { return clothes.count; },
     // Read-only, for e2e and live looks: where each far person is drawn, how much of them, and what they are drawn as.
     drawn(nowMs) {
       return farPeopleToDraw(state, nowMs).map((p) => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), z: p.z, size: Math.round(p.size * 100) / 100, ...(p.look ? { look: p.look } : {}) }));
     },
-    trianglesPerFigure() { return trianglesOf(clothes.geometry) + trianglesOf(heads.geometry); },
+    trianglesPerFigure() { return meshes.reduce((sum, mesh) => sum + trianglesOf(mesh.geometry), 0); },
     dispose() {
-      for (const mesh of [clothes, heads]) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
+      for (const mesh of meshes) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
     },
   };
 }
