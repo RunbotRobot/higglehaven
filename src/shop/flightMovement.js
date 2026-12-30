@@ -1425,9 +1425,6 @@ function keepShopPairInside() {
 // beyond the walking camera's own existing yaw/pitch state.
 export function positionShopCamera() {
   camera.getWorldDirection(shopViewDirection);
-  // #6051: walking, what stands between the camera and the avatar is not drawn; in flight nothing is cut, and nor when
-  // looking steeply down (a floor under the camera would be what is cut then, and it hides nobody).
-  setCameraCutaway(shopFlightState === 'grounded' && Math.abs(shopViewDirection.z) < 0.77);
   shopCameraAnchor.copy(shopAvatarPosition);
   shopCameraAnchor.z += shopCameraAnchorHeightM();
   camera.position.copy(shopCameraAnchor).addScaledVector(shopViewDirection, -SHOP_CAMERA_FOLLOW_DISTANCE_M);
@@ -1451,6 +1448,13 @@ export function positionShopCamera() {
     const cameraDomeRadiusM = shopMaxRadiusAtWorldZM(camera.position.z, (activeWorldRadiusM() ?? 0) - SHOP_CAMERA_DOME_MARGIN_M);
     clampShopRadius(camera.position, Math.min(Math.max(cameraWallRadiusM, cameraAnchorRadiusM), cameraDomeRadiusM), true);
   }
+  // #6051: walking, what stands between the camera and the avatar is not drawn; in flight nothing is cut, and nor when
+  // looking steeply down (a floor under the camera would be what is cut then, and it hides nobody). Set here, once the
+  // camera has taken its place, because the cut reads the camera's own matrix to keep the floor at the avatar's feet whole.
+  camera.updateMatrixWorld();
+  setCameraCutaway(shopFlightState === 'grounded' && Math.abs(shopViewDirection.z) < 0.77, {
+    cameraWorldElements: camera.matrixWorld.elements, feetZ: shopAvatarPosition.z,
+  });
   // #1631: e2e-only hook (same "expose computed state purely for
   // verification" convention as window.__shopInstanceDisposedCount) --
   // lets a test confirm the avatar/camera's real world z stays under the

@@ -194,7 +194,9 @@ async function wallShare(name) {
     canvas.width = img.width; canvas.height = img.height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0);
-    const top = Math.round(img.height * 0.3); const height = Math.round(img.height * 0.5);
+    // From above the avatar's head to its knees: the foot of a wall is never cut (nothing at the avatar's feet or below
+    // is), so the strip at the feet keeps its wall and is left out of the count.
+    const top = Math.round(img.height * 0.3); const height = Math.round(img.height * 0.38);
     const share = (left, width) => {
       const data = ctx.getImageData(left, top, width, height).data;
       let red = 0;
@@ -213,6 +215,10 @@ const cut = await page.evaluate(() => window.__testShopCameraCutaway?.() ?? null
 const backNear = await wallShare('back-to-the-wall-1-5m');
 await standFacing(3, 0);
 const backFar = await wallShare('back-to-the-wall-3m');
+// Backed right up to it: the wall is 0.7 m behind the avatar, 3.5 m from the camera. The first cone stopped at 3.4 m and
+// left this wall whole; the cut now reaches the avatar's back.
+await standFacing(0.7, 0);
+const backClose = await wallShare('back-to-the-wall-0-7m');
 // The wall behind the avatar's back but in front of the camera stays: back to the wall with the wall 5 m behind (0.8 m
 // beyond the camera, so not between the two) changes nothing, and facing it again draws it again.
 await standFacing(2, Math.PI);
@@ -220,12 +226,12 @@ const facingAgain = await wallShare('facing-again');
 
 console.log('NOTE: the cut-away is on while walking (depth in metres, 0 is off):', JSON.stringify(cut));
 const show = (m) => `${m.centre}% around the avatar, ${m.band}% across the screen`;
-console.log(`NOTE: how much is wall: facing it ${show(facing)} | back to it at 1.5 m ${show(backNear)} | back to it at 3 m ${show(backFar)} | facing it again ${show(facingAgain)}`);
+console.log(`NOTE: how much is wall: facing it ${show(facing)} | back to it at 0.7 m ${show(backClose)} | at 1.5 m ${show(backNear)} | at 3 m ${show(backFar)} | facing it again ${show(facingAgain)}`);
 
 // Facing the wall it fills the box behind the avatar (the avatar itself takes some of it). With the wall behind the camera's
 // cone the box is clear, and most of the width with it; before the fix an unlit wall filled both entirely.
 const pass = created.status < 300 && loaded && cut?.depthM > 0 && facing.centre > 50 && facingAgain.centre > 50
-  && backNear.centre < 5 && backFar.centre < 5 && backNear.band < 15 && backFar.band < 15 && errors.length === 0;
+  && backClose.centre < 5 && backNear.centre < 5 && backFar.centre < 5 && backNear.band < 15 && backFar.band < 15 && errors.length === 0;
 await finish(browser, {
   pass,
   label: '#6051: a wall drawn as batches that stands between the walking camera and the avatar is not drawn, and is drawn again when the avatar faces it',
