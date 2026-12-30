@@ -131,6 +131,39 @@ describe('createAndUploadModelTiers', () => {
     expect(out).toEqual({ modelMidUrl: null, modelFarUrl: '/uploads/models/far.glb' });
   });
 
+  it('#5782: a model with a skeleton gets a still far figure stored as its far version, and no mid version', async () => {
+    const skinnedScene = { traverse: (visit) => visit({ isSkinnedMesh: true }) };
+    const d = {
+      ...deps({ mid: { object: 'mid-object', sharesFullModel: true }, far: { object: 'far-object', sharesFullModel: true } }),
+      parseModel: vi.fn(async () => skinnedScene),
+      parseAvatar: vi.fn(async () => 'avatar-scene'),
+      buildFigure: vi.fn(async () => ({ object: 'figure-object', pose: 'idle', triangles: { full: 20000, far: 180 }, dispose: vi.fn() })),
+      exportGlb: vi.fn(async () => blobOf(60)),
+    };
+    const out = await createAndUploadModelTiers(fullBlob, FULL_SIZE, { ...d, clipRoles: { idle: 'Stand' } });
+    expect(out).toEqual({ modelMidUrl: null, modelFarUrl: '/uploads/models/far.glb' });
+    expect(d.upload.mock.calls.map(([, options]) => options)).toEqual([{ tier: 'far' }]);
+    expect(d.buildFigure).toHaveBeenCalledWith('avatar-scene', expect.objectContaining({ clipRoles: { idle: 'Stand' } }));
+  });
+
+  it('#5782: an avatar whose figure cannot be made is stored with no far version, and the upload goes on', async () => {
+    const skinnedScene = { traverse: (visit) => visit({ isSkinnedMesh: true }) };
+    const d = {
+      ...deps({ mid: { object: 'mid-object', sharesFullModel: true }, far: { object: 'far-object', sharesFullModel: true } }),
+      parseModel: vi.fn(async () => skinnedScene),
+      parseAvatar: vi.fn(async () => 'avatar-scene'),
+      buildFigure: vi.fn(async () => null),
+    };
+    await expect(createAndUploadModelTiers(fullBlob, FULL_SIZE, d)).resolves.toEqual({ modelMidUrl: null, modelFarUrl: null });
+    expect(d.upload).not.toHaveBeenCalled();
+  });
+
+  it('#5782: a model without a skeleton never asks for a figure', async () => {
+    const d = { ...deps(), buildFigure: vi.fn(async () => null), parseAvatar: vi.fn(async () => 'x') };
+    await createAndUploadModelTiers(fullBlob, FULL_SIZE, d);
+    expect(d.parseAvatar).not.toHaveBeenCalled();
+  });
+
   it('stops uploading once the seller has moved on', async () => {
     const d = deps();
     let calls = 0;
