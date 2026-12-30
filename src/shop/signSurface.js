@@ -3,7 +3,7 @@
 // item, and carries the notes newest first, wrapped to its width. One canvas texture per sign, redrawn only when its notes
 // change. The layout is src/shop/signSurfaceLayout.js (pure, unit-tested); this file draws it.
 import * as THREE from 'three';
-import { chooseSignFace, writingArea, flowNotes, signSizeFactor, fitLetterPx } from './signSurfaceLayout.js';
+import { chooseSignFace, writingArea, flowNotes, signSizeFactor, fitLetterPx, writingTopPx } from './signSurfaceLayout.js';
 import { SIGN_PANEL_COLOUR, signInk, signFace, signFont } from './signWriting.js';
 import { loadWordmarkFace } from '../ui/wordmark.js';
 
@@ -92,7 +92,7 @@ export function makeSignSurface(object, notes, { asChild = false } = {}) {
     const measure = (text) => ctx.measureText(text).width;
     const lineCount = Math.floor((canvas.height - padding * 2) / linePx);
     const lines = flowNotes(notes, canvas.width - padding * 2, lineCount, measure);
-    let y = padding;
+    let y = writingTopPx({ lines, fontPx, linePx, heightPx: canvas.height, padding, centred: smallFace });
     for (const line of lines) {
       y += line.gapBefore * linePx;
       ctx.fillText(line.text, padding, y);
