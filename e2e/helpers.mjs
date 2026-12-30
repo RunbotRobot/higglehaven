@@ -1313,3 +1313,14 @@ export async function openCartFromCard(page, press = async (selector) => { await
     tabNote: document.querySelector('#bud-leaf-basket .basket-tab-note')?.textContent.trim() ?? '',
   }));
 }
+
+// #6031: Build leaves its Prompt entry out while the server cannot answer a prompt (the image provider's key is not set, as in
+// every local world here). A walk that goes through the Prompt tab says the server can, before the page asks: the answer is
+// the real /api/basket-config with that one field turned on, so nothing else about the page changes.
+export async function pretendPromptBuildIsOn(page) {
+  await page.route('**/api/basket-config', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json().catch(() => ({}));
+    await route.fulfill({ response, json: { ...body, promptBuild: true } });
+  });
+}

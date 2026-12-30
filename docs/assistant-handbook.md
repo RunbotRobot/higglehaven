@@ -969,8 +969,9 @@ top left is the small round bud with the higglehaven logo: tap it and it unfolds
    its name or because it was used lately.
 2. Scroll the list, or type in the "Search" box, which shows only the products that
    contain what was typed. "All", "Products" and "Bundles" on the same row narrow it
-   to everything, single products or saved bundles. "Manual" and "Prompt" are at
-   the top, beside the close button.
+   to everything, single products or saved bundles. A "Prompt" tab (describing what
+   you want in words) is there only once building from a prompt is switched on;
+   until then the list is all there is.
 3. Tap a product's name. The list closes and the top of the screen says "Tap a spot
    to place" and the product's name.
 4. Tap the ground where you want it. On a keyboard, press Enter instead: it places the

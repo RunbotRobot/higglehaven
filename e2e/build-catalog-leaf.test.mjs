@@ -3,10 +3,11 @@
 // (not a 220 px column), a capped height with the world in view above it, Manual
 // and Prompt on the header row beside the close button, Search and the All | Products | Bundles chips
 // on one row that stays on top, and ONE scrolling region under it. 390x844.
-import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, finish, pretendPromptBuildIsOn } from './helpers.mjs';
 
 const LABEL = 'Build Catalog Leaf';
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
+await pretendPromptBuildIsOn(page); // #6031
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
 await claimLandlet(page);
 await page.waitForTimeout(800);

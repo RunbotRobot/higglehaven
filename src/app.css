@@ -2890,6 +2890,8 @@
          flow and prompt mode, mirroring .bundle-tab-btn's own look one
          level up (that toggle picks a tab *within* manual mode; this one
          picks between manual and prompt mode entirely). */
+      #catalog-mode-tabs[hidden],
+      #catalog-picker.visible #catalog-mode-tabs[hidden] { display: none; } /* #6031: no Prompt entry while the server cannot answer one */
       #catalog-mode-tabs {
         display: flex;
         gap: var(--space-xs);
