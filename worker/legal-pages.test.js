@@ -7,6 +7,7 @@ import { ADDRESS_KEPT_AFTER_SHIPPING_DAYS } from './lib/shipping-address.js';
 import { THREAD_KEPT_MS } from './lib/assistant-chat.js';
 import { NCMEC_EVIDENCE_RETENTION_MS } from './lib/ncmec-evidence.js';
 import { STRIKE_LADDER_TEMPORARY_GRACE_DAYS, STRIKE_LADDER_PERMANENT_GRACE_DAYS } from './lib/reputation.js';
+import { PROHIBITED_CATEGORIES, assertNotProhibitedContent } from './lib/prohibited-content.js';
 import privacyHtml from '../public/privacy.html?raw';
 import termsHtml from '../public/terms.html?raw';
 
@@ -91,5 +92,16 @@ describe('the Privacy page says what the code does', () => {
   it('is linked from the Terms, and both link back to the world', () => {
     expect(termsHtml).toContain('href="/privacy"');
     expect(privacyHtml).toContain('href="/"');
+  });
+});
+
+describe('the Terms list what may not be sold (#6030)', () => {
+  it('names every category the listing check enforces, under an anchor Add a product links to', () => {
+    expect(termsHtml).toContain('id="products-not-allowed"');
+    for (const category of PROHIBITED_CATEGORIES) {
+      expect(termsHtml, category.label).toContain(`<li>${category.label}</li>`);
+      // and the check really refuses what the page says (the first phrase of each category stands for it)
+      expect(() => assertNotProhibitedContent({ name: `a ${category.phrases[0]} set` })).toThrow();
+    }
   });
 });

@@ -63,6 +63,7 @@ export const MANUALS = [
       'How do I sell a product someone else already made?',
       'How do I find, change the price of, or rename one of my products?',
       'How do I take a product off sale, and what do buyers keep?',
+      'What am I not allowed to sell?',
       'Where do I set up payouts and tax forms?',
       'Where do I see what I have sold, and mark something shipped?',
     ],
