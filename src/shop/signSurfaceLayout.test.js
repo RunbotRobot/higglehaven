@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chooseSignFace, writingArea, wrapText, flowNotes, signSizeFactor, otherNotesForCard } from './signSurfaceLayout.js';
+import { chooseSignFace, writingArea, wrapText, flowNotes, signSizeFactor, otherNotesForCard, fitLetterPx } from './signSurfaceLayout.js';
 
 const box = (x, y, z) => ({ min: { x: -x / 2, y: -y / 2, z: -z / 2 }, max: { x: x / 2, y: y / 2, z: z / 2 } });
 const measure = (s) => s.length; // one unit per character
@@ -99,5 +99,51 @@ describe('otherNotesForCard (#5026 leaf d)', () => {
     const posts = [post(1, 'a'), post(2, 'b')];
     otherNotesForCard(posts, 'me');
     expect(posts.map((p) => p.postId)).toEqual(['p1', 'p2']);
+  });
+});
+
+describe('the letter size on a face too small for the builder\'s size (#6032)', () => {
+  // A brick's side as the surface draws it: 31.2 x 9.8 cm of writing area at 2048 px a metre. Letters about 0.55 of their
+  // height wide, a margin of 0.4 of a letter, a line 1.25 letters tall (src/shop/signSurface.js).
+  const brick = {
+    widthPx: 639, heightPx: 200, maxPx: 97, minPx: 41,
+    measureAt: (px) => (text) => text.length * px * 0.55,
+    paddingOf: (px) => px * 0.4,
+    lineOf: (px) => px * 1.25,
+  };
+  const linesAt = (note, px) => wrapText(note, brick.widthPx - brick.paddingOf(px) * 2, brick.measureAt(px));
+  const roomAt = (px) => Math.floor((brick.heightPx - brick.paddingOf(px) * 2) / brick.lineOf(px));
+
+  it('a twenty-character note on a brick is written whole, in smaller letters, where the largest letters showed eleven characters', () => {
+    const note = 'This is a test note.';
+    expect(linesAt(note, brick.maxPx).length).toBeGreaterThan(roomAt(brick.maxPx)); // at the largest size it was cut
+    const px = fitLetterPx({ ...brick, newestNote: note });
+    expect(px).toBeLessThan(brick.maxPx);
+    expect(px).toBeGreaterThanOrEqual(brick.minPx);
+    expect(linesAt(note, px).length).toBeLessThanOrEqual(roomAt(px));
+    expect(flowNotes([note], brick.widthPx - brick.paddingOf(px) * 2, roomAt(px), brick.measureAt(px)).map((line) => line.text).join(' ')).toBe(note);
+  });
+
+  it('keeps the largest letters for a note they already show whole', () => {
+    expect(fitLetterPx({ ...brick, newestNote: 'Hi there' })).toBe(brick.maxPx);
+    expect(fitLetterPx({ ...brick, newestNote: '' })).toBe(brick.maxPx);
+  });
+
+  it('picks the largest size that shows the note whole, not the smallest', () => {
+    const px = fitLetterPx({ ...brick, newestNote: 'This is a test note.' });
+    const larger = Math.ceil(px / 0.92) + 1;
+    expect(linesAt('This is a test note.', larger).length).toBeGreaterThan(roomAt(larger));
+  });
+
+  it('stops at the smallest letters, where a note too long for the face is cut as before', () => {
+    const long = 'word '.repeat(56).trim();
+    const px = fitLetterPx({ ...brick, newestNote: long });
+    expect(px).toBe(brick.minPx);
+    const shown = flowNotes([long], brick.widthPx - brick.paddingOf(px) * 2, roomAt(px), brick.measureAt(px));
+    expect(shown.at(-1).text.endsWith('…')).toBe(true);
+  });
+
+  it('never answers more than the largest size, whatever the smallest is said to be', () => {
+    expect(fitLetterPx({ ...brick, minPx: 500, newestNote: 'word '.repeat(56).trim() })).toBe(brick.maxPx);
   });
 });
