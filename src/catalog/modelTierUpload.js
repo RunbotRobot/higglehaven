@@ -82,7 +82,14 @@ export async function generateModelTierBlobs(fullBlob, { onProgress, ...override
 // { blob, pose, triangles } or to null when there is nothing worth storing: the file has no skeleton, the figure could not be made
 // light (a far figure is drawn for everyone in view who wears the avatar, so a heavy one is refused here and the plain far figure
 // stands in), or its file is not smaller than the avatar's own.
-export const AVATAR_FAR_FIGURE_MAX_TRIANGLES = 600;
+//
+// The limit is 1,200 triangles. The far version of a still model is at most 600 (three times the usual far budget, src/modelTiers.js);
+// where none that light reads as the model, the builder answers its next lightest faithful version, and that is the figure. Measured on
+// the three avatars worn on the live site on 2026-12-30: 598 and 600 for two of them, and 1,079 for a figure standing arms out with no
+// clip, whose thin arms no 600-triangle version kept. At 600 that avatar had no figure at all and stayed the neutral stand-in, which is
+// the thing a far figure is for avoiding. The far ring draws at most forty people in at most four different figures
+// (FAR_FIGURE_URLS_CAP), so the most this can ask of a frame is 48,000 triangles, with forty people in view all wearing the heaviest.
+export const AVATAR_FAR_FIGURE_MAX_TRIANGLES = 1200;
 export async function generateAvatarFarFigureBlob(fullBlob, { clipRoles = null, ...overrides } = {}) {
   const deps = { ...defaultDeps, ...overrides };
   const scene = await deps.parseAvatar(fullBlob);
