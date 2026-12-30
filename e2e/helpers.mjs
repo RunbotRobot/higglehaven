@@ -1244,6 +1244,26 @@ export async function startIdleEpisodeAt(page, { deflect, x, y, kind, tries = 6,
   throw new Error(`#4281: the idle episode never picked a ${kind} target at (${x}, ${y}) in ${tries} tries. What each try saw: ${JSON.stringify(seen)}`);
 }
 
+// A press that happens exactly once. A card follows its product on screen, so its button can be moving: a walk tries a real
+// click first and, if the button would not hold still for it, dispatches the button's own click. The real click can still land
+// just as its wait runs out, and the dispatched one was then a second press: on main (run 52829138684) that put two benches in
+// a cart and the walk read a payment of twice the price. So the page itself is asked whether the click arrived (a capturing
+// listener set before the try), and the second way is used only when it did not.
+export async function pressOnce(page, selector, { timeout = 4000 } = {}) {
+  const target = page.locator(selector).first();
+  const mark = `__walkPress${Date.now()}${Math.floor(Math.random() * 1e9)}`;
+  await target.evaluate((el, key) => {
+    el.addEventListener('click', () => { window[key] = true; }, { capture: true, once: true });
+  }, mark);
+  try {
+    await target.click({ timeout });
+  } catch {
+    await page.waitForTimeout(300); // a click sent as the wait ran out has arrived by now
+    if (await page.evaluate((key) => window[key] === true, mark).catch(() => false)) return;
+    await target.dispatchEvent('click');
+  }
+}
+
 // #5784: the card has one way to buy, Add to cart; paying is then the cart's own Pay button. Walks from an open product card to
 // the point where Buy used to leave a person (the address step or the payment sheet). `press` clicks a selector (a card that follows
 // its product can be moving, so a walk may pass its own click that falls back to dispatching it).
@@ -1288,12 +1308,12 @@ export async function readPurchaseConfirmation(page, { timeout = 30000, close = 
   }));
   // `wear`: press "Wear it now" and answer what the panel then says (its status line), '' when it said nothing in time.
   if (wear && read.wearOffered) {
-    await page.locator('#purchase-confirmation-wear-btn').click({ timeout: 4000 }).catch(() => page.locator('#purchase-confirmation-wear-btn').dispatchEvent('click'));
+    await pressOnce(page, '#purchase-confirmation-wear-btn');
     await page.waitForFunction(() => document.getElementById('purchase-confirmation-status').textContent.trim() !== '', null, { timeout: 20000 }).catch(() => {});
     read.wearSaid = await page.evaluate(() => document.getElementById('purchase-confirmation-status').textContent.trim());
   }
   if (close) {
-    await page.locator('#purchase-confirmation-close-btn').click({ timeout: 4000 }).catch(() => page.locator('#purchase-confirmation-close-btn').dispatchEvent('click'));
+    await pressOnce(page, '#purchase-confirmation-close-btn');
     await page.waitForFunction(() => document.getElementById('purchase-confirmation').hidden, null, { timeout: 4000 }).catch(() => {});
     read.heldAfterClose = await page.evaluate(() => !document.getElementById('purchase-confirmation-hold').hidden);
   }

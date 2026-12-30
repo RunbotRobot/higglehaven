@@ -7,7 +7,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin, openCartFromCard, readPurchaseConfirmation } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, finish, emailForLabel, grantAdmin, openCartFromCard, readPurchaseConfirmation, pressOnce } from './helpers.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8787';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -94,7 +94,7 @@ await page.waitForTimeout(800);
 await page.evaluate((id) => window.__testTapShopProductByInstanceId(id), SHIPPED_ID);
 await page.waitForFunction(() => !document.getElementById('product-card').hidden, null, { timeout: 8000 });
 check(await page.evaluate(() => document.getElementById('product-card-buy-btn') === null), 'the card has no Buy button (#5784)');
-const press = async (selector) => { try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); } };
+const press = (selector) => pressOnce(page, selector);
 // From the open card to the cart's pay button, ready and not yet pressed.
 const toCart = () => openCartFromCard(page, press);
 const pressPay = () => press('#bud-leaf-basket .basket-pay-button');

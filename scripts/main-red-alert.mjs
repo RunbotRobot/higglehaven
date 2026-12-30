@@ -16,12 +16,16 @@ import { pathToFileURL } from 'node:url';
 export const TITLE_PREFIX = 'main is red';
 
 // The e2e runner's own lines (e2e/run-all.mjs): "FAILED: <file>" per failing file per attempt, and
-// "Attempt 1 failed -- retrying only: ..." between the first attempt and the retry. Only the last
-// attempt's failures are real, so take the FAILED lines after the retry marker when there is one.
+// "Attempt N failed -- retrying only: ..." after EACH failed attempt, the last one included (ci.yml
+// prints it before it gives up). Only the last attempt's failures are real, so take the FAILED lines
+// that follow the last marker standing before the last FAILED line. (Taking what follows the last
+// marker of all found nothing when the retry failed too: #6058 named no file for that reason.)
 export function failedFilesFromLog(text) {
   const lines = String(text || '').split('\n');
+  let lastFailed = -1;
+  lines.forEach((line, i) => { if (/\bFAILED: \S+\.test\.mjs\b/.test(line)) lastFailed = i; });
   let start = 0;
-  lines.forEach((line, i) => { if (/Attempt \d+ failed/.test(line)) start = i + 1; });
+  lines.forEach((line, i) => { if (i < lastFailed && /Attempt \d+ failed/.test(line)) start = i + 1; });
   const files = new Set();
   for (const line of lines.slice(start)) {
     const found = /\bFAILED: (\S+\.test\.mjs)\b/.exec(line);
