@@ -682,6 +682,7 @@ import { dimensionsChanged } from './catalog/upload.js';
 import { placementRotation } from './build/placementRotation.js';
 import { promptBundleName } from './ui/bundleNameModal.js';
 import { showNotice } from './ui/noticeModal.js';
+import { watchLazyParts } from './ui/lazyPartFailed.js';
 import { openTextNoteModal } from './ui/textNoteModal.js';
 import './ui/copyableErrors.js'; // #3303: record modal error lines for bug reports
 import { captureSwitchSnapshot } from './ui/switchSnapshot.js'; // #3873: the world kept on screen across a mode switch's reload
@@ -694,6 +695,9 @@ import { createTouchOnControl } from './ui/touchOnControl.js'; // #5260: a touch
 createTouchOnControl();
 startFirstVisitHints();
 watchScrollingPanels();
+// #6055: a part fetched on first use (the Help manuals, the confirmation dialog, the order messages) that cannot be fetched is
+// said in one notice with a reload offered; before, the tap did nothing.
+watchLazyParts({ win: window, showNotice, reload: () => window.location.reload() });
 
 // #2558: the catalog/bundle picker modal (Build's add-item flow, "prompt
 // mode" concept-image search, and the bundle picker's own tabs/rename/
