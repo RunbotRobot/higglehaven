@@ -68,7 +68,7 @@ import {
   supportTopZIn, walkingAltitudeStep,
 } from './movementWorld.js';
 import { keepPairInside } from './rigidCameraPair.js';
-import { setCameraCutaway } from './cameraCutaway.js';
+import { setCameraCutaway, cameraCutawayState } from './cameraCutaway.js';
 import { isFlightToggleKeyEvent, isNavigationKeyEvent, isNearbyProductKeyEvent, keyboardAxes, keyboardRise, mergeStickInput } from './keyboardInput.js';
 // #4102: the three flight-height options the owner can fly and compare (off unless chosen).
 import { createHeightControl, FLIGHT_CLIMB_FRACTION } from './flightHeight.js';
@@ -729,6 +729,8 @@ window.__testTeleportShopAvatar = (x, y, z) => {
 // the simulated duration is never actually guaranteed to be enough. Polling
 // this instead of guessing a bigger timeout is the robust fix.
 window.__testShopFlightState = () => shopFlightState;
+// #6051: e2e-only, read-only: whether the camera's cut-away is on (its depth in metres; 0 is off).
+window.__testShopCameraCutaway = () => cameraCutawayState();
 // #4105: the rate the edge slide is asking for (-1..1, positive rises).
 window.__testShopFlightHeight = () => (heightControl ? { rate: heightControl.rate() } : null);
 // #3650: the fly button the e2e suite used to click is gone; a double-tap is the

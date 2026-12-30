@@ -36,29 +36,40 @@ export function cameraCutawayState() {
   return { depthM: depthUniform.value, slope: slopeUniform.value };
 }
 
+// Where the fragment stands from the camera, carried from the vertex shader in a varying of the cut-away's own. Every
+// material's vertex shader computes `mvPosition` in <project_vertex> (instancing included), but only the lit ones pass it
+// on as `vViewPosition`: an unlit material (three.js's basic shader, which is what a model marked KHR_materials_unlit
+// loads as) does not, and the first cut-away left those whole. The owner's Brick is unlit, so the wall the issue was
+// filed about was the one thing never cut.
+const CUT_VARYING = 'vCamCutView';
+
 // The fragment is dropped when the dithering noise is below how far inside the cone it stands (1 at the axis, falling to
 // 0 across the outer third of the cone and across the last fifth of the depth).
 const CUT_DISCARD = `
   if (${CAMERA_CUT_DEPTH_UNIFORM} > 0.0) {
-    float camCutZ = vViewPosition.z;
-    float camCutSide = length(vViewPosition.xy) / max(camCutZ, 0.05);
+    float camCutZ = ${CUT_VARYING}.z;
+    float camCutSide = length(${CUT_VARYING}.xy) / max(camCutZ, 0.05);
     float camCutIn = (1.0 - smoothstep(${CAMERA_CUT_SLOPE_UNIFORM} * 0.65, ${CAMERA_CUT_SLOPE_UNIFORM}, camCutSide))
       * (1.0 - smoothstep(${CAMERA_CUT_DEPTH_UNIFORM} * 0.8, ${CAMERA_CUT_DEPTH_UNIFORM}, camCutZ));
     if (camCutIn > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
 `;
 
-// Patches a fragment shader; false (nothing changed) for a material whose shader lacks what the cut needs (the view
-// position varying is declared by the standard, physical, phong and lambert shaders, not by the basic one), which stays
-// whole.
+// Patches a shader, vertex and fragment; false (nothing changed) for one that lacks the steps the cut hangs on (a
+// custom ShaderMaterial, say), which stays whole. The standard, physical, phong, lambert and basic shaders all have them.
 export function patchCameraCutawayShader(shader) {
-  const source = shader.fragmentShader;
-  if (!source.includes('#include <common>') || !source.includes('#include <clipping_planes_fragment>')
-    || !source.includes('varying vec3 vViewPosition')) return false;
+  const fragment = shader.fragmentShader;
+  const vertex = shader.vertexShader;
+  if (typeof fragment !== 'string' || typeof vertex !== 'string') return false;
+  if (!fragment.includes('#include <common>') || !fragment.includes('#include <clipping_planes_fragment>')
+    || !vertex.includes('#include <common>') || !vertex.includes('#include <project_vertex>')) return false;
   shader.uniforms[CAMERA_CUT_DEPTH_UNIFORM] = depthUniform;
   shader.uniforms[CAMERA_CUT_SLOPE_UNIFORM] = slopeUniform;
-  shader.fragmentShader = source
-    .replace('#include <common>', `#include <common>\nuniform float ${CAMERA_CUT_DEPTH_UNIFORM};\nuniform float ${CAMERA_CUT_SLOPE_UNIFORM};`)
+  shader.vertexShader = vertex
+    .replace('#include <common>', `#include <common>\nvarying vec3 ${CUT_VARYING};`)
+    .replace('#include <project_vertex>', `#include <project_vertex>\n  ${CUT_VARYING} = -mvPosition.xyz;`);
+  shader.fragmentShader = fragment
+    .replace('#include <common>', `#include <common>\nuniform float ${CAMERA_CUT_DEPTH_UNIFORM};\nuniform float ${CAMERA_CUT_SLOPE_UNIFORM};\nvarying vec3 ${CUT_VARYING};`)
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${CUT_DISCARD}`);
   return true;
 }
