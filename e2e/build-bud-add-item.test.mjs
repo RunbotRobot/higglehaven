@@ -2,10 +2,11 @@
 // the bud; "Add product" is a petal of it (no separate button over the world); it opens the catalog
 // straight to the whole catalog (#5755: no strip, no "All products" button), every tile in a new random
 // order at each opening, whatever was placed recently. 390x844.
-import { launchPage, chooseIdentity, claimLandlet, finish, openBudMenuOf } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, finish, openBudMenuOf, pretendPromptBuildIsOn } from './helpers.mjs';
 
 const LABEL = 'Build Bud Add Item';
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL, viewport: { width: 390, height: 844 } });
+await pretendPromptBuildIsOn(page); // #6031
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
 await claimLandlet(page);
 await page.waitForTimeout(800);

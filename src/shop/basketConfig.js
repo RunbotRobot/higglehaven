@@ -17,6 +17,19 @@ let relearning = null;
 // #5812: the price model switch, from the same answer: true or false once the server has said, null until then. Sell draws its two price fields only on true.
 let bankPriceModel = null;
 export function bankPriceModelInForce() { return bankPriceModel; }
+// #6031: whether Build's Prompt entry can be answered (the image provider is set up on the server), from the same answer: true or
+// false once the server has said, null until then and when it could not be read (the entry is then left as it is: a config read
+// that failed must not take a working feature away).
+let promptBuild = null;
+export function promptBuildInForce() { return promptBuild; }
+export async function learnPromptBuild({ fetchConfig = fetchBasketConfig } = {}) {
+  if (promptBuild !== null) return promptBuild;
+  try {
+    await loadBasketConfig();
+    if (promptBuild === null) notePaymentChoice(await fetchConfig());
+  } catch { /* unknown stays unknown */ }
+  return promptBuild;
+}
 export async function learnBankPriceModel({ fetchConfig = fetchBasketConfig } = {}) {
   if (bankPriceModel !== null) return bankPriceModel;
   try {
@@ -49,6 +62,7 @@ export async function learnPaymentChoice({ fetchConfig = fetchBasketConfig } = {
 function notePaymentChoice(config) {
   if (typeof config?.paymentChoice === 'boolean') paymentChoice = config.paymentChoice;
   if (typeof config?.bankPriceModel === 'boolean') bankPriceModel = config.bankPriceModel; // #5812
+  if (typeof config?.promptBuild === 'boolean') promptBuild = config.promptBuild; // #6031
 }
 
 export function basketCheckoutEnabled() {
@@ -93,4 +107,4 @@ export function retryBasketConfig() {
 }
 
 // For tests only.
-export function forgetBasketConfig() { enabled = false; loading = null; paymentChoice = null; relearning = null; bankPriceModel = null; retrying = null; }
+export function forgetBasketConfig() { enabled = false; loading = null; paymentChoice = null; relearning = null; bankPriceModel = null; promptBuild = null; retrying = null; }

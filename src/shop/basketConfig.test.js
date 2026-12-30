@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // returns is the wording in force. Unknown is its own state: a page that could not learn it says neither wording.
 const fetchBasketConfig = vi.fn();
 vi.mock('../api.js', () => ({ fetchBasketConfig: (...args) => fetchBasketConfig(...args) }));
-const { basketCheckoutEnabled, forgetBasketConfig, learnPaymentChoice, loadBasketConfig, paymentChoiceInForce, bankPriceModelInForce, learnBankPriceModel, retryBasketConfig, onBasketConfig } = await import('./basketConfig.js');
+const { basketCheckoutEnabled, forgetBasketConfig, learnPaymentChoice, loadBasketConfig, paymentChoiceInForce, bankPriceModelInForce, learnBankPriceModel, promptBuildInForce, learnPromptBuild, retryBasketConfig, onBasketConfig } = await import('./basketConfig.js');
 const { refundNoteFor, REFUND_NOTE, REFUND_NOTE_PAYMENT_CHOICE } = await import('../../shared/payment-copy.js');
 
 beforeEach(() => { forgetBasketConfig(); fetchBasketConfig.mockReset(); });
@@ -145,5 +145,23 @@ describe('asking for the cart again after a read that failed (#5784)', () => {
     expect(await first).toBe(true);
     expect(await again).toBe(true);
     expect(fetchBasketConfig).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #6031: Build leaves its Prompt entry out while the server cannot answer a prompt; an answer that could not be read leaves it as it is.
+describe('whether Build can answer a prompt, as the page knows it', () => {
+  it('is unknown until the server has said, then what it says', async () => {
+    expect(promptBuildInForce()).toBeNull();
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: false, promptBuild: false });
+    expect(await learnPromptBuild()).toBe(false);
+    expect(promptBuildInForce()).toBe(false);
+    forgetBasketConfig();
+    fetchBasketConfig.mockResolvedValue({ checkoutEnabled: false, promptBuild: true });
+    expect(await learnPromptBuild()).toBe(true);
+  });
+
+  it('stays unknown when the read fails, so a working entry is not taken away', async () => {
+    fetchBasketConfig.mockRejectedValue(new Error('offline'));
+    expect(await learnPromptBuild()).toBeNull();
   });
 });

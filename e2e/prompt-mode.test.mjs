@@ -7,11 +7,12 @@
 // app handled it gracefully, tripping this suite's own errors.length === 0
 // check, the same reasoning auth.test.mjs/digital-goods.test.mjs document
 // for avoiding their own real-rejection paths in e2e.
-import { launchPage, chooseIdentity, claimLandlet, finish } from './helpers.mjs';
+import { launchPage, chooseIdentity, claimLandlet, finish, pretendPromptBuildIsOn } from './helpers.mjs';
 
 const LABEL = 'Prompt Mode Tester';
 
 const { browser, page, errors } = await launchPage({ promptAnswer: LABEL });
+await pretendPromptBuildIsOn(page); // #6031
 
 await chooseIdentity(page, { mode: 'build', label: LABEL, isNew: true });
 await claimLandlet(page);

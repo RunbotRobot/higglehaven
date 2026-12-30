@@ -53,7 +53,9 @@ export function basketCheckoutEnabled(env) {
 // moment the switch does. The About page says as much to anyone, so it gives nothing away.
 export function handleBasketConfig(env) {
   // #5812: `bankPriceModel` says the two-price model is on (Sell then draws two price fields). False until the owner's yes.
-  return json({ checkoutEnabled: basketCheckoutEnabled(env), paymentChoice: paymentChoiceEnabled(env), bankPriceModel: bankPriceModelEnabled(env) });
+  // #6031: `promptBuild` says Build's Prompt entry can be answered: the image provider's key is set on this Worker (the same test
+  // the concept-image route makes). Build leaves the entry out while it is false, so nobody types a prompt that can only be refused.
+  return json({ checkoutEnabled: basketCheckoutEnabled(env), paymentChoice: paymentChoiceEnabled(env), bankPriceModel: bankPriceModelEnabled(env), promptBuild: !!env.OPENAI_API_KEY });
 }
 
 // The part of paying a cart that comes before any price: the switch, the session, the cart's lines, and the same judgment
