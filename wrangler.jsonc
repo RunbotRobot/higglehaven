@@ -4,7 +4,10 @@
   "main": "worker/index.js",
   // #3210: worker/migrations-manifest.json is generated, not committed; this
   // runs before `wrangler dev` and `wrangler deploy` bundle the Worker.
-  "build": { "command": "node scripts/generate-migrations-manifest.mjs" },
+  // #6055: on a real deploy of main the second script copies the build files the live site is serving now into
+  // dist/assets, so the new release still answers a page from the build before (it does nothing for `wrangler dev`,
+  // a test run or another branch, and always exits 0: it can never fail a deploy).
+  "build": { "command": "node scripts/generate-migrations-manifest.mjs && node scripts/keep-previous-build-files.mjs" },
   "compatibility_date": "2026-07-25",
   "workers_dev": true,
   "vars": {
