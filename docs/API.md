@@ -7647,6 +7647,18 @@ snapshot at the spot the server gives her (she reports no position of her own), 
 lándlet meets her in the near ring as before. Measured with five people and six greenbelt lándlets: a snapshot reads 26 rows in 2 trips with no
 assistant on shift (21 before the look: one more row a person for their worn avatar, and one more again for each person who wears one: 28 with two of the five), and nine more rows in a third trip with an assistant on shift, at most once every 8 seconds for the whole site.
 
+**Within reach in another area (#5782).** The near ring's answer (`avatars`) is the caller's own area, as before, and now also whoever stands
+within 48 m of the caller in another area (`PRESENCE_NEAR_REACH_M`, at most 12 people, nearest first). An area is one lándlet, so before this
+someone on the next lándlet a few metres away was left to the far ring and drawn as a far figure. Where the caller stands is read from
+their own presence row, never from the request, as the area is (#2269). Who is within reach is cut from the far ring's shared snapshot, which
+costs no row; only people the caller's own area did not already answer for are then read, fresh, with the same block and staleness rules, and a
+person who is flying is shown to nobody. So a person who has just come within reach is found when the snapshot next turns over (8 seconds at most),
+and someone the snapshot still has in the caller's own area but who has stepped out of it stays in the answer. An assistant on shift within reach
+is placed by the server as on her own lándlet. The far ring leaves out whoever the near ring reaches. Nearby chat and voice are unchanged:
+they belong to the area. Measured, rows read by one `GET /api/presence`: alone 20 before and 21 after; one person on the same lándlet 28
+before and after; one person 20 m away on the next lándlet 29 (they were not in the answer before). A poll that finds the snapshot expired
+builds it (13 more rows with two people on the site), at most once every 8 seconds for everyone, as a far-ring ask already did.
+
 **The handover between the rings (#5782).** Each person in the near ring's answer (`avatars`, from the `GET` or from a report that asked) also
 carries `farId`: the id the far ring gives the same person that day. It tells the caller nothing new (the near ring already names the account), and it
 costs no row and no request: one hash a person, kept per isolate for the day. The page uses it so that a person is drawn by one ring at a time

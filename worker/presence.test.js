@@ -23,8 +23,15 @@ async function userIdOf(builder) {
   return (await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(builder.builderId).first()).user_id;
 }
 
+// Each lándlet these tests name stands a kilometre from the last, and a person given no place stands on their lándlet's own spot.
+// Since #5782 the near ring also holds anyone within 48 m in another area, so people the tests mean to be elsewhere have to be elsewhere.
+const landletSpots = new Map();
+function spotOf(landletId) {
+  if (!landletSpots.has(landletId)) landletSpots.set(landletId, 100000 + landletSpots.size * 1000);
+  return landletSpots.get(landletId);
+}
 async function setPresence(builderId, {
-  landletId, x = 0, y = 0, z = 0, heading = 0, flying = false, updatedAt = new Date().toISOString(),
+  landletId, x = spotOf(landletId), y = 0, z = 0, heading = 0, flying = false, updatedAt = new Date().toISOString(),
 } = {}) {
   await env.DB.prepare(`
     INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, updated_at)

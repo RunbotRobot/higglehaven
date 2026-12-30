@@ -1,3 +1,4 @@
+import { PRESENCE_CELL_M } from '../shared/presence-area.js';
 import { applyD1Migrations, env, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import worker from './index.js';
@@ -216,11 +217,18 @@ describe('POST /api/presence', () => {
 
   // #5500: people see each other wherever they stand. Off every lándlet the client names a coarse cell of the ground, which needs no
   // lándlet to exist; a string that is not a well-formed cell is still held to the rule above.
+  // The middle of a square of ground, in metres (a square is 64 m; a malformed id stands at the origin and is refused for its id).
+  // Since #5782 the near ring also holds anyone within 48 m in another area, so a person stands where their square is.
+  const inCell = (cellId) => {
+    const m = /^cell:(-?\d+):(-?\d+)$/.exec(cellId);
+    return m ? { x: Number(m[1]) * PRESENCE_CELL_M + PRESENCE_CELL_M / 2, y: Number(m[2]) * PRESENCE_CELL_M + PRESENCE_CELL_M / 2 } : { x: 0, y: 0 };
+  };
+
   it('accepts a cell of the ground as the area, and shows two people in one cell to each other and not to a third in another', async () => {
     const a = await signupBuilder('presence-cell-a');
     const b = await signupBuilder('presence-cell-b');
     const far = await signupBuilder('presence-cell-far');
-    const report = (who, landletId) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ x: 1, y: 1, z: 0, landletId }) }));
+    const report = (who, landletId) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ ...inCell(landletId), z: 0, landletId }) }));
     const first = await report(a, 'cell:3:-2');
     expect(first.response.status).toBe(200);
     expect(first.body.presence.landletId).toBe('cell:3:-2');
@@ -239,7 +247,7 @@ describe('POST /api/presence', () => {
     const a = await signupBuilder('presence-edge-a');
     const b = await signupBuilder('presence-edge-b');
     const c = await signupBuilder('presence-edge-c');
-    const report = (who, landletId) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ x: 1, y: 1, z: 0, landletId }) }));
+    const report = (who, landletId) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ ...inCell(landletId), z: 0, landletId }) }));
     await report(a, 'cell:10:10');
     await report(b, 'cell:11:9');
     await report(c, 'cell:12:10');
@@ -251,7 +259,7 @@ describe('POST /api/presence', () => {
   it('keeps a block silent in a cell too: a blocked person is not shown to the blocker, nor the blocker to them', async () => {
     const blocker = await signupBuilder('presence-cell-blocker');
     const blocked = await signupBuilder('presence-cell-blocked');
-    const report = (who) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ x: 2, y: 2, z: 0, landletId: 'cell:7:7' }) }));
+    const report = (who) => api('/presence', who.session({ method: 'POST', body: JSON.stringify({ ...inCell('cell:7:7'), z: 0, landletId: 'cell:7:7' }) }));
     await report(blocker);
     await report(blocked);
     expect((await api('/presence', blocker.session())).body.avatars).toHaveLength(1);

@@ -2,6 +2,7 @@
 // drawn from the far ring: the report asks for it, and two instanced meshes hold them (clothes and heads). Someone out of reach (a kilometre away) is not drawn.
 // The far figure wears what the near body wears: nothing is said of someone in the default body, and someone who puts on an avatar of their own
 // is drawn as "their own" within a snapshot or two.
+// Within reach in another area: a person 24 m away who stands on a lándlet, seen from open ground, is drawn by the near ring.
 // The handovers: a person who comes into reach is drawn by the near ring and no longer by the far one, at once; a person who walks out
 // of reach has a far figure stand where they were last seen as their avatar goes, and is at no moment drawn by neither.
 import { execFileSync } from 'node:child_process';
@@ -169,6 +170,22 @@ const stays = await watch(6000, [24, 70], (d) => d.far === 0);
 console.log('NOTE: out of reach on foot: seen at the edge', atEdge, '| longest drawn by neither ring (ms, should be under 1500):', vanished.longest, '| at the end', JSON.stringify(vanished.last), '| seen', JSON.stringify(vanished.seen), '| then without a far figure for (ms, should be 0):', stays.longest);
 const outOfReachOk = atEdge && vanished.longest < 1500 && !vanished.last.near && vanished.last.far === 1 && stays.longest === 0;
 
+// Within reach in another area (the next slice of #5782): B stands on the lándlet, A on open ground 24 m away. They report different
+// areas, so the near ring, which answers for one area, used to leave B to the far ring: a person a few steps away drawn as a far
+// figure. Now B is drawn by the near ring, as the person they are, and by the far ring not at all.
+await pageB.evaluate(() => window.__testTeleportShopAvatar(0, 0));
+let reached = null;
+for (let i = 0; i < 80; i += 1) {
+  if (i % 3 === 0) await pageB.evaluate(() => window.__testTeleportShopAvatar(0, 0));
+  reached = await drawnOfB();
+  if (reached.near && !reached.leaving && reached.far === 0) break;
+  await pageA.waitForTimeout(500);
+}
+const areaOfB = (await fetchJson(pageB, '/api/presence/me')).body?.presence?.landletId ?? null;
+const areaOfA = (await fetchJson(pageA, '/api/presence/me')).body?.presence?.landletId ?? null;
+console.log('NOTE: 24 m away in another area: drawn', JSON.stringify(reached), '| B reports', areaOfB, '| A reports', areaOfA);
+const reachOk = Boolean(reached?.near) && reached.far === 0 && areaOfB === LANDLET_ID && typeof areaOfA === 'string' && areaOfA.startsWith('cell:');
+
 async function waitGone() {
   for (let i = 0; i < 80; i += 1) {
     await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 1500));
@@ -181,6 +198,6 @@ const farGone = await waitGone();
 console.log('1.5 km away: no longer drawn', farGone);
 
 const errors = [...sessionA.errors, ...sessionB.errors];
-const pass = created.status === 201 && farDrawn && notNear && lookOk && intoReachOk && outOfReachOk && farGone && errors.length === 0;
+const pass = created.status === 201 && farDrawn && notNear && lookOk && intoReachOk && outOfReachOk && reachOk && farGone && errors.length === 0;
 await sessionB.browser.close();
 await finish(sessionA.browser, { pass, label: '#5782: a person beyond the near ring is drawn from the far ring, is handed over to the near ring and back without being drawn twice or not at all, and is not drawn once out of reach', errors });

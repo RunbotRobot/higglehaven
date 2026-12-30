@@ -11,7 +11,7 @@
 // someone wearing an avatar of their own, nothing for the default body. It is so the far figure wears what the near body wears and a
 // person does not change colour as they come near; which avatar it is, is not said (the near ring says that, to those in reach).
 import { userNotSuspendedSql } from './auth.js';
-import { presenceReadAreaIds } from '../../shared/presence-area.js';
+import { presenceReadAreaIds, PRESENCE_NEAR_REACH_M } from '../../shared/presence-area.js';
 import { onShiftAssistantRows } from './assistant-shift.js';
 
 export const FAR_SNAPSHOT_TTL_S = 8;
@@ -21,7 +21,11 @@ export const FAR_SNAPSHOT_FRESH_MS = 12_000; // a row older than this is not a p
 export const FAR_SNAPSHOT_ROW_LIMIT = 2000; // today's site is a handful of people; says when it must change (a per-region snapshot)
 export const FAR_RING_CAP = 40;
 export const FAR_REACH_M = 600;
-const SNAPSHOT_KEY = 'https://far-presence.cache.invalid/snapshot';
+export const SNAPSHOT_KEY = 'https://far-presence.cache.invalid/snapshot'; // exported for tests, which turn the snapshot over by hand
+
+// #5782: the near ring also draws whoever stands this near in another area (shared/presence-area.js says why 48 m).
+export const NEAR_REACH_M = PRESENCE_NEAR_REACH_M;
+export const NEAR_REACH_CAP = 12; // at most this many people from other areas join the near ring, nearest first; the rest stay far figures
 
 export const FAR_LOOK_ASSISTANT = 'assistant';
 export const FAR_LOOK_OWN = 'own';
@@ -112,17 +116,41 @@ export async function farIdFor(userId, nowMs = Date.now()) {
   return id;
 }
 
+// Who, in the snapshot, stands within reach of the caller: the people the near ring draws wherever they stand, their own area or
+// another. Their account ids, nearest first, capped; cut from the same snapshot the far ring is cut from and by the one rule, so a
+// person is named by one ring or the other. Someone the snapshot still has in the caller's own area is here too: the snapshot is a few
+// seconds old, and a person who has just stepped onto the next lándlet must not drop out of the near ring until it turns over.
+// Never an assistant (the near ring places her itself, from her shift) or the caller. Blocks are applied where the near ring reads the
+// people themselves, so this needs no read of its own.
+export function reachUserIds(rows, self, { reachM = NEAR_REACH_M, cap = NEAR_REACH_CAP } = {}) {
+  if (!Array.isArray(rows) || !Number.isFinite(self?.x) || !Number.isFinite(self?.y)) return [];
+  const reachSq = reachM * reachM;
+  const inReach = [];
+  for (const [userId, , x, y, , , look] of rows) {
+    if (userId === self.userId || look === FAR_LOOK_ASSISTANT) continue;
+    const distSq = (x - self.x) ** 2 + (y - self.y) ** 2;
+    if (distSq <= reachSq) inReach.push({ userId, distSq });
+  }
+  inReach.sort((a, b) => a.distSq - b.distSq);
+  return inReach.slice(0, cap).map((p) => p.userId);
+}
+
 // The caller's far ring: [{ id, x, y, z, heading[, look] }], nearest first. `self` is { userId, areaId, x, y }, from the caller's own report.
 export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap = FAR_RING_CAP, reachM = FAR_REACH_M } = {}) {
   const ownAreas = new Set(presenceReadAreaIds(self.areaId));
   const reachSq = reachM * reachM;
+  // #5782: whoever the near ring draws from another area (reachUserIds), and an assistant standing that close (the near ring places
+  // her), is not a far figure as well.
+  const takenByNear = new Set(reachUserIds(rows, self));
+  const nearReachSq = NEAR_REACH_M * NEAR_REACH_M;
   const near = [];
   for (const [userId, areaId, x, y, z, heading, look] of rows) {
-    if (userId === self.userId || blocked.has(userId) || ownAreas.has(areaId)) continue;
+    if (userId === self.userId || blocked.has(userId) || ownAreas.has(areaId) || takenByNear.has(userId)) continue;
     const dx = x - self.x;
     const dy = y - self.y;
     const distSq = dx * dx + dy * dy;
     if (distSq > reachSq) continue;
+    if (look === FAR_LOOK_ASSISTANT && distSq <= nearReachSq) continue;
     near.push({ userId, distSq, x, y, z, heading, look });
   }
   near.sort((a, b) => a.distSq - b.distSq);

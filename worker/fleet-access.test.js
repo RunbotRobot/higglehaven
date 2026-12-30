@@ -542,12 +542,14 @@ describe('Assistant shifts', () => {
   const beat = (token, body = {}) => fleetFetch('/api/assistant/heartbeat', {
     method: 'POST', key: FLEET_KEY, headers: { cookie: `hh_session=${token}` }, body: JSON.stringify(body),
   });
+  // The viewer stands in the middle of the lándlet they are on. Since #5782 the near ring also holds an assistant within 48 m in
+  // another area, so a viewer meant to be on another lándlet has to stand where that lándlet is.
   async function viewerOn(landletId, name) {
     const viewer = await signupBuilder(name);
     await env.DB.prepare(`
       INSERT INTO avatar_presence (user_id, landlet_id, x, y, z, heading, flying, updated_at)
-      VALUES ((SELECT user_id FROM builders WHERE builder_id = ?), ?, 0, 0, 0, 0, 0, ?)
-    `).bind(viewer.builderId, landletId, new Date().toISOString()).run();
+      SELECT (SELECT user_id FROM builders WHERE builder_id = ?), landlet_id, center_x_m, center_y_m, 0, 0, 0, ? FROM landlets WHERE landlet_id = ?
+    `).bind(viewer.builderId, new Date().toISOString(), landletId).run();
     return viewer;
   }
 
@@ -655,9 +657,17 @@ describe('Assistant shifts', () => {
     const login = await fleetLogin('assistant-clover');
     await beat(login.token);
     const spot = assistantSpot('Clover', await greenbelt());
-    const other = (await greenbelt()).find((l) => l.landlet_id !== spot.landletId);
+    // Another lándlet that really is somewhere else: the one farthest from her spot (hundreds of metres here).
+    const away = (l) => Math.hypot(l.center_x_m - spot.x, l.center_y_m - spot.y);
+    const other = (await greenbelt()).filter((l) => l.landlet_id !== spot.landletId).sort((p, q) => away(q) - away(p))[0];
+    expect(away(other)).toBeGreaterThan(100);
     const viewer = await viewerOn(other.landlet_id, 'shift-viewer-2');
     const { body } = await api('/presence', viewer.session());
     expect(body.avatars.find((a) => a.userId === login.body.user.userId)).toBeUndefined();
+    // #5782: but a viewer who stands within reach of her, on that other lándlet, is shown her (she is 20 m away, not a far figure).
+    const userIdOfViewer = (await env.DB.prepare('SELECT user_id FROM builders WHERE builder_id = ?').bind(viewer.builderId).first()).user_id;
+    await env.DB.prepare('UPDATE avatar_presence SET x = ?, y = ? WHERE user_id = ?').bind(spot.x + 20, spot.y, userIdOfViewer).run();
+    const close = await api('/presence', viewer.session());
+    expect(close.body.avatars.find((a) => a.userId === login.body.user.userId)).toMatchObject({ assistant: expect.objectContaining({ name: 'Clover' }) });
   });
 });

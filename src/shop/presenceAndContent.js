@@ -131,7 +131,7 @@ import { registerShopSign, registerShopCalendar, registerShopReview } from './wo
 import { rateLimitNoticeText } from '../rateLimitNotice.js';
 import { creditOrbStandingState, creditOrbLimitNow } from './creditOrbStanding.js';
 import { recordVisibleMessage } from '../ui/visibleMessages.js';
-import { presenceAreaId, presenceReadAreaIds } from '../../shared/presence-area.js'; // #5500
+import { presenceAreaId, presenceReadAreaIds, PRESENCE_NEAR_REACH_M } from '../../shared/presence-area.js'; // #5500
 
 export const accountMenuLandletInfoEl = document.getElementById('account-menu-landlet-info');
 
@@ -208,11 +208,14 @@ function nearFarIds() {
 function applyFarAnswer(far) {
   farPeopleDrawn().setList(far, performance.now(), nearFarIds());
 }
-// Whether a point is in the viewer's near ring as it is now: the lándlet they stand on, or on open ground their square and the eight
-// around it (a point on a lándlet belongs to that lándlet, never to a square).
+// Whether a point is in the viewer's near ring as it is now: within reach of where they stand, whatever area it is in, or in their own
+// area (the lándlet they stand on, or on open ground their square and the eight around it; a point on a lándlet belongs to that
+// lándlet, never to a square).
 function nearRingTest(areaId) {
   const areas = new Set(presenceReadAreaIds(areaId));
+  const { x: meX, y: meY } = shopAvatarPosition;
   return (px, py) => {
+    if (Math.hypot(px - meX, py - meY) <= PRESENCE_NEAR_REACH_M) return true;
     let containing = null;
     for (const candidate of shopLandlets.values()) {
       if (landletContainsPoint(candidate.record, px, py)) { containing = candidate.record; break; }
