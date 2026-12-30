@@ -3,7 +3,7 @@
 // export, frame wait, upload) are injected, so this checks the decisions: what
 // is stored, what is skipped, and that nothing here ever fails an upload.
 import { describe, expect, it, vi } from 'vitest';
-import { createAndUploadModelTiers, generateModelTierBlobs, rescaleAndUploadModelTiers } from './modelTierUpload.js';
+import { createAndUploadModelTiers, generateModelTierBlobs, rescaleAndUploadModelTiers, generateAvatarFarFigureBlob, AVATAR_FAR_FIGURE_MAX_TRIANGLES } from './modelTierUpload.js';
 
 const FULL_SIZE = 1000;
 const fullBlob = new Blob([new Uint8Array(FULL_SIZE)], { type: 'model/gltf-binary' });
@@ -50,6 +50,50 @@ describe('generateModelTierBlobs', () => {
     const onProgress = vi.fn();
     await generateModelTierBlobs(fullBlob, { ...deps(), onProgress });
     expect(onProgress).toHaveBeenCalledWith('Preparing distance versions…');
+  });
+});
+
+describe('generateAvatarFarFigureBlob (#5782)', () => {
+  const figureDeps = ({ figure = { object: 'figure-object', pose: 'idle', triangles: { full: 20000, far: 180 } }, size = 60 } = {}) => {
+    const dispose = vi.fn();
+    return {
+      dispose,
+      parseAvatar: vi.fn(async () => 'avatar-scene'),
+      buildFigure: vi.fn(async () => (figure ? { ...figure, dispose } : null)),
+      exportGlb: vi.fn(async () => blobOf(size)),
+      nextFrame: vi.fn(async () => {}),
+    };
+  };
+
+  it('exports the still, reduced figure as a file smaller than the avatar, says its pose, and frees what it made', async () => {
+    const d = figureDeps();
+    const out = await generateAvatarFarFigureBlob(fullBlob, { clipRoles: { idle: 'Stand' }, ...d });
+    expect(out.blob.size).toBe(60);
+    expect(out.pose).toBe('idle');
+    expect(out.triangles).toEqual({ full: 20000, far: 180 });
+    expect(d.parseAvatar).toHaveBeenCalledWith(fullBlob);
+    expect(d.buildFigure).toHaveBeenCalledWith('avatar-scene', expect.objectContaining({ clipRoles: { idle: 'Stand' } }));
+    expect(d.exportGlb).toHaveBeenCalledWith('figure-object', {});
+    expect(d.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('is nothing for a file with no skeleton', async () => {
+    const d = figureDeps({ figure: null });
+    expect(await generateAvatarFarFigureBlob(fullBlob, d)).toBeNull();
+    expect(d.exportGlb).not.toHaveBeenCalled();
+  });
+
+  it('refuses a figure that could not be made light, without exporting it, and still frees it', async () => {
+    const d = figureDeps({ figure: { object: 'figure-object', pose: 'rest', triangles: { full: 20000, far: AVATAR_FAR_FIGURE_MAX_TRIANGLES + 1 } } });
+    expect(await generateAvatarFarFigureBlob(fullBlob, d)).toBeNull();
+    expect(d.exportGlb).not.toHaveBeenCalled();
+    expect(d.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a figure whose file is not smaller than the avatar itself', async () => {
+    const d = figureDeps({ size: FULL_SIZE });
+    expect(await generateAvatarFarFigureBlob(fullBlob, d)).toBeNull();
+    expect(d.dispose).toHaveBeenCalledTimes(1);
   });
 });
 
