@@ -17,23 +17,70 @@
 export const CAMERA_CUT_DEPTH_UNIFORM = 'uCamCutDepth';
 export const CAMERA_CUT_SLOPE_UNIFORM = 'uCamCutSlope';
 
-// The cone: how far from the camera it reaches (the avatar stands 4.2 m out, so this leaves a wall just behind the
-// avatar's back alone) and its half-angle as a ratio of sideways to forward distance (the avatar's head to feet, 1.7 m
-// seen from 4.2 m, is about 0.4).
-export const CAMERA_CUT_DEPTH_M = 3.4;
+// The cone: how far from the camera it reaches and its half-angle as a ratio of sideways to forward distance (the
+// avatar's head to feet, 1.7 m seen from 4.2 m, is about 0.4).
+//
+// The depth is 4.0 m: the avatar's middle stands 4.2 m out, so its back is about there, and everything from the camera
+// to the avatar's back is cut. It was 3.4 m at first, to leave a wall just behind the avatar's back alone; seen on the
+// owner's brick wall, a wall 1 m behind the avatar was then only half cut and veiled the person, and a wall nearer than
+// 0.8 m hid them, which is the case a person backing into a corner of a room meets. The cut fades out over its last 0.3 m.
+//
+// What kept the first cone short was the floor: a cone that reaches the avatar is wide enough there to touch the ground,
+// and would bite a hole in a floor behind the avatar's feet. So nothing at or below the avatar's feet is ever cut
+// (CAMERA_CUT_FLOOR_MARGIN_M above them, fading in over CAMERA_CUT_FLOOR_FADE_M): a floor, a kerb and the foot of a wall stay.
+export const CAMERA_CUT_DEPTH_M = 4.0;
+export const CAMERA_CUT_DEPTH_FADE_M = 0.3;
 export const CAMERA_CUT_SLOPE = 0.45;
+export const CAMERA_CUT_FLOOR_MARGIN_M = 0.15;
+export const CAMERA_CUT_FLOOR_FADE_M = 0.25;
+export const CAMERA_CUT_UP_UNIFORM = 'uCamCutUp';
+export const CAMERA_CUT_FLOOR_UNIFORM = 'uCamCutFloor';
 
 const depthUniform = { value: 0 }; // 0 = off
 const slopeUniform = { value: CAMERA_CUT_SLOPE };
+// The world's height (z) of a point from where it stands before the camera: dot(up.xyz, view position) + up.w. It is the
+// third row of the camera's world matrix, set each frame with the height below which nothing is cut.
+const upUniform = { value: [0, 0, 1, 0] };
+const floorUniform = { value: -1e9 };
 
-// Called once a frame by the Shop camera: on while walking, off in flight (the camera is far above what is built).
-export function setCameraCutaway(active) {
+// Called once a frame by the Shop camera, after it has taken its place: on while walking, off in flight (the camera is
+// far above what is built). `cameraWorldElements` is the camera's matrixWorld.elements and `feetZ` the height the avatar
+// stands at; with neither, nothing is held back by the floor rule.
+export function setCameraCutaway(active, { cameraWorldElements = null, feetZ = null } = {}) {
   depthUniform.value = active ? CAMERA_CUT_DEPTH_M : 0;
+  if (cameraWorldElements) {
+    const e = cameraWorldElements;
+    upUniform.value[0] = e[2]; upUniform.value[1] = e[6]; upUniform.value[2] = e[10]; upUniform.value[3] = e[14];
+  }
+  floorUniform.value = Number.isFinite(feetZ) ? feetZ + CAMERA_CUT_FLOOR_MARGIN_M : -1e9;
 }
 
 // For the e2e and the unit tests: what the page holds now.
 export function cameraCutawayState() {
-  return { depthM: depthUniform.value, slope: slopeUniform.value };
+  return { depthM: depthUniform.value, slope: slopeUniform.value, floorZ: floorUniform.value > -1e8 ? floorUniform.value : null, up: [...upUniform.value] };
+}
+
+// A tap goes through what the cut-away leaves undrawn: a wall the camera looks through must not answer a tap meant for
+// what is seen behind it (its product's card would open for something the person cannot see). `point` is where a tap's
+// ray met a placed product, in the world; `viewInverseElements` is the camera's matrixWorldInverse.elements. True where
+// more than half of the fragments there are dropped, by the same three measures as the shader below.
+const smooth = (edge0, edge1, x) => {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+export function cameraCutawayHides(point, viewInverseElements) {
+  const depth = depthUniform.value;
+  if (!(depth > 0) || !point || !viewInverseElements) return false;
+  const e = viewInverseElements;
+  const vx = e[0] * point.x + e[4] * point.y + e[8] * point.z + e[12];
+  const vy = e[1] * point.x + e[5] * point.y + e[9] * point.z + e[13];
+  const ahead = -(e[2] * point.x + e[6] * point.y + e[10] * point.z + e[14]);
+  const side = Math.hypot(vx, vy) / Math.max(ahead, 0.05);
+  const slope = slopeUniform.value;
+  const inside = (1 - smooth(slope * 0.65, slope, side))
+    * (1 - smooth(depth - CAMERA_CUT_DEPTH_FADE_M, depth, ahead))
+    * smooth(floorUniform.value, floorUniform.value + CAMERA_CUT_FLOOR_FADE_M, point.z);
+  return inside > 0.5;
 }
 
 // Where the fragment stands from the camera, carried from the vertex shader in a varying of the cut-away's own. Every
@@ -43,14 +90,17 @@ export function cameraCutawayState() {
 // filed about was the one thing never cut.
 const CUT_VARYING = 'vCamCutView';
 
-// The fragment is dropped when the dithering noise is below how far inside the cone it stands (1 at the axis, falling to
-// 0 across the outer third of the cone and across the last fifth of the depth).
+// The fragment is dropped when the dithering noise is below how far inside the cut it stands: 1 at the cone's axis,
+// falling to 0 across the outer third of the cone, across the last CAMERA_CUT_DEPTH_FADE_M of the depth, and down to the
+// floor (nothing at the avatar's feet or below).
 const CUT_DISCARD = `
   if (${CAMERA_CUT_DEPTH_UNIFORM} > 0.0) {
     float camCutZ = ${CUT_VARYING}.z;
     float camCutSide = length(${CUT_VARYING}.xy) / max(camCutZ, 0.05);
+    float camCutHeight = dot(${CAMERA_CUT_UP_UNIFORM}.xyz, -${CUT_VARYING}) + ${CAMERA_CUT_UP_UNIFORM}.w;
     float camCutIn = (1.0 - smoothstep(${CAMERA_CUT_SLOPE_UNIFORM} * 0.65, ${CAMERA_CUT_SLOPE_UNIFORM}, camCutSide))
-      * (1.0 - smoothstep(${CAMERA_CUT_DEPTH_UNIFORM} * 0.8, ${CAMERA_CUT_DEPTH_UNIFORM}, camCutZ));
+      * (1.0 - smoothstep(${CAMERA_CUT_DEPTH_UNIFORM} - ${CAMERA_CUT_DEPTH_FADE_M.toFixed(2)}, ${CAMERA_CUT_DEPTH_UNIFORM}, camCutZ))
+      * smoothstep(${CAMERA_CUT_FLOOR_UNIFORM}, ${CAMERA_CUT_FLOOR_UNIFORM} + ${CAMERA_CUT_FLOOR_FADE_M.toFixed(2)}, camCutHeight);
     if (camCutIn > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
 `;
@@ -65,11 +115,13 @@ export function patchCameraCutawayShader(shader) {
     || !vertex.includes('#include <common>') || !vertex.includes('#include <project_vertex>')) return false;
   shader.uniforms[CAMERA_CUT_DEPTH_UNIFORM] = depthUniform;
   shader.uniforms[CAMERA_CUT_SLOPE_UNIFORM] = slopeUniform;
+  shader.uniforms[CAMERA_CUT_UP_UNIFORM] = upUniform;
+  shader.uniforms[CAMERA_CUT_FLOOR_UNIFORM] = floorUniform;
   shader.vertexShader = vertex
     .replace('#include <common>', `#include <common>\nvarying vec3 ${CUT_VARYING};`)
     .replace('#include <project_vertex>', `#include <project_vertex>\n  ${CUT_VARYING} = -mvPosition.xyz;`);
   shader.fragmentShader = fragment
-    .replace('#include <common>', `#include <common>\nuniform float ${CAMERA_CUT_DEPTH_UNIFORM};\nuniform float ${CAMERA_CUT_SLOPE_UNIFORM};\nvarying vec3 ${CUT_VARYING};`)
+    .replace('#include <common>', `#include <common>\nuniform float ${CAMERA_CUT_DEPTH_UNIFORM};\nuniform float ${CAMERA_CUT_SLOPE_UNIFORM};\nuniform vec4 ${CAMERA_CUT_UP_UNIFORM};\nuniform float ${CAMERA_CUT_FLOOR_UNIFORM};\nvarying vec3 ${CUT_VARYING};`)
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${CUT_DISCARD}`);
   return true;
 }
