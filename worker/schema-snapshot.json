@@ -400,6 +400,11 @@
       "released_at": "TEXT|0||0",
       "revoked_at": "TEXT|0||0"
     },
+    "concept_image_daily": {
+      "count": "INTEGER|1|0|0",
+      "day": "TEXT|1||1",
+      "scope": "TEXT|1||2"
+    },
     "control_room_replies": {
       "created_at": "TEXT|1|strftime('%Y-%m-%dT%H:%M:%fZ', 'now')|0",
       "from_caller": "TEXT|1||0",

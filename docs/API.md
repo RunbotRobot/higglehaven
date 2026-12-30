@@ -4273,6 +4273,14 @@ tying the limit to an authenticated identity (rather than an IP address,
 easy to rotate) matters more here than it does for similarity-search's
 cheap, local, read-only scan.
 
+**A daily budget (#6043).** Beyond the 10-every-15-minutes limit, each image takes one from a day's budget before the provider is called
+(`worker/lib/concept-image-budget.js`, table `concept_image_daily`, migration 0328): `CONCEPT_IMAGE_PLATFORM_DAILY_MAX` a day across everyone
+(the cap is stated in dollars, `CONCEPT_IMAGE_DAILY_CAP_CENTS`, over an assumed price per image, `CONCEPT_IMAGE_ASSUMED_CENTS`, set from the provider's
+current page when the owner switches this on) and `CONCEPT_IMAGE_BUILDER_DAILY_MAX` a builder. Past a builder's own count the answer is the usual `429` carrying `{ limit, windowSeconds: 86400, retryAfterSeconds }` (the client words it: "5 every day", and the wait to midnight UTC);
+past the platform's day it is a `503` whose sentence states the limit and says it opens again at midnight UTC (no code: the sentence is the player's own). A call that produces no image gives its
+image back. Nothing is taken while the key is unset (the `503` above). The model and quality are named once, `CONCEPT_IMAGE_MODEL` and
+`CONCEPT_IMAGE_QUALITY`: the provider reports `gpt-image-1` shut down on 2026-10-23, so the model is replaced from the provider's page when the key is set.
+
 Request body:
 
 ```json

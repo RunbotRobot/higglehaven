@@ -7,6 +7,8 @@
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 function windowText(rateLimit) {
+  // #6043: a limit counted per day says "day", not 1,440 minutes.
+  if (rateLimit.windowSeconds >= 86400 && rateLimit.windowSeconds % 86400 === 0) return rateLimit.windowSeconds === 86400 ? 'day' : plural(rateLimit.windowSeconds / 86400, 'day');
   return plural(Math.max(1, Math.round(rateLimit.windowSeconds / 60)), 'minute');
 }
 

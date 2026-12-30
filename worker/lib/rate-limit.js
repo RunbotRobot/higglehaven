@@ -84,6 +84,17 @@ export function rateLimitInsertStatement(db, bucketKey, maxAttempts) {
   `).bind(bucketKey, now, now - RATE_LIMIT_WINDOW_MS, maxAttempts);
 }
 
+// #6043: a limit counted per UTC day (a metered provider's daily count), answered with the same numbers as every other 429 so the client words it
+// the same way ("every day", and the wait until midnight UTC). The count itself lives with the thing it limits; this only builds the refusal.
+export function dailyQuotaRefusal(limit, now = Date.now()) {
+  const nextMidnight = Math.floor(now / 86400000) * 86400000 + 86400000;
+  throw new HttpError('You have reached the limit for today. It opens again at midnight UTC.', 429, {
+    limit,
+    windowSeconds: 86400,
+    retryAfterSeconds: Math.max(1, Math.ceil((nextMidnight - now) / 1000)),
+  });
+}
+
 // #3464: throws the 429 when the insert above was blocked (changes === 0);
 // does nothing when it went through.
 export async function rateLimitRefusal(db, result, bucketKey, maxAttempts) {
