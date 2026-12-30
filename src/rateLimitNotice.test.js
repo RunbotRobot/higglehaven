@@ -36,3 +36,10 @@ describe('rateLimitMessage (#3275)', () => {
     expect(rateLimitMessage(undefined)).toBeNull();
   });
 });
+
+describe('a limit counted per day (#6043)', () => {
+  it('says "every day" and the wait in minutes, never 1,440 minutes', () => {
+    expect(rateLimitMessage({ limit: 5, windowSeconds: 86400, retryAfterSeconds: 36000 }))
+      .toBe("You've reached the limit for this (5 every day). Try again in about 600 minutes.");
+  });
+});

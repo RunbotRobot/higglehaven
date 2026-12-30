@@ -34,6 +34,7 @@
 // export of the main Worker entry module (worker/index.js) to be a
 // function/class binding, not a plain const.
 import { assertNotProhibitedContent } from './prohibited-content.js';
+import { CONCEPT_IMAGE_MODEL, CONCEPT_IMAGE_QUALITY, reserveConceptImage } from './concept-image-budget.js';
 import { cleanProductText, descriptionProblem, specsProblem } from '../../shared/product-text.js';
 import { json, HttpError, clientIp, ERROR_CODES } from './http.js';
 import { isValidStockQuantity, stockLimitMessage } from '../stockLimit.js';
@@ -1201,7 +1202,7 @@ async function generateConceptImageBytes(env, prompt) {
   const response = await fetch('https://api.openai.com/v1/images/generations', {
     method: 'POST',
     headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'gpt-image-1', prompt, size: '1024x1024', n: 1 }),
+    body: JSON.stringify({ model: CONCEPT_IMAGE_MODEL, prompt, size: '1024x1024', quality: CONCEPT_IMAGE_QUALITY, n: 1 }), // #6043: model and quality named in worker/lib/concept-image-budget.js
   });
   // #2486: .catch(() => null), same as tripoRequest/tripoUploadFile -- an
   // upstream gateway error page (HTML, empty, or truncated) makes
@@ -1536,7 +1537,15 @@ export async function handleCatalog(request, db, route, url, models, env) {
     if (!openaiConfigured(env)) {
       throw new HttpError('Concept-image generation is not configured on this server yet.', 503, { code: ERROR_CODES.SERVICE_UNAVAILABLE });
     }
-    const bytes = await generateConceptImageBytes(env, prompt);
+    // #6043: the day's budget is taken before the provider is called and given back if no image came of it.
+    const reservation = await reserveConceptImage(db, sessionBuilder.builder_id);
+    let bytes;
+    try {
+      bytes = await generateConceptImageBytes(env, prompt);
+    } catch (error) {
+      await reservation.release();
+      throw error;
+    }
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     const hash = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
     const key = `concept-images/${hash}.png`;

@@ -309,5 +309,6 @@
   "0324_seller_debts.sql": "26fe7c90d91fdc0c10bbe8ba276a4d6e381c6b0258a1e7c8f698921b01d3ab71",
   "0325_seller_debts_collection.sql": "069f369cbf8690a15641e0bb1ec4b6034b7ce5882155607d418dd4ddc2cb77ac",
   "0326_seller_spend_earnings.sql": "6b7e259fe9929f42bbb0fc494c76a9acc344f480df7efc3054c558dc1d4a908a",
-  "0327_higgles_redemptions_provider_cost.sql": "f7796c4f2589efd2d359e152086cb6386e3a03ded7516f40249fd50d118566de"
+  "0327_higgles_redemptions_provider_cost.sql": "f7796c4f2589efd2d359e152086cb6386e3a03ded7516f40249fd50d118566de",
+  "0328_concept_image_daily.sql": "a7fa66562f2d7673304c0c285b6835487bdec78ad25cd7c36375dc9201bd02be"
 }
