@@ -12,6 +12,13 @@ export const FAR_PEOPLE_CAP = 40; // the server's cap; the page never draws more
 // leaves reach still have them where they were, in reach, and leave them out. Longer than both together, with a little over.
 export const FAR_SEED_HOLD_MS = 15000;
 
+// A person the far list stops naming is kept whole this long before their figure shrinks away (#6024). Someone who walks into
+// reach is left out of the far list from then on, and the near ring names them in an answer of its own, up to four seconds later
+// (the heartbeat of a quiet place) and sometimes after the far list has already dropped them. A figure that began to shrink at
+// once was gone, or going, by the time the avatar came to trade places with it, which is the shrink and the fog of the owner's
+// recording. Someone who really left the ring (signed out, flew off) is drawn a few seconds longer from far off: nothing is lost.
+export const FAR_DROP_HOLD_MS = 6000;
+
 export function createFarPeopleState() {
   return { people: new Map() };
 }
@@ -48,14 +55,23 @@ export function applyFarList(state, list, nowMs, nearIds = null) {
     }
   }
   for (const person of state.people.values()) {
-    if (seen.has(person.id) || person.leftAt !== null || person.goneAt !== undefined) continue;
-    if (person.heldUntil > nowMs && !(nearIds && nearIds.has(person.id))) continue; // stood here by the page a moment ago; the server has not caught up
-    person.leftAt = nowMs;
+    if (seen.has(person.id) || person.goneAt !== undefined) continue;
+    const drawnNear = Boolean(nearIds && nearIds.has(person.id));
+    if (person.leftAt !== null) {
+      if (drawnNear && person.leftAt > nowMs) person.leftAt = nowMs; // kept whole for the near ring, which draws them now: go
+      continue;
+    }
+    if (person.heldUntil > nowMs && !drawnNear) continue; // stood here by the page a moment ago; the server has not caught up
+    // The near ring draws them: the figure goes now. Otherwise it stays whole a while (`leftAt` in the time to come), for the near
+    // ring to take over from by a trade of places (FAR_DROP_HOLD_MS).
+    // A figure the page stood here itself and the server never named has had its wait already (FAR_SEED_HOLD_MS): it goes now too.
+    person.leftAt = drawnNear || person.heldUntil > 0 ? nowMs : nowMs + FAR_DROP_HOLD_MS;
   }
 }
 
 // The handover into reach (#5782, #6024): the near ring now draws this person at `at`. Nothing is asked of a person who is not drawn
-// from far off, or whose figure is already going: null.
+// from far off, or whose figure is already going: null. A figure the far list has dropped but that is still kept whole
+// (FAR_DROP_HOLD_MS) is handed over like any other: it was kept for this.
 //
 // Where the figure stands close to the avatar (the far ring's place for someone is a few seconds old), the two trade places on one
 // spot: the figure stays whole, walks to where the avatar stands over FAR_BLEND_MS, and is gone when it gets there; the caller starts
@@ -67,7 +83,11 @@ export function applyFarList(state, list, nowMs, nearIds = null) {
 export const FAR_HANDOVER_WALK_M = 12;
 export function handFarPersonOver(state, id, at, nowMs) {
   const person = state.people.get(id);
-  if (!person || person.leftAt !== null || person.goneAt !== undefined) return null;
+  if (!person || person.goneAt !== undefined) return null;
+  if (person.leftAt !== null) {
+    if (person.leftAt <= nowMs) return null;
+    person.leftAt = null;
+  }
   const here = positionOf(person, nowMs);
   const together = Number.isFinite(at?.x) && Number.isFinite(at?.y) && Math.hypot(at.x - here.x, at.y - here.y) <= FAR_HANDOVER_WALK_M;
   person.fromX = here.x; person.fromY = here.y; person.fromZ = here.z;
@@ -86,7 +106,10 @@ export function handFarPersonOver(state, id, at, nowMs) {
 export function seedFarPerson(state, person, nowMs) {
   if (!person || typeof person.id !== 'string' || !Number.isFinite(person.x) || !Number.isFinite(person.y)) return false;
   const known = state.people.get(person.id);
-  if (known && known.leftAt === null && known.goneAt === undefined) return false;
+  if (known && known.goneAt === undefined && (known.leftAt === null || known.leftAt > nowMs)) {
+    known.leftAt = null; // drawn from far off already (kept whole after the far list dropped them, perhaps): they stay
+    return false;
+  }
   if (!known && state.people.size >= FAR_PEOPLE_CAP) return false;
   const z = Number.isFinite(person.z) ? person.z : 0;
   // #6024: the figure stands whole from the first frame, inside the avatar that is still drawn there and now resolves away around it:
@@ -114,7 +137,7 @@ function sizeOf(person, nowMs) {
   if (person.goneAt !== undefined) return 1; // whole until the avatar has taken its place (handFarPersonOver)
   const grown = Math.min(1, Math.max(0, (nowMs - person.appearedAt) / FAR_BLEND_MS));
   if (person.leftAt === null) return grown;
-  const shrunk = Math.min(1, Math.max(0, (nowMs - person.leftAt) / FAR_BLEND_MS));
+  const shrunk = Math.min(1, Math.max(0, (nowMs - person.leftAt) / FAR_BLEND_MS)); // nothing yet while `leftAt` is still to come
   return Math.min(grown, 1 - shrunk);
 }
 

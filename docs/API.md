@@ -7676,7 +7676,11 @@ gone; a figure farther off than that (a stale place) still shrinks where it stan
 stands whole at once where the avatar was and the avatar resolves away with no fog. An avatar whose model has not arrived yet is not counted as
 drawn by the near ring, so the far figure stays until it has. The far figure itself is three instanced meshes (a top, the limbs, a head), so an
 assistant's figure wears her cream top over blue limbs as her avatar does; three draw calls for the whole ring where there were two, and 212 triangles a figure as before.
-The walk checks that at no sampled moment is the person drawn by neither ring, into reach, out of it and back.
+A person who comes into reach is left out of the far list from then on and named by the near ring in an answer of its own, and either can come
+first. So a figure the far list stops naming is kept whole for 6 seconds before it shrinks away (`FAR_DROP_HOLD_MS`), for the near ring to take
+over from, and where one answer carries both lists the near one is read first. Someone who really left the far ring is drawn from far off those
+few seconds longer. The walk checks that at no sampled moment is the person drawn by neither ring, into reach, out of it and back, and that the
+page counted exactly one trade for each step across the edge (`window.__shopHandoverTrades`, a read-only count for the walk).
 
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's

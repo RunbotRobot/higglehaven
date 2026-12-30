@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFarPeopleState, applyFarList, farPeopleToDraw, farAskDue, handFarPersonOver, seedFarPerson, FAR_HANDOVER_WALK_M, FAR_BLEND_MS, FAR_ASK_INTERVAL_MS, FAR_PEOPLE_CAP, FAR_SEED_HOLD_MS } from './farPeopleState.js';
+import { createFarPeopleState, applyFarList, farPeopleToDraw, farAskDue, handFarPersonOver, seedFarPerson, FAR_HANDOVER_WALK_M, FAR_BLEND_MS, FAR_DROP_HOLD_MS, FAR_ASK_INTERVAL_MS, FAR_PEOPLE_CAP, FAR_SEED_HOLD_MS } from './farPeopleState.js';
 
 const p = (id, x, y = 0) => ({ id, x, y, z: 0, heading: 1 });
 
@@ -22,17 +22,52 @@ describe('the far ring as the page keeps it (#5782)', () => {
     expect(farPeopleToDraw(s, 1000 + FAR_ASK_INTERVAL_MS)[0].x).toBe(150);
   });
 
-  it('shrinks someone who leaves the ring away, then forgets them, and takes them back if they return', () => {
+  it('keeps someone the list stops naming whole for a while, then shrinks them away and forgets them, and takes them back if they return', () => {
     const s = createFarPeopleState();
     applyFarList(s, [p('a', 1)], 0);
     farPeopleToDraw(s, 2000);
     applyFarList(s, [], 2000);
-    expect(farPeopleToDraw(s, 2000 + FAR_BLEND_MS / 2)[0].size).toBeCloseTo(0.5);
-    applyFarList(s, [p('a', 1)], 2000 + FAR_BLEND_MS / 2);
-    expect(farPeopleToDraw(s, 2000 + FAR_BLEND_MS / 2)[0].size).toBeCloseTo(0.5);
-    applyFarList(s, [], 4000);
-    expect(farPeopleToDraw(s, 4000 + FAR_BLEND_MS)).toEqual([]);
+    expect(farPeopleToDraw(s, 2000 + FAR_DROP_HOLD_MS)[0].size).toBe(1); // whole for the near ring to take over from (#6024)
+    const going = 2000 + FAR_DROP_HOLD_MS + FAR_BLEND_MS / 2;
+    expect(farPeopleToDraw(s, going)[0].size).toBeCloseTo(0.5);
+    applyFarList(s, [p('a', 1)], going);
+    expect(farPeopleToDraw(s, going)[0].size).toBeCloseTo(0.5);
+    expect(farPeopleToDraw(s, going + FAR_BLEND_MS)[0].size).toBe(1);
+    applyFarList(s, [], 20000);
+    applyFarList(s, [], 22000); // a second list without them does not start the wait again
+    expect(farPeopleToDraw(s, 20000 + FAR_DROP_HOLD_MS + FAR_BLEND_MS)).toEqual([]);
     expect(s.people.size).toBe(0);
+  });
+
+  describe('someone the far list drops because they came into reach (#6024)', () => {
+    it('is still there, whole, for the near ring to trade places with, whichever answer comes first', () => {
+      const s = createFarPeopleState();
+      applyFarList(s, [p('a', 100)], 0);
+      farPeopleToDraw(s, 6000);
+      applyFarList(s, [], 6000); // the far list leaves them out before the near ring has named them
+      expect(farPeopleToDraw(s, 9000)[0]).toMatchObject({ x: 100, size: 1 });
+      expect(handFarPersonOver(s, 'a', { x: 104, y: 0, z: 0 }, 9000)).toMatchObject({ x: 100, together: true });
+      expect(farPeopleToDraw(s, 9000 + FAR_BLEND_MS / 2)[0]).toMatchObject({ x: 102, size: 1 });
+      expect(farPeopleToDraw(s, 9000 + FAR_BLEND_MS)).toEqual([]);
+    });
+
+    it('goes at once when a list finds the near ring already drawing them, and is not handed over once it is going', () => {
+      const s = createFarPeopleState();
+      applyFarList(s, [p('a', 100)], 0);
+      applyFarList(s, [], 6000);
+      applyFarList(s, [], 7000, new Set(['a']));
+      expect(farPeopleToDraw(s, 7000 + FAR_BLEND_MS / 2)[0].size).toBeCloseTo(0.5);
+      expect(handFarPersonOver(s, 'a', { x: 100, y: 0, z: 0 }, 7000 + FAR_BLEND_MS / 2)).toBe(null);
+      expect(farPeopleToDraw(s, 7000 + FAR_BLEND_MS)).toEqual([]);
+    });
+
+    it('stays, and is kept on, when the near ring hands the same person back while it waits', () => {
+      const s = createFarPeopleState();
+      applyFarList(s, [p('a', 100)], 0);
+      applyFarList(s, [], 6000);
+      expect(seedFarPerson(s, { id: 'a', x: 30, y: 40, z: 0, heading: 0 }, 8000)).toBe(false);
+      expect(farPeopleToDraw(s, 6000 + FAR_DROP_HOLD_MS + FAR_BLEND_MS)[0]).toMatchObject({ x: 100, size: 1 });
+    });
   });
 
   it('never draws more than the cap and skips anything malformed', () => {
@@ -91,8 +126,9 @@ describe('the far ring as the page keeps it (#5782)', () => {
       expect(handFarPersonOver(s, 'nobody', { x: 1, y: 1, z: 0 }, 0)).toBeNull();
       applyFarList(s, [p('a', 100)], 0);
       applyFarList(s, [], 1000);
-      expect(handFarPersonOver(s, 'a', { x: 101, y: 0, z: 0 }, 1100)).toBeNull();
-      expect(farPeopleToDraw(s, 1100)[0].x).toBe(100); // it shrinks away where it stood
+      const going = 1000 + FAR_DROP_HOLD_MS + 100; // past the wait: the figure is shrinking
+      expect(handFarPersonOver(s, 'a', { x: 101, y: 0, z: 0 }, going)).toBeNull();
+      expect(farPeopleToDraw(s, going)[0].x).toBe(100); // it shrinks away where it stood
     });
 
     it('a far list that still names someone the near ring draws does not draw them again', () => {
@@ -127,7 +163,8 @@ describe('the far ring as the page keeps it (#5782)', () => {
       applyFarList(s, [{ id: 'a', x: 60, y: 40, z: 0, heading: 2, look: 'own' }], 10000);
       expect(farPeopleToDraw(s, 10000 + FAR_ASK_INTERVAL_MS / 2)[0].x).toBe(45);
       applyFarList(s, [], 15000);
-      expect(farPeopleToDraw(s, 15000 + FAR_BLEND_MS)).toEqual([]);
+      expect(farPeopleToDraw(s, 15000 + FAR_DROP_HOLD_MS)[0].size).toBe(1); // as for anyone the list stops naming
+      expect(farPeopleToDraw(s, 15000 + FAR_DROP_HOLD_MS + FAR_BLEND_MS)).toEqual([]);
     });
 
     it('lets go of someone the server never names (they signed out at the edge) once the hold has passed', () => {

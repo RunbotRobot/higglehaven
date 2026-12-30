@@ -1463,11 +1463,14 @@ export function reportOwnPresenceIfNeeded(now) {
     if (askFar) shopLastFarAskAt = now;
     reportPresenceAskingNearby({ x, y, z, heading, landletId, flying, afk, engaged, far: askFar })
       .then(({ avatars, far }) => {
-        if (far) applyFarAnswer(far);
+        // The near answer first (#6024): someone who has just come into reach is named here and left out of `far` in the same
+        // answer, and their far figure has to be handed over to their avatar before the far list is seen to have dropped them.
         if (avatars) applyNearbyAnswer(avatars, askToken, landletId, now);
+        if (far) applyFarAnswer(far);
+        if (avatars) return;
         // A server that does not know the question (an older Worker behind a newer page, after a rollback) answers without
         // a list: stop relying on the report and let the poll ask, or nobody who arrives would ever be seen.
-        else shopPresenceQuietArea = null;
+        shopPresenceQuietArea = null;
       })
       .catch(() => {});
     return;
