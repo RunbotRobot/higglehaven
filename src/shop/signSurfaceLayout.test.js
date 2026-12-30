@@ -16,7 +16,13 @@ describe('chooseSignFace (#5026)', () => {
     expect(side.width).toBe(2);
   });
   it('gives nothing for an item too small to write on', () => {
-    expect(chooseSignFace(box(0.1, 0.1, 0.1))).toBeNull();
+    expect(chooseSignFace(box(0.03, 0.03, 0.03))).toBeNull();
+  });
+  it('writes on a brick (#6032): 18 x 35 x 11 cm takes its larger upright face', () => {
+    const face = chooseSignFace(box(0.354, 0.185, 0.11));
+    expect(face).not.toBeNull();
+    expect(face.width).toBeCloseTo(0.354);
+    expect(face.height).toBeCloseTo(0.11);
   });
   it('leaves a margin all round', () => {
     const area = writingArea({ width: 2, height: 1 });
@@ -69,7 +75,7 @@ describe('a builder-chosen face and size (#5026 leaf b)', () => {
     expect(chooseSignFace(box(2, 0.1, 1), undefined).normal).toEqual({ x: 0, y: 1, z: 0 });
   });
   it('never swaps a named face that is too small for another one', () => {
-    expect(chooseSignFace(box(2, 0.1, 1), 'pos-x')).toBeNull(); // the thin side, 0.1 wide
+    expect(chooseSignFace(box(2, 0.03, 1), 'pos-x')).toBeNull(); // the thin side, 0.03 wide
   });
   it('scales the lettering by size', () => {
     expect(signSizeFactor('small')).toBeLessThan(1);
