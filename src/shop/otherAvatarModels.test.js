@@ -22,10 +22,10 @@ describe('normalizeEquippedAvatar (#2045)', () => {
     expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', orientation: { rotationX: 0 } }).orientation).toBeNull();
   });
   it('passes a well-formed server value through', () => {
-    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', extra: 1 })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: null, clipRoles: null, orientation: null });
+    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', extra: 1 })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: null, clipRoles: null, orientation: null, farModelUrl: null });
   });
   it('keeps the skeleton signature when the server sends one (#3230)', () => {
-    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig' })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig', clipRoles: null, orientation: null });
+    expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig' })).toEqual({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 'sig', clipRoles: null, orientation: null, farModelUrl: null });
     expect(normalizeEquippedAvatar({ templateId: 't1', modelUrl: '/m.glb', skeletonSignature: 7 }).skeletonSignature).toBeNull();
   });
   it('keeps the seller\'s chosen clip roles, and reads anything malformed as nobody having chosen (#3314)', () => {
@@ -229,5 +229,13 @@ describe('otherAvatarBodyAction (#4107)', () => {
     expect(reconcile(people).b0).toBe('load');
     expect(people[0].requested).toBe('t9');
     expect(people[0].waiting).toBe(true); // the fog stays until the new body is in
+  });
+});
+
+describe('normalizeEquippedAvatar and the far figure (#5782)', () => {
+  it('keeps the address of the avatar\'s far figure, and nothing for a missing or odd one', () => {
+    const base = { templateId: 't1', modelUrl: '/m.glb' };
+    expect(normalizeEquippedAvatar({ ...base, farModelUrl: '/uploads/models/far.glb' }).farModelUrl).toBe('/uploads/models/far.glb');
+    for (const bad of [undefined, null, '', 7, {}]) expect(normalizeEquippedAvatar({ ...base, farModelUrl: bad }).farModelUrl).toBeNull();
   });
 });

@@ -204,3 +204,22 @@ describe('the far ring as the page keeps it (#5782)', () => {
     });
   });
 });
+
+describe('the far figure of a worn avatar (#5782, leaf d)', () => {
+  const NOW = 1000;
+  it('keeps the figure the server names, and takes a changed one', () => {
+    const state = createFarPeopleState();
+    applyFarList(state, [{ id: 'a', x: 1, y: 2, look: 'own', figure: { url: '/uploads/models/a.glb', orientation: { rotationX: 0, rotationY: 1, rotationZ: 0 } } }], NOW);
+    expect(farPeopleToDraw(state, NOW)[0].figure).toEqual({ url: '/uploads/models/a.glb', orientation: { rotationX: 0, rotationY: 1, rotationZ: 0 } });
+    applyFarList(state, [{ id: 'a', x: 1, y: 2, look: 'own', figure: { url: '/uploads/models/b.glb' } }], NOW + 5000);
+    expect(farPeopleToDraw(state, NOW + 5000)[0].figure.url).toBe('/uploads/models/b.glb');
+    applyFarList(state, [{ id: 'a', x: 1, y: 2, look: 'own' }], NOW + 10000);
+    expect(farPeopleToDraw(state, NOW + 10000)[0].figure).toBeNull();
+  });
+
+  it('stands a figure where someone walked out of reach, with their avatar\'s figure', () => {
+    const state = createFarPeopleState();
+    expect(seedFarPerson(state, { id: 'n', x: 5, y: 6, look: 'own', figure: { url: '/uploads/models/n.glb', orientation: null } }, NOW)).toBe(true);
+    expect(farPeopleToDraw(state, NOW)[0]).toMatchObject({ look: 'own', figure: { url: '/uploads/models/n.glb', orientation: null } });
+  });
+});

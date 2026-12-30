@@ -190,7 +190,7 @@ const handoverTrades = { arrive: 0, depart: 0 };
 window.__shopHandoverTrades = () => ({ ...handoverTrades }); // read-only diagnostic for e2e (#6024), like __shopOtherAvatars
 function farPeopleDrawn() {
   if (!farPeople) {
-    farPeople = createFarPeople(scene);
+    farPeople = createFarPeople(scene, { loadFigure: loadFarAvatarFigure });
     window.__shopFarPeopleCount = () => farPeople.count(); // read-only diagnostic for e2e, like __shopOtherAvatars
     window.__shopFarPeople = () => farPeople.drawn(performance.now());
   }
@@ -235,6 +235,7 @@ function handOverToFarRing(entry, inNearRing) {
   farPeopleDrawn().seed({
     id: entry.farId, x: entry.toX, y: entry.toY, z: entry.toZ, heading: entry.toHeading,
     look: farLookOfNearPerson({ assistant: Boolean(entry.assistantName), ownAvatar: Boolean(entry.equippedAvatar) }),
+    figure: entry.equippedAvatar?.farModelUrl ? { url: entry.equippedAvatar.farModelUrl, orientation: entry.equippedAvatar.orientation ?? null } : null, // #5782: their avatar's far figure, if it has one
   }, performance.now());
   return true;
 }
@@ -1895,6 +1896,20 @@ async function loadOtherAvatarCustomBody(modelUrl, orientation = null) {
   body.userData.clipRoot = container.userData.model; // what clips bind against (as createCustomShopAvatar does)
   body.userData.modelUrl = modelUrl;
   return body;
+}
+
+// #5782 (leaf d): a worn avatar's still far figure, stood exactly as the near body is (the seller's turn, the front to +y, feet at z=0), so a
+// person trades one for the other without changing size or facing. Not skeleton-safe: the figure was baked and has no skeleton.
+async function loadFarAvatarFigure(url, orientation = null) {
+  const container = await loadModelInstance(url);
+  lightModelMetal(container, renderer);
+  standAvatarModel(container, orientation, CUSTOM_AVATAR_FRONT_YAW_RAD);
+  const box = new THREE.Box3().setFromObject(container);
+  container.position.z = Math.max(box.max.z - box.min.z, 0) / 2;
+  const holder = new THREE.Group();
+  holder.add(container);
+  holder.updateMatrixWorld(true);
+  return holder;
 }
 
 // #3230: stops and forgets one avatar's clip playback. Safe on an entry that
