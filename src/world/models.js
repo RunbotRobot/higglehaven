@@ -11,6 +11,7 @@ import { TIER_FULL, TIER_MID, TIER_FAR } from '../shop/lodTier.js';
 import { buildModelTiers } from '../modelTiers.js';
 export { createPlacementHandle } from './placementHandle.js';
 import { applyShipDim, setShipDim } from '../shop/shipDim.js';
+import { applyCameraCutaway } from '../shop/cameraCutaway.js';
 import { isPhysicalProduct, doesNotShipToMe, onShippingDestinationChange } from '../shop/shippingDestination.js';
 import { markSharedModelResources, markSharedModelTextures, disposeOwnedMeshResources } from '../sharedModelResources.js';
 import { applyMetalEnvironment, hasMetalSurface } from './productEnvironment.js';
@@ -439,6 +440,8 @@ export function instantiateScene(cachedScene, { skeletonSafe = false, template =
     }
   });
   if (!skeletonSafe && dimmable(template)) applyShipDim(model, template.templateId);
+  // #6051: a placed product (not a worn avatar) is not drawn between the Shop camera and the avatar.
+  if (!skeletonSafe) applyCameraCutaway(model);
   model.rotation.x = Math.PI / 2;
   // #5030: a skinned mesh's box is measured through its bones' matrices, which are stale until they are updated: measured now, a
   // freshly cloned figure came out upright and unturned, and the box was kept for good. Bring them up to date and drop any kept box.
