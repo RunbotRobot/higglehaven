@@ -13,6 +13,7 @@
 import { userNotSuspendedSql } from './auth.js';
 import { presenceReadAreaIds, PRESENCE_NEAR_REACH_M } from '../../shared/presence-area.js';
 import { onShiftAssistantRows } from './assistant-shift.js';
+import { avatarOrientationFromMetadataJson } from './avatar-orientation.js';
 
 export const FAR_SNAPSHOT_TTL_S = 8;
 export const FAR_SNAPSHOT_FRESH_MS = 12_000; // a row older than this is not a person standing there any more
@@ -30,7 +31,8 @@ export const NEAR_REACH_CAP = 12; // at most this many people from other areas j
 export const FAR_LOOK_ASSISTANT = 'assistant';
 export const FAR_LOOK_OWN = 'own';
 
-// Rows are [userId, areaId, x, y, z, heading, look]; `look` is null for the default body. A snapshot cached before the look existed has
+// Rows are [userId, areaId, x, y, z, heading, look, figure]; `look` is null for the default body; `figure` (#5782) is { url, orientation } for a worn avatar
+// that has a stored far figure, else null (a snapshot cached before it existed has no eighth element, which reads as null). A snapshot cached before the look existed has
 // six-element rows, which read as the default body until it expires a few seconds later.
 export async function buildFarSnapshot(db, nowMs = Date.now()) {
   const freshAfter = new Date(nowMs - FAR_SNAPSHOT_FRESH_MS).toISOString();
@@ -38,17 +40,24 @@ export async function buildFarSnapshot(db, nowMs = Date.now()) {
   // one: a template that still exists and has a model). One indexed look at the person's builder row, and one more row only for someone
   // who wears one. A worn avatar whose seller has since been suspended is drawn as the default body by the near ring and as "their own"
   // here; that one mismatch is left, a third read for every person on every snapshot is not worth it.
+  // #5782 (leaf c): and, for a worn avatar that has a stored far figure (model_far_url, made at its upload or by the backfill), that file's
+  // address and the seller's turn, so the page can draw the figure of the avatar itself and not a neutral one. Two scalar reads on the
+  // person's builder row beside `own_avatar`, no join, so a person is never counted twice.
+  const wornAvatar = `FROM builders b JOIN catalog_templates t ON t.template_id = b.equipped_avatar_template_id
+        WHERE b.user_id = avatar_presence.user_id AND t.model_url IS NOT NULL`;
   const { results } = await db.prepare(`
     SELECT user_id, landlet_id, x, y, z, heading,
-      EXISTS (
-        SELECT 1 FROM builders b JOIN catalog_templates t ON t.template_id = b.equipped_avatar_template_id
-        WHERE b.user_id = avatar_presence.user_id AND t.model_url IS NOT NULL
-      ) AS own_avatar
+      EXISTS (SELECT 1 ${wornAvatar}) AS own_avatar,
+      (SELECT t.model_far_url ${wornAvatar} LIMIT 1) AS figure_url,
+      (SELECT t.metadata_json ${wornAvatar} LIMIT 1) AS figure_metadata
     FROM avatar_presence
     WHERE updated_at >= ? AND flying = 0 AND ${userNotSuspendedSql('avatar_presence.user_id')}
     ORDER BY updated_at DESC LIMIT ${FAR_SNAPSHOT_ROW_LIMIT}
   `).bind(freshAfter).all();
-  const rows = results.map((row) => [row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading, row.own_avatar ? FAR_LOOK_OWN : null]);
+  const rows = results.map((row) => [
+    row.user_id, row.landlet_id, row.x, row.y, row.z, row.heading, row.own_avatar ? FAR_LOOK_OWN : null,
+    row.own_avatar && row.figure_url ? { url: row.figure_url, orientation: avatarOrientationFromMetadataJson(row.figure_metadata) } : null,
+  ]);
   // The assistants on shift stand where the server places them and report no position of their own (worker/lib/assistant-shift.js), so
   // the read above never holds them: the owner could see Juniper only from the lándlet she stands on. Each one on shift is added at her
   // spot, once per snapshot for the whole site (two small reads, and none while nobody is on shift). A failure here costs only the
@@ -144,14 +153,14 @@ export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap 
   const takenByNear = new Set(reachUserIds(rows, self));
   const nearReachSq = NEAR_REACH_M * NEAR_REACH_M;
   const near = [];
-  for (const [userId, areaId, x, y, z, heading, look] of rows) {
+  for (const [userId, areaId, x, y, z, heading, look, figure] of rows) {
     if (userId === self.userId || blocked.has(userId) || ownAreas.has(areaId) || takenByNear.has(userId)) continue;
     const dx = x - self.x;
     const dy = y - self.y;
     const distSq = dx * dx + dy * dy;
     if (distSq > reachSq) continue;
     if (look === FAR_LOOK_ASSISTANT && distSq <= nearReachSq) continue;
-    near.push({ userId, distSq, x, y, z, heading, look });
+    near.push({ userId, distSq, x, y, z, heading, look, figure });
   }
   near.sort((a, b) => a.distSq - b.distSq);
   const day = new Date(nowMs).toISOString().slice(0, 10);
@@ -162,6 +171,8 @@ export async function farRingFor(rows, self, blocked, { nowMs = Date.now(), cap 
     z: Math.round(p.z * 10) / 10,
     heading: p.heading === null || p.heading === undefined ? null : Math.round(p.heading * 100) / 100,
     ...(p.look === FAR_LOOK_ASSISTANT || p.look === FAR_LOOK_OWN ? { look: p.look } : {}),
+    // #5782: the file of the figure of the avatar they wear, only when they wear one that has one; says which avatar, which the near ring says to anyone in reach.
+    ...(p.look === FAR_LOOK_OWN && p.figure?.url ? { figure: { url: p.figure.url, ...(p.figure.orientation ? { orientation: p.figure.orientation } : {}) } } : {}),
   })));
 }
 

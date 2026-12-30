@@ -9,8 +9,11 @@ let isPublic = false;
 let answered = false;
 let loading = null;
 const mounts = new Set();
+const drawers = new Map(); // container -> its own draw, for a line that is not the Terms and Privacy pair (#6030)
 
 function draw(container) {
+  const own = drawers.get(container);
+  if (own) { own(container); container.hidden = false; return; }
   container.replaceChildren();
   [['Terms', '/terms'], ['Privacy', '/privacy']].forEach(([label, href], i) => {
     if (i > 0) container.append(' · ');
@@ -49,6 +52,22 @@ export function mountLegalLinks(container) {
     return;
   }
   load();
+}
+
+// #6030: one line in Add a product that points at the Terms' list of what may not be sold. Drawn only when the Terms may be shown,
+// opens in a new tab so what the seller has typed stays where it is.
+export function mountProhibitedLine(container) {
+  drawers.set(container, (box) => {
+    box.replaceChildren('Some products may not be sold. ');
+    const link = document.createElement('a');
+    link.href = '/terms#products-not-allowed';
+    link.textContent = 'See what is not allowed';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    box.appendChild(link);
+  });
+  mountLegalLinks(container);
+  container.classList.remove('legal-links');
 }
 
 export function legalLinksPublicForTests() { return isPublic; }

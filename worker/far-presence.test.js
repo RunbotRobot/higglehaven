@@ -2,7 +2,10 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, signupBuilder } from './test-helpers.js';
-import { farRingFor, farIdFor, buildFarSnapshot, farSnapshot, FAR_RING_CAP } from './lib/far-presence.js';
+import { farRingFor, farIdFor, buildFarSnapshot, farSnapshot, FAR_RING_CAP, SNAPSHOT_KEY } from './lib/far-presence.js';
+
+// The report's answer is cut from a snapshot kept for a few seconds by the site's cache; a test that changes what a person wears asks for a fresh one.
+const freshSnapshot = () => caches.default.delete(new Request(SNAPSHOT_KEY));
 
 const NOW = Date.parse('2026-12-26T12:00:00Z');
 const self = { userId: 'me', areaId: 'cell:0:0', x: 10, y: 10 };
@@ -102,6 +105,38 @@ describe('the snapshot and the report answer', () => {
     await wear(b, 'a-template-that-was-deleted');
     expect(await lookOf(b)).toBeNull();
     await wear(b, null);
+  });
+
+  it('carries the address of the figure of a worn avatar that has one, with the seller\'s turn, and nothing for one that has none (#5782, leaf c)', async () => {
+    await env.DB.prepare("INSERT INTO catalog_templates (template_id, name, color, width_m, depth_m, height_m, price_cents, seller_id, model_url, model_far_url, metadata_json) VALUES ('far-fig-avatar', 'Far Fig Avatar', '#aaaaaa', 1, 1, 2, 0, NULL, '/uploads/models/fig-full.glb', '/uploads/models/fig-far.glb', ?)").bind(JSON.stringify({ orientation: { rotationX: 0, rotationY: 1.5, rotationZ: 0 } })).run();
+    const wear = (who, templateId) => env.DB.prepare('UPDATE builders SET equipped_avatar_template_id = ? WHERE builder_id = ?').bind(templateId, who.builderId).run();
+    await report(a, { landletId: 'cell:0:0', x: 5, y: 5 });
+    await report(b, { landletId: 'cell:9:0', x: 600, y: 5 });
+    await wear(b, 'far-fig-avatar');
+    await freshSnapshot();
+    const asked = await report(a, { landletId: 'cell:0:0', x: 5, y: 5, far: true });
+    expect(asked.body.far).toHaveLength(1);
+    expect(asked.body.far[0]).toMatchObject({ look: 'own', figure: { url: '/uploads/models/fig-far.glb', orientation: { rotationX: 0, rotationY: 1.5, rotationZ: 0 } } });
+    expect(JSON.stringify(asked.body.far)).not.toContain('fig-full'); // the avatar's own file is the near ring's to say, not the far ring's
+    // Their avatar with no far figure stays the one word `own`, and the default body says nothing.
+    await env.DB.prepare("UPDATE catalog_templates SET model_far_url = NULL WHERE template_id = 'far-fig-avatar'").run();
+    await freshSnapshot();
+    const none = await report(a, { landletId: 'cell:0:0', x: 5, y: 5, far: true });
+    expect(none.body.far[0].look).toBe('own');
+    expect(none.body.far[0].figure).toBeUndefined();
+    await wear(b, null);
+    await env.DB.prepare("UPDATE catalog_templates SET model_far_url = '/uploads/models/fig-far.glb' WHERE template_id = 'far-fig-avatar'").run();
+  });
+
+  it('the near ring names the figure too, for the hand-over to the far ring (#5782)', async () => {
+    const wear = (who, templateId) => env.DB.prepare('UPDATE builders SET equipped_avatar_template_id = ? WHERE builder_id = ?').bind(templateId, who.builderId).run();
+    await report(a, { landletId: 'cell:0:0', x: 5, y: 5 });
+    await report(b, { landletId: 'cell:1:0', x: 70, y: 5 });
+    await wear(b, 'far-fig-avatar');
+    const near = await report(a, { landletId: 'cell:0:0', x: 5, y: 5, nearby: true });
+    expect(near.body.avatars.find((avatar) => avatar.builderId === b.builderId)?.equippedAvatar).toMatchObject({ modelUrl: '/uploads/models/fig-full.glb', farModelUrl: '/uploads/models/fig-far.glb' });
+    await wear(b, null);
+    await report(b, { landletId: 'cell:9:0', x: 600, y: 5 });
   });
 
   it('names a person by one id in both rings: far off, then in reach (#5782)', async () => {

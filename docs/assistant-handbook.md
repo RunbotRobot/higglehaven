@@ -1563,6 +1563,23 @@ nobody owns and nothing uses is removed completely.
 #bud-petal-sell-payouts | Payouts
 ```
 
+### What am I not allowed to sell?
+
+1. The Terms have a section called "Products that may not be sold". It lists five kinds of product: weapons capable of serious harm, controlled substances and drug paraphernalia, adult content, counterfeit goods and trademarked goods sold without permission, and live animals.
+2. When they add a product (tap the round logo at the top left, then the "Sell" petal, then "Add a product"), a short line under "Name" says "Some products may not be sold." and links to that section, once the Terms are open to the public. The link opens in a new tab, so what they have typed stays where it is.
+3. Anyone can report a product that breaks the list, and one that does can be removed.
+
+**You will see:** the line "Some products may not be sold. See what is not allowed" under "Name" in "Add a product".
+
+**If something goes wrong:**
+- The line is not there: the Terms are not public yet, so say what the list says and offer to pass it to the team.
+- They ask whether one specific product is allowed: say plainly that you cannot rule on it and use the runbook's hand-off.
+
+```controls sell
+.mode-nav-btn[data-mode="sell"] | Sell
+#bud-petal-sell-add-product | Add a product
+```
+
 ### Where do I see what I have sold, and mark something shipped?
 
 1. Switch to Sell (tap the round logo at the top left, then the "Sell" petal), then tap the logo again and the "Sell" petal to open Sell's menu.

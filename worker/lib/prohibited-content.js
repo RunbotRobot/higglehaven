@@ -13,13 +13,16 @@ import { HttpError } from './http.js';
 // applies elsewhere. Deliberately phrase-based rather than single loose
 // words ("firearm," not "gun" alone) to keep false positives low against a
 // catalog that's mostly ordinary placeholder/furniture names.
-const PROHIBITED_CONTENT_PHRASES = [
-  'firearm', 'handgun', 'assault rifle', 'ammunition', 'explosive device',
-  'illegal drug', 'narcotic', 'drug paraphernalia', 'cocaine', 'heroin', 'methamphetamine',
-  'adult content', 'pornographic', 'explicit sexual content',
-  'counterfeit', 'knockoff replica',
-  'live animal', 'live pet sale',
+// #6030: the categories in the words a seller reads (public/terms.html "Products that may not be sold", pinned to this list by
+// worker/legal-pages.test.js), each with the phrases the check looks for. One list, so the page and the code cannot drift.
+export const PROHIBITED_CATEGORIES = [
+  { label: 'Weapons capable of serious harm', phrases: ['firearm', 'handgun', 'assault rifle', 'ammunition', 'explosive device'] },
+  { label: 'Controlled substances and drug paraphernalia', phrases: ['illegal drug', 'narcotic', 'drug paraphernalia', 'cocaine', 'heroin', 'methamphetamine'] },
+  { label: 'Adult content', phrases: ['adult content', 'pornographic', 'explicit sexual content'] },
+  { label: 'Counterfeit goods and trademarked goods sold without permission', phrases: ['counterfeit', 'knockoff replica'] },
+  { label: 'Live animals', phrases: ['live animal', 'live pet sale'] },
 ];
+const PROHIBITED_CONTENT_PHRASES = PROHIBITED_CATEGORIES.flatMap((category) => category.phrases);
 
 export function assertNotProhibitedContent(template, noun = 'listing') {
   // #5258: what a seller wrote about the product is part of the listing, so the same phrases apply to it.
