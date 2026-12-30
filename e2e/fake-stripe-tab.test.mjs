@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
-import { openCartFromCard, readPurchaseConfirmation, steadyGet } from './helpers.mjs';
+import { openCartFromCard, readPurchaseConfirmation, steadyGet, pressOnce } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -153,7 +153,7 @@ async function openCard(page, product) {
   return (await cardText(page)).includes(product.name);
 }
 async function press(page, selector) {
-  try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); }
+  await pressOnce(page, selector);
 }
 // The tab's window, once it is open: what it says, then the tick, the card (the stub's) and Save.
 async function saveCardInWindow(page) {

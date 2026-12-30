@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
-import { payFromCard } from './helpers.mjs';
+import { payFromCard, pressOnce } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -152,14 +152,14 @@ const cardSays = await page.evaluate(() => ({
 check(cardSays.cartShown && /^Add to cart/.test(cardSays.cart), `the held product's card offers Add to cart (${JSON.stringify(cardSays)})`);
 check(cardSays.buyButtonGone, 'and has no Buy button (#5784)');
 // A card follows its product on screen, so its button can be moving: a real click first, the button's own click if it will not hold still.
-try { await page.locator('#product-card-basket-btn').click({ timeout: 4000 }); } catch { await page.locator('#product-card-basket-btn').dispatchEvent('click'); }
+await pressOnce(page, '#product-card-basket-btn');
 await waitUntil(async () => ((await (await context.request.get(`${base}/api/basket`)).json()).lines || []).some((l) => l.instanceId === planter.instance_id), 'the planter joining the cart', 15000);
 check(true, 'Add to cart on the page put the held product in the cart');
 // The cart of one, paid on the page: Open cart from the card, the cart's own button, the address step, the payment sheet with a card
 // (no choice of bank is drawn: that switch is off here, and a held sale is card only), Pay. The stub settles the card at the fake
 // and the page's own finalize call places the order.
 async function press(selector) {
-  try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); }
+  await pressOnce(page, selector);
 }
 if (!(await cardOpen()) || !(await cardIsThePlanter())) {
   await waitUntil(() => page.evaluate((id) => window.__testTapShopProductByInstanceId?.(id) ?? false, planter.instance_id), 'the planter\'s card opening again', 30000);

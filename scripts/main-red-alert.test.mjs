@@ -16,6 +16,18 @@ describe('failedFilesFromLog', () => {
   it('keeps only the last attempt\'s failures (a file that passed on the retry is not red)', () => {
     expect(failedFilesFromLog(LOG_RETRY_PASSED_ONE)).toEqual(['b.test.mjs']);
   });
+  it('names the file when the retry failed too: the marker is printed after the last attempt as well (#6058)', () => {
+    const log = [
+      'FAILED: a.test.mjs',
+      'FAILED: b.test.mjs',
+      'Attempt 1 failed — retrying only: a.test.mjs b.test.mjs',
+      'PASS: a.test.mjs (1 ms)',
+      'FAILED: b.test.mjs',
+      'Attempt 2 failed — retrying only: b.test.mjs',
+      '##[error]Process completed with exit code 1.',
+    ].join('\n');
+    expect(failedFilesFromLog(log)).toEqual(['b.test.mjs']);
+  });
   it('reads every FAILED line when there was no retry marker', () => {
     expect(failedFilesFromLog('x\nFAILED: c.test.mjs\nFAILED: d.test.mjs')).toEqual(['c.test.mjs', 'd.test.mjs']);
   });

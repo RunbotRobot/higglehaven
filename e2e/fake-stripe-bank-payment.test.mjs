@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
-import { payFromCard, readPurchaseConfirmation } from './helpers.mjs';
+import { payFromCard, readPurchaseConfirmation, pressOnce } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -132,7 +132,7 @@ check(await cardOpen(), `the bench's card opens (${how})`);
 
 // A card follows its product on screen, so its button can be moving: a real click first, the button's own click if it will not hold still.
 async function press(selector) {
-  try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); }
+  await pressOnce(page, selector);
 }
 await payFromCard(page, press);
 await page.waitForSelector('#shipping-address-modal.visible', { timeout: 20000 });
@@ -169,9 +169,18 @@ check(payment?.payment_method_types?.join() === 'us_bank_account', `it is a bank
 check(payment?.status === 'processing', `the stub's "Agree and pay" left it processing (${payment?.status})`);
 // #5784: the cart takes one payment on the platform and pays each seller by a transfer afterwards, so the payment itself names no destination.
 check(Boolean(payment?.transfer_group), `it is grouped for the seller's transfer (${payment?.transfer_group})`);
-check(payment?.amount > 0 && payment.amount < bench.price_cents + 5000, `it carries an amount (${payment?.amount})`);
+check(payment?.amount > 0 && payment.amount < bench.price_cents + 5000, `it carries an amount, for one bench (${payment?.amount})`);
 check(plan.asked.map((a) => a.op).join() === 'retrieve,collectBank,confirmBank' || plan.asked.map((a) => a.op).join() === 'collectBank,confirmBank', `the page asked the stub for the bank steps (${plan.asked.map((a) => a.op).join()})`);
 check(plan.webhooks.length === 1 && plan.webhooks[0].status === 200, `the signed payment_intent.processing event was taken (${JSON.stringify(plan.webhooks)})`);
+// The page's part ends here, and its errors are judged now. The page stays open and goes on asking the server who is near; from
+// here this file reads the local database by hand, a second process on the file the server has open, and a read that lands on a
+// request of the page's makes the server answer it 500 ("database is locked"), which the page then logs. On main (run
+// 52829138684) that was judged as the page's own error. What the page logs from here on is printed at the end, by name, and not
+// judged (the same rule as the held-sale and earnings walks).
+const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[134]/.test(text));
+console.log('page errors:', errors.length ? errors : 'none');
+check(errors.length === 0, 'the page logged no errors');
+const errorsAtPagePartEnd = pageErrors.length;
 const before = localSql(`SELECT COUNT(*) AS n FROM purchases WHERE payment_intent_id = '${payment?.id}'`)[0].n;
 check(before === 0, `no order exists while the money is on its way (${before})`);
 
@@ -192,9 +201,10 @@ check(transfers.length === 1 && transfers[0].destination === bench.stripe_accoun
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500), `the fake answered every Stripe call (${state.calls.length} calls, ${state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path} ${c.status}`).join('; ') || 'none refused'})`);
 console.log('outbound requests the faked world refused (none reach the network):', JSON.stringify(state.refusedOutbound.map((r) => `${r.method} ${r.url}`)));
 check(!state.refusedOutbound.some((r) => /stripe\.com/.test(r.url)), 'no request to Stripe fell through to the refusal list');
-const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[134]/.test(text));
-console.log('page errors:', errors.length ? errors : 'none');
-check(errors.length === 0, 'the page logged no errors');
+{
+  const late = pageErrors.slice(errorsAtPagePartEnd);
+  if (late.length) console.log(`NOTE: the page logged ${late.length} line(s) after its own part, while the database was read by hand: ${late.join(' | ')}`);
+}
 
 console.log(failures.length ? `FAIL: fake-stripe-bank-payment (${failures.length} failed)` : 'PASS: fake-stripe-bank-payment');
 await end(failures.length ? 1 : 0);

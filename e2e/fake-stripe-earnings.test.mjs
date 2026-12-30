@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
 import { earningsPayLine, earningsTakesLine, earningsConsentText, earningsPayLabel, EARNINGS_CONSENT_VERSION } from '../shared/spend-earnings-copy.js';
-import { openCartFromCard, readPurchaseConfirmation } from './helpers.mjs';
+import { openCartFromCard, readPurchaseConfirmation, pressOnce } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -182,7 +182,7 @@ await page.waitForTimeout(1500);
 
 const cardText = () => page.evaluate(() => { const c = document.getElementById('product-card'); return c && !c.hidden ? c.innerText.replace(/\s+/g, ' ').trim() : ''; });
 async function press(selector) {
-  try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); }
+  await pressOnce(page, selector);
 }
 // Opens a product's card: a real touch where it is drawn, or the page's own hook if the touch misses (the card follows its product).
 async function openCard(item) {

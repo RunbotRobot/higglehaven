@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
 import { cardTotalCents, bankPriceCents, sharesOfBankPrice } from '../shared/bank-price.js';
-import { goToMode, payFromCard, openCartFromCard, readPurchaseConfirmation } from './helpers.mjs';
+import { goToMode, payFromCard, openCartFromCard, readPurchaseConfirmation, pressOnce } from './helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -210,9 +210,7 @@ async function openCard(page, item) {
   }
   return (await cardText(page)).includes(item.name);
 }
-const presser = (page) => async (selector) => {
-  try { await page.locator(selector).first().click({ timeout: 4000 }); } catch { await page.locator(selector).first().dispatchEvent('click'); }
-};
+const presser = (page) => (selector) => pressOnce(page, selector);
 
 // Sell's two price boxes, on a phone: each follows the other, and the line under them says what the seller receives.
 {
