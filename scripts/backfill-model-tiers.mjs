@@ -136,11 +136,15 @@ async function main() {
     },
     async generateTiers(bytes) {
       const target = await pageForGeneration();
-      const result = await target.evaluate((base64) => window.backfillTiers(base64), Buffer.from(bytes).toString('base64'));
+      const base64 = Buffer.from(bytes).toString('base64');
+      const result = await target.evaluate((value) => window.backfillTiers(value), base64);
+      // #5782: a model with a skeleton gets a still far figure (the code an upload runs); the seller's stored clip choice is not read
+      // here, so the pose is the file's idle clip as the avatar's own default would pick it, or its rest pose.
+      const figure = result.skinned ? await target.evaluate((value) => window.backfillFarFigure(value, null), base64) : null;
       return {
         skinned: result.skinned,
         mid: result.mid ? new Uint8Array(Buffer.from(result.mid, 'base64')) : null,
-        far: result.far ? new Uint8Array(Buffer.from(result.far, 'base64')) : null,
+        far: figure ? new Uint8Array(Buffer.from(figure.figure, 'base64')) : (result.far ? new Uint8Array(Buffer.from(result.far, 'base64')) : null),
       };
     },
     async storeTier(key, bytes) {

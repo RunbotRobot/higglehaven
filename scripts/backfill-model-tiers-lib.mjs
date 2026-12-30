@@ -196,7 +196,7 @@ async function storeGeneratedTiers({
 
 // io is:
 //   readModel(key)            -> Uint8Array of the stored full model
-//   generateTiers(bytes)      -> { skinned: boolean, mid: Uint8Array|null, far: Uint8Array|null }
+//   generateTiers(bytes)      -> { skinned: boolean, mid: Uint8Array|null, far: Uint8Array|null } (a skinned model has no mid; its far is a still figure, #5782)
 //   storeTier(key, bytes)     -> stores the object (content type model/gltf-binary)
 //   recordTiers(modelUrl, {midUrl, farUrl}) -> number of rows updated
 // Each model is handled on its own: one that fails is reported and the run
@@ -239,7 +239,9 @@ export async function runBackfill({
       const full = await io.readModel(modelUrlToKey(candidate.modelUrl));
       validateGlb(full.buffer.slice(full.byteOffset, full.byteOffset + full.byteLength));
       const generated = await io.generateTiers(full);
-      if (generated.skinned) {
+      // #5782: a skinned model has no reduced versions of its own; if the generator made a still far figure of it (an avatar the run
+      // was asked for by name) that is stored as its far version, the same as an upload stores one. With none it is skipped as before.
+      if (generated.skinned && !generated.far) {
         summary.skippedSkinned += 1;
         log(`skip   ${candidate.modelUrl} (skinned)`);
         continue;
