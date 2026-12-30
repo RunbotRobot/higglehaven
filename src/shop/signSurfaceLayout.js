@@ -112,6 +112,17 @@ export function fitLetterPx({ newestNote, maxPx, minPx, widthPx, heightPx, measu
   return floor;
 }
 
+// #6032: where the writing starts down a small face. On a face that takes the builder's size the notes run from the top, like a
+// noticeboard. On a small one (a brick) there is usually one short note in letters smaller than the face, and a line hugging the
+// top edge with bare panel under it reads as a label that slipped: there the block of lines stands in the middle of the face.
+// `lines` is what flowNotes answered; sizes in texture pixels. Never above the margin.
+export function writingTopPx({ lines, fontPx, linePx, heightPx, padding, centred }) {
+  if (!centred || lines.length === 0) return padding;
+  const gaps = lines.reduce((sum, line) => sum + (line.gapBefore || 0), 0);
+  const block = (lines.length - 1 + gaps) * linePx + fontPx;
+  return Math.max(padding, (heightPx - block) / 2);
+}
+
 function ellipsize(text, maxWidth, measure) {
   let out = text;
   while (out.length > 1 && measure(`${out}…`) > maxWidth) out = out.slice(0, -1);

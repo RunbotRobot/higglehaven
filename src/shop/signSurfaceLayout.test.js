@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chooseSignFace, writingArea, wrapText, flowNotes, signSizeFactor, otherNotesForCard, fitLetterPx } from './signSurfaceLayout.js';
+import { chooseSignFace, writingArea, wrapText, flowNotes, signSizeFactor, otherNotesForCard, fitLetterPx, writingTopPx } from './signSurfaceLayout.js';
 
 const box = (x, y, z) => ({ min: { x: -x / 2, y: -y / 2, z: -z / 2 }, max: { x: x / 2, y: y / 2, z: z / 2 } });
 const measure = (s) => s.length; // one unit per character
@@ -145,5 +145,25 @@ describe('the letter size on a face too small for the builder\'s size (#6032)', 
 
   it('never answers more than the largest size, whatever the smallest is said to be', () => {
     expect(fitLetterPx({ ...brick, minPx: 500, newestNote: 'word '.repeat(56).trim() })).toBe(brick.maxPx);
+  });
+});
+
+describe('where the writing starts down a face (#6032)', () => {
+  const one = [{ text: 'This is a test note.', noteStart: true, gapBefore: 0 }];
+  it('runs from the top margin on a face that takes the builder\'s size', () => {
+    expect(writingTopPx({ lines: one, fontPx: 40, linePx: 50, heightPx: 200, padding: 16, centred: false })).toBe(16);
+  });
+  it('stands one line in the middle of a small face', () => {
+    expect(writingTopPx({ lines: one, fontPx: 40, linePx: 50, heightPx: 200, padding: 16, centred: true })).toBe(80); // 80 above, 40 of letters, 80 below
+  });
+  it('stands several lines, and the gap between two notes, in the middle together', () => {
+    const two = [...one, { text: 'Second', noteStart: true, gapBefore: 0.5 }];
+    // one line pitch and half a gap between the tops (75), then the last line's letters (40): a block of 115 in 200
+    expect(writingTopPx({ lines: two, fontPx: 40, linePx: 50, heightPx: 200, padding: 16, centred: true })).toBe(42.5);
+  });
+  it('never starts above the margin, and has nothing to place when there are no lines', () => {
+    const many = Array.from({ length: 4 }, () => one[0]);
+    expect(writingTopPx({ lines: many, fontPx: 40, linePx: 50, heightPx: 200, padding: 16, centred: true })).toBe(16);
+    expect(writingTopPx({ lines: [], fontPx: 40, linePx: 50, heightPx: 200, padding: 16, centred: true })).toBe(16);
   });
 });
