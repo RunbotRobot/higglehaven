@@ -7669,6 +7669,15 @@ figure grows in where they were last seen as their avatar goes into its fog, and
 Someone last seen well inside the ring is taken to have gone (signed out, or taken off) and gets no figure. Measured on the two-person walk
 (`e2e/far-people-ring.test.mjs`): a person who came into reach was drawn twice for 0.4 seconds, against 4.4 seconds before.
 
+**The handover is a trade on one spot, without fog (#6024).** Fog is for a thing coming into or going out of one person's view; a person crossing
+from one ring to the other was in view all along. So where a far figure stands within 12 m of the avatar that replaces it, the figure stays whole and
+walks to the avatar's place over 0.7 seconds while the avatar starts at the figure's place and resolves in over the same time with no fog, and is then
+gone; a figure farther off than that (a stale place) still shrinks where it stands. Going out of reach is the same trade the other way: the far figure
+stands whole at once where the avatar was and the avatar resolves away with no fog. An avatar whose model has not arrived yet is not counted as
+drawn by the near ring, so the far figure stays until it has. The far figure itself is three instanced meshes (a top, the limbs, a head), so an
+assistant's figure wears her cream top over blue limbs as her avatar does; three draw calls for the whole ring where there were two, and 212 triangles a figure as before.
+The walk checks that at no sampled moment is the person drawn by neither ring, into reach, out of it and back.
+
 **Transport**: a polling-based position broadcast on the existing D1/
 Workers free-tier stack, not a Durable-Objects/WebSocket push — see #1095's
 own tracking-issue body and #1102 (the explicitly-flagged, not-yet-decided

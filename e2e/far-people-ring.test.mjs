@@ -122,7 +122,7 @@ const lookOk = defaultLook.length === 1 && defaultLook[0] === null && ownLook.le
 const drawnOfB = () => pageA.evaluate((id) => {
   const entry = (window.__shopOtherAvatars || []).find((a) => a.builderId === id);
   const far = (window.__shopFarPeople ? window.__shopFarPeople() : []).filter((p) => p.size > 0.05);
-  return { near: Boolean(entry), leaving: Boolean(entry?.departing), y: entry ? entry.y : null, far: far.length };
+  return { near: Boolean(entry), leaving: Boolean(entry?.departing), trading: Boolean(entry?.tradingPlaces), y: entry ? entry.y : null, far: far.length };
 }, builderB.builderId);
 // Watches for `ms`, keeping B where they are (a teleport to the same spot is a report), and answers the longest stretch for which
 // `test(sample)` held, with what was seen at the end.
@@ -133,15 +133,17 @@ async function watch(ms, bSpot, test) {
   let last = null;
   let lastKept = 0;
   const seenStates = new Set();
+  let traded = false; // the avatar was seen trading places with its far figure (resolving on the spot, without fog, #6024)
   while (Date.now() - started < ms) {
     if (Date.now() - lastKept > 1500) { lastKept = Date.now(); await pageB.evaluate(([x, y]) => window.__testTeleportShopAvatar(x, y), bSpot); }
     last = await drawnOfB();
+    traded ||= last.trading;
     seenStates.add(`${last.near ? 'near' : ''}${last.far ? '+far' : ''}` || 'nothing');
     const now = Date.now();
     if (test(last)) { since ??= now; longest = Math.max(longest, now - since); } else since = null;
     await pageA.waitForTimeout(200);
   }
-  return { longest, last, seen: [...seenStates] };
+  return { longest, last, traded, seen: [...seenStates] };
 }
 
 // Into reach: B, drawn from far off at 150 m, comes to 4 m away. The avatar arrives and the far figure goes; the two are drawn together
@@ -168,7 +170,16 @@ const vanished = await watch(24000, [24, 70], (d) => !d.near && d.far === 0);
 // Once the far figure stands, it stays: the last seconds of the watch must not have lost it.
 const stays = await watch(6000, [24, 70], (d) => d.far === 0);
 console.log('NOTE: out of reach on foot: seen at the edge', atEdge, '| longest drawn by neither ring (ms, should be under 1500):', vanished.longest, '| at the end', JSON.stringify(vanished.last), '| seen', JSON.stringify(vanished.seen), '| then without a far figure for (ms, should be 0):', stays.longest);
-const outOfReachOk = atEdge && vanished.longest < 1500 && !vanished.last.near && vanished.last.far === 1 && stays.longest === 0;
+const outOfReachOk = atEdge && vanished.longest < 1500 && !vanished.last.near && vanished.last.far === 1 && stays.longest === 0 && vanished.traded;
+console.log('NOTE: out of reach on foot: the avatar traded places with its far figure on the spot, without fog (should be true):', vanished.traded);
+
+// Back into reach from a few steps away (#6024, the owner's recording): B, a far figure 6 m past the edge, steps 8 m back inside it.
+// The figure does not shrink to nothing beside a patch of fog while the avatar arrives somewhere else: the avatar starts where the
+// figure stands and resolves in there, without fog, while the figure stays whole. Nobody is drawn by neither ring at any moment.
+await pageB.evaluate(() => window.__testTeleportShopAvatar(24, 62));
+const steppedBack = await watch(12000, [24, 62], (d) => !d.near && d.far === 0);
+console.log('NOTE: back into reach from 8 m: longest drawn by neither ring (ms, should be 0):', steppedBack.longest, '| traded places without fog (should be true):', steppedBack.traded, '| at the end', JSON.stringify(steppedBack.last), '| seen', JSON.stringify(steppedBack.seen));
+const steppedBackOk = steppedBack.longest === 0 && steppedBack.traded && steppedBack.last.near && steppedBack.last.far === 0;
 
 // Within reach in another area (the next slice of #5782): B stands on the lándlet, A on open ground 24 m away. They report different
 // areas, so the near ring, which answers for one area, used to leave B to the far ring: a person a few steps away drawn as a far
@@ -178,13 +189,16 @@ let reached = null;
 for (let i = 0; i < 80; i += 1) {
   if (i % 3 === 0) await pageB.evaluate(() => window.__testTeleportShopAvatar(0, 0));
   reached = await drawnOfB();
-  if (reached.near && !reached.leaving && reached.far === 0) break;
+  // Seen where they now stand (they were near already, a moment ago, at another place), by the near ring alone.
+  if (reached.near && !reached.leaving && reached.far === 0 && Math.abs(reached.y) < 1) break;
   await pageA.waitForTimeout(500);
 }
 const areaOfB = (await fetchJson(pageB, '/api/presence/me')).body?.presence?.landletId ?? null;
 const areaOfA = (await fetchJson(pageA, '/api/presence/me')).body?.presence?.landletId ?? null;
 console.log('NOTE: 24 m away in another area: drawn', JSON.stringify(reached), '| B reports', areaOfB, '| A reports', areaOfA);
-const reachOk = Boolean(reached?.near) && reached.far === 0 && areaOfB === LANDLET_ID && typeof areaOfA === 'string' && areaOfA.startsWith('cell:');
+// B stands on a lándlet (two overlap at the origin in this suite, so which one is not fixed) and A on a square of open ground: two areas.
+const reachOk = Boolean(reached?.near) && reached.far === 0 && Math.abs(reached.y) < 1
+  && typeof areaOfB === 'string' && !areaOfB.startsWith('cell:') && typeof areaOfA === 'string' && areaOfA.startsWith('cell:');
 
 async function waitGone() {
   for (let i = 0; i < 80; i += 1) {
@@ -198,6 +212,6 @@ const farGone = await waitGone();
 console.log('1.5 km away: no longer drawn', farGone);
 
 const errors = [...sessionA.errors, ...sessionB.errors];
-const pass = created.status === 201 && farDrawn && notNear && lookOk && intoReachOk && outOfReachOk && reachOk && farGone && errors.length === 0;
+const pass = created.status === 201 && farDrawn && notNear && lookOk && intoReachOk && outOfReachOk && steppedBackOk && reachOk && farGone && errors.length === 0;
 await sessionB.browser.close();
 await finish(sessionA.browser, { pass, label: '#5782: a person beyond the near ring is drawn from the far ring, is handed over to the near ring and back without being drawn twice or not at all, and is not drawn once out of reach', errors });
