@@ -106,7 +106,7 @@ import {
   normalizeEquippedAvatar, normalizeEquippedAnimation, chooseAllowedTemplateIds, desiredAvatarFor, otherAvatarBodyAction, isTemporarilyFailed,
   animationForAvatar, locomotionStateFor,
 } from './otherAvatarModels.js';
-import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM, shopStandingZAt } from './flightMovement.js';
+import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM, shopStandingZAt, SHOP_PROXIMITY_INTERVAL_MS } from './flightMovement.js';
 import { otherAvatarHeightStep } from './otherAvatarHeight.js';
 import { barrierOffset, easeCrowdOffset } from './avatarCrowding.js';
 import { createFarPeople } from './farPeople.js';
@@ -458,7 +458,7 @@ const creditOrbFades = createCreditOrbFades({
 // high doesn't mean full-detail meshes for everything in view, and a large item
 // keeps its real model for as long as it is a prominent object. Credit orbs
 // keep the ground-level 60/90 m radii.
-export function updateShopProximity() {
+export function updateShopProximity({ wholeLodPass = false } = {}) {
   const avatarX = shopAvatarPosition.x;
   const avatarY = shopAvatarPosition.y;
   const unloadRadiusM = shopUnloadRadiusM(shopFlightAltitudeM);
@@ -513,7 +513,7 @@ export function updateShopProximity() {
     // fetch resurrect itself once entry.loaded flips back to true.
     loadShopLandletInstances(entry, ++entry.loadToken);
   }
-  updateInstanceLodTiers();
+  updateInstanceLodTiers({ whole: wholeLodPass });
   updateFarView();
 }
 
@@ -876,17 +876,109 @@ function updateBatchEnclosure(entry, deadline) {
   }
 }
 
-function updateInstanceLodTiers() {
+// #6063: how long one frame's piece of the first part may run, and how many placements it reads between looks at the
+// clock. 3 ms: at phone speed about 2,000 placements, so the fleet's lándlet takes four frames; a wall of 829 bricks
+// fits in one with room to spare on a machine a quarter the speed.
+const LOD_BUILD_SLICE_MS = 3;
+// e2e: a piece with no time at all (0) reads LOD_BUILD_CHECK_EVERY placements and stops, so a pass over a few hundred
+// placements is spread over several frames on any machine and that path can be walked
+// (e2e/shop-version-choice-spread.test.mjs). No argument puts the real length back.
+let lodBuildSliceMs = LOD_BUILD_SLICE_MS;
+window.__testSetShopLodSliceMs = (ms) => { lodBuildSliceMs = Number.isFinite(ms) ? ms : LOD_BUILD_SLICE_MS; };
+const LOD_BUILD_CHECK_EVERY = 128;
+let lodPass = null; // the pass in flight: { steps, stamp, built }
+let lodPassWanted = false; // the tick has asked for a pass that has not started yet
+let lodLastApplyAtMs = null; // the frame time of the last pass's changes
+let lodLastBuildSpanMs = 0; // how long the last pass's first part was spread over (0 when it fitted in one frame)
+let lodPassesSpread = 0; // e2e: passes that did not fit in the frame of their tick
+
+// What a pass in flight relies on staying as it was: which lándlets are loaded, each one's list of placements (a
+// reload or a change of version assigns a new array; an arriving stage only lengthens it, which is allowed) and its sets.
+function lodWorldStamp() {
+  const stamp = [];
+  for (const entry of shopLandlets.values()) {
+    if (entry.loaded) stamp.push(entry, entry.objects, entry.loadToken, entry.lodSets ?? null, entry.lodSetsEpoch ?? 0);
+  }
+  return stamp;
+}
+function sameLodWorld(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+// One frame's work on the version choice. `whole`: do all of it now, whatever it costs (the e2e hook that forces a
+// tick, which reads the result straight after).
+function runLodPass({ whole = false } = {}) {
+  if (lodPass && (whole || !sameLodWorld(lodPass.stamp, lodWorldStamp()))) {
+    lodPass = null; // the world changed under it (or a whole pass was asked for): start again from what is there now
+    lodPassWanted = true;
+  }
+  const frameNow = shopFrameNowMs ?? performance.now();
+  if (!lodPass) {
+    if (!whole && !lodPassWanted) return;
+    // A pass whose last one was spread over frames starts only as early as it needs to, so that what it read is not
+    // left waiting for the gap below and applied stale.
+    if (!whole && lodLastBuildSpanMs > 0 && lodLastApplyAtMs !== null && frameNow - lodLastApplyAtMs < SHOP_PROXIMITY_INTERVAL_MS - lodLastBuildSpanMs) return;
+    lodPassWanted = false;
+    lodPass = { steps: lodBuildSteps(), stamp: lodWorldStamp(), built: false, spread: false, startedAtMs: frameNow };
+  }
+  if (!lodPass.built) {
+    lodBuildDeadlineMs = whole ? Infinity : performance.now() + lodBuildSliceMs;
+    if (!lodPass.steps.next().done) {
+      lodPass.spread = true;
+      return; // the rest in the next frame
+    }
+    lodPass.built = true;
+    lodLastBuildSpanMs = lodPass.spread ? frameNow - lodPass.startedAtMs : 0;
+  }
+  // #5904: the changes of two passes are a fade's length apart (a fade lasts as long as a tick is apart), or the second
+  // finds the first one's fades still counted and admits nothing. A pass that ran in the frame of its tick always is;
+  // one that was spread over frames can come round a little early, and then waits the frame or two it takes.
+  if (!whole && lodPass.spread && lodLastApplyAtMs !== null && frameNow - lodLastApplyAtMs < SHOP_PROXIMITY_INTERVAL_MS) return;
+  if (lodPass.spread) lodPassesSpread += 1;
+  lodPass = null;
+  lodLastApplyAtMs = frameNow;
+  applyLodPass();
+}
+// The tick asks for a pass; every other frame carries on with one that is in flight (src/shop/flightMovement.js).
+function updateInstanceLodTiers({ whole = false } = {}) {
+  lodPassWanted = true;
+  runLodPass({ whole });
+}
+export function continueShopLodPass() {
+  if (lodPass || lodPassWanted) runLodPass();
+}
+// e2e: how many passes were spread over more than one frame, and whether one is in flight now.
+window.__testShopLodPass = () => ({ spread: lodPassesSpread, inFlight: Boolean(lodPass) });
+
+// #6063 (leaf 3): the version choice in two parts. On a lándlet of 7,500 placements one run cost about 22 ms at phone
+// speed, all in the frame of the 0.4 s tick: a frame or two dropped, two and a half times a second, while walking.
+// About half of that is this first part, which reads where every set and placement stands and makes a record of each.
+// It is a generator so that it can stop when its piece of the frame is spent and carry on in the next frame; the budgets
+// and the changes they decide (applyLodPass) run once it is done. A pass that fits in one piece, which is every small
+// world, runs exactly as it always did, whole, in the frame of the tick.
+// What a pass in flight relies on is checked every frame (lodWorldStamp); placements that arrive while it is in flight
+// are at the end of their lándlet's list and wait for the next pass.
+let lodBuildDeadlineMs = Infinity; // set by runLodPass before each piece
+function* lodBuildSteps() {
   lodItemsScratch.length = 0;
   lodObjectsScratch.length = 0;
+  let sinceCheck = 0;
   const enclosureDeadline = performance.now() + ENCLOSURE_SLICE_MS;
   for (const entry of shopLandlets.values()) {
     if (!entry.loaded) continue;
     updateBatchEnclosure(entry, enclosureDeadline);
+    const objects = entry.objects;
+    const objectCount = objects.length;
     // #3443: a bundle changes detail as one set, from the set's size on screen,
     // and is protected as a whole when any member is beside the avatar.
     const sets = lodSetsFor(entry);
     for (const set of sets.values()) {
+      if ((sinceCheck += set.members.length) >= LOD_BUILD_CHECK_EVERY) {
+        sinceCheck = 0;
+        if (performance.now() >= lodBuildDeadlineMs) yield;
+      }
       const { sphere } = set;
       const dx = entry.group.position.x + sphere.x - camera.position.x;
       const dy = entry.group.position.y + sphere.y - camera.position.y;
@@ -919,7 +1011,12 @@ function updateInstanceLodTiers() {
         nearestMemberDistanceM: Math.sqrt(nearestSquared), fullTriangles, farPictured: set.farPictured,
       }, camera.fov, window.innerHeight);
     }
-    for (const object of entry.objects) {
+    for (let objectIndex = 0; objectIndex < objectCount; objectIndex++) {
+      const object = objects[objectIndex];
+      if (++sinceCheck >= LOD_BUILD_CHECK_EVERY) {
+        sinceCheck = 0;
+        if (performance.now() >= lodBuildDeadlineMs) yield;
+      }
       if (!hasLodTiers(object)) continue;
       // #4365: a placement left out of every set draws nothing: it spends none of the full-detail budget and is not
       // flipped. It stays in the set above (nearness, size on screen) and in entry.objects, so nothing else changes.
@@ -961,6 +1058,10 @@ function updateInstanceLodTiers() {
       lodObjectsScratch.push({ entry, object });
     }
   }
+}
+
+// The second part: the budgets over every record, then the changes they decide, largest first, inside their own slice.
+function applyLodPass() {
   const reasons = tierReadoutOn ? [] : null;
   const tiers = budgetedTiers(lodItemsScratch, undefined, undefined, fullTriangleCap, reasons, midTriangleCap, midSoftBudget);
   // #4189: a held item (no finished set job has looked at it) keeps its version, whatever the budget says.

@@ -1363,7 +1363,7 @@ window.__testShopAvatarPosition = () => ({ x: shopAvatarPosition.x, y: shopAvata
 // inert unless a test calls it, same convention as window.__testAvatarLoadDelayMs.
 window.__testForceShopProximityCheck = () => {
   positionShopCamera();
-  updateShopProximity();
+  updateShopProximity({ wholeLodPass: true }); // #6063: all of the version choice now, not a piece a frame: tests read the result straight after
 };
 // #2996: forces refreshShopLandletRecordsIfNeeded's own periodic landlet
 // re-sync to run right now rather than waiting on its real

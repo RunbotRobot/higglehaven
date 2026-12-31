@@ -101,7 +101,7 @@ import {
   shopLandlets, shopOtherAvatars,
   reportOwnPresenceIfNeeded, pollNearbyPresenceIfNeeded, updateOtherShopAvatars, updateShopArrivals, setShopFrameNow, shopPendingSolid,
   updateCreditOrbs, updateCreditOrbPopEffects,
-  updateShopProximity, updateShopLandletInfo, shopTerrainHeightAtM,
+  updateShopProximity, continueShopLodPass, updateShopLandletInfo, shopTerrainHeightAtM,
   refreshShopLandletRecordsIfNeeded,
 } from './presenceAndContent.js';
 // #2779 (sub-issue of #2777): nearby-avatars-only text chat, a fully
@@ -316,7 +316,7 @@ const SHOP_AVATAR_ANIM_WALK_THRESHOLD = 0.05;
 // from whatever it's leaning against).
 const SHOP_LEAN_PITCH_RAD = (12 * Math.PI) / 180;
 
-const SHOP_PROXIMITY_INTERVAL_MS = 400;
+export const SHOP_PROXIMITY_INTERVAL_MS = 400;
 
 // How far the camera must stay from the wall's own radius. Separate from
 // (and much larger than) SHOP_WALL_MARGIN_M above: that one only needs to
@@ -2138,6 +2138,8 @@ export function updateShopWorldServices(now, dt) {
     shopLastProximityCheck = now;
     updateShopProximity();
     updateShopLandletInfo();
+  } else {
+    continueShopLodPass(); // #6063: a version choice too big for the frame of its tick carries on here, a piece a frame
   }
   // #1100: updateShopLandletInfo just above has already refreshed
   // shopCurrentLandletEntry for this frame, so both the report (which
