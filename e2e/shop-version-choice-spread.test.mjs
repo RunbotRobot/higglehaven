@@ -179,11 +179,25 @@ check(differing(farSpread, farWhole) === 0, `and again a whole pass changes noth
 const afterStats = await stats();
 check(afterStats.batchedPlacements === COUNT, `every placement is still drawn from a batch (${afterStats.batchedPlacements})`);
 
-// Out of range while a pass is in flight: the lándlet unloads under it.
+// Out of range while a pass is in flight: the lándlet unloads under it. Seeing the pass in flight and sending the avatar
+// away happen in one step inside the page, on the frame that shows it: read in one call and acted on in the next, the
+// pass had finished in between on two CI runs of three.
 await teleport([cx, cy], false);
-await page.waitForFunction(() => window.__testShopLodPass().inFlight, null, { timeout: 30000, polling: 'raf' }).catch(() => {});
-const inFlight = (await passes()).inFlight;
-await teleport(at(130), false);
+const inFlight = await page.evaluate(([x, y]) => new Promise((resolve) => {
+  const until = performance.now() + 30000;
+  const look = () => {
+    if (window.__testShopLodPass().inFlight) {
+      window.__testTeleportShopAvatar(x, y, 0);
+      resolve(true);
+    } else if (performance.now() > until) {
+      window.__testTeleportShopAvatar(x, y, 0);
+      resolve(false);
+    } else {
+      requestAnimationFrame(look);
+    }
+  };
+  look();
+}), at(130));
 await page.waitForFunction(() => window.__testShopLoadedInstanceCount() === 0, null, { timeout: 60000 });
 await page.waitForTimeout(1500);
 const endPasses = await passes();
