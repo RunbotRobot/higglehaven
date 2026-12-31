@@ -106,7 +106,8 @@ import {
   normalizeEquippedAvatar, normalizeEquippedAnimation, chooseAllowedTemplateIds, desiredAvatarFor, otherAvatarBodyAction, isTemporarilyFailed,
   animationForAvatar, locomotionStateFor,
 } from './otherAvatarModels.js';
-import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM } from './flightMovement.js';
+import { shopMaxRadiusM, shopFlightState, shopFlightAltitudeM, shopStandingZAt } from './flightMovement.js';
+import { otherAvatarHeightStep } from './otherAvatarHeight.js';
 import { barrierOffset, easeCrowdOffset } from './avatarCrowding.js';
 import { createFarPeople } from './farPeople.js';
 import { farAskDue, FAR_BLEND_MS } from './farPeopleState.js';
@@ -1653,6 +1654,7 @@ function applyNearbyAnswer(avatars, token, landletId, now) {
       entry.receivedAt = startedAt;
       entry.lerpDurationMs = FAR_BLEND_MS;
       entry.group.position.set(trade.x, trade.y, trade.z);
+      entry.drawnZ = trade.z; // #5754: the height it is drawn at starts where the figure stands
       startAssistantTransition(entry, 'arrive', startedAt, { handover: true });
     } else if (isNewEntry && (entry.assistantName || !entry.modelWait)) {
       // #4508: everyone arrives through fog, not only assistants ("things arrive in the world through fog",
@@ -2075,9 +2077,16 @@ function despawnOtherShopAvatars() {
 // read local in-memory state the way a single-session feature would; this
 // is what lets it confirm the *other* session's reported position actually
 // made it through the full report -> GET -> poll round trip.
+// #5754: e2e-only. Where one other person's avatar is drawn right now (the list below is written when a report arrives,
+// about once a second, which is too seldom to see a climb or a fall as it is drawn frame by frame).
+window.__testShopOtherAvatarDrawn = (builderId) => {
+  const entry = shopOtherAvatars.get(builderId);
+  return entry ? { x: entry.group.position.x, y: entry.group.position.y, z: entry.group.position.z, reportedZ: entry.toZ } : null;
+};
 function refreshOtherShopAvatarsDiagnostic() {
   window.__shopOtherAvatars = [...shopOtherAvatars.entries()].map(([builderId, entry]) => ({
     builderId, x: entry.toX, y: entry.toY, z: entry.toZ, heading: entry.toHeading,
+    drawnZ: entry.group.position.z, // added for #5754 -- e2e needs the height the avatar is drawn at between two reports (a climb at the step, a fall from the edge), apart from the height reported
     drawnX: entry.group.position.x, drawnY: entry.group.position.y, // added for #5781 -- e2e needs where the avatar is actually drawn (after the viewer's barrier keeps it out), apart from where it was reported
     afk: Boolean(entry.afk), // added for #4390 -- e2e needs to see that another person's away state arrived
     engaged: Boolean(entry.engaged), // added for #4390 -- e2e needs to see that another person's engaged bit arrived
@@ -2129,11 +2138,20 @@ export function updateOtherShopAvatars(now) {
   farPeople?.update(performance.now());
   for (const [builderId, entry] of shopOtherAvatars) {
     const t = Math.min(1, (now - entry.receivedAt) / entry.lerpDurationMs);
-    entry.group.position.set(
-      THREE.MathUtils.lerp(entry.fromX, entry.toX, t),
-      THREE.MathUtils.lerp(entry.fromY, entry.toY, t),
-      THREE.MathUtils.lerp(entry.fromZ, entry.toZ, t),
-    );
+    const walkedX = THREE.MathUtils.lerp(entry.fromX, entry.toX, t);
+    const walkedY = THREE.MathUtils.lerp(entry.fromY, entry.toY, t);
+    // #5754: the height is not a straight line between the two reports. The avatar stands on what is under the spot it is
+    // drawn at, climbs a step at the step and falls from an edge at the edge (src/shop/otherAvatarHeight.js). On level
+    // ground nothing is asked of the world.
+    const height = otherAvatarHeightStep({
+      drawnZ: entry.drawnZ, fallSpeedM_S: entry.fallSpeedM_S ?? 0, fromZ: entry.fromZ, toZ: entry.toZ, t,
+      dt: entry.lastFrameAt === null ? 0 : Math.min((now - entry.lastFrameAt) / 1000, 0.1),
+      standingZ: (feetZ) => shopStandingZAt(walkedX, walkedY, feetZ),
+      reportedStandingZ: (feetZ) => shopStandingZAt(entry.toX, entry.toY, feetZ),
+    });
+    entry.drawnZ = height.z;
+    entry.fallSpeedM_S = height.fallSpeedM_S;
+    entry.group.position.set(walkedX, walkedY, height.z);
     entry.group.rotation.z = entry.fromHeading + shortestAngleDelta(entry.fromHeading, entry.toHeading) * t;
     // #3449: an assistant on shift is placed by the server and never reports a
     // position of its own, so it wanders a little around that spot on the

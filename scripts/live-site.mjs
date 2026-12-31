@@ -1190,7 +1190,7 @@ async function runStepAction(step, index) {
     case 'mem': // #4484: what the page holds right now (GPU geometries and textures, JS heap, models cached)
       return page.evaluate(() => ({ ...(window.__shopMemoryNow?.() ?? null) }));
     case 'others': // #4509: the other people this page has drawn: where, whether away (afk), and the clip each plays
-      return page.evaluate(() => (window.__shopOtherAvatars ?? []).map((o) => ({ builderId: o.builderId, x: o.x, y: o.y, drawnX: o.drawnX, drawnY: o.drawnY, afk: o.afk, animState: o.animState, playingClip: o.playingClip, bodyTemplateId: o.bodyTemplateId })));
+      return page.evaluate(() => (window.__shopOtherAvatars ?? []).map((o) => ({ builderId: o.builderId, x: o.x, y: o.y, drawnX: o.drawnX, drawnY: o.drawnY, z: o.z, drawnZ: o.drawnZ, afk: o.afk, animState: o.animState, playingClip: o.playingClip, bodyTemplateId: o.bodyTemplateId })));
     case 'far': // #5782: how many far people this page is drawing (the far ring's one instanced mesh), the first three, and what a frame costs now
       return page.evaluate(() => ({ count: window.__shopFarPeopleCount ? window.__shopFarPeopleCount() : 0, first: (window.__shopFarPeople ? window.__shopFarPeople() : []).slice(0, 3), draw: window.__testShopDrawStats?.({ settle: false }) ?? null }));
     case 'fades': // #5845: the batch fades so far (started, running, hard swaps and why), the versions the placements show, how many drawn placements show a worse version than a farther one, and (`sizes`) how large on screen the placements drawn in each version are, in view and in all

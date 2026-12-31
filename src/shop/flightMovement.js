@@ -1512,6 +1512,15 @@ function shopAvatarFootprintCorners(x, y) {
   ];
 }
 
+// #5754: the height of what is under (x, y) for feet at feetZ: a top within a step of them that has room to stand on, or
+// the ground. The question the walker's own avatar asks every frame, asked for another person's avatar where it is drawn
+// (src/shop/otherAvatarHeight.js), so a climb or a fall looks the same to whoever is watching.
+export function shopStandingZAt(x, y, feetZ) {
+  const groundZ = groundHeightAtM(x, y) - curvatureDropM(Math.hypot(x, y));
+  const supportZ = supportTopZIn(movementWorld(), SHOP_MOVEMENT_GEOMETRY, shopAvatarFootprintCorners(x, y), feetZ, undefined, shopAvatarHeightM());
+  return supportZ === null ? groundZ : Math.max(groundZ, supportZ);
+}
+
 // #4391: an item that arrived through a change of version becomes an obstacle once its arrival has finished and the
 // avatar's footprint no longer overlaps it (see shopPendingSolid in presenceAndContent.js). An item whose landlet
 // was unloaded is simply forgotten.
