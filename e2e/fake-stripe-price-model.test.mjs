@@ -120,11 +120,15 @@ check(config.bankPriceModel === true, `the faked world says the price model is o
 
 // One signed-in person, through the real routes.
 async function person(name) {
-  const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: `${name}@e2e.test`, password: PASSWORD }) });
+  const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: JSON.stringify({ email: `${name}@e2e.test`, password: PASSWORD }) });
   const cookie = login.headers.get('set-cookie')?.match(/hh_session=[^;]+/)?.[0] || '';
   check(login.ok && cookie !== '', `${name} signs in (${login.status})`);
+  // Each of these goes out on a connection of its own ("connection: close"). The dev server closes a connection that has been
+  // idle for 15 s, and a request sent on a kept one in the moment before this side hears of it is reset with nothing answered
+  // ("fetch failed: other side closed"): it failed one run in three of #6061's stability job, on a POST that put a product in the
+  // cart, which cannot simply be asked again. With nothing kept, there is nothing stale to send on.
   const call = async (method, pathname, body) => {
-    const res = await fetch(`${base}/api${pathname}`, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(`${base}/api${pathname}`, { method, headers: { cookie, 'content-type': 'application/json', connection: 'close' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   return { name, cookie, get: (p) => call('GET', p), post: (p, b) => call('POST', p, b ?? {}), patch: (p, b) => call('PATCH', p, b) };
