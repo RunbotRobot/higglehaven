@@ -27,7 +27,9 @@ describe('GET /api/builders/me/higgles-history (#5912)', () => {
     expect(body.changes[0].balanceAfterCents).toBe(105);
     expect(body.changes[0].balanceAfterUnits).toBe(250000);
     expect(body.nextCursor).toBeNull();
-    expect(JSON.stringify(body)).not.toMatch(/999/);
+    // The other builder's 999 cents is in no line. Asked of the numbers, not of the whole answer as text: a line's time ends in
+    // ".999Z" one run in a thousand, and did on a run of #6061, which failed here with nothing wrong.
+    expect(body.changes.flatMap((c) => [c.deltaCents, c.balanceAfterCents])).not.toContain(999);
   });
 
   it('pages by the limit and refuses a cursor it did not make', async () => {
