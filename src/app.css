@@ -3557,6 +3557,8 @@
         flex-shrink: 0;
       }
       #upload-generation-wait { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); flex-shrink: 0; }
+      /* #5758: `display: flex` above outranks the browser's own rule for [hidden], so the time a wait had reached stayed on screen after the wait ended (under a failure's sentence, and on the next step). */
+      #upload-generation-wait[hidden] { display: none; }
       #upload-generation-bar { flex: 1; height: 8px; accent-color: var(--brand-green); }
       #upload-status.error {
         /* #1544: #a83a27 (was #b3402c, 4.27:1 on the tinted .seller-row) keeps >= 4.5:1 AA on panel, pill and seller-row composites. */

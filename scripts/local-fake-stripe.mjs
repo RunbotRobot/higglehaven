@@ -23,10 +23,19 @@
 //                                     as an earlier one (name the fingerprint twice), or a card the provider refuses outright
 //   POST /fail-next  {path, message}  the next call whose path starts with `path` answers 400 with that message
 //   POST /stop
+//
+// #5758: the model provider is faked here too (scripts/fake-tripo-lib.mjs), so a picture can be walked to a stored, wearable avatar through
+// the real Worker: set TRIPO_API_KEY to any made-up text (WALK_VARS or .dev.vars) and the Worker's requests to openapi.tripo3d.ai are answered
+// by the fake; a finished task's file is the repo's own crate (a model) or its rigged test avatar (a skeleton, or a skeleton with clips).
+//   GET  /tripo/state                 the tasks the fake holds and every call the Worker made to it
+//   POST /tripo/next  {for, ...}      how the next call or task of one kind goes, once (see queue in the library): {for:'rig-check', riggable:false},
+//                                     {for:'rig', status:'failed'}, {for:'image-to-model', refuse:{code:2010, message:'Insufficient balance', httpStatus:403}}
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { createFakeStripe } from './fake-stripe-lib.mjs';
+import { createFakeTripo, FAKE_TRIPO_API_HOST, FAKE_TRIPO_OUTPUT_HOST } from './fake-tripo-lib.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(REPO); // wrangler's custom build step runs relative to the working directory
@@ -49,11 +58,31 @@ async function main() {
   const fake = createFakeStripe();
   const { state } = fake;
 
+  // #5758: the model provider's stand-in, and the files a finished task's address stands for (read once).
+  const tripo = createFakeTripo();
+  const tripoFiles = {
+    model: await readFile(path.join(REPO, 'public/models/crate.glb')),
+    rigged: await readFile(path.join(REPO, 'e2e/fixtures/test-rigged-avatar.glb')),
+    animated: await readFile(path.join(REPO, 'e2e/fixtures/test-rigged-avatar.glb')),
+  };
+
   async function outboundService(request) {
     const url = new URL(request.url);
+    if (url.hostname === FAKE_TRIPO_API_HOST) {
+      const isMultipart = (request.headers.get('content-type') || '').startsWith('multipart/');
+      // A multipart body is read and dropped (the picture goes nowhere); a JSON body is handed over as text.
+      const text = request.method === 'GET' ? '' : isMultipart ? (await request.arrayBuffer(), '') : await request.text();
+      const [status, body] = tripo.handle({ method: request.method, path: url.pathname, body: text, isMultipart });
+      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.hostname === FAKE_TRIPO_OUTPUT_HOST) {
+      const kind = request.method === 'GET' ? tripo.outputKind(url.pathname) : null;
+      if (!kind) return new Response('not found', { status: 404 });
+      return new Response(tripoFiles[kind], { status: 200, headers: { 'content-type': 'model/gltf-binary' } });
+    }
     if (url.hostname !== 'api.stripe.com') {
       state.refusedOutbound.push({ at: new Date().toISOString(), method: request.method, url: `${url.origin}${url.pathname}` });
-      return new Response(JSON.stringify({ error: 'the fake-Stripe server refuses every outbound request but Stripe, which it fakes' }), { status: 502, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ error: 'the faked local world refuses every outbound request but the ones it fakes (Stripe, the model provider)' }), { status: 502, headers: { 'content-type': 'application/json' } });
     }
     const [status, body] = fake.handle({
       method: request.method,
@@ -83,6 +112,11 @@ async function main() {
     const send = (status, value) => { response.writeHead(status, { 'content-type': 'application/json', connection: 'close' }); response.end(JSON.stringify(value, null, 1)); };
     const url = new URL(request.url, 'http://x');
     if (url.pathname === '/state') return send(200, state);
+    if (url.pathname === '/tripo/state') return send(200, tripo.state);
+    if (url.pathname === '/tripo/next' && request.method === 'POST') {
+      try { tripo.queue(body); } catch (error) { return send(400, { error: error.message }); }
+      return send(200, { ok: true });
+    }
     if (url.pathname === '/fail-next' && request.method === 'POST') { state.failNext.push(body); return send(200, { ok: true }); }
     const pi = url.pathname.match(/^\/pi\/(.+)$/);
     if (pi && request.method === 'POST') {
