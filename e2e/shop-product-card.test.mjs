@@ -370,9 +370,15 @@ await page.waitForFunction(() => !document.getElementById('product-card').hidden
 // three come first, then a grid over the upper part of the screen (clear of the avatar), so the check fails only when no such point exists.
 const candidates = [[VIEWPORT.width * 0.88, VIEWPORT.height * 0.22], [VIEWPORT.width * 0.12, VIEWPORT.height * 0.22], [VIEWPORT.width * 0.5, VIEWPORT.height * 0.1]];
 for (let gy = 0.08; gy <= 0.42; gy += 0.06) for (let gx = 0.08; gx <= 0.93; gx += 0.085) candidates.push([Math.round(VIEWPORT.width * gx), Math.round(VIEWPORT.height * gy)]);
+// The patch is chosen once the card has finished unfolding, and with room to spare. Chosen while it was still growing, from
+// the box it had at that instant, the point could be a pixel outside the card and under it a frame later: the tap then landed
+// on the card, which rightly stayed open (3 of 17 runs of main to 2026-12-31, each a tap 2 or 3 px from the card's edge).
+await page.waitForFunction(() => document.getElementById('product-card').dataset.state === 'open', null, { timeout: 4000 });
+const CARD_CLEARANCE_PX = 16;
 let emptyPoint = null;
 for (const [x, y] of candidates) {
-  const rect = await cardRect();
+  const card = await cardRect();
+  const rect = card && { left: card.left - CARD_CLEARANCE_PX, top: card.top - CARD_CLEARANCE_PX, right: card.right + CARD_CLEARANCE_PX, bottom: card.bottom + CARD_CLEARANCE_PX };
   const nearProduct = [aPoint, bPoint].some((p) => p && Math.hypot(p.x - x, p.y - y) < 120);
   // #4693: the tap only folds the card when it lands on the world itself. A note, hint or pill drawn over the point
   // (CI caught one over 47,186) takes the click instead, so the point has to be one where the canvas is what is there.

@@ -57,6 +57,31 @@ async function emergencyShutdown(err, source) {
 process.on('uncaughtException', (err) => emergencyShutdown(err, 'uncaught exception'));
 process.on('unhandledRejection', (err) => emergencyShutdown(err, 'unhandled rejection'));
 
+// #6077: a walk's own requests to the local server each go out on a connection of their own. The dev server closes a
+// connection that has stood idle, and a request sent on a kept one in the moment before this side hears of it is dropped with
+// nothing answered ("fetch failed: other side closed"). A walk that reads the local database between requests is busy, and
+// deaf, for seconds at a time, which is when that happens; and a POST that put a product in a cart cannot simply be asked
+// again. #6061 sent "connection: close" on one walk's own calls, and the failure came back on main (run 52967276720), because
+// that header only closes the connection afterwards: the request itself still goes out on whatever connection an earlier
+// request without the header left open (measured against a small local server: a plain GET, then a POST with the header, left
+// from the same local port). So every request this process makes to this machine carries it, and none is ever kept. All but
+// five walks import this module, so this is the one place (not reached: fake-stripe-card-step, -dispute and -payout, which do
+// not import it and send most of theirs through the browser library's own client; see steadyGet below for that one). Requests
+// to anywhere else (a provider's test service) are left alone.
+const plainFetch = globalThis.fetch;
+const toThisMachine = (input) => {
+  try {
+    const { hostname } = new URL(typeof input === 'string' ? input : (input?.url ?? String(input)));
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+  } catch { return false; }
+};
+globalThis.fetch = (input, init) => {
+  if (!toThisMachine(input)) return plainFetch(input, init);
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  headers.set('connection', 'close');
+  return plainFetch(input, { ...init, headers });
+};
+
 // Only overridden when PLAYWRIGHT_CHROMIUM_PATH is explicitly set — e.g. a
 // sandbox with a pre-installed, version-pinned browser at a nonstandard
 // path (skipping `playwright install`'s own download). Left unset,
@@ -1065,6 +1090,14 @@ export async function finish(browser, { pass, label, errors = [] }) {
     pass = false;
   }
   console.log(pass ? `PASS: ${label}` : `FAIL: ${label}`);
+  // #6077: a walk that answers a route itself (57 of them pass the real answer on with route.fetch(), most for a poll that never
+  // stops) can have one in hand when the browser closes. Its call then fails with "Request context disposed", nobody is
+  // waiting on it, and the handler for stray rejections above ends the walk with a failure after it has printed PASS
+  // (shop-other-avatar-animation on main, run 52976126868). Every route is let go first, and what was in hand is dropped quietly.
+  for (const context of browser.contexts()) {
+    for (const page of context.pages()) await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
+    await context.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
+  }
   await browser.close();
   process.exit(pass ? 0 : 1);
 }
