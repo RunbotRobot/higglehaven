@@ -5,6 +5,7 @@ import {
   recordLongTask,
   longestFrameGapMs,
   longTasks,
+  framesDrawn,
   resetFrameMonitor,
   frameMonitorSample,
 } from './frameMonitor.js';
@@ -18,6 +19,18 @@ describe('frameMonitor (#3396)', () => {
   it('records the longest gap between two frames', () => {
     for (const t of [0, 16, 32, 80, 96]) recordFrame(t); // one 48 ms gap
     expect(longestFrameGapMs()).toBe(48);
+  });
+
+  // #6063: what a stretch's script time is divided by to say "a frame".
+  it('counts the frames drawn since the last reset', () => {
+    expect(framesDrawn()).toBe(0);
+    for (const t of [0, 16, 32, 80, 96]) recordFrame(t);
+    expect(framesDrawn()).toBe(5);
+    noteFramesPaused(); // a hidden tab breaks a gap, not the count
+    recordFrame(9000);
+    expect(framesDrawn()).toBe(6);
+    resetFrameMonitor();
+    expect(framesDrawn()).toBe(0);
   });
 
   it('has no gap to report before a second frame', () => {

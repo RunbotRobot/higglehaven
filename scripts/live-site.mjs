@@ -420,7 +420,8 @@ const measureCover = async () => {
 
 const frameStats = () => page.evaluate(() => {
   const monitor = window.__frameMonitor;
-  return monitor ? { longestFrameMs: Math.round(monitor.longestFrameGapMs()), longTasks: monitor.longTasks() } : null;
+  // #6063: frames drawn since the last lap, so a profile's script time over the same stretch can be divided by them.
+  return monitor ? { longestFrameMs: Math.round(monitor.longestFrameGapMs()), longTasks: monitor.longTasks(), frames: monitor.framesDrawn?.() ?? null } : null;
 });
 const settle = async (page = mainPage) => {
   await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
