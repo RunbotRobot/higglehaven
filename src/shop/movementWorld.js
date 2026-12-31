@@ -31,6 +31,8 @@
 //                           it the boundary is the circle worldRadiusM() names
 //                           (Shop's).
 
+import { createObstacleIndex } from './obstacleIndex.js';
+
 let activeWorld = null;
 
 export function setMovementWorld(world) {
@@ -44,8 +46,13 @@ export function movementWorld() {
 
 // Shop's own world, built from the live Shop state the caller hands in as
 // getters (so every read sees the current value, never a snapshot).
-export function createShopMovementWorld({ landlets, terrainHeightAt, worldRadiusM }) {
-  return {
+//
+// #6063: with `footprintRadiusOf(mesh)` (how far a placement's footprint reaches from its centre: half the diagonal of
+// the rectangle footprintCorners gives it) the world also answers forEachObstacleNear, from a grid of each lándlet's
+// placements (src/shop/obstacleIndex.js), so a question about the avatar's footprint visits the placements around it
+// and not every placement loaded.
+export function createShopMovementWorld({ landlets, terrainHeightAt, worldRadiusM, footprintRadiusOf = null }) {
+  const world = {
     forEachObstacle(visit) {
       for (const entry of landlets().values()) {
         if (!entry.loaded) continue;
@@ -60,6 +67,47 @@ export function createShopMovementWorld({ landlets, terrainHeightAt, worldRadius
     groundHeightAt: (x, y) => terrainHeightAt(x, y),
     worldRadiusM: () => worldRadiusM(),
   };
+  if (typeof footprintRadiusOf === 'function') {
+    const indexes = new WeakMap(); // one grid for each lándlet entry, dropped with it
+    // The same visits forEachObstacle makes, for the obstacles whose footprint could come within reachM of (x, y).
+    world.forEachObstacleNear = (x, y, reachM, visit) => {
+      for (const entry of landlets().values()) {
+        if (!entry.loaded) continue;
+        const { x: originX, y: originY, z: originZ } = entry.group.position;
+        let index = indexes.get(entry);
+        if (!index) {
+          index = createObstacleIndex({ radiusOf: footprintRadiusOf });
+          indexes.set(entry, index);
+        }
+        const stopped = index.forEachNear(entry.objects, x - originX, y - originY, reachM, (mesh) => {
+          if (mesh.userData.pendingSolid) return false; // read at the visit: it changes while a placement arrives
+          return visit(mesh, originX, originY, originZ) === true;
+        });
+        if (stopped) return true;
+      }
+      return false;
+    };
+  }
+  return world;
+}
+
+// #6063: the visits a question about a footprint needs. Every question below only ever acts on an obstacle whose own
+// footprint overlaps the one it was asked about, and two rectangles can only overlap when their centres are no further
+// apart than their corners reach. So a world that can answer by place (forEachObstacleNear) is asked for the obstacles
+// around the footprint's centre; any other world is asked for all of them, as before.
+function forEachObstacleUnder(world, corners, visit) {
+  if (typeof world.forEachObstacleNear !== 'function') return world.forEachObstacle(visit);
+  let cx = 0;
+  let cy = 0;
+  for (const corner of corners) {
+    cx += corner[0];
+    cy += corner[1];
+  }
+  cx /= corners.length;
+  cy /= corners.length;
+  let reachM = 0;
+  for (const corner of corners) reachM = Math.max(reachM, Math.hypot(corner[0] - cx, corner[1] - cy));
+  return world.forEachObstacleNear(cx, cy, reachM, visit);
 }
 
 // geometry = { meshDimensions, footprintCorners, footprintsOverlap,
@@ -72,7 +120,7 @@ export function createShopMovementWorld({ landlets, terrainHeightAt, worldRadius
 // (z >= itemZMax) is not overlap.
 export function positionBlockedIn(world, geometry, avatarCorners, z, avatarHeightM) {
   const { meshDimensions, footprintCorners, footprintsOverlap, isFlooring } = geometry;
-  return world.forEachObstacle((mesh, originX, originY, originZ) => {
+  return forEachObstacleUnder(world, avatarCorners, (mesh, originX, originY, originZ) => {
     if (isFlooring(mesh.userData.template)) return false;
     const { height } = meshDimensions(mesh);
     // #2852: the origin's z carries the landlet's real terrain elevation, the
@@ -89,7 +137,7 @@ export function positionBlockedIn(world, geometry, avatarCorners, z, avatarHeigh
 export function overlappedObstacleCentersIn(world, geometry, avatarCorners, z, avatarHeightM) {
   const { meshDimensions, footprintCorners, footprintsOverlap, isFlooring } = geometry;
   const centers = [];
-  world.forEachObstacle((mesh, originX, originY, originZ) => {
+  forEachObstacleUnder(world, avatarCorners, (mesh, originX, originY, originZ) => {
     if (isFlooring(mesh.userData.template)) return false;
     const { height } = meshDimensions(mesh);
     const itemZMin = originZ + mesh.position.z - height / 2;
@@ -117,7 +165,7 @@ export function stepLeavesOverlap(x, y, dx, dy, centers) {
 export function landingObstructionTopZIn(world, geometry, avatarCorners) {
   const { meshDimensions, footprintCorners, footprintsOverlap, isFlooring } = geometry;
   let topZ = null;
-  world.forEachObstacle((mesh, originX, originY, originZ) => {
+  forEachObstacleUnder(world, avatarCorners, (mesh, originX, originY, originZ) => {
     if (isFlooring(mesh.userData.template)) return false;
     if (!footprintsOverlap(avatarCorners, footprintCorners(mesh, originX + mesh.position.x, originY + mesh.position.y))) return false;
     const { height } = meshDimensions(mesh);
@@ -159,7 +207,7 @@ export function supportTopZIn(world, geometry, avatarCorners, feetZ, maxRiseM = 
     centreCorners = [[cx + h, cy + h], [cx + h, cy - h], [cx - h, cy - h], [cx - h, cy + h]];
   }
   const tops = [];
-  world.forEachObstacle((mesh, originX, originY, originZ) => {
+  forEachObstacleUnder(world, avatarCorners, (mesh, originX, originY, originZ) => {
     if (isFlooring(mesh.userData.template)) return false;
     const { height } = meshDimensions(mesh);
     const itemZMax = originZ + mesh.position.z + height / 2;

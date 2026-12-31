@@ -22,9 +22,14 @@ let longestLongTaskMs = 0;
 // title screen from a freeze in flight. When the longest one started
 // (ms since navigation), so a live-site report can say which step it fell in.
 let longestLongTaskAtMs = null;
+// added for #6063 -- a profile gives the script time spent in a stretch but cannot count calls, and counting frames from
+// its samples was wrong by half as much again; with the frames drawn since the last reset, "ms of script a frame" is a
+// division of two measured things.
+let frameCount = 0;
 
 // Called once per rendered frame with the frame's timestamp (ms).
 export function recordFrame(nowMs) {
+  frameCount += 1;
   if (lastFrameAtMs !== null) {
     const gap = nowMs - lastFrameAtMs;
     if (gap < BACKGROUND_GAP_MS) {
@@ -56,11 +61,17 @@ export function longestFrameGapMs() {
   return longestGapMs;
 }
 
+// Frames drawn since the last reset.
+export function framesDrawn() {
+  return frameCount;
+}
+
 export function longTasks() {
   return { count: longTaskCount, longestMs: longestLongTaskMs, longestAtMs: longestLongTaskAtMs === null ? null : Math.round(longestLongTaskAtMs) };
 }
 
 export function resetFrameMonitor() {
+  frameCount = 0;
   longestGapMs = 0;
   recentGaps = [];
   longTaskCount = 0;
@@ -95,5 +106,6 @@ export function startFrameMonitor(target = globalThis) {
     reset: resetFrameMonitor,
     longestFrameGapMs,
     longTasks,
+    framesDrawn,
   };
 }

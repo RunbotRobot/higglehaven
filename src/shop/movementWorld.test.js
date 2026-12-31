@@ -168,6 +168,190 @@ describe("Shop's default world", () => {
   });
 });
 
+// #6063: with footprintRadiusOf the Shop world answers a footprint question from a grid of each lándlet's placements.
+// Every question must come out exactly as it does from a visit of every placement.
+describe("Shop's world answering by place (#6063)", () => {
+  function seeded(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+  const footprintRadiusOf = (m) => Math.hypot(m.size.width, m.size.depth) / 2;
+  const entry = (loaded, objects, [x, y, z]) => ({ loaded, objects, group: { position: { x, y, z } } });
+  function pair(landlets) {
+    const base = { landlets: () => landlets, terrainHeightAt: () => 0, worldRadiusM: () => null };
+    return { plain: createShopMovementWorld(base), placed: createShopMovementWorld({ ...base, footprintRadiusOf }) };
+  }
+  // A lándlet of boxes: mostly brick-sized and crate-sized, stacked up to four high, with the odd floor, wide slab,
+  // and placement still arriving.
+  function boxes(random, count, span) {
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      const wide = i % 53 === 0;
+      const width = wide ? 3 + random() * 8 : 0.1 + random() * 1.4;
+      const depth = wide ? 3 + random() * 8 : 0.1 + random() * 1.4;
+      const height = 0.07 + random() * (i % 3 === 0 ? 2 : 0.3);
+      const m = mesh({
+        x: (random() - 0.5) * span, y: (random() - 0.5) * span, z: height / 2 + Math.floor(random() * 4) * 0.3,
+        width, depth, height, template: i % 41 === 0 ? 'flooring' : 'crate',
+      });
+      if (i % 29 === 0) m.userData.pendingSolid = true;
+      list.push(m);
+    }
+    return list;
+  }
+  function sameAnswers(plain, placed, random, spots, span) {
+    let blocked = 0;
+    let supported = 0;
+    for (let i = 0; i < spots; i++) {
+      const corners = avatarCorners((random() - 0.5) * span, (random() - 0.5) * span, 0.15 + random() * 0.3);
+      const feetZ = Math.floor(random() * 5) * 0.3;
+      const a = positionBlockedIn(plain, geometry, corners, feetZ, 1.8);
+      expect(positionBlockedIn(placed, geometry, corners, feetZ, 1.8)).toBe(a);
+      if (a) blocked += 1;
+      expect(landingObstructionTopZIn(placed, geometry, corners)).toBe(landingObstructionTopZIn(plain, geometry, corners));
+      const top = supportTopZIn(plain, geometry, corners, feetZ, STEP_HEIGHT_M, 1.8);
+      expect(supportTopZIn(placed, geometry, corners, feetZ, STEP_HEIGHT_M, 1.8)).toBe(top);
+      expect(supportTopZIn(placed, geometry, corners, feetZ)).toBe(supportTopZIn(plain, geometry, corners, feetZ));
+      if (top !== null) supported += 1;
+      const order = (c) => c.map((p) => `${p.x},${p.y}`).sort();
+      expect(order(overlappedObstacleCentersIn(placed, geometry, corners, feetZ, 1.8)))
+        .toEqual(order(overlappedObstacleCentersIn(plain, geometry, corners, feetZ, 1.8)));
+    }
+    return { blocked, supported };
+  }
+
+  it('a world made without footprintRadiusOf has no answer by place, and is asked for everything as before', () => {
+    const { plain, placed } = pair(new Map());
+    expect(plain.forEachObstacleNear).toBeUndefined();
+    expect(typeof placed.forEachObstacleNear).toBe('function');
+  });
+
+  it('blocks, lands, supports and finds overlaps exactly as a visit of every placement does', () => {
+    const random = seeded(5754);
+    const landlets = new Map([
+      ['a', entry(true, boxes(random, 1400, 40), [100, -50, 2.5])],
+      ['b', entry(true, boxes(random, 600, 40), [141, -50, 0])],
+      ['not loaded', entry(false, boxes(random, 50, 40), [100, -50, 0])],
+    ]);
+    const { plain, placed } = pair(landlets);
+    // spots spread over both lándlets (world x from 75 to 165, y from -75 to -25)
+    let blocked = 0;
+    let supported = 0;
+    for (let i = 0; i < 500; i++) {
+      const x = 75 + random() * 90;
+      const y = -75 + random() * 50;
+      const corners = avatarCorners(x, y, 0.15 + random() * 0.3);
+      const feetZ = (i % 2 ? 2.5 : 0) + Math.floor(random() * 5) * 0.3;
+      const a = positionBlockedIn(plain, geometry, corners, feetZ, 1.8);
+      expect(positionBlockedIn(placed, geometry, corners, feetZ, 1.8)).toBe(a);
+      if (a) blocked += 1;
+      expect(landingObstructionTopZIn(placed, geometry, corners)).toBe(landingObstructionTopZIn(plain, geometry, corners));
+      const top = supportTopZIn(plain, geometry, corners, feetZ, STEP_HEIGHT_M, 1.8);
+      expect(supportTopZIn(placed, geometry, corners, feetZ, STEP_HEIGHT_M, 1.8)).toBe(top);
+      if (top !== null) supported += 1;
+      const order = (c) => c.map((p) => `${p.x},${p.y}`).sort();
+      expect(order(overlappedObstacleCentersIn(placed, geometry, corners, feetZ, 1.8)))
+        .toEqual(order(overlappedObstacleCentersIn(plain, geometry, corners, feetZ, 1.8)));
+    }
+    // the scene really exercises each answer
+    expect(blocked).toBeGreaterThan(50);
+    expect(supported).toBeGreaterThan(20);
+  });
+
+  it('is still exact when placements are turned: the reach is half the diagonal, whatever the turn', () => {
+    // The real footprint is a rectangle turned about its centre (build/scene.js footprintCorners), tested for overlap
+    // by separating axes. Stand-ins for both, so a reach that was too short for a turned placement would show here.
+    const turned = {
+      ...geometry,
+      footprintCorners: (m, x, y) => {
+        const hw = m.size.width / 2;
+        const hd = m.size.depth / 2;
+        const cos = Math.cos(m.turn ?? 0);
+        const sin = Math.sin(m.turn ?? 0);
+        return [[hw, hd], [hw, -hd], [-hw, -hd], [-hw, hd]].map(([lx, ly]) => [x + lx * cos - ly * sin, y + lx * sin + ly * cos]);
+      },
+      footprintsOverlap: (a, b) => {
+        for (const shape of [a, b]) {
+          for (let i = 0; i < 2; i++) {
+            const ax = shape[i][0] - shape[i + 1][0];
+            const ay = shape[i][1] - shape[i + 1][1];
+            const span = (c) => c.map((p) => p[0] * ax + p[1] * ay);
+            const A = span(a);
+            const B = span(b);
+            if (Math.max(...A) < Math.min(...B) || Math.max(...B) < Math.min(...A)) return false;
+          }
+        }
+        return true;
+      },
+    };
+    const random = seeded(2026);
+    const objects = [];
+    for (let i = 0; i < 1500; i++) {
+      // long thin planks at every turn: the corner of one reaches far further than its width
+      const m = mesh({ x: (random() - 0.5) * 40, y: (random() - 0.5) * 40, z: 0.5, width: 0.1 + random() * 7, depth: 0.08 + random() * 0.3, height: 1 });
+      m.turn = random() * Math.PI * 2;
+      objects.push(m);
+    }
+    const { plain, placed } = pair(new Map([['a', entry(true, objects, [5, -5, 0])]]));
+    let blocked = 0;
+    for (let i = 0; i < 600; i++) {
+      const corners = avatarCorners(5 + (random() - 0.5) * 40, -5 + (random() - 0.5) * 40, 0.1 + random() * 0.3);
+      const a = positionBlockedIn(plain, turned, corners, 0.2, 1.8);
+      expect(positionBlockedIn(placed, turned, corners, 0.2, 1.8)).toBe(a);
+      expect(landingObstructionTopZIn(placed, turned, corners)).toBe(landingObstructionTopZIn(plain, turned, corners));
+      if (a) blocked += 1;
+    }
+    expect(blocked).toBeGreaterThan(100);
+    expect(blocked).toBeLessThan(600); // of 600: some spots are clear, so both answers are exercised
+  });
+
+  it('visits a small share of the placements for one question', () => {
+    const random = seeded(11);
+    const landlets = new Map([['a', entry(true, boxes(random, 3000, 60), [0, 0, 0])]]);
+    const { plain, placed } = pair(landlets);
+    const count = (world) => {
+      let visits = 0;
+      const counting = {
+        ...world,
+        forEachObstacle: (visit) => world.forEachObstacle((...args) => { visits += 1; return visit(...args); }),
+      };
+      if (world.forEachObstacleNear) {
+        counting.forEachObstacleNear = (x, y, r, visit) => world.forEachObstacleNear(x, y, r, (...args) => { visits += 1; return visit(...args); });
+      }
+      landingObstructionTopZIn(counting, geometry, avatarCorners(3, 4));
+      return visits;
+    };
+    const all = count(plain);
+    const near = count(placed);
+    expect(all).toBeGreaterThan(2800);
+    expect(near).toBeLessThan(all / 10);
+  });
+
+  it('keeps up with a lándlet that arrives in stages, reloads, and whose placements turn solid', () => {
+    const random = seeded(3);
+    const objects = boxes(random, 300, 30);
+    const landlets = new Map([['a', entry(true, objects, [10, 10, 1])]]);
+    const { plain, placed } = pair(landlets);
+    // sameAnswers asks around the origin; the lándlet stands at (10, 10), so much of it is in reach
+    const spots = () => sameAnswers(plain, placed, seeded(99), 150, 30);
+    spots();
+    objects.push(...boxes(random, 300, 30)); // the next stage arrives in the same list
+    spots();
+    for (const m of objects) m.userData.pendingSolid = false; // everything has arrived: all of it is solid now
+    const settled = spots();
+    expect(settled.blocked).toBeGreaterThan(10);
+    landlets.get('a').objects = objects.filter((m, i) => i % 2 === 0); // a reload that drops half: a new list
+    spots();
+    landlets.get('a').objects = []; // unloaded content
+    const empty = spots();
+    expect(empty.blocked).toBe(0);
+    expect(empty.supported).toBe(0);
+  });
+});
+
 describe('the registry', () => {
   it('hands back the registered world', () => {
     const world = fakeWorld([]);
