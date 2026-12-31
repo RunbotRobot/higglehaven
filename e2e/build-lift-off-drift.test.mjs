@@ -75,8 +75,12 @@ if (aim) {
     for (let d = 4; d <= 40; d += 4) { await touch('touchMove', [along(d)]); await page.waitForTimeout(16); }
     if (restMs) await page.waitForTimeout(restMs);
     const atRest = (await positions())[0];
-    if (drift) await touch('touchMove', [along(40 + drift)]);
-    await touch('touchEnd', []);
+    // #5897: the drift is the lift's own last sample, so the two are sent together, the second not waiting for the first's answer. Build
+    // counts a drift only when it arrives within 60 ms of the lift (LIFT_FINAL_MS, src/build/liftOff.js); sent one after the other's
+    // answer, a slow machine put more than that between them and the drift was read as a place the finger had moved to (1.8 m from the
+    // rest on one of three runs in CI).
+    if (drift) await Promise.all([touch('touchMove', [along(40 + drift)]), touch('touchEnd', [])]);
+    else await touch('touchEnd', []);
     await page.waitForTimeout(700);
     const end = (await positions())[0];
     return { start, atRest, end };
