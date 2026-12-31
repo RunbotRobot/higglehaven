@@ -426,6 +426,16 @@ export function rebuildReviewSprites(review) {
   window.__lastReviewSpriteDebug = { meshZ: review.mesh.position.z, meshHeight: baseHeight, spriteZs: review.sprites.map((s) => s.position.z) };
 }
 
+// #6067: e2e-only. The hook above holds whichever product's reviews were drawn LAST, and every placed product draws its
+// own (an empty list for one nobody has reviewed), each when its own request answers. So a walk that placed a reviewed
+// product beside an unreviewed one read whichever answered second: main went red when the unreviewed one did. This reads
+// one placement's review lines by its instance id, whatever else was drawn since.
+window.__testReviewSpriteDebug = (instanceId) => {
+  const review = shopReviews.find((r) => r.mesh.userData.instanceId === instanceId);
+  if (!review) return null;
+  return { meshZ: review.mesh.position.z, meshHeight: meshDimensions(review.mesh).height, reviewCount: review.reviews.length, spriteZs: review.sprites.map((s) => s.position.z) };
+};
+
 // Product reviews' own per-frame fade — identical logic to updateSignFade/
 // updateCalendarFade above, over shopReviews instead of shopSigns. Also
 // drives the buy/review hints' visibility: tapped (shopTappedProduct) AND

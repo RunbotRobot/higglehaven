@@ -107,6 +107,13 @@ await fetchJson(`/api/catalog/${template.templateId}/reviews`, {
   body: JSON.stringify({ rating: 5, text: 'Lovely product!' }),
 });
 
+// #6067: hold the unreviewed tree's reviews answer back so that it is always the one drawn second, the order that
+// turned main red. With the wait below reading "the last reviews drawn" this walk then times out on every run.
+await page.route('**/api/catalog/placeholder-tree/reviews', async (route) => {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await route.continue();
+});
+
 await chooseIdentity(page, { mode: 'shop', label: LABEL, isNew: false });
 await page.waitForSelector('body.shop-ready', { timeout: 10000 });
 await page.waitForSelector('#shop-status:not(.visible)', { state: 'attached', timeout: 10000 });
@@ -129,17 +136,27 @@ await page.evaluate(([x, y]) => {
   window.__testForceShopProximityCheck();
 }, [myLandlet.center.x, myLandlet.center.y]);
 
-// #2143: waitForFunction's signature is (pageFunction, arg, options) --
-// the explicit null reaches the options slot; without it the timeout
-// below silently fell back to Playwright's actual default (30000ms).
-await page.waitForFunction(
-  () => (window.__lastCalendarSpriteDebug?.panelCount ?? 0) > 0 && (window.__lastReviewSpriteDebug?.spriteZs?.length ?? 0) > 0,
-  null,
-  { timeout: 30000 },
-);
+// #2143: waitForFunction's signature is (pageFunction, arg, options): the
+// timeout has to sit in the third slot, or it silently falls back to
+// Playwright's own default.
+// #6067: the review half reads the reviewed product's own lines by its instance id. window.__lastReviewSpriteDebug is
+// whichever product's reviews were drawn last, and the tree (no reviews) and the crate (one) each draw theirs when their
+// own request answers, so reading "the last" passed or timed out by which answered second.
+try {
+  await page.waitForFunction(
+    (id) => (window.__lastCalendarSpriteDebug?.panelCount ?? 0) > 0 && (window.__testReviewSpriteDebug(id)?.spriteZs?.length ?? 0) > 0,
+    reviewInstanceId,
+    { timeout: 30000 },
+  );
+} catch (error) {
+  // Say which half never arrived: a bare timeout cost a morning to read (#6067).
+  console.log('still waiting after 30 s. calendar:', await page.evaluate(() => window.__lastCalendarSpriteDebug ?? null),
+    'the reviewed product:', await page.evaluate((id) => window.__testReviewSpriteDebug(id), reviewInstanceId));
+  throw error;
+}
 
 const calendarDebug = await page.evaluate(() => window.__lastCalendarSpriteDebug);
-const reviewDebug = await page.evaluate(() => window.__lastReviewSpriteDebug);
+const reviewDebug = await page.evaluate((id) => window.__testReviewSpriteDebug(id), reviewInstanceId);
 console.log('calendar mesh z / measured height / event sprite z values:', calendarDebug);
 console.log('review mesh z / measured height / review sprite z values:', reviewDebug);
 
