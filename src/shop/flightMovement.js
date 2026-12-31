@@ -128,6 +128,12 @@ setMovementWorld(createShopMovementWorld({
   landlets: () => shopLandlets,
   terrainHeightAt: (x, y) => shopTerrainHeightAtM(x, y),
   worldRadiusM: () => shopWorldRadiusM,
+  // #6063: half the diagonal of the rectangle footprintCorners gives a placement, so the movement core can ask for the
+  // obstacles around the avatar's footprint and not for every placement loaded.
+  footprintRadiusOf: (mesh) => {
+    const { width, depth } = meshDimensions(mesh);
+    return Math.hypot(width, depth) / 2;
+  },
 }));
 // The movement core's boundary radius (null until a world exists).
 function activeWorldRadiusM() {
