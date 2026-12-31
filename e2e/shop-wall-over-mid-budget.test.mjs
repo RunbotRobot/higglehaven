@@ -209,6 +209,10 @@ console.log(`the wall's middle versions cost about ${Math.round(wallMidTriangles
 
 // From 60 m, where the whole wall is on its far version by size, to 40 m, and walk in.
 await standAt(60);
+// The view faces the wall for the walk in (yaw 0 faces +y, where the wall stands from here), level. It used to be left wherever the
+// arrival had it, a random way each run, and the size read-out at the end counts what is IN VIEW: about one run in four had no ball
+// in view and failed on that count alone (first attempt of a shard on #6074, and one of four local runs).
+await page.evaluate(() => { window.__testSetShopYaw(0); window.__testSetShopPitch(0); });
 const at40 = await settle((state) => state.far >= TOTAL);
 console.log('60 m off (all on the far version):', JSON.stringify(at40));
 const rows = await page.evaluate(([x, y0, farM, nearM, speed, maxFrameS]) => new Promise((resolve) => {
