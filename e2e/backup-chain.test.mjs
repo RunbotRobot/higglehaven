@@ -82,6 +82,9 @@ console.log('low-opacity placement reference mesh shown while picking (should be
 await page.locator('#catalog-picker-grid button').filter({ hasText: 'Tree' }).click();
 await page.waitForSelector('#backup-chain-modal.visible', { timeout: 5000 });
 await page.waitForTimeout(300);
+// #6077: the panel is back before its list is: the list is emptied and drawn again when the server has answered the add
+// and the read after it. A count taken 300 ms after the panel showed read 0 rows on a loaded runner (main, run 52917432797).
+await page.waitForFunction(() => document.querySelectorAll('.backup-chain-row').length === 1, null, { timeout: 15000 }).catch(() => {});
 const referenceMeshHiddenAfterPick = await page.evaluate(() => window.__testBackupReferenceMeshVisible());
 const rowsAfterFirstAdd = await page.locator('.backup-chain-row').count();
 const firstRowText = await page.locator('.backup-chain-row').first().textContent();
@@ -98,7 +101,7 @@ await page.click('#backup-chain-add-btn');
 await page.waitForSelector('#catalog-picker.visible', { timeout: 5000 });
 await page.locator('#catalog-picker-grid button').filter({ hasText: 'Table' }).click();
 await page.waitForSelector('#backup-chain-modal.visible', { timeout: 5000 });
-await page.waitForTimeout(300);
+await page.waitForFunction(() => document.querySelectorAll('.backup-chain-row').length === 2, null, { timeout: 15000 }).catch(() => {}); // #6077, as above
 const rowsAfterSecondAdd = await page.locator('.backup-chain-row').count();
 console.log('rows shown after adding a second backup (should be 2):', rowsAfterSecondAdd);
 
@@ -162,7 +165,7 @@ await fetchJson(`/api/instances/${chairInstance.instanceId}/backups`, {
 await page.click('#backup-chain-close-btn');
 await backupChainBtn().click();
 await page.waitForSelector('#backup-chain-modal.visible', { timeout: 5000 });
-await page.waitForTimeout(300);
+await page.waitForFunction(() => document.querySelectorAll('.backup-chain-row').length === 2, null, { timeout: 15000 }).catch(() => {}); // #6077, as above
 const rowCountBeforeStaleRemove = await page.locator('.backup-chain-row').count();
 
 // Remove it out from under the panel via a direct API call, bypassing
@@ -197,7 +200,7 @@ await page.click('#backup-chain-add-btn');
 await page.waitForSelector('#catalog-picker.visible', { timeout: 5000 });
 await page.click('#catalog-picker-close-btn');
 await page.waitForSelector('#backup-chain-modal.visible', { timeout: 5000 });
-await page.waitForTimeout(300);
+await page.waitForFunction(() => document.querySelectorAll('.backup-chain-row').length === 1, null, { timeout: 15000 }).catch(() => {}); // #6077, as above
 const rowsAfterCancel = await page.locator('.backup-chain-row').count();
 const referenceMeshHiddenAfterCancel = await page.evaluate(() => window.__testBackupReferenceMeshVisible());
 console.log('#backup-chain-modal reopened after a plain cancel (should be visible already, implicit in the wait above)');
