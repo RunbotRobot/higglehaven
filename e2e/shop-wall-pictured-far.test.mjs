@@ -318,6 +318,26 @@ console.log(`NOTE: walked in with the rule on: outside the ring at most ${offFar
 // had to send something far. Read 5 m off the middle of the wall (the 30 m wall runs from balls about 60 px tall in front of
 // the avatar to under 20 px at its ends), each time arriving from 60 m so every reading starts from the whole wall on its far
 // version. `hard` holds the middle version's own budget (null: as shipped, which this wall fits), `soft` the soft one.
+// #6077: the reading is taken once the versions have stopped changing, not after a fixed wait. A wall that has just been
+// stood in front of changes over several passes (each fade takes a share of what may fade at once and the rest wait for
+// the next pass), and `settle()` asks only that nothing is fading at the instant it looks, so it can answer in the middle.
+// Traced on a page slowed six times, the wall went on changing for 1.9 s (soft budget on) to 4.5 s (off) after the stand-in,
+// and the old way's readings there were of half-changed walls; on main (run 52909335788) the reading after 1.5 s caught 42
+// balls of 60 px still waiting for their middle version. So: ask for a whole pass, let its fades end, and go on until three
+// passes in a row change nothing.
+const converge = async () => {
+  let state = null;
+  let last = '';
+  for (let same = 0, attempt = 0; same < 3 && attempt < 200; attempt++) {
+    await page.evaluate(() => window.__testForceShopProximityCheck());
+    await page.waitForTimeout(150);
+    state = await settle();
+    const now = `${state.full},${state.mid},${state.far}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+  return state;
+};
 const softRead = async (hard, soft) => {
   await page.evaluate(([hardCap, softCap]) => {
     window.__testSetShopMidTriangleCap(hardCap);
@@ -327,8 +347,7 @@ const softRead = async (hard, soft) => {
   await standAt(60);
   await settle((state) => state.far >= TOTAL);
   await standAt(5);
-  await page.waitForTimeout(1500);
-  const state = await settle();
+  const state = await converge();
   const sizes = await page.evaluate(() => window.__testShopBatchTierSizes());
   return { full: state.full, mid: state.mid, far: state.far, farAtOrOver36: sizes.all.far.overPx['36'], farLargestPx: sizes.all.far.pxMax, midSmallestPx: sizes.all.mid.pxMin };
 };

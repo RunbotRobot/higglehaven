@@ -76,7 +76,13 @@ console.log('tapping the word explains what it means (should mention "server" an
 // with no special "recovery" action needed from the builder.
 await page.unroute('**/api/instances');
 await placeTreeAt(260, 400);
-await page.waitForTimeout(500);
+// #6077: the word goes when the server has answered the save. This used to allow that 1.3 s (0.8 s inside placeTreeAt and
+// a sleep of 0.5 s here), and on main the word was still showing (run 52727793859); an answer held back 1.8 s failed the
+// old way 2 times of 2. Waited for, up to 15 s; a word that never goes still fails below.
+await page.waitForFunction(() => {
+  const note = document.getElementById('bud-note');
+  return !note || !document.body.hasAttribute('data-bud-note') || note.textContent.trim() !== 'Offline';
+}, null, { timeout: 15000 }).catch(() => {});
 const indicatorHiddenAfterRecovery = await offlineWordHidden();
 console.log('indicator hidden again after the next sync succeeds (should be true):', indicatorHiddenAfterRecovery);
 

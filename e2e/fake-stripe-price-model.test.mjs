@@ -126,7 +126,9 @@ async function person(name) {
   // Each of these goes out on a connection of its own ("connection: close"). The dev server closes a connection that has been
   // idle for 15 s, and a request sent on a kept one in the moment before this side hears of it is reset with nothing answered
   // ("fetch failed: other side closed"): it failed one run in three of #6061's stability job, on a POST that put a product in the
-  // cart, which cannot simply be asked again. With nothing kept, there is nothing stale to send on.
+  // cart, which cannot simply be asked again. With nothing kept, there is nothing stale to send on. (The header by itself was
+  // not enough: a request carrying it still went out on a connection the signed-event helper had left open. e2e/helpers.mjs now
+  // puts it on every request a walk makes to the local server, #6077.)
   const call = async (method, pathname, body) => {
     const res = await fetch(`${base}/api${pathname}`, { method, headers: { cookie, 'content-type': 'application/json', connection: 'close' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, body: await res.json().catch(() => null) };

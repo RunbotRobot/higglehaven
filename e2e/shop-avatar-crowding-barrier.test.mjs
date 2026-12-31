@@ -94,6 +94,25 @@ await pageB.waitForTimeout(500);
 // day of runs this read found nothing (B's position undefined) on the first attempt and passed on the retry. Wait for B to be
 // there (up to 30 s) instead of assuming the two cycles were enough; a B that never arrives still fails on the lines below.
 await pageA.waitForFunction((id) => (window.__shopOtherAvatars || []).some((a) => a.builderId === id), builderB.builderId, { timeout: 30000 }).catch(() => {});
+// #6077: and wait for B to have come to rest in A's scene. A step toward someone is resisted round the spot they are DRAWN
+// at, which is eased from one report to the next, while the walk below aims at the spot B REPORTED. On a loaded runner A's
+// first sight of B came while B's last reports still differed: B's entry was drawn 1.0 m behind its reported spot, straight
+// along its heading (run 52841669105), the walk was stopped by the barrier round that drawn spot, and it measured 0.43 m to
+// a point B was not drawn at. B is at rest when it is drawn on its reported spot and that spot is the same a poll and a half later.
+{
+  const bAt = () => pageA.evaluate((id) => {
+    const b = (window.__shopOtherAvatars || []).find((a) => a.builderId === id);
+    return b ? { x: b.x, y: b.y, off: Math.hypot(b.drawnX - b.x, b.drawnY - b.y) } : null;
+  }, builderB.builderId);
+  let before = await bAt();
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await pageA.waitForTimeout(1500);
+    const now = await bAt();
+    const atRest = before && now && now.off < 0.01 && Math.hypot(now.x - before.x, now.y - before.y) < 1e-6;
+    before = now;
+    if (atRest) break;
+  }
+}
 const bOthersSeenByA = await pageA.evaluate(() => window.__shopOtherAvatars);
 const bEntryInA = bOthersSeenByA?.find((a) => a.builderId === builderB.builderId);
 console.log('B\'s position as rendered in A\'s own scene (should be a real {x, y, ...}):', bEntryInA);
