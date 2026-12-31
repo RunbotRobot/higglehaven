@@ -63,7 +63,7 @@ import { createArrivalRun, aliveArrivalFogCount } from './arrivalRun.js';
 import { createTierCrossfades, TIER_CROSSFADE_MS } from './tierCrossfade.js';
 import { createBatchCrossfades, BATCH_WAITING, BATCH_CROSSFADE_MS } from './batchCrossfade.js';
 import { fadeStretch } from './fadeStretch.js'; // #5251: ?fadeSlow=N runs every version fade N times slower, for stills
-import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, loadBatchSource, modelReadyFor, batchReadyFor, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
+import { setInstanceLodState, attachInstanceTiers, loadTierScenes, loadBatchTierSources, loadFarViewSource, disposeObject, extensibleAxes, createMeshForInstance, createPlacementHandle, handleHolderOf, loadBatchSource, modelReadyFor, batchReadyFor, loadModelInstance, loadModelAnimations, meshDimensions, findTemplate } from '../world/models.js';
 import { groupPlacements, placementTopZ, SHOP_BATCH_CELL_M } from './instanceBatching.js';
 import { allocateInstancedBatch, fillInstancedBatch } from './instancedBatches.js';
 import { startSlice } from './sliceBudget.js';
@@ -1322,10 +1322,6 @@ export function refreshShopLandletRecordsNow() {
         // an elevationM or center edit (both reachable via #2967's PUT/
         // PATCH endpoint) with no extra per-child work.
         entry.group.position.set(freshRecord.center.x, freshRecord.center.y, freshRecord.elevationM ?? 0);
-        // #6063: a batched placement's handle keeps the matrix it was made with, and three.js then recomputes its
-        // place in the world only when told to. A frame tells it; this tells it now, so anything that asks where a
-        // placement is before the next frame is drawn gets the moved answer too.
-        entry.group.updateMatrixWorld(true);
         entry.record = freshRecord;
         // #4391: the builder switched which version is live while this shopper has the lándlet loaded: what is
         // drawn follows it, in the same breath as the other fields above (the first line of a load already reads
@@ -2370,7 +2366,7 @@ async function applyShopVersionChange(entry) {
           tierCrossfades.finish(object);
           departure.add(object, (done) => {
             entry.leavingObjects.delete(done);
-            entry.group.remove(done);
+            done.removeFromParent(); // a batched placement's handle hangs under the group's holder, not the group (#6063)
             worldWorkQueue.enqueue(() => disposeObject3D(done), { priority: DISPOSE_QUEUE_PRIORITY });
           });
         }, { group: departureGroup, priority: index });
@@ -2554,7 +2550,9 @@ const BATCH_STAGES = {
   // in chunks after it ('reviews'), a few frames later, which nothing a person can see depends on.
   attach(job) {
     const { entry, batch, handles, members, run, solidAfter } = job;
-    for (const handle of handles) entry.group.add(handle);
+    // #6063: under a holder the frame does not walk (src/world/placementHandle.js), not straight under the group.
+    const holder = handleHolderOf(entry.group);
+    for (const handle of handles) holder.add(handle);
     entry.group.add(batch.root);
     entry.batches.push(batch);
     for (const handle of handles) {

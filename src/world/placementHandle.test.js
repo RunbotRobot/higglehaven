@@ -3,7 +3,7 @@
 // else from it.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createPlacementHandle } from './placementHandle.js';
+import { createPlacementHandle, handleHolderOf, PlacementHandleHolder } from './placementHandle.js';
 import { placementUserData } from '../shop/instanceBatching.js';
 
 const template = {
@@ -44,38 +44,86 @@ describe('createPlacementHandle', () => {
     expect(handle.position.z).toBeCloseTo(0.02);
   });
 
-  // #6063: the matrix is composed once here and never again by the renderer, so it has to be right from the start and
-  // still follow its lándlet when the lándlet's ground moves.
-  it('keeps a matrix that is right without the renderer recomposing it, and still follows its lándlet', () => {
-    const instance = { instanceId: 'h5', x: 3, y: -2, z: 1, rotationX: 0.3, rotationY: -0.2, rotationZ: 1.5, scale: 2 };
-    const handle = createPlacementHandle(instance, template);
-    expect(handle.matrixAutoUpdate).toBe(false);
-    const expected = new THREE.Matrix4().compose(
-      new THREE.Vector3(3, -2, 1), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, -0.2, 1.5)), new THREE.Vector3(2, 2, 2),
-    );
-    expect(handle.matrix.toArray().map((v) => +v.toFixed(9))).toEqual(expected.toArray().map((v) => +v.toFixed(9)));
+  // #6063: handles hang under a holder the frame does not walk, and each is asked for its place in the world when wanted.
+  describe('under its lándlet group\'s holder', () => {
+    function world() {
+      const scene = new THREE.Scene();
+      const landlet = new THREE.Group();
+      landlet.position.set(100, 200, 5);
+      scene.add(landlet);
+      return { scene, landlet };
+    }
+    const at = (object) => object.getWorldPosition(new THREE.Vector3()).toArray().map((v) => +v.toFixed(9));
 
-    const scene = new THREE.Scene();
-    const landlet = new THREE.Group();
-    landlet.position.set(100, 200, 5);
-    scene.add(landlet);
-    landlet.add(handle);
-    scene.updateMatrixWorld(); // what a frame does
-    expect(new THREE.Vector3().setFromMatrixPosition(handle.matrixWorld).toArray()).toEqual([103, 198, 6]);
-    expect(handle.getWorldPosition(new THREE.Vector3()).toArray()).toEqual([103, 198, 6]);
+    it('one holder for each lándlet group, attached the first time it is asked for', () => {
+      const { landlet } = world();
+      const holder = handleHolderOf(landlet);
+      expect(holder).toBeInstanceOf(PlacementHandleHolder);
+      expect(holder.parent).toBe(landlet);
+      expect(handleHolderOf(landlet)).toBe(holder);
+      expect(landlet.children).toEqual([holder]);
+      expect(handleHolderOf(new THREE.Group())).not.toBe(holder);
+    });
 
-    landlet.position.z = 7.5; // the lándlet's elevation arriving later
-    scene.updateMatrixWorld();
-    expect(new THREE.Vector3().setFromMatrixPosition(handle.matrixWorld).toArray()).toEqual([103, 198, 8.5]);
-    // Read with no frame in between: the code that moves a lándlet tells its children at once (updateMatrixWorld(true),
-    // src/shop/presenceAndContent.js); without that, three.js hands back where the handle stood before the move.
-    landlet.position.x = 90;
-    landlet.updateMatrixWorld(true);
-    expect(handle.getWorldPosition(new THREE.Vector3()).toArray()).toEqual([93, 198, 8.5]);
+    it('a frame visits no handle: not to update matrices, not to look for things to draw', () => {
+      const { scene, landlet } = world();
+      const holder = handleHolderOf(landlet);
+      const visits = { matrices: 0, draw: 0 };
+      for (let i = 0; i < 50; i++) {
+        const handle = createPlacementHandle({ instanceId: `h${i}`, x: i, y: 0, z: 1 }, template);
+        const plain = handle.updateMatrixWorld;
+        handle.updateMatrixWorld = function counted(force) { visits.matrices += 1; return plain.call(this, force); };
+        holder.add(handle);
+      }
+      const mesh = new THREE.Mesh(); // something that is drawn stands beside the holder, as a batch's own meshes do
+      landlet.add(mesh);
+      scene.updateMatrixWorld(); // what the renderer does first every frame
+      scene.updateMatrixWorld(true);
+      expect(visits.matrices).toBe(0);
+      // and its search for things to draw goes into visible objects only (WebGLRenderer's projectObject)
+      const seen = [];
+      (function project(object) {
+        if (object.visible === false) return;
+        seen.push(object);
+        if (object.userData.isPlacementHandle) visits.draw += 1;
+        for (const child of object.children) project(child);
+      })(scene);
+      expect(visits.draw).toBe(0);
+      expect(seen).toEqual([scene, landlet, mesh]);
+      expect(mesh.matrixWorld.elements[12]).toBe(100); // the rest of the lándlet is updated as before
+    });
 
-    // A handle asked where it is before it has ever been through a frame, straight after it joins its lándlet.
-    const late = createPlacementHandle({ instanceId: 'h6', x: 1, y: 1, z: 1 }, template);
-    landlet.add(late);
-    expect(late.getWorldPosition(new THREE.Vector3()).toArray()).toEqual([91, 201, 8.5]);
+    it('says where a turned, scaled handle is, right away and however the lándlet has moved since', () => {
+      const { scene, landlet } = world();
+      const holder = handleHolderOf(landlet);
+      const instance = { instanceId: 'h5', x: 3, y: -2, z: 1, rotationX: 0.3, rotationY: -0.2, rotationZ: 1.5, scale: 2 };
+      const handle = createPlacementHandle(instance, template);
+      holder.add(handle);
+      expect(at(handle)).toEqual([103, 198, 6]); // before any frame at all
+      scene.updateMatrixWorld();
+      expect(at(handle)).toEqual([103, 198, 6]);
+      landlet.position.z = 7.5; // the lándlet's elevation arriving later
+      expect(at(handle)).toEqual([103, 198, 8.5]); // with no frame in between
+      landlet.position.x = 90;
+      scene.updateMatrixWorld();
+      expect(at(handle)).toEqual([93, 198, 8.5]);
+      // the whole matrix, not only the place: what the same handle straight under the group would have
+      const plain = createPlacementHandle(instance, template);
+      landlet.add(plain);
+      plain.updateWorldMatrix(true, false);
+      handle.updateWorldMatrix(true, false);
+      expect(handle.matrixWorld.toArray()).toEqual(plain.matrixWorld.toArray());
+    });
+
+    it('a handle taken out is out, whichever way it is removed', () => {
+      const { landlet } = world();
+      const holder = handleHolderOf(landlet);
+      const handle = createPlacementHandle({ instanceId: 'h7' }, template);
+      holder.add(handle);
+      expect(handle.parent).toBe(holder);
+      handle.removeFromParent();
+      expect(handle.parent).toBeNull();
+      expect(holder.children).toEqual([]);
+    });
   });
 });

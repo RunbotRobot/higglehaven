@@ -21,11 +21,48 @@ export function createPlacementHandle(instance, template) {
   Object.assign(handle.userData, placementUserData(instance, template));
   handle.scale.setScalar(handle.userData.scale);
   handle.userData.isPlacementHandle = true;
-  // #6063: a handle never moves after this (a changed placement is a new handle), so its matrix is composed once, here.
-  // Left to three.js, every handle's matrix was recomposed from its position, turn and scale on every frame: 7,500 of
-  // them on a big lándlet, for objects that draw nothing. Anything that ever does move a handle must call
-  // handle.updateMatrix() itself (the code that reads handle.matrix already does, before reading).
-  handle.matrixAutoUpdate = false;
-  handle.updateMatrix();
   return handle;
+}
+
+// #6063: the parent of a lándlet's placement handles, which three.js does not walk.
+//
+// A handle draws nothing and never moves, yet as a plain child of the lándlet's group every one of them was visited
+// twice a frame: once to update its matrices and once by the renderer looking for things to draw. On a lándlet of 7,500
+// placements that was several ms of every frame at phone speed, for nothing. (Composing the matrix once instead of every
+// frame, the first try, bought nothing that could be measured: the cost is the visit.)
+//
+// So the handles hang under this holder instead. It is not visible, which is where the renderer's search stops, and the
+// frame's matrix pass updates the holder alone. A handle's own place in the world is worked out when something asks for
+// it (getWorldPosition and the like go up through the holder, which then brings itself up to date from the lándlet's
+// group first), so it is right at any moment, with or without a frame in between, however the lándlet has moved.
+// Nothing reads a handle's matrixWorld without asking that way.
+export class PlacementHandleHolder extends THREE.Object3D {
+  constructor() {
+    super();
+    this.isPlacementHandleHolder = true;
+    this.visible = false;
+    this.matrixAutoUpdate = false; // it stands exactly where its lándlet's group does
+  }
+
+  // The frame's pass: itself only, never its handles.
+  updateMatrixWorld() {
+    if (this.parent) this.matrixWorld.copy(this.parent.matrixWorld);
+    else this.matrixWorld.identity();
+    this.matrixWorldNeedsUpdate = false;
+  }
+
+  // What a handle calls on its parent when it is asked where it is.
+  updateWorldMatrix(updateParents) {
+    if (updateParents === true && this.parent) this.parent.updateWorldMatrix(true, false);
+    this.updateMatrixWorld();
+  }
+}
+
+// The holder of this lándlet group's handles, made and attached the first time it is needed.
+export function handleHolderOf(group) {
+  if (!group.userData.handleHolder) {
+    group.userData.handleHolder = new PlacementHandleHolder();
+    group.add(group.userData.handleHolder);
+  }
+  return group.userData.handleHolder;
 }

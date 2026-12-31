@@ -1478,7 +1478,8 @@ window.__testShopVersionState = (instanceId) => {
   let found = null;
   for (const entry of shopLandlets.values()) {
     const inObjects = entry.objects.filter((o) => o.userData.instanceId === instanceId);
-    const inGroup = entry.group.children.filter((child) => child.userData?.instanceId === instanceId);
+    // #6063: a batched placement's handle hangs under the group's holder; it counts as in the group all the same.
+    const inGroup = [...entry.group.children, ...(entry.group.userData.handleHolder?.children ?? [])].filter((child) => child.userData?.instanceId === instanceId);
     copies += inGroup.length;
     if (!found && (inObjects.length || inGroup.length)) {
       const drawn = inGroup[0] ?? inObjects[0];
