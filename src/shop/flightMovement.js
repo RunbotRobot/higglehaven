@@ -55,7 +55,7 @@ import { crowdAdjustedStep } from './avatarCrowding.js';
 import { camera, renderer } from '../world/scene.js';
 import { curvatureDropM } from '../../worker/earthCurvature.js';
 import { takeoffAltitudeM, clampedLandingAltitudeM, flightSpeedMultiplier, flightBodyReach } from '../flight.js';
-import { attentionDistanceAndDot, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
+import { attentionDistanceAndDot, couldBeWithinAttention, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
 import { classifyHandlingKind, nextHandlingBlend, nextPhase, shouldEndItemHandling } from '../itemHandling.js';
 import { meshDimensions, isFlooringTemplate } from '../world/models.js';
 import { footprintsOverlap, footprintCorners } from '../build/scene.js';
@@ -2197,6 +2197,8 @@ function updateShopAttention(dt) {
   for (const entry of shopLandlets.values()) {
     if (!entry.loaded) continue;
     for (const mesh of entry.objects) {
+      // #6063: nearly every placement is far out of reach, and is passed over without any matrix work.
+      if (!couldBeWithinAttention(shopCameraAnchor, entry.group.position, mesh.position, SHOP_ATTENTION_RADIUS_M)) continue;
       const world = mesh.getWorldPosition(scratchAttentionWorldPos);
       const { distanceM, dot } = attentionDistanceAndDot(shopCameraAnchor, bodyForward, world);
       if (distanceM > SHOP_ATTENTION_RADIUS_M) continue;

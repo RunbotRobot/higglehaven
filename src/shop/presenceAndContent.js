@@ -1322,6 +1322,10 @@ export function refreshShopLandletRecordsNow() {
         // an elevationM or center edit (both reachable via #2967's PUT/
         // PATCH endpoint) with no extra per-child work.
         entry.group.position.set(freshRecord.center.x, freshRecord.center.y, freshRecord.elevationM ?? 0);
+        // #6063: a batched placement's handle keeps the matrix it was made with, and three.js then recomputes its
+        // place in the world only when told to. A frame tells it; this tells it now, so anything that asks where a
+        // placement is before the next frame is drawn gets the moved answer too.
+        entry.group.updateMatrixWorld(true);
         entry.record = freshRecord;
         // #4391: the builder switched which version is live while this shopper has the lándlet loaded: what is
         // drawn follows it, in the same breath as the other fields above (the first line of a load already reads

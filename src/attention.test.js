@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import {
   attentionDistanceAndDot,
+  couldBeWithinAttention,
   hasSustainedAttention,
   isWithinAttentionRange,
   nextAttentionElapsedS,
@@ -180,5 +182,49 @@ describe('hasSustainedAttention', () => {
   it('is true once the dwell threshold is reached or passed', () => {
     expect(hasSustainedAttention('a', 1.5, 1.5)).toBe(true);
     expect(hasSustainedAttention('a', 5, 1.5)).toBe(true);
+  });
+});
+
+// #6063: the cheap test stands in front of the exact one for every placement of every loaded lándlet, every frame.
+describe('couldBeWithinAttention', () => {
+  const anchor = { x: 100, y: 200, z: 1.5 };
+  const group = { x: 90, y: 190, z: 0.25 };
+
+  it('passes over a placement far out of reach and keeps one inside it', () => {
+    expect(couldBeWithinAttention(anchor, group, { x: 60, y: 10, z: 0 }, 4)).toBe(false);
+    expect(couldBeWithinAttention(anchor, group, { x: 11, y: 11, z: 1 }, 4)).toBe(true);
+  });
+
+  it('counts height, as the exact test does', () => {
+    expect(couldBeWithinAttention(anchor, group, { x: 10, y: 10, z: 30 }, 4)).toBe(false);
+  });
+
+  it('keeps what stands within its margin of the edge, so the exact test decides there', () => {
+    expect(couldBeWithinAttention(anchor, group, { x: 10 + 4.9, y: 10, z: 1.25 }, 4)).toBe(true);
+    expect(couldBeWithinAttention(anchor, group, { x: 10 + 5.1, y: 10, z: 1.25 }, 4)).toBe(false);
+  });
+
+  it('never passes over a placement the exact test would keep: a turned, scaled child of a moved group', () => {
+    const landlet = new THREE.Group();
+    landlet.position.set(group.x, group.y, group.z);
+    const world = new THREE.Vector3();
+    let kept = 0;
+    for (let i = 0; i < 400; i++) {
+      const placement = new THREE.Object3D();
+      // a ring of placements from 1 m to 9 m off the anchor, at every bearing and a spread of heights
+      const bearing = i * 0.37;
+      const reach = 1 + (i % 17) * 0.5;
+      placement.position.set(10 + Math.cos(bearing) * reach, 10 + Math.sin(bearing) * reach, 1.25 + ((i % 5) - 2) * 0.6);
+      placement.rotation.set(i * 0.1, i * 0.2, i * 0.3);
+      placement.scale.setScalar(0.5 + (i % 4));
+      landlet.add(placement);
+      const { distanceM } = attentionDistanceAndDot(anchor, { x: 1, y: 0, z: 0 }, placement.getWorldPosition(world));
+      if (distanceM <= 4) {
+        kept += 1;
+        expect(couldBeWithinAttention(anchor, landlet.position, placement.position, 4)).toBe(true);
+      }
+      if (distanceM > 5) expect(couldBeWithinAttention(anchor, landlet.position, placement.position, 4)).toBe(false);
+    }
+    expect(kept).toBeGreaterThan(50);
   });
 });

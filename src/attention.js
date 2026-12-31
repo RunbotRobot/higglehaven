@@ -54,6 +54,19 @@ export function yawRotatedForward(forward, fromYaw, toYaw) {
   };
 }
 
+// #6063: the cheap test that comes before attentionDistanceAndDot. A placement is a direct child of its lándlet's
+// group, and that group is only ever moved (never turned or scaled), so the group's position plus the placement's own
+// is where it stands. The loop this serves visits every placement of every loaded lándlet every frame, and asking each
+// for its world position recomputed three matrices apiece (about 5 ms a frame at phone speed on a 7,500-placement
+// lándlet); this is six additions. The margin keeps the exact test the one that decides at the edge of the radius.
+export function couldBeWithinAttention(anchor, groupPosition, localPosition, radiusM, marginM = 1) {
+  const dx = groupPosition.x + localPosition.x - anchor.x;
+  const dy = groupPosition.y + localPosition.y - anchor.y;
+  const dz = groupPosition.z + localPosition.z - anchor.z;
+  const reach = radiusM + marginM;
+  return dx * dx + dy * dy + dz * dz <= reach * reach;
+}
+
 export function attentionDistanceAndDot(anchor, forward, itemWorldPosition) {
   const dx = itemWorldPosition.x - anchor.x;
   const dy = itemWorldPosition.y - anchor.y;
