@@ -180,8 +180,9 @@ function formatSignPostTime(isoString) {
   return dateTimeText(isoString);
 }
 
+// #6079: the rows on show stay until the new ones are ready and are swapped in one go (a redraw after a delete or an edit never stands blank);
+// a panel that opens for a place shows "Loading…" in the empty-state line meanwhile, which is not the empty state's words (#3773).
 async function renderSignPosts() {
-  signPostsListEl.innerHTML = '';
   signPostsTruncatedEl.hidden = true;
   if (!signPostsTargetMesh) return;
   const myLoadToken = ++signPostsLoadToken;
@@ -192,6 +193,7 @@ async function renderSignPosts() {
     ({ posts, totalCount } = await fetchSignPosts(instanceId));
   } catch (err) {
     if (myLoadToken !== signPostsLoadToken) return; // superseded while fetching
+    signPostsListEl.replaceChildren();
     signPostsEmptyEl.textContent = err.message || 'Couldn\'t load posts.';
     signPostsEmptyEl.hidden = false;
     return;
@@ -208,6 +210,7 @@ async function renderSignPosts() {
   if (selectedMeshes.size === 1 && selectedMeshes.has(signPostsTargetMesh)) { signNotesCountToken += 1; setSignNotesCount(totalCount); }
   signPostsTruncatedEl.hidden = totalCount <= posts.length;
   signPostsTruncatedEl.textContent = `Showing newest ${posts.length} of ${totalCount} posts.`;
+  const postRows = [];
   for (const post of posts) {
     const row = document.createElement('div');
     row.className = 'sign-post-row';
@@ -257,8 +260,9 @@ async function renderSignPosts() {
       }
     });
     row.appendChild(deleteRowBtn);
-    signPostsListEl.appendChild(row);
+    postRows.push(row);
   }
+  signPostsListEl.replaceChildren(...postRows);
 }
 
 function openSignPostsModal(mesh) {
@@ -266,6 +270,9 @@ function openSignPostsModal(mesh) {
   showInlineActionStatus(signPostsModalContentEl, '');
   signPostsModalEl.classList.add('visible');
   openModalA11y(signPostsModalEl, closeSignPostsModal);
+  signPostsListEl.replaceChildren(); // #6079: not the last place's posts
+  signPostsEmptyEl.textContent = 'Loading…';
+  signPostsEmptyEl.hidden = false;
   renderSignPosts();
 }
 function closeSignPostsModal() {
@@ -324,8 +331,8 @@ function formatCalendarEventTime(isoString) {
   return dateTimeText(isoString);
 }
 
+// #6079: as renderSignPosts.
 async function renderCalendarEvents() {
-  calendarEventsListEl.innerHTML = '';
   calendarEventsTruncatedEl.hidden = true;
   if (!calendarEventsTargetMesh) return;
   const myLoadToken = ++calendarEventsLoadToken;
@@ -336,6 +343,7 @@ async function renderCalendarEvents() {
     ({ events, totalCount } = await fetchCalendarEvents(instanceId));
   } catch (err) {
     if (myLoadToken !== calendarEventsLoadToken) return; // superseded while fetching
+    calendarEventsListEl.replaceChildren();
     calendarEventsEmptyEl.textContent = err.message || 'Couldn\'t load events.';
     calendarEventsEmptyEl.hidden = false;
     return;
@@ -350,6 +358,7 @@ async function renderCalendarEvents() {
   // windows to the newest 200 but returns the real, uncapped totalCount).
   calendarEventsTruncatedEl.hidden = totalCount <= events.length;
   calendarEventsTruncatedEl.textContent = `Showing newest ${events.length} of ${totalCount} events.`;
+  const eventRows = [];
   for (const event of events) {
     const row = document.createElement('div');
     row.className = 'calendar-event-row';
@@ -447,8 +456,9 @@ async function renderCalendarEvents() {
     });
     actions.appendChild(deleteRowBtn);
     row.appendChild(actions);
-    calendarEventsListEl.appendChild(row);
+    eventRows.push(row);
   }
+  calendarEventsListEl.replaceChildren(...eventRows);
 }
 
 function openCalendarEventsModal(mesh) {
@@ -456,6 +466,9 @@ function openCalendarEventsModal(mesh) {
   showInlineActionStatus(calendarEventsModalContentEl, '');
   calendarEventsModalEl.classList.add('visible');
   openModalA11y(calendarEventsModalEl, closeCalendarEventsModal);
+  calendarEventsListEl.replaceChildren(); // #6079: not the last calendar's events
+  calendarEventsEmptyEl.textContent = 'Loading…';
+  calendarEventsEmptyEl.hidden = false;
   renderCalendarEvents();
 }
 function closeCalendarEventsModal() {
@@ -561,8 +574,8 @@ function formatInstanceBackupTemplateName(templateId) {
   return findTemplate(templateId)?.name ?? templateId;
 }
 
+// #6079: as renderSignPosts.
 async function renderBackupChain() {
-  backupChainListEl.innerHTML = '';
   if (!backupChainTargetMesh) return;
   const myLoadToken = ++backupChainLoadToken;
   const instanceId = backupChainTargetMesh.userData.instanceId;
@@ -571,6 +584,7 @@ async function renderBackupChain() {
     ({ backups } = await fetchInstanceBackups(instanceId));
   } catch (err) {
     if (myLoadToken !== backupChainLoadToken) return; // superseded while fetching
+    backupChainListEl.replaceChildren();
     backupChainEmptyEl.textContent = err.message || 'Couldn\'t load the backup chain.';
     backupChainEmptyEl.hidden = false;
     return;
@@ -581,6 +595,7 @@ async function renderBackupChain() {
   // load succeeds with an empty (but genuinely empty) chain.
   backupChainEmptyEl.textContent = 'No backups configured yet.';
   backupChainEmptyEl.hidden = backups.length > 0;
+  const chainRows = [];
   backups.forEach((backup, index) => {
     const row = document.createElement('div');
     row.className = 'backup-chain-row';
@@ -639,8 +654,9 @@ async function renderBackupChain() {
       if (removed) await renderBackupChain();
     });
     row.appendChild(removeBtn);
-    backupChainListEl.appendChild(row);
+    chainRows.push(row);
   });
+  backupChainListEl.replaceChildren(...chainRows);
 }
 
 async function reorderBackupChainRow(backups, fromIndex, toIndex) {
@@ -679,6 +695,9 @@ function openBackupChainModal(mesh) {
   showInlineActionStatus(backupChainModalContentEl, '');
   backupChainModalEl.classList.add('visible');
   openModalA11y(backupChainModalEl, closeBackupChainModal);
+  backupChainListEl.replaceChildren(); // #6079: not the last product's chain
+  backupChainEmptyEl.textContent = 'Loading…';
+  backupChainEmptyEl.hidden = false;
   renderBackupChain();
 }
 function closeBackupChainModal() {

@@ -107,6 +107,12 @@ console.log('rows shown after adding a second backup (should be 2):', rowsAfterS
 
 // Reorder: move the second row (table) up to first place via its own ▲
 // button -- the real moderation path, not the API directly.
+// #6079: the rows on show stay until the new ones are ready: the smallest number of rows the list ever held during the redraw that follows.
+await page.evaluate(() => {
+  const list = document.getElementById('backup-chain-list');
+  window.__backupChainMinRows = list.querySelectorAll('.backup-chain-row').length;
+  new MutationObserver(() => { window.__backupChainMinRows = Math.min(window.__backupChainMinRows, list.querySelectorAll('.backup-chain-row').length); }).observe(list, { childList: true });
+});
 await page.locator('.backup-chain-row').filter({ hasText: 'Table' }).locator('.backup-chain-row-up').click();
 // #2280: every row's Up/Down button disables itself (not just the moved
 // row's) the instant any reorder fires, since every row closes over the
@@ -129,6 +135,8 @@ await page.waitForFunction(() => {
   const first = document.querySelector('.backup-chain-row');
   return first && first.textContent.includes('Table');
 }, null, { timeout: 60000 });
+const minRowsDuringRedraw = await page.evaluate(() => window.__backupChainMinRows);
+console.log('rows never dropped below two while the list was redrawn (should be 2):', minRowsDuringRedraw);
 const rowButtonsReenabledAfterReorder = await page.locator('.backup-chain-row button:not(:disabled)').count();
 console.log('row buttons re-enabled again once the reorder completes (should be > 0):', rowButtonsReenabledAfterReorder);
 const firstRowAfterReorder = await page.locator('.backup-chain-row').first().textContent();
@@ -231,6 +239,7 @@ const pass = enabledWhenSelected === false &&
   backupsAfterFirstAdd.length === 1 && backupsAfterFirstAdd[0].templateId === 'placeholder-tree' &&
   rowsAfterSecondAdd === 2 &&
   rowButtonsDisabledMidReorder === 0 &&
+  minRowsDuringRedraw === 2 &&
   rowButtonsReenabledAfterReorder > 0 &&
   firstRowAfterReorder.includes('Table') &&
   backupsAfterReorder.length === 2 &&
