@@ -29,6 +29,12 @@ const denseScene = new THREE.Scene();
 // Unlit, as the owner's Brick is (KHR_materials_unlit, which loads as three.js's basic material): the kind the first cut-away skipped.
 denseScene.add(new THREE.Mesh(new THREE.SphereGeometry(1, 48, 48), new THREE.MeshBasicMaterial({ color: '#c0392b' })));
 const denseBuffer = Buffer.from(await new GLTFExporter().parseAsync(denseScene, { binary: true }));
+// A brick-sized product, also unlit and red, for the product card's turning view: that view's own camera stands 2.6 radii from
+// the product, so only a small product is inside the cut-away's four metres (the wall's spheres are two metres across and their
+// view stands beyond it, which is why they could not show the fault).
+const smallScene = new THREE.Scene();
+smallScene.add(new THREE.Mesh(new THREE.SphereGeometry(0.1, 24, 24), new THREE.MeshBasicMaterial({ color: '#c0392b' })));
+const smallBuffer = Buffer.from(await new GLTFExporter().parseAsync(smallScene, { binary: true }));
 
 const LABEL = 'CameraWallCutawayTester';
 const PRODUCT_COUNT = 2;
@@ -128,6 +134,24 @@ for (let from = 0; from < memberInstances.length && created.status < 300; from +
   created = await pageFetchJson('/api/instances/batch', json({ instances: memberInstances.slice(from, from + 100) }));
 }
 console.log('seeded the loose wall (should be 2xx):', created.status);
+
+const smallForm = new FormData();
+smallForm.append('file', new Blob([smallBuffer], { type: 'model/gltf-binary' }), 'cutaway-small-sphere.glb');
+const smallUploadRes = await fetch(`${BASE_URL}/api/models`, { method: 'POST', body: smallForm });
+const smallUpload = await smallUploadRes.json();
+const smallTemplateRes = await fetch(`${BASE_URL}/api/catalog`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', cookie: cookieHeader },
+  body: JSON.stringify({
+    name: `Cutaway Small Thing ${crypto.randomUUID().slice(0, 8)}`, category: 'placeholder', color: '#8899aa',
+    dimensions: { width: 0.2, depth: 0.2, height: 0.2 },
+    sellerId, modelUrl: smallUpload.modelUrl, modelSizeBytes: smallUpload.sizeBytes, priceCents: 500,
+  }),
+});
+const smallTemplate = (await smallTemplateRes.json()).template;
+const smallInstanceId = `cutaway-small-${crypto.randomUUID()}`;
+const smallPlaced = await pageFetchJson('/api/instances/batch', json({ instances: [{ instanceId: smallInstanceId, landletId: landlet.landletId, templateId: smallTemplate?.templateId, x: 0, y: 8, z: 0 }] }));
+console.log('seeded the small product (should be 2xx):', smallUploadRes.status, smallTemplateRes.status, smallPlaced.status);
 
 const wallWorldX = landlet.center.x;
 const wallWorldY = landlet.center.y + WALL_LOCAL_Y;
@@ -236,6 +260,30 @@ const tapBackClose = await tapLandsOn();
 await standFacing(2, Math.PI);
 const facingAgain = await wallShare('facing-again');
 
+// The product card's turning view draws the product alone with a small camera of its own, a few centimetres from it: inside the
+// cone. The cut-away is for the walking camera only, so the card's view must still show the product while the person is on the
+// ground (it showed only its fog on the live site after the cut-away first shipped: every pixel of the product was dropped).
+// Opened for the small product, standing back to the wall with the cut on; the share of the view's own picture that is drawn.
+await standFacing(1.5, 0);
+const cutWhileCardOpen = await page.evaluate(() => window.__testShopCameraCutaway?.() ?? null);
+const cardOpened = await page.evaluate((id) => window.__testTapShopProductByInstanceId?.(id) ?? false, smallInstanceId);
+await page.waitForSelector('#product-card-view[data-state="ready"]', { timeout: 20000 }).catch(() => {});
+await page.waitForTimeout(600); // a few frames painted
+const cardView = await page.evaluate(() => {
+  const canvas = document.getElementById('product-card-view');
+  const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  let drawn = 0;
+  let red = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] > 200) drawn += 1;
+    if (data[i + 3] > 200 && data[i] > 90 && data[i] > data[i + 1] * 1.6 && data[i] > data[i + 2] * 1.6) red += 1;
+  }
+  const pixels = data.length / 4;
+  return { state: canvas.dataset.state, drawn: Math.round((drawn / pixels) * 1000) / 10, red: Math.round((red / pixels) * 1000) / 10 };
+});
+console.log(`NOTE: the product card's turning view while walking with the cut on (${JSON.stringify(cutWhileCardOpen)}): opened ${cardOpened}, ${JSON.stringify(cardView)} (percent of the view's picture drawn, and drawn in the product's red)`);
+const cardViewShowsTheProduct = smallPlaced.status < 300 && cardOpened === true && cutWhileCardOpen?.depthM > 0 && cardView.state === 'ready' && cardView.drawn > 5 && cardView.red > 5;
+
 console.log('NOTE: the cut-away is on while walking (depth in metres, 0 is off):', JSON.stringify(cut));
 const show = (m) => `${m.centre}% around the avatar, ${m.band}% across the screen`;
 console.log(`NOTE: how much is wall: facing it ${show(facing)} | back to it at 0.7 m ${show(backClose)} | at 1.5 m ${show(backNear)} | at 3 m ${show(backFar)} | facing it again ${show(facingAgain)}`);
@@ -248,7 +296,7 @@ const tapsRight = wallIds.has(tapFacing?.instanceId) && tapBackNear === null && 
 // Facing the wall it fills the box behind the avatar (the avatar itself takes some of it). With the wall behind the camera's
 // cone the box is clear, and most of the width with it; before the fix an unlit wall filled both entirely.
 const pass = created.status < 300 && loaded && cut?.depthM > 0 && facing.centre > 50 && facingAgain.centre > 50
-  && backClose.centre < 5 && backNear.centre < 5 && backFar.centre < 5 && backNear.band < 15 && backFar.band < 15 && tapsRight && errors.length === 0;
+  && backClose.centre < 5 && backNear.centre < 5 && backFar.centre < 5 && backNear.band < 15 && backFar.band < 15 && tapsRight && cardViewShowsTheProduct && errors.length === 0;
 await finish(browser, {
   pass,
   label: '#6051: a wall drawn as batches that stands between the walking camera and the avatar is not drawn, and is drawn again when the avatar faces it',

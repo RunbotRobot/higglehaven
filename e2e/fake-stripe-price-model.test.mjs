@@ -24,6 +24,7 @@ import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, deliverStripeEvent, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
 import { cardTotalCents, bankPriceCents, sharesOfBankPrice } from '../shared/bank-price.js';
 import { goToMode, payFromCard, openCartFromCard, readPurchaseConfirmation, pressOnce } from './helpers.mjs';
+import { pageErrorsApartFromOwnLocks } from './own-database-locks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -119,11 +120,15 @@ check(config.bankPriceModel === true, `the faked world says the price model is o
 
 // One signed-in person, through the real routes.
 async function person(name) {
-  const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: `${name}@e2e.test`, password: PASSWORD }) });
+  const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: JSON.stringify({ email: `${name}@e2e.test`, password: PASSWORD }) });
   const cookie = login.headers.get('set-cookie')?.match(/hh_session=[^;]+/)?.[0] || '';
   check(login.ok && cookie !== '', `${name} signs in (${login.status})`);
+  // Each of these goes out on a connection of its own ("connection: close"). The dev server closes a connection that has been
+  // idle for 15 s, and a request sent on a kept one in the moment before this side hears of it is reset with nothing answered
+  // ("fetch failed: other side closed"): it failed one run in three of #6061's stability job, on a POST that put a product in the
+  // cart, which cannot simply be asked again. With nothing kept, there is nothing stale to send on.
   const call = async (method, pathname, body) => {
-    const res = await fetch(`${base}/api${pathname}`, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(`${base}/api${pathname}`, { method, headers: { cookie, 'content-type': 'application/json', connection: 'close' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   return { name, cookie, get: (p) => call('GET', p), post: (p, b) => call('POST', p, b ?? {}), patch: (p, b) => call('PATCH', p, b) };
@@ -524,21 +529,11 @@ const state = await fakeState();
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500), `the fake answered every Stripe call (${state.calls.length} calls, ${state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path} ${c.status}`).join('; ') || 'none refused'})`);
 console.log('outbound requests the faked world refused (none reach the network):', JSON.stringify([...new Set(state.refusedOutbound.map((r) => `${r.method} ${r.url}`))]));
 check(!state.refusedOutbound.some((r) => /stripe\.com/.test(r.url)), 'no request to Stripe fell through to the refusal list');
-// This walk reads the local database by hand while a page is open (the money is checked row by row, between the page's own steps), and a
-// read that lands on one of the page's background requests locks the file under it: the server answers that one request 500 and says
-// "database is locked" in its own output (it failed PR #5956's run that way, twice, with every money check passing). That is the walk's
-// hand on the database, not the app. So a 500 is set aside only when the server's own output says the database was locked, at most one for
-// each time it says so, and each is printed by name; any other 5xx, or one more than the locks account for, still fails the walk.
-// (Both sentences the server has said for it; each is said once for a request that failed this way, with a held lock reproduced by hand.)
-const lockedTimes = (serverLog.match(/D1_ERROR: (?:database is locked|Failed to get session commit token)/g) || []).length;
-const SERVER_ERROR_LINE = /Failed to load resource: the server responded with a status of 5\d\d/;
-let setAside = 0;
-const errors = pageErrors.filter((text) => {
-  if (/Failed to load resource: the server responded with a status of 40[1234]/.test(text)) return false;
-  if (SERVER_ERROR_LINE.test(text) && setAside < lockedTimes && serverFailures.length <= lockedTimes) { setAside += 1; return false; }
-  return true;
-});
-if (serverFailures.length) console.log(`NOTE: ${serverFailures.length} request(s) of a page were answered 5xx (${serverFailures.join('; ')}); the server's output says the database was locked ${lockedTimes} time(s) by this walk's own reads, so ${setAside} were set aside`);
+// This walk reads the local database by hand while a page is open (the money is checked row by row, between the page's own steps), so a
+// 500 that the server's own output puts down to this walk's lock on the database is set aside, one for each lock, and printed by name;
+// any other 5xx, or one more than the locks account for, still fails the walk. The rule is e2e/own-database-locks.mjs.
+const { errors, note: lockNote } = pageErrorsApartFromOwnLocks({ pageErrors, serverFailures, serverLog });
+if (lockNote) console.log(lockNote);
 console.log('page errors:', errors.length ? errors : 'none');
 check(errors.length === 0, 'the page logged no errors');
 

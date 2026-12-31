@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STRIPE_JS_STUB, stripeJsAnswers, WALK_WEBHOOK_SECRET } from '../scripts/fake-stripe-page.mjs';
 import { openCartFromCard, readPurchaseConfirmation, steadyGet, pressOnce } from './helpers.mjs';
+import { pageErrorsApartFromOwnLocks } from './own-database-locks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.E2E_PORT || '8787';
@@ -115,6 +116,7 @@ const nextCardRefuses = () => fetch(`${control}/next-card`, { method: 'POST', he
 
 browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {});
 const pageErrors = [];
+const serverFailures = []; // every 5xx a page was answered, by name (the browser's own console line for one carries no route)
 // One signed-in shopper on a phone, with Stripe.js stubbed and answered from the fake.
 async function openAs(name) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -123,6 +125,7 @@ async function openAs(name) {
   const page = await context.newPage();
   page.on('pageerror', (err) => pageErrors.push(`${name}: pageerror: ${err.message}`));
   page.on('console', (msg) => { if (msg.type() === 'error') pageErrors.push(`${name}: ${msg.text()}`); });
+  page.on('response', (res) => { if (res.status() >= 500) serverFailures.push(`${name}: ${res.status()} ${res.request().method()} ${new URL(res.url()).pathname}`); });
   const plan = { asked: [], webhooks: [], cardIntents: [] };
   await page.exposeFunction('__walkStripe', stripeJsAnswers({ plan, control, base }));
   await page.addInitScript(STRIPE_JS_STUB);
@@ -273,7 +276,12 @@ check(tabs.length === 1 && tabs[0].state === 'settled', `their tab is settled ($
 check(state.calls.length > 0 && state.calls.every((c) => c.status < 500), `the fake answered every Stripe call (${state.calls.length} calls, ${state.calls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path} ${c.status}`).join('; ') || 'none refused'})`);
 console.log('outbound requests the faked world refused (none reach the network):', JSON.stringify(state.refusedOutbound.map((r) => `${r.method} ${r.url}`)));
 check(!state.refusedOutbound.some((r) => /stripe\.com/.test(r.url)), 'no request to Stripe fell through to the refusal list');
-const errors = pageErrors.filter((text) => !/Failed to load resource: the server responded with a status of 40[1234]/.test(text));
+// This walk reads the local database by hand between its pages' steps, with the pages open and asking who is near. A read that
+// lands on one of their requests locks the file under it and the server answers that request 500: the walk's own hand, which made
+// main red through the bank payment walk (#6058). Such a 500 is set aside only when the server's own output says the database was
+// locked, one for each time; anything else still fails. The rule is e2e/own-database-locks.mjs.
+const { errors, note: lockNote } = pageErrorsApartFromOwnLocks({ pageErrors, serverFailures, serverLog });
+if (lockNote) console.log(lockNote);
 console.log('page errors:', errors.length ? errors : 'none');
 check(errors.length === 0, 'the page logged no errors');
 

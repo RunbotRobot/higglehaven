@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { createCardPreview, previewCameraPlacement, previewPixelSize, flipRows, PREVIEW_SIZE_PX, PREVIEW_MIN_INTERVAL_MS } from './cardPreview.js';
+import { cameraCutawayState, setCameraCutaway, CAMERA_CUT_DEPTH_M } from './cameraCutaway.js';
 
 function fakeRenderer() {
   const calls = [];
@@ -65,6 +66,21 @@ describe('the product card view (#5495)', () => {
     // the top row of the result is the last row read (flipped): the first byte written (1) is bottom-left, so it ends on the last row
     expect(frame.data[0]).toBe(7);
     expect(frame.data[frame.data.length - PREVIEW_SIZE_PX * 4]).toBe(1);
+  });
+
+  it('draws the product with the walking camera\'s cut-away off, and leaves the cut-away as it was (#6051)', async () => {
+    // The product stands a few centimetres from this view's own camera, inside the cone the cut-away drops: with the cut on, the
+    // whole product was discarded and the card showed only its fog while the person walked.
+    const renderer = fakeRenderer();
+    let depthAtRender = null;
+    renderer.render = () => { depthAtRender = cameraCutawayState().depthM; };
+    const { preview } = make(renderer);
+    await preview.show({ templateId: 't1' });
+    setCameraCutaway(true, { feetZ: 0 });
+    await preview.draw(0, 1000);
+    expect(depthAtRender).toBe(0);
+    expect(cameraCutawayState().depthM).toBe(CAMERA_CUT_DEPTH_M);
+    setCameraCutaway(false);
   });
 
   it('turns the product about the vertical by the angle it is given, and centres it first', async () => {

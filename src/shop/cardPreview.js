@@ -11,6 +11,7 @@
 // tier ("A change of version is never something a person can see"), standing the way its seller stood it (placementRotation).
 import * as THREE from 'three';
 import { mountProductEnvironmentForModel } from '../world/productEnvironment.js';
+import { withoutCameraCutaway } from './cameraCutaway.js';
 
 export const PREVIEW_SIZE_PX = 144; // a card-sized square, before the device pixel ratio
 export const PREVIEW_MAX_PIXEL_RATIO = 2;
@@ -110,7 +111,8 @@ export function createCardPreview({ renderer, createMesh, disposeObject, deviceP
       renderer.setRenderTarget(target);
       renderer.setClearColor(0x000000, 0); // transparent: the card's own colours show behind the product
       renderer.clear();
-      renderer.render(scene, camera);
+      // #6051: the walking camera's cut-away would drop the whole product here (it stands right in front of this view's own camera).
+      withoutCameraCutaway(() => renderer.render(scene, camera));
       renderer.setRenderTarget(previousTarget);
       renderer.setClearColor(previousColor, previousAlpha);
       reading = true;

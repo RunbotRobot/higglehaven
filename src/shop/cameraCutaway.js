@@ -55,6 +55,20 @@ export function setCameraCutaway(active, { cameraWorldElements = null, feetZ = n
   floorUniform.value = Number.isFinite(feetZ) ? feetZ + CAMERA_CUT_FLOOR_MARGIN_M : -1e9;
 }
 
+// The cut-away is for the Shop camera alone, and its numbers are shared by every placed product's material. Anything else that
+// draws a product with a camera of its own (the product card's turning view, which stands a few centimetres from the product:
+// well inside the cone, so the whole product was dropped and the card showed only its fog while the person was on the ground)
+// draws it through this: the cut is off for that draw and back as it was afterwards, whatever the draw does.
+export function withoutCameraCutaway(draw) {
+  const held = depthUniform.value;
+  depthUniform.value = 0;
+  try {
+    return draw();
+  } finally {
+    depthUniform.value = held;
+  }
+}
+
 // For the e2e and the unit tests: what the page holds now.
 export function cameraCutawayState() {
   return { depthM: depthUniform.value, slope: slopeUniform.value, floorZ: floorUniform.value > -1e8 ? floorUniform.value : null, up: [...upUniform.value] };
