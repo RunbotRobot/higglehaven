@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
   applyCameraCutaway, cameraCutawayState, CAMERA_CUT_DEPTH_M, CAMERA_CUT_DEPTH_UNIFORM, CAMERA_CUT_UP_UNIFORM, CAMERA_CUT_FLOOR_UNIFORM,
-  CAMERA_CUT_FLOOR_MARGIN_M, cameraCutawayHides, patchCameraCutawayShader, setCameraCutaway,
+  CAMERA_CUT_FLOOR_MARGIN_M, cameraCutawayHides, patchCameraCutawayShader, setCameraCutaway, withoutCameraCutaway,
 } from './cameraCutaway.js';
 
 const fragment = '#include <common>\nvarying vec3 vViewPosition;\nvoid main() {\n  #include <clipping_planes_fragment>\n}';
@@ -101,5 +101,17 @@ describe('the camera cut-away (#6051)', () => {
     expect(hides(0, 6, 1.4)).toBe(false); // a wall ahead
     setCameraCutaway(false);
     expect(hides(0, -1.5, 1.4)).toBe(false); // in flight nothing is cut, so every tap lands
+  });
+  it('is off for a draw made by another camera, and back as it was afterwards', () => {
+    setCameraCutaway(true, { feetZ: 0 });
+    expect(cameraCutawayState().depthM).toBe(CAMERA_CUT_DEPTH_M);
+    const seen = withoutCameraCutaway(() => cameraCutawayState().depthM);
+    expect(seen).toBe(0); // the product card's turning view draws here: nothing of the product is dropped
+    expect(cameraCutawayState().depthM).toBe(CAMERA_CUT_DEPTH_M);
+    expect(() => withoutCameraCutaway(() => { throw new Error('the draw failed'); })).toThrow('the draw failed');
+    expect(cameraCutawayState().depthM).toBe(CAMERA_CUT_DEPTH_M); // restored even then
+    setCameraCutaway(false);
+    expect(withoutCameraCutaway(() => cameraCutawayState().depthM)).toBe(0);
+    expect(cameraCutawayState().depthM).toBe(0); // and it does not switch on what was off
   });
 });
