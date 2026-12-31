@@ -49,7 +49,7 @@ import { loadShippingDestination, doesNotShipToMe, onShippingDestinationChange }
 import { loadOwnedProducts, isOwnedProduct } from './ownedProducts.js';
 import { loadUnratedOrders, hasUnratedOrder } from './unratedOrders.js';
 import { clearCardPhotos, showCardPhotos } from './productPhotos.js'; // #5286
-import { fillSellerText } from './sellerText.js'; // #5258
+import { fillSellerText, isCutShort, showFullDescription } from './sellerText.js'; // #5258
 
 const cardEl = document.getElementById('product-card');
 const nameEl = document.getElementById('product-card-name');
@@ -362,6 +362,8 @@ moreBtn.addEventListener('click', () => {
   const opening = moreEl.hidden;
   moreEl.hidden = !opening;
   viewCanvas.hidden = opening; // #5495: More takes the room the view had, so every control in it stays reachable on a phone
+  // #5258: the whole description is under More only when the face's two lines cut it short (measured now, with the face laid out).
+  if (opening) showFullDescription({ full: descriptionFullEl, specs: specsEl, details: detailsEl }, isCutShort(descriptionEl));
   moreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
   card.markDirty();
   // #5286: the seller's own photos, if this product has any; fetched once per product, and the card re-measures when they arrive.

@@ -26,3 +26,18 @@ export function fillSellerText(els, template, doc = document) {
   els.details.hidden = !description && specs.length === 0;
   return !els.details.hidden;
 }
+
+// #5258: More holds the whole description only when the card's face had to cut it short. A short one is already whole on the
+// face, two lines above, and saying the same sentence again directly under it helps nobody (seen on the live Brick, whose one
+// sentence showed twice). `cutShort` is whether the face's two lines dropped any of it; the block that wraps the description
+// and the detail rows is hidden when neither has anything left to show. Returns whether anything is shown.
+export function showFullDescription(els, cutShort) {
+  els.full.hidden = !els.full.textContent || !cutShort;
+  els.details.hidden = els.full.hidden && els.specs.hidden;
+  return !els.details.hidden;
+}
+
+// Whether an element whose text is clamped to a number of lines (the face's two) is showing less than all of it.
+export function isCutShort(el) {
+  return !!el && el.scrollHeight - el.clientHeight > 1;
+}

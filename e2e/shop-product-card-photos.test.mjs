@@ -55,6 +55,9 @@ async function createTemplate(fields) {
 const DESCRIPTION = 'Line one of the description.\nLine two of the description.\nLine three of the description.\nLine four of the description.';
 const forSaleTemplate = await createTemplate({ name: 'Card Crate', priceCents: 0, metadata: { description: DESCRIPTION, specs: [{ label: 'Material', value: 'oak' }, { label: 'Voltage', value: '120 V' }] } });
 const soldOutTemplate = await createTemplate({ name: 'Card Crate Plain', priceCents: 0 });
+// A third product with one short sentence and a detail row: its description fits the card's face whole.
+const SHORT_DESCRIPTION = 'A crate.';
+const shortTemplate = await createTemplate({ name: 'Card Crate Short', priceCents: 0, metadata: { description: SHORT_DESCRIPTION, specs: [{ label: 'Material', value: 'pine' }] } });
 
 // #5286: the first product has two of its seller's photos, added through the real route; the second has none.
 const PNG_1X1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -72,10 +75,12 @@ const landlet = landletsBody.landlets[0];
 // Two products 1.6 m apart: close together on purpose.
 const FOR_SALE_ID = 'card-photos-with';
 const SOLD_OUT_ID = 'card-photos-without';
+const SHORT_ID = 'card-photos-short';
 const batch = (await pageFetchJson('/api/instances/batch', json({
   instances: [
     { instanceId: FOR_SALE_ID, landletId: landlet.landletId, templateId: forSaleTemplate, x: 0, y: 0 },
     { instanceId: SOLD_OUT_ID, landletId: landlet.landletId, templateId: soldOutTemplate, x: 1.6, y: 0 },
+    { instanceId: SHORT_ID, landletId: landlet.landletId, templateId: shortTemplate, x: -6, y: 4 }, // off to one side; its card is opened by the page's hook
   ],
 }))).status;
 console.log('seeded two products:', batch);
@@ -201,5 +206,23 @@ await page.waitForTimeout(800);
 check(await page.locator('#product-card-photos').isHidden(), 'a product with no photos shows no photo block');
 check(await page.locator('#product-card-details').isHidden(), 'a product with no description and no rows shows no details block (#5258)');
 check((await page.textContent('#product-card-description')) === '', 'and no description line on the card (#5258)');
+
+// #5258: a description the face shows whole is not said again under More (the live Brick's one sentence showed twice, one
+// under the other). The detail rows are still there.
+await page.keyboard.press('Escape');
+await waitFolded();
+const shortOpened = await page.evaluate((id) => window.__testTapShopProductByInstanceId?.(id) ?? false, SHORT_ID);
+await page.waitForFunction(() => document.getElementById('product-card').dataset.state === 'open' && document.getElementById('product-card-name').textContent.trim() === 'Card Crate Short', null, { timeout: 8000 }).catch(() => {});
+const shortFace = await page.evaluate(() => {
+  const el = document.getElementById('product-card-description');
+  return { text: el.textContent, clipped: el.scrollHeight > el.clientHeight + 1 };
+});
+check(shortOpened && shortFace.text === SHORT_DESCRIPTION && !shortFace.clipped, `the card's face shows a short description whole (${JSON.stringify(shortFace)})`);
+await page.click('#product-card-more-btn');
+await page.waitForSelector('#product-card-details:not([hidden])', { timeout: 8000 }).catch(() => {});
+check(await page.locator('#product-card-description-full').isHidden(), 'More does not say the same sentence again');
+const shortSpecs = await page.locator('#product-card-specs').evaluate((el) => [...el.children].map((c) => c.textContent));
+check(JSON.stringify(shortSpecs) === JSON.stringify(['Material', 'pine']) && await page.locator('#product-card-specs').isVisible(), `More still lists its detail row (${JSON.stringify(shortSpecs)})`);
+check((await page.textContent('#product-card-description')) === SHORT_DESCRIPTION && await page.locator('#product-card-description').isVisible(), 'and the face keeps the sentence while More is open');
 
 await finish(browser, { pass, label: "A product's card shows the seller's own photos behind More, large on a tap (#5286), and the seller's description and detail rows (#5258)", errors });
