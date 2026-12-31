@@ -38,6 +38,13 @@ await page.waitForTimeout(100);
 await page.mouse.up();
 await page.waitForTimeout(100);
 
+// #6070: a new shopper's random spawn point is often within 8 m of this lándlet's centre in an e2e world, and the move
+// to the centre below was then swept as a walk and collected any orb on the way, so the wait for all four orbs could
+// not pass. Stand first (in flight, where nothing is collected) on the far side of orb A from the centre, so that the
+// move below always crosses an orb: a hook move judged as a walk fails this walk on every run, not one run in a few.
+await page.evaluate(([x, y]) => window.__testTeleportShopAvatar(x, y), [myLandlet.center.x + 2 * spots.A[0], myLandlet.center.y + 2 * spots.A[1]]);
+await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
 // Grounded at the landlet centre, and the orbs loaded.
 await page.evaluate(([x, y]) => { window.__testTeleportShopAvatar(x, y, 0); window.__testForceShopProximityCheck(); }, [myLandlet.center.x, myLandlet.center.y]);
 await page.waitForFunction((ids) => ids.every((id) => window.__testActiveCreditOrbIds().includes(id)), Object.values(orbIds), { timeout: 15000 });
