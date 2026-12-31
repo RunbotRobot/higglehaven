@@ -32,6 +32,7 @@ import { standUpGuess } from './standUpGuess.js';
 import { stageText, formatElapsed, nextProgress } from './generationWait.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mountProhibitedLine } from '../ui/legalLinks.js';
+import { createWalkPreview, onPreviewTap } from './walkPreview.js'; // #6073
 import { enablePreviewPanAndZoom } from './previewCamera.js';
 import { openModalA11y, closeModalA11y } from '../ui/modal.js';
 import { inlineConfirm } from '../ui/inlineConfirm.js';
@@ -167,6 +168,7 @@ function refreshClipRolePicker() {
     select.value = uploadClipPicks[index];
     select.addEventListener('change', () => {
       uploadClipPicks = pickClipRole(uploadClipPicks, index, select.value);
+      uploadDimensionPreview?.walk?.setClipRoles(clipRolesFromPicks(uploadClipNames, uploadClipPicks)); // #6073
       refreshClipRolePicker(); // a role moved from another clip shows there too
     });
     row.append(nameEl, select);
@@ -515,6 +517,8 @@ function disposeUploadDimensionPreview() {
   uploadConversionNoticeCount = 0;
   refreshConversionNotice();
   if (!uploadDimensionPreview) return;
+  uploadDimensionPreview.stopWalkTap?.();
+  uploadDimensionPreview.walk?.dispose(); // #6073
   uploadDimensionPreview.resizeObserver?.disconnect();
   uploadDimensionPreview.stopPreviewPan?.();
   uploadDimensionPreview.controls.dispose();
@@ -1041,6 +1045,17 @@ async function showUploadDimensionPreview(modelUrl, revealStep) {
     uploadClipNames = animations.map((clip) => clip.name);
     uploadClipPicks = defaultClipPicks(uploadClipNames);
     refreshNoAnimationsNote();
+    // #6073: a model that carries an idle or walk clip stands, and walks on a tap, through the world's own clip code.
+    if (uploadDimensionPreview && animations.length > 0 && previewObject.userData?.model) {
+      uploadDimensionPreview.walk = createWalkPreview({
+        model: previewObject.userData.model,
+        animations,
+        clipRoles: clipRolesFromPicks(uploadClipNames, uploadClipPicks),
+        render: uploadDimensionPreview.render,
+      });
+      window.__uploadWalkPreviewState = () => uploadDimensionPreview?.walk?.state() ?? 'none'; // read-only, for e2e and live looks (#6073)
+      uploadDimensionPreview.stopWalkTap = onPreviewTap(canvas, () => uploadDimensionPreview?.walk?.toggle());
+    }
     if (animations.length === 0) return;
     // #2744: the wording (and the names of the clips actually found) lives in
     // avatarClipNames.js so it is unit-tested without three.js.
