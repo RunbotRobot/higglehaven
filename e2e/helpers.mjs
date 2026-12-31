@@ -1094,7 +1094,9 @@ export async function finish(browser, { pass, label, errors = [] }) {
   // stops) can have one in hand when the browser closes. Its call then fails with "Request context disposed", nobody is
   // waiting on it, and the handler for stray rejections above ends the walk with a failure after it has printed PASS
   // (shop-other-avatar-animation on main, run 52976126868). Every route is let go first, and what was in hand is dropped quietly.
-  for (const context of browser.contexts()) {
+  // Four walks open no browser and hand this a stand-in that only has close() (assistant-environment-setup and three more),
+  // so nothing here may assume more of `browser` than that.
+  for (const context of (typeof browser?.contexts === 'function' ? browser.contexts() : [])) {
     for (const page of context.pages()) await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
     await context.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
   }
