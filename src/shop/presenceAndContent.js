@@ -3200,6 +3200,13 @@ export function updateCreditOrbs(dt) {
 // visibly with the reason (404: someone else got it, 429: the limit, anything
 // else: retried quietly for a few seconds, then the orb comes back).
 let creditOrbPreviousAvatarXY = null;
+// #6070: e2e-only caller (window.__testTeleportShopAvatar). A move made by the test hook is a teleport however short it
+// is, so the next frame judges orb contact where the avatar now stands and not along the way there. Without this a
+// walk whose random spawn point fell within CREDIT_ORB_SWEEP_MAX_STEP_M of where it first sent the avatar collected
+// any orb lying between the two, and then waited for an orb that was gone.
+export function forgetCreditOrbSweep() {
+  creditOrbPreviousAvatarXY = null;
+}
 let creditOrbLastRateLimit = null;
 
 function popAndCollectCreditOrb(orb) {

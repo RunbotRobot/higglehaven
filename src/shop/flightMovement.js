@@ -100,7 +100,7 @@ import { shopDomeRiseM } from './sky.js';
 import {
   shopLandlets, shopOtherAvatars,
   reportOwnPresenceIfNeeded, pollNearbyPresenceIfNeeded, updateOtherShopAvatars, updateShopArrivals, setShopFrameNow, shopPendingSolid,
-  updateCreditOrbs, updateCreditOrbPopEffects,
+  updateCreditOrbs, updateCreditOrbPopEffects, forgetCreditOrbSweep,
   updateShopProximity, continueShopLodPass, updateShopLandletInfo, shopTerrainHeightAtM,
   refreshShopLandletRecordsIfNeeded,
 } from './presenceAndContent.js';
@@ -701,6 +701,7 @@ const shopCameraAnchor = new THREE.Vector3();
 window.__testTeleportShopAvatar = (x, y, z) => {
   shopAvatarPosition.x = x;
   shopAvatarPosition.y = y;
+  forgetCreditOrbSweep(); // #6070: a hook move is a teleport, never a walk through the orbs on the way
   // #1829: optional third arg, added so a test can land the avatar exactly
   // on an object's own top surface (itemZMax) to reproduce the
   // can't-walk-after-landing-on-top bug without racing real flight descent
