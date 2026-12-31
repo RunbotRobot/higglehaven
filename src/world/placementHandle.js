@@ -21,5 +21,11 @@ export function createPlacementHandle(instance, template) {
   Object.assign(handle.userData, placementUserData(instance, template));
   handle.scale.setScalar(handle.userData.scale);
   handle.userData.isPlacementHandle = true;
+  // #6063: a handle never moves after this (a changed placement is a new handle), so its matrix is composed once, here.
+  // Left to three.js, every handle's matrix was recomposed from its position, turn and scale on every frame: 7,500 of
+  // them on a big lándlet, for objects that draw nothing. Anything that ever does move a handle must call
+  // handle.updateMatrix() itself (the code that reads handle.matrix already does, before reading).
+  handle.matrixAutoUpdate = false;
+  handle.updateMatrix();
   return handle;
 }

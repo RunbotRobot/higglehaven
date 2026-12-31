@@ -436,6 +436,13 @@ export function updateReviewFade() {
   let tappedWorldX = null;
   let tappedWorldY = null;
   for (const review of shopReviews) {
+    // #6063: only the tapped product's distance is ever used (every other product's reviews are hidden wherever it
+    // stands), so the others are not asked where they are. There is one entry here for every placed product, and the
+    // question recomputed three matrices each, every frame.
+    if (review !== shopTappedProduct) {
+      for (const sprite of review.sprites) sprite.material.opacity = 0;
+      continue;
+    }
     const world = review.mesh.getWorldPosition(scratchSignWorldPos);
     const distance = world.distanceTo(camera.position);
     // #1800: unlike signs/calendars, a review should only be visible once its
