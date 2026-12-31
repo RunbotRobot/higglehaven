@@ -297,7 +297,7 @@ export function unloadShopLandletInstances(entry) {
   for (const run of entry.departureRuns ?? []) run.dispose();
   entry.departureRuns = [];
   for (const object of entry.leavingObjects ?? []) {
-    entry.group.remove(object);
+    object.removeFromParent(); // a batched placement's handle hangs under the group's holder, not the group (#6063)
     worldWorkQueue.enqueue(() => disposeObject3D(object), { priority: DISPOSE_QUEUE_PRIORITY });
   }
   entry.leavingObjects = new Set();
@@ -305,7 +305,7 @@ export function unloadShopLandletInstances(entry) {
   entry.shownVersionId = undefined;
   entry.batchBuildCounter = null; // #4483: the builds of the load that ended are dropped or abandon themselves; their count goes with them
   for (const object of entry.objects) {
-    entry.group.remove(object);
+    object.removeFromParent();
     worldWorkQueue.enqueue(() => disposeObject3D(object), { priority: DISPOSE_QUEUE_PRIORITY });
   }
   entry.objects = [];

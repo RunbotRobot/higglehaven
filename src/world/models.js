@@ -9,7 +9,7 @@ import { activeCatalog, LANDLET_SIDE_M } from './state.js';
 import { placementUserData } from '../shop/instanceBatching.js';
 import { TIER_FULL, TIER_MID, TIER_FAR } from '../shop/lodTier.js';
 import { buildModelTiers } from '../modelTiers.js';
-export { createPlacementHandle } from './placementHandle.js';
+export { createPlacementHandle, handleHolderOf } from './placementHandle.js';
 import { applyShipDim, setShipDim } from '../shop/shipDim.js';
 import { applyCameraCutaway } from '../shop/cameraCutaway.js';
 import { isPhysicalProduct, doesNotShipToMe, onShippingDestinationChange } from '../shop/shippingDestination.js';
