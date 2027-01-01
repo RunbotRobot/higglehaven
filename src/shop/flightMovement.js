@@ -55,7 +55,7 @@ import { crowdAdjustedStep } from './avatarCrowding.js';
 import { camera, renderer } from '../world/scene.js';
 import { curvatureDropM } from '../../worker/earthCurvature.js';
 import { takeoffAltitudeM, clampedLandingAltitudeM, flightSpeedMultiplier, flightBodyReach } from '../flight.js';
-import { attentionDistanceAndDot, couldBeWithinAttention, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
+import { attentionAimZ, attentionDistanceAndDot, couldBeWithinAttention, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
 import { classifyHandlingKind, nextHandlingBlend, nextPhase, shouldEndItemHandling } from '../itemHandling.js';
 import { meshDimensions, isFlooringTemplate } from '../world/models.js';
 import { footprintsOverlap, footprintCorners } from '../build/scene.js';
@@ -2216,8 +2216,9 @@ function updateShopAttention(dt) {
     if (!entry.loaded) continue;
     for (const mesh of entry.objects) {
       // #6063: nearly every placement is far out of reach, and is passed over without any matrix work.
-      if (!couldBeWithinAttention(shopCameraAnchor, entry.group.position, mesh.position, SHOP_ATTENTION_RADIUS_M)) continue;
+      if (!couldBeWithinAttention(shopCameraAnchor, entry.group.position, mesh.position, SHOP_ATTENTION_RADIUS_M, 2)) continue; // #6084: 2 m, a tall product's eye-level slice is not at its middle
       const world = mesh.getWorldPosition(scratchAttentionWorldPos);
+      world.z = attentionAimZ(shopCameraAnchor.z, world.z, meshDimensions(mesh).height); // #6084: the part of it at the avatar's eye level, not its middle
       const { distanceM, dot } = attentionDistanceAndDot(shopCameraAnchor, bodyForward, world);
       if (distanceM > SHOP_ATTENTION_RADIUS_M) continue;
       candidates.push({ id: mesh, distanceM, dot });
