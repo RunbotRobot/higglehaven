@@ -130,6 +130,7 @@ describe('live-site steps (#3430)', () => {
     expect(parseStep('far')).toEqual({ command: 'far', args: [] }); // #5782
     expect(parseStep('attention')).toEqual({ command: 'attention', args: [] }); // #6084
     expect(parseStep('scene')).toEqual({ command: 'scene', args: [] }); // #6093
+    expect(parseStep('buildlod')).toEqual({ command: 'buildlod', args: [] }); // #6098
     expect(parseStep('fades')).toEqual({ command: 'fades', args: [] }); // #5845
     expect(parseStep('pictured:off')).toEqual({ command: 'pictured', args: ['off'] }); // #5845
     expect(() => parseStep('pictured')).toThrow(/on or off/);
