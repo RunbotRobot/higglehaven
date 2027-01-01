@@ -1,0 +1,91 @@
+// #6094: the parts of a placement that are not shown are left out of the every-frame matrix pass.
+//
+// A placed product is one object whose children are its model and its cheaper versions (src/world/models.js,
+// attachInstanceTiers). All but the one shown are hidden, and in Build a product drawn from a batch has every one of
+// them hidden (src/build/batching.js). three.js does not stop its matrix pass at what is not visible, so on the fleet's
+// lándlet Build went through about 123,000 objects on every frame, 21 for each of 5,873 bricks, and worked each one's
+// matrices out again although nothing had moved: two thirds of a frame's script at phone speed.
+//
+// A hidden part cannot simply be skipped: Build picks a batched product by its hidden copy (three.js's raycaster does
+// not look at `visible`), so a hidden part has to stand where its product stands at all times. What is true is that a
+// hidden part only goes stale when its product moves or gains a part. So during the scene's own pass (the renderer's,
+// every frame) a placement works out its own matrices as always, and goes into its hidden children only when
+//   - its world matrix is not the one they were last worked out under (it was moved, turned or scaled, or something
+//     above it was), or
+//   - a child has been added since (a version attached, a model that loaded late).
+// A shown child is gone into on every frame exactly as before, so anything that moves inside it (an animated model)
+// is untouched by this.
+//
+// Any other call (`object.updateMatrixWorld(true)` from the batching, a bounding box, a sign's face) is not the
+// scene's pass and does the whole tree, as three.js would: whoever asks in so many words gets everything current.
+import * as THREE from 'three';
+
+const REST = Symbol('restingParts');
+const wholePass = THREE.Object3D.prototype.updateMatrixWorld;
+const plainAdd = THREE.Object3D.prototype.add;
+let scenePasses = 0; // above zero while a scene marked with countScenePasses is running its own pass
+
+// Marks a scene so that its own matrix pass can be told from a call made on one object.
+export function countScenePasses(scene) {
+  if (scene[REST]) return scene;
+  scene[REST] = true;
+  const pass = scene.updateMatrixWorld;
+  scene.updateMatrixWorld = function sceneMatrixPass(force) {
+    scenePasses += 1;
+    try { pass.call(this, force); } finally { scenePasses -= 1; }
+  };
+  return scene;
+}
+
+function sameElements(a, b) {
+  for (let i = 0; i < 16; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function restingAdd(...objects) {
+  this[REST].added = true;
+  return plainAdd.apply(this, objects);
+}
+
+function restingMatrixPass(force) {
+  const state = this[REST];
+  if (scenePasses === 0) {
+    wholePass.call(this, force);
+    state.under.set(this.matrixWorld.elements);
+    state.added = false;
+    return;
+  }
+  // Its own matrices, as Object3D.updateMatrixWorld works them out.
+  if (this.matrixAutoUpdate) this.updateMatrix();
+  if (this.matrixWorldNeedsUpdate || force) {
+    if (this.matrixWorldAutoUpdate === true) {
+      if (this.parent === null) this.matrixWorld.copy(this.matrix);
+      else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+    }
+    this.matrixWorldNeedsUpdate = false;
+    force = true;
+  }
+  const elements = this.matrixWorld.elements;
+  const moved = state.added || !sameElements(elements, state.under);
+  if (moved) {
+    state.under.set(elements);
+    state.added = false;
+  }
+  const children = this.children;
+  for (let i = 0, count = children.length; i < count; i += 1) {
+    const child = children[i];
+    if (moved) child.updateMatrixWorld(true);
+    else if (child.visible) child.updateMatrixWorld(force);
+  }
+}
+
+// Makes a placement's object rest its hidden parts. Safe to call twice; returns the object.
+export function restHiddenParts(object) {
+  if (object[REST]) return object;
+  // `added` starts true: whatever it holds now is worked out on the first pass, shown or not.
+  object[REST] = { under: new Float64Array(16), added: true };
+  object.restsHiddenParts = true; // read by the scene count of scripts/live-site.mjs
+  object.add = restingAdd;
+  object.updateMatrixWorld = restingMatrixPass;
+  return object;
+}

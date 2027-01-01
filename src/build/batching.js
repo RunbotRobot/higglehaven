@@ -225,7 +225,9 @@ export function createBuildBatching({
     nextWaiting = new Map();
     for (const [key, members] of [...wanted]) {
       if (members.length < minBatchSize) { wanted.delete(key); continue; }
-      for (const member of members) member.updateMatrixWorld(true);
+      // #6094: only each member's own world matrix is read below. This used to work out every member's whole tree
+      // (its model and both cheaper versions, 21 objects for a brick) on every sync, four times a second.
+      for (const member of members) member.updateWorldMatrix(false, false);
       const matrices = new Float32Array(members.length * 16);
       members.forEach((member, index) => member.matrixWorld.toArray(matrices, index * 16));
       const roots = members.map(shownRoot);

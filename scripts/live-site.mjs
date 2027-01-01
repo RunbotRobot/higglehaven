@@ -1224,7 +1224,8 @@ async function runStepAction(step, index) {
           // three's matrix pass goes on to every child, seen or not; only an object that replaces the pass stops it (the placement
           // handle holder, and a handle helper at rest, which say so). The renderer's search stops at what is not visible.
           const onward = inPass && !o.isPlacementHandleHolder && !(o.restsWhileHidden === true && o.visible === false);
-          for (const c of o.children) walk(c, here, onward, inDraw && o.visible !== false && c.visible !== false, depth + 1);
+          // #6094: a placement at rest goes into its shown children only (its hidden parts wait until it moves).
+          for (const c of o.children) walk(c, here, onward && !(o.restsHiddenParts === true && c.visible === false), inDraw && o.visible !== false && c.visible !== false, depth + 1);
         };
         for (const child of scene.children) walk(child, label(child), true, child.visible !== false, 1);
         const top = [...groups.entries()].sort((a, b) => b[1].matrixPass - a[1].matrixPass).slice(0, 18).map(([where, g]) => ({ where, ...g }));
