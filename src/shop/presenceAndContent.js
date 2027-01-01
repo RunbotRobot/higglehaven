@@ -891,6 +891,8 @@ let lodPassWanted = false; // the tick has asked for a pass that has not started
 let lodLastApplyAtMs = null; // the frame time of the last pass's changes
 let lodLastBuildSpanMs = 0; // how long the last pass's first part was spread over (0 when it fitted in one frame)
 let lodPassesSpread = 0; // e2e: passes that did not fit in the frame of their tick
+let lodLastPassEnds = null; // e2e: the frame times of the last spread pass's three parts (#6081)
+let lodPassesDone = 0; // e2e: passes that have made their changes, spread or not
 
 // What a pass in flight relies on staying as it was: which lándlets are loaded, each one's list of placements (a
 // reload or a change of version assigns a new array; an arriving stage only lengthens it, which is allowed) and its sets.
@@ -909,6 +911,11 @@ function sameLodWorld(a, b) {
 
 // One frame's work on the version choice. `whole`: do all of it now, whatever it costs (the e2e hook that forces a
 // tick, which reads the result straight after).
+// #6081: a pass that was spread over frames keeps its three parts in three frames: the frame that finishes the reading
+// does nothing more, the next runs the budgets, the next starts the changes. Measured on the fleet's lándlet at phone
+// speed after #6069, the end of a pass (its last piece of reading, the budgets over 7,500 records, and the changes)
+// still ran in one frame: 26 to 32 ms of script, in the two longest frames but one of a 13 s walk. A pass that fits in
+// its first piece (every small world) still runs whole in the frame of its tick.
 function runLodPass({ whole = false } = {}) {
   if (lodPass && (whole || !sameLodWorld(lodPass.stamp, lodWorldStamp()))) {
     lodPass = null; // the world changed under it (or a whole pass was asked for): start again from what is there now
@@ -921,8 +928,9 @@ function runLodPass({ whole = false } = {}) {
     // left waiting for the gap below and applied stale.
     if (!whole && lodLastBuildSpanMs > 0 && lodLastApplyAtMs !== null && frameNow - lodLastApplyAtMs < SHOP_PROXIMITY_INTERVAL_MS - lodLastBuildSpanMs) return;
     lodPassWanted = false;
-    lodPass = { steps: lodBuildSteps(), stamp: lodWorldStamp(), built: false, spread: false, startedAtMs: frameNow };
+    lodPass = { steps: lodBuildSteps(), stamp: lodWorldStamp(), built: false, tiers: null, spread: false, startedAtMs: frameNow, builtAtMs: frameNow, budgetsAtMs: frameNow };
   }
+  const apart = !whole; // whether this call may leave a part for the next frame
   if (!lodPass.built) {
     lodBuildDeadlineMs = whole ? Infinity : performance.now() + lodBuildSliceMs;
     if (!lodPass.steps.next().done) {
@@ -930,16 +938,30 @@ function runLodPass({ whole = false } = {}) {
       return; // the rest in the next frame
     }
     lodPass.built = true;
-    lodLastBuildSpanMs = lodPass.spread ? frameNow - lodPass.startedAtMs : 0;
+    lodPass.builtAtMs = frameNow;
+    if (apart && lodPass.spread) return; // the budgets in a frame of their own
   }
-  // #5904: the changes of two passes are a fade's length apart (a fade lasts as long as a tick is apart), or the second
-  // finds the first one's fades still counted and admits nothing. A pass that ran in the frame of its tick always is;
-  // one that was spread over frames can come round a little early, and then waits the frame or two it takes.
-  if (!whole && lodPass.spread && lodLastApplyAtMs !== null && frameNow - lodLastApplyAtMs < SHOP_PROXIMITY_INTERVAL_MS) return;
-  if (lodPass.spread) lodPassesSpread += 1;
+  if (!lodPass.tiers) {
+    // #5904: the changes of two passes are a fade's length apart (a fade lasts as long as a tick is apart), or the second
+    // finds the first one's fades still counted and admits nothing. A pass that ran in the frame of its tick always is;
+    // one that was spread over frames can come round a little early, and then waits the frame or two it takes. It waits
+    // here, before its budgets, so that they are a frame old when the changes are made and no older.
+    if (apart && lodPass.spread && lodLastApplyAtMs !== null && frameNow - lodLastApplyAtMs < SHOP_PROXIMITY_INTERVAL_MS) return;
+    lodPass.tiers = lodBudgets();
+    lodPass.budgetsAtMs = frameNow;
+    if (apart && lodPass.spread) return; // the changes in the frame after
+  }
+  const pass = lodPass;
   lodPass = null;
+  if (pass.spread) {
+    lodPassesSpread += 1;
+    // What the next pass allows itself: the reading, and the two frames its budgets and changes now take after it.
+    lodLastBuildSpanMs = (pass.builtAtMs - pass.startedAtMs) + 2 * Math.max(frameNow - pass.budgetsAtMs, 0);
+    lodLastPassEnds = { builtAtMs: pass.builtAtMs, budgetsAtMs: pass.budgetsAtMs, changesAtMs: frameNow };
+  } else lodLastBuildSpanMs = 0;
   lodLastApplyAtMs = frameNow;
-  applyLodPass();
+  applyLodChanges(pass.tiers);
+  lodPassesDone += 1;
 }
 // The tick asks for a pass; every other frame carries on with one that is in flight (src/shop/flightMovement.js).
 function updateInstanceLodTiers({ whole = false } = {}) {
@@ -950,13 +972,16 @@ export function continueShopLodPass() {
   if (lodPass || lodPassWanted) runLodPass();
 }
 // e2e: how many passes were spread over more than one frame, and whether one is in flight now.
-window.__testShopLodPass = () => ({ spread: lodPassesSpread, inFlight: Boolean(lodPass) });
+// #6081: and when the last spread pass finished its reading, ran its budgets and started its changes (frame times).
+// `done` counts every pass that has made its changes, so a walk can wait for passes and not for seconds.
+window.__testShopLodPass = () => ({ spread: lodPassesSpread, done: lodPassesDone, inFlight: Boolean(lodPass), ends: lodLastPassEnds });
 
 // #6063 (leaf 3): the version choice in two parts. On a lándlet of 7,500 placements one run cost about 22 ms at phone
 // speed, all in the frame of the 0.4 s tick: a frame or two dropped, two and a half times a second, while walking.
 // About half of that is this first part, which reads where every set and placement stands and makes a record of each.
 // It is a generator so that it can stop when its piece of the frame is spent and carry on in the next frame; the budgets
-// and the changes they decide (applyLodPass) run once it is done. A pass that fits in one piece, which is every small
+// (lodBudgets) and the changes they decide (applyLodChanges) run once it is done, each in a frame of its own when the
+// reading was spread (#6081). A pass that fits in one piece, which is every small
 // world, runs exactly as it always did, whole, in the frame of the tick.
 // What a pass in flight relies on is checked every frame (lodWorldStamp); placements that arrive while it is in flight
 // are at the end of their lándlet's list and wait for the next pass.
@@ -1060,8 +1085,8 @@ function* lodBuildSteps() {
   }
 }
 
-// The second part: the budgets over every record, then the changes they decide, largest first, inside their own slice.
-function applyLodPass() {
+// The second part: the budgets over every record. Answers the version each record is to have.
+function lodBudgets() {
   const reasons = tierReadoutOn ? [] : null;
   const tiers = budgetedTiers(lodItemsScratch, undefined, undefined, fullTriangleCap, reasons, midTriangleCap, midSoftBudget);
   // #4189: a held item (no finished set job has looked at it) keeps its version, whatever the budget says.
@@ -1069,6 +1094,10 @@ function applyLodPass() {
     if (lodItemsScratch[i].held) tiers[i] = lodObjectsScratch[i].object.userData.lodTier ?? TIER_FULL;
   }
   if (reasons) lastTierReadout = { items: lodObjectsScratch.map(({ object }, i) => ({ object, px: lodItemsScratch[i].px, near: lodItemsScratch[i].protected, wanted: lodItemsScratch[i].wanted, farPictured: lodItemsScratch[i].group?.farPictured === true, tier: tiers[i], reason: reasons[i] })) };
+  return tiers;
+}
+// The third part: the changes the budgets decided, largest first, inside their own slice.
+function applyLodChanges(tiers) {
   // First note every item's wanted version (and ask for the reduced versions of
   // any that will need them); the ones due to change are collected to be applied
   // largest first.
