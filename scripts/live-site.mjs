@@ -3,7 +3,7 @@
 // the site in the pre-installed Chromium as this session's own account, at the
 // owner's phone size by default, runs the steps given on the command line in
 // order, and prints one JSON object a session can read: screenshot paths,
-// console errors, failed requests, request timings, frame-time figures.
+// console errors, the page's first twenty console warnings (`consoleWarnings`, #6107), failed requests, request timings, frame-time figures.
 //
 //   node scripts/live-site.mjs --name higglehaven10 idle shot:shop walk:forward:3000 fly shot:flying stats
 //   node scripts/live-site.mjs --name higglehaven10 --timing /api/credit-orbs mode:shop idle
@@ -180,6 +180,7 @@ if (options.fakeStripe) {
   await page.addInitScript(STRIPE_JS_STUB);
 }
 
+const startedAtMs = Date.now();
 const result = { url: baseUrl, name: options.name, device: options.size ? `touch ${options.size.width}x${options.size.height}` : options.desktop ? 'desktop' : 'phone', screenshots: [], undoLog: [], consoleErrors: [], failedRequests: [], timings: {}, steps: [] };
 const profile = profileFor(options);
 if (profile) {
@@ -194,6 +195,9 @@ const serverTimingSamples = new Map();
 page.on('pageerror', (error) => result.consoleErrors.push(error.message));
 page.on('console', (message) => {
   if (message.type() === 'error') result.consoleErrors.push(message.text());
+  // #6107: what the page warned about (console.warn), the first twenty with the second of the run they came at: a model that failed
+  // to load, a version that could not be built. The graphics driver's own messages (this machine's software GL) are left out.
+  if (message.type() === 'warning' && !message.text().startsWith('[.WebGL-') && (result.consoleWarnings ??= []).length < 20) result.consoleWarnings.push(`${Math.round((Date.now() - startedAtMs) / 1000)}s ${message.text().slice(0, 300)}`);
   // added for #5594 -- the owner's one-step Undo; Build logs each clear of the history and each unrecorded step, so a walk can show which one happened
   else if (/^Build undo (history cleared|step not recorded)/.test(message.text())) result.undoLog.push(message.text());
 });

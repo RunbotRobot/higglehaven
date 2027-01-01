@@ -1562,17 +1562,23 @@ export function buildModelTiersSync(model, options = {}) {
 // Runs the job in slices of at most about frameBudgetMs, awaiting nextFrame()
 // between slices so a caller can keep rendering (#3396). nextFrame defaults
 // to a macrotask; a browser caller passes requestAnimationFrame.
+// #6107: frameBudgetMs may be a function of how long the wait for the next frame was (ms), so a caller can give the
+// job a share of the time that passes instead of a fixed slice; it is asked once before the first slice with 0.
 export async function buildModelTiers(model, options = {}) {
-  const frameBudgetMs = options.frameBudgetMs ?? DEFAULT_FRAME_BUDGET_MS;
+  const fixedBudgetMs = typeof options.frameBudgetMs === 'number' ? options.frameBudgetMs : DEFAULT_FRAME_BUDGET_MS;
+  const budgetAfter = typeof options.frameBudgetMs === 'function' ? options.frameBudgetMs : () => fixedBudgetMs;
   const now = options.now ?? (() => performance.now());
   const nextFrame = options.nextFrame ?? (() => new Promise((resolve) => setTimeout(resolve, 0)));
   const job = modelTierSteps(model, options);
   let sliceStart = now();
+  let budgetMs = budgetAfter(0);
   let step = job.next();
   while (!step.done) {
-    if (now() - sliceStart >= frameBudgetMs) {
+    if (now() - sliceStart >= budgetMs) {
+      const pausedAt = now();
       await nextFrame();
       sliceStart = now();
+      budgetMs = budgetAfter(sliceStart - pausedAt);
     }
     step = job.next();
   }

@@ -61,7 +61,7 @@ Every fleet session has its own account on the live site (`higglehaven3`,
 pre-installed Chromium at the owner's phone size (390x844, touch; `--desktop`
 for 1280x800). It signs in through the fleet login, runs the steps you chain on
 the command line, and prints one JSON report: screenshot paths, console
-errors, failed requests, request timings for the routes you name, and frame
+errors, the page's first twenty console warnings (`consoleWarnings`, #6107: a model that failed to load, a version that could not be built), failed requests, request timings for the routes you name, and frame
 figures (longest frame, long tasks). The proxy adds the fleet key; the script
 never prints or stores a cookie or a header. If the live site answers `401`
 the key is not configured for this environment: say so on your PR or issue and
