@@ -2219,8 +2219,14 @@ function eachLoadedShopPlacement(visit) {
 // e2e: which placement holds the avatar's attention and for how long, how many times the short list has been made (so a
 // walk can see that it is not made every frame), and what the last frame's test cost in visits whatever the machine:
 // `listed`, the placements in the short list it went through, and `reached`, those that got past the quick distance check.
+// #6084, for a look on the live site (`attention` in scripts/live-site.mjs): what the product looked at is (its name, how
+// high it is and how high its middle stands) and whether the avatar is reaching toward it now.
 let shopAttentionLastVisit = { listed: 0, reached: 0 };
-window.__testShopAttention = () => ({ target: shopAttentionTarget?.userData?.instanceId ?? null, elapsedS: shopAttentionElapsedS, sustained: hasSustainedShopAttention(), made: shopAttentionNearby.made, ...shopAttentionLastVisit });
+window.__testShopAttention = () => ({
+  target: shopAttentionTarget?.userData?.instanceId ?? null, elapsedS: shopAttentionElapsedS, sustained: hasSustainedShopAttention(), made: shopAttentionNearby.made, ...shopAttentionLastVisit,
+  product: shopAttentionTarget ? { name: shopAttentionTarget.userData?.template?.name ?? null, heightM: meshDimensions(shopAttentionTarget).height, middleM: shopAttentionTarget.position.z } : null,
+  reaching: shopHandlingActive,
+});
 // e2e: the furthest any loaded placement's real world position is from its lándlet's place plus its own (metres), and how
 // many placements that was read over. The attention test takes the sum for the position (#6083); this holds it to it.
 window.__testShopPlacementPlaceGap = () => {
