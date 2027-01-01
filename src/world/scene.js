@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LANDLET_SIDE_M } from './state.js';
+import { countScenePasses } from './restingParts.js';
 import { watchMainRendererContext } from './contextLoss.js';
 import { recordFrame, startFrameMonitor } from './frameMonitor.js';
 
@@ -15,6 +16,7 @@ import { recordFrame, startFrameMonitor } from './frameMonitor.js';
 export const canvas = document.getElementById('app');
 
 export const scene = new THREE.Scene();
+countScenePasses(scene); // #6094: so a placement can tell the frame's own matrix pass from a call made on it
 scene.background = new THREE.Color(0x87ceeb); // flat placeholder sky color
 
 export const camera = new THREE.PerspectiveCamera(

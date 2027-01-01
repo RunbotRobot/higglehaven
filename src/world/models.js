@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { restHiddenParts } from './restingParts.js';
 import { standingDimensions } from '../../shared/standing-dimensions.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -1051,7 +1052,9 @@ export async function createMeshForInstance(instance, knownTemplate = null) {
       instanceId: object.userData.instanceId, x: extentSize.x, y: extentSize.y, z: extentSize.z,
     };
   }
-  return object;
+  // #6094: its hidden parts (the versions not shown, or all of them when a batch draws it) are left out of the
+  // every-frame matrix pass until it moves or gains a part.
+  return restHiddenParts(object);
 }
 
 // #3402 (part of #3398): the model of a template as drawable parts, for a batch
