@@ -197,6 +197,12 @@ await standAt(cx + 6, cy + 7.7, 0);
 await page.waitForFunction((id) => window.__testShopAttention().target === id, LOW_ID, { timeout: 10000 }).catch(() => {});
 const onLow = await attention();
 check(onLow.target === LOW_ID, `a box 0.4 m high on the ground holds the avatar's attention from 3.3 m (${JSON.stringify(onLow)})`);
+// #6090: and from 2 m, a step closer, where the 20 degree cone (a cone in three dimensions before) did not reach its top: left and
+// right are judged on the bearing alone, so a low product close ahead is looked at too.
+await standAt(cx + 6, cy + 9, 0);
+await page.waitForFunction((id) => window.__testShopAttention().target === id, LOW_ID, { timeout: 10000 }).catch(() => {});
+const onLowClose = await attention();
+check(onLowClose.target === LOW_ID, `and from 2 m (${JSON.stringify(onLowClose)})`);
 
 check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
 await finish(browser, { pass, label: '#6083: the avatar\'s attention is found from a short list of what is near, made again on a move or every half second', errors });

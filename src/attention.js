@@ -67,20 +67,22 @@ export function couldBeWithinAttention(anchor, groupPosition, localPosition, rad
   return dx * dx + dy * dy + dz * dz <= reach * reach;
 }
 
-// #6083: the cheapest test of all, and the one that turns most away. The way the avatar faces is a level line, so a
-// placement's full angle off it is never less than its bearing off it (the angle between the facing and the level line
-// toward the placement): what stands more than the cone's half-angle to the left or right can never be picked, however
-// high the point looked at on it is (attentionAimZ moves that point up and down only). So this is judged on the two level
-// differences alone, before the product's height is read or a distance worked out. Beside the fleet's wall 1,300 to 1,600
-// placements were within reach each frame and went through the full test; the cone takes in about a ninth of a circle.
-// `forward` must be level (z of 0), as the caller makes it. It need not be of unit length: a shorter one makes this and
-// the full test stricter alike, and this one never the stricter of the two. A placement straight above or below the
-// anchor has no bearing and is left to the full test.
+// #6083: the cheapest test of all, and the one that turns most away. Left and right is judged on the bearing (the angle
+// on the ground between the way the avatar faces and the placement, #6090), and that needs only the two level
+// differences: not the product's height, not the point looked at on it, not a distance. So it is asked first, and what
+// stands more than the cone's half-angle to the left or right goes no further. Beside the fleet's wall 1,300 to 1,600
+// placements were within reach each frame and went through the full test; the cone takes in a ninth of a circle.
+// It is the same judgement attentionBearingAndDistance makes, so it never turns away what that would pick: a placement
+// straight above or below the anchor has no bearing, and a facing of no length gives none, and both are let through.
 export function couldBeWithinAttentionBearing(anchor, forward, groupPosition, localPosition, fovCos) {
   const dx = groupPosition.x + localPosition.x - anchor.x;
   const dy = groupPosition.y + localPosition.y - anchor.y;
+  const level2 = dx * dx + dy * dy;
+  const forward2 = forward.x * forward.x + forward.y * forward.y;
+  if (level2 < 1e-12 || forward2 < 1e-12) return true;
   const along = dx * forward.x + dy * forward.y;
-  return along >= 0 && along * along >= fovCos * fovCos * (dx * dx + dy * dy);
+  // A hair's allowance, so rounding at the very edge of the cone can only let one more through to the full test.
+  return along >= 0 && along * along >= fovCos * fovCos * level2 * forward2 * (1 - 1e-9);
 }
 
 // #6083: the short list the every-frame test visits. #6063 made each visit to a placement cheap, but there were still
@@ -136,6 +138,29 @@ export function attentionDistanceAndDot(anchor, forward, itemWorldPosition) {
   const distanceM = Math.hypot(dx, dy, dz);
   const dot = distanceM > 0 ? (dx * forward.x + dy * forward.y + dz * forward.z) / distanceM : 1;
   return { distanceM, dot };
+}
+
+// #6090: the cone of #215 was three-dimensional, so with the facing level its 20 degrees also limited how far below the head
+// a product could be: a low product (a table, the DVD player) was looked at only from a narrow band of distances and a person
+// who walked up beside one got nothing. Left and right is now judged on the bearing alone (the angle on the ground between
+// the facing and the product), and how far below the head a product may be is its own limit, `maxBelowRad` (the product a
+// step or two ahead is picked; what lies at the avatar's feet is not). The distance stays the straight line. `dot` is
+// the cosine of the bearing, or -1 when the product is outside the vertical limit, so the same pickNearestInRange applies.
+export const ATTENTION_MAX_BELOW_RAD = (50 * Math.PI) / 180;
+// What lies flat on the ground (a paved court of bricks) is a floor, not something to reach for: a product whose top is
+// lower than this (above its lándlet's ground, metres) is left out. The DVD player in the live world is 0.23 m.
+export const ATTENTION_FLOOR_TOP_M = 0.15;
+export function attentionBearingAndDistance(anchor, forward, aimPosition, maxBelowRad = ATTENTION_MAX_BELOW_RAD) {
+  const dx = aimPosition.x - anchor.x;
+  const dy = aimPosition.y - anchor.y;
+  const dz = aimPosition.z - anchor.z;
+  const distanceM = Math.hypot(dx, dy, dz);
+  const horizontalM = Math.hypot(dx, dy);
+  const below = Math.atan2(-dz, horizontalM); // negative when the product is above the head
+  if (below > maxBelowRad) return { distanceM, dot: -1 };
+  const forwardLen = Math.hypot(forward.x, forward.y);
+  if (horizontalM < 1e-6 || forwardLen < 1e-6) return { distanceM, dot: 1 };
+  return { distanceM, dot: (dx * forward.x + dy * forward.y) / (horizontalM * forwardLen) };
 }
 
 // Picks the nearest in-range-and-in-view candidate, or null if none

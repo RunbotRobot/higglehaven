@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
+  ATTENTION_FLOOR_TOP_M,
+  ATTENTION_MAX_BELOW_RAD,
   attentionAimZ,
+  attentionBearingAndDistance,
   attentionDistanceAndDot,
   couldBeWithinAttention,
   couldBeWithinAttentionBearing,
@@ -259,6 +262,18 @@ describe('couldBeWithinAttentionBearing (#6083)', () => {
     expect(couldBeWithinAttentionBearing(anchor, forward, group, at(0, 0, 0.2), fovCos)).toBe(true);
   });
 
+  it('lets everything through when the facing has no length, as the full test has no bearing to judge then', () => {
+    expect(couldBeWithinAttentionBearing(anchor, { x: 0, y: 0, z: 0 }, group, at(3, 0), fovCos)).toBe(true);
+    expect(couldBeWithinAttentionBearing(anchor, { x: 0, y: 0, z: 0 }, group, at(0, -3), fovCos)).toBe(true);
+  });
+
+  // The full test as Shop runs it (#6090): the point looked at, then its bearing and distance.
+  const fullTestPicks = (facing, local, heightM) => {
+    const world = { x: group.x + local.x, y: group.y + local.y, z: attentionAimZ(anchor.z, group.z + local.z, heightM) };
+    const { distanceM, dot } = attentionBearingAndDistance(anchor, facing, world);
+    return isWithinAttentionRange(distanceM, dot, { radiusM: 4, fovCos });
+  };
+
   it('never turns away a placement the full test would pick, wherever on its height the point looked at is', () => {
     // A fixed scatter, so a failure is the same failure every run.
     let seed = 12345;
@@ -270,11 +285,8 @@ describe('couldBeWithinAttentionBearing (#6083)', () => {
       const facing = { x: Math.sin(yaw), y: Math.cos(yaw), z: 0 };
       const local = at((random() - 0.5) * 12, (random() - 0.5) * 12, random() * 5);
       const heightM = random() * 4;
-      const world = { x: group.x + local.x, y: group.y + local.y, z: attentionAimZ(anchor.z, group.z + local.z, heightM) };
-      const { distanceM, dot } = attentionDistanceAndDot(anchor, facing, world);
-      const full = isWithinAttentionRange(distanceM, dot, { radiusM: 4, fovCos });
       const quick = couldBeWithinAttentionBearing(anchor, facing, group, local, fovCos);
-      if (full) { picked += 1; expect(quick).toBe(true); }
+      if (fullTestPicks(facing, local, heightM)) { picked += 1; expect(quick).toBe(true); }
       if (!quick) turnedAway += 1;
     }
     expect(picked).toBeGreaterThan(100);
@@ -282,16 +294,17 @@ describe('couldBeWithinAttentionBearing (#6083)', () => {
     expect(turnedAway).toBeGreaterThan(20000 * 0.85);
   });
 
-  it('holds for a facing shorter than one: what the full test then refuses, this may refuse too, never the reverse', () => {
-    const short = { x: 0, y: 0.5, z: 0 };
+  it('judges a facing shorter than one by its direction, as the full test does', () => {
+    const short = { x: 0, y: 0.01, z: 0 };
     let seed = 777;
     const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-    for (let i = 0; i < 2000; i += 1) {
+    let picked = 0;
+    for (let i = 0; i < 4000; i += 1) {
       const local = at((random() - 0.5) * 6, (random() - 0.5) * 6, random() * 3);
-      const world = { x: group.x + local.x, y: group.y + local.y, z: group.z + local.z };
-      const { distanceM, dot } = attentionDistanceAndDot(anchor, short, world);
-      if (isWithinAttentionRange(distanceM, dot, { radiusM: 4, fovCos })) expect(couldBeWithinAttentionBearing(anchor, short, group, local, fovCos)).toBe(true);
+      expect(couldBeWithinAttentionBearing(anchor, short, group, local, fovCos)).toBe(couldBeWithinAttentionBearing(anchor, forward, group, local, fovCos));
+      if (fullTestPicks(short, local, 1)) { picked += 1; expect(couldBeWithinAttentionBearing(anchor, short, group, local, fovCos)).toBe(true); }
     }
+    expect(picked).toBeGreaterThan(20);
   });
 });
 
@@ -393,5 +406,45 @@ describe('attentionAimZ (#6084)', () => {
     expect(isWithinAttentionRange(middle.distanceM, middle.dot, { radiusM: 4, fovCos })).toBe(false);
     const aimed = attentionDistanceAndDot(anchor, forward, { x: 0, y: 3, z: attentionAimZ(HEAD, 0.2, 0.4) });
     expect(isWithinAttentionRange(aimed.distanceM, aimed.dot, { radiusM: 4, fovCos })).toBe(true);
+  });
+});
+
+describe('attentionBearingAndDistance (#6090)', () => {
+  const HEAD = 1.44;
+  const anchor = { x: 0, y: 0, z: HEAD };
+  const forward = { x: 0, y: 1, z: 0 };
+  const fovCos = Math.cos((20 * Math.PI) / 180);
+  const looked = (aim) => {
+    const { distanceM, dot } = attentionBearingAndDistance(anchor, forward, aim);
+    return isWithinAttentionRange(distanceM, dot, { radiusM: 4, fovCos });
+  };
+  it('looks at a low product from close by, where the 3-D cone did not (a 0.4 m top from 2 m)', () => {
+    expect(looked({ x: 0, y: 2, z: 0.4 })).toBe(true);
+    const old = attentionDistanceAndDot(anchor, forward, { x: 0, y: 2, z: 0.4 });
+    expect(isWithinAttentionRange(old.distanceM, old.dot, { radiusM: 4, fovCos })).toBe(false);
+  });
+  it('still judges left and right by the bearing: 20 degrees off the facing counts, 30 does not', () => {
+    const at = (deg) => ({ x: 3 * Math.sin((deg * Math.PI) / 180), y: 3 * Math.cos((deg * Math.PI) / 180), z: HEAD });
+    expect(looked(at(15))).toBe(true);
+    expect(looked(at(30))).toBe(false);
+  });
+  it('leaves out what is behind', () => {
+    expect(looked({ x: 0, y: -2, z: HEAD })).toBe(false);
+  });
+  it('does not pick what is steeply below the head, at the avatar\'s feet', () => {
+    expect(looked({ x: 0, y: 0.5, z: 0.2 })).toBe(false);
+    expect(looked({ x: 0, y: 1, z: 0.4 })).toBe(true); // about 46 degrees down
+    expect(ATTENTION_MAX_BELOW_RAD).toBeCloseTo((50 * Math.PI) / 180);
+  });
+  it('keeps the distance the straight line, so 4 m is still the limit', () => {
+    expect(looked({ x: 0, y: 3.9, z: HEAD })).toBe(true);
+    expect(looked({ x: 0, y: 4.1, z: HEAD })).toBe(false);
+  });
+  it('picks a product above the head', () => {
+    expect(looked({ x: 0, y: 2, z: 3 })).toBe(true);
+  });
+  it('names the height under which a product lying on the ground is a floor', () => {
+    expect(ATTENTION_FLOOR_TOP_M).toBeGreaterThan(0.11); // a brick lying down
+    expect(ATTENTION_FLOOR_TOP_M).toBeLessThan(0.23); // the DVD player in the live world
   });
 });

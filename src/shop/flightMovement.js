@@ -55,7 +55,7 @@ import { crowdAdjustedStep } from './avatarCrowding.js';
 import { camera, renderer } from '../world/scene.js';
 import { curvatureDropM } from '../../worker/earthCurvature.js';
 import { takeoffAltitudeM, clampedLandingAltitudeM, flightSpeedMultiplier, flightBodyReach } from '../flight.js';
-import { attentionAimZ, attentionDistanceAndDot, couldBeWithinAttention, couldBeWithinAttentionBearing, createAttentionNearby, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
+import { ATTENTION_FLOOR_TOP_M, attentionAimZ, attentionBearingAndDistance, couldBeWithinAttention, couldBeWithinAttentionBearing, createAttentionNearby, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
 import { classifyHandlingKind, nextHandlingBlend, nextPhase, shouldEndItemHandling } from '../itemHandling.js';
 import { meshDimensions, isFlooringTemplate } from '../world/models.js';
 import { footprintsOverlap, footprintCorners } from '../build/scene.js';
@@ -2252,8 +2252,8 @@ function updateShopAttention(dt) {
   const nearby = shopAttentionNearby.near(shopCameraAnchor, performance.now(), eachLoadedShopPlacement);
   let reached = 0;
   for (const { groupPosition, mesh } of nearby) {
-    // #6083: what stands more than the cone's half-angle to the left or right of the way the body faces can never be
-    // picked; told from two level differences, before anything else (bodyForward is level, its z set to 0 above).
+    // #6083: what stands more than the cone's half-angle to the left or right of the way the body faces is never picked
+    // (#6090 judges left and right on the bearing); told from two level differences, before anything else is read.
     if (!couldBeWithinAttentionBearing(shopCameraAnchor, bodyForward, groupPosition, mesh.position, SHOP_ATTENTION_FOV_COS)) continue;
     // #6063: what is out of reach is passed over without any matrix work.
     if (!couldBeWithinAttention(shopCameraAnchor, groupPosition, mesh.position, SHOP_ATTENTION_RADIUS_M, SHOP_ATTENTION_MARGIN_M)) continue;
@@ -2264,8 +2264,10 @@ function updateShopAttention(dt) {
     // position instead worked three matrices out apiece: 67 ms of a 5 s walk beside the fleet's wall at phone speed, the
     // largest part of this test. window.__testShopPlacementPlaceGap holds the sum to the real thing in the walks.
     const world = scratchAttentionWorldPos.set(groupPosition.x + mesh.position.x, groupPosition.y + mesh.position.y, groupPosition.z + mesh.position.z);
-    world.z = attentionAimZ(shopCameraAnchor.z, world.z, meshDimensions(mesh).height); // #6084: the part of it at the avatar's eye level, not its middle
-    const { distanceM, dot } = attentionDistanceAndDot(shopCameraAnchor, bodyForward, world);
+    const heightM = meshDimensions(mesh).height;
+    if (mesh.position.z + heightM / 2 < ATTENTION_FLOOR_TOP_M) continue; // #6090: lying flat on the ground, a floor, not a product to reach for
+    world.z = attentionAimZ(shopCameraAnchor.z, world.z, heightM); // #6084: the part of it at the avatar's eye level, not its middle
+    const { distanceM, dot } = attentionBearingAndDistance(shopCameraAnchor, bodyForward, world); // #6090: left and right by bearing, not a 3-D cone
     if (distanceM > SHOP_ATTENTION_RADIUS_M) continue;
     candidates.push({ id: mesh, distanceM, dot });
   }
