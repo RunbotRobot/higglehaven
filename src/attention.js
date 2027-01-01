@@ -67,6 +67,24 @@ export function couldBeWithinAttention(anchor, groupPosition, localPosition, rad
   return dx * dx + dy * dy + dz * dz <= reach * reach;
 }
 
+// #6083: the cheapest test of all, and the one that turns most away. Left and right is judged on the bearing (the angle
+// on the ground between the way the avatar faces and the placement, #6090), and that needs only the two level
+// differences: not the product's height, not the point looked at on it, not a distance. So it is asked first, and what
+// stands more than the cone's half-angle to the left or right goes no further. Beside the fleet's wall 1,300 to 1,600
+// placements were within reach each frame and went through the full test; the cone takes in a ninth of a circle.
+// It is the same judgement attentionBearingAndDistance makes, so it never turns away what that would pick: a placement
+// straight above or below the anchor has no bearing, and a facing of no length gives none, and both are let through.
+export function couldBeWithinAttentionBearing(anchor, forward, groupPosition, localPosition, fovCos) {
+  const dx = groupPosition.x + localPosition.x - anchor.x;
+  const dy = groupPosition.y + localPosition.y - anchor.y;
+  const level2 = dx * dx + dy * dy;
+  const forward2 = forward.x * forward.x + forward.y * forward.y;
+  if (level2 < 1e-12 || forward2 < 1e-12) return true;
+  const along = dx * forward.x + dy * forward.y;
+  // A hair's allowance, so rounding at the very edge of the cone can only let one more through to the full test.
+  return along >= 0 && along * along >= fovCos * fovCos * level2 * forward2 * (1 - 1e-9);
+}
+
 // #6083: the short list the every-frame test visits. #6063 made each visit to a placement cheap, but there were still
 // 7,500 of them a frame on the fleet's lándlet to find the handful within reach: 3.7 ms a frame at phone speed, the
 // largest single item in a frame there. The list holds every placement within the radius (and the cheap test's margin)

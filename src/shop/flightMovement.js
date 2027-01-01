@@ -55,7 +55,7 @@ import { crowdAdjustedStep } from './avatarCrowding.js';
 import { camera, renderer } from '../world/scene.js';
 import { curvatureDropM } from '../../worker/earthCurvature.js';
 import { takeoffAltitudeM, clampedLandingAltitudeM, flightSpeedMultiplier, flightBodyReach } from '../flight.js';
-import { ATTENTION_FLOOR_TOP_M, attentionAimZ, attentionBearingAndDistance, couldBeWithinAttention, createAttentionNearby, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
+import { ATTENTION_FLOOR_TOP_M, attentionAimZ, attentionBearingAndDistance, couldBeWithinAttention, couldBeWithinAttentionBearing, createAttentionNearby, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
 import { classifyHandlingKind, nextHandlingBlend, nextPhase, shouldEndItemHandling } from '../itemHandling.js';
 import { meshDimensions, isFlooringTemplate } from '../world/models.js';
 import { footprintsOverlap, footprintCorners } from '../build/scene.js';
@@ -2218,7 +2218,8 @@ function eachLoadedShopPlacement(visit) {
 }
 // e2e: which placement holds the avatar's attention and for how long, how many times the short list has been made (so a
 // walk can see that it is not made every frame), and what the last frame's test cost in visits whatever the machine:
-// `listed`, the placements in the short list it went through, and `reached`, those that got past the quick distance check.
+// `listed`, the placements in the short list it went through, and `reached`, those that got past the two quick checks
+// (the bearing, then the distance) and so had the full test.
 // #6084, for a look on the live site (`attention` in scripts/live-site.mjs): what the product looked at is (its name, how
 // high it is and how high its middle stands) and whether the avatar is reaching toward it now.
 let shopAttentionLastVisit = { listed: 0, reached: 0 };
@@ -2251,6 +2252,9 @@ function updateShopAttention(dt) {
   const nearby = shopAttentionNearby.near(shopCameraAnchor, performance.now(), eachLoadedShopPlacement);
   let reached = 0;
   for (const { groupPosition, mesh } of nearby) {
+    // #6083: what stands more than the cone's half-angle to the left or right of the way the body faces is never picked
+    // (#6090 judges left and right on the bearing); told from two level differences, before anything else is read.
+    if (!couldBeWithinAttentionBearing(shopCameraAnchor, bodyForward, groupPosition, mesh.position, SHOP_ATTENTION_FOV_COS)) continue;
     // #6063: what is out of reach is passed over without any matrix work.
     if (!couldBeWithinAttention(shopCameraAnchor, groupPosition, mesh.position, SHOP_ATTENTION_RADIUS_M, SHOP_ATTENTION_MARGIN_M)) continue;
     reached += 1;

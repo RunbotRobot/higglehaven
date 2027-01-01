@@ -7,6 +7,7 @@ import {
   attentionBearingAndDistance,
   attentionDistanceAndDot,
   couldBeWithinAttention,
+  couldBeWithinAttentionBearing,
   createAttentionNearby,
   ATTENTION_NEARBY_SLACK_M,
   ATTENTION_NEARBY_MAX_AGE_MS,
@@ -233,6 +234,77 @@ describe('couldBeWithinAttention', () => {
       if (distanceM > 5) expect(couldBeWithinAttention(anchor, landlet.position, placement.position, 4)).toBe(false);
     }
     expect(kept).toBeGreaterThan(50);
+  });
+});
+
+describe('couldBeWithinAttentionBearing (#6083)', () => {
+  const anchor = { x: 100, y: 200, z: 1.444 };
+  const group = { x: 90, y: 190, z: 0 };
+  const fovCos = Math.cos((20 * Math.PI) / 180);
+  const forward = { x: 0, y: 1, z: 0 };
+  // The local position of a placement at a level offset from the anchor.
+  const at = (dx, dy, z = 0.6) => ({ x: anchor.x - group.x + dx, y: anchor.y - group.y + dy, z });
+
+  it('lets through what is ahead within the cone and turns away what is to the side or behind', () => {
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(0, 3), fovCos)).toBe(true);
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(1, 3), fovCos)).toBe(true); // 18.4 degrees off
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(1.2, 3), fovCos)).toBe(false); // 21.8 degrees off
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(3, 0), fovCos)).toBe(false);
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(0, -3), fovCos)).toBe(false);
+  });
+
+  it('does not look at height: that is the full test\'s to judge', () => {
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(0, 3, 0.05), fovCos)).toBe(true);
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(0, 3, 30), fovCos)).toBe(true);
+  });
+
+  it('leaves what is straight above or below the anchor to the full test', () => {
+    expect(couldBeWithinAttentionBearing(anchor, forward, group, at(0, 0, 0.2), fovCos)).toBe(true);
+  });
+
+  it('lets everything through when the facing has no length, as the full test has no bearing to judge then', () => {
+    expect(couldBeWithinAttentionBearing(anchor, { x: 0, y: 0, z: 0 }, group, at(3, 0), fovCos)).toBe(true);
+    expect(couldBeWithinAttentionBearing(anchor, { x: 0, y: 0, z: 0 }, group, at(0, -3), fovCos)).toBe(true);
+  });
+
+  // The full test as Shop runs it (#6090): the point looked at, then its bearing and distance.
+  const fullTestPicks = (facing, local, heightM) => {
+    const world = { x: group.x + local.x, y: group.y + local.y, z: attentionAimZ(anchor.z, group.z + local.z, heightM) };
+    const { distanceM, dot } = attentionBearingAndDistance(anchor, facing, world);
+    return isWithinAttentionRange(distanceM, dot, { radiusM: 4, fovCos });
+  };
+
+  it('never turns away a placement the full test would pick, wherever on its height the point looked at is', () => {
+    // A fixed scatter, so a failure is the same failure every run.
+    let seed = 12345;
+    const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    let picked = 0;
+    let turnedAway = 0;
+    for (let i = 0; i < 20000; i += 1) {
+      const yaw = random() * Math.PI * 2;
+      const facing = { x: Math.sin(yaw), y: Math.cos(yaw), z: 0 };
+      const local = at((random() - 0.5) * 12, (random() - 0.5) * 12, random() * 5);
+      const heightM = random() * 4;
+      const quick = couldBeWithinAttentionBearing(anchor, facing, group, local, fovCos);
+      if (fullTestPicks(facing, local, heightM)) { picked += 1; expect(quick).toBe(true); }
+      if (!quick) turnedAway += 1;
+    }
+    expect(picked).toBeGreaterThan(100);
+    // The cone is 40 of 360 degrees: about eight in nine are turned away.
+    expect(turnedAway).toBeGreaterThan(20000 * 0.85);
+  });
+
+  it('judges a facing shorter than one by its direction, as the full test does', () => {
+    const short = { x: 0, y: 0.01, z: 0 };
+    let seed = 777;
+    const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    let picked = 0;
+    for (let i = 0; i < 4000; i += 1) {
+      const local = at((random() - 0.5) * 6, (random() - 0.5) * 6, random() * 3);
+      expect(couldBeWithinAttentionBearing(anchor, short, group, local, fovCos)).toBe(couldBeWithinAttentionBearing(anchor, forward, group, local, fovCos));
+      if (fullTestPicks(short, local, 1)) { picked += 1; expect(couldBeWithinAttentionBearing(anchor, short, group, local, fovCos)).toBe(true); }
+    }
+    expect(picked).toBeGreaterThan(20);
   });
 });
 
