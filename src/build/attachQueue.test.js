@@ -3,19 +3,21 @@ import { describe, expect, it } from 'vitest';
 import { createAttachQueue } from './attachQueue.js';
 
 // A clock the test moves: reading a distance and attaching a product each cost what the test says.
-function setup({ count, readCostMs = 0, attachCostMs = 1, sliceMs = 4 }) {
+function setup({ count, readCostMs = 0, attachCostMs = 1, sliceMs = 4, waitShare, maxSliceMs }) {
   let nowMs = 0;
   let reads = 0;
   const attached = [];
   const queue = createAttachQueue({
     sliceMs,
+    waitShare,
+    maxSliceMs,
     now: () => nowMs,
     distanceOf(object) { reads += 1; nowMs += readCostMs; return object.dist; },
     attach(object) { attached.push(object); nowMs += attachCostMs; },
   });
   const objects = Array.from({ length: count }, (_, index) => ({ name: `p${index}`, dist: (index * 7919) % count }));
   objects.forEach((object) => queue.push(object));
-  return { queue, objects, attached, reads: () => reads, resetReads: () => { reads = 0; } };
+  return { queue, objects, attached, reads: () => reads, resetReads: () => { reads = 0; }, pass: (ms) => { nowMs += ms; } };
 }
 
 describe('the attach queue', () => {
@@ -77,5 +79,46 @@ describe('the attach queue', () => {
     expect(queue.drain()).toBe(5);
     expect(attached).toEqual(['d', 'b', 'a', 'c', 'e']);
     expect(queue.drain()).toBe(0);
+  });
+
+  // #6098, second slice: where the main thread is busy between the queue's turns, a turn may use a share of the wait.
+  describe('a drain that had to wait for its turn', () => {
+    const options = { count: 1000, attachCostMs: 1, sliceMs: 4, waitShare: 0.1, maxSliceMs: 32 };
+
+    it('takes the plain slice when turns come quickly', () => {
+      const { queue, pass } = setup(options);
+      expect(queue.drain()).toBe(4);
+      pass(4);
+      expect(queue.drain()).toBe(4);
+      pass(30);
+      expect(queue.drain()).toBe(4); // a tenth of 30 ms is under the slice
+    });
+
+    it('takes a tenth of a long wait, and never more than the cap', () => {
+      const { queue, pass } = setup(options);
+      queue.drain();
+      pass(200);
+      expect(queue.drain()).toBe(20);
+      pass(600);
+      expect(queue.drain()).toBe(32);
+      pass(5000);
+      expect(queue.drain()).toBe(32);
+    });
+
+    it('takes the plain slice on the first drain after the queue was empty, however long the page was quiet', () => {
+      const { queue, pass } = setup({ ...options, count: 3 });
+      expect(queue.drain()).toBe(3); // emptied
+      pass(60000);
+      for (let i = 0; i < 100; i++) queue.push({ name: `late${i}`, dist: i });
+      pass(500);
+      expect(queue.drain()).toBe(4);
+    });
+
+    it('keeps the fixed slice when no share is given', () => {
+      const { queue, pass } = setup({ count: 100, attachCostMs: 1, sliceMs: 4 });
+      queue.drain();
+      pass(1000);
+      expect(queue.drain()).toBe(4);
+    });
   });
 });
