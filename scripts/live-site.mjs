@@ -34,7 +34,7 @@
 //   pictured:<on|off>                      Shop: off judges every set as before #5845 (by its whole size, at the cautious sizes) for a figure or a still from the same spot; on puts the rule back.
 //   far                                    Shop: how many far people the page is drawing now (the far ring, #5782).
 //   scene                                  What a frame goes through whatever is drawn: the scene's objects, how many the every-frame matrix pass visits and works out again, and how many the renderer's search visits, by where they hang (#6093).
-//   buildlod                               In Build: how many placements show each version, how many have no cheaper versions attached yet, how many are held back undrawn, and the batches drawn, with the page's clock (#6098).
+//   buildlod                               In Build: how many placements show each version, how many have no cheaper versions attached yet, how many are held back undrawn, the batches drawn and how many of the batching's passes found nothing changed (#6096), with the page's clock (#6098).
 //   attention                              Shop: what the avatar is looking at now (the product's name, height and how high its middle stands), for how long, whether it is reaching toward it, how many placements the frame's test went through, and where the avatar stands (#6084, #6083).
 //   savefile:/uploads/<path>               Save one stored upload (a model behind the sign-in) in the out directory, read through this page's own session; a read, changes nothing (#5867).
 //   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
@@ -1209,7 +1209,7 @@ async function runStepAction(step, index) {
     case 'attention': // #6084, #6083: what holds the avatar's attention (and so what it reaches toward), and what the frame's test visited
       return page.evaluate(() => ({ ...(window.__testShopAttention?.() ?? null), avatar: window.__testShopAvatarPosition?.() ?? null, animState: window.__shopAvatarAnimState ?? null }));
     case 'buildlod': // #6098: Build: how many placements show each version, how many still have no versions attached, how many are held back undrawn, and the batches drawn
-      return page.evaluate(() => ({ atMs: Math.round(performance.now()), lod: window.__testBuildLodCounts?.() ?? null, batches: window.__testBuildBatchCounts?.() ?? null }));
+      return page.evaluate(() => ({ atMs: Math.round(performance.now()), lod: window.__testBuildLodCounts?.() ?? null, batches: window.__testBuildBatchCounts?.() ?? null, quietSyncs: window.__testBuildBatchQuietSyncs?.() ?? null }));
     case 'scene': // #6093: what a frame walks whatever is drawn: the objects the matrix pass visits (and how many work their matrix out again each frame) and those the renderer's search visits, by where they hang
       return page.evaluate(() => {
         const scenes = window.__liveSiteScenes ?? [];
