@@ -892,6 +892,7 @@ let lodLastApplyAtMs = null; // the frame time of the last pass's changes
 let lodLastBuildSpanMs = 0; // how long the last pass's first part was spread over (0 when it fitted in one frame)
 let lodPassesSpread = 0; // e2e: passes that did not fit in the frame of their tick
 let lodLastPassEnds = null; // e2e: the frame times of the last spread pass's three parts (#6081)
+let lodPassesDone = 0; // e2e: passes that have made their changes, spread or not
 
 // What a pass in flight relies on staying as it was: which lándlets are loaded, each one's list of placements (a
 // reload or a change of version assigns a new array; an arriving stage only lengthens it, which is allowed) and its sets.
@@ -960,6 +961,7 @@ function runLodPass({ whole = false } = {}) {
   } else lodLastBuildSpanMs = 0;
   lodLastApplyAtMs = frameNow;
   applyLodChanges(pass.tiers);
+  lodPassesDone += 1;
 }
 // The tick asks for a pass; every other frame carries on with one that is in flight (src/shop/flightMovement.js).
 function updateInstanceLodTiers({ whole = false } = {}) {
@@ -971,7 +973,8 @@ export function continueShopLodPass() {
 }
 // e2e: how many passes were spread over more than one frame, and whether one is in flight now.
 // #6081: and when the last spread pass finished its reading, ran its budgets and started its changes (frame times).
-window.__testShopLodPass = () => ({ spread: lodPassesSpread, inFlight: Boolean(lodPass), ends: lodLastPassEnds });
+// `done` counts every pass that has made its changes, so a walk can wait for passes and not for seconds.
+window.__testShopLodPass = () => ({ spread: lodPassesSpread, done: lodPassesDone, inFlight: Boolean(lodPass), ends: lodLastPassEnds });
 
 // #6063 (leaf 3): the version choice in two parts. On a lándlet of 7,500 placements one run cost about 22 ms at phone
 // speed, all in the frame of the 0.4 s tick: a frame or two dropped, two and a half times a second, while walking.

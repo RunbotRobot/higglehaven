@@ -130,14 +130,21 @@ const stats = () => page.evaluate(() => window.__testShopDrawStats());
 const versions = () => page.evaluate((n) => Array.from({ length: n }, (_, i) => window.__testShopInstanceTier(`spread-pass-${i}`)), COUNT);
 const passes = () => page.evaluate(() => window.__testShopLodPass());
 const differing = (a, b) => a.filter((v, i) => v !== b[i]).length;
-// The versions as they stand once passes have stopped changing them: two reads the same, a second apart.
+// The versions as they stand once passes have stopped changing them: two passes have made their changes since the versions
+// last differed, and nothing is fading. (It was "two reads the same, a second apart". On a runner that draws a frame every
+// 0.6 to 0.7 s a spread pass takes several seconds, so two such reads fell between two passes: with 20 of 600 placements
+// still waiting for their change, the whole pass that followed changed them and the comparison failed, 1 run in 3 of
+// #6082's stability job.)
 async function settled(label) {
+  const state = () => page.evaluate(() => ({ done: window.__testShopLodPass().done, fading: window.__testShopBatchCrossfades().inFlight }));
   let before = await versions();
-  for (let i = 0; i < 40; i++) {
-    await page.waitForTimeout(1000);
+  let since = (await state()).done;
+  for (let i = 0; i < 240; i++) {
+    await page.waitForTimeout(500);
     const now = await versions();
-    if (differing(before, now) === 0) return now;
-    before = now;
+    const { done, fading } = await state();
+    if (differing(before, now) !== 0) { before = now; since = done; continue; }
+    if (done >= since + 2 && fading === 0) return now;
   }
   check(false, `${label}: the versions never came to rest`);
   return before;
