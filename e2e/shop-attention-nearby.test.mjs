@@ -10,6 +10,8 @@
 //   - turning away lets go of it; turning back takes it up again;
 //   - sent in one step to the second crate (a teleport, further than the list reaches), the avatar's attention is on the
 //     second crate by the next frames, not half a second later and never on the first;
+//   - a frame's test goes through the one crate near, not both, and every placement's world position is its lándlet's
+//     place plus its own, which the test relies on;
 //   - no page errors.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -118,6 +120,12 @@ await page.waitForFunction(() => window.__testShopAttention().sustained === true
 const held = await attention();
 check(held.sustained === true && held.target === A_ID && held.elapsedS >= 1.5, `after a second and a half of looking, the attention counts as sustained (${JSON.stringify(held)})`);
 
+// #6083: the test takes a placement to stand at its lándlet's place plus its own. Held to the real world position here.
+const gap = await page.evaluate(() => window.__testShopPlacementPlaceGap());
+check(gap.count >= 2 && gap.worstM < 1e-6, `every placement's world position is its lándlet's place plus its own (${JSON.stringify(gap)})`);
+// And what a frame's test visits, which holds on any machine: of the two crates, only the one within the list's reach.
+check(held.listed === 1 && held.reached === 1, `a frame's test goes through the one crate near, not both (${JSON.stringify(held)})`);
+
 // Standing still for two seconds: the list is made a handful of times, not once a frame.
 const madeBefore = (await attention()).made;
 const drawn = await frames();
@@ -156,6 +164,8 @@ const after = await page.evaluate(([px, py, idA, idB]) => new Promise((resolve) 
 console.log('NOTE: after the step to the second crate:', JSON.stringify(after));
 check(after.target === B_ID && after.frames <= 3, `the second crate holds the avatar's attention within three frames of arriving (${JSON.stringify(after)})`);
 check(after.everFirst === false, 'and the first crate, 12 m behind, never does');
+const atSecond = await attention();
+check(atSecond.listed === 1, `and the list there holds the second crate alone (${JSON.stringify(atSecond)})`);
 
 check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
 await finish(browser, { pass, label: '#6083: the avatar\'s attention is found from a short list of what is near, made again on a move or every half second', errors });

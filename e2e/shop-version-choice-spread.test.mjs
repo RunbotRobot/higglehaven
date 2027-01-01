@@ -192,6 +192,10 @@ check((count(farSpread).full ?? 0) === 0, `from 26 m nothing is left on the full
 check(differing(farSpread, farWhole) === 0, `and again a whole pass changes nothing (${differing(farSpread, farWhole)} of ${COUNT} differ)`);
 const afterStats = await stats();
 check(afterStats.batchedPlacements === COUNT, `every placement is still drawn from a batch (${afterStats.batchedPlacements})`);
+// #6083: the attention test takes a placement to stand at its lándlet's place plus its own. These 600 are drawn from
+// batches, so each is a handle under its lándlet's holder: the other kind of placement from a lone model's.
+const placeGap = await page.evaluate(() => window.__testShopPlacementPlaceGap());
+check(placeGap.count >= COUNT && placeGap.worstM < 1e-6, `every batched placement's world position is its lándlet's place plus its own (${JSON.stringify(placeGap)})`);
 
 // Out of range while a pass is in flight: the lándlet unloads under it. Seeing the pass in flight and sending the avatar
 // away happen in one step inside the page, on the frame that shows it: read in one call and acted on in the next, the
