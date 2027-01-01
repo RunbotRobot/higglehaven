@@ -100,6 +100,60 @@ function restingMatrixPass(force) {
   }
 }
 
+// #6102: a placement that a batch draws is left out of the scene's pass altogether.
+//
+// After #6094 and #6103 the pass still called into every placement on every frame to find that it had not moved: on the
+// fleet's lándlet 5,873 calls, about 8 ms a frame at phone speed, for bricks drawn by five batches. Build's batching
+// (src/build/batching.js) knows which placements a batch draws and looks at each one's position, turn and scale on
+// its own quarter-second pass, so while a placement is marked `restsInBatch` the group that holds it does not go into
+// it during the scene's pass. The batching brings a marked placement up to date itself when it finds it changed
+// (refreshRestingParts), and takes the mark off the moment the placement draws itself again (selected, held, let go).
+// When the group itself moves, everything under it is worked out, marked or not.
+function holderMatrixPass(force) {
+  const state = this[REST];
+  if (scenePasses === 0) {
+    wholePass.call(this, force);
+    state.under.set(this.matrixWorld.elements);
+    return;
+  }
+  if (this.matrixAutoUpdate) this.updateMatrix();
+  if (this.matrixWorldNeedsUpdate || force) {
+    if (this.matrixWorldAutoUpdate === true) {
+      if (this.parent === null) this.matrixWorld.copy(this.matrix);
+      else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+    }
+    this.matrixWorldNeedsUpdate = false;
+    force = true;
+  }
+  const elements = this.matrixWorld.elements;
+  const moved = !sameElements(elements, state.under);
+  if (moved) state.under.set(elements);
+  const children = this.children;
+  for (let i = 0, count = children.length; i < count; i += 1) {
+    const child = children[i];
+    if (child.restsInBatch === true && !moved) continue;
+    child.updateMatrixWorld(force);
+  }
+}
+
+// Makes a group leave its `restsInBatch` children out of the scene's matrix pass. Safe to call twice; returns the group.
+export function restBatchedChildren(group) {
+  if (group[REST]) return group;
+  group[REST] = { under: new Float64Array(16).fill(NaN) };
+  group.restsBatchedChildren = true; // read by the scene count of scripts/live-site.mjs
+  group.updateMatrixWorld = holderMatrixPass;
+  return group;
+}
+
+// For whoever has just worked out a placement's own world matrix outside the scene's pass (the batching): brings its
+// parts, hidden ones included, under that matrix if they are not there already. Nothing to do for an object that does
+// not rest its parts: the scene's pass keeps those current.
+export function refreshRestingParts(object) {
+  const state = object[REST];
+  if (!state || !state.local) return;
+  if (state.added || !sameElements(object.matrixWorld.elements, state.under)) object.updateMatrixWorld(true);
+}
+
 // Makes a placement's object rest its hidden parts. Safe to call twice; returns the object.
 export function restHiddenParts(object) {
   if (object[REST]) return object;

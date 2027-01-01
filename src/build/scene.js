@@ -127,6 +127,7 @@ import { scene, camera, renderer, canvas, registerModeFrameUpdate } from '../wor
 import { recordRenderStateSample } from '../feedback/renderStateBuffer.js';
 import { createUndoHistoryLog } from './undoHistoryLog.js'; // #5594
 import { frameMonitorSample } from '../world/frameMonitor.js';
+import { restBatchedChildren } from '../world/restingParts.js';
 import { runClaimFlow } from '../claim/flow.js';
 import { currentAuthUser } from '../account/auth.js';
 import { ensureBuilderIdentity } from '../account/identity.js';
@@ -184,7 +185,7 @@ export let currentLevelIndex = 0;
 // and the latter is positioned from raycast hit points, which are already
 // world-space and therefore already elevation-correct once the meshes
 // they're cast against are.
-export const landletElevationGroup = new THREE.Group();
+export const landletElevationGroup = restBatchedChildren(new THREE.Group()); // #6102: placements a batch draws stay out of the every-frame matrix pass
 scene.add(landletElevationGroup);
 export function setCurrentLandletAreaM2(value) {
   currentLandletAreaM2 = value;
