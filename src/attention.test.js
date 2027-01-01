@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
+  attentionAimZ,
   attentionDistanceAndDot,
   couldBeWithinAttention,
   createAttentionNearby,
@@ -305,5 +306,30 @@ describe('createAttentionNearby (#6083)', () => {
     nearby.near({ x: 0, y: 0, z: 0 }, 5000, each);
     nearby.near({ x: 0, y: 0, z: 0 }, 100, each);
     expect(nearby.made).toBe(2);
+  });
+});
+
+describe('attentionAimZ (#6084)', () => {
+  const HEAD = 1.44;
+  it('looks at the top of a low product, whose middle is far below the head', () => {
+    expect(attentionAimZ(HEAD, 0.2, 0.4)).toBeCloseTo(0.4);
+  });
+  it('looks at eye level on a tall product', () => {
+    expect(attentionAimZ(HEAD, 3, 6)).toBeCloseTo(HEAD);
+  });
+  it('is unchanged when the head is level with the product', () => {
+    expect(attentionAimZ(HEAD, 1.44, 1)).toBeCloseTo(1.44);
+  });
+  it('takes the bottom of a product hanging above the head', () => {
+    expect(attentionAimZ(HEAD, 3.5, 1)).toBeCloseTo(3);
+  });
+  it('puts a low box inside the 20 degree cone at 3 m, where its middle was not', () => {
+    const fovCos = Math.cos((20 * Math.PI) / 180);
+    const anchor = { x: 0, y: 0, z: HEAD };
+    const forward = { x: 0, y: 1, z: 0 };
+    const middle = attentionDistanceAndDot(anchor, forward, { x: 0, y: 3, z: 0.2 });
+    expect(isWithinAttentionRange(middle.distanceM, middle.dot, { radiusM: 4, fovCos })).toBe(false);
+    const aimed = attentionDistanceAndDot(anchor, forward, { x: 0, y: 3, z: attentionAimZ(HEAD, 0.2, 0.4) });
+    expect(isWithinAttentionRange(aimed.distanceM, aimed.dot, { radiusM: 4, fovCos })).toBe(true);
   });
 });

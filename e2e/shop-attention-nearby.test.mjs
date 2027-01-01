@@ -68,10 +68,9 @@ const builder = buildersBody.builders.find((b) => b.label === LABEL);
 const { body: landletsBody } = await pageFetchJson(`/api/landlets?status=claimed&ownerBuilderId=${builder.builderId}&limit=100`);
 const landlet = landletsBody.landlets[0];
 
-// The crates stand 1.2 m up, at about the height of the avatar's head. Attention is a 20 degree cone from the head to a
-// placement's own origin within 4 m, and a placement standing on the ground has its origin at its foot: more than 20
-// degrees below the head from anywhere inside 4 m, so it never holds attention at all (found writing this walk; filed
-// apart, it is how attention has always been). A raised one does.
+// The crates are put 1.2 m up. A crate added through the API has its middle at the height given (Build rests a new one
+// on the ground, its middle at half its height), so at 1.2 m the crate spans the avatar's eye level from any spot within
+// reach and this walk does not depend on which point of a product the cone is aimed at (#6084, #6085).
 const CRATE_Z = 1.2;
 const A_ID = 'attention-crate-a';
 const B_ID = 'attention-crate-b';

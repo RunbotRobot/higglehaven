@@ -103,6 +103,16 @@ export function createAttentionNearby({ radiusM, marginM = 1, slackM = ATTENTION
   };
 }
 
+// #6084: which point of a product the avatar is looking at. A placement's origin is its middle (a new one rests on the
+// ground at z = height / 2), and the head is about 1.44 m up, so the middle of a low product is too far below the head to
+// be inside the 20 degree cone from most spots within 4 m (a 0.4 m box only from 3.4 to 4 m). The point taken is the one on
+// the product's own height nearest the head: the head's height clamped between the product's bottom and top. A tall product
+// is looked at at eye level; a low one by its top; a product whose middle was already near the head is unchanged.
+export function attentionAimZ(anchorZ, centreZ, heightM) {
+  const half = Math.max(0, heightM) / 2;
+  return Math.min(Math.max(anchorZ, centreZ - half), centreZ + half);
+}
+
 export function attentionDistanceAndDot(anchor, forward, itemWorldPosition) {
   const dx = itemWorldPosition.x - anchor.x;
   const dy = itemWorldPosition.y - anchor.y;
