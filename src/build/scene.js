@@ -68,6 +68,7 @@ import { isBudOpen } from '../ui/bud.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createRotationRings } from './rotationRings.js';
+import { restWhileHidden } from './restingHelper.js';
 import { createCoalescingSaveQueue } from '../coalescingSaveQueue.js';
 import { instanceDiffersFromSnapshot } from './snapshotDiff.js'; // #5594
 import { foldHistorySteps, projectedHistory } from './historySteps.js'; // #5594
@@ -597,7 +598,7 @@ function wireDraggingBehavior(transformControls) {
 // spin the product in place.
 // #5277: built by src/build/rotationRings.js, the one definition of the three rings (a seller's product in Sell wears the same).
 export const rotateControls = createRotationRings(camera, renderer.domElement);
-scene.add(rotateControls.getHelper());
+scene.add(restWhileHidden(rotateControls.getHelper())); // #6093: worked out only while shown
 wireDraggingBehavior(rotateControls);
 
 // Move: all three axes — X/Y ground-plane arrows and plane handles, plus a
@@ -643,7 +644,7 @@ translateControls.showXYZ = false; // the centre handle (a free move on the scre
     }
   }
 }
-scene.add(translateControls.getHelper());
+scene.add(restWhileHidden(translateControls.getHelper())); // #6093: worked out only while shown
 wireDraggingBehavior(translateControls);
 
 // An invisible anchor the Move gizmo attaches to instead of a real product
@@ -1204,7 +1205,7 @@ window.__testBundleRotateResult = () => ({
 // while it's happening.
 const trimControls = new TransformControls(camera, renderer.domElement);
 trimControls.setMode('scale');
-scene.add(trimControls.getHelper());
+scene.add(restWhileHidden(trimControls.getHelper())); // #6093: worked out only while shown
 // A template can be extensible on more than one axis at once (see
 // extensibleAxes/attachTrimControls) — each active axis gets its own
 // single-axis handle shown simultaneously, but never a combined

@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { createWorldCard } from '../ui/worldCard.js';
 import { createRotationRings } from '../build/rotationRings.js'; // #5277
+import { restWhileHidden } from '../build/restingHelper.js'; // #6093
 import { camera, renderer, scene } from '../world/scene.js';
 import { setWorldPointerVeto } from '../shop/flightMovement.js';
 import { sellerShowcaseMeshes, sellerShowcasePageIndex, loadSellerShowcasePage } from './showcase.js';
@@ -111,7 +112,7 @@ stockInput.addEventListener('input', () => setStatus(parseStockInput(stockInput.
 // Build's own rings are a separate instance (they push undo snapshots and persist a lándlet layout, none of which applies here), so this one
 // has its own handler. It is attached only while a card is open, and a ring that is not attached has no pick area at all.
 const rings = createRotationRings(camera, renderer.domElement);
-scene.add(rings.getHelper());
+scene.add(restWhileHidden(rings.getHelper())); // #6093: worked out only while shown
 const ringRay = new THREE.Raycaster();
 const ringPointer = new THREE.Vector2();
 let ringPressAt = 0;

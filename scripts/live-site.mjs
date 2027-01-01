@@ -33,6 +33,7 @@
 //   fades                                  Shop: the batch fades so far (started, running, hard swaps and why), the versions placements show, order violations (#5845).
 //   pictured:<on|off>                      Shop: off judges every set as before #5845 (by its whole size, at the cautious sizes) for a figure or a still from the same spot; on puts the rule back.
 //   far                                    Shop: how many far people the page is drawing now (the far ring, #5782).
+//   scene                                  What a frame goes through whatever is drawn: the scene's objects, how many the every-frame matrix pass visits and works out again, and how many the renderer's search visits, by where they hang (#6093).
 //   attention                              Shop: what the avatar is looking at now (the product's name, height and how high its middle stands), for how long, whether it is reaching toward it, how many placements the frame's test went through, and where the avatar stands (#6084, #6083).
 //   savefile:/uploads/<path>               Save one stored upload (a model behind the sign-in) in the out directory, read through this page's own session; a read, changes nothing (#5867).
 //   upload:<path>[:<selector>]             Sell: choose a local file on a file input (default the upload wizard's model input, #upload-file-input), as the file chooser would; local worlds only, it uploads (#4677).
@@ -160,6 +161,16 @@ if (options.serverTiming) {
   await context.route(`${baseUrl}/api/**`, (route) => route.continue({ headers: { ...route.request().headers(), 'x-server-timing': '1' } }));
 }
 const mainPage = page;
+// #6093: three.js announces every scene it makes to a devtools hook, if the page has one. The `scene` step counts what is in
+// the world's scene from that, on any build and with no hook of the app's own; the hook is only put in when the step is asked for.
+if (steps.some((s) => s.command === 'scene')) {
+  await page.addInitScript(() => {
+    const hook = new EventTarget();
+    window.__liveSiteScenes = [];
+    hook.addEventListener('observe', (event) => { if (event.detail?.isScene) window.__liveSiteScenes.push(event.detail); });
+    window.__THREE_DEVTOOLS__ = hook;
+  });
+}
 // #5543: against a world run by scripts/local-fake-stripe.mjs, the page's Stripe.js is the stub and every answer comes from the fake.
 const fakeStripePlan = { asked: [], webhooks: [], cardIntents: [] };
 if (options.fakeStripe) {
@@ -1196,6 +1207,29 @@ async function runStepAction(step, index) {
       return page.evaluate(() => ({ count: window.__shopFarPeopleCount ? window.__shopFarPeopleCount() : 0, first: (window.__shopFarPeople ? window.__shopFarPeople() : []).slice(0, 3), draw: window.__testShopDrawStats?.({ settle: false }) ?? null }));
     case 'attention': // #6084, #6083: what holds the avatar's attention (and so what it reaches toward), and what the frame's test visited
       return page.evaluate(() => ({ ...(window.__testShopAttention?.() ?? null), avatar: window.__testShopAvatarPosition?.() ?? null, animState: window.__shopAvatarAnimState ?? null }));
+    case 'scene': // #6093: what a frame walks whatever is drawn: the objects the matrix pass visits (and how many work their matrix out again each frame) and those the renderer's search visits, by where they hang
+      return page.evaluate(() => {
+        const scenes = window.__liveSiteScenes ?? [];
+        if (!scenes.length) return null;
+        const count = (o) => { let n = 1; for (const c of o.children) n += count(c); return n; };
+        const scene = scenes.map((candidate) => ({ candidate, n: count(candidate) })).sort((a, b) => b.n - a.n)[0].candidate; // the world's, not a preview's
+        const label = (o) => (o.name || o.type).replace(/[0-9a-f]{8,}|\d+/g, '#').slice(0, 40);
+        const groups = new Map();
+        const total = { objects: 0, matrixPass: 0, recomposed: 0, drawSearch: 0 };
+        const walk = (o, key, inPass, inDraw, depth) => {
+          const here = depth === 2 ? `${key} > ${label(o)}` : key;
+          const g = groups.get(here) ?? { objects: 0, matrixPass: 0, recomposed: 0, drawSearch: 0 };
+          groups.set(here, g);
+          for (const t of [g, total]) { t.objects += 1; if (inPass) { t.matrixPass += 1; if (o.matrixAutoUpdate) t.recomposed += 1; } if (inDraw) t.drawSearch += 1; }
+          // three's matrix pass goes on to every child, seen or not; only an object that replaces the pass stops it (the placement
+          // handle holder, and a handle helper at rest, which say so). The renderer's search stops at what is not visible.
+          const onward = inPass && !o.isPlacementHandleHolder && !(o.restsWhileHidden === true && o.visible === false);
+          for (const c of o.children) walk(c, here, onward, inDraw && o.visible !== false && c.visible !== false, depth + 1);
+        };
+        for (const child of scene.children) walk(child, label(child), true, child.visible !== false, 1);
+        const top = [...groups.entries()].sort((a, b) => b[1].matrixPass - a[1].matrixPass).slice(0, 18).map(([where, g]) => ({ where, ...g }));
+        return { scenes: scenes.length, total, top };
+      });
     case 'fades': // #5845: the batch fades so far (started, running, hard swaps and why), the versions the placements show, how many drawn placements show a worse version than a farther one, and (`sizes`) how large on screen the placements drawn in each version are, in view and in all
       return page.evaluate(() => ({ crossfades: window.__testShopBatchCrossfades?.() ?? null, tiers: window.__testShopBatchTierCounts?.() ?? null, orderViolations: window.__testShopBatchOrderViolations?.() ?? null, sizes: window.__testShopBatchTierSizes?.() ?? null, sets: (() => { const sets = window.__testShopSetTiers?.() ?? []; const px = sets.map((set) => set.px).filter((value) => Number.isFinite(value)); return { count: sets.length, farPictured: sets.filter((set) => set.farPictured === true).length, pxMin: px.length ? Math.min(...px) : null, pxMax: px.length ? Math.max(...px) : null }; })() }));
     case 'pictured': // #5845: the rule that judges a set whose far versions carry their sides' picture at a lone product's sizes, off or on for this page
@@ -1317,7 +1351,7 @@ try {
         result.steps.push({ step: label, ok: value.within, endedAtMs, budget: value, ...(value.within ? {} : { error: value.line }) });
         continue;
       }
-      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'far' ? { far: value } : {}), ...(step.command === 'attention' ? { attention: value } : {}), ...(step.command === 'fades' ? { fades: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'savefile' ? { saved: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'fingers' || step.command === 'dbltap' ? { preview: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
+      result.steps.push({ step: label, ok: true, endedAtMs, ...(value !== null && (step.command === 'stats' || step.command === 'lap') ? { stats: value } : {}), ...(step.command === 'cover' ? { cover: value } : {}), ...(step.command === 'mem' ? { mem: value } : {}), ...(step.command === 'others' ? { others: value } : {}), ...(step.command === 'far' ? { far: value } : {}), ...(step.command === 'attention' ? { attention: value } : {}), ...(step.command === 'scene' ? { scene: value } : {}), ...(step.command === 'fades' ? { fades: value } : {}), ...(step.command === 'pos' ? { pos: value } : {}), ...(step.command === 'peer' && ['pos', 'join'].includes(step.args[0]) ? { pos: value } : {}), ...(step.command === 'marks' ? { marks: value } : {}), ...(step.command === 'aria' ? { aria: value } : {}), ...(step.command === 'rect' ? { rect: value } : {}), ...(step.command === 'savefile' ? { saved: value } : {}), ...(step.command === 'dragitem' || step.command === 'drag' || step.command === 'nudge' || step.command === 'pinch' || step.command === 'place' ? { drag: value } : {}), ...(step.command === 'fingers' || step.command === 'dbltap' ? { preview: value } : {}), ...(step.command === 'pushpeer' ? { push: value } : {}), ...(step.command === 'swipe' ? { swipe: value } : {}), ...(step.command === 'probe' ? { probe: value } : {}), ...(step.command === 'focus' ? { focus: value } : {}) });
     } catch (error) {
       // #3817: one plain line naming the step, on the screen as well as in the report.
       const line = `step "${label}" failed: ${error.message.split('\n')[0]}`;
