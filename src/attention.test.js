@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
+  ATTENTION_FLOOR_TOP_M,
+  ATTENTION_MAX_BELOW_RAD,
   attentionAimZ,
+  attentionBearingAndDistance,
   attentionDistanceAndDot,
   couldBeWithinAttention,
   createAttentionNearby,
@@ -331,5 +334,45 @@ describe('attentionAimZ (#6084)', () => {
     expect(isWithinAttentionRange(middle.distanceM, middle.dot, { radiusM: 4, fovCos })).toBe(false);
     const aimed = attentionDistanceAndDot(anchor, forward, { x: 0, y: 3, z: attentionAimZ(HEAD, 0.2, 0.4) });
     expect(isWithinAttentionRange(aimed.distanceM, aimed.dot, { radiusM: 4, fovCos })).toBe(true);
+  });
+});
+
+describe('attentionBearingAndDistance (#6090)', () => {
+  const HEAD = 1.44;
+  const anchor = { x: 0, y: 0, z: HEAD };
+  const forward = { x: 0, y: 1, z: 0 };
+  const fovCos = Math.cos((20 * Math.PI) / 180);
+  const looked = (aim) => {
+    const { distanceM, dot } = attentionBearingAndDistance(anchor, forward, aim);
+    return isWithinAttentionRange(distanceM, dot, { radiusM: 4, fovCos });
+  };
+  it('looks at a low product from close by, where the 3-D cone did not (a 0.4 m top from 2 m)', () => {
+    expect(looked({ x: 0, y: 2, z: 0.4 })).toBe(true);
+    const old = attentionDistanceAndDot(anchor, forward, { x: 0, y: 2, z: 0.4 });
+    expect(isWithinAttentionRange(old.distanceM, old.dot, { radiusM: 4, fovCos })).toBe(false);
+  });
+  it('still judges left and right by the bearing: 20 degrees off the facing counts, 30 does not', () => {
+    const at = (deg) => ({ x: 3 * Math.sin((deg * Math.PI) / 180), y: 3 * Math.cos((deg * Math.PI) / 180), z: HEAD });
+    expect(looked(at(15))).toBe(true);
+    expect(looked(at(30))).toBe(false);
+  });
+  it('leaves out what is behind', () => {
+    expect(looked({ x: 0, y: -2, z: HEAD })).toBe(false);
+  });
+  it('does not pick what is steeply below the head, at the avatar\'s feet', () => {
+    expect(looked({ x: 0, y: 0.5, z: 0.2 })).toBe(false);
+    expect(looked({ x: 0, y: 1, z: 0.4 })).toBe(true); // about 46 degrees down
+    expect(ATTENTION_MAX_BELOW_RAD).toBeCloseTo((50 * Math.PI) / 180);
+  });
+  it('keeps the distance the straight line, so 4 m is still the limit', () => {
+    expect(looked({ x: 0, y: 3.9, z: HEAD })).toBe(true);
+    expect(looked({ x: 0, y: 4.1, z: HEAD })).toBe(false);
+  });
+  it('picks a product above the head', () => {
+    expect(looked({ x: 0, y: 2, z: 3 })).toBe(true);
+  });
+  it('names the height under which a product lying on the ground is a floor', () => {
+    expect(ATTENTION_FLOOR_TOP_M).toBeGreaterThan(0.11); // a brick lying down
+    expect(ATTENTION_FLOOR_TOP_M).toBeLessThan(0.23); // the DVD player in the live world
   });
 });

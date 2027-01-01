@@ -122,6 +122,29 @@ export function attentionDistanceAndDot(anchor, forward, itemWorldPosition) {
   return { distanceM, dot };
 }
 
+// #6090: the cone of #215 was three-dimensional, so with the facing level its 20 degrees also limited how far below the head
+// a product could be: a low product (a table, the DVD player) was looked at only from a narrow band of distances and a person
+// who walked up beside one got nothing. Left and right is now judged on the bearing alone (the angle on the ground between
+// the facing and the product), and how far below the head a product may be is its own limit, `maxBelowRad` (the product a
+// step or two ahead is picked; what lies at the avatar's feet is not). The distance stays the straight line. `dot` is
+// the cosine of the bearing, or -1 when the product is outside the vertical limit, so the same pickNearestInRange applies.
+export const ATTENTION_MAX_BELOW_RAD = (50 * Math.PI) / 180;
+// What lies flat on the ground (a paved court of bricks) is a floor, not something to reach for: a product whose top is
+// lower than this (above its lándlet's ground, metres) is left out. The DVD player in the live world is 0.23 m.
+export const ATTENTION_FLOOR_TOP_M = 0.15;
+export function attentionBearingAndDistance(anchor, forward, aimPosition, maxBelowRad = ATTENTION_MAX_BELOW_RAD) {
+  const dx = aimPosition.x - anchor.x;
+  const dy = aimPosition.y - anchor.y;
+  const dz = aimPosition.z - anchor.z;
+  const distanceM = Math.hypot(dx, dy, dz);
+  const horizontalM = Math.hypot(dx, dy);
+  const below = Math.atan2(-dz, horizontalM); // negative when the product is above the head
+  if (below > maxBelowRad) return { distanceM, dot: -1 };
+  const forwardLen = Math.hypot(forward.x, forward.y);
+  if (horizontalM < 1e-6 || forwardLen < 1e-6) return { distanceM, dot: 1 };
+  return { distanceM, dot: (dx * forward.x + dy * forward.y) / (horizontalM * forwardLen) };
+}
+
 // Picks the nearest in-range-and-in-view candidate, or null if none
 // qualify. candidates: an array of { id, distanceM, dot }, in any order —
 // ties (equal distanceM) keep whichever was seen first.
