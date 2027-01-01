@@ -4,7 +4,7 @@
 // time at all (window.__testSetShopLodSliceMs(0)) a wall of 600 placements takes several frames a pass.
 //
 // It checks that passes spread over frames end at the same versions, placement by placement, as a pass run whole in one
-// go from the same spot; that they do make changes (walking away, everything steps down); and that walking out of range
+// go from the same spot; that such a pass runs its budgets and its changes each in a frame of their own (#6081); that they do make changes (walking away, everything steps down); and that walking out of range
 // while a pass is in flight throws nothing.
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -159,6 +159,13 @@ await page.evaluate(() => window.__testSetShopLodSliceMs(0));
 await teleport([cx, cy], false);
 await page.waitForFunction((was) => window.__testShopLodPass().spread >= was + 3, startPasses.spread, { timeout: 60000 });
 const nearSpread = await settled('beside the wall, spread passes');
+// #6081: a spread pass keeps its three parts in three frames: the frame that finished the reading ran no budgets, and the
+// frame that ran the budgets made no changes. Read on the pass that ended last (frame times, ms).
+{
+  const { ends } = await passes();
+  console.log('NOTE: the last spread pass finished its reading, ran its budgets and made its changes at:', JSON.stringify(ends));
+  check(!!ends && ends.builtAtMs < ends.budgetsAtMs && ends.budgetsAtMs < ends.changesAtMs, `the reading's last piece, the budgets and the changes ran in three different frames (${JSON.stringify(ends)})`);
+}
 await page.evaluate(() => window.__testForceShopProximityCheck()); // one pass, whole, from the same spot
 await page.waitForTimeout(800);
 const nearWhole = await versions();
