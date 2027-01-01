@@ -225,6 +225,7 @@
   "fake-stripe-dispute.test.mjs": 150000,
   "fake-stripe-payout.test.mjs": 150000,
   "redeem-charge-line.test.mjs": 30000,
+  "shop-attention-nearby.test.mjs": 38000,
   "upload-payout-rule-line.test.mjs": 30000,
   "fake-stripe-earnings.test.mjs": 160000,
   "fake-stripe-held-sale.test.mjs": 170000,
