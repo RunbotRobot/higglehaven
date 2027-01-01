@@ -5787,7 +5787,7 @@ export function smallItemNearTap(clientX, clientY) {
   let best = null;
   let bestDistance = SMALL_TAP_PX;
   for (const mesh of productMeshes) {
-    if (!mesh.visible) continue;
+    if (!mesh.visible && !mesh.restsInBatch) continue; // #6102: a batch draws an item that is hidden for the renderer
     smallTapCentre.copy(mesh.position);
     landletElevationGroup.localToWorld(smallTapCentre);
     const distance = camera.position.distanceTo(smallTapCentre);
