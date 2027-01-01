@@ -32,16 +32,43 @@ export function createObstacleIndex({ radiusOf, cellM = DEFAULT_CELL_M }) {
 
   function add(placement) {
     const radius = radiusOf(placement);
-    const cx = Math.floor(placement.position.x / cellM);
-    const cy = Math.floor(placement.position.y / cellM);
+    const { x, y } = placement.position;
+    const cx = Math.floor(x / cellM);
+    const cy = Math.floor(y / cellM);
     if (!(radius <= cellM) || !(Math.abs(cx) < OFFSET) || !(Math.abs(cy) < OFFSET)) {
       large.push(placement);
       return;
     }
     const key = cellKey(cx, cy);
-    const cell = cells.get(key);
-    if (cell) cell.push(placement);
-    else cells.set(key, [placement]);
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = { placements: [], xs: [], ys: [], radii: [] };
+      cells.set(key, cell);
+    }
+    // #6087: where it stands and how far it reaches are kept beside it (neither changes, see the top of this file), so a
+    // question can pass over it without touching the placement itself.
+    cell.placements.push(placement);
+    cell.xs.push(x);
+    cell.ys.push(y);
+    cell.radii.push(radius);
+  }
+
+  // #6087: the placements of one cell that could touch the question. Two footprints can only overlap when their centres
+  // are no further apart than the two reaches together, so one that is further is not offered. The cells round a spot
+  // are a square about 6 m on a side; beside a wall of bricks that was several hundred bricks a question, nearly all of
+  // them metres from the avatar's feet, and each one offered paid for its size, its corners and the overlap test (70 ms
+  // of a 5 s walk at phone speed on the fleet's lándlet). A question that cannot be placed (x or y not a number) fails
+  // no comparison here and is offered everything, as before.
+  function visitCell(cell, x, y, reachM, visit) {
+    const { placements, xs, ys, radii } = cell;
+    for (let i = 0; i < placements.length; i++) {
+      const dx = xs[i] - x;
+      const dy = ys[i] - y;
+      const reach = reachM + radii[i];
+      if (dx * dx + dy * dy > reach * reach) continue;
+      if (visit(placements[i]) === true) return true;
+    }
+    return false;
   }
 
   function follow(list) {
@@ -56,8 +83,9 @@ export function createObstacleIndex({ radiusOf, cellM = DEFAULT_CELL_M }) {
 
   return {
     // Calls visit(placement) for every placement of `list` whose footprint could come within `reachM` of (x, y), both in
-    // the list's own frame. It may also offer some that turn out not to (the caller's own test decides); it never leaves
-    // one out. Stops, and returns true, when a visit returns true.
+    // the list's own frame: every one whose centre is within its own reach plus `reachM` of the spot, and (#6087) of the
+    // placements filed in a cell, only those. The few too large for a cell are offered to every question. The caller's
+    // own test still decides; none that could matter is left out. Stops, and returns true, when a visit returns true.
     forEachNear(list, x, y, reachM, visit) {
       follow(list);
       for (let i = 0; i < large.length; i++) if (visit(large[i]) === true) return true;
@@ -69,14 +97,13 @@ export function createObstacleIndex({ radiusOf, cellM = DEFAULT_CELL_M }) {
       // A question that cannot be placed, or one so wide that it covers more cells than there are, is answered by
       // going through the cells there are.
       if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= cells.size)) {
-        for (const cell of cells.values()) for (let i = 0; i < cell.length; i++) if (visit(cell[i]) === true) return true;
+        for (const cell of cells.values()) if (visitCell(cell, x, y, reachM, visit)) return true;
         return false;
       }
       for (let cx = x0; cx <= x1; cx++) {
         for (let cy = y0; cy <= y1; cy++) {
           const cell = cells.get(cellKey(cx, cy));
-          if (!cell) continue;
-          for (let i = 0; i < cell.length; i++) if (visit(cell[i]) === true) return true;
+          if (cell && visitCell(cell, x, y, reachM, visit)) return true;
         }
       }
       return false;

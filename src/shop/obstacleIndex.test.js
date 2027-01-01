@@ -108,6 +108,37 @@ describe('createObstacleIndex', () => {
     expect(indexNear(index, first, 1, 1, 0.3)).toEqual([first[0]]);
   });
 
+  it('offers, of the placements filed in a cell, exactly those whose reach could touch the question (#6087)', () => {
+    // A wall of 3,000 small bricks along one line, like the fleet's: the cells round a spot hold hundreds of them.
+    const random = seeded(6087);
+    const list = [];
+    for (let i = 0; i < 3000; i++) list.push(placement((random() - 0.5) * 30, (random() - 0.5) * 0.4, 0.13));
+    const index = createObstacleIndex({ radiusOf });
+    let offered = 0;
+    let questions = 0;
+    for (let q = 0; q < 200; q++) {
+      const x = (random() - 0.5) * 30;
+      const y = (random() - 0.5) * 3;
+      const reach = 0.42; // the avatar's footprint
+      const seen = indexNear(index, list, x, y, reach);
+      expect(new Set(seen)).toEqual(new Set(plainNear(list, x, y, reach)));
+      expect(new Set(seen).size).toBe(seen.length);
+      offered += seen.length;
+      questions += 1;
+    }
+    expect(index.stats().large).toBe(0);
+    // about 100 bricks stand on each metre of this wall; a question used to be offered the 600 or so in its cells
+    expect(offered / questions).toBeLessThan(120);
+    expect(offered).toBeGreaterThan(1000); // and the comparison was not of empty answers
+  });
+
+  it('touching exactly at the two reaches together is offered', () => {
+    const index = createObstacleIndex({ radiusOf });
+    const list = [...elsewhere(), placement(1, 0, 0.25)];
+    expect(indexNear(index, list, 0, 0, 0.75)).toEqual([list[list.length - 1]]);
+    expect(indexNear(index, list, 0, 0, 0.74)).toEqual([]);
+  });
+
   it('stops when a visit says so', () => {
     const index = createObstacleIndex({ radiusOf });
     const list = [placement(0, 0, 0.2), placement(0.1, 0, 0.2), placement(0.2, 0, 0.2)];
