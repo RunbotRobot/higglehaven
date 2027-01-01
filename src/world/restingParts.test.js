@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { countScenePasses, restHiddenParts } from './restingParts.js';
+import { countScenePasses, restHiddenParts, restBatchedChildren, refreshRestingParts } from './restingParts.js';
 
 // #6094: a placement as Build holds one: its model shown or hidden, and two cheaper versions hidden, each a small tree.
 function part(name, visible) {
@@ -181,5 +181,92 @@ describe('restHiddenParts (#6094)', () => {
     expect(visits()).toBe(3);
     const placement = new THREE.Group();
     expect(restHiddenParts(restHiddenParts(placement))).toBe(placement);
+  });
+});
+
+// #6102: a placement a batch draws is marked, and the group that holds it leaves it out of the scene's pass.
+describe('restBatchedChildren (#6102)', () => {
+  function held() {
+    const made = setUp();
+    restBatchedChildren(made.landlet);
+    made.scene.updateMatrixWorld();
+    return made;
+  }
+  // How many times the scene's pass goes into an object.
+  function visits(object) {
+    let n = 0;
+    const original = object.updateMatrixWorld;
+    object.updateMatrixWorld = function countedPass(force) { n += 1; return original.call(this, force); };
+    return () => n;
+  }
+
+  it('goes into an unmarked placement on every frame, and not at all into a marked one', () => {
+    const { scene, placement } = held();
+    const seen = visits(placement);
+    scene.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    expect(seen()).toBe(2);
+    placement.restsInBatch = true;
+    for (let frame = 0; frame < 5; frame += 1) scene.updateMatrixWorld();
+    expect(seen()).toBe(2);
+    placement.restsInBatch = false;
+    scene.updateMatrixWorld();
+    expect(seen()).toBe(3);
+  });
+
+  it('a marked placement that is moved stays where it was until it is brought up to date, then its hidden parts stand with it', () => {
+    const { scene, placement, mid } = held();
+    placement.restsInBatch = true;
+    placement.position.set(7, 8, 0.5);
+    scene.updateMatrixWorld();
+    expect(placeOf(mid.mesh).distanceTo(expected({ x: 3, y: 4, z: 0.5 }))).toBeLessThan(1e-9);
+    // What the batching does when it finds the placement changed: its own world matrix, then its parts.
+    placement.updateWorldMatrix(false, false);
+    refreshRestingParts(placement);
+    expect(placeOf(mid.mesh).distanceTo(expected({ x: 7, y: 8, z: 0.5 }))).toBeLessThan(1e-9);
+  });
+
+  it('refreshRestingParts does nothing when the parts already stand under the placement\'s matrix', () => {
+    const { placement, mid } = held();
+    placement.restsInBatch = true;
+    const worked = counted(mid.mesh);
+    placement.updateWorldMatrix(false, false);
+    refreshRestingParts(placement);
+    refreshRestingParts(placement);
+    expect(worked()).toBe(0);
+  });
+
+  it('works out marked placements too when the group itself moves', () => {
+    const { scene, landlet, placement, mid } = held();
+    placement.restsInBatch = true;
+    scene.updateMatrixWorld();
+    landlet.position.z = 6;
+    scene.updateMatrixWorld();
+    const at = expected({ x: 3, y: 4, z: 0.5 });
+    at.z += 6;
+    expect(placeOf(mid.mesh).distanceTo(at)).toBeLessThan(1e-9);
+    const seen = visits(placement);
+    scene.updateMatrixWorld();
+    expect(seen()).toBe(0);
+  });
+
+  it('picks a marked placement up in the frame its mark comes off, where it now stands', () => {
+    const { scene, placement, model } = held();
+    placement.restsInBatch = true;
+    placement.position.set(1, 1, 0.5);
+    scene.updateMatrixWorld();
+    placement.restsInBatch = false;
+    model.container.visible = true;
+    scene.updateMatrixWorld();
+    expect(placeOf(model.mesh).distanceTo(expected({ x: 1, y: 1, z: 0.5 }))).toBeLessThan(1e-9);
+  });
+
+  it('does the whole tree when asked outside the scene\'s pass, and is safe to ask twice', () => {
+    const { landlet, placement, mid } = held();
+    expect(restBatchedChildren(landlet)).toBe(landlet);
+    placement.restsInBatch = true;
+    placement.position.set(2, 2, 0.5);
+    landlet.updateMatrixWorld(true);
+    expect(placeOf(mid.mesh).distanceTo(expected({ x: 2, y: 2, z: 0.5 }))).toBeLessThan(1e-9);
   });
 });

@@ -35,6 +35,7 @@ import * as THREE from 'three';
 import { batchKey, MIN_BATCH_SIZE } from '../shop/instanceBatching.js';
 import { TIER_FULL, TIER_MID, TIER_FAR } from '../shop/lodTier.js';
 import { createArrivalDissolve } from '../shop/arrivalEffect.js';
+import { refreshRestingParts } from '../world/restingParts.js';
 import { BATCH_CROSSFADE_MS, BATCH_CROSSFADE_MAX_COHORTS, BATCH_CROSSFADE_MAX_TRANSIENT_MESHES, BATCH_CROSSFADE_MAX_TRIANGLES, BATCH_CROSSFADE_MAX_WAIT_MS } from '../shop/batchCrossfade.js';
 
 // A batch is culled as a whole, so one batch for a whole wall is drawn while any of it is in view.
@@ -295,6 +296,7 @@ export function createBuildBatching({
   function unhide(object) {
     const root = object.userData.batchRoot;
     object.userData.batchRoot = undefined;
+    object.restsInBatch = false; // #6102: draws itself again, so the scene's pass keeps it current again
     if (!root) return;
     if (object.userData.lodHeld) return; // #4003: a held item stays undrawn until it is let in
     // Drawn as itself again if the version it hid is still the one it shows (a version the item has
@@ -371,7 +373,9 @@ export function createBuildBatching({
       if (members.length < minBatchSize) { wanted.delete(key); continue; }
       // #6094: only each member's own world matrix is read below. This used to work out every member's whole tree
       // (its model and both cheaper versions, 21 objects for a brick) on every sync, four times a second.
-      for (const member of members) member.updateWorldMatrix(false, false);
+      // #6102: a member a batch draws is not visited by the scene's pass (restsInBatch), so its parts, the hidden copy it
+      // is picked by among them, are brought under its matrix here when that matrix is not the one they stand under.
+      for (const member of members) { member.updateWorldMatrix(false, false); refreshRestingParts(member); }
       const roots = members.map(shownRoot);
       const attempt = waiting.get(key);
       if (attempt && attempt.epoch === roomEpoch && attempt.cohorts === cohorts.size
@@ -386,6 +390,7 @@ export function createBuildBatching({
         for (let i = 0; i < members.length; i++) {
           members[i].userData.batchRoot = roots[i];
           roots[i].visible = false;
+          members[i].restsInBatch = true;
         }
         continue;
       }
@@ -416,6 +421,7 @@ export function createBuildBatching({
       for (let i = 0; i < members.length; i++) {
         members[i].userData.batchRoot = roots[i];
         roots[i].visible = false;
+        members[i].restsInBatch = true; // #6102: out of the scene's every-frame matrix pass while a batch draws it
       }
       kept.add(key);
     }

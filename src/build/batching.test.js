@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { createBuildBatching, shownRoot } from './batching.js';
+import { countScenePasses, restHiddenParts, restBatchedChildren } from '../world/restingParts.js';
 
 const template = { templateId: 'brick', modelUrl: '/models/brick.glb', dimensions: { width: 1, depth: 1, height: 1 } };
 const sharedGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -862,5 +863,65 @@ describe('Build batching: a quiet pass is skipped, and everything a sync depends
       batching.sync(objects);
       expect(batching.quietSyncs).toBe(quiet);
     }
+  });
+});
+
+// #6102: a placement a batch draws is marked so the scene's every-frame matrix pass leaves it alone, and the batching
+// itself keeps it (and the hidden copy it is picked by) where it stands.
+describe('Build batching marks what a batch draws as resting (#6102)', () => {
+  it('marks every batched item, and takes the mark off the moment one draws itself again', () => {
+    const { selected, batching, objects } = setup(8);
+    batching.sync(objects);
+    for (const object of objects) expect(object.restsInBatch).toBe(true);
+    selected.add(objects[2]);
+    batching.releaseNow(objects[2]); // what the selection does at once, before the next pass
+    expect(objects[2].restsInBatch).toBe(false);
+    batching.sync(objects);
+    expect(objects[2].restsInBatch).toBe(false);
+    objects[5].userData.lodHeld = true;
+    batching.sync(objects);
+    expect(objects[5].restsInBatch).toBe(false);
+    for (const index of [0, 1, 3, 4, 6, 7]) expect(objects[index].restsInBatch).toBe(true);
+    selected.delete(objects[2]);
+    batching.sync(objects);
+    expect(objects[2].restsInBatch).toBe(true);
+  });
+
+  it('never marks what it does not batch: a handful, a sign, everything while switched off', () => {
+    const few = setup(3);
+    few.batching.sync(few.objects);
+    for (const object of few.objects) expect(object.restsInBatch).not.toBe(true);
+    const { batching, objects } = setup(8);
+    objects[0].userData.isCommunitySign = true;
+    batching.sync(objects);
+    expect(objects[0].restsInBatch).not.toBe(true);
+    batching.setEnabled(false);
+    batching.sync(objects);
+    for (const object of objects) expect(object.restsInBatch).not.toBe(true);
+  });
+
+  it('a batched item moved with nothing selected is drawn, and picked through its hidden copy, at the new place after the next pass', () => {
+    const scene = countScenePasses(new THREE.Scene());
+    const landlet = restBatchedChildren(new THREE.Group());
+    scene.add(landlet);
+    const batching = createBuildBatching({ scene, isSelected: () => false });
+    const objects = Array.from({ length: 8 }, (_, index) => restHiddenParts(item(`i${index}`, index * 2)));
+    objects.forEach((object) => landlet.add(object));
+    scene.updateMatrixWorld();
+    batching.sync(objects);
+    for (let frame = 0; frame < 3; frame += 1) scene.updateMatrixWorld();
+    objects[3].position.y = 5; // an undo, a reconcile: moved without being selected
+    for (let frame = 0; frame < 3; frame += 1) scene.updateMatrixWorld(); // the frames before the quarter-second pass: not visited
+    batching.sync(objects);
+    const mesh = scene.children.find((child) => child.isInstancedMesh);
+    const drawn = new THREE.Matrix4();
+    mesh.getMatrixAt(3, drawn);
+    expect(new THREE.Vector3().setFromMatrixPosition(drawn).y).toBeCloseTo(5);
+    const raycaster = new THREE.Raycaster(new THREE.Vector3(objects[3].position.x, 5, 10), new THREE.Vector3(0, 0, -1));
+    const hits = raycaster.intersectObjects(objects, true);
+    expect(hits.length).toBeGreaterThan(0);
+    let owner = hits[0].object;
+    while (owner && !objects.includes(owner)) owner = owner.parent;
+    expect(owner).toBe(objects[3]);
   });
 });
