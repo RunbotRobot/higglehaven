@@ -542,6 +542,20 @@ export function meshDimensions(mesh) {
 // prepared once and every placement gets its own clone, like the full model.
 const tierScenesCache = new Map(); // template versions -> Promise<{ mid, far }>
 
+// #6107: how much of a frame the build made in a viewer's browser may take. The builder's own default (8 ms a frame)
+// is for a seller waiting at the upload step. A shopper is walking: on the live site a product of 11,000 triangles
+// with no stored versions took 8 ms of every frame for about ten seconds of phone time, on every visit near it.
+// The viewer's build gets a share of the time that passes instead: a tenth of the wait since its last slice, never
+// under 2 ms and never over the builder's 8. At sixty frames a second that is 2 ms a frame, which leaves the frame to
+// the world; where frames come slowly (a weak device, software GL) a slice is a small part of a wait that is already
+// there, and the build is not left for minutes. The product stands as its full model until it is done, as before.
+export const VIEWER_TIER_BUILD_BUDGET_MS = 2;
+export const VIEWER_TIER_BUILD_SHARE = 0.1;
+export const VIEWER_TIER_BUILD_BUDGET_MAX_MS = 8;
+export function viewerTierBuildBudgetMs(waitedMs) {
+  return Math.min(VIEWER_TIER_BUILD_BUDGET_MAX_MS, Math.max(VIEWER_TIER_BUILD_BUDGET_MS, waitedMs * VIEWER_TIER_BUILD_SHARE));
+}
+
 // A promise chain so only one in-browser build runs at a time: each one is cut
 // into slices that yield to rendering (#3396), and two at once would double the
 // share of every frame they take.
@@ -586,7 +600,7 @@ async function loadTierScenesUncached(template) {
   try {
     const full = await loadModelScene(template.modelUrl);
     stored = storedVersionsForPlacedCopy(stored, full);
-    const run = tierBuildTail.then(() => buildModelTiers(full, { nextFrame: nextAnimationFrame }));
+    const run = tierBuildTail.then(() => buildModelTiers(full, { nextFrame: nextAnimationFrame, frameBudgetMs: viewerTierBuildBudgetMs }));
     tierBuildTail = run.catch(() => {});
     built = await run;
   } catch (err) {
