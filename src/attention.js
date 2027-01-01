@@ -67,6 +67,42 @@ export function couldBeWithinAttention(anchor, groupPosition, localPosition, rad
   return dx * dx + dy * dy + dz * dz <= reach * reach;
 }
 
+// #6083: the short list the every-frame test visits. #6063 made each visit to a placement cheap, but there were still
+// 7,500 of them a frame on the fleet's lándlet to find the handful within reach: 3.7 ms a frame at phone speed, the
+// largest single item in a frame there. The list holds every placement within the radius (and the cheap test's margin)
+// plus `slackM` of where the anchor stood when the list was made. While the anchor is within `slackM` of that spot,
+// whatever is within reach of it now is in the list (the triangle inequality), so testing the list is the same as testing
+// everything. It is made again when the anchor has moved further than the slack (a teleport is covered in the frame it
+// happens) or when it is `maxAgeMs` old, which is how a placement that has just arrived gets in: attention needs a
+// second and a half of looking before it counts (SHOP_ATTENTION_DWELL_S), so half a second late is well inside it.
+// `eachPlacement(visit)` calls visit(groupPosition, mesh) for every placement there is; `near()` answers the list,
+// entries of { groupPosition, mesh }, which the caller must not keep or change.
+export const ATTENTION_NEARBY_SLACK_M = 3;
+export const ATTENTION_NEARBY_MAX_AGE_MS = 500;
+export function createAttentionNearby({ radiusM, marginM = 1, slackM = ATTENTION_NEARBY_SLACK_M, maxAgeMs = ATTENTION_NEARBY_MAX_AGE_MS }) {
+  const list = [];
+  const reach = radiusM + marginM + slackM;
+  let madeAt = null; // where the anchor stood and when
+  let made = 0;
+  return {
+    near(anchor, nowMs, eachPlacement) {
+      const fresh = madeAt !== null && nowMs >= madeAt.ms && nowMs - madeAt.ms < maxAgeMs
+        && Math.hypot(anchor.x - madeAt.x, anchor.y - madeAt.y, anchor.z - madeAt.z) <= slackM;
+      if (!fresh) {
+        list.length = 0;
+        eachPlacement((groupPosition, mesh) => {
+          if (couldBeWithinAttention(anchor, groupPosition, mesh.position, reach, 0)) list.push({ groupPosition, mesh });
+        });
+        madeAt = { x: anchor.x, y: anchor.y, z: anchor.z, ms: nowMs };
+        made += 1;
+      }
+      return list;
+    },
+    // How many times the list has been made (tests).
+    get made() { return made; },
+  };
+}
+
 // #6084: which point of a product the avatar is looking at. A placement's origin is its middle (a new one rests on the
 // ground at z = height / 2), and the head is about 1.44 m up, so the middle of a low product is too far below the head to
 // be inside the 20 degree cone from most spots within 4 m (a 0.4 m box only from 3.4 to 4 m). The point taken is the one on

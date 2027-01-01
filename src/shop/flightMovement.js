@@ -55,7 +55,7 @@ import { crowdAdjustedStep } from './avatarCrowding.js';
 import { camera, renderer } from '../world/scene.js';
 import { curvatureDropM } from '../../worker/earthCurvature.js';
 import { takeoffAltitudeM, clampedLandingAltitudeM, flightSpeedMultiplier, flightBodyReach } from '../flight.js';
-import { attentionAimZ, attentionDistanceAndDot, couldBeWithinAttention, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
+import { attentionAimZ, attentionDistanceAndDot, couldBeWithinAttention, createAttentionNearby, hasSustainedAttention, nextAttentionElapsedS, pickNearestInRange, yawRotatedForward } from '../attention.js';
 import { classifyHandlingKind, nextHandlingBlend, nextPhase, shouldEndItemHandling } from '../itemHandling.js';
 import { meshDimensions, isFlooringTemplate } from '../world/models.js';
 import { footprintsOverlap, footprintCorners } from '../build/scene.js';
@@ -2206,23 +2206,35 @@ export function updateShopWorldServices(now, dt) {
 // avatar's body faced some other way entirely. yawRotatedForward derives
 // the equivalent body-facing-horizontal forward from the camera's own
 // forward — see its own comment for why that's exact, not a guess.
+// #6084: the cheap test allows 2 m beyond the radius, because a tall product's eye-level slice is not at its middle. The
+// short list is made with the same allowance, or it could leave out what the cheap test would let through.
+const SHOP_ATTENTION_MARGIN_M = 2;
+const shopAttentionNearby = createAttentionNearby({ radiusM: SHOP_ATTENTION_RADIUS_M, marginM: SHOP_ATTENTION_MARGIN_M });
+function eachLoadedShopPlacement(visit) {
+  for (const entry of shopLandlets.values()) {
+    if (!entry.loaded) continue;
+    for (const mesh of entry.objects) visit(entry.group.position, mesh);
+  }
+}
+// e2e: which placement holds the avatar's attention and for how long, and how many times the short list has been made
+// (so a walk can see that it is not made every frame).
+window.__testShopAttention = () => ({ target: shopAttentionTarget?.userData?.instanceId ?? null, elapsedS: shopAttentionElapsedS, sustained: hasSustainedShopAttention(), made: shopAttentionNearby.made });
 function updateShopAttention(dt) {
   camera.getWorldDirection(scratchAttentionForward);
   scratchAttentionForward.z = 0;
   if (scratchAttentionForward.lengthSq() > 1e-6) scratchAttentionForward.normalize();
   const bodyForward = yawRotatedForward(scratchAttentionForward, shopYaw, shopAvatarFacing);
   const candidates = [];
-  for (const entry of shopLandlets.values()) {
-    if (!entry.loaded) continue;
-    for (const mesh of entry.objects) {
-      // #6063: nearly every placement is far out of reach, and is passed over without any matrix work.
-      if (!couldBeWithinAttention(shopCameraAnchor, entry.group.position, mesh.position, SHOP_ATTENTION_RADIUS_M, 2)) continue; // #6084: 2 m, a tall product's eye-level slice is not at its middle
-      const world = mesh.getWorldPosition(scratchAttentionWorldPos);
-      world.z = attentionAimZ(shopCameraAnchor.z, world.z, meshDimensions(mesh).height); // #6084: the part of it at the avatar's eye level, not its middle
-      const { distanceM, dot } = attentionDistanceAndDot(shopCameraAnchor, bodyForward, world);
-      if (distanceM > SHOP_ATTENTION_RADIUS_M) continue;
-      candidates.push({ id: mesh, distanceM, dot });
-    }
+  // #6083: only the placements that could be within reach are visited each frame (see createAttentionNearby); every
+  // placement is visited when that list is made again, twice a second or when the avatar has moved past its slack.
+  for (const { groupPosition, mesh } of shopAttentionNearby.near(shopCameraAnchor, performance.now(), eachLoadedShopPlacement)) {
+    // #6063: what is out of reach is passed over without any matrix work.
+    if (!couldBeWithinAttention(shopCameraAnchor, groupPosition, mesh.position, SHOP_ATTENTION_RADIUS_M, SHOP_ATTENTION_MARGIN_M)) continue;
+    const world = mesh.getWorldPosition(scratchAttentionWorldPos);
+    world.z = attentionAimZ(shopCameraAnchor.z, world.z, meshDimensions(mesh).height); // #6084: the part of it at the avatar's eye level, not its middle
+    const { distanceM, dot } = attentionDistanceAndDot(shopCameraAnchor, bodyForward, world);
+    if (distanceM > SHOP_ATTENTION_RADIUS_M) continue;
+    candidates.push({ id: mesh, distanceM, dot });
   }
   const candidateId = pickNearestInRange(candidates, { radiusM: SHOP_ATTENTION_RADIUS_M, fovCos: SHOP_ATTENTION_FOV_COS });
   shopAttentionElapsedS = nextAttentionElapsedS(candidateId, shopAttentionTarget, shopAttentionElapsedS, dt);

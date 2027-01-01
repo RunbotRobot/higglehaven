@@ -4,6 +4,9 @@ import {
   attentionAimZ,
   attentionDistanceAndDot,
   couldBeWithinAttention,
+  createAttentionNearby,
+  ATTENTION_NEARBY_SLACK_M,
+  ATTENTION_NEARBY_MAX_AGE_MS,
   hasSustainedAttention,
   isWithinAttentionRange,
   nextAttentionElapsedS,
@@ -227,6 +230,82 @@ describe('couldBeWithinAttention', () => {
       if (distanceM > 5) expect(couldBeWithinAttention(anchor, landlet.position, placement.position, 4)).toBe(false);
     }
     expect(kept).toBeGreaterThan(50);
+  });
+});
+
+describe('createAttentionNearby (#6083)', () => {
+  // 2,000 placements scattered over 120 m, in two groups standing at different places.
+  const world = () => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    const groups = [{ x: 0, y: 0, z: 0 }, { x: 40, y: -25, z: 0.5 }];
+    const placements = [];
+    for (let i = 0; i < 2000; i += 1) placements.push({ group: groups[i % 2], mesh: { position: { x: rnd() * 120 - 60, y: rnd() * 120 - 60, z: rnd() * 3 } } });
+    let visits = 0;
+    const each = (visit) => { for (const p of placements) { visits += 1; visit(p.group, p.mesh); } };
+    return { placements, each, visits: () => visits };
+  };
+  const RADIUS = 4;
+  const inReach = (anchor, placements) => placements.filter((p) => couldBeWithinAttention(anchor, p.group, p.mesh.position, RADIUS)).map((p) => p.mesh);
+  const listed = (nearby, anchor, ms, each) => nearby.near(anchor, ms, each).filter(({ groupPosition, mesh }) => couldBeWithinAttention(anchor, groupPosition, mesh.position, RADIUS)).map(({ mesh }) => mesh);
+
+  it('makes the list once and answers it again while the anchor stays near and the list is young', () => {
+    const { placements, each, visits } = world();
+    const nearby = createAttentionNearby({ radiusM: RADIUS });
+    const first = nearby.near({ x: 5, y: 5, z: 1.5 }, 1000, each);
+    expect(nearby.made).toBe(1);
+    expect(visits()).toBe(placements.length);
+    expect(first.length).toBeGreaterThan(0);
+    expect(first.length).toBeLessThan(placements.length / 4);
+    for (let frame = 1; frame <= 20; frame += 1) nearby.near({ x: 5 + frame * 0.02, y: 5, z: 1.5 }, 1000 + frame * 16, each);
+    expect(nearby.made).toBe(1);
+    expect(visits()).toBe(placements.length);
+  });
+
+  it('holds everything within reach of wherever the anchor has moved to inside the slack', () => {
+    const { placements, each } = world();
+    const nearby = createAttentionNearby({ radiusM: RADIUS, maxAgeMs: Infinity });
+    nearby.near({ x: 10, y: -8, z: 1.5 }, 0, each);
+    let checked = 0;
+    for (let step = 0; step <= 40; step += 1) {
+      const angle = step * 0.7;
+      const anchor = { x: 10 + Math.cos(angle) * ATTENTION_NEARBY_SLACK_M * 0.99, y: -8 + Math.sin(angle) * ATTENTION_NEARBY_SLACK_M * 0.99, z: 1.5 };
+      const want = inReach(anchor, placements);
+      expect(new Set(listed(nearby, anchor, step, each))).toEqual(new Set(want));
+      checked += want.length;
+    }
+    expect(nearby.made).toBe(1);
+    expect(checked).toBeGreaterThan(40); // the comparison was not of empty lists
+  });
+
+  it('is made again in the same call when the anchor has moved past the slack (a teleport)', () => {
+    const { placements, each } = world();
+    const nearby = createAttentionNearby({ radiusM: RADIUS });
+    nearby.near({ x: -50, y: -50, z: 1.5 }, 0, each);
+    const far = { x: 45, y: 30, z: 1.5 };
+    expect(new Set(listed(nearby, far, 16, each))).toEqual(new Set(inReach(far, placements)));
+    expect(nearby.made).toBe(2);
+  });
+
+  it('is made again when it is half a second old, so a placement that has just arrived is seen', () => {
+    const { placements, each } = world();
+    const nearby = createAttentionNearby({ radiusM: RADIUS });
+    const anchor = { x: 0, y: 0, z: 1.5 };
+    nearby.near(anchor, 0, each);
+    const arrival = { group: placements[0].group, mesh: { position: { x: 1, y: 1, z: 0 } } };
+    placements.push(arrival);
+    expect(listed(nearby, anchor, ATTENTION_NEARBY_MAX_AGE_MS - 1, each)).not.toContain(arrival.mesh);
+    expect(nearby.made).toBe(1);
+    expect(listed(nearby, anchor, ATTENTION_NEARBY_MAX_AGE_MS, each)).toContain(arrival.mesh);
+    expect(nearby.made).toBe(2);
+  });
+
+  it('is made again if the clock goes backwards', () => {
+    const { each } = world();
+    const nearby = createAttentionNearby({ radiusM: RADIUS });
+    nearby.near({ x: 0, y: 0, z: 0 }, 5000, each);
+    nearby.near({ x: 0, y: 0, z: 0 }, 100, each);
+    expect(nearby.made).toBe(2);
   });
 });
 
