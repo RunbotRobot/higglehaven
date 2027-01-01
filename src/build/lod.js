@@ -31,11 +31,13 @@ import {
   MAX_FULL_DETAIL_TRIANGLES, MID_TRIANGLE_RATIO, countModelTriangles, holdBackUnready, LOD_MID_ENTER_PX, LOD_MID_EXIT_PX, setApparentPx, LOD_SET_FAR_ENTER_PX, LOD_SET_FAR_EXIT_PX,
 } from '../shop/lodTier.js';
 import { startLodSetsJob, stepLodSetsJob } from '../shop/lodSets.js';
+import { createAttachQueue } from './attachQueue.js';
 import { attachInstanceTiers, setInstanceLodState, setLodChildHitTestable, loadTierScenes, extensibleAxes, meshDimensions } from '../world/models.js';
 
 export const BUILD_LOD_INTERVAL_MS = 250;
 export const BUILD_SETS_SLICE_MS = 2; // #4189: the part of a tick the sets' discovery may use
 export const BUILD_LOD_SLICE_MS = 4; // the part of a frame one tick's attaching and flipping may use
+export const BUILD_ATTACH_REORDER_M = 1; // #6098: how far the point looked at moves before the attach queue is put in order again
 // #4003: items whose versions have not attached yet are drawn from their full model, so on a heavy
 // lándlet the way in drew up to 8.4 million triangles in a frame. Those beyond this many triangles
 // (nearest first, and an item already drawn stays drawn) wait, undrawn, until their versions attach
@@ -110,7 +112,6 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   const objects = [];
   const flips = [];
   const firstFlips = []; // #5692: products taking their first version after being drawn while it loaded
-  const attachQueue = [];
   // #4115: the sets of items that change version as one. They are worked out again only once the layout
   // has stood still for a tick (a drag changes it every tick, and the items being dragged are selected
   // and so judged on their own anyway), and each tick only reads them.
@@ -127,6 +128,21 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   let justCovered = null;
   let wholeIds = new Set(); // the sets held whole at full detail last pass
   const accs = new Map(); // setId -> what this pass has found out about the members it saw
+
+  // #6098: the products whose versions have loaded and wait to be attached, nearest first. The queue keeps
+  // its own order (src/build/attachQueue.js); it is told when the point looked at has moved.
+  const attachQueue = createAttachQueue({
+    distanceOf: (object) => object.userData.lodDistM,
+    sliceMs: BUILD_LOD_SLICE_MS,
+    attach(object) {
+      const scenes = object.userData.lodScenes;
+      object.userData.lodScenes = undefined;
+      if (!object.parent) { object.userData.lodTiersState = 'none'; return; }
+      object.userData.lodTiersState = attachInstanceTiers(object, scenes) ? 'ready' : 'none';
+    },
+  });
+  let queueOrderedAtX = NaN; // where the point looked at stood when the queue was last told it had moved
+  let queueOrderedAtY = NaN;
 
   function requestTiers(object) {
     object.userData.lodTiersState = 'loading';
@@ -145,25 +161,13 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   // main thread (#3396).
   let drainScheduled = false;
   function scheduleDrain() {
-    if (drainScheduled || attachQueue.length === 0) return;
+    if (drainScheduled || attachQueue.size === 0) return;
     drainScheduled = true;
     setTimeout(() => {
       drainScheduled = false;
-      drainAttachQueue(performance.now());
+      attachQueue.drain();
       scheduleDrain();
     }, 0);
-  }
-
-  // Nearest first: what the builder looks at gets its simpler versions (and so leaves the wait) first.
-  function drainAttachQueue(startMs) {
-    if (attachQueue.length > 1) attachQueue.sort((a, b) => (a.userData.lodDistM ?? Infinity) - (b.userData.lodDistM ?? Infinity));
-    while (attachQueue.length > 0 && performance.now() - startMs < BUILD_LOD_SLICE_MS) {
-      const object = attachQueue.shift();
-      const scenes = object.userData.lodScenes;
-      object.userData.lodScenes = undefined;
-      if (!object.parent) { object.userData.lodTiersState = 'none'; continue; }
-      object.userData.lodTiersState = attachInstanceTiers(object, scenes) ? 'ready' : 'none';
-    }
   }
 
   // #4003: what has no versions yet and does not fit the triangle budget is not drawn until they are
@@ -270,7 +274,14 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     if (!force && now - lastTickMs < BUILD_LOD_INTERVAL_MS) return;
     lastTickMs = now;
     const startMs = performance.now();
-    drainAttachQueue(startMs);
+    attachQueue.drain();
+    // The distances the queue is ordered by are the ones this pass writes below. They change order only when
+    // the point looked at moves, so the queue is told then (a metre is well inside what "nearest first" needs).
+    if (!(Math.hypot(target.x - queueOrderedAtX, target.y - queueOrderedAtY) < BUILD_ATTACH_REORDER_M)) {
+      queueOrderedAtX = target.x;
+      queueOrderedAtY = target.y;
+      attachQueue.moved();
+    }
     if (justCovered) { for (const covering of justCovered) covered.add(covering); justCovered = null; }
     items.length = 0;
     objects.length = 0;

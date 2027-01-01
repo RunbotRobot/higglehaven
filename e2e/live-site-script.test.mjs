@@ -33,7 +33,7 @@ async function run(args, { login = 'fleet', key = FLEET_KEY } = {}) {
 }
 
 // ---- 1. A phone-size run: walk, screenshot, a timing, frame figures ----
-const phone = await run(['--name', 'higglehaven9', '--timing', '/api/landlets', 'idle', 'walk:forward:1500', 'aim:up:300', 'aim:down:300', 'shot:walked', 'attention', 'scene', 'stats']);
+const phone = await run(['--name', 'higglehaven9', '--timing', '/api/landlets', 'idle', 'walk:forward:1500', 'aim:up:300', 'aim:down:300', 'shot:walked', 'attention', 'scene', 'buildlod', 'stats']);
 check(phone.code === 0, `phone run exits 0 (code ${phone.code}, stderr ${phone.stderr.slice(0, 200)})`);
 let report = {};
 try {
@@ -56,6 +56,9 @@ if (shot && fs.existsSync(shot)) {
 const sceneStep = report.steps?.find((s) => s.step === 'scene')?.scene;
 check(Boolean(sceneStep) && sceneStep.total.objects > 300 && Array.isArray(sceneStep.top) && sceneStep.top.length > 0, `the scene step counts the scene's objects (${JSON.stringify(sceneStep?.total)})`);
 check(Boolean(sceneStep) && sceneStep.total.matrixPass < sceneStep.total.objects - 290, `in Shop the handles are at rest: the matrix pass leaves them out (${JSON.stringify(sceneStep?.total)})`);
+// #6098: the Build versions reading answers on any page (in Shop there is nothing of Build's to count; what it must do is answer).
+const buildLodStep = report.steps?.find((s) => s.step === 'buildlod')?.buildlod;
+check(Boolean(buildLodStep) && typeof buildLodStep.atMs === 'number' && 'lod' in buildLodStep && 'batches' in buildLodStep, `the buildlod step reads Build's version counts (${JSON.stringify(buildLodStep)?.slice(0, 200)})`);
 const timingKeys = Object.keys(report.timings || {});
 check(timingKeys.some((k) => k.includes('/api/landlets') && report.timings[k].count > 0 && report.timings[k].maxMs >= 0), `a timing is read back for /api/landlets (${timingKeys.join(', ')})`);
 check(report.frame && Number.isFinite(report.frame.longestFrameMs) && report.frame.longestFrameMs > 0, `a frame-time figure is reported (${JSON.stringify(report.frame)})`);

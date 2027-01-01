@@ -6,7 +6,7 @@
 // be measured against a lándlet as heavy as the owner's.
 //
 //   npm run build && npx wrangler dev --local     # one terminal
-//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--no-tiers] [--mid-level 3] [--shape box] [--model file.glb [--dims w,d,h]] [--no-mixed] [--url http://127.0.0.1:8787]
+//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--course 0.5] [--no-tiers] [--mid-level 3] [--shape box] [--model file.glb [--dims w,d,h]] [--no-mixed] [--url http://127.0.0.1:8787]
 //
 // Prints one JSON line: { email, password, username, landletId, templateId, bricks }. Sign in with
 // that account (scripts/live-frame-cost.mjs --login local does it for you). Local only: it creates
@@ -170,12 +170,16 @@ for (const file of mixedFiles) {
 }
 
 // A wall 55 wide (x), 3 thick (y) and as many courses (z) as the count needs, in the middle of the
-// lándlet, then a row of the mixed items in front of it.
+// lándlet, then a row of the mixed items in front of it. --course M sets how far apart the courses stand, 0.5 m by
+// default: a ground-level lándlet takes ten courses of that, 1,650 bricks, so a count in the thousands needs them closer, one
+// inside the next (--bricks 5800 --course 0.13, #6098). Run it once on a fresh local database: the wall is laid out for the first
+// lándlet the seed claims, and a second run's lándlet has another outline.
 const WIDTH = 55; const DEPTH = 3; const STEP = 0.5;
+const COURSE = Number(flag('--course', STEP));
 const items = [];
 for (let i = 0; i < BRICKS; i++) {
   const col = i % WIDTH; const row = Math.floor(i / WIDTH) % DEPTH; const course = Math.floor(i / (WIDTH * DEPTH));
-  items.push({ landletId, templateId: brick.templateId, x: (col - WIDTH / 2) * STEP, y: 4 + row * STEP, z: 0.25 + course * STEP });
+  items.push({ landletId, templateId: brick.templateId, x: (col - WIDTH / 2) * STEP, y: 4 + row * STEP, z: 0.25 + course * COURSE });
 }
 for (let i = 0; i < (NO_MIXED ? 0 : 40); i++) {
   items.push({ landletId, templateId: mixed[i % mixed.length].templateId, x: -10 + (i % 20), y: -6 - Math.floor(i / 20) * 2, z: 0 });
