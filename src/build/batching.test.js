@@ -56,6 +56,37 @@ describe('Build batching', () => {
     for (const object of objects) expect(object.userData.model.visible).toBe(false);
   });
 
+  it('leaves a batched item itself out of the renderer\'s walk, and walks it again the moment it is given back (#6102)', () => {
+    const { batching, selected, objects } = setup(6);
+    batching.sync(objects);
+    for (const object of objects) {
+      expect(object.visible).toBe(false);
+      expect(object.restsInBatch).toBe(true); // what tells "a batch draws it" from a trim preview's hide
+    }
+    selected.add(objects[0]);
+    batching.sync(objects);
+    expect(objects[0].visible).toBe(true);
+    expect(objects[0].restsInBatch).toBe(false);
+    expect(objects[1].visible).toBe(false);
+    selected.delete(objects[0]);
+    batching.sync(objects);
+    expect(objects[0].visible).toBe(false);
+  });
+
+  it('leaves alone an item a trim preview hid while it is selected, and batches it again once it is let go (#6102)', () => {
+    const { batching, selected, objects } = setup(6);
+    selected.add(objects[0]);
+    objects[0].visible = false; // the trim preview's hide of the real object
+    batching.sync(objects);
+    expect(objects[0].visible).toBe(false);
+    expect(objects[0].restsInBatch).toBeFalsy();
+    objects[0].visible = true; // the preview ended
+    selected.delete(objects[0]);
+    batching.sync(objects);
+    expect(objects[0].visible).toBe(false);
+    expect(objects[0].restsInBatch).toBe(true);
+  });
+
   it('puts each item at its own place: instance i is item i, parts offset included', () => {
     const { scene, batching, objects } = setup(5);
     batching.sync(objects);

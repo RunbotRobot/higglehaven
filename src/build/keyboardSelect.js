@@ -8,7 +8,7 @@ export function selectionStops(meshes) {
   const seen = new Set();
   const stops = [];
   for (const mesh of meshes) {
-    if (mesh.visible === false) continue;
+    if (mesh.visible === false && !mesh.restsInBatch) continue; // #6102: a batch draws a hidden-for-the-renderer item, it is still there to step to
     const key = mesh.userData.groupId ?? mesh.userData.instanceId ?? mesh.uuid;
     if (seen.has(key)) continue;
     seen.add(key);

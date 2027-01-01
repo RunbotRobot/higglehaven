@@ -196,7 +196,7 @@ export function createBuildBatching({
         || seenProduct[at5 + 3] !== data.isCommunitySign || seenProduct[at5 + 4] !== data.isCommunityCalendar) return false;
       if (seenShown[i] !== (data.lodShown ?? TIER_FULL)) return false;
       if (seenBatched[i]) {
-        if (data.batchRoot !== root || root.visible) return false; // its own copy was shown again: the sync hides it
+        if (data.batchRoot !== root || root.visible || object.visible) return false; // its own copy (or the item) was shown again: the sync hides it
       } else if (data.batchRoot) return false;
       const parent = object.parent;
       if (parent !== seenParents[i] || !object.matrixAutoUpdate) return false;
@@ -296,6 +296,7 @@ export function createBuildBatching({
   function unhide(object) {
     const root = object.userData.batchRoot;
     object.userData.batchRoot = undefined;
+    if (object.restsInBatch) object.visible = true; // #6102: the item itself was left out of the renderer's walk so it is walked again
     object.restsInBatch = false; // #6102: draws itself again, so the scene's pass keeps it current again
     if (!root) return;
     if (object.userData.lodHeld) return; // #4003: a held item stays undrawn until it is let in
@@ -391,6 +392,7 @@ export function createBuildBatching({
           members[i].userData.batchRoot = roots[i];
           roots[i].visible = false;
           members[i].restsInBatch = true;
+          members[i].visible = false; // #6102: the renderer stops at the item instead of walking into its hidden versions
         }
         continue;
       }
@@ -422,6 +424,7 @@ export function createBuildBatching({
         members[i].userData.batchRoot = roots[i];
         roots[i].visible = false;
         members[i].restsInBatch = true; // #6102: out of the scene's every-frame matrix pass while a batch draws it
+        members[i].visible = false; // #6102: and the renderer stops at the item instead of walking into its hidden versions (a tap still finds it: the raycaster ignores `visible`; keyboardSelect and smallItemNearTap read `restsInBatch`)
       }
       kept.add(key);
     }
