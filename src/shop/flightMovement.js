@@ -2216,9 +2216,30 @@ function eachLoadedShopPlacement(visit) {
     for (const mesh of entry.objects) visit(entry.group.position, mesh);
   }
 }
-// e2e: which placement holds the avatar's attention and for how long, and how many times the short list has been made
-// (so a walk can see that it is not made every frame).
-window.__testShopAttention = () => ({ target: shopAttentionTarget?.userData?.instanceId ?? null, elapsedS: shopAttentionElapsedS, sustained: hasSustainedShopAttention(), made: shopAttentionNearby.made });
+// e2e: which placement holds the avatar's attention and for how long, how many times the short list has been made (so a
+// walk can see that it is not made every frame), and what the last frame's test cost in visits whatever the machine:
+// `listed`, the placements in the short list it went through, and `reached`, those that got past the quick distance check.
+// #6084, for a look on the live site (`attention` in scripts/live-site.mjs): what the product looked at is (its name, how
+// high it is and how high its middle stands) and whether the avatar is reaching toward it now.
+let shopAttentionLastVisit = { listed: 0, reached: 0 };
+window.__testShopAttention = () => ({
+  target: shopAttentionTarget?.userData?.instanceId ?? null, elapsedS: shopAttentionElapsedS, sustained: hasSustainedShopAttention(), made: shopAttentionNearby.made, ...shopAttentionLastVisit,
+  product: shopAttentionTarget ? { name: shopAttentionTarget.userData?.template?.name ?? null, heightM: meshDimensions(shopAttentionTarget).height, middleM: shopAttentionTarget.position.z } : null,
+  reaching: shopHandlingActive,
+});
+// e2e: the furthest any loaded placement's real world position is from its lándlet's place plus its own (metres), and how
+// many placements that was read over. The attention test takes the sum for the position (#6083); this holds it to it.
+window.__testShopPlacementPlaceGap = () => {
+  const world = new THREE.Vector3();
+  let worst = 0;
+  let count = 0;
+  eachLoadedShopPlacement((groupPosition, mesh) => {
+    mesh.getWorldPosition(world);
+    worst = Math.max(worst, Math.hypot(world.x - groupPosition.x - mesh.position.x, world.y - groupPosition.y - mesh.position.y, world.z - groupPosition.z - mesh.position.z));
+    count += 1;
+  });
+  return { worstM: worst, count };
+};
 function updateShopAttention(dt) {
   camera.getWorldDirection(scratchAttentionForward);
   scratchAttentionForward.z = 0;
@@ -2227,15 +2248,24 @@ function updateShopAttention(dt) {
   const candidates = [];
   // #6083: only the placements that could be within reach are visited each frame (see createAttentionNearby); every
   // placement is visited when that list is made again, twice a second or when the avatar has moved past its slack.
-  for (const { groupPosition, mesh } of shopAttentionNearby.near(shopCameraAnchor, performance.now(), eachLoadedShopPlacement)) {
+  const nearby = shopAttentionNearby.near(shopCameraAnchor, performance.now(), eachLoadedShopPlacement);
+  let reached = 0;
+  for (const { groupPosition, mesh } of nearby) {
     // #6063: what is out of reach is passed over without any matrix work.
     if (!couldBeWithinAttention(shopCameraAnchor, groupPosition, mesh.position, SHOP_ATTENTION_RADIUS_M, SHOP_ATTENTION_MARGIN_M)) continue;
-    const world = mesh.getWorldPosition(scratchAttentionWorldPos);
+    reached += 1;
+    // #6083: where it stands is its lándlet's place plus its own, as the quick check above already takes it to be. A
+    // lándlet's group is only ever moved, and a placement hangs straight under it (a batched one under the holder that
+    // stands exactly where the group does, src/world/placementHandle.js). Asking each placement in reach for its world
+    // position instead worked three matrices out apiece: 67 ms of a 5 s walk beside the fleet's wall at phone speed, the
+    // largest part of this test. window.__testShopPlacementPlaceGap holds the sum to the real thing in the walks.
+    const world = scratchAttentionWorldPos.set(groupPosition.x + mesh.position.x, groupPosition.y + mesh.position.y, groupPosition.z + mesh.position.z);
     world.z = attentionAimZ(shopCameraAnchor.z, world.z, meshDimensions(mesh).height); // #6084: the part of it at the avatar's eye level, not its middle
     const { distanceM, dot } = attentionDistanceAndDot(shopCameraAnchor, bodyForward, world);
     if (distanceM > SHOP_ATTENTION_RADIUS_M) continue;
     candidates.push({ id: mesh, distanceM, dot });
   }
+  shopAttentionLastVisit = { listed: nearby.length, reached };
   const candidateId = pickNearestInRange(candidates, { radiusM: SHOP_ATTENTION_RADIUS_M, fovCos: SHOP_ATTENTION_FOV_COS });
   shopAttentionElapsedS = nextAttentionElapsedS(candidateId, shopAttentionTarget, shopAttentionElapsedS, dt);
   shopAttentionTarget = candidateId;

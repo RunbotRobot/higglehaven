@@ -10,6 +10,11 @@
 //   - turning away lets go of it; turning back takes it up again;
 //   - sent in one step to the second crate (a teleport, further than the list reaches), the avatar's attention is on the
 //     second crate by the next frames, not half a second later and never on the first;
+//   - a frame's test goes through the one crate near, not both, and every placement's world position is its lándlet's
+//     place plus its own, which the test relies on;
+//   - #6084: a crate standing on the ground holds the avatar's attention from a step and a half away, and a low box
+//     (0.4 m) from a few steps back: the avatar looks at the part of a product nearest its eye level, not at its middle,
+//     which for both is too far below the head;
 //   - no page errors.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -62,6 +67,7 @@ async function createTemplate(fields) {
   return body.template.templateId;
 }
 const crateTemplate = await createTemplate({ name: 'Attention Crate', priceCents: 500 });
+const lowTemplate = await createTemplate({ name: 'Attention Low Box', priceCents: 500, dimensions: { width: 0.4, depth: 0.4, height: 0.4 } });
 
 const { body: buildersBody } = await pageFetchJson('/api/builders');
 const builder = buildersBody.builders.find((b) => b.label === LABEL);
@@ -74,13 +80,19 @@ const landlet = landletsBody.landlets[0];
 const CRATE_Z = 1.2;
 const A_ID = 'attention-crate-a';
 const B_ID = 'attention-crate-b';
+// #6084: and two products standing on the ground, as Build places them (the middle at half the height), 11 m further on so
+// that neither is in the list made beside a raised crate: a crate like the others, and a box 0.4 m high.
+const GROUND_ID = 'attention-crate-ground';
+const LOW_ID = 'attention-box-low';
 const batch = (await pageFetchJson('/api/instances/batch', json({
   instances: [
     { instanceId: A_ID, landletId: landlet.landletId, templateId: crateTemplate, x: -6, y: 0, z: CRATE_Z },
     { instanceId: B_ID, landletId: landlet.landletId, templateId: crateTemplate, x: 6, y: 0, z: CRATE_Z },
+    { instanceId: GROUND_ID, landletId: landlet.landletId, templateId: crateTemplate, x: -6, y: 11, z: 0.6 },
+    { instanceId: LOW_ID, landletId: landlet.landletId, templateId: lowTemplate, x: 6, y: 11, z: 0.2 },
   ],
 }))).status;
-console.log('seeded two crates 12 m apart, 1.2 m up:', batch);
+console.log('seeded two crates 12 m apart, 1.2 m up, and a crate and a low box on the ground:', batch);
 
 // The page's catalog was fetched before these products existed.
 await page.reload();
@@ -109,7 +121,7 @@ const attention = () => page.evaluate(() => window.__testShopAttention());
 const frames = () => page.evaluate(() => new Promise((resolve) => { let n = 0; const t0 = performance.now(); const tick = () => { n += 1; if (performance.now() - t0 >= 2000) resolve(n); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }));
 
 await standAt(cx - 6, cy - 2.5, 0);
-await page.waitForFunction(() => window.__testShopLoadedInstanceCount() >= 2, null, { timeout: 30000 });
+await page.waitForFunction(() => window.__testShopLoadedInstanceCount() >= 4, null, { timeout: 30000 });
 // The first crate, 2.5 m ahead.
 await page.waitForFunction((id) => window.__testShopAttention().target === id, A_ID, { timeout: 15000 }).catch(() => {});
 const onA = await attention();
@@ -117,6 +129,12 @@ check(onA.target === A_ID, `facing the first crate from 2.5 m, it holds the avat
 await page.waitForFunction(() => window.__testShopAttention().sustained === true, null, { timeout: 15000 }).catch(() => {});
 const held = await attention();
 check(held.sustained === true && held.target === A_ID && held.elapsedS >= 1.5, `after a second and a half of looking, the attention counts as sustained (${JSON.stringify(held)})`);
+
+// #6083: the test takes a placement to stand at its lándlet's place plus its own. Held to the real world position here.
+const gap = await page.evaluate(() => window.__testShopPlacementPlaceGap());
+check(gap.count >= 4 && gap.worstM < 1e-6, `every placement's world position is its lándlet's place plus its own (${JSON.stringify(gap)})`);
+// And what a frame's test visits, which holds on any machine: of the two crates, only the one within the list's reach.
+check(held.listed === 1 && held.reached === 1, `a frame's test goes through the one crate near, not both (${JSON.stringify(held)})`);
 
 // Standing still for two seconds: the list is made a handful of times, not once a frame.
 const madeBefore = (await attention()).made;
@@ -156,6 +174,26 @@ const after = await page.evaluate(([px, py, idA, idB]) => new Promise((resolve) 
 console.log('NOTE: after the step to the second crate:', JSON.stringify(after));
 check(after.target === B_ID && after.frames <= 3, `the second crate holds the avatar's attention within three frames of arriving (${JSON.stringify(after)})`);
 check(after.everFirst === false, 'and the first crate, 12 m behind, never does');
+const atSecond = await attention();
+check(atSecond.listed === 1, `and the list there holds the second crate alone (${JSON.stringify(atSecond)})`);
+
+// #6084: a crate standing on the ground, a step and a half ahead. Its middle is 0.6 m up and the avatar's head about
+// 1.44 m, so the middle is some 29 degrees below level, outside the 20 degree cone; its top, the part nearest eye level,
+// is about 9 degrees below. Aimed at the middle (before #6085) this crate held nobody's attention from here.
+await standAt(cx - 6, cy + 9.5, 0);
+await page.waitForFunction((id) => window.__testShopAttention().target === id, GROUND_ID, { timeout: 10000 }).catch(() => {});
+const onGround = await attention();
+check(onGround.target === GROUND_ID, `a crate standing on the ground holds the avatar's attention from 1.5 m (${JSON.stringify(onGround)})`);
+// And what the attention is for: after the second and a half, standing still on the ground, the avatar reaches toward it.
+await page.waitForFunction(() => window.__testShopAttention().reaching === true, null, { timeout: 15000 }).catch(() => {});
+const reaching = await attention();
+check(reaching.reaching === true && reaching.target === GROUND_ID, `and the avatar reaches toward it (${JSON.stringify(reaching)})`);
+check(reaching.product?.name === 'Attention Crate' && Math.abs(reaching.product.heightM - 1.2) < 0.01 && Math.abs(reaching.product.middleM - 0.6) < 0.01, `the crate looked at is the one on the ground, 1.2 m high with its middle 0.6 m up (${JSON.stringify(reaching.product)})`);
+// The low box, from 3.3 m: its top is about 18 degrees below level, its middle about 21.
+await standAt(cx + 6, cy + 7.7, 0);
+await page.waitForFunction((id) => window.__testShopAttention().target === id, LOW_ID, { timeout: 10000 }).catch(() => {});
+const onLow = await attention();
+check(onLow.target === LOW_ID, `a box 0.4 m high on the ground holds the avatar's attention from 3.3 m (${JSON.stringify(onLow)})`);
 
 check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
 await finish(browser, { pass, label: '#6083: the avatar\'s attention is found from a short list of what is near, made again on a move or every half second', errors });

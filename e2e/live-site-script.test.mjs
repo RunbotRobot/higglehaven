@@ -33,7 +33,7 @@ async function run(args, { login = 'fleet', key = FLEET_KEY } = {}) {
 }
 
 // ---- 1. A phone-size run: walk, screenshot, a timing, frame figures ----
-const phone = await run(['--name', 'higglehaven9', '--timing', '/api/landlets', 'idle', 'walk:forward:1500', 'aim:up:300', 'aim:down:300', 'shot:walked', 'stats']);
+const phone = await run(['--name', 'higglehaven9', '--timing', '/api/landlets', 'idle', 'walk:forward:1500', 'aim:up:300', 'aim:down:300', 'shot:walked', 'attention', 'stats']);
 check(phone.code === 0, `phone run exits 0 (code ${phone.code}, stderr ${phone.stderr.slice(0, 200)})`);
 let report = {};
 try {
@@ -61,6 +61,10 @@ check(report.frame && Number.isInteger(report.frame.frames) && report.frame.fram
 // its own, so a stall on the title screen is not mistaken for one in flight.
 check(report.steps?.every((s) => Number.isFinite(s.endedAtMs)), `every step reports when it ended (${JSON.stringify(report.steps)})`);
 check(report.startup && typeof report.startup.longTasks?.count === 'number', `the startup phase is reported on its own (${JSON.stringify(report.startup)})`);
+// #6084: what the avatar is looking at, read on any page. Which product, if any, depends on where this visit arrived;
+// held here is that the step answers with the reading's shape.
+const attentionStep = report.steps?.find((s) => s.step === 'attention')?.attention;
+check(Boolean(attentionStep) && 'target' in attentionStep && typeof attentionStep.reaching === 'boolean' && Number.isInteger(attentionStep.listed) && Boolean(attentionStep.avatar), `the attention step reports what the avatar is looking at (${JSON.stringify(attentionStep)})`);
 check(!/hh_session|set-cookie/i.test(phone.stdout + phone.stderr), 'no cookie or header appears in the output');
 
 // ---- 2. Desktop on request ----
