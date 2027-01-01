@@ -52,6 +52,35 @@ describe('restHiddenParts (#6094)', () => {
     expect(placeOf(mid.mesh).distanceTo(expected(placement.position))).toBeLessThan(1e-9);
   });
 
+  it('composes its own matrix once while its position, turn and scale stand still (#6102), and again when any of them changes', () => {
+    const { scene, placement } = setUp();
+    const composed = counted(placement);
+    for (let frame = 0; frame < 10; frame += 1) scene.updateMatrixWorld();
+    expect(composed()).toBe(1);
+    placement.position.x += 1;
+    scene.updateMatrixWorld();
+    expect(composed()).toBe(2);
+    placement.rotation.z = 0.5; // an Euler turn reaches the quaternion
+    scene.updateMatrixWorld();
+    expect(composed()).toBe(3);
+    placement.scale.set(2, 2, 2);
+    scene.updateMatrixWorld();
+    expect(composed()).toBe(4);
+    for (let frame = 0; frame < 5; frame += 1) scene.updateMatrixWorld();
+    expect(composed()).toBe(4);
+  });
+
+  it('still follows a landlet that moves above it without composing its own matrix again (#6102)', () => {
+    const { scene, landlet, placement, model } = setUp({ modelVisible: true });
+    scene.updateMatrixWorld();
+    const composed = counted(placement);
+    landlet.position.set(300, 400, 0);
+    scene.updateMatrixWorld();
+    expect(composed()).toBe(0);
+    expect(placeOf(placement).distanceTo(new THREE.Vector3(303, 404, 0.5))).toBeLessThan(1e-9);
+    expect(placeOf(model.mesh).distanceTo(new THREE.Vector3(303.1, 404.2, 0.5 + 0.3 + 0.5))).toBeLessThan(1e-9);
+  });
+
   it('goes into a shown part on every frame, as before', () => {
     const { scene, model, mid } = setUp({ modelVisible: true });
     const modelVisits = counted(model.mesh);
